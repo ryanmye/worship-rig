@@ -1,0 +1,31 @@
+# LANE small2 (builder): LIC-F1 notices in the native app, engine version string, LIC-F2 js_tanh provenance
+
+Brief: three small 2.0 items. (1) LIC-F1: the native .app (Mac + iPad, native/apple/project.yml) ships LICENSE,
+LICENSES.md and every shipped third-party licence text from LICENSES.md "Third-party code" (not doctest, acorn,
+miniaudio), and package-release.sh fails if any is missing from the built app; optional tiny About listing.
+(2) rig_version_string reports the real version from one source of truth instead of "0.1.0-skeleton"; release
+workflow / package-release.sh agree; MAC_CHECK note + tests updated. (3) LIC-F2: re-derive the Shimizu 1997 lines
+(split R1/R2/R3 evaluation in glibc s_expm1.c) in js_tanh.cpp from fdlibm + IEEE arithmetic so the file carries only
+the Sun notice, bit-for-bit identical (old-vs-new bit test over many doubles before the old copy goes; goldens and
+num parity tests), else stop and write up the difference. Update LICENSES.md's js_tanh note.
+Don't touch bus/remote files or the N5/N7 Swift menu/app-delegate files (remote lane). Never push / stash.
+
+Worktree /home/claude/wt-small2, branch lane-small2 from origin/v2-native 9e58e73a. Build dirs:
+native/core/build-s2-{gcc,clang} (+ asan), deleted at the end. Probe logs: .probe/.
+
+## Checklist
+- [ ] 0. Read brief docs; base g++ build + golden renders saved as the byte-identical baseline (.probe/base-golden-gcc)
+- [ ] 1. Version: native/VERSION, CMake reads it, rig_version_string, project.yml/release-native.yml/package-release
+      agree, MAC_CHECK note, tests
+- [ ] 2. LIC-F1: project.yml Licenses folder for both targets, package-release.sh check, Linux lint test, About note
+- [ ] 3. LIC-F2: re-derived js_tanh.cpp + old-vs-new bit test (old copy in tests), run it, then drop the old copy and
+      keep a pinned digest test; LICENSES.md + src/num/README.md notes
+- [ ] 4. Gates: goldens byte-identical vs base (g++, clang), ctest g++ / clang++-20 / ASan, shell-unit, unit
+- [ ] 5. Report below, tip SHA; delete build dirs
+
+## Next step
+0.
+
+## Findings / notes
+
+## Open questions
