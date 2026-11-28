@@ -330,6 +330,44 @@ test('native Mac app: flags, merged __rigShell, Settings without Chrome wording,
     }
   });
 
+test('KBD (D42): the Mac app over the bridge routes by source: song {inputs}, play {from}, Edit shows Played from',
+  { timeout: 180000 }, async () => {
+    const a = await openApp({ platform: 'macos' });
+    try {
+      assert.equal(await a.ev(() => window.__rig.engine.noteSources), true, 'the core advertises noteSource');
+      const sent = (op) => a.ev((o) => window.__bridgeMock.received.filter((m) => m.op === o), op);
+      // a layer set to a keyboard that isn't plugged in goes out as Any (the song never goes silent); its channel acts
+      const id = await a.ev(() => window.__rig.store.currentSong().id);
+      await a.ev((x) => {
+        window.__rig.store.set(`songs.${x}.patch.slots.0.keyboard`, 'Imaginary Keys');
+        window.__rig.store.set(`songs.${x}.patch.slots.1.channel`, 4);
+      }, id);
+      await a.until(() => window.__bridgeMock.received.some((m) => m.op === 'song' && Array.isArray(m.inputs)
+        && m.inputs[1] && m.inputs[1].channel === 4));
+      const last = (await sent('song')).filter((m) => Array.isArray(m.inputs)).at(-1).inputs;
+      assert.equal(last.length, 16);
+      assert.deepEqual(last.slice(0, 2), [null, { channel: 4 }]);
+      // the on-screen keys carry their source
+      await a.ev(() => {
+        window.__rig.controller.perform.noteOn(60, 90);
+        window.__rig.controller.perform.noteOff(60);
+      });
+      await a.until(() => window.__bridgeMock.received.some((m) => m.op === 'play' && m.e === 'off' && m.from));
+      const plays = (await sent('play')).filter((m) => m.n === 60);
+      assert.deepEqual(plays.map((m) => [m.e, m.from && m.from.port]), [['on', '@ui'], ['off', '@ui']]);
+      // Edit › the slot's Where it plays has the Played from row, with the not-connected keyboard kept as a choice
+      await a.ev(() => window.__rig.ctx.setView('edit'));
+      await a.until(() => !!document.querySelector('#view-edit [data-kbd]'), null, 20000);
+      const opts = await a.ev(() => [...document.querySelectorAll('#view-edit [data-kbd] [data-kbd-field="keyboard"] '
+        + 'option')].map((o) => o.textContent));
+      assert.equal(opts[0], 'Any keyboard');
+      await a.ev(() => window.__rig.ctx.setView('perform'));
+      assert.deepEqual(a.errors, []);
+    } finally {
+      await a.context.close();
+    }
+  });
+
 test('native iPad app: About says iPad app; no Mac category', { timeout: 120000 }, async () => {
   const a = await openApp({ platform: 'ipados' });
   try {
