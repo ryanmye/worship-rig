@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import vm from 'node:vm';
 import path from 'node:path';
 import { ROOT, loadShell, fakeHandler, plain } from './fake-shell.mjs';
 
@@ -79,4 +80,36 @@ test('Swift RigSamples: declares every method; README.txt is 1.x\'s text adapted
   assert.match(swift, /\^\[a-z0-9-\]\{1,64\}\$/);
   assert.match(swift, /recordingsDir/);
   assert.match(swift, /backupsDir/);
+});
+
+// n2-skeptic F2: the late launch scan's request waits for the controller's onMenu hook (menuReady), so a scan that
+// lands while the page is still booting is not dropped by __rigShell.menu (which has nobody to call yet).
+test('Swift RigSamples.lateRescanJS: waits for menuReady, then sends rescanUserSamples once', async () => {
+  const swift = fs.readFileSync(SWIFT, 'utf8');
+  const m = swift.match(/static let lateRescanJS = """\n([\s\S]*?)\n\s*"""/);
+  assert.ok(m, 'RigSamples.lateRescanJS');
+  const js = m[1].replace(/^ {4}/gm, '');
+  const s = loadShell({ config: { platform: 'macos' } });
+  const timers = [];
+  s.win.setTimeout = (fn) => timers.push(fn);
+  vm.runInContext(js, vm.createContext(s.win));
+  assert.equal(timers.length, 1, 'not ready yet: it polls');
+  timers.shift()();
+  const got = [];
+  s.win.rig.onMenu((id) => got.push(id));
+  timers.shift()();
+  assert.deepEqual(got, ['rescanUserSamples']);
+  assert.equal(timers.length, 0, 'sent once, then stops');
+  // the page never gets ready: it gives up after 120 tries
+  const t = loadShell();
+  let n = 0;
+  t.win.setTimeout = (fn) => { n += 1; fn(); };
+  vm.runInContext(js, vm.createContext(t.win));
+  assert.equal(n, 120);
+});
+
+test('Swift RigSamples.openDoc: the name rule is checked byte by byte (no ICU `$`, which allows a final new-line)', () => {
+  const swift = fs.readFileSync(SWIFT, 'utf8');
+  assert.doesNotMatch(swift, /range\(of: "\^\[a-z0-9-\]/, 'no NSRegularExpression for the doc name');
+  assert.match(swift, /\(1\.\.\.64\)\.contains\(name\.utf8\.count\)/);
 });

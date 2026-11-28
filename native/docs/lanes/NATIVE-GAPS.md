@@ -312,7 +312,7 @@ Total [E]: N1 2.0 + N0 1.5 + N10 1.0 + N2 2.0 + N3 1.5 + N5 1.5 + N4 1.5 + N8 1.
 - **Acceptance:** packs imported by 1.x or the CLI play in 2.0 with no re-import; a Rescan picks up a new pack live;
   bank songs with `user:` slots sound.
 - **Status (lane-n2, 2026-11-28):** built as planned, with these differences:
-  - the JS file is `app/js/native-shell/50-samples.js` (20 was taken by N0's info file);
+  - the JS file is `app/js/native-shell/50-samples.js` (20 is N0's info file, 40 the remote lane's bus);
   - the core change §3 Q5 asked about was needed: `get instruments` returned only the static catalogue, so `user:`
     samplers played but never reached the picker. The core now lists them after the factory samplers (manifest
     order, the catalogue's entry shape); the reply is byte-identical without My Samples;

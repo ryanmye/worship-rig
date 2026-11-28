@@ -46,6 +46,18 @@ final class RigSamples: RigShellFeature {
         "",
     ].joined(separator: "\n")
 
+    /// The late launch scan's request (n2-skeptic F2): the page may still be booting (no controller onMenu hook yet,
+    /// and __rigShell.menu drops an id nobody listens for), so wait up to 30 s for menuReady() before sending it. Run
+    /// before the page's document exists, it is lost with that document, which is fine: rig_set_paths was posted to
+    /// the core first, so that page's own first `get instruments` already lists the samplers. ES5 (no await).
+    static let lateRescanJS = """
+    (function f(n) {
+      var s = window.__rigShell;
+      if (s && typeof s.menuReady === 'function' && s.menuReady()) { s.menu('rescanUserSamples'); return; }
+      if (n > 0) setTimeout(function () { f(n - 1); }, 250);
+    })(120);
+    """
+
     // MARK: launch
 
     /// Scan, write the manifest and hand it to the core, then call `ready` once (main thread): when the scan is done
@@ -63,8 +75,7 @@ final class RigSamples: RigShellFeature {
                 } else {
                     // the page loaded without it: its instrument list predates the scan (controller onMenu)
                     NSLog("rig: My Samples scan took longer than %.0f s; asking the page to rescan", Self.launchWait)
-                    self.host?.webView.evaluateJavaScript(
-                        "window.__rigShell && window.__rigShell.menu && window.__rigShell.menu('rescanUserSamples')")
+                    self.host?.webView.evaluateJavaScript(Self.lateRescanJS, completionHandler: nil)
                 }
             }
         }
@@ -193,7 +204,10 @@ final class RigSamples: RigShellFeature {
     /// 1.x openDoc: a bundled docs/<name>.md (`^[a-z0-9-]{1,64}$`), copied to a temp file and opened in the Mac's app
     /// for .md (as main.js does); the iPad opens the same doc on GitHub. 'readme' is not bundled: GitHub too.
     private func openDoc(_ name: String) -> [String: Any] {
-        let ok = name.range(of: "^[a-z0-9-]{1,64}$", options: .regularExpression) != nil
+        // n2-skeptic F3: byte by byte, not an NSRegularExpression: ICU's `$` also matches before a final new-line,
+        // so "gb\n" passed `^[a-z0-9-]{1,64}$` (main.js's JS regex refuses it)
+        let ok: Bool = (1...64).contains(name.utf8.count)
+            && name.utf8.allSatisfy { ($0 >= 0x61 && $0 <= 0x7A) || ($0 >= 0x30 && $0 <= 0x39) || $0 == 0x2D }
         guard ok else { return ["error": "unknown doc"] }
         let web = name == "readme" ? "https://github.com/ryanmye/worship-rig#readme"
             : "https://github.com/ryanmye/worship-rig/blob/main/docs/\(name).md"
