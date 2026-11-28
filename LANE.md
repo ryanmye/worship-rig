@@ -115,3 +115,15 @@ OUT 72 → 74 together), MAC_CHECK (KBD item 18, OUT item 19), test_core2b (iden
 **Only Ryan's interface can verify**: AUHAL with > 4 channels and the default channel map on his interface (and
 multi-stream ones), sound on 3–4 / 5–6 with the effects, hot-plug between interfaces with different counts, CPU on
 the Mac (MAC_CHECK step 4 item 19).
+
+## Skeptic (out-skeptic, 2026-11-28)
+- [ ] S0. Rebase onto origin/v2-native (0967fcbf, KBD merged); regenerate engine-api.json with the tool
+- [ ] S1. Fixtures 117 cmp vs base build; N-channel ch 1–2 = 2-channel render
+- [ ] S2. FX fan-out / bank lifecycle / RT safety review
+- [ ] S3. Own sum render (drone + click on another pair); compressor/ceiling difference
+- [ ] S4. Fallback (device 16 → 2 mid-song), meters / recorder, aux click change
+- [ ] S5. rig_apple_audio.c vs Apple docs / TN2091
+- [ ] S6. Store / UI / Chrome purity / engine untouched
+- [ ] S7. Gates (full ctest 3 configs + fixtures; JS suites)
+- [ ] S8. Report native/docs/reviews/out-skeptic.md
+Findings (F = must fix, O = open):
