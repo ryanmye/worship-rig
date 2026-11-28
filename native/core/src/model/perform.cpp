@@ -205,7 +205,7 @@ bool Perform::noteOffFrom(std::uint8_t src, int note, double when) {
 
 bool Perform::noteOnTouch(int note, int vel, double when, const Touch *kbdTouch) {
   noteInput(when);
-  SleepCall held{SleepCall::NoteOn, note, vel, false, kbdTouch != nullptr, kbdTouch ? *kbdTouch : Touch{}};
+  SleepCall held{SleepCall::NoteOn, note, vel, false, kbdTouch != nullptr, kbdTouch ? *kbdTouch : Touch{}, 0};
   if (sleep_->hold(held)) return true;  // lowres2 (W3A): played at the wake ramp's start
   if (!(vel > 0)) return noteOff(note, when);  // MIDI convention: velocity 0 = note-off
   const double t = tOf(when);
@@ -225,40 +225,8 @@ bool Perform::noteOnTouch(int note, int vel, double when, const Touch *kbdTouch)
     if (!ch || !ch->hasInst) continue;
     const SlotPatch &c = m_.patch().slots[i];
     if (n < c.spec.lowNote || n > c.spec.highNote) continue;  // split on the physical note
-    const int sn = n + m_.song().transpose + 12 * c.octave + c.transpose;
-    if (sn < 0 || sn > 127) {
-      warnOnce("Note out of range after transpose (slot " + std::to_string(i) + "); skipped.");
-      continue;
-    }
-    Touch st;
-    const double v01 = (slotTouch(c, st) ? st : kbd).at(vel);
-    if (c.mono != 0) {
-      monoOn(*ch, n, sn, v01, vel, t);
-      Entry e;
-      e.slot = i;
-      e.phys = n;
-      e.ch = ch->id;
-      e.mono = true;
-      entries.push_back(e);
-      continue;
-    }
-    // re-strike of a pedaled note on this slot: fade the old voice 30 ms, then start the new one (FIFO: the
-    // FadeNote reaches the instrument before this NoteOn, so only the pedaled voice fades)
-    for (std::size_t k = 0; k < pedaled_.size();) {
-      if (pedaled_[k].ch == ch->id && pedaled_[k].sn == sn) {
-        sendFade(instSlot(static_cast<std::size_t>(i)), sn, t, 0.03);
-        unpedal(k);
-      } else {
-        ++k;
-      }
-    }
-    sendNote(Op::NoteOn, instSlot(static_cast<std::size_t>(i)), sn, v01, t, vel);
     Entry e;
-    e.slot = i;
-    e.sn = sn;
-    e.phys = n;
-    e.ch = ch->id;
-    entries.push_back(e);
+    if (startSlot(i, *ch, c, n, vel, kbd, t, e)) entries.push_back(std::move(e));
   }
   sounding_[n] = std::move(entries);
   ++m_.stats_.notesOn;
@@ -266,9 +234,41 @@ bool Perform::noteOnTouch(int note, int vel, double when, const Touch *kbdTouch)
   return true;
 }
 
+bool Perform::startSlot(int i, const Channel &ch, const SlotPatch &c, int n, int vel, const Touch &kbd, double t,
+                        Entry &e) {
+  const int sn = n + m_.song().transpose + 12 * c.octave + c.transpose;
+  if (sn < 0 || sn > 127) {
+    warnOnce("Note out of range after transpose (slot " + std::to_string(i) + "); skipped.");
+    return false;
+  }
+  Touch st;
+  const double v01 = (slotTouch(c, st) ? st : kbd).at(vel);
+  e.slot = i;
+  e.phys = n;
+  e.ch = ch.id;
+  if (c.mono != 0) {
+    monoOn(ch, n, sn, v01, vel, t);
+    e.mono = true;  // sn stays -1 (the mono line owns the sounding note)
+    return true;
+  }
+  // re-strike of a pedaled note on this slot: fade the old voice 30 ms, then start the new one (FIFO: the
+  // FadeNote reaches the instrument before this NoteOn, so only the pedaled voice fades)
+  for (std::size_t k = 0; k < pedaled_.size();) {
+    if (pedaled_[k].ch == ch.id && pedaled_[k].sn == sn) {
+      sendFade(instSlot(static_cast<std::size_t>(i)), sn, t, 0.03);
+      unpedal(k);
+    } else {
+      ++k;
+    }
+  }
+  sendNote(Op::NoteOn, instSlot(static_cast<std::size_t>(i)), sn, v01, t, vel);
+  e.sn = sn;
+  return true;
+}
+
 bool Perform::noteOff(int note, double when) {
   noteInput(when);
-  if (sleep_->hold(SleepCall{SleepCall::NoteOff, note, 0, false, false, Touch{}})) return true;  // W3A: in order
+  if (sleep_->hold(SleepCall{SleepCall::NoteOff, note, 0, false, false, Touch{}, 0})) return true;  // W3A: in order
   const double t = tOf(when);
   const int n = std::clamp(note, 0, 127);
   held_.erase(n);
@@ -276,17 +276,24 @@ bool Perform::noteOff(int note, double when) {
   if (it != sounding_.end()) {
     std::vector<Entry> entries = std::move(it->second);
     sounding_.erase(it);
-    for (Entry &e : entries) {
-      const SlotPatch *cfg = cfgOf(e.ch);
-      if (!cfg) continue;  // disposed with its instrument
-      if (e.mono) monoOff(e.ch, n, t);
-      else if (pedal_ && cfg->sustain) pedalHold(e, t);
-      else release(e, t);
-    }
+    for (Entry &e : entries) releaseEntry(e, n, t, pedal_, 0);
   }
   ++m_.stats_.notesOff;
   notesChanged(t);
   return true;
+}
+
+void Perform::releaseEntry(Entry &e, int n, double t, bool pedalDown, std::uint16_t port) {
+  const SlotPatch *cfg = cfgOf(e.ch);
+  if (!cfg) return;  // disposed with its instrument
+  if (e.mono) {
+    monoOff(e.ch, n, t, pedalDown, port);
+  } else if (pedalDown && cfg->sustain) {
+    e.pedalPort = port;
+    pedalHold(e, t);
+  } else {
+    release(e, t);
+  }
 }
 
 void Perform::release(const Entry &e, double t) {
@@ -346,7 +353,7 @@ void Perform::unpedalAll() {
 }
 
 bool Perform::sustain(bool down, double when) {
-  if (sleep_->hold(SleepCall{SleepCall::Sustain, 0, 0, down, false, Touch{}})) return true;  // lowres2 (W3A)
+  if (sleep_->hold(SleepCall{SleepCall::Sustain, 0, 0, down, false, Touch{}, 0})) return true;  // lowres2 (W3A)
   noteInput(when);
   const double t = tOf(when);
   if (down == pedal_) return true;
@@ -364,6 +371,274 @@ bool Perform::sustain(bool down, double when) {
     }
   }
   return true;
+}
+
+// ---- per-source notes (KBD, D42) --------------------------------------------------------------------------------
+// controller.js noteOnFrom / noteOffFrom / updatePedal moved here for an engine with `noteSource`: the controller
+// sends every source's note and every input's pedal. With no layer filter the netting is the controller's own (the
+// first source plays, the last releases, the sustain is the OR of the pedals) and the calls go through the unchanged
+// noteOnTouch / noteOff / sustain, so the sound is today's bit for bit. With a filter, see pressFiltered.
+
+namespace {
+constexpr std::size_t kMaxSources = 4096;  // interned (input, channel) pairs; past it a call plays source-less
+bool has(const std::vector<std::uint16_t> &v, std::uint16_t x) {
+  return std::find(v.begin(), v.end(), x) != v.end();
+}
+void drop(std::vector<std::uint16_t> &v, std::uint16_t x) {
+  v.erase(std::remove(v.begin(), v.end(), x), v.end());
+}
+}  // namespace
+
+std::uint16_t Perform::portId(const std::string &port) {
+  auto it = portIndex_.find(port);
+  if (it != portIndex_.end()) return it->second;
+  if (ports_.size() >= kMaxSources) return 0;
+  ports_.push_back(port);
+  portPedal_.push_back(0);
+  const auto id = static_cast<std::uint16_t>(ports_.size());
+  portIndex_.emplace(port, id);
+  return id;
+}
+
+std::uint16_t Perform::srcId(const NoteFrom &f) {
+  const int ch = f.channel >= 1 && f.channel <= 16 ? f.channel : 0;
+  std::string key = f.port;
+  key += '\x1f';
+  key += std::to_string(ch);
+  auto it = srcIndex_.find(key);
+  if (it != srcIndex_.end()) {
+    Src &s = srcs_[it->second - 1u];
+    if (s.keyboard != f.keyboard) s.keyboard = f.keyboard;  // the name an input id has can change (re-plug)
+    return it->second;
+  }
+  if (srcs_.size() >= kMaxSources) return 0;
+  const std::uint16_t port = portId(f.port);
+  if (!port) return 0;
+  srcs_.push_back(Src{port, f.keyboard, ch});
+  const auto id = static_cast<std::uint16_t>(srcs_.size());
+  srcIndex_.emplace(std::move(key), id);
+  return id;
+}
+
+bool Perform::portDown(std::uint16_t port) const {
+  return port && port <= portPedal_.size() && portPedal_[port - 1u] != 0;
+}
+
+bool Perform::anyPortDown() const {
+  return std::any_of(portPedal_.begin(), portPedal_.end(), [](char d) { return d != 0; });
+}
+
+bool Perform::accepts(const LayerInput &in, const Src &s) const {
+  return (in.keyboard.empty() || in.keyboard == s.keyboard) && (in.channel == 0 || in.channel == s.channel);
+}
+
+std::size_t Perform::sourcesHolding(int note) const {
+  auto it = noteSrc_.find(note);
+  return it == noteSrc_.end() ? 0 : it->second.size();
+}
+
+bool Perform::noteOnSrc(const NoteFrom &from, int note, int vel, double when, const yyjson_val *touch) {
+  const std::uint16_t s = srcId(from);
+  if (!s) return noteOn(note, vel, when, touch);  // past kMaxSources: source-less, as before KBD
+  if (!(vel > 0)) return noteOffSrc(from, note, when);  // MIDI convention: velocity 0 = note-off
+  const int n = std::clamp(note, 0, 127);
+  std::vector<std::uint16_t> &ns = noteSrc_[n];
+  if (has(ns, s)) return true;  // a duplicate note-on from the same source (controller.js noteOnFrom)
+  const Touch kbd = keyboardTouch(touch);
+  if (routed_) return pressFiltered(s, n, vel, when, touch ? &kbd : nullptr);
+  const bool first = ns.empty();
+  ns.push_back(s);
+  if (!first) {  // controller.js heldCount > 0: the note already sounds for another source; this one joins it
+    auto it = sounding_.find(n);
+    if (it != sounding_.end())
+      for (Entry &e : it->second)
+        if (e.own) e.holders.push_back(s);  // a filtered voice still sounding from before the filters went away
+    return true;
+  }
+  return noteOnTouch(n, vel, when, touch ? &kbd : nullptr);
+}
+
+bool Perform::pressFiltered(std::uint16_t s, int n, int vel, double when, const Touch *kbdTouch) {
+  noteInput(when);
+  SleepCall held{SleepCall::NoteOn, n, vel, false, kbdTouch != nullptr, kbdTouch ? *kbdTouch : Touch{}, s};
+  if (sleep_->hold(held)) return true;  // played at the wake ramp's start, in order (W3A)
+  const double t = tOf(when);
+  if (fadeSeq_) {  // as noteOnTouch: the next noteOn after fadeOutAll restores the master instantly
+    fadeSeq_ = 0;
+    ParamOut g(*this, UnitSlot::MasterChain, kMasterFadeGain);
+    wa::rampTo(g, 1.0, t, 0.005);
+  }
+  std::vector<std::uint16_t> &ns = noteSrc_[n];
+  std::vector<Entry> &entries = sounding_[n];
+  // voices started without filters were held by every source of the note: give them those holders now, so this
+  // source (which may not reach their layers) does not hold them too
+  for (Entry &e : entries)
+    if (!e.own) {
+      e.own = true;
+      e.holders = ns;
+    }
+  ns.push_back(s);
+  held_.insert(n);
+  const Touch kbd = kbdTouch ? *kbdTouch : Touch::preset(1);
+  const Src &src = srcs_[s - 1u];
+  const SongGraph &sg = m_.songGraph();
+  for (int i = 0; i < kMaxSlots; ++i) {
+    const Channel *ch = sg.liveChannel(i);
+    if (!ch || !ch->hasInst) continue;
+    if (!accepts(inputs_[i], src)) continue;  // this layer listens to another keyboard / channel
+    const SlotPatch &c = m_.patch().slots[i];
+    if (n < c.spec.lowNote || n > c.spec.highNote) continue;
+    auto same = std::find_if(entries.begin(), entries.end(), [&](const Entry &e) { return e.ch == ch->id; });
+    if (same != entries.end()) {  // another source holds this note on this layer: one voice, held by both
+      same->holders.push_back(s);
+      continue;
+    }
+    Entry e;
+    if (!startSlot(i, *ch, c, n, vel, kbd, t, e)) continue;
+    e.own = true;
+    e.holders.push_back(s);
+    entries.push_back(std::move(e));
+  }
+  ++m_.stats_.notesOn;
+  notesChanged(t);
+  return true;
+}
+
+bool Perform::noteOffSrc(const NoteFrom &from, int note, double when) {
+  const std::uint16_t s = srcId(from);
+  if (!s) return noteOff(note, when);
+  return releaseSrc(s, std::clamp(note, 0, 127), when);
+}
+
+bool Perform::releaseSrc(std::uint16_t s, int n, double when) {
+  auto it = noteSrc_.find(n);
+  if (it == noteSrc_.end() || !has(it->second, s)) return true;  // not held by this source: nothing to do
+  std::vector<std::uint16_t> &ns = it->second;
+  drop(ns, s);
+  auto snd = sounding_.find(n);
+  const bool own = snd != sounding_.end() &&
+                   std::any_of(snd->second.begin(), snd->second.end(), [](const Entry &e) { return e.own; });
+  if (!own) {  // note-level netting (no filters): the last source's note-off is today's noteOff
+    if (!ns.empty()) return true;
+    noteSrc_.erase(it);
+    return noteOff(n, when);
+  }
+  noteInput(when);
+  const double t = tOf(when);
+  const std::uint16_t port = srcs_[s - 1u].port;
+  std::vector<Entry> &entries = snd->second;
+  for (std::size_t k = 0; k < entries.size();) {
+    Entry &e = entries[k];
+    if (e.own) drop(e.holders, s);
+    // the last source of the note releases whatever is left (holders are always among the note's sources)
+    const bool last = ns.empty() || (e.own && e.holders.empty());
+    if (!last) {
+      ++k;
+      continue;
+    }
+    Entry x = std::move(e);
+    entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(k));
+    // under this input's pedal only (a filtered song); with filters gone again, under the sustain as a whole
+    releaseEntry(x, n, t, routed_ ? portDown(port) : pedal_, routed_ ? port : std::uint16_t{0});
+  }
+  if (ns.empty()) {
+    noteSrc_.erase(it);
+    sounding_.erase(snd);
+    held_.erase(n);
+  }
+  ++m_.stats_.notesOff;
+  notesChanged(t);
+  return true;
+}
+
+bool Perform::sustainSrc(const NoteFrom &from, bool down, double when) {
+  const std::uint16_t p = portId(from.port);
+  if (!p) return sustain(down, when);
+  return sustainPort(p, down, when);
+}
+
+bool Perform::sustainPort(std::uint16_t p, bool down, double when) {
+  if (portDown(p) == down) return true;
+  if (!routed_) {  // controller.js updatePedal: the sustain is the OR of the inputs' pedals, sent when it changes
+    portPedal_[p - 1u] = down ? 1 : 0;
+    const bool any = anyPortDown();
+    return any == pedal_ ? true : sustain(any, when);
+  }
+  if (sleep_->hold(SleepCall{SleepCall::Sustain, 0, 0, down, false, Touch{}, p})) return true;
+  noteInput(when);
+  const double t = tOf(when);
+  portPedal_[p - 1u] = down ? 1 : 0;
+  const bool any = anyPortDown();
+  if (any != pedal_) {  // the pedal readout, pedal swell and quietFor follow the sustain as a whole
+    pedal_ = any;
+    if (any) pedalDownAt_ = t;
+    syncPedalSwell(t);
+  }
+  if (!down) releasePedaled(p, !any, t);
+  return true;
+}
+
+void Perform::releasePedaled(std::uint16_t port, bool sustainUp, double t) {
+  // this input's pedaled notes; with the sustain as a whole up, also those under it (pedalPort 0)
+  auto mine = [&](std::uint16_t owner) { return owner == port || (sustainUp && owner == 0); };
+  for (std::size_t k = 0; k < pedaled_.size();) {
+    if (!mine(pedaled_[k].pedalPort)) {
+      ++k;
+      continue;
+    }
+    const Entry e = pedaled_[k];
+    unpedal(k);
+    release(e, t);
+  }
+  for (auto &[ch, mo] : mono_) {
+    if (!(mo.pedalHold && mo.notes.empty() && mo.cur) || !mine(mo.pedalPort)) continue;
+    sendOff(ch, mo.curSn, t);
+    mo.cur = false;
+    mo.pedalHold = false;
+  }
+}
+
+void Perform::repedal(double t) {
+  // filters came on: a note under an input's pedal that is up now (it went up while the sustain as a whole held)
+  // would wait for that input's next press; release it
+  for (std::size_t k = 0; k < pedaled_.size();) {
+    const std::uint16_t o = pedaled_[k].pedalPort;
+    if (o == 0 || portDown(o)) {
+      ++k;
+      continue;
+    }
+    const Entry e = pedaled_[k];
+    unpedal(k);
+    release(e, t);
+  }
+  for (auto &[ch, mo] : mono_) {
+    if (!(mo.pedalHold && mo.notes.empty() && mo.cur) || mo.pedalPort == 0 || portDown(mo.pedalPort)) continue;
+    sendOff(ch, mo.curSn, t);
+    mo.cur = false;
+    mo.pedalHold = false;
+  }
+}
+
+void Perform::setLayerInputs(const yyjson_val *cinputs, double when) {
+  yyjson_val *arr = const_cast<yyjson_val *>(cinputs);
+  bool any = false;
+  for (int i = 0; i < kMaxSlots; ++i) {
+    LayerInput in;
+    yyjson_val *v = yyjson_is_arr(arr) ? yyjson_arr_get(arr, static_cast<std::size_t>(i)) : nullptr;
+    if (v && yyjson_is_obj(v)) {
+      if (yyjson_val *k = yyjson_obj_get(v, "keyboard"); yyjson_is_str(k)) in.keyboard = yyjson_get_str(k);
+      if (in.keyboard.size() > 256) in.keyboard.clear();  // not a device name: Any
+      if (yyjson_val *c = yyjson_obj_get(v, "channel"); yyjson_is_num(c)) {
+        const double d = yyjson_get_num(c);
+        if (d >= 1 && d <= 16 && d == std::floor(d)) in.channel = static_cast<int>(d);
+      }
+    }
+    any = any || !in.any();
+    inputs_[i] = std::move(in);
+  }
+  const bool was = routed_;
+  routed_ = any;
+  if (routed_ && !was) repedal(tOf(when));
 }
 
 // ---- mono (audio.js _monoTarget / _monoSwitch / _monoOn / _monoOff) ----------------------------------------------
@@ -429,7 +704,7 @@ void Perform::monoOn(const Channel &c, int phys, int sn, double v, int vel, doub
   if (!M.cur || M.curPhys != target.phys || M.pedalHold) monoSwitch(c.id, target, t);
 }
 
-void Perform::monoOff(std::uint32_t ch, int phys, double t) {
+void Perform::monoOff(std::uint32_t ch, int phys, double t, bool pedalDown, std::uint16_t port) {
   Mono &M = mono(ch);
   M.notes.erase(std::remove_if(M.notes.begin(), M.notes.end(), [phys](const MonoNote &x) { return x.phys == phys; }),
                 M.notes.end());
@@ -442,8 +717,9 @@ void Perform::monoOff(std::uint32_t ch, int phys, double t) {
     monoSwitch(ch, target, t);
     return;
   }
-  if (pedal_ && cfg->sustain) {
+  if (pedalDown && cfg->sustain) {
     M.pedalHold = true;  // the pedal only defers the final release
+    M.pedalPort = port;  // KBD: whose pedal (0 = the sustain)
     const double hold = cfg->pedalHold;
     if (std::isfinite(hold) && hold > 0) {  // a numeric pedalHold fades the held mono note too
       const std::uint32_t gen = M.gen, cur = M.curId;
@@ -481,6 +757,8 @@ void Perform::allNotesOff(double when) {
   unpedalAll();
   held_.clear();
   std::fill(std::begin(holders_), std::end(holders_), std::uint8_t{0});  // W3A T07 O7 (controller panic clears too)
+  noteSrc_.clear();  // KBD (D42): every source's notes and pedal (controller panic clears heldBySrc / pedalBySrc)
+  std::fill(portPedal_.begin(), portPedal_.end(), char{0});
   pedal_ = false;
   syncPedalSwell(t);
   swellActive_ = 0;
@@ -617,6 +895,18 @@ bool Model::noteOff(int note, double when) {
 }
 bool Model::sustain(bool down, double when) {
   return perf_->sustain(down, when);
+}
+bool Model::noteOnSrc(const NoteFrom &from, int note, int vel, double when, const yyjson_val *touch) {
+  return perf_->noteOnSrc(from, note, vel, when, touch);  // INTERFACE-CHANGE(KBD, D42)
+}
+bool Model::noteOffSrc(const NoteFrom &from, int note, double when) {
+  return perf_->noteOffSrc(from, note, when);
+}
+bool Model::sustainSrc(const NoteFrom &from, bool down, double when) {
+  return perf_->sustainSrc(from, down, when);
+}
+void Model::setLayerInputs(const yyjson_val *inputs, double when) {
+  perf_->setLayerInputs(inputs, when);
 }
 void Model::pitchBend(double x, double when) {
   perf_->pitchBend(x, when);

@@ -30,7 +30,8 @@ constexpr ArgSpec kSet[] = {{"path", T::String, false}, {"value", T::Any, false}
 constexpr ArgSpec kSong[] = {{"transpose", T::Int, false},       {"routing", T::Object, false},
                              {"tempo", T::NumberOrNull, false},  {"timeSig", T::String, false},
                              {"newBar", T::Bool, false},         {"key", T::Object, false},
-                             {"when", T::Number, false}};
+                             {"when", T::Number, false},
+                             {"inputs", T::Array, false}};  // INTERFACE-CHANGE(KBD, D42): layer filters (minor 6)
 constexpr ArgSpec kDrone[] = {{"key", T::Object, false},
                               {"config", T::Object, false},
                               {"files", T::Array, false},
@@ -46,7 +47,8 @@ constexpr ArgSpec kPlay[] = {{"e", T::Enum, true, "on|off|pedal|wheel|bend|swell
                              {"x", T::Number, false},
                              {"start", T::Bool, false},
                              {"seconds", T::Number, false},
-                             {"when", T::Number, false}};
+                             {"when", T::Number, false},
+                             {"from", T::Object, false}};  // INTERFACE-CHANGE(KBD, D42): {port, keyboard?, channel?}
 constexpr ArgSpec kClick[] = {{"action", T::Enum, true, "start|stop|config"},
                               {"countIn", T::Int, false},
                               {"quietAfter", T::Bool, false},

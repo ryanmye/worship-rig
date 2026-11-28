@@ -80,6 +80,22 @@ struct Touch {
   double at(double vel127) const;
 };
 
+/** INTERFACE-CHANGE(KBD, D42): where a note or a pedal came from (`play {from}`): the input (the controller's input
+ *  id; 'kb' / 'ui' for the computer keys), the keyboard's device name (what a layer's Keyboard matches) and the MIDI
+ *  channel 1..16 (0 = none). The pedal belongs to the input (port); notes to the input and channel. */
+struct NoteFrom {
+  std::string port, keyboard;
+  int channel = 0;
+};
+
+/** KBD (D42): a layer's input filter (`song {inputs}`), as the controller sends it: an empty keyboard = any keyboard
+ *  (also a named one that is not connected: the controller's fallback), channel 0 = any channel. */
+struct LayerInput {
+  std::string keyboard;
+  int channel = 0;
+  bool any() const { return keyboard.empty() && channel == 0; }
+};
+
 class Perform {
  public:
   explicit Perform(Model &m);
@@ -102,6 +118,27 @@ class Perform {
   bool noteOnTouch(int note, int vel, double when, const Touch *kbd);
   bool noteOff(int note, double when);
   bool sustain(bool down, double when);
+
+  // ---- KBD (D42): notes and pedals with a source (perform.cpp "per-source notes") ---------------------------------
+  // The controller sends every source's note-on / note-off and every input's pedal (it no longer nets them itself
+  // when the engine has `noteSource`); the netting is here:
+  //   - no layer filter set (every layer on Any): note-level netting across sources, exactly controller.js
+  //     heldCount / updatePedal (the first source's note-on plays, the last note-off releases, the sustain is the OR
+  //     of the inputs' pedals) through the unchanged noteOnTouch / noteOff / sustain: today's sound bit for bit;
+  //   - a filter set: a source plays only the layers that accept it; a layer's voice of a note lives while any
+  //     accepting source holds it (the same note on two keyboards never cuts itself off), and a note let go goes
+  //     under its own input's pedal only.
+  bool noteOnSrc(const NoteFrom &from, int note, int vel, double when, const yyjson_val *touch);
+  bool noteOffSrc(const NoteFrom &from, int note, double when);
+  bool sustainSrc(const NoteFrom &from, bool down, double when);
+  /** `song {inputs}`: one entry per slot (null / absent / {} = Any). A switch to filtered re-checks the pedaled
+   *  notes, so none is left under a pedal that no longer holds it. */
+  void setLayerInputs(const yyjson_val *inputs, double when);
+  bool routed() const { return routed_; }
+  const LayerInput &layerInput(int slot) const { return inputs_[slot]; }
+  /** Sources (input + channel) holding a note through the source path. */
+  std::size_t sourcesHolding(int note) const;
+
   void allNotesOff(double when);
   void fadeOutAll(double seconds, double when);
   void noteInput(double when);
@@ -159,6 +196,17 @@ class Perform {
     std::uint32_t ch = 0;  // SongGraph channel id
     bool mono = false;
     std::uint32_t hold = 0;  // pedalHold timer token (0 = none)
+    // KBD (D42): `own` = this layer's voice has its own holders (sources, made by a filtered note-on); otherwise every
+    // source holding the note holds it (note-level netting). pedalPort = the input whose pedal holds it (0 = the
+    // sustain as a whole, today's rule).
+    bool own = false;
+    std::uint16_t pedalPort = 0;
+    std::vector<std::uint16_t> holders;
+  };
+  struct Src {  // KBD: one source = input + channel
+    std::uint16_t port;
+    std::string keyboard;
+    int channel;
   };
   struct MonoNote {
     int phys, sn;
@@ -172,6 +220,7 @@ class Perform {
     bool pedalHold = false;
     std::uint32_t gen = 0;    // a reset (allNotesOff / fadeOutAll) makes a fresh object: stale timers see a new gen
     std::uint32_t curId = 0;  // identity of `cur` (JS object identity: every switch makes a new one)
+    std::uint16_t pedalPort = 0;  // KBD: the input whose pedal defers the final release (0 = the sustain)
   };
   struct WheelGlide {
     double from = 0, to = 0, t0 = 0, dur = 0;
@@ -194,6 +243,21 @@ class Perform {
   const SlotPatch *cfgOf(std::uint32_t ch) const;
   std::string kindOf(std::uint32_t ch) const;
   void release(const Entry &e, double t);
+  /** One slot of a note-on (audio.js noteOn's loop body after the split check): false = skipped (out of range). */
+  bool startSlot(int i, const Channel &ch, const SlotPatch &c, int n, int vel, const Touch &kbd, double t, Entry &e);
+  /** One entry of a note-off (audio.js noteOff's loop body): mono, under the pedal, or released. */
+  void releaseEntry(Entry &e, int n, double t, bool pedalDown, std::uint16_t port);
+  // KBD (D42) internals; `src` / `port` are interned ids (1-based; 0 = none)
+  std::uint16_t srcId(const NoteFrom &f);
+  std::uint16_t portId(const std::string &port);
+  bool portDown(std::uint16_t port) const;
+  bool anyPortDown() const;
+  bool accepts(const LayerInput &in, const Src &s) const;
+  bool pressFiltered(std::uint16_t src, int note, int vel, double when, const Touch *kbd);
+  bool releaseSrc(std::uint16_t src, int note, double when);
+  bool sustainPort(std::uint16_t port, bool down, double when);
+  void releasePedaled(std::uint16_t port, bool sustainUp, double t);
+  void repedal(double t);
   /** NoteOff of sounding note `sn` on channel `ch` at t, to the unit that holds it AT t (T13 review O4). */
   void sendOff(std::uint32_t ch, int sn, double t);
   void pedalHold(Entry &e, double t);
@@ -201,7 +265,7 @@ class Perform {
   void unpedalAll();
   Mono &mono(std::uint32_t ch);
   void monoOn(const Channel &c, int phys, int sn, double v, int vel, double t);
-  void monoOff(std::uint32_t ch, int phys, double t);
+  void monoOff(std::uint32_t ch, int phys, double t, bool pedalDown, std::uint16_t port);
   void monoSwitch(std::uint32_t ch, const MonoNote &target, double t);
   bool monoTarget(std::uint32_t ch, const SlotPatch &cfg, MonoNote &out);
   void resetMono();
@@ -250,6 +314,15 @@ class Perform {
   bool tapeHeld_ = false, pedalSwell_ = false;
   std::unique_ptr<Sleep> sleep_;  // W3A
   std::uint8_t holders_[128] = {};  // W3A T07 O7: NoteSrc bits holding each physical pitch
+  // KBD (D42): layer filters, interned sources / inputs, the sources holding each note, each input's pedal
+  LayerInput inputs_[kMaxSlots];
+  bool routed_ = false;  // a filter on any slot
+  std::vector<Src> srcs_;
+  std::map<std::string, std::uint16_t> srcIndex_;  // port '\x1f' channel -> id
+  std::vector<std::string> ports_;
+  std::map<std::string, std::uint16_t> portIndex_;
+  std::vector<char> portPedal_;                      // by port id - 1
+  std::map<int, std::vector<std::uint16_t>> noteSrc_;  // physical note -> sources holding it (press order)
 };
 
 /** SongGraph -> perform (song.cpp): |bend| in morph mode (audio.js _morphFor). */

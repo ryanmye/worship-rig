@@ -12,6 +12,7 @@
 #include "drone/drone_service.h"  // T16: config {droneFreeze}
 #include "model/param_read.h"  // INTERFACE-CHANGE(CORE2B): get param
 #include "model/patch.h"
+#include "model/perform.h"  // KBD (D42): NoteFrom
 #include "model/song.h"  // CORE3: whenBuilt, prebuild
 #include "params/params.h"
 #include "samples/cache_service.h"  // CORE2A: preloadAsync, the prepare reply after its samples decoded
@@ -110,13 +111,16 @@ void opHello(Engine &e, const Req &r) {
   // control loop, a realtime `prepare` answered once its samples are decoded. CORE3 (no shape change either): the
   // synth / organ units of a realtime `prepare` are built off the control loop (the reply waits for them too), and
   // a pinned `cache preload` also prebuilds its songs' synth / organ units in the background.
-  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 5).kv("engine", rig_version_string());
+  // INTERFACE-CHANGE(KBD, D42): minor 6 = `play {from}` (a note's / pedal's source) and `song {inputs}` (layer
+  // keyboard / channel filters), capability "noteSource"
+  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 6).kv("engine", rig_version_string());
   j.key("caps").beginArray().elemStr("when").elemStr("testVoice").elemStr("meters").elemStr("rta");
   j.elemStr("polyphony").elemStr("bufferFrames").elemStr("slots16");
   j.elemStr("voiceLimit");  // D4 (additive, minor 2)
   j.elemStr("droneFreeze");  // D5 / T16 (additive, minor 3)
   j.elemStr("dynamicRange");  // T12 O1 / UIB (additive, minor 4)
   j.elemStr("getParam");  // INTERFACE-CHANGE(CORE2B) (additive, minor 5)
+  j.elemStr("noteSource");  // INTERFACE-CHANGE(KBD, D42) (additive, minor 6)
   if (e.model().service(RecService::kName)) j.elemStr("rec");
   j.endArray();
   j.kv("sampleRate", e.sampleRate()).kv("seed", e.seed()).end();
@@ -251,6 +255,21 @@ void opSet(Engine &e, const Req &r) {
   ok(e, r, s.status == SetResult::Applied ? "{\"applied\":true}" : "{\"applied\":false}");
 }
 
+/** INTERFACE-CHANGE(KBD, D42): `play {from: {port, keyboard?, channel?}}` on on / off / pedal. False = absent or
+ *  without a port (the source-less call, as before). */
+bool getFrom(yyjson_val *o, NoteFrom &f) {
+  yyjson_val *v = yyjson_obj_get(o, "from");
+  if (!v || !yyjson_is_obj(v)) return false;
+  const char *port = getStr(v, "port");
+  if (!port || !*port) return false;
+  f.port = port;
+  const char *kb = getStr(v, "keyboard");
+  f.keyboard = kb ? kb : "";
+  const double ch = getNum(v, "channel", 0);
+  f.channel = ch >= 1 && ch <= 16 && ch == std::floor(ch) ? static_cast<int>(ch) : 0;
+  return true;
+}
+
 void opPlay(Engine &e, const Req &r) {
   const char *ev = getStr(r.m, "e");
   if (!ev) return fail(e, r, "bad-request", "play: e required");
@@ -258,16 +277,21 @@ void opPlay(Engine &e, const Req &r) {
   const double when = getWhen(r.m);
   bool done = false;
   Model &m = e.model();
-  if (k == "on")
-    done = m.noteOn(static_cast<int>(getNum(r.m, "n", 60)), static_cast<int>(getNum(r.m, "vel", 100)), when,
-                    yyjson_obj_get(r.m, "touch"));
-  else if (k == "off")
-    done = m.noteOff(static_cast<int>(getNum(r.m, "n", 60)), when);
-  else if (k == "panic") {
+  NoteFrom from;
+  const bool src = (k == "on" || k == "off" || k == "pedal") && getFrom(r.m, from);
+  if (k == "on") {
+    const int n = static_cast<int>(getNum(r.m, "n", 60)), vel = static_cast<int>(getNum(r.m, "vel", 100));
+    done = src ? m.noteOnSrc(from, n, vel, when, yyjson_obj_get(r.m, "touch"))
+               : m.noteOn(n, vel, when, yyjson_obj_get(r.m, "touch"));
+  } else if (k == "off") {
+    const int n = static_cast<int>(getNum(r.m, "n", 60));
+    done = src ? m.noteOffSrc(from, n, when) : m.noteOff(n, when);
+  } else if (k == "panic") {
     m.panic(when);
     done = true;
   } else if (k == "pedal") {  // bool-returning skeletons answer {ok:false} until T14 implements them
-    done = m.sustain(yyjson_is_true(yyjson_obj_get(r.m, "down")), when);
+    const bool down = yyjson_is_true(yyjson_obj_get(r.m, "down"));
+    done = src ? m.sustainSrc(from, down, when) : m.sustain(down, when);
   } else if (k == "wheel") {
     const char *src = getStr(r.m, "src");
     done = m.setWheel(src ? src : "mod", getNum(r.m, "value", 0.0), when, getNum(r.m, "glide", 0.0));
@@ -344,6 +368,8 @@ void opSong(Engine &e, const Req &r) {  // contract order: transpose, routing, t
   if (const char *sig = getStr(r.m, "timeSig")) m.setTimeSig(sig, yyjson_is_true(yyjson_obj_get(r.m, "newBar")));
   if (yyjson_val *k = yyjson_obj_get(r.m, "key"); k && yyjson_is_obj(k))
     m.setKeyContext(static_cast<int>(getNum(k, "pc", 0)), yyjson_is_true(yyjson_obj_get(k, "minor")));
+  // INTERFACE-CHANGE(KBD, D42): engine.setLayerInputs (one entry per slot; null = Any), after the contract's order
+  if (yyjson_val *v = yyjson_obj_get(r.m, "inputs"); v && yyjson_is_arr(v)) m.setLayerInputs(v, when);
   ok(e, r, "{}");
 }
 

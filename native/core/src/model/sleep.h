@@ -29,6 +29,8 @@ struct SleepCall {
   bool down = false;
   bool hasTouch = false;  // noteOn's {touch}, compiled at queue time (JS compiles it at replay: same curve)
   Touch touch;
+  // KBD (D42): a filtered call's interned source (NoteOn / NoteOff) or input (Sustain); 0 = the source-less call
+  std::uint16_t src = 0;
 };
 
 class Sleep {

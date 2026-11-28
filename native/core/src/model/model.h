@@ -28,6 +28,7 @@ namespace rig {
 
 class JsonOut;
 class SongGraph;  // INTERFACE-CHANGE(T13): model/song.h (song + graph policy state, T13-owned)
+struct NoteFrom;  // INTERFACE-CHANGE(KBD, D42): model/perform.h (a note's / pedal's source)
 class Perform;    // INTERFACE-CHANGE(T14): model/perform.h (notes, pedal, mono, wheels, bend: T14-owned)
 
 /** What the Model needs from the engine. Implemented by Engine. */
@@ -133,6 +134,11 @@ class Model {
   bool noteOn(int note, int vel, double when, const yyjson_val *touch = nullptr);
   bool noteOff(int note, double when);
   bool sustain(bool down, double when);
+  // INTERFACE-CHANGE(KBD, D42): `play {from}` (a note's / pedal's source) and `song {inputs}` (layer filters)
+  bool noteOnSrc(const NoteFrom &from, int note, int vel, double when, const yyjson_val *touch = nullptr);
+  bool noteOffSrc(const NoteFrom &from, int note, double when);
+  bool sustainSrc(const NoteFrom &from, bool down, double when);
+  void setLayerInputs(const yyjson_val *inputs, double when);
   void pitchBend(double x, double when);
   bool setWheel(std::string_view source, double value, double when, double glide);
   bool swell(int start /* -1 toggle */, double when);

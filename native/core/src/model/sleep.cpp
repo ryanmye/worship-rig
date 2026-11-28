@@ -106,13 +106,15 @@ bool Sleep::wake(double ramp) {
 void Sleep::replay(const SleepCall &c, double t) {
   switch (c.kind) {
     case SleepCall::NoteOn:
-      p_.noteOnTouch(c.note, c.vel, t, c.hasTouch ? &c.touch : nullptr);
+      if (c.src) p_.pressFiltered(c.src, c.note, c.vel, t, c.hasTouch ? &c.touch : nullptr);  // KBD (D42)
+      else p_.noteOnTouch(c.note, c.vel, t, c.hasTouch ? &c.touch : nullptr);
       break;
     case SleepCall::NoteOff:
       p_.noteOff(c.note, t);
       break;
     case SleepCall::Sustain:
-      p_.sustain(c.down, t);
+      if (c.src) p_.sustainPort(c.src, c.down, t);  // KBD (D42)
+      else p_.sustain(c.down, t);
       break;
   }
 }
