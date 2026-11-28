@@ -1,4 +1,5 @@
-fdlibm notice for js_tanh.cpp (Math.tanh and its expm1, ported from fdlibm 5.3 / glibc 2.39 s_tanh.c, s_expm1.c):
+fdlibm notice for js_tanh.cpp (Math.tanh and its expm1, ported from fdlibm 5.3 / glibc 2.39 s_tanh.c, s_expm1.c)
+and dsp/compressor.cpp's log10f (glibc 2.39 e_log10f.c, the same notice):
 
 ====================================================
 Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
