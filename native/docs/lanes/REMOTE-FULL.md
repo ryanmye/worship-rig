@@ -909,3 +909,19 @@ page core)"). What later steps must keep:
 - Not done: N5-2 has no IPv6 test (this box has one v6 loopback address); the reviewer's PoC 2 / 3 in
   `round5/client.test.mjs` replay the old main.js logic / drive the store without a base, so they still print the
   old outcome by design. Their fixed counterparts are `test/unit/remote/round5.test.mjs`.
+
+### Round-6 review fixes (lane-fullpage-fix6, 2026-11-29)
+
+REVIEW-6's S6-1 and N6-1–N6-3 are fixed; see CONTRACT_CHANGES "Full remote: round-6 review fixes". Notes for later
+steps:
+- **Healthy transfers** (S6-1):
+  - With the full page on, a response moving at ≥ 16 KB/s, or in its first second, is never forced out. The
+    newcomer is refused instead.
+  - The full page boots through `boot.js`, which reloads once if a module fails to load.
+  - Steps 6–7 load their views through main.js's graph, or through their own dynamic imports. A failed
+    *dynamic* import after boot is theirs to retry.
+  - The trade-off is Ryan's call (see the report): an unpaired reader paying ≥ 16 KB/s per socket can still keep
+    newcomers out. Trusted reconnects keep their overflow sockets.
+- **Trust ends** (N5-4, N6-3): after 12 h without a message, and in any case 24 h after Allow. Settings (step 8)
+  could show "Full access since …".
+- **Dedupe** (N6-2): only with the native `from.session`. Without it nothing is deduped.

@@ -11530,3 +11530,43 @@ not touched.
     year-long immutable cache. The sha is the commit the core was built from: package-release.sh builds the core and
     copies app/ from the same tree, so a release gets a new URL. A dev build with uncommitted app/ edits keeps its
     URL, so reload with the cache cleared.
+
+## Full remote: round-6 review fixes
+
+REVIEW-6 (0 blockers; S6-1; nits N6-1–N6-3), on lane-fullpage-fix6 from dfdc61c. The feature is still off by
+default. With v2 off, v1 and the basic page are unchanged.
+- **S6-1** (`remote_server.cpp`, full page on only):
+  - Each socket samples its response's send rate about once a second (`Client::noteSent`, `healthy`, `slow`).
+  - "Healthy" means it moved ≥ `kHealthyBps` (16 KB/s) over the last 1–2 s, or it is in its first
+    `kHealthyGraceMs` (1 s).
+  - Forced eviction (`fullVictim` step 2) never takes a healthy transfer. With only healthy ones left, the
+    newcomer is refused (closed unanswered, as when nothing could make room), so a live page load is never cut
+    mid-module.
+  - A response past its first second dripping under 16 KB/s is evictable, as a stalled one is.
+  - Cost of the trade: holding newcomers out now takes ≥ 16 KB/s of real reading per held socket (12 sockets,
+    ≥ 192 KB/s). Trusted devices keep their overflow sockets.
+  - `ServerTimeouts.sendBufferBytes` (tests) sets SO_SNDBUF on accepted sockets, so loopback drains like Wi-Fi.
+- **S6-1** (page): `app/remote/full/boot.js` (new) imports main.js. If any module of the graph fails to load, it
+  reloads the page once, guarded by sessionStorage `worship-rig.remote.full.reloaded`, which a good load clears. A
+  second failure shows "The remote did not load completely" with Try again and Basic page links. Without
+  sessionStorage there is no reload. `index.html` now loads boot.js (one line).
+- **N6-1**: `removed` / `forgotten` end reasons have their own log (`endedFinalLog_`, the newest
+  `kEndedFinalMax` 256, cleared by stop); `evicted` keeps the 64-entry one (`kEndedMax`). A pairing flood that
+  evicts can no longer push out a Remove's reason.
+- **N6-2**: remote-host dedupes only a `from` that carries `session`. One without (an older native build) is
+  processed with no dedupe at all, PANIC included: keyed per device alone, a reloaded page's ids could be answered
+  from the previous page's acks. Retries only ever go on the same socket, so nothing relies on cross-socket
+  dedupe.
+- **N6-3**: `V2Limits.trustedMaxMs` (default 24 h; 0 = off). A trusted device drops to control that long after
+  Allow, however busy it is (a page left open pings every 10 s), and its sockets get
+  `{"t":"tier","tier":"control"}`. Full access again needs a new Allow. `Device::trustedSince`;
+  `Registry::dropIdleTrust` applies both limits.
+- **Numbers** (Linux, g++ release): hostkit-remote-round6, 3 cases:
+  - S6-1 with a 4 KB send buffer: 12 readers at ~256 KB/s from 3 addresses; the newcomer is refused and no transfer
+    is cut. A reader that stops gives way after `kStallMs`, and the page load's 6 MB files arrive whole. Without the
+    fix the same test cuts a page-load socket.
+  - N6-1: 90 pairings, and the removed token still closes 4001 `removed`.
+  - N6-3: a fake clock, 10 s.
+
+  The round-5 B5-1 test now pairs after the 1 s grace: a mid-file reader that moves nothing is evictable from then
+  on. All remote suites: 151 cases / 4603 assertions. node test/unit/remote: 124; remote-full: 10/10.
