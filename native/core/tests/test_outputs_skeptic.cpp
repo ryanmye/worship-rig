@@ -123,6 +123,30 @@ void notes(Eng &e, double on, double off) {
 }  // namespace
 
 TEST_SUITE("outputs-skeptic") {
+  TEST_CASE("everything on Main with the drone and the click: 16 channels = 2 bit-for-bit, 3-16 silent") {
+    Eng two(2), sixteen(16);
+    std::vector<std::vector<float>> a, b;
+    for (Eng *e : {&two, &sixteen}) {
+      e->start();
+      e->song(patch2("", "1"));
+      e->call(R"({"v":1,"op":"song","id":5,"tempo":120})");
+      e->call(R"({"v":1,"op":"drone","id":6,"config":{"mode":"synth","gain":0.25},"when":0})");
+      e->call(R"({"v":1,"op":"drone","id":7,"key":{"pc":2,"minor":false},"when":0})");
+      e->call(R"({"v":1,"op":"click","action":"config","id":9,"level":0.3,"output":"main"})");
+      e->call(R"({"v":1,"op":"click","action":"start","id":10,"when":0.02})");
+      notes(*e, 0.05, 0.8);
+      e->render(static_cast<std::size_t>(std::lround(2.0 * kSr / 128)) * 128, e == &two ? a : b);
+      e->song(patch2("", ""));  // a second song (strips reused / retired), still all Main
+      notes(*e, 2.05, 2.5);
+      e->render(static_cast<std::size_t>(std::lround(2.0 * kSr / 128)) * 128, e == &two ? a : b);
+    }
+    REQUIRE(peak(a[0]) > 1e-3);
+    CHECK(std::memcmp(a[0].data(), b[0].data(), a[0].size() * sizeof(float)) == 0);
+    CHECK(std::memcmp(a[1].data(), b[1].data(), a[1].size() * sizeof(float)) == 0);
+    for (unsigned c = 2; c < 16; ++c) CHECK(peak(b[c]) == 0.0);
+    CHECK(sixteen.warnings("output") == 0);
+  }
+
   TEST_CASE("sums: layers on Main / Out 3-4, drone on Out 5-6, click on Out 7-8 = the 2-channel mix (1e-5)") {
     Eng two(2), eight(8);
     std::vector<std::vector<float>> a, b;
