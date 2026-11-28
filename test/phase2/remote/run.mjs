@@ -420,46 +420,208 @@ if (host) {
     await drag('panic', -60, 4);
     await sleep(300);
     assert.deepEqual(host.cmds.splice(0), [], 'a drag is a scroll, never a press');
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.evaluate(() => { document.getElementById('ctl').scrollTop = 0; });
     await page.tap('#nextSong');
     assert.deepEqual(await host.takeCmds(1), [{ v: 1, type: 'nextSong', via: 'remote' }]);
     await ctx.close();
   });
 
-  await T('B1: PANIC on screen without scrolling (320x372, 320x460, 375x553, 568x212), long names, Lock', async () => {
-    for (const locked of [false, true]) {
-      host.state({ current: { id: 'a', name: LONG, key: 'A' }, locked,
-        scene: { n: 0, count: 3, name: 'Bridge (soft, then build to the end)' } });
-      for (const [width, height] of [[320, 372], [320, 460], [375, 553], [568, 212]]) {
-        const { ctx, page } = await paired({ viewport: { width, height } });
-        await waitText(page, 'snap', /^Bridge/);
-        if (locked) await page.waitForFunction(() => !/hidden/.test(document.getElementById('locked').className));
-        const where = `${width}x${height} locked=${locked}`;
-        const r = await page.evaluate(() => {
-          const p = document.getElementById('panic').getBoundingClientRect();
-          const hit = document.elementFromPoint(p.left + p.width / 2, p.top + p.height / 2);
-          const song = document.getElementById('song').getBoundingClientRect();
-          return { top: p.top, bottom: p.bottom, hit: hit && hit.id, songH: song.height };
-        });
-        assert.ok(r.top >= 0 && r.bottom <= height, `${where}: PANIC ${r.top}..${r.bottom} on screen`);
-        assert.equal(r.hit, 'panic', `${where}: nothing covers PANIC`);
-        assert.ok(r.songH <= 66, `${where}: the song name is at most 2 lines (${r.songH} px)`);
-        assert.equal(await textOf(page, 'song'), LONG.slice(0, 80), 'the whole (cut) name is still the text');
-        // scrolled to the end, the last row sits above PANIC's bar, not behind it
-        const last = await page.evaluate(() => {
-          window.scrollTo(0, document.documentElement.scrollHeight);
-          return { drone: document.getElementById('drone').getBoundingClientRect().bottom,
-            bar: document.getElementById('bar').getBoundingClientRect().top };
-        });
-        assert.ok(last.drone <= last.bar + 0.5, `${where}: the drone row clears the bar (${last.drone}, ${last.bar})`);
-        if (width === 320 && height === 372) {
-          await page.evaluate(() => window.scrollTo(0, 0));
-          await page.screenshot({ path: path.join(SHOTS, `remote-320x372${locked ? '-locked' : ''}.png`) });
+  await T('B1 + R2: PANIC on screen, the document never scrolls, nothing under the bar (6 sizes, Lock, note)',
+    async () => {
+      const SIZES = [[320, 372], [320, 460], [320, 521], [375, 553], [414, 622], [568, 212]];
+      for (const locked of [false, true]) {
+        host.state({ current: { id: 'a', name: LONG, key: 'A' }, locked,
+          scene: { n: 0, count: 3, name: 'Bridge (soft, then build to the end)' } });
+        for (const [width, height] of SIZES) {
+          const { ctx, page } = await paired({ viewport: { width, height } });
+          await waitText(page, 'snap', /^Bridge/);
+          if (locked) await page.waitForFunction(() => !/hidden/.test(document.getElementById('locked').className));
+          await page.evaluate(() => {
+            document.getElementById('note').textContent = 'The Mac isn’t ready yet. A long note that could wrap';
+          });
+          const where = `${width}x${height} locked=${locked}`;
+          const r = await page.evaluate(() => {
+            const p = document.getElementById('panic').getBoundingClientRect();
+            const hit = document.elementFromPoint(p.left + p.width / 2, p.bottom - 3); // its lowest strip too
+            const ctl = document.getElementById('ctl');
+            return { top: p.top, bottom: p.bottom, hit: hit && hit.id, doc: document.documentElement.scrollHeight,
+              songH: document.getElementById('song').getBoundingClientRect().height,
+              fits: ctl.scrollHeight <= ctl.clientHeight + 1, ctlBottom: ctl.getBoundingClientRect().bottom,
+              bar: document.getElementById('bar').getBoundingClientRect().top };
+          });
+          assert.ok(r.top >= 0 && r.bottom <= height, `${where}: PANIC ${r.top}..${r.bottom} on screen`);
+          assert.equal(r.hit, 'panic', `${where}: nothing covers PANIC`);
+          assert.ok(r.doc <= height, `${where}: the document doesn't scroll (${r.doc} px)`);
+          assert.ok(r.ctlBottom <= r.bar + 0.5, `${where}: the controls end above the bar`);
+          assert.ok(r.songH <= 66, `${where}: the song name is at most 2 lines (${r.songH} px)`);
+          if (height >= 460 && width < 568) assert.ok(r.fits, `${where}: the controls fit without scrolling`);
+          assert.equal(await textOf(page, 'song'), LONG.slice(0, 80), 'the whole (cut) name is still the text');
+          // the controls' own box scrolled to its end: Drone is fully visible and nothing covers it
+          const last = await page.evaluate(() => {
+            const ctl = document.getElementById('ctl');
+            ctl.scrollTop = ctl.scrollHeight;
+            const d = document.getElementById('drone').getBoundingClientRect();
+            const hit = document.elementFromPoint(d.left + d.width / 2, d.bottom - 2);
+            return { drone: d.bottom, bar: document.getElementById('bar').getBoundingClientRect().top,
+              hit: hit && hit.id, y: window.scrollY };
+          });
+          assert.ok(last.drone <= last.bar + 0.5, `${where}: Drone clears the bar (${last.drone}, ${last.bar})`);
+          assert.equal(last.hit, 'drone', `${where}: Drone can be pressed`);
+          assert.equal(last.y, 0, `${where}: the window itself never scrolled`);
+          if (width === 320 && height === 372) {
+            await page.evaluate(() => { document.getElementById('ctl').scrollTop = 0; });
+            await page.screenshot({ path: path.join(SHOTS, `remote-320x372${locked ? '-locked' : ''}.png`) });
+          }
+          if (width === 375) {
+            await page.screenshot({ path: path.join(SHOTS, `remote-375x553${locked ? '-L' : ''}.png`) });
+          }
+          await ctx.close();
         }
-        await ctx.close();
       }
-    }
+      host.state();
+    });
+
+  /** CDP touch helpers: fingers by id; each call sends the full set of fingers still down. */
+  function touchPad(cdp) {
+    const down = new Map();
+    const pts = () => [...down.entries()].map(([id, p]) => ({ x: p.x, y: p.y, id, radiusX: 5, radiusY: 5, force: 1 }));
+    return {
+      async start(id, x, y) {
+        down.set(id, { x, y });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pts() });
+      },
+      async move(id, x, y) {
+        down.set(id, { x, y });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pts() });
+      },
+      async end(id) {
+        down.delete(id);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: pts() });
+      },
+    };
+  }
+  const centreOf = (page, id) => page.$eval(`#${id}`, (el) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, top: r.top, bottom: r.bottom };
+  });
+
+  await T('R1 + R3: a resting thumb blocks no tap; PANIC survives a slide; a pinch on a button: nothing', async () => {
+    host.state({ scene: { n: 0, count: 3, name: 'Verse' } });
+    const { ctx, page } = await paired({ viewport: { width: 375, height: 553 } });
+    await waitText(page, 'status', 'Connected');
+    const pad = touchPad(await ctx.newCDPSession(page));
+    const p = await centreOf(page, 'panic');
+    const n = await centreOf(page, 'nextSong');
+    const settle = () => sleep(500);
+    host.cmds.splice(0);
+    // the skeptic's n1: a thumb resting at the screen's edge, then a tap on PANIC, then on Song ▶
+    await pad.start(1, 3, 200);
+    await pad.start(2, p.x, p.y);
+    await pad.end(2);
+    await pad.start(3, n.x, n.y);
+    await pad.end(3);
+    await pad.end(1);
+    await settle();
+    assert.deepEqual(host.cmds.splice(0).map((c) => c.type), ['panic', 'nextSong']);
+    await sleep(250); // past the Mac's PANIC coalescing (R7)
+    // R3: a hurried PANIC that slides 14 px, and one lifted 15 px below the button: both count
+    await pad.start(1, p.x, p.y - 10);
+    await pad.move(1, p.x, p.y + 4);
+    await pad.end(1);
+    await sleep(300);
+    await pad.start(1, p.x, p.y);
+    await pad.move(1, p.x + 30, p.bottom + 15);
+    await pad.end(1);
+    await settle();
+    assert.deepEqual(host.cmds.splice(0).map((c) => c.type), ['panic', 'panic']);
+    // …but a lift far away (60 px above the button) is not a press
+    await pad.start(1, p.x, p.y);
+    await pad.move(1, p.x, p.top - 60);
+    await pad.end(1);
+    // two fingers on the same Song ▶ (a pinch): nothing; a 14 px slide on Song ▶: nothing
+    await pad.start(1, n.x - 10, n.y);
+    await pad.start(2, n.x + 10, n.y);
+    await pad.end(2);
+    await pad.end(1);
+    await pad.start(1, n.x, n.y - 7);
+    await pad.move(1, n.x, n.y + 7);
+    await pad.end(1);
+    await settle();
+    assert.deepEqual(host.cmds.splice(0), []);
+    await ctx.close();
     host.state();
+  });
+
+  await T('R4: a pause in the page\'s timers (30 s, 60 s) doesn\'t drop a live WebSocket', async () => {
+    for (const gap of [30000, 60000]) {
+      const { ctx, page } = await newPage();
+      await page.clock.install();
+      let opens = 0;
+      page.on('websocket', () => { opens += 1; });
+      const { code } = await host.info();
+      await page.goto(`${origin}/#p=${code}`);
+      await waitText(page, 'status', 'Connected');
+      await sleep(1500);
+      await page.clock.fastForward(gap); // every due timer fires once, as after a suspension or a throttled minute
+      const seen = await watchStatus(page, async () => false, 2500);
+      assert.deepEqual(seen, ['Connected'], `${gap} ms: the status stayed`);
+      assert.equal(opens, 1, `${gap} ms: no reconnect`);
+      await ctx.close();
+    }
+  });
+
+  await T('R6: a command\'s last same-id retry lands while the Mac still remembers the id', async () => {
+    const num = (re, text) => Number((re.exec(text) || [])[1]);
+    const page = scripts[0][2];
+    const svc = fs.readFileSync(path.join(ROOT, 'native/core/src/hostkit/remote_service.h'), 'utf8');
+    const dedupe = num(/dedupeMs = (\d+);/, svc);
+    const [ack, cmd, tries, retry] = ['WS_ACK_MS', 'CMD_MS', 'CMD_TRIES', 'CMD_RETRY_MS']
+      .map((k) => num(new RegExp(`var ${k} = (\\d+);`), page));
+    assert.ok(dedupe > 0 && ack > 0 && cmd > 0 && tries > 0 && retry > 0, 'constants found');
+    const last = ack + tries * (cmd + retry);
+    assert.ok(last < dedupe - 1000, `last copy at ${last} ms vs dedupe ${dedupe} ms`);
+  });
+
+  await T('R7: PANICs pressed within 200 ms reach the Mac once; a later one again', async () => {
+    const { ctx, page } = await paired();
+    await waitText(page, 'status', /^Connected/);
+    await sleep(300);
+    host.cmds.splice(0);
+    await page.evaluate(() => {
+      const click = () => document.getElementById('panic').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      click();
+      click();
+      click();
+    });
+    await sleep(400);
+    await page.evaluate(() => {
+      document.getElementById('panic').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    await sleep(400);
+    assert.deepEqual(host.cmds.splice(0).map((c) => c.type), ['panic', 'panic']);
+    assert.equal(await textOf(page, 'note'), '', 'every press was acked ok');
+    await ctx.close();
+  });
+
+  await T('R10: a paired phone opening an old QR link stays paired (no pair screen)', async () => {
+    const h4 = await startHost(); // its own failure count: the other tests' wrong codes come from this IP too
+    try {
+      h4.state();
+      const { ctx, page } = await paired({ allow401: true }, h4);
+      await waitText(page, 'status', /^Connected/);
+      const { code } = await h4.info();
+      const wrong = code === '000000' ? '000001' : '000000';
+      await page.goto('about:blank');
+      await page.goto(`http://127.0.0.1:${h4.port}/#p=${wrong}`);
+      await page.waitForFunction(() => !/hidden/.test(document.getElementById('main').className));
+      await waitText(page, 'note', /QR code is old/);
+      await waitText(page, 'status', 'Connected');
+      assert.equal(await visible(page, 'pair'), false);
+      assert.equal(new URL(page.url()).hash, '');
+      await ctx.close();
+    } finally {
+      h4.stop();
+    }
   });
 
   await T('N10: with no snapshots the snapshot buttons are disabled and send nothing', async () => {
@@ -500,6 +662,8 @@ if (host) {
     await page.fill('#code', code);
     await page.waitForFunction(() => !/hidden/.test(document.getElementById('main').className));
     assert.equal(pairs, 3);
+    assert.notEqual(await page.evaluate(() => document.activeElement && document.activeElement.id), 'code',
+      'R8: no focus (and no keyboard) left in the hidden field');
     await ctx.close();
   });
 

@@ -9,14 +9,9 @@
 <meta name="referrer" content="no-referrer">
 <title>Worship Rig Remote</title>
 <!--
-  The browser remote (D34; native/docs/lanes/REMOTE.md §2.5). Served by the Mac app (rig_remote,
-  native/core/src/hostkit)
-  on the local network. One file: ES5 script and plain CSS, no modules, no build step, no web fonts, nothing loaded
-  from anywhere else (the server's CSP allows only this file's inline script and style). Targets: Safari on iOS 12
-  reliably, iOS 7 best effort, Android Chrome 50+. Song and snapshot names come from the Mac and are only ever set
-  with textContent. WebSocket first; after two sockets that open but never authenticate (or with no WebSocket) it
-  polls /api/state instead, and tries the WebSocket again every 30 s. PANIC is pinned to the bottom of the screen.
-  test/phase2/remote checks it parses as ES5 and uses none of the newer APIs listed there.
+  The browser remote (D34; native/docs/lanes/REMOTE.md §2.5), served by the Mac app (rig_remote) on the local network.
+  One file, ES5 and plain CSS, nothing loaded from elsewhere (the CSP allows only this file). Targets: iOS 12, iOS 7
+  best effort, Android Chrome 50+. Names from the Mac only ever go through textContent. test/phase2/remote checks it.
 -->
 <style>
 html, body { margin: 0; padding: 0; background: #101114; color: #eceae4; }
@@ -49,15 +44,18 @@ h1 { font-size: 15px; font-weight: 600; letter-spacing: 0.04em; text-transform: 
 .btn.on { background: #2f4a37; border-color: #4f7a5b; }
 .btn.down { background: #34373f; }
 .btn[disabled] { opacity: 0.35; }
-/* PANIC is pinned to the bottom so it is on screen at any height, with any name and with Lock shown (B1); the
-   control screen's padding keeps the last row above it */
-#main { padding-bottom: 124px; }
-.bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: #101114;
-  border-top: 1px solid #24262c; padding: 4px 14px 10px; }
+/* the control screen fills the window and never scrolls the document: the controls scroll in their own box above
+   PANIC's bar (R2). A scrolling document makes iOS Safari shrink its bars, and then a tap in the bottom ~44 px only
+   brings them back (WebKit bug 194235): PANIC's first press would be lost. Nothing can sit under the bar either. */
+#main { position: fixed; top: 0; left: 0; right: 0; bottom: 0; }
+#ctl { position: absolute; top: 0; left: 0; right: 0; bottom: 113px; overflow-x: hidden; overflow-y: auto;
+  -webkit-overflow-scrolling: touch; }
+.bar { position: absolute; left: 0; right: 0; bottom: 0; height: 113px; z-index: 10; background: #101114;
+  border-top: 1px solid #24262c; padding: 4px 14px 10px; box-sizing: border-box; -webkit-box-sizing: border-box; }
 .barin { max-width: 452px; margin: 0 auto; }
 .panic { display: block; width: 100%; height: 76px; margin: 0; font-size: 26px; font-weight: 800;
   letter-spacing: 0.08em; color: #fff; background: #b3261e; border: 2px solid #e5544a; border-radius: 14px;
-  -webkit-appearance: none; font-family: inherit; cursor: pointer; }
+  -webkit-appearance: none; font-family: inherit; cursor: pointer; touch-action: none; }
 .panic.down { background: #8c1d17; }
 .note { font-size: 14px; color: #ef7d6e; min-height: 20px; margin: 10px 0 0; text-align: center; }
 .bar .note { font-size: 13px; height: 18px; min-height: 0; line-height: 18px; margin: 0 0 4px; white-space: nowrap;
@@ -68,8 +66,9 @@ input.code { display: block; width: 100%; box-sizing: border-box; -webkit-box-si
   border: 1px solid #3a3d45; border-radius: 12px; margin: 0 0 12px; font-family: inherit; -webkit-appearance: none;
   -webkit-user-select: text; user-select: text; }
 p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
-/* short screens (iPhone 4 / 5 with Safari's bars, landscape): compact, so the controls fit above PANIC */
-@media (max-height: 520px) {
+/* short screens (iPhone 4 / 5 / 6–8 / Plus with Safari's bars, landscape): compact, so the controls fit above PANIC
+   without scrolling from 320x460 up */
+@media (max-height: 640px) {
   .wrap { padding: 6px 12px 10px; }
   h1 { display: none; }
   .status { font-size: 13px; min-height: 18px; line-height: 18px; margin: 0 0 4px; }
@@ -79,8 +78,8 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
   .snap { font-size: 16px; line-height: 20px; max-height: 40px; margin: 0 0 8px; }
   .row { margin: 0 0 8px; }
   .btn { height: 48px; line-height: 48px; font-size: 16px; border-radius: 10px; }
-  #main { padding-bottom: 88px; }
-  .bar { padding: 2px 12px 6px; }
+  #ctl { bottom: 87px; }
+  .bar { height: 87px; padding: 2px 12px 6px; }
   .bar .note { height: 16px; line-height: 16px; font-size: 12px; margin: 0 0 2px; }
   .panic { height: 60px; font-size: 22px; }
 }
@@ -88,9 +87,8 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
 </head>
 <body>
 <div class="wrap">
-  <h1>Worship Rig Remote</h1>
-
   <div id="pair" class="hidden">
+    <h1>Worship Rig Remote</h1>
     <p class="help">Enter the 6-digit code shown on the Mac in Settings › Mac › Remote.</p>
     <input id="code" class="code" type="tel" maxlength="6" autocomplete="off" autocorrect="off" pattern="[0-9]*"
       inputmode="numeric" aria-label="Pairing code">
@@ -98,7 +96,10 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     <div id="pairNote" class="note" role="alert"></div>
   </div>
 
-  <div id="main" class="hidden">
+</div>
+<div id="main" class="hidden">
+  <div id="ctl"><div class="wrap">
+    <h1>Worship Rig Remote</h1>
     <div id="status" class="status" role="status"></div>
     <div id="locked" class="locked hidden">Locked on the Mac: only PANIC works.</div>
     <div class="label">Song</div>
@@ -117,11 +118,11 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     <div class="row">
       <button id="drone" class="btn wide" type="button">Drone</button>
     </div>
-    <div id="bar" class="bar"><div class="barin">
-      <div id="note" class="note" role="alert"></div>
-      <button id="panic" class="panic" type="button">PANIC</button>
-    </div></div>
-  </div>
+  </div></div>
+  <div id="bar" class="bar"><div class="barin">
+    <div id="note" class="note" role="alert"></div>
+    <button id="panic" class="panic" type="button">PANIC</button>
+  </div></div>
 </div>
 <script>
 (function () {
@@ -129,10 +130,18 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
   var TOKEN_KEY = 'worship-rig.remote.token';
   // timings (UI skeptic S3 / S4): the Mac answers a long poll within 10 s and pongs a ping at once
   var WS_PING_MS = 10000;    // ping an authenticated WebSocket this often
-  var WS_DEAD_MS = 25000;    // nothing heard for this long: the socket is dead (Wi-Fi gone, Mac asleep): reconnect
+  var WS_PONG_MS = 10000;    // a ping with nothing heard back for this long: the socket is dead (Wi-Fi gone, Mac
+                             // asleep): reconnect. Only an unanswered ping decides, never a gap in our own timers (R4)
+  var TICK_GAP_MS = 3000;    // a liveness tick this late: the page was paused (suspended, throttled): ping first
   var WS_OPEN_MS = 8000;     // a socket must open and authenticate this soon
   var WS_RETRY_MS = 30000;   // in poll mode, try the WebSocket again this often
   var CMD_MS = 8000;         // a command request with no answer is aborted, then retried with the same id
+  var CMD_TRIES = 3;         // HTTP tries for a command (PANIC: PANIC_HTTP_TRIES)
+  var CMD_RETRY_MS = 700;
+  // R6: a retry is only safe while the Mac still remembers the id (remote_service.h Limits::dedupeMs = 30 s): the
+  // last copy of a command may arrive up to WS_ACK_MS + CMD_TRIES * (CMD_MS + CMD_RETRY_MS) = 1.5 + 3 * 8.7 = 27.6 s
+  // after the first, inside 30 s. test/phase2/remote checks this sum against dedupeMs; keep them in step.
+  var WS_ACK_MS = 1500;      // no ack over the WebSocket this soon: the same id goes over HTTP
   var REQ_MS = 8000;         // any other short request
   var LONG_POLL_MS = 15000;  // a long poll (the Mac holds it 10 s)
   var MOVE_PX = 10;          // a touch that moves further is a scroll, not a tap (B1)
@@ -145,6 +154,7 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
   var mode = 'ws'; // 'ws' | 'poll'
   var lastHeard = 0; // the last message (or pong) on the current WebSocket
   var lastPing = 0;
+  var lastTick = 0;
   var pollXhr = null;
   var pollFails = 0;
   var reconnectTimer = null; // the next WebSocket open
@@ -242,8 +252,15 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     setText($('pairNote'), message || '');
   }
 
+  /** The Mac doesn't know this phone's token (forgotten, evicted, the app restarted): drop it and pair again. */
+  function unpaired() {
+    setToken(null);
+    showPair('This phone isn’t paired any more. Enter the code again.');
+  }
+
   var pairing = false;
-  function pair(code) {
+  /** fromLink: the code came from a QR link; a phone that is paired already keeps its pairing if it fails (R10). */
+  function pair(code, fromLink) {
     if (pairing) return;
     pairing = true;
     lastSent = code;
@@ -253,9 +270,16 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
       if (st === 200 && data && data.token) {
         setToken(data.token);
         $('code').value = '';
+        // R8: no focus left in the hidden field: with the keyboard up, old iOS lays out the fixed screen wrongly
+        try { $('code').blur(); } catch (e) { /* ignore */ }
         setText($('pairNote'), '');
         startMain();
         return;
+      }
+      if (fromLink && getToken()) { // an old QR code (pairing closed, a new code): this phone is still paired
+        setText($('pairNote'), '');
+        startMain();
+        return note('That QR code is old. This phone is still paired.');
       }
       var err = data && data.error;
       var after = x.getResponseHeader('Retry-After');
@@ -346,7 +370,8 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
   };
 
   // PANIC is never given up on a busy answer: the same id again shortly (the Mac runs an id once; N1)
-  var PANIC_TRIES = 12;
+  var PANIC_TRIES = 12; // on a busy answer (429)
+  var PANIC_HTTP_TRIES = 4; // with no answer (PANIC is idempotent and coalesced by the Mac: a late copy is harmless)
   function retryPanic(id, ms) {
     var p = pending[id];
     if (!p || p.tries >= PANIC_TRIES) {
@@ -372,7 +397,7 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     request('POST', '/api/cmd', { cmd: p.cmd, id: id }, function (st, data, x) {
       p.inFlight = false;
       if (!pending[id]) return; // answered over the WebSocket meanwhile
-      if (st === 401) return showPair('This phone isn’t paired any more. Enter the code again.');
+      if (st === 401) return unpaired();
       if (st === 200 && data) return onAck(data);
       if (st === 429) {
         if (p.cmd === 'panic') {
@@ -388,7 +413,9 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
       }
       // no answer (or the watchdog): say so, then the same id once more (it can't run twice)
       status('Reconnecting…', 'bad');
-      if (p.tries < (p.cmd === 'panic' ? 4 : 3)) setTimeout(function () { sendViaHttp(id); }, 700);
+      if (p.tries < (p.cmd === 'panic' ? PANIC_HTTP_TRIES : CMD_TRIES)) {
+        setTimeout(function () { sendViaHttp(id); }, CMD_RETRY_MS);
+      }
       else { delete pending[id]; note('Didn’t reach the Mac.'); }
     }, CMD_MS);
   }
@@ -400,7 +427,7 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
       try {
         ws.send(JSON.stringify({ cmd: cmd, id: id }));
         // an ack should come back at once; if not, the same id goes over HTTP
-        setTimeout(function () { if (pending[id] && pending[id].tries === 0) sendViaHttp(id); }, 1500);
+        setTimeout(function () { if (pending[id] && pending[id].tries === 0) sendViaHttp(id); }, WS_ACK_MS);
         return;
       } catch (e) { /* fall through to HTTP */ }
     }
@@ -484,7 +511,7 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     if (ws !== s) return;
     closeWs();
     if (stopped) return;
-    if (code === 4001) return showPair('This phone isn’t paired any more. Enter the code again.');
+    if (code === 4001) return unpaired();
     if (mode === 'poll') { scheduleWsRetry(); return; } // a try from poll mode failed: keep polling
     status('Reconnecting…', 'bad');
     if (s.authed) return later(openWs, 1000);
@@ -497,26 +524,37 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     wsConnFails += 1;
     request('GET', '/api/state', null, function (st) {
       if (stopped || ws || mode !== 'ws') return;
-      if (st === 401) return showPair('This phone isn’t paired any more. Enter the code again.');
+      if (st === 401) return unpaired();
       if (st === 200) wsFails += 1;
       later(openWs, st === 200 ? 500 : backoff(wsConnFails));
     }, REQ_MS);
   }
 
-  /** WebSocket liveness: ping, and give up on a socket that says nothing (S3). */
+  function ping(s) {
+    lastPing = now();
+    try { s.send('{"ping":1}'); } catch (e) { /* onclose follows */ }
+  }
+
+  /** WebSocket liveness: ping, and give up on a socket that leaves a ping unanswered (S3, R4). */
   function wsTick() {
+    var t = now();
+    var paused = lastTick > 0 && t - lastTick > TICK_GAP_MS;
+    lastTick = t;
     var s = ws;
     if (!s || stopped) return;
-    var t = now();
     if (!s.authed) {
-      if (t - s.startedAt > WS_OPEN_MS) wsGone(s, 0);
+      if (paused) s.startedAt = t; // the open was paused with us: give it its full time again
+      else if (t - s.startedAt > WS_OPEN_MS) wsGone(s, 0);
       return;
     }
-    if (t - lastHeard > WS_DEAD_MS) return wsGone(s, 0);
-    if (t - lastPing >= WS_PING_MS && s.readyState === 1) {
-      lastPing = t;
-      try { s.send('{"ping":1}'); } catch (e) { /* onclose follows */ }
+    if (s.readyState !== 1) return;
+    // after a pause, a ping sent before it (or nothing heard during it) proves nothing: ask now, judge the answer
+    if (paused) return ping(s);
+    if (lastPing > lastHeard) { // a ping is waiting for its answer
+      if (t - lastPing > WS_PONG_MS) wsGone(s, 0);
+      return;
     }
+    if (t - lastPing >= WS_PING_MS) ping(s);
   }
 
   // ---- polling (no WebSocket, or it keeps failing: some proxies and very old browsers)
@@ -555,7 +593,7 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     var x = request('GET', '/api/state' + since, null, function (st, data) {
       if (pollXhr === x) pollXhr = null;
       if (stopped || mode !== 'poll') return;
-      if (st === 401) return showPair('This phone isn’t paired any more. Enter the code again.');
+      if (st === 401) return unpaired();
       if (st === 200 && data && typeof data.seq === 'number') {
         pollFails = 0;
         setView(data);
@@ -583,41 +621,60 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     openWs();
   }
 
-  // ---- taps: act on touchend (old iOS waits 300 ms for a click), and ignore the click that follows. A touch that
-  // moves more than MOVE_PX, or lifts outside the button, is a scroll and does nothing (B1).
-  function onTap(el, fn) {
-    var touched = false;
+  // ---- taps: act on touchend (old iOS waits 300 ms for a click), and ignore the click that follows. One finger is
+  // followed by its identifier, so a thumb resting elsewhere on the screen changes nothing (R1). A touch that moves
+  // more than MOVE_PX, or lifts outside the button, is a scroll and does nothing (B1); a second finger on the same
+  // button cancels it. `grow` (PANIC, R3): never a scroll, so any lift inside the button grown by `grow` px counts,
+  // however far the finger slid, and other fingers never cancel it.
+  function onTap(el, fn, grow) {
+    var id = null; // the tracked finger
     var x0 = 0;
     var y0 = 0;
     var lastTouch = 0;
-    function cancel() { touched = false; removeClass(el, 'down'); }
+    function cancel() { id = null; removeClass(el, 'down'); }
+    function mine(list) {
+      if (id === null || !list) return null;
+      for (var i = 0; i < list.length; i++) if (list[i].identifier === id) return list[i];
+      return null;
+    }
     el.addEventListener('touchstart', function (e) {
-      var t = e.touches && e.touches[0];
-      if (!t || e.touches.length > 1) return cancel();
-      touched = true;
+      var t = e.changedTouches && e.changedTouches[0];
+      if (!t) return;
+      if (id !== null) { // another finger on this same button
+        if (!grow) cancel();
+        return;
+      }
+      id = t.identifier;
       x0 = t.clientX;
       y0 = t.clientY;
       addClass(el, 'down');
     }, false);
     el.addEventListener('touchmove', function (e) {
-      var t = e.touches && e.touches[0];
-      if (touched && t && (Math.abs(t.clientX - x0) > MOVE_PX || Math.abs(t.clientY - y0) > MOVE_PX)) cancel();
+      var t = mine(e.changedTouches);
+      if (!t) return;
+      if (grow) {
+        if (e.cancelable !== false) e.preventDefault(); // pinned: a slide here is never a scroll
+        return;
+      }
+      if (Math.abs(t.clientX - x0) > MOVE_PX || Math.abs(t.clientY - y0) > MOVE_PX) cancel();
     }, false);
-    el.addEventListener('touchcancel', cancel, false);
+    el.addEventListener('touchcancel', function (e) { if (mine(e.changedTouches)) cancel(); }, false);
     el.addEventListener('touchend', function (e) {
-      var was = touched;
+      var t = mine(e.changedTouches);
+      if (id !== null && !t) return; // another finger lifted; ours is still down
+      var was = id !== null;
       cancel();
       // no click after this touch, tap or not; if that can't be stopped, ignore the click that comes
       if (e.cancelable !== false) e.preventDefault();
       if (!e.defaultPrevented) lastTouch = now();
-      if (!was) return;
+      if (!was || !t) return;
+      var r = el.getBoundingClientRect();
+      var g = grow || 0;
       // the lift point too: browsers may hold back touchmoves inside their own slop
-      var t = e.changedTouches && e.changedTouches[0];
-      if (t) {
-        var r = el.getBoundingClientRect();
-        if (Math.abs(t.clientX - x0) > MOVE_PX || Math.abs(t.clientY - y0) > MOVE_PX) return;
-        if (t.clientX < r.left || t.clientX > r.right || t.clientY < r.top || t.clientY > r.bottom) return;
-      }
+      if (!grow && (Math.abs(t.clientX - x0) > MOVE_PX || Math.abs(t.clientY - y0) > MOVE_PX)) return;
+      var inside = t.clientX >= r.left - g && t.clientX <= r.right + g && t.clientY >= r.top - g &&
+        t.clientY <= r.bottom + g;
+      if (!inside) return;
       if (!el.disabled) fn();
     }, false);
     // a mouse or keyboard click; the click a touch makes (if preventDefault didn't stop it) is ignored
@@ -632,7 +689,7 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
   onTap($('prevSnap'), function () { send('prevSnapshot'); });
   onTap($('nextSnap'), function () { send('nextSnapshot'); });
   onTap($('drone'), function () { send(view && view.droneOn ? 'droneOff' : 'droneOn'); });
-  onTap($('panic'), function () { send('panic'); });
+  onTap($('panic'), function () { send('panic'); }, 20);
   function codeDigits() { return ($('code').value || '').replace(/\D/g, ''); }
   onTap($('pairBtn'), function () {
     var c = codeDigits();
@@ -655,9 +712,8 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     if (mode === 'ws') {
       var s = ws;
       if (s && s.authed) {
-        var at = now();
-        lastPing = at;
-        try { s.send('{"ping":1}'); } catch (e) { /* onclose follows */ }
+        ping(s);
+        var at = lastPing;
         setTimeout(function () { if (ws === s && lastHeard < at) wsGone(s, 0); }, 3500);
       } else if (!s) {
         reconnectTimer = clearTimer(reconnectTimer);
@@ -688,13 +744,13 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     if (!c) return;
     if (!hasClass($('main'), 'hidden') && getToken()) return; // paired already: just take the code out of the URL
     showPair('');
-    pair(c);
+    pair(c, true);
   }, false);
 
   var hashCode = codeFromHash();
   if (hashCode) {
     show($('pair'), true);
-    pair(hashCode);
+    pair(hashCode, true);
   } else if (getToken()) {
     startMain();
   } else {
