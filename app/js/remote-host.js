@@ -4,8 +4,9 @@
 // store and controller and answers. It also turns store changes into patches, publishes the `ctl` feed, builds
 // snapshots on request, tracks "Edited from <device>" and reads the meters remotes subscribed to.
 //
-// Nothing loads this yet (step 8 wires main.js to rig.onRemote / rig.remotePublish behind the remote's switch); until
-// then it is exercised by test/unit/remote/remote-host.test.mjs against a real store.
+// Loaded by app/js/remote-mac.js (step 8) only while Settings › Mac › Remote's "Full remote (beta)" is on and the
+// server runs, over rig.remote.onRemote / remotePublish / remoteReply (native-shell/40-bus.js → RigBus.swift); also
+// exercised by test/unit/remote/remote-host.test.mjs against a real store.
 //
 // Timers only, no rAF (rAF stops in a hidden window). Patches: coalesced, at most every 50 ms for the Mac's own
 // changes; a remote op's own changes go out at once, before its ack, so the remote never drops its optimistic value
@@ -464,6 +465,10 @@ export function createRemoteHost(o) {
         lastEditor.clear();
         scheduleCtl();
       }
+      // R6 / step 8: the controller's Revert (Settings, the menu) ends the line too, as `act revert` does
+      if (type === 'action' && e && e.detail && e.detail.type === 'revertSong') {
+        clearEditor(str(e.detail.id) || store.get().settings.currentSongId);
+      }
       const ev = remoteEvent(type, e && e.detail);
       if (ev) publish(JSON.stringify(ev));
     };
@@ -873,6 +878,12 @@ export function createRemoteHost(o) {
     },
     /** The last remote writer of a song (R6 "last change from …"), or null. */
     lastEditor: (songId) => lastEditor.get(songId) || null,
+    /**
+     * End a song's "last change from …" line (step 8: the Mac's own Perform Revert, which runs in the view, not the
+     * controller; remote-mac.js calls this once Perform shows nothing changed).
+     * @param {string} songId
+     */
+    clearEditor: (songId) => clearEditor(songId),
     get seq() {
       return seq;
     },

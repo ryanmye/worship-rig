@@ -1187,6 +1187,11 @@ body.chart-dlg-open .btn-panic { position: relative; z-index: 61; }
 .btn-revert.none .rv-dot { display: none; }
 .btn-revert.none .rv-cnt { color: var(--faint); }
 .btn-revert:disabled { opacity: .45; }
+/* full remote (D49 R6, step 8): "Last change from <device>" over the Revert button until Revert or a song change.
+   remote-mac.js sets the attribute; CSS draws it as text (never HTML), so neither Perform view changes */
+.hold-btn[data-edited-from]::after { content: attr(data-edited-from); position: absolute; left: 50%;
+  bottom: calc(100% + 4px); transform: translateX(-50%); width: max-content; max-width: 240px; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; font-size: 11px; font-weight: 600; line-height: 1.3; color: var(--faint); pointer-events: none; }
 .btn-fade { background: #182231; border-color: #2f4058; }
 .btn-fade.faded { border: 2px solid var(--warn); color: #ffd899; background: #2e2408; font-size: 14px !important; line-height: 1.15; }
 .btn-panic { display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--panic); color: #fff;

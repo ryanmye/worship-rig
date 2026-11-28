@@ -1608,6 +1608,29 @@ mirrorMenuBarMode(store.get());
 // v11-electron: settings.hotkeys → globalShortcut, settings.updateCheck → the once-a-day update check (Mac app only)
 mirrorShellSettings({ store, rig });
 
+// Full remote (D49, REMOTE-FULL §4.6 / §4.15, step 8): the Mac side, in the native Mac app only (rig.remote.onRemote,
+// native-shell/40-bus.js); Chrome, Electron and the iPad never request remote-mac.js. It loads remote-host.js only
+// while Settings › Mac › Remote's "Full remote (beta)" is on. ctx.baseline (R5) is read when remote-host starts.
+let remoteMac = null;
+if (nativeShell && typeof rig?.remote?.onRemote === 'function') {
+  const changedCount = () => {
+    try {
+      const p = performView?.changedPaths;
+      return Array.isArray(p) ? p.length : null;
+    } catch {
+      return null;
+    }
+  };
+  Promise.all([import('./remote-mac.js'), Promise.resolve(rig.getInfo?.()).catch(() => null)]).then(([m, i]) => {
+    remoteMac = m.startRemoteMac({
+      store, controller, engine, rig, toast, setBanner, changedCount,
+      openRemoteSettings: () => openSettings({ section: 'remote' }),
+      baseline: () => ctx.baseline ?? null,
+      macVersion: typeof i?.version === 'string' ? i.version : undefined,
+    });
+  }).catch((err) => console.warn('[remote] the full remote could not start', err));
+}
+
 // test / debugging handle (not an API)
 globalThis.__rig = { store, engine, controller, midi, recorder, ctx, views: { get perform() { return performView; }, get edit() { return editView; }, get settings() { return settingsView; } }, ready: started, viewsReady, ui: { setBanner, plainMessage, toast } };
 globalThis.__rig.diag = diag;
@@ -1619,3 +1642,5 @@ globalThis.__rig.setUiV6 = setUiV6;
 Object.defineProperty(globalThis.__rig.views, 'v6', { get: () => (performIsV6 ? performView : null), enumerable: true });
 globalThis.__rig.meters = { stats: meterClockStats, wake: wakeMeters }; // idle-cpu-ui test hook
 globalThis.__rig.theme = { apply: applyTheme, get current() { return themeApplied; }, get pending() { return themePending; } };
+// full remote (step 8): the Mac side (null outside the native Mac app, or until remote-mac.js loaded)
+Object.defineProperty(globalThis.__rig, 'remoteMac', { get: () => remoteMac, enumerable: true });

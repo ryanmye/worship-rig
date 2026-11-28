@@ -409,6 +409,14 @@ test('Edited from: a toast at most once per device per song per 30 s; the line c
     assert.ok(host.lastEditor(id));
     controller.dispatchEvent(new CustomEvent('songSelected', { detail: { id: 'other' } }));
     assert.equal(host.lastEditor(id), null, 'a song change ends it');
+    // step 8: the controller's own Revert, and the Mac's Perform Revert (remote-mac.js calls clearEditor)
+    await set(5, 0.6);
+    assert.ok(host.lastEditor(id));
+    controller.dispatchEvent(new CustomEvent('action', { detail: { type: 'revertSong', id } }));
+    assert.equal(host.lastEditor(id), null, 'controller.revertSong ends it');
+    await set(6, 0.7);
+    host.clearEditor(id);
+    assert.equal(host.lastEditor(id), null, 'clearEditor ends it');
     // a Mac edit never toasts
     const n = edited.length;
     store.set(`songs.${id}.patch.slots.0.gain`, 0.9);

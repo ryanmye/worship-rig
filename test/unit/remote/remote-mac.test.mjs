@@ -1,0 +1,293 @@
+// Full remote, step 8 (REMOTE-FULL §4.6, §4.8, §4.11): app/js/remote-mac.js, the Mac side's lifetime and UI, over the
+// REAL native-shell/40-bus.js (test/unit/native-shell/fake-shell.mjs) and a real store: remote-host loads only while
+// the server runs with Full remote on; messages that arrive while it loads wait; tierOf reads RigBus's map; publish /
+// reply reach the shell; the "Edited from" toast and Revert line; the pending-request banner; the screen lock.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createStore, memoryStorage } from '../../../app/js/store.js';
+import { startRemoteMac, requestBanner, REVERT_SELECTOR, EDITED_ATTR, QUEUE_MAX, LINE_CHECK_MS, BANNER_ID }
+  from '../../../app/js/remote-mac.js';
+import * as realHost from '../../../app/js/remote-host.js';
+import { loadShell, plain } from '../native-shell/fake-shell.mjs';
+import { tick } from '../../phase1/shell/helpers.mjs';
+
+const ON = { on: true, v2: true, fullRemote: true, screenLocked: false, devices: [], requests: [], basic: [] };
+
+/** A Revert button and a document whose querySelectorAll answers REVERT_SELECTOR with it. */
+function fakeDoc() {
+  const attrs = new Map();
+  const btn = {
+    getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+    setAttribute: (k, v) => attrs.set(k, String(v)),
+    hasAttribute: (k) => attrs.has(k),
+    removeAttribute: (k) => attrs.delete(k),
+  };
+  const doc = { buttons: [btn], querySelectorAll: (sel) => (sel === REVERT_SELECTOR ? doc.buttons : []) };
+  return { doc, btn };
+}
+
+function clock() {
+  const q = new Map();
+  let id = 0;
+  return {
+    timers: { setTimeout: (fn) => (q.set(++id, fn), id), clearTimeout: (i) => q.delete(i) },
+    run() {
+      const fns = [...q.values()];
+      q.clear();
+      fns.forEach((f) => f());
+    },
+  };
+}
+
+/** A fake remote-host module recording what remote-mac does with it. */
+function fakeHostModule() {
+  const made = [];
+  return {
+    made,
+    createRemoteHost(opts) {
+      const h = { opts, got: [], flushed: 0, disposed: false, editors: new Map(), cleared: [] };
+      h.receive = (from, msg) => {
+        h.got.push([plain(from), msg]);
+        return Promise.resolve(null);
+      };
+      h.flush = () => {
+        h.flushed += 1;
+      };
+      h.dispose = () => {
+        h.disposed = true;
+      };
+      h.lastEditor = (id) => h.editors.get(id) || null;
+      h.clearEditor = (id) => {
+        h.cleared.push(id);
+        h.editors.delete(id);
+      };
+      made.push(h);
+      return h;
+    },
+  };
+}
+
+function setup(o = {}) {
+  let info = o.info || { on: false, fullRemote: false, screenLocked: false };
+  const shell = loadShell({ handlers: {
+    remoteInfo: () => info,
+    remotePublish: () => ({ ok: true }),
+    remoteReply: () => ({ ok: true }),
+    ...(o.handlers || {}),
+  } });
+  const store = createStore({ storage: memoryStorage(), requestIdle: null, warn: () => {}, autoFlush: false,
+    debounceMs: 0 });
+  const controller = new EventTarget();
+  const mod = o.module || fakeHostModule();
+  let release = null;
+  const gate = o.slowLoad ? new Promise((r) => (release = r)) : null;
+  let loads = 0;
+  const toasts = [];
+  const banners = [];
+  const { doc, btn } = fakeDoc();
+  const ck = clock();
+  let changed = o.changed ?? 1;
+  const opened = [];
+  const rm = startRemoteMac({
+    store, controller, rig: shell.win.rig, doc, timers: ck.timers,
+    toast: (m, k, x) => toasts.push([m, k, x && x.ms]),
+    setBanner: (id, b) => banners.push([id, b && { ...b, actions: (b.actions || []).map((a) => a.label) }]),
+    openRemoteSettings: () => opened.push('remote'),
+    changedCount: () => changed,
+    baseline: () => o.baseline || null,
+    loadHost: async () => {
+      loads += 1;
+      if (gate) await gate;
+      return mod;
+    },
+  });
+  const push = (i) => {
+    info = i;
+    shell.win.__rigShell.remoteInfo(JSON.stringify(i));
+  };
+  return {
+    shell, store, controller, mod, rm, toasts, banners, btn, doc, ck, push, opened,
+    loads: () => loads, release: () => release && release(), setChanged: (n) => (changed = n),
+  };
+}
+const v2 = (s, from, msg) => s.shell.win.__rigShell.remoteV2(JSON.stringify(from), JSON.stringify(msg));
+
+test('off by default: no remote-host while the server is off or runs without Full remote', async () => {
+  const s = setup({ info: { on: true, fullRemote: false } });
+  await s.rm.ready;
+  assert.equal(s.rm.on, false);
+  assert.equal(s.loads(), 0, 'remote-host.js is never requested');
+  v2(s, { device: 'd1', tier: 'trusted', now: 'trusted' }, { t: 'op', id: 'c1' });
+  s.push({ on: false, fullRemote: true }); // the setting alone does not start it
+  await tick();
+  assert.equal(s.loads(), 0);
+  assert.equal(s.rm.host, null);
+  s.rm.dispose();
+});
+
+test('Full remote on: loads once, queues what arrives meanwhile; tierOf, publish, reply, screen lock', async () => {
+  const s = setup({ slowLoad: true, baseline: { get: () => null, onChange: () => () => {}, revert: () => true } });
+  await s.rm.ready;
+  s.push(ON);
+  s.push({ ...ON, devices: [] }); // a second info while loading: still one load
+  assert.equal(s.rm.on, true);
+  v2(s, { device: 'd1', tier: 'trusted', name: 'iPhone', now: 'trusted' }, { t: 'op', id: 'c1' });
+  v2(s, { device: null }, { t: 'need', what: 'snapshot' });
+  for (let i = 0; i < QUEUE_MAX + 5; i++) {
+    v2(s, { device: 'd2', tier: 'control', now: 'control' }, { t: 'cmd', id: `x${i}` });
+  }
+  s.release();
+  await s.rm.loaded();
+  assert.equal(s.loads(), 1);
+  const h = s.mod.made[0];
+  assert.equal(s.rm.host, h);
+  assert.equal(h.got.length, QUEUE_MAX, 'at most QUEUE_MAX wait');
+  assert.deepEqual(h.got[0], [{ device: 'd1', tier: 'trusted', name: 'iPhone', now: 'trusted' },
+    '{"t":"op","id":"c1"}']);
+  assert.equal(h.got[1][0].device, null, 'server notices too');
+  v2(s, { device: 'd1', tier: 'trusted', now: 'trusted' }, { t: 'act', id: 'c9' });
+  assert.equal(h.got.length, QUEUE_MAX + 1, 'live once loaded');
+  // tierOf: RigBus's map (round 2 N2-5)
+  assert.equal(h.opts.tierOf('d1'), 'trusted');
+  s.shell.win.__rigShell.remoteTiers('{"d1":"control"}');
+  assert.equal(h.opts.tierOf('d1'), 'control', 'a Make control pushed after delivery counts');
+  assert.equal(h.opts.tierOf('d2'), null, 'gone from the registry');
+  h.opts.publish('{"t":"patch","seq":1}');
+  h.opts.reply('d1', '{"t":"ack","id":"c1","ok":true}');
+  const calls = s.shell.handler.calls.filter((c) => /^remote(Publish|Reply)$/.test(c.m)).map((c) => [c.m, c.json]);
+  assert.deepEqual(calls, [['remotePublish', '{"t":"patch","seq":1}'],
+    ['remoteReply', '{"t":"ack","id":"c1","ok":true}']]);
+  assert.equal(typeof h.opts.baseline.revert, 'function', 'ctx.baseline is passed when main.js has one');
+  // R12: the screen lock reads RigBus's state and republishes the ctl at once
+  assert.equal(h.opts.screenLocked(), false);
+  s.shell.win.__rigShell.remoteScreenLocked(true);
+  assert.equal(h.opts.screenLocked(), true);
+  assert.equal(h.flushed, 1);
+  // off: disposed, and messages are dropped
+  s.push({ ...ON, v2: undefined });
+  assert.equal(h.disposed, true);
+  assert.equal(s.rm.host, null);
+  v2(s, { device: 'd1', tier: 'trusted', now: 'trusted' }, { t: 'op', id: 'c10' });
+  s.push(ON);
+  await s.rm.loaded();
+  assert.equal(s.mod.made.length, 2, 'on again: a new host');
+  assert.equal(s.mod.made[1].got.length, 0, 'nothing from while it was off');
+  s.rm.dispose();
+  assert.equal(s.mod.made[1].disposed, true);
+});
+
+test('switched off while remote-host.js loads: no host is made', async () => {
+  const s = setup({ slowLoad: true });
+  await s.rm.ready;
+  s.push(ON);
+  s.push({ on: false, fullRemote: true });
+  s.release();
+  await s.rm.loaded();
+  await tick();
+  assert.equal(s.mod.made.length, 0);
+  assert.equal(s.rm.host, null);
+});
+
+test('Edited from: a toast (the song named when it is not the current one), the Revert line, cleared by Revert',
+  async () => {
+    const s = setup({ info: ON });
+    await s.rm.ready;
+    await s.rm.loaded();
+    const h = s.mod.made[0];
+    const cur = s.store.get().settings.currentSongId;
+    const other = s.store.get().songOrder.find((id) => id !== cur);
+    h.editors.set(cur, { device: 'd1', name: 'Ryan’s <b>iPhone</b>', at: 0 });
+    h.opts.onEdited({ device: 'd1', name: 'Ryan’s <b>iPhone</b>', songId: cur });
+    h.opts.onEdited({ device: 'd1', name: 'Ryan’s <b>iPhone</b>', songId: other });
+    assert.deepEqual(s.toasts, [['Edited from Ryan’s <b>iPhone</b>', 'info', 3000],
+      [`Edited from Ryan’s <b>iPhone</b>: “${s.store.getSong(other).name}”`, 'info', 3000]]);
+    assert.equal(s.btn.getAttribute(EDITED_ATTR), 'Last change from Ryan’s <b>iPhone</b>',
+      'an attribute CSS draws as text: the name is never parsed as HTML');
+    // Perform re-rendered its button: the next store change puts the line back
+    const fresh = fakeDoc().btn;
+    s.doc.buttons = [fresh];
+    s.store.set(`songs.${cur}.patch.slots.0.gain`, 0.42);
+    await tick();
+    s.ck.run();
+    assert.equal(fresh.getAttribute(EDITED_ATTR), 'Last change from Ryan’s <b>iPhone</b>');
+    assert.deepEqual(h.cleared, [], 'still changed: the line stays');
+    // the Mac's Perform Revert: nothing differs from the snapshot any more
+    s.setChanged(0);
+    s.store.set(`songs.${cur}.patch.slots.0.gain`, 0.5);
+    await tick();
+    s.ck.run();
+    assert.deepEqual(h.cleared, [cur]);
+    assert.equal(fresh.hasAttribute(EDITED_ATTR), false);
+    // a song change re-reads the editor of the new song (none)
+    h.editors.set(other, { device: 'd2', name: 'iPad', at: 0 });
+    s.store.set('settings.currentSongId', other);
+    await tick();
+    assert.equal(fresh.getAttribute(EDITED_ATTR), 'Last change from iPad');
+    s.rm.dispose();
+    assert.equal(LINE_CHECK_MS > 0, true);
+  });
+
+test('requestBanner: names, counts, Lock wording; none without requests', () => {
+  assert.equal(requestBanner(null, false), null);
+  assert.equal(requestBanner({ on: true, requests: [] }, false), null);
+  assert.equal(requestBanner({ on: false, requests: [{ device: 'd1', name: 'iPhone' }] }, false), null);
+  assert.deepEqual(requestBanner({ on: true, requests: [{ device: 'd1', name: 'Ryan’s iPhone', check: 47 }] }, true), {
+    text: 'Ryan’s iPhone asks for full access: unlock, then Settings › Mac › Remote.',
+    short: 'Ryan’s iPhone asks for full access', kind: 'info', withOpen: false });
+  const two = requestBanner({ on: true, requests: [{ device: 'd1', name: 'a' }, { device: 'd2', name: 'b' }] }, false);
+  assert.equal(two.text, '2 devices ask for full access: Settings › Mac › Remote.');
+  assert.equal(two.withOpen, true);
+  assert.equal(requestBanner({ on: true, requests: [{ device: 'd1', name: '  ' }] }, false).short,
+    'A phone asks for full access');
+});
+
+test('the request banner follows info and Perform Lock; Open goes to Settings › Mac › Remote', async () => {
+  const s = setup({ info: { ...ON, v2: undefined } });
+  await s.rm.ready;
+  const last = () => s.banners.filter((b) => b[0] === BANNER_ID).at(-1)[1];
+  assert.equal(last(), null);
+  s.push({ ...ON, requests: [{ device: 'd1', name: 'iPhone', address: '192.168.1.20', check: 47, sec: 100 }] });
+  assert.equal(last().text, 'iPhone asks for full access: Settings › Mac › Remote.');
+  assert.deepEqual(last().actions, ['Open']);
+  s.store.set('settings.performLock', true);
+  await tick();
+  assert.equal(last().text, 'iPhone asks for full access: unlock, then Settings › Mac › Remote.');
+  assert.deepEqual(last().actions, [], 'Settings is closed under Lock');
+  s.push({ ...ON, requests: [] });
+  assert.equal(last(), null);
+  s.rm.dispose();
+});
+
+test('end to end with the real remote-host: a trusted set reaches the store, its patch and ack reach the shell',
+  async () => {
+    const s = setup({ info: ON, module: realHost });
+    await s.rm.ready;
+    await s.rm.loaded();
+    assert.ok(s.rm.host, 'remote-host started');
+    s.shell.win.__rigShell.remoteTiers('{"d1":"trusted"}');
+    const id = s.store.get().settings.currentSongId;
+    const path = `songs.${id}.patch.slots.1.gain`;
+    v2(s, { device: 'd1', tier: 'trusted', name: 'iPhone', now: 'trusted' }, { t: 'op', id: 'c1', op: 'set', path,
+      value: 0.33 });
+    await tick();
+    await tick();
+    assert.equal(s.store.get().songs[id].patch.slots[1].gain, 0.33);
+    const calls = s.shell.handler.calls.filter((c) => /^remote(Publish|Reply)$/.test(c.m));
+    const patch = calls.find((c) => c.m === 'remotePublish' && JSON.parse(c.json).t === 'patch');
+    assert.deepEqual(JSON.parse(patch.json).set, [[path, 0.33]]);
+    const ack = calls.find((c) => c.m === 'remoteReply');
+    assert.equal(ack.device, 'd1');
+    assert.deepEqual(JSON.parse(ack.json), { t: 'ack', id: 'c1', ok: true });
+    assert.ok(calls.indexOf(patch) < calls.indexOf(ack), 'the patch before its ack (§4.3 rebase)');
+    // removed meanwhile (the map no longer has it): dropped, no ack
+    s.shell.win.__rigShell.remoteTiers('{}');
+    const n = s.shell.handler.calls.length;
+    s.rm.host.receive({ device: 'd1', tier: 'trusted' }, { t: 'op', id: 'c2', op: 'set', path, value: 0.5 });
+    await tick();
+    assert.equal(s.shell.handler.calls.slice(n).filter((c) => c.m === 'remoteReply').length, 0);
+    s.rm.dispose();
+  });
+
+test('needs rig.remote.onRemote', () => {
+  assert.throws(() => startRemoteMac({ store: {}, controller: {}, rig: { remote: {} } }), /onRemote/);
+});
