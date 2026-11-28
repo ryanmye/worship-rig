@@ -97,7 +97,7 @@ per keyboard, unplug, channel, First mode fallback).
       random multi-keyboard streams; filtered streams (12 seeds) leave no probe voice without note-off (mutation-checked)
 - [x] S4. F1 fix: afterRestart keeps held notes for a noteSources engine (+2 shell-unit tests)
 - [ ] S5. Gates: g++ / clang-20 / ASan ctest, fixtures cmp vs base-renders, UI suites (gates.mjs)
-- [ ] S6. Report native/docs/reviews/kbd-skeptic.md
+- [ ] S6. Report native/docs/reviews/kbd-skeptic.md (draft committed; gates section pending)
 
 Findings so far
 - F1 (fixed): controller afterRestart cleared heldBySrc while the native core keeps its notes + noteSrc_ holders
@@ -108,3 +108,6 @@ Findings so far
   replayed); unreachable today because Sleep::hold wakes and replays synchronously. Note only.
 - O2: setLayerInputs applies at the control thread now; `when` only times repedal. A cued commit with a future
   `when` routes presses by the new song's filters a little early. Note only.
+- Gates so far: g++ fixtures 117/117 cmp; g++ ctest 98/99 (rt.realtime xruns under load; 3 quiet reruns pass);
+  clang-20 0 warnings, fixtures 117/117, ctest 99/99. ASan running. UI suites next (gates.mjs).
+- O3 (Ryan): on-screen / computer keys only play Any layers in a filtered song (Edit audition). Pedal rule A/B/C.
