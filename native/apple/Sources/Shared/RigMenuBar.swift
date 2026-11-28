@@ -292,7 +292,9 @@ final class RigMenuBar: NSObject, RigShellFeature, NSPopoverDelegate, NSMenuDele
     private func applyStartHidden() {
         guard !startHiddenDone, windowAttached, RigLoginItem.launchDone else { return }
         startHiddenDone = true
-        guard managesApp, on, RigLoginItem.startsHidden else { return }
+        // the stored mode too: the launch restore (start) runs a turn later and may not have applied yet
+        let modeOn = on || (persist && UserDefaults.standard.bool(forKey: Self.modeKey))
+        guard managesApp, modeOn, RigLoginItem.startsHidden else { return }
         NSLog("rig menu bar: login launch, starting hidden")
         DispatchQueue.main.async { [weak self] in
             self?.host?.webView.window?.close()
