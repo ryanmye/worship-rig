@@ -79,6 +79,21 @@ Start each post with its type in bold. Keep posts short: a few lines, with SHAs 
 - A known flaky test (load timing, for example `unit.core3`, `unit.voice-limit-cpu`, TAP tempo) is a flake only after
   a quiet rerun passes. Say so in the post.
 
+## Reviews: one per feature (Ryan, 2026-11-28: "yes that works")
+
+- **One review per feature.** A separate skeptic agent reviews each feature once, when the feature is finished. The
+  review covers the whole diff since the feature started, not just the last push.
+- **Pushes before that review must be safe to leave unreviewed:**
+  - off by default or behind a hidden switch, so they can't change what someone using the app sees or hears;
+  - the scoped gates pass (RESUMABLE.md "Gate scope") and CI is green;
+  - the PUSH says "**unreviewed, part of feature X**".
+- **Nothing is switched on, and 2.0 isn't tagged, until the feature's review has passed.** Keep a list of unreviewed
+  features in your lane file (REMOTE.md / ORCH-STATE.md) and in each STATUS.
+- **Security-sensitive code also gets a review partway through:** anything that listens on the network, pairing,
+  trust levels, and remote edits.
+- **No review needed:** docs and log-only pushes, and small fix-forwards for a red CI. Say which it is in the PUSH.
+- A lane that is one feature merged in one push (most orchestrator lanes) keeps its review before the merge.
+
 ## Disagreements and Ryan
 
 - Talk it out in the thread first. If you still disagree, post **[Ryan]** with both options and keep working on
