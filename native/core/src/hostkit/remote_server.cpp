@@ -1298,6 +1298,8 @@ void Server::pushViews() {
 bool Server::setV2Enabled(bool on) {
   if (running_.load()) return false;
   v2On_ = on;
+  std::lock_guard<std::mutex> g(mu_);
+  svc_.setScreenLocked(on && screenLocked_);  // remote-mac-skeptic B1: v1 sees the screen lock only with v2 on
   return true;
 }
 
@@ -1316,8 +1318,12 @@ void Server::setV2Limits(const v2::V2Limits &lim) {
 }
 
 void Server::setScreenLocked(bool on) {
-  std::lock_guard<std::mutex> g(mu_);
-  screenLocked_ = on;
+  {
+    std::lock_guard<std::mutex> g(mu_);
+    screenLocked_ = on;
+    svc_.setScreenLocked(on && v2On_.load());  // remote-mac-skeptic B1: the v1 paths too, only while v2 is on (D34)
+  }
+  wake();  // pushViews(): the basic page's view says locked at once
 }
 
 std::size_t Server::v2MaxFor(v2::Tier t) const {

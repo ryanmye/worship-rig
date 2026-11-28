@@ -381,6 +381,43 @@ TEST_SUITE("hostkit-remote-service") {
     CHECK(again.bus.has_value());
   }
 
+  TEST_CASE("commands: the screen lock (fed only with v2 on) refuses all but PANIC; the view says locked") {
+    // remote-mac-skeptic B1: a code-paired token must not get past R12 on the v1 paths
+    Rig r;
+    const std::string tok = r.pairOk();
+    REQUIRE(r.svc.setState(state(R"(,"locked":false)")));
+    const std::uint64_t s0 = r.svc.seq();
+    CHECK(r.svc.viewJson().find("\"locked\":false") != std::string::npos);
+    r.svc.setScreenLocked(true);
+    CHECK(r.svc.screenLocked());
+    CHECK_FALSE(r.svc.locked());  // Perform Lock is still the page's (the v2 gate ORs its own screen lock)
+    CHECK(r.svc.seq() == s0 + 1);
+    CHECK(r.svc.viewJson().find("\"locked\":true") != std::string::npos);
+    for (const char *c : {"nextSong", "prevSong", "nextSnapshot", "prevSnapshot", "droneOn", "droneOff"}) {
+      CommandResult l = r.svc.command(tok, cmd(c, std::string("s") + c));
+      CHECK_FALSE(l.ok);
+      CHECK(l.error == "locked");
+      CHECK_FALSE(l.bus);
+    }
+    CommandResult p = r.svc.command(tok, cmd("panic", "sp"));
+    CHECK(p.ok);
+    CHECK(p.bus.value() == R"({"v":1,"type":"panic","via":"remote"})");
+    // a new state while locked keeps the view locked; a page reload keeps the screen lock
+    REQUIRE(r.svc.setState(state(R"(,"locked":false,"scene":{"n":1,"count":2,"name":"B"})")));
+    CHECK(r.svc.viewJson().find("\"locked\":true") != std::string::npos);
+    r.svc.clearState();
+    REQUIRE(r.svc.setState(state(R"(,"locked":false)")));
+    CHECK(r.svc.command(tok, cmd("nextSong", "s2")).error == "locked");
+    r.svc.setScreenLocked(false);
+    CHECK(r.svc.viewJson().find("\"locked\":false") != std::string::npos);
+    CommandResult ok = r.svc.command(tok, cmd("nextSong", "s3"));
+    CHECK(ok.ok);
+    CHECK(ok.bus.value() == R"({"v":1,"type":"nextSong","via":"remote"})");
+    const std::uint64_t s1 = r.svc.seq();
+    r.svc.setScreenLocked(false);  // no change: no seq
+    CHECK(r.svc.seq() == s1);
+  }
+
   TEST_CASE("commands: not paired, bad bodies, bad ids, rate limit") {
     Limits l;
     l.cmdBurst = 3;

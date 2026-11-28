@@ -325,14 +325,21 @@ bool Service::setState(std::string_view json) {
   body += scene ? intText(scene->get("count")->num) : "0";
   locked_ = locked && locked->b;
   body += m.get("droneOn")->b ? ",\"droneOn\":true" : ",\"droneOn\":false";
-  body += locked_ ? ",\"locked\":true" : ",\"locked\":false";
+  body += locked_ || screenLocked_ ? ",\"locked\":true" : ",\"locked\":false";  // B1: the screen lock too
   body += ",\"audio\":" + quote(m.get("audio")->str);
   hasState_ = true;
+  stateJson_.assign(json.data(), json.size());  // B1: redrawn from it when the screen lock changes
   if (body != viewBody_) {
     viewBody_ = std::move(body);
     ++seq_;
   }
   return true;
+}
+
+void Service::setScreenLocked(bool on) {
+  if (on == screenLocked_) return;
+  screenLocked_ = on;
+  if (hasState_) setState(std::string(stateJson_));  // the view's "locked" follows; seq moves when it changed
 }
 
 void Service::clearState() {
@@ -408,7 +415,7 @@ CommandResult Service::command(std::string_view token, std::string_view bodyJson
       r.error = "not-ready";
       return finish(t, id, r);
     }
-    if (locked_) {
+    if (locked_ || screenLocked_) {  // remote-mac-skeptic B1: the screen lock (only fed while v2 is on), too
       r.error = "locked";
       return finish(t, id, r);
     }

@@ -437,6 +437,49 @@ TEST_SUITE("hostkit-remote-v2-server") {
     CHECK(f.server.infoJson().find("\"tier\":\"trusted\"") == std::string::npos);
   }
 
+  TEST_CASE("B1 (remote-mac-skeptic): v2 on, the screen lock refuses v1 /api/cmd and v1 WS too; v2 off: D34") {
+    auto v1cmd = [](std::uint16_t port, const std::string &tok, const std::string &c, const std::string &id) {
+      const std::string body = R"({"cmd":")" + c + R"(","id":")" + id + "\"}";
+      return httpOnce(port, "POST /api/cmd HTTP/1.1\r\nHost: 127.0.0.1:8450\r\nContent-Type: application/json\r\n"
+                            "X-Rig-Token: " + tok + "\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n"
+                            + body);
+    };
+    {
+      V2Fixture f;  // v2 on
+      const std::string tok = f.token();
+      Ws w(f.port(), tok);
+      helloWithBase(w);
+      Ws basic(f.port(), f.token());  // a basic-page phone (v1 WebSocket, no hello)
+      REQUIRE(!basic.waitFor("\"locked\":false").empty());
+      f.server.setScreenLocked(true);
+      CHECK(!basic.waitFor("\"locked\":true").empty());  // the basic page shows "Mac locked" at once
+      w.send(R"({"t":"cmd","id":"c1","cmd":"nextSong"})");
+      CHECK(!w.waitFor("\"c1\",\"ok\":false,\"error\":\"locked\"").empty());
+      const std::string r1 = v1cmd(f.port(), tok, "nextSong", "k1");  // the reviewer's PoC (screenlock-v1.mjs)
+      CHECK(r1.find(R"({"id":"k1","ok":false,"error":"locked"})") != std::string::npos);
+      basic.send(R"({"cmd":"droneOn","id":"k2"})");
+      CHECK(!basic.waitFor(R"({"id":"k2","ok":false,"error":"locked"})").empty());
+      const std::string rp = v1cmd(f.port(), tok, "panic", "k3");
+      CHECK(rp.find(R"("id":"k3","ok":true)") != std::string::npos);
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      {
+        std::lock_guard<std::mutex> g(f.mu);
+        CHECK(f.busCommands.size() == 1);  // only the PANIC reached the page's v1 hook
+        if (!f.busCommands.empty()) CHECK(f.busCommands[0].find("\"panic\"") != std::string::npos);
+      }
+      f.server.setScreenLocked(false);
+      const std::string r2 = v1cmd(f.port(), tok, "nextSong", "k4");
+      CHECK(r2.find(R"({"id":"k4","ok":true})") != std::string::npos);
+    }
+    {
+      V2Fixture f(false);  // v2 off: exactly D34 (the shell does not feed the lock then, and it is ignored anyway)
+      const std::string tok = f.token();
+      f.server.setScreenLocked(true);
+      const std::string r = v1cmd(f.port(), tok, "nextSong", "k5");
+      CHECK(r.find(R"({"id":"k5","ok":true})") != std::string::npos);
+    }
+  }
+
   TEST_CASE("trust: request with a check number, Allow from the Mac only, then op / act pass under Lock; drop") {
     V2Fixture f;
     Ws w(f.port(), f.token());

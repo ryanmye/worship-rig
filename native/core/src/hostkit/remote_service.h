@@ -112,6 +112,13 @@ class Service {
   std::string tokenKey(std::string_view token) const;
   /** Bus v2: the last state's Lock (`locked`). */
   bool locked() const { return locked_; }
+  /**
+   * remote-mac-skeptic B1: the Mac's screen lock for the v1 paths (/api/cmd, the v1 WebSocket), set by the server
+   * only while bus v2 is on (D34 unchanged with it off). While set, every command but PANIC answers 'locked', as under
+   * Perform Lock, and the view says `"locked":true` (the basic page shows "Mac locked").
+   */
+  void setScreenLocked(bool on);
+  bool screenLocked() const { return screenLocked_; }
   std::size_t pairedCount() const { return tokens_.size(); }
   const Limits &limits() const { return lim_; }
   /** Changes when the code, the paired count or the pause changes (the host refreshes Settings). */
@@ -194,6 +201,8 @@ class Service {
   std::uint64_t seq_ = 0;
   std::string viewBody_;  // the view without seq
   bool locked_ = false;
+  bool screenLocked_ = false;  // B1: the screen lock, for the v1 paths (only fed while v2 is on)
+  std::string stateJson_;      // B1: the last good state, to redraw the view when the screen lock changes
   bool panicQueued_ = false;  // a relayed PANIC the host hasn't taken yet (panicHandedOut)
 };
 
