@@ -696,6 +696,27 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     (Settings › Mac › Remote), lock the Mac's screen (⌃⌘Q) and leave it locked 15 minutes. Then from the phone move a
     fader and rename a song. Look for: both apply (the phone shows no "busy" / rate-limited), and on unlock the Mac
     shows the change and an "Edited from" toast. A control phone's Next / PANIC work too; its edits stay refused.
+  - **Full remote: Mac wiring** (REMOTE-FULL §9 step 8; CONTRACT_CHANGES "Full remote: Mac wiring (step 8)"; once the
+    full page exists, step 5). Settings › Mac › Remote:
+    - **Full remote (beta)** is off on a fresh install. Remote on, then Full remote on: phones already paired have to
+      pair again (the server restarted); `pmset -g assertions` still lists "Worship Rig remote" (and drops it only when
+      the remote goes off).
+    - **Allow**: on the phone ask for full access. The Mac shows a card "<phone> asks for full access. From
+      192.168.…" with "Check number NN" equal to the phone's, and a banner if Settings is closed ("…: Settings › Mac
+      › Remote", Open); with Lock on the banner says "unlock, then Settings › Mac › Remote". Allow and Not now are
+      greyed for about a second after the card appears; then Allow: the phone shows Full access, the Devices row says
+      "Full access · <address>". Double-click Allow on a card that just appeared: nothing is allowed twice.
+    - **Not now**: the phone is told; asking again at once waits (cooldown). **Make control** drops it back, still
+      paired. **Remove**: the phone is told and has to enter the code again (it must not re-pair by itself). A phone
+      on the basic page is listed under "Basic page · <address>" with Remove.
+    - **Names**: name a phone (or rename it on the full page) `<b>Test</b>`: Settings, the banner, the toast and the
+      Revert line show the text literally.
+    - **Screen lock** (the notifications are [U]): with a control phone (paired, not allowed) lock the screen
+      (⌃⌘Q): within a second its Next is refused (Mac locked) and PANIC still works; unlock: Next works again. With a
+      trusted phone both keep working. Note any delay.
+    - **Edited from**: move a fader on the trusted phone: one "Edited from <phone>" toast (not again within 30 s for
+      that song), and "Last change from <phone>" over Revert. Hold Revert on the Mac, or change songs: the line goes.
+    - Quit with a trusted phone, relaunch: the phone has to pair (and be allowed) again: trust is never saved (D49).
   - With the 1.x Chrome page open (`npm run serve`), launch the app: "Worship Rig is also open in Google Chrome."
   - Release build only: `defaults write com.ryanmye.worshiprig.native RigInspectable -bool true`, relaunch: Safari ›
     Develop › this Mac lists the page.
@@ -918,6 +939,9 @@ Checks, in order (`required: false` ones are reported, not gated):
 | `files-recording` (required when the recording started) | the recording is still running after the exports (n0-skeptic O1: a commit would have sent `rec stop`) |
 | `files-download` (not required) | a detached `<a download>` (its click never reaches the page's listener) arrives as a WKDownload in `<temp>/Saves` with the exact bytes; a warn here means WebKit did not turn that click into a download (nothing navigates either way) |
 | `remote` (remote lane, D45) | `RigBus.startForTest()` starts `rig_remote` (8450–8459, the setting untouched); over `http://127.0.0.1:<port>`: `/` is the remote page, `/api/pair` with the code gives a 32-hex token, `/api/state` says `ready:true` (the controller's bus state reached the server through `rig.busPublish`), `/api/cmd` PANIC answers `ok:true` and reaches the page's `rig.onBusCommand` with `via:"remote"`; then switched off. A failure on the HTTP calls first suspects ATS for `http://127.0.0.1` |
+| `remote-v2` (full remote, REMOTE-FULL step 8) | `RigBus.setV2ForTest(true)` + `startForTest()`: info says `v2` and `fullRemote`; the page's remote-host is up (`__rig.remoteMac.host`, the `rig.remote` v2 members there); a fake phone (`RigSelfTestSocket`, URLSessionWebSocketTask on `ws://127.0.0.1:<port>/ws`, Origin set to the Host) pairs over `/api/pair`, sends `{"auth"}`, gets the v1 view, says `hello` and gets `welcome` (tier control) and a `snap` the page built; `trust` → `pending` with a check number, listed in `info.requests`; `rig.remote.allow` with another number answers `ok:false`, with the card's number `ok:true`, the phone gets `tier trusted` and the page's map says trusted; a trusted `op set settings.monoOutput` is acked ok with its patch (and set back); `rig.remote.remove` → `bye` "removed", tier null; `setV2ForTest(false)` restarts without v2 and the page's remote-host is gone. A failure at the WebSocket first suspects ATS or the Origin check |
+| `remote-v2-lock` | Make control (`rig.remote.setControl`) → `tier control`; `RigBus.screenLockChanged(true)` (the DistributedNotificationCenter handler, called directly; the real notifications are MAC_CHECK item 19): `rig.remote.screenLocked()` true in the page, a `ctl` with `screenLocked:true` reaches the phone, a control `cmd droneOff` is acked `locked`; unlocked again |
+| `remote-v2-power` | RigPower's `remote` count is 1 with Full remote on, after the Remove and after the v2-off restart, and 0 once the remote is off |
 | `power` (lane N5) | RigPower: the `display` reason has been held since launch (its IOPM assertion created), the `remote` one only while `startForTest()` runs the remote and not after `setEnabled(false)`; the web view's `inactiveSchedulingPolicy` is `.none` |
 | `power-os` (not required) | the same through the OS: IOPMCopyAssertionsByProcess lists "Worship Rig" throughout and "Worship Rig remote" only while the remote runs (what `pmset -g assertions` prints) |
 | `menu` (lane N5) | the page has `menuOwnsShortcuts` and `keepsAwake` true and the quit hooks (`quitQuery`, `quitStop`, `windowVisible`, the controller's `stopRecording`); the compiled `RigMenus` table binds ⌘. ⌘⇧F ⌘E ⌘R ⌘, and not ⌘→; `RigMenus.perform("panic")` (Rig › Panic) reaches the page's `rig.onMenu` and the page posts `play panic` to the core. The SwiftUI menu bar itself is only built in the app (step 4 item 19) |

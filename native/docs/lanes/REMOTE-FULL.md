@@ -831,3 +831,45 @@ before `rig_remote_start`; nothing calls either yet. Choices where the plan left
   PASS, dev-remote tools PASS, remote 30/30, unit, shell-unit PASS, fixtures clean; ui-v6 97/97 (one rerun: the
   flag-off purity check once saw the Settings MIDI-clock select with one more `<option>` on one side, a timing flake
   in code this lane does not touch; it passed alone twice and in the full rerun); remote-full 8/8.
+
+### Step 8: Mac wiring (lane-remote-mac, 2026-11-29; unreviewed; Swift unbuilt until CI mac-check)
+
+Interface and numbers: CONTRACT_CHANGES "Full remote: Mac wiring (step 8)". Off by default twice over: Settings ›
+Mac › Remote › **Full remote (beta)** (`rig.remote.v2.v1`, UserDefaults) and the remote's own switch. Done:
+- **RigBus as the hub** (§4.16): v1 unchanged (basic page, N7 popover, status menu); with Full remote on,
+  `rig_remote_set_v2` before each start (refused while running, so switching it restarts a running server: pairings
+  end, the `remote` power reason stays held), the v2 hook → main queue → `from` re-stamped with
+  `rig_remote_v2_tier` (dropped at 0, never above the server's stamp, plus `now` = the reading) →
+  `__rigShell.remoteV2`. `remotePublish` / `remoteReply` → `rig_remote_v2_publish` / `_reply`. Every on_info and
+  every Settings action pushes the tier map (`__rigShell.remoteTiers`) before the info, and info gains `fullRemote`
+  and `screenLocked`. Screen lock: `com.apple.screenIsLocked` / `screenIsUnlocked` on DistributedNotificationCenter
+  → `rig_remote_set_screen_locked` + `__rigShell.remoteScreenLocked` (`screenLockChanged`, which the self-test calls).
+- **Page** (§4.6): `app/js/remote-mac.js`, imported by main.js only when `rig.remote.onRemote` exists (native Mac);
+  it imports remote-host.js only while `info.on && info.v2`, disposes it when either goes, queues ≤ 64 messages
+  while it loads. `tierOf` = `rig.remote.tier` (40-bus.js's map: pushes, every info's `devices`, each delivery's
+  `now`). `baseline` = `ctx.baseline` when remote-host starts (the wt-fullpage lane wires it; until then `act revert`
+  answers `failed`). remote-host gains `clearEditor(songId)` and ends the line on the controller's `revertSong` too.
+- **Settings › Mac › Remote** (§4.15): request cards from `info.requests` (all of them), devices from `info.devices`
+  (name · Control / Full access · address; Make trusted / Make control / Remove), basic-page pairings from
+  `info.basic` (Remove → `rig_remote_remove_pairing`); names by textContent; 1 s lock after any decision and after
+  the request list changes. `ALLOW_VARIANT` = `'confirm'` (number shown, "Does the phone show this number?") or
+  `'pick'` (three numbers, "Which number does the phone show?"; a wrong pick is Not now), both built and tested.
+- **Main window** (§4.8, §4.11): "Edited from <device>" toast (remote-host's 30 s rule), "Last change from <device>"
+  over Perform's Revert button (an attribute drawn by styles.css; no Perform file edited) until Revert or a song
+  change (the Mac's own Perform Revert: when Perform shows nothing changed); the pending-request banner.
+- **Self-test** (§6): `remote-v2`, `remote-v2-lock`, `remote-v2-power` (MAC_CHECK "Self-test").
+Choices where the plan left one, and deviations:
+- **Make trusted** never raises a tier (R2 needs the check number): it is enabled only while that device has a
+  request, and takes the person to its card. Ryan may prefer no such button.
+- **A wrong pick** in the 'pick' variant is Not now (the C++ would leave the request open, and the person could then
+  try the other two numbers); Allow is called only with the number picked, which is the card's.
+- **The request banner** also shows when Lock is off (with Open → Settings › Mac › Remote), not only under Lock: a
+  request otherwise waits unseen while Settings is closed.
+- `rig.remote` names: `setFullRemote`, `setControl` (+ `setTier(d, 'control')`), `removePairing`, `remotePublish`,
+  `remoteReply`, `onRemote`, `tier`, `screenLocked`, `onScreenLocked`; shell method `remoteSetFull` (method names
+  are letters only: polyfill.test.mjs matches them against Swift's `methods`).
+- Screen lock at launch is taken as unlocked (no notification until the next change) [U whether a launch with the
+  screen already locked happens: Open at login]. Messages for a page that is reloading are dropped (the phone gets no
+  ack; it retries on its own timeout).
+Not done (other lanes / later): `ctx.baseline` (wt-fullpage); the full page itself and the 24 / 6 caps (static
+route); N7's popover needs no v2. Swift risk areas: CONTRACT_CHANGES "Full remote: Mac wiring (step 8)".
