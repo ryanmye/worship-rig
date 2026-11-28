@@ -415,8 +415,10 @@ fi
 # ---- export the revision (read-only git) -------------------------------------------------------------------------
 # only what the builds and tests read: the native tree, the web app (bundled by Xcode, read by tests), docs (bundled),
 # test/ (fixtures the core tests load), the golden tools, and the root LICENSE / LICENSES.md that build-core.sh's
-# stage-licenses.sh reads (LIC-F1, SMALL2): without them every apple stage died in 0 s
+# stage-licenses.sh reads (LIC-F1, SMALL2): without them every apple stage died in 0 s. Also the two tray icons that
+# project.yml bundles from ../../build (lane N7): without them xcodegen fails spec validation (missing source)
 EXPORT_PATHS="native app docs test tools/golden package.json LICENSE LICENSES.md"
+EXPORT_PATHS="$EXPORT_PATHS build/trayTemplate.png build/trayTemplate@2x.png"
 if [ -z "$cache_root" ]; then
   if [ "$IS_MAC" -eq 1 ]; then cache_root="$HOME/Library/Caches/worship-rig-check"
   else cache_root="${XDG_CACHE_HOME:-$HOME/.cache}/worship-rig-check"; fi
