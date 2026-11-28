@@ -41,8 +41,10 @@ extern const char *const kPageCommands[7];
 struct PairResult {
   int status = 200;         // 200 paired, 400 bad request, 403 wrong code / closed, 429 too many tries / paused
   std::string token;        // 200 only
-  std::string error;        // 'bad-code-format' | 'wrong-code' | 'too-many-tries' | 'paused' | 'pairing-closed'
+  std::string error;        // 'bad-code-format' | 'wrong-code' | 'too-many-tries' | 'paused' | 'pairing-closed' |
+                            // 'too-many-phones' (busv2-review S1: every slot is kept)
   int retryAfterSec = 0;    // 429 only
+  std::string evicted;      // 200: the token dropped to make room (least recently used), or ""
 };
 
 struct CommandResult {
@@ -80,10 +82,13 @@ class Service {
   /** ms left in the pairing window, 0 = closed. */
   std::int64_t pairingMs() const;
   /**
-   * Try a code from `ip`. `bindKey` (bus v2, D49 R3): the address key the token is bound to (an IPv6 /64; empty =
-   * `ip`), read back by tokenKey for a v2 hello.
+   * Try a code from `ip`. `bindKey` (bus v2, D49 R3): the address the token is bound to (empty = `ip`, the full
+   * address: busv2-review S7), read back by tokenKey for a v2 hello. With all maxTokens slots taken the least recently
+   * used token is dropped (PairResult::evicted), skipping any token `keep` says to keep (busv2-review S1: a trusted
+   * device, an open socket); when every token is kept the pairing is refused ('too-many-phones').
    */
-  PairResult pair(const std::string &ip, std::string_view code, const std::string &bindKey = {});
+  PairResult pair(const std::string &ip, std::string_view code, const std::string &bindKey = {},
+                  const std::function<bool(const std::string &token)> &keep = nullptr);
   /** Pairing paused after a rotation: ms left, 0 = not paused. */
   std::int64_t pausedMs() const;
   bool tokenValid(std::string_view token);
@@ -91,6 +96,8 @@ class Service {
   bool hasToken(std::string_view token) const;
   /** Ends every pairing (Settings "Forget phones", the remote switched off). */
   void forgetAll();
+  /** Bus v2 (busv2-review S5): every paired token (the server records why each one ends). */
+  std::vector<std::string> tokens() const;
   /** Bus v2 (D49): end one pairing (Settings › Remote › Remove). false when the token is unknown. */
   bool removeToken(std::string_view token);
   /** Bus v2 (D49 R3): the address key `token` was paired from ("" when unknown). */

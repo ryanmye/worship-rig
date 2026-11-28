@@ -34,9 +34,68 @@ std::optional<std::uint64_t> wholeNumber(const JVal *v) {
   return static_cast<std::uint64_t>(v->num);
 }
 
+struct Range {
+  std::uint32_t lo, hi;
+};
+template <std::size_t N>
+bool inRanges(const Range (&r)[N], std::uint32_t cp) {
+  for (const Range &x : r) {
+    if (cp >= x.lo && cp <= x.hi) return true;
+  }
+  return false;
+}
+
+/**
+ * busv2-review S2: code points a name never keeps. C0 / C1 controls; format characters (Cf: soft hyphen, Arabic /
+ * Syriac marks, ZWSP / ZWNJ / ZWJ, LRM / RLM, bidi embeddings / overrides / isolates, word joiner and the invisible
+ * operators, BOM, interlinear annotation, tags); line / paragraph separators (Zl, Zp); the other default-ignorables
+ * (combining grapheme joiner, Hangul fillers, Mongolian selectors, variation selectors); surrogates, noncharacters and
+ * private use (no glyph a person can check).
+ */
+const Range kDropped[] = {
+    {0x0000, 0x001F}, {0x007F, 0x009F}, {0x00AD, 0x00AD}, {0x034F, 0x034F}, {0x0600, 0x0605}, {0x061C, 0x061C},
+    {0x06DD, 0x06DD}, {0x070F, 0x070F}, {0x0890, 0x0891}, {0x08E2, 0x08E2}, {0x115F, 0x1160}, {0x17B4, 0x17B5},
+    {0x180B, 0x180F}, {0x200B, 0x200F}, {0x2028, 0x202E}, {0x2060, 0x206F}, {0x3164, 0x3164}, {0xD800, 0xDFFF},
+    {0xE000, 0xF8FF}, {0xFDD0, 0xFDEF}, {0xFE00, 0xFE0F}, {0xFEFF, 0xFEFF}, {0xFFA0, 0xFFA0}, {0xFFF0, 0xFFFB},
+    {0xFFFE, 0xFFFF}, {0x110BD, 0x110BD}, {0x110CD, 0x110CD}, {0x13430, 0x1343F}, {0x1BCA0, 0x1BCA3},
+    {0x1D173, 0x1D17A}, {0xE0000, 0xE0FFF}, {0xF0000, 0x10FFFF},
+};
+/** Spaces other than ' ' (Zs): made ' ', so two names can't differ by the kind of space. */
+const Range kSpaces[] = {{0x00A0, 0x00A0}, {0x1680, 0x1680}, {0x2000, 0x200A}, {0x202F, 0x202F}, {0x205F, 0x205F},
+                         {0x3000, 0x3000}};
+/** Combining marks (Mn / Me) a stack is drawn with: the generic blocks, Cyrillic, Hebrew, Arabic, Thai. */
+const Range kMarks[] = {
+    {0x0300, 0x036F}, {0x0483, 0x0489}, {0x0591, 0x05BD}, {0x05BF, 0x05BF}, {0x05C1, 0x05C2}, {0x05C4, 0x05C5},
+    {0x05C7, 0x05C7}, {0x0610, 0x061A}, {0x064B, 0x065F}, {0x0670, 0x0670}, {0x06D6, 0x06DC}, {0x06DF, 0x06E4},
+    {0x06E7, 0x06E8}, {0x06EA, 0x06ED}, {0x0E31, 0x0E31}, {0x0E34, 0x0E3A}, {0x0E47, 0x0E4E}, {0x1AB0, 0x1AFF},
+    {0x1DC0, 0x1DFF}, {0x20D0, 0x20FF}, {0xFE20, 0xFE2F},
+};
+
 bool dropped(std::uint32_t cp) {
-  return cp < 0x20 || (cp >= 0x7F && cp <= 0x9F) || cp == 0x200E || cp == 0x200F || (cp >= 0x202A && cp <= 0x202E)
-         || (cp >= 0x2066 && cp <= 0x2069) || (cp >= 0xD800 && cp <= 0xDFFF) || cp == 0xFEFF;
+  return inRanges(kDropped, cp) || (cp & 0xFFFE) == 0xFFFE;  // and every plane's U+xxFFFE / U+xxFFFF
+}
+bool isMark(std::uint32_t cp) { return inRanges(kMarks, cp); }
+
+/** busv2-review S2: Cyrillic / Greek letters drawn like Latin ones, and apostrophe look-alikes. */
+std::uint32_t lookAlike(std::uint32_t cp) {
+  struct Map {
+    std::uint32_t from, to;
+  };
+  static const Map kMap[] = {
+      {0x0430, 'a'}, {0x0435, 'e'}, {0x043E, 'o'}, {0x0440, 'p'}, {0x0441, 'c'}, {0x0443, 'y'}, {0x0445, 'x'},
+      {0x0456, 'i'}, {0x0458, 'j'}, {0x0455, 's'}, {0x04BB, 'h'}, {0x0501, 'd'}, {0x0410, 'a'}, {0x0412, 'b'},
+      {0x0415, 'e'}, {0x041A, 'k'}, {0x041C, 'm'}, {0x041D, 'h'}, {0x041E, 'o'}, {0x0420, 'p'}, {0x0421, 'c'},
+      {0x0422, 't'}, {0x0425, 'x'}, {0x0406, 'i'}, {0x0408, 'j'}, {0x0405, 's'}, {0x03BF, 'o'}, {0x03B1, 'a'},
+      {0x03BD, 'v'}, {0x03C1, 'p'}, {0x0391, 'a'}, {0x0392, 'b'}, {0x0395, 'e'}, {0x0396, 'z'}, {0x0397, 'h'},
+      {0x0399, 'i'}, {0x039A, 'k'}, {0x039C, 'm'}, {0x039D, 'n'}, {0x039F, 'o'}, {0x03A1, 'p'}, {0x03A4, 't'},
+      {0x03A5, 'y'}, {0x03A7, 'x'}, {0x2018, '\''}, {0x2019, '\''}, {0x201B, '\''}, {0x02BC, '\''},
+      {0x2032, '\''}, {0x0060, '\''}, {0x00B4, '\''}, {0xFF07, '\''}, {0x0131, 'i'}, {0x2010, '-'},
+      {0x2011, '-'}, {0x2012, '-'}, {0x2013, '-'}, {0x2014, '-'}, {0x2212, '-'},
+  };
+  for (const Map &m : kMap) {
+    if (m.from == cp) return m.to;
+  }
+  return cp;
 }
 
 }  // namespace
@@ -46,6 +105,7 @@ Message parseMessage(std::string_view payload) {
   ParseResult p = jsonParse(decodeUtf8(payload), 64);
   if (!p.ok || p.tooDeep || p.value.type != JVal::Obj) return m;
   const JVal &o = p.value;
+  jsonStringify(o, m.json);  // N3: the page gets what this gate read, not the bytes as sent
   const JVal *t = o.get("t");
   if (!t || t->type != JVal::Str) return m;
   m.t = t->str;
@@ -121,22 +181,39 @@ std::optional<std::string> gate(Tier tier, const Message &m, bool locked) {
     case Kind::Cmd:
       if (tier != Tier::Trusted && locked && m.cmd != "panic") return std::string("locked");
       return std::nullopt;
+    case Kind::Get:  // busv2-review B1 / Q2: the Song bank list and previews are trusted-only (REMOTE-FULL §3.4)
+      if (m.what == "snapshot") return std::nullopt;
+      if (m.what != "packs" && m.what != "bankSong") return std::string("invalid");
+      if (tier != Tier::Trusted) return std::string("not-trusted");
+      return std::nullopt;
     default:
       return std::nullopt;
   }
 }
 
-std::string cleanName(std::string_view raw, std::string_view ua, std::size_t max) {
+std::string cleanName(std::string_view raw, std::string_view ua, std::size_t max, std::size_t marks) {
   const std::string text = decodeUtf8(raw);
-  std::string out;
-  std::size_t i = 0, n = 0;
-  while (i < text.size() && n < max) {
-    const std::uint32_t cp = nextCodePoint(text, i);
+  // S2 / N7: invisibles out, spaces made one ' ', marks capped per base; trimmed before the cut (leading spaces
+  // don't use up the length), and again after it
+  std::vector<std::uint32_t> cps;
+  std::size_t i = 0, run = 0;
+  while (i < text.size()) {
+    std::uint32_t cp = nextCodePoint(text, i);
     if (dropped(cp)) continue;
-    appendCodePoint(out, cp);
-    ++n;
+    if (inRanges(kSpaces, cp)) cp = ' ';
+    if (cp == ' ' && (cps.empty() || cps.back() == ' ')) continue;
+    if (isMark(cp)) {
+      if (cps.empty() || cps.back() == ' ' || ++run > marks) continue;  // a mark with no base, or one too many
+    } else {
+      run = 0;
+    }
+    cps.push_back(cp);
   }
-  out = jsTrim(out);
+  while (!cps.empty() && cps.back() == ' ') cps.pop_back();
+  if (cps.size() > max) cps.resize(max);
+  while (!cps.empty() && cps.back() == ' ') cps.pop_back();
+  std::string out;
+  for (std::uint32_t cp : cps) appendCodePoint(out, cp);
   if (!out.empty()) return out;
   auto has = [&](std::string_view s) { return ua.find(s) != std::string_view::npos; };
   if (has("iPhone")) return "iPhone";
@@ -145,6 +222,22 @@ std::string cleanName(std::string_view raw, std::string_view ua, std::size_t max
   if (has("Macintosh") || has("Mac OS X")) return "Mac";
   if (has("Windows")) return "Windows";
   return "Browser";
+}
+
+std::string nameSkeleton(std::string_view cleaned) {
+  std::string out;
+  std::size_t i = 0;
+  while (i < cleaned.size()) {
+    std::uint32_t cp = nextCodePoint(cleaned, i);
+    if (isMark(cp) || dropped(cp)) continue;
+    if (cp >= 0xFF01 && cp <= 0xFF5E) cp -= 0xFEE0;  // fullwidth ASCII
+    cp = lookAlike(cp);
+    if (cp >= 'A' && cp <= 'Z') cp += 0x20;
+    else if (cp >= 0xC0 && cp <= 0xDE && cp != 0xD7) cp += 0x20;  // Latin-1 capitals
+    if (inRanges(kSpaces, cp)) cp = ' ';
+    appendCodePoint(out, cp);
+  }
+  return out;
 }
 
 // ---- Registry
@@ -187,60 +280,78 @@ Device *Registry::hello(const std::string &token, const std::string &key, const 
     d = &devices_.back();
     ++version_;
   }
-  // unique among the other devices: "iPhone", "iPhone #2", …
+  // unique among the other devices: "iPhone", "iPhone #2", …, compared on the skeleton (S2: an invisible, a Cyrillic
+  // letter or a ’ is not another name)
   std::string want = name.empty() ? std::string("Browser") : name;
-  std::string pick = want;
+  std::string pick = want, skel = nameSkeleton(want);
   for (int k = 2; std::any_of(devices_.begin(), devices_.end(),
-                              [&](const Device &o) { return &o != d && o.name == pick; });
+                              [&](const Device &o) { return &o != d && o.skeleton == skel; });
        ++k) {
     pick = want + " #" + std::to_string(k);
+    skel = nameSkeleton(pick);
   }
   if (d->name != pick) {
     d->name = pick;
+    d->skeleton = skel;
     ++version_;
   }
   return d;
 }
 
-int Registry::requestTrust(Device &d) {
+int Registry::requestTrust(Device &d, std::int64_t *waitMs) {
   if (d.tier == Tier::Trusted) return 0;
   const std::int64_t t = now_();
-  if (d.check && d.pendingUntil > t) return d.check;  // one request at a time: the same number while it waits
-  std::uint8_t b[2];
-  int c;
-  do {
-    random_(b, 2);
-    c = (b[0] | b[1] << 8) % 128;
-  } while (c < 10 || c > 99);
-  d.check = c;
+  if (d.pending(t)) return d.check;  // one request at a time
+  if (d.cooldownUntil > t) {         // S3: Not now / expiry: not again at once
+    if (waitMs) *waitMs = d.cooldownUntil - t;
+    return -1;
+  }
+  if (!d.check) {  // S3: drawn once; the same number for the rest of the session (asking again never re-rolls it)
+    std::uint8_t b[2];
+    int c;
+    do {
+      random_(b, 2);
+      c = (b[0] | b[1] << 8) % 128;
+    } while (c < 10 || c > 99);
+    d.check = c;
+  }
   d.pendingUntil = t + lim_.trustPendingMs;
   ++version_;
-  return c;
+  return d.check;
+}
+
+void Registry::startCooldown(Device &d) {
+  d.cooldownMs = d.cooldownMs ? std::min(d.cooldownMs * 2, lim_.trustCooldownMaxMs) : lim_.trustCooldownMs;
+  d.cooldownUntil = now_() + d.cooldownMs;
 }
 
 void Registry::dropTrust(Device &d) {
-  if (d.tier == Tier::Control && !d.check) return;
+  if (d.tier == Tier::Control && !d.pendingUntil) return;
   d.tier = Tier::Control;
-  d.check = 0;
   d.pendingUntil = 0;
   ++version_;
 }
 
-bool Registry::allow(std::string_view id) {
+bool Registry::allow(std::string_view id, int check) {
   Device *d = byId(id);
-  if (!d || !d->check || d->pendingUntil <= now_()) return false;
+  const std::int64_t t = now_();
+  if (!d || !d->pending(t) || check != d->check) return false;  // S2: the number on the card, or nothing
+  if (t - decidedAt_ < lim_.decisionGapMs) return false;        // S2: a double click on a re-rendered card
+  decidedAt_ = t;
   d->tier = Tier::Trusted;
-  d->check = 0;
   d->pendingUntil = 0;
+  d->cooldownMs = 0;
+  d->cooldownUntil = 0;
   ++version_;
   return true;
 }
 
 bool Registry::deny(std::string_view id) {
   Device *d = byId(id);
-  if (!d || !d->check) return false;
-  d->check = 0;
+  if (!d || !d->pendingUntil) return false;
+  decidedAt_ = now_();
   d->pendingUntil = 0;
+  startCooldown(*d);
   ++version_;
   return true;
 }
@@ -248,7 +359,7 @@ bool Registry::deny(std::string_view id) {
 bool Registry::setControl(std::string_view id) {
   Device *d = byId(id);
   if (!d) return false;
-  const bool was = d->tier == Tier::Trusted || d->check;
+  const bool was = d->tier == Tier::Trusted || d->pendingUntil;
   dropTrust(*d);
   return was;
 }
@@ -278,14 +389,42 @@ std::vector<std::string> Registry::expire() {
   std::vector<std::string> out;
   const std::int64_t t = now_();
   for (Device &d : devices_) {
-    if (d.check && d.pendingUntil <= t) {
-      d.check = 0;
+    if (d.pendingUntil && d.pendingUntil <= t) {
       d.pendingUntil = 0;
+      startCooldown(d);  // S3: an ignored request is not re-asked at once either
       out.push_back(d.id);
       ++version_;
     }
   }
   return out;
+}
+
+bool Registry::admit(Device &d, const std::string &id, std::size_t bytes) {
+  const std::int64_t t = now_();
+  while (!d.inflight.empty() && d.inflight.front().at <= t - lim_.inflightMs) {
+    d.inflightBytes -= d.inflight.front().bytes;
+    d.inflight.pop_front();
+  }
+  if (d.inflight.size() >= lim_.inflightMax || d.inflightBytes + bytes > lim_.inflightBytes) return false;
+  d.inflight.push_back({id, bytes, t});
+  d.inflightBytes += bytes;
+  return true;
+}
+
+void Registry::answered(Device &d, std::string_view id) {
+  if (id.empty()) return;
+  for (auto it = d.inflight.begin(); it != d.inflight.end(); ++it) {
+    if (it->id == id) {
+      d.inflightBytes -= it->bytes;
+      d.inflight.erase(it);
+      return;
+    }
+  }
+}
+
+void Registry::dropInflight(Device &d) {
+  d.inflight.clear();
+  d.inflightBytes = 0;
 }
 
 bool Registry::take(Bucket &b, double perSec, double burst) {
@@ -302,13 +441,19 @@ bool Registry::take(Bucket &b, double perSec, double burst) {
 }
 
 std::optional<Pending> Registry::pending() const {
+  auto all = pendingAll();
+  if (all.empty()) return std::nullopt;
+  return all.front();
+}
+
+std::vector<Pending> Registry::pendingAll() const {
   const std::int64_t t = now_();
-  const Device *best = nullptr;
+  std::vector<Pending> out;
   for (const Device &d : devices_) {
-    if (d.check && d.pendingUntil > t && (!best || d.pendingUntil < best->pendingUntil)) best = &d;
+    if (d.pending(t)) out.push_back(Pending{d.id, d.name, d.bindKey, d.check, d.pendingUntil - t});
   }
-  if (!best) return std::nullopt;
-  return Pending{best->id, best->name, best->check, best->pendingUntil - t};
+  std::stable_sort(out.begin(), out.end(), [](const Pending &a, const Pending &b) { return a.msLeft < b.msLeft; });
+  return out;
 }
 
 std::string Registry::devicesJson() const {
@@ -318,7 +463,7 @@ std::string Registry::devicesJson() const {
   for (const Device &d : devices_) {
     if (!first) j += ",";
     first = false;
-    const bool waiting = d.check && d.pendingUntil > t;
+    const bool waiting = d.pending(t);
     j += "{\"id\":" + quote(d.id) + ",\"name\":" + quote(d.name) + ",\"tier\":\"" + tierName(d.tier)
          + "\",\"address\":" + quote(d.bindKey) + ",\"check\":" + (waiting ? std::to_string(d.check) : "null")
          + ",\"pendingSec\":" + std::to_string(waiting ? (d.pendingUntil - t + 999) / 1000 : 0) + "}";
@@ -328,21 +473,64 @@ std::string Registry::devicesJson() const {
 
 // ---- Feed
 
+namespace {
+/** The head of `{"t":"<type>","seq":<n>,…}` (JSON.stringify's output, whitespace allowed): type and seq, or false. */
+bool scanHead(std::string_view j, std::string *type, std::optional<std::uint64_t> *seq) {
+  std::size_t i = 0;
+  auto ws = [&] {
+    while (i < j.size() && (j[i] == ' ' || j[i] == '\t' || j[i] == '\n' || j[i] == '\r')) ++i;
+  };
+  auto lit = [&](std::string_view s) {
+    ws();
+    if (j.substr(i, s.size()) != s) return false;
+    i += s.size();
+    return true;
+  };
+  if (!lit("{") || !lit("\"t\"") || !lit(":") || !lit("\"")) return false;
+  const std::size_t start = i;
+  while (i < j.size() && j[i] >= 'a' && j[i] <= 'z' && i - start < 16) ++i;
+  if (i >= j.size() || j[i] != '"') return false;
+  *type = std::string(j.substr(start, i - start));
+  ++i;
+  if (!lit(",") || !lit("\"seq\"") || !lit(":")) return true;  // no seq (the caller decides)
+  ws();
+  const std::size_t d0 = i;
+  std::uint64_t n = 0;
+  while (i < j.size() && j[i] >= '0' && j[i] <= '9' && i - d0 < 16) n = n * 10 + static_cast<unsigned>(j[i++] - '0');
+  const bool whole = i > d0 && !(j[d0] == '0' && i - d0 > 1) && n <= 9007199254740992ull;
+  ws();
+  if (whole && i < j.size() && (j[i] == ',' || j[i] == '}')) *seq = n;
+  return true;
+}
+}  // namespace
+
 Feed::Published Feed::classify(std::string_view json) const {
   Published r;
   if (json.size() > lim_.snapshotMax) return r;
-  // a snapshot is big: parse only its head would be cheaper, but the page builds it once per request
-  ParseResult p = jsonParse(decodeUtf8(json), 96);
+  {
+    // B2.7 / S4: snap and patch by their head; the end must close the object (a cut-off message is refused)
+    std::string type;
+    std::optional<std::uint64_t> seq;
+    std::size_t e = json.size();
+    while (e > 0 && (json[e - 1] == ' ' || json[e - 1] == '\n' || json[e - 1] == '\r' || json[e - 1] == '\t')) --e;
+    if (scanHead(json, &type, &seq) && (type == "snap" || type == "patch")) {
+      if (!seq || e == 0 || json[e - 1] != '}') return r;
+      if (type == "patch" && json.size() > lim_.publishMax) return r;
+      r.type = type == "snap" ? Type::Snap : Type::Patch;
+      r.seq = *seq;
+      r.hasSeq = true;
+      return r;
+    }
+  }
+  if (json.size() > lim_.publishMax) return r;
+  ParseResult p = jsonParse(decodeUtf8(json), 512);
   if (!p.ok || p.tooDeep || p.value.type != JVal::Obj) return r;
   const JVal *t = p.value.get("t");
   if (!t || t->type != JVal::Str) return r;
   const auto seq = wholeNumber(p.value.get("seq"));
   r.hasSeq = seq.has_value();
   r.seq = seq.value_or(0);
-  if (t->str == "snap") r.type = r.hasSeq ? Type::Snap : Type::Bad;
-  else if (json.size() > lim_.publishMax) r.type = Type::Bad;
-  else if (t->str == "patch") r.type = r.hasSeq ? Type::Patch : Type::Bad;
-  else if (t->str == "ctl") r.type = Type::Ctl;
+  if (t->str == "ctl") r.type = Type::Ctl;
   else if (t->str == "ev") r.type = Type::Ev;
   else if (t->str == "m") r.type = json.size() <= 4096 ? Type::Meter : Type::Bad;
   return r;
@@ -365,7 +553,7 @@ void Feed::addPatch(std::uint64_t seq, std::string json) {
   }
 }
 
-void Feed::setSnapshot(std::uint64_t seq, std::string json) {
+bool Feed::setSnapshot(std::uint64_t seq, std::string json) {
   if (!hasLatest_ || seq > latest_) {  // a fresh page: its snapshot is the base, the old ring is not
     ring_.clear();
     bytes_ = 0;
@@ -373,10 +561,11 @@ void Feed::setSnapshot(std::uint64_t seq, std::string json) {
     hasLatest_ = true;
   } else if (seq < latest_) {
     // older than patches already out: a base only if every later patch is still here
-    if (ring_.empty() || ring_.front().first > seq + 1) return;
+    if (ring_.empty() || ring_.front().first > seq + 1) return false;
   }
   snap_ = std::move(json);
   snapSeq_ = seq;
+  return true;
 }
 
 void Feed::clear() {

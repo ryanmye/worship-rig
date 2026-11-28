@@ -169,7 +169,8 @@ std::string Service::randomToken() {
   return s;
 }
 
-PairResult Service::pair(const std::string &ip, std::string_view code, const std::string &bindKey) {
+PairResult Service::pair(const std::string &ip, std::string_view code, const std::string &bindKey,
+                         const std::function<bool(const std::string &)> &keep) {
   PairResult r;
   const bool formatOk = code.size() == static_cast<std::size_t>(lim_.codeDigits)
                         && std::all_of(code.begin(), code.end(), [](char c) { return c >= '0' && c <= '9'; });
@@ -214,16 +215,28 @@ PairResult Service::pair(const std::string &ip, std::string_view code, const std
     r.error = "wrong-code";
     return r;
   }
+  if (tokens_.size() >= lim_.maxTokens) {
+    // the least recently used token goes, but never one the server keeps (busv2-review S1: a trusted device or an
+    // open socket; without `keep`, D45's plain LRU)
+    auto victim = tokens_.end();
+    for (auto it = tokens_.begin(); it != tokens_.end(); ++it) {
+      if (keep && keep(it->value)) continue;
+      if (victim == tokens_.end() || it->lastUsed < victim->lastUsed) victim = it;
+    }
+    if (victim == tokens_.end()) {
+      r.status = 403;
+      r.error = "too-many-phones";
+      return r;
+    }
+    r.evicted = victim->value;
+    tokens_.erase(victim);
+  }
   Token tok;
   tok.value = randomToken();
   tok.bindKey = bindKey.empty() ? ip : bindKey;
   tok.lastUsed = t;
   tok.bucket.tokens = lim_.cmdBurst;
   tok.bucket.at = t;
-  if (tokens_.size() >= lim_.maxTokens) {
-    tokens_.erase(std::min_element(tokens_.begin(), tokens_.end(),
-                                   [](const Token &a, const Token &b) { return a.lastUsed < b.lastUsed; }));
-  }
   r.token = tok.value;
   tokens_.push_back(std::move(tok));
   rotations_ = 0;  // a phone paired: whoever was guessing is not winning, start the backoff over
@@ -251,6 +264,12 @@ bool Service::hasToken(std::string_view token) const {
 void Service::forgetAll() {
   tokens_.clear();
   ++infoVersion_;
+}
+
+std::vector<std::string> Service::tokens() const {
+  std::vector<std::string> out;
+  for (const Token &t : tokens_) out.push_back(t.value);
+  return out;
 }
 
 bool Service::removeToken(std::string_view token) {

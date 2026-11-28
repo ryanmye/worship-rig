@@ -236,6 +236,28 @@ TEST_SUITE("hostkit-remote-service") {
     CHECK_FALSE(r.svc.tokenValid(ninth));
   }
 
+  TEST_CASE("busv2-review S1 / S5 / S7: eviction skips kept tokens and names the evicted one; all kept = refused") {
+    Rig r;
+    std::vector<std::string> toks;
+    for (int i = 0; i < 8; ++i) {
+      toks.push_back(r.pairOk("192.168.1." + std::to_string(20 + i)));
+      r.t += 10;
+    }
+    CHECK(r.svc.tokenKey(toks[3]) == "192.168.1.23");  // S7: bound to the full address unless told otherwise
+    auto keep = [&](const std::string &t) { return t == toks[0] || t == toks[1]; };  // e.g. trusted / connected
+    PairResult p = r.svc.pair("192.168.1.40", r.svc.code(), {}, keep);
+    REQUIRE(p.status == 200);
+    CHECK(p.evicted == toks[2]);  // the least recent one that is not kept
+    CHECK(r.svc.hasToken(toks[0]));
+    CHECK_FALSE(r.svc.hasToken(toks[2]));
+    PairResult none = r.svc.pair("192.168.1.41", r.svc.code(), {}, [](const std::string &) { return true; });
+    CHECK(none.status == 403);
+    CHECK(none.error == "too-many-phones");
+    CHECK(none.token.empty());
+    CHECK(r.svc.pairedCount() == 8);
+    CHECK(r.svc.tokens().size() == 8);
+  }
+
   TEST_CASE("request limit: 60 at once per IP, then 30 per second; IP tables are capped") {
     Limits l;
     l.maxTrackedIps = 4;

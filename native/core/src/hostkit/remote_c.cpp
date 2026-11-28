@@ -159,8 +159,19 @@ int deviceCall(rig_remote *r, const char *device, F f) {
 }
 }  // namespace
 
-extern "C" int rig_remote_allow(rig_remote *r, const char *device) {
-  return deviceCall(r, device, [r](const std::string &d) { return r->server.allowDevice(d); });
+extern "C" int rig_remote_allow(rig_remote *r, const char *device, int check) {
+  return deviceCall(r, device, [r, check](const std::string &d) { return r->server.allowDevice(d, check); });
+}
+
+extern "C" int rig_remote_v2_tier(rig_remote *r, const char *device) {
+  if (!r || !device) return 0;
+  try {
+    const auto t = r->server.deviceTier(device);
+    if (!t) return 0;
+    return *t == rig::hostkit::remote::v2::Tier::Trusted ? 2 : 1;
+  } catch (...) {
+    return 0;
+  }
 }
 
 extern "C" int rig_remote_deny(rig_remote *r, const char *device) {

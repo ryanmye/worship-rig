@@ -81,14 +81,23 @@ RIG_HOSTKIT_API int rig_remote_v2_publish(rig_remote *r, const char *json, size_
 RIG_HOSTKIT_API int rig_remote_v2_reply(rig_remote *r, const char *device, const char *json, size_t len);
 /**
  * Settings › Remote. allow: a pending request becomes trusted (R2: only this raises a tier; call it only from the
- * Allow click); deny: "Not now"; set_control: "Make control"; remove: unpair one device. 1 = done.
+ * Allow click), with the check number shown on that card: a mismatch (a stale or swapped card) is refused, and so is a
+ * second decision within 1 s (a double click on a card that re-rendered; busv2-review S2). Settings lists every
+ * request ("requests" in the info JSON, each with its address) and renders names with textContent. deny: "Not now"
+ * (the device may ask again after a cooldown); set_control: "Make control"; remove: unpair one device. 1 = done.
  */
-RIG_HOSTKIT_API int rig_remote_allow(rig_remote *r, const char *device);
+RIG_HOSTKIT_API int rig_remote_allow(rig_remote *r, const char *device, int check);
 RIG_HOSTKIT_API int rig_remote_deny(rig_remote *r, const char *device);
 RIG_HOSTKIT_API int rig_remote_set_control(rig_remote *r, const char *device);
 RIG_HOSTKIT_API int rig_remote_remove(rig_remote *r, const char *device);
 /** The Mac's screen lock (R12): control devices may then only PANIC, as under Perform Lock. */
 RIG_HOSTKIT_API void rig_remote_set_screen_locked(rig_remote *r, int locked);
+/**
+ * A device's tier now: 2 = trusted, 1 = control, 0 = gone (removed, forgotten, unknown). remote-host reads it when a
+ * device's message runs, so a Make control / Remove clicked after the message was queued still counts (busv2-review
+ * S6). Any thread.
+ */
+RIG_HOSTKIT_API int rig_remote_v2_tier(rig_remote *r, const char *device);
 
 #ifdef __cplusplus
 }

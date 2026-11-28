@@ -86,6 +86,54 @@ TEST_SUITE("hostkit-remote-v2") {
     CHECK(g(Tier::Trusted, R"({"t":"op","op":"set"})", true) == "ok");
     CHECK(g(Tier::Trusted, R"({"t":"cmd","cmd":"nextSong"})", true) == "ok");
     CHECK(g(Tier::Trusted, R"({"t":"nope"})", false) == "invalid");
+    // busv2-review B1 / Q2: the Song bank is trusted-only, at the first gate too
+    CHECK(g(Tier::Control, R"({"t":"get","what":"packs"})", false) == "not-trusted");
+    CHECK(g(Tier::Control, R"({"t":"get","what":"bankSong"})", false) == "not-trusted");
+    CHECK(g(Tier::Trusted, R"({"t":"get","what":"packs"})", true) == "ok");
+    CHECK(g(Tier::Control, R"({"t":"get","what":"library"})", false) == "invalid");
+  }
+
+  TEST_CASE("busv2-review N3: the message the page gets is the parse written again") {
+    const Message m = parseMessage("{ \"t\" : \"op\", \"id\":\"a\", \"v\":\"\\u0041\", \"v\":2, \"1\":0 }");
+    CHECK(m.kind == Kind::Op);
+    CHECK(m.json == R"({"1":0,"t":"op","id":"a","v":2})");  // JSON.parse's object: duplicates last-wins, indices first
+  }
+
+  TEST_CASE("busv2-review S2 / N7: invisibles, separators and mark stacks are cut; trimmed before the cut") {
+    CHECK(cleanName("Ryan\xE2\x80\x8B's iPhone", "") == "Ryan's iPhone");      // U+200B ZWSP
+    CHECK(cleanName("a\xE2\x81\xA0" "b\xD8\x9C\xE1\xA0\x8E" "c", "") == "abc");  // U+2060, U+061C, U+180E
+    CHECK(cleanName("a\xE2\x80\xA8" "b\xE2\x80\xA9" "c", "") == "abc");             // U+2028, U+2029
+    CHECK(cleanName("x\xF3\xA0\x80\x81y\xF3\xA0\x81\x81", "") == "xy");     // tag characters
+    CHECK(cleanName("\xC2\xADs\xEF\xB8\x8F", "") == "s");                     // soft hyphen, VS16
+    CHECK(cleanName("a\xC2\xA0\xE2\x80\x83 b", "") == "a b");                  // NBSP, EM SPACE: one space
+    std::string zalgo = "Z";
+    for (int i = 0; i < 40; ++i) zalgo += "\xCC\x81";  // U+0301 ×40
+    CHECK(cleanName(zalgo, "") == "Z\xCC\x81\xCC\x81\xCC\x81");  // three kept (nameMarksMax)
+    CHECK(cleanName(zalgo, "", 40, 1) == "Z\xCC\x81");
+    CHECK(cleanName("\xCC\x81\xCC\x81" "abc", "") == "abc");  // marks with no base
+    CHECK(cleanName("Vi\xE1\xBB\x87t", "") == "Vi\xE1\xBB\x87t");  // precomposed letters untouched
+    // N7: leading spaces don't use up the length
+    CHECK(cleanName(std::string(30, ' ') + std::string(40, 'n'), "") == std::string(40, 'n'));
+    CHECK(cleanName(std::string(39, 'n') + " x", "") == std::string(39, 'n'));  // trimmed after the cut too
+  }
+
+  TEST_CASE("busv2-review S2: nameSkeleton folds case, look-alikes and apostrophes; names unique on it") {
+    CHECK(nameSkeleton("Ryan's iPhone") == "ryan's iphone");
+    CHECK(nameSkeleton("RYAN\xE2\x80\x99S IPHONE") == "ryan's iphone");      // U+2019
+    CHECK(nameSkeleton("Ry\xD0\xB0n's iPhone") == "ryan's iphone");           // Cyrillic а
+    CHECK(nameSkeleton("\xEF\xBC\xB2yan's iPhone") == "ryan's iphone");      // fullwidth Ｒ
+    CHECK(nameSkeleton("Ryan\xCC\x81's iPhone") == "ryan's iphone");          // a combining mark
+    CHECK(nameSkeleton("\xC3\x89lise") == "\xC3\xA9lise");                  // É → é
+    Clock c;
+    Registry r(V2Limits{}, c.now(), c.rnd());
+    std::string err;
+    r.hello("tokA", "10.0.0.1", "", cleanName("Ryan's iPhone", ""), &err);
+    Device *b = r.hello("tokB", "10.0.0.2", "", cleanName("Ryan\xE2\x80\x8B's iPhone", ""), &err);
+    Device *e = r.hello("tokC", "10.0.0.3", "", cleanName("Ry\xD0\xB0n\xE2\x80\x99s iPhone", ""), &err);
+    REQUIRE(b);
+    REQUIRE(e);
+    CHECK(b->name == "Ryan's iPhone #2");
+    CHECK(e->name == "Ry\xD0\xB0n\xE2\x80\x99s iPhone #3");  // shown as sent, but not as another name
   }
 
   TEST_CASE("cleanName: control / bidi characters dropped, cut, trimmed, default from the User-Agent") {
@@ -140,7 +188,7 @@ TEST_SUITE("hostkit-remote-v2") {
     std::string err;
     Device *d = r.hello("tokA", "192.168.1.5", "192.168.1.5", "iPhone", &err);
     REQUIRE(d);
-    CHECK_FALSE(r.allow("d1"));  // nothing pending: Allow does nothing
+    CHECK_FALSE(r.allow("d1", 0));  // nothing pending: Allow does nothing
     const auto v0 = r.version();
     const int check = r.requestTrust(*d);
     CHECK(check >= 10);
@@ -151,11 +199,13 @@ TEST_SUITE("hostkit-remote-v2") {
     REQUIRE(p);
     CHECK(p->device == "d1");
     CHECK(p->check == check);
+    CHECK(p->address == "192.168.1.5");
     CHECK(p->msLeft == lim.trustPendingMs);
     CHECK(r.devicesJson().find("\"check\":" + std::to_string(check)) != std::string::npos);
     CHECK(d->tier == Tier::Control);
-    CHECK_FALSE(r.allow("d2"));
-    CHECK(r.allow("d1"));
+    CHECK_FALSE(r.allow("d2", check));
+    CHECK_FALSE(r.allow("d1", check == 99 ? 98 : check + 1));  // busv2-review S2: not the card's number
+    CHECK(r.allow("d1", check));
     CHECK(d->tier == Tier::Trusted);
     CHECK(!r.pending());
     CHECK(r.requestTrust(*d) == 0);  // already trusted
@@ -164,36 +214,98 @@ TEST_SUITE("hostkit-remote-v2") {
     CHECK(r.setControl("d1"));
     CHECK(d->tier == Tier::Control);
     CHECK_FALSE(r.setControl("d1"));
-    // expiry: Allow after 2 min does nothing
-    const int c2 = r.requestTrust(*d);
-    CHECK(c2 >= 10);
+    // S3: asking again keeps the session's number (no re-roll), also after dropping a pending request
+    CHECK(r.requestTrust(*d) == check);
+    r.dropTrust(*d);
+    CHECK(!r.pending());
+    CHECK(r.requestTrust(*d) == check);
+    // expiry: Allow after 2 min does nothing; a cooldown follows (S3)
     c.t += lim.trustPendingMs;
     CHECK(!r.pending());
-    CHECK_FALSE(r.allow("d1"));
+    CHECK_FALSE(r.allow("d1", check));
     const auto gone = r.expire();
     REQUIRE(gone.size() == 1);
     CHECK(gone[0] == "d1");
     CHECK(r.expire().empty());
-    // deny
-    r.requestTrust(*d);
+    std::int64_t wait = 0;
+    CHECK(r.requestTrust(*d, &wait) == -1);
+    CHECK(wait == lim.trustCooldownMs);
+    c.t += lim.trustCooldownMs;
+    CHECK(r.requestTrust(*d) == check);
+    // deny: refused, and the next cooldown is twice as long
     CHECK(r.deny("d1"));
-    CHECK_FALSE(r.allow("d1"));
+    CHECK_FALSE(r.allow("d1", check));
     CHECK(d->tier == Tier::Control);
-    // the device drops a pending request
-    r.requestTrust(*d);
-    r.dropTrust(*d);
-    CHECK(!r.pending());
+    CHECK(r.requestTrust(*d, &wait) == -1);
+    CHECK(wait == 2 * lim.trustCooldownMs);
+    c.t += 2 * lim.trustCooldownMs;
+    CHECK(r.requestTrust(*d) == check);
+    // S2: a second decision within decisionGapMs is refused (a double click on a card that changed)
+    Device *o = r.hello("tokO", "192.168.1.7", "", "Other", &err);
+    REQUIRE(o);
+    const int oc = r.requestTrust(*o);
+    CHECK(r.allow("d1", check));
+    CHECK(d->cooldownMs == 0);  // Allow ends the doubling
+    c.t += lim.decisionGapMs - 1;
+    CHECK_FALSE(r.allow(o->id, oc));
+    c.t += 1;
+    CHECK(r.allow(o->id, oc));
+    CHECK(r.remove(o->id) == "tokO");
     // remove
-    r.requestTrust(*d);
-    r.allow("d1");
     CHECK(r.remove("d1") == "tokA");
     CHECK(r.remove("d1").empty());
     CHECK(r.size() == 0);
-    // a new pairing of the same phone starts at control
+    // a new pairing of the same phone starts at control, with a new number
     Device *n = r.hello("tokA2", "192.168.1.5", "192.168.1.5", "iPhone", &err);
     REQUIRE(n);
     CHECK(n->tier == Tier::Control);
-    CHECK(n->id == "d2");
+    CHECK(n->id == "d3");
+    CHECK(n->check == 0);
+  }
+
+  TEST_CASE("busv2-review S2: every pending request is listed, earliest first, with its address") {
+    Clock c;
+    V2Limits lim;
+    Registry r(lim, c.now(), c.rnd());
+    std::string err;
+    Device *a = r.hello("tokA", "192.168.1.5", "", "Ryan's iPhone", &err);
+    Device *b = r.hello("tokB", "192.168.1.66", "", "Ryan\xE2\x80\x8B's iPhone", &err);  // U+200B: cleaned away?
+    REQUIRE(a);
+    REQUIRE(b);
+    r.requestTrust(*b);
+    c.t += 20;
+    r.requestTrust(*a);
+    const auto all = r.pendingAll();
+    REQUIRE(all.size() == 2);
+    CHECK(all[0].device == "d2");
+    CHECK(all[0].address == "192.168.1.66");
+    CHECK(all[1].device == "d1");
+    CHECK(r.pending()->device == "d2");
+  }
+
+  TEST_CASE("busv2-review B2.5: in flight per device, by count and bytes; old entries stop counting") {
+    Clock c;
+    V2Limits lim;
+    lim.inflightMax = 3;
+    lim.inflightBytes = 100;
+    Registry r(lim, c.now(), c.rnd());
+    std::string err;
+    Device *d = r.hello("tok", "10.0.0.1", "", "x", &err);
+    REQUIRE(d);
+    CHECK(r.admit(*d, "a", 10));
+    CHECK(r.admit(*d, "b", 10));
+    CHECK(r.admit(*d, "c", 10));
+    CHECK_FALSE(r.admit(*d, "d", 10));  // count
+    r.answered(*d, "b");
+    CHECK(r.admit(*d, "d", 10));
+    r.answered(*d, "a");
+    CHECK_FALSE(r.admit(*d, "e", 90));  // bytes: 20 + 90 > 100
+    CHECK(r.admit(*d, "e", 80));
+    c.t += lim.inflightMs;  // nothing answered for 10 s: no longer counted
+    CHECK(r.admit(*d, "f", 100));
+    r.dropInflight(*d);
+    CHECK(d->inflight.empty());
+    CHECK(d->inflightBytes == 0);
   }
 
   TEST_CASE("registry prune and clear end trust with the token") {
@@ -202,8 +314,7 @@ TEST_SUITE("hostkit-remote-v2") {
     std::string err;
     Device *a = r.hello("tokA", "192.168.1.5", "", "A", &err);
     r.hello("tokB", "192.168.1.6", "", "B", &err);
-    r.requestTrust(*a);
-    r.allow("d1");
+    CHECK(r.allow("d1", r.requestTrust(*a)));
     r.prune([](const std::string &t) { return t == "tokB"; });
     CHECK(r.size() == 1);
     CHECK(r.byToken("tokA") == nullptr);
@@ -243,6 +354,21 @@ TEST_SUITE("hostkit-remote-v2") {
     CHECK(t(R"({"t":"ack","id":"x","ok":true})") == Feed::Type::Bad);
     CHECK(t("[1]") == Feed::Type::Bad);
     CHECK(t(R"({"t":"ev","x":")" + std::string(600 * 1024, 'a') + "\"}") == Feed::Type::Bad);
+    // busv2-review B2.7 / S4: snap and patch by their head; a deep library is fine; a cut-off one is not
+    std::string deep = R"({"t":"snap","seq":7,"lib":)";
+    for (int i = 0; i < 200; ++i) deep += "{\"a\":";
+    deep += "1";
+    for (int i = 0; i < 200; ++i) deep += "}";
+    CHECK(t(deep + "}") == Feed::Type::Snap);
+    CHECK(f.classify(deep + "}").seq == 7);
+    CHECK(t((deep + "}").substr(0, 120)) == Feed::Type::Bad);  // cut off
+    CHECK(t(R"( { "t" : "patch" , "seq" : 12 , "set":[]} )") == Feed::Type::Patch);
+    CHECK(t(R"({"t":"snap","seq":07,"lib":{}})") == Feed::Type::Bad);
+    CHECK(t(R"({"t":"snap","seq":1.5,"lib":{}})") == Feed::Type::Bad);
+    CHECK(t(R"({"t":"snap","seq":99999999999999999,"lib":{}})") == Feed::Type::Bad);
+    CHECK(t(R"({"t":"snap","lib":{},"seq":1})") == Feed::Type::Bad);  // the page writes t, seq first
+    CHECK(t(R"({"t":"patch","seq":1,"x":")" + std::string(600 * 1024, 'a') + "\"}") == Feed::Type::Bad);
+    CHECK(t(R"({"t":"snap","seq":1,"x":")" + std::string(600 * 1024, 'a') + "\"}") == Feed::Type::Snap);
   }
 
   TEST_CASE("feed: patch ring catch-up, gaps, the snapshot base") {
@@ -282,9 +408,9 @@ TEST_SUITE("hostkit-remote-v2") {
     f.addPatch(3, "Q3");
     f.addPatch(4, "Q4");
     f.addPatch(5, "Q5");  // ring 2..5
-    f.setSnapshot(0, "S0");
+    CHECK_FALSE(f.setSnapshot(0, "S0"));  // N1: declined
     CHECK(f.snapshot() == nullptr);
-    f.setSnapshot(3, "S3");
+    CHECK(f.setSnapshot(3, "S3"));
     REQUIRE(f.snapshot());
     CHECK(f.snapshotSeq() == 3);
     // bytes bound the ring too

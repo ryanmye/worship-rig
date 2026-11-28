@@ -89,12 +89,17 @@ class Server {
   bool publishV2(std::string_view json);
   /** From the main page to one device (acks, get results). false when unknown / malformed / off. */
   bool replyV2(const std::string &device, std::string_view json);
-  /** Settings › Remote: Allow a pending request (R2: the only way to trust a device). */
-  bool allowDevice(const std::string &device);
+  /**
+   * Settings › Remote: Allow a pending request (R2: the only way to trust a device), only with the check number the
+   * card showed (busv2-review S2) and not within 1 s of another decision (a double click on a card that changed).
+   */
+  bool allowDevice(const std::string &device, int check);
+  /** busv2-review S6: a device's tier now (remote-host reads it when a message runs), or nullopt when it is gone. */
+  std::optional<v2::Tier> deviceTier(const std::string &device);
   bool denyDevice(const std::string &device);
   /** "Make control": drop a device's full access without unpairing it. */
   bool setDeviceControl(const std::string &device);
-  /** Remove one device: its pairing ends ("bye", close 4001). */
+  /** Remove one device: its pairing ends ("bye" removed, close 4001 "removed"). */
   bool removeDevice(const std::string &device);
   /** The Mac's screen lock (R12): blocks control devices like Perform Lock. */
   void setScreenLocked(bool on);
@@ -104,7 +109,9 @@ class Server {
   void forgetAll();
   /**
    * Settings: {"on","port","addresses":[{"name","ip"}],"url","pairUrl","code","paired","pausedSec","pairingSec",
-   * "qr":{…}}. pairingSec: seconds left to pair a phone (0 = closed: press New code).
+   * "qr":{…}}. pairingSec: seconds left to pair a phone (0 = closed: press New code). With v2 on also "v2":true,
+   * "devices", "pending" (the earliest request: the banner) and "requests" (every pending request with its address,
+   * earliest expiry first: busv2-review S2).
    */
   std::string infoJson();
 
@@ -125,14 +132,27 @@ class Server {
  private:
   struct Client;
   struct OutItem {
-    enum Kind { Snap, Patch, Broadcast, Meter, Reply, Tier, Bye, TrustEnded } kind = Broadcast;
-    std::string device;  // Reply / Tier / Bye / TrustEnded
+    // busv2-review S5: no Bye item any more; every end of a pairing closes through dropStaleTokens with its reason
+    enum Kind { Snap, Patch, Broadcast, Meter, Reply, Tier, TrustEnded } kind = Broadcast;
+    std::string device;  // Reply / Tier / TrustEnded
     std::string json;
     std::uint64_t seq = 0;
+    v2::Tier tier = v2::Tier::Control;  // Tier (busv2-review N9: its own field, not seq)
+    std::vector<std::string> more;      // Snap: the ring's later patches and the ctl (busv2-review N1)
+  };
+  /** A device message (or a server notice, device "") for the page; `from` is built at hand-out (S6). */
+  struct PageMsg {
+    std::string device;
+    std::string from;  // server notices only
+    std::string msg;
   };
   void v2Hello(Client &c, const v2::Message &m);
   void v2Message(Client &c, const std::string &payload);
-  void v2Base(Client &c, std::optional<std::uint64_t> have);
+  /** A base for `c` (catch-up from `have`, else the cached snapshot, else ask the page). false = rate-limited. */
+  bool v2Base(Client &c, std::optional<std::uint64_t> have, bool deferIfLimited);
+  void v2Bye(Client &c, const std::string &reason);
+  std::string endedReason(const std::string &token, const char *fallback) const;
+  void purgePending(const std::string &device);
   void v2Dispatch(std::vector<OutItem> &batch);
   void v2SendMeter(Client &c, const std::string &json);
   void v2UpdateSubs();
@@ -179,17 +199,24 @@ class Server {
   std::vector<std::unique_ptr<Client>> clients_;  // server thread only
   std::map<std::string, std::pair<double, std::int64_t>> acceptBuckets_;  // key → (tokens, last), server thread
   std::uint64_t lastSeq_ = 0;
-  // bus v2 (D49): registry_, feed_, outbox_, v2Pending_, screenLocked_ and regSeen_ are guarded by mu_
+  // bus v2 (D49): registry_, feed_, outbox_, v2Pending_, screenLocked_, regSeen_, ended_ and v2IpBuckets_ are
+  // guarded by mu_
   std::atomic<bool> v2On_{false};
   V2Hook v2Hook_;  // set before start only (server thread reads it)
   v2::V2Limits v2lim_;
   v2::Registry registry_;
   v2::Feed feed_;
   std::vector<OutItem> outbox_;
-  std::vector<std::pair<std::string, std::string>> v2Pending_;  // (from, msg) for hooks_.v2, handed out unlocked
+  std::vector<PageMsg> v2Pending_;  // for the hook, handed out unlocked
   bool screenLocked_ = false;
   std::uint64_t regSeen_ = 0;
+  std::int64_t regInfoAt_ = -1000000;  // busv2-review B2.4: registry changes refresh Settings at most every infoMinMs
+  // busv2-review S5: why a token ended (removed / evicted / forgotten), until the sweep has told its sockets
+  std::map<std::string, std::string> ended_;
+  std::map<std::string, v2::Bucket> v2IpBuckets_;  // busv2-review B2.6: trusted devices' messages per address
   std::int64_t needAskedAt_ = -1000000;  // when the page was last asked for a snapshot (server thread)
+  bool needOutstanding_ = false;          // B2.2: asked and not answered yet (server thread)
+  std::atomic<bool> needReset_{false};    // a new page (clearState): the old question is void
   v2::Sub subsSent_;                     // the union last sent to the page (server thread)
   std::atomic<bool> subsResend_{false};  // a new page (clearState): send the union again even if unchanged
   std::atomic<std::uint64_t> forgetEpoch_{0};

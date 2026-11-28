@@ -151,7 +151,7 @@ test('bus v2 end to end: snapshot, trust with Allow, a remote edit lands on the 
       const info = await mac.info();
       assert.equal(info.pending.check, pend.check);
       assert.equal(info.pending.name, "Ryan's iPhone");
-      mac.send(`allow ${info.pending.device}`);
+      mac.send(`allow ${info.pending.device} ${info.pending.check}`); // busv2-review S2: the card's number
       await phone.find((m) => m.t === 'tier' && m.tier === 'trusted', 'tier trusted');
       // a trusted edit: the Mac's store changes, the patch (tagged) arrives before the ack
       const cur = mac.store.get().settings.currentSongId;

@@ -10,12 +10,14 @@
 //   bus v2 (D49; only with --v2, the hidden switch):
 //   in:  v2pub <json>             snap / patch / ctl / ev / m   out: v2 {"from":{…},"msg":{…}}  a device message
 //        v2reply <device> <json>  to one device                      or a server notice (from.device null)
-//        allow | deny | control | remove <device>   Settings › Remote
+//        allow <device> <check> | deny | control | remove <device>   Settings › Remote (busv2-review S2)
+//        tier <device>            prints "tier <device> control|trusted|gone" (rig_remote_v2_tier, S6)
 //        screenlock 0|1           the Mac's screen lock
 // Usage: rig-remote-dev --page app/remote/index.html [--bind 127.0.0.1] [--port N | --any-port]
 //        [--long-poll-ms N] [--ws-auth-ms N] [--v2]
 // --bind defaults to 127.0.0.1 (this is a test tool); pass --bind "" to listen everywhere, as the app does.
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iostream>
@@ -103,7 +105,13 @@ int main(int argc, char **argv) {
         out("error v2reply refused");
       }
     } else if (line.rfind("allow ", 0) == 0) {
-      if (!server.allowDevice(line.substr(6))) out("error allow refused");
+      const std::string rest = line.substr(6);
+      const auto sp = rest.find(' ');
+      const int check = sp == std::string::npos ? -1 : std::atoi(rest.c_str() + sp + 1);
+      if (!server.allowDevice(rest.substr(0, sp), check)) out("error allow refused");
+    } else if (line.rfind("tier ", 0) == 0) {
+      const auto t = server.deviceTier(line.substr(5));
+      out("tier " + line.substr(5) + " " + (t ? v2::tierName(*t) : "gone"));
     } else if (line.rfind("deny ", 0) == 0) {
       if (!server.denyDevice(line.substr(5))) out("error deny refused");
     } else if (line.rfind("control ", 0) == 0) {

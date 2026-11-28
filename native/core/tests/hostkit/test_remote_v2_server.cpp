@@ -8,7 +8,9 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <cstdlib>
 #include <chrono>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -112,6 +114,7 @@ struct Ws {
   std::string buf;
   std::vector<std::string> texts;
   std::vector<int> closes;
+  std::vector<std::string> closeWhy;  // the close frames' reason text
   bool eof = false;
   bool handshake = true;  // the 101 head is not frames
 
@@ -158,6 +161,7 @@ struct Ws {
       if (op == 0x1) texts.push_back(payload);
       if (op == 0x8 && payload.size() >= 2) {
         closes.push_back((static_cast<std::uint8_t>(payload[0]) << 8) | static_cast<std::uint8_t>(payload[1]));
+        closeWhy.push_back(payload.substr(2));
       }
       buf.erase(0, hdr + len);
     }
@@ -199,6 +203,19 @@ struct Ws {
   }
 };
 
+/**
+ * Limits for the tests of other rules: trust messages, decisions and cooldowns unthrottled and a few snapshot
+ * tokens (the busv2-review tests of those rules use the shipped V2Limits{}).
+ */
+v2::V2Limits relaxed() {
+  v2::V2Limits l;
+  l.trustPerSec = l.trustBurst = 1000;
+  l.trustCooldownMs = 0;
+  l.decisionGapMs = 0;
+  l.snapBurst = 4;
+  return l;
+}
+
 std::string busState(bool locked) {
   return std::string(R"({"v":1,"current":{"id":"a","name":"Way Maker","key":"E"},"modes":[],"master":1,)")
          + R"("masterDb":0,"droneOn":false,"droneKey":"E","audio":"running","latencyMs":5,)"
@@ -210,13 +227,22 @@ struct V2Fixture {
   std::mutex mu;
   std::vector<std::pair<std::string, std::string>> page;  // (from, msg) the page received
   std::vector<std::string> busCommands;
+  // busv2-review tests: a clock that moves only when the test says (`fake`), so bucket and cooldown rules are
+  // checked without sleeping (deterministic on a slow 2-CPU box); and how often Settings was told to refresh
+  std::atomic<std::int64_t> clock;
+  std::atomic<int> infos{0};
   Server server;
-  explicit V2Fixture(bool on = true, v2::V2Limits lim = {})
-      : server(ServerHooks{[this](const std::string &c) {
+  explicit V2Fixture(bool on = true, v2::V2Limits lim = relaxed(), bool fake = false)
+      : clock(fake ? 1000000 : -1),
+        server(ServerHooks{[this](const std::string &c) {
                              std::lock_guard<std::mutex> g(mu);
                              busCommands.push_back(c);
                            },
-                           nullptr}) {
+                           [this] { ++infos; }},
+               Limits{}, ServerTimeouts{}, [this] {
+                 const std::int64_t c = clock.load();
+                 return c >= 0 ? c : msNow();
+               }) {
     server.setV2Hook([this](const std::string &f, const std::string &m) {
       std::lock_guard<std::mutex> g(mu);
       page.emplace_back(f, m);
@@ -232,6 +258,12 @@ struct V2Fixture {
     REQUIRE(server.publishState(busState(false)));
   }
   std::uint16_t port() { return server.port(); }
+  /** Move the fake clock and let the server take a turn. */
+  void advance(std::int64_t ms) {
+    clock += ms;
+    server.publishV2(R"({"t":"m","o":[0,0]})");  // wakes the loop (only a meter subscriber would get it)
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+  }
   std::string code() {
     const std::string j = server.infoJson();
     return j.substr(j.find("\"code\":\"") + 8, 6);
@@ -261,6 +293,16 @@ struct V2Fixture {
     return n;
   }
 };
+
+/** The check number in the device's last `"pending":true` message (busv2-review S2: Allow needs it), or -1. */
+int lastCheck(const Ws &w) {
+  for (auto it = w.texts.rbegin(); it != w.texts.rend(); ++it) {
+    static const std::string key = "\"pending\":true,\"check\":";
+    const auto i = it->find(key);
+    if (i != std::string::npos) return std::atoi(it->c_str() + i + key.size());
+  }
+  return -1;
+}
 
 /** A device said hello and has a base (the page answered the server's `need` with a snapshot). */
 void helloWithBase(Ws &w, const std::string &extra = "") {
@@ -380,9 +422,12 @@ TEST_SUITE("hostkit-remote-v2-server") {
     f.server.setScreenLocked(false);
     w.send(R"({"t":"cmd","id":"c7","cmd":"nextSong"})");
     CHECK(!f.pageWait("\"c7\"").second.empty());
-    // reading is never locked (O2)
+    // reading is never locked (O2); the Song bank is trusted-only (busv2-review B1 / Q2), refused before the page
     w.send(R"({"t":"get","id":"g1","what":"packs"})");
-    CHECK(!f.pageWait("\"g1\"").second.empty());
+    CHECK(!w.waitFor("\"g1\",\"ok\":false,\"error\":\"not-trusted\"").empty());
+    w.send(R"({"t":"get","id":"g1b","what":"bankSong","arg":"x"})");
+    CHECK(!w.waitFor("\"g1b\",\"ok\":false,\"error\":\"not-trusted\"").empty());
+    CHECK(f.pageCount("\"what\":\"packs\"") == 0);
     w.send(R"({"t":"get","id":"g2","what":"library"})");
     CHECK(!w.waitFor("\"g2\",\"ok\":false,\"error\":\"invalid\"").empty());
     // no message can raise a tier
@@ -396,7 +441,7 @@ TEST_SUITE("hostkit-remote-v2-server") {
     V2Fixture f;
     Ws w(f.port(), f.token());
     helloWithBase(w, R"(,"name":"Ryan's iPhone")");
-    CHECK(!f.server.allowDevice("d1"));  // nothing pending yet
+    CHECK(!f.server.allowDevice("d1", 0));  // nothing pending yet
     w.send(R"({"t":"trust","want":true})");
     const std::string pend = w.waitFor("\"pending\":true");
     REQUIRE(!pend.empty());
@@ -404,10 +449,12 @@ TEST_SUITE("hostkit-remote-v2-server") {
     const std::string check = pend.substr(ci, 2);
     const std::string info = f.server.infoJson();
     CHECK(info.find("\"v2\":true") != std::string::npos);
-    const std::string want = "\"pending\":{\"device\":\"d1\",\"name\":\"Ryan's iPhone\",\"check\":" + check;
+    const std::string want = "\"pending\":{\"device\":\"d1\",\"name\":\"Ryan's iPhone\",\"address\":\"127.0.0.1\","
+                             "\"check\":" + check;
     CHECK(info.find(want) != std::string::npos);
-    CHECK(!f.server.allowDevice("d9"));
-    CHECK(f.server.allowDevice("d1"));
+    CHECK(!f.server.allowDevice("d9", std::atoi(check.c_str())));
+    CHECK(!f.server.allowDevice("d1", std::atoi(check.c_str()) == 99 ? 98 : std::atoi(check.c_str()) + 1));
+    CHECK(f.server.allowDevice("d1", std::atoi(check.c_str())));
     CHECK(!w.waitFor(R"({"t":"tier","tier":"trusted"})").empty());
     f.server.publishState(busState(true));
     f.server.setScreenLocked(true);
@@ -431,7 +478,7 @@ TEST_SUITE("hostkit-remote-v2-server") {
     std::size_t at = w.texts.size();
     w.send(R"({"t":"trust","want":true})");
     CHECK(!w.waitFor("\"pending\":true", 2000, &at).empty());
-    CHECK(f.server.allowDevice("d1"));
+    CHECK(f.server.allowDevice("d1", lastCheck(w)));
     CHECK(f.server.setDeviceControl("d1"));
     CHECK(!w.waitFor(R"({"t":"tier","tier":"control"})", 2000, &at).empty());
     w.send(R"({"t":"op","id":"o5","op":"set","path":"songs.a.name","value":"x"})");
@@ -441,7 +488,7 @@ TEST_SUITE("hostkit-remote-v2-server") {
     CHECK(!w.waitFor("\"pending\":true", 2000, &at).empty());
     CHECK(f.server.denyDevice("d1"));
     CHECK(!w.waitFor("\"pending\":false").empty());
-    CHECK(!f.server.allowDevice("d1"));
+    CHECK(!f.server.allowDevice("d1", lastCheck(w)));
   }
 
   TEST_CASE("sizes: a control device's message over 4 KB closes the socket (1009); a trusted one's over 256 KB too") {
@@ -456,7 +503,7 @@ TEST_SUITE("hostkit-remote-v2-server") {
     helloWithBase(t);
     t.send(R"({"t":"trust","want":true})");
     t.waitFor("\"pending\":true");
-    REQUIRE(f.server.allowDevice("d2"));
+    REQUIRE(f.server.allowDevice("d2", lastCheck(t)));
     t.waitFor("\"tier\":\"trusted\"");
     t.send(R"({"t":"op","id":"x","pad":")" + std::string(300 * 1024, 'x') + "\"}");
     t.pump(800);
@@ -465,18 +512,22 @@ TEST_SUITE("hostkit-remote-v2-server") {
   }
 
   TEST_CASE("rate limits: ops past the burst are refused; PANIC has its own bucket; big messages 2 per 10 s") {
-    v2::V2Limits lim;
+    v2::V2Limits lim = relaxed();
     lim.opBurst = 3;
     lim.opPerSec = 0.001;
     lim.cmdBurst = 2;
     lim.cmdPerSec = 0.001;
     lim.bigMessage = 1000;
+    lim.snapBurst = 1;
     V2Fixture f(true, lim);
     Ws w(f.port(), f.token());
     helloWithBase(w);
+    f.pageWait("\"need\"");
+    f.server.publishV2(R"({"t":"snap","seq":1,"lib":{},"inst":[],"ctl":{}})");
+    REQUIRE(!w.waitFor("\"t\":\"snap\"").empty());
     w.send(R"({"t":"trust","want":true})");
     w.waitFor("\"pending\":true");
-    REQUIRE(f.server.allowDevice("d1"));
+    REQUIRE(f.server.allowDevice("d1", lastCheck(w)));
     w.waitFor("\"tier\":\"trusted\"");
     for (int i = 0; i < 5; ++i) w.send("{\"t\":\"op\",\"id\":\"r" + std::to_string(i) + "\",\"op\":\"set\"}");
     CHECK(!w.waitFor("\"r3\",\"ok\":false,\"error\":\"rate-limited\"").empty());
@@ -525,7 +576,7 @@ TEST_SUITE("hostkit-remote-v2-server") {
     helloWithBase(w);
     w.send(R"({"t":"trust","want":true})");
     w.waitFor("\"pending\":true");
-    REQUIRE(f.server.allowDevice("d1"));
+    REQUIRE(f.server.allowDevice("d1", lastCheck(w)));
     f.server.stop();
     CHECK(!w.waitFor("\"reason\":\"remote-off\"").empty());
     StartOptions o;
@@ -626,5 +677,436 @@ TEST_SUITE("hostkit-remote-v2-server") {
     CHECK(f.pageCount("\"need\"") >= 1);
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     CHECK(f.pageCount("\"need\"") == 2);  // nothing cached after the page went away: asked again
+  }
+}
+
+// ---- busv2-review regressions (the reviewer's PoCs, /home/claude/scratch/busv2-review/poc_server.cpp, as tests).
+// The fake clock moves only when a test says, so every rate and cooldown here is exact, not a race.
+
+namespace {
+
+std::string snapOf(std::uint64_t seq, std::size_t pad = 0) {
+  return "{\"t\":\"snap\",\"seq\":" + std::to_string(seq) + ",\"lib\":{\"songs\":{},\"pad\":\"" + std::string(pad, 'x')
+         + "\"},\"inst\":[],\"ctl\":{}}";
+}
+
+/** Pair, hello, and give the page's snapshot: a live control device. */
+void liveDevice(V2Fixture &f, Ws &w, const std::string &extra = "", std::uint64_t seq = 1) {
+  helloWithBase(w, extra);
+  if (w.count("\"t\":\"snap\"") == 0) {
+    f.server.publishV2(snapOf(seq));
+    REQUIRE(!w.waitFor("\"t\":\"snap\"").empty());
+  }
+}
+
+/** The device id in the socket's welcome. */
+std::string deviceOf(Ws &w) {
+  const std::string wel = w.waitFor("\"welcome\"");
+  const auto i = wel.find("\"device\":\"");
+  REQUIRE(i != std::string::npos);
+  return wel.substr(i + 10, wel.find('"', i + 10) - (i + 10));
+}
+
+/** Ask for trust and Allow it with the card's number. */
+void makeTrusted(V2Fixture &f, Ws &w, const std::string &device) {
+  std::size_t at = w.texts.size();
+  w.send(R"({"t":"trust","want":true})");
+  REQUIRE(!w.waitFor("\"pending\":true", 2000, &at).empty());
+  REQUIRE(f.server.allowDevice(device, lastCheck(w)));
+  REQUIRE(!w.waitFor("\"tier\":\"trusted\"", 2000, &at).empty());
+}
+
+}  // namespace
+
+TEST_SUITE("hostkit-remote-v2-review") {
+  TEST_CASE("B2.1: a repeated hello (one socket or new ones) is no snapshot each time: the device's snap bucket") {
+    V2Fixture f(true, v2::V2Limits{}, true);
+    const std::string tok = f.token();
+    Ws w(f.port(), tok);
+    helloWithBase(w);
+    REQUIRE(!f.pageWait("\"need\"").second.empty());
+    REQUIRE(f.server.publishV2(snapOf(1, 100000)));
+    REQUIRE(!w.waitFor("\"t\":\"snap\"").empty());
+    for (int i = 0; i < 40; ++i) {
+      w.send(R"({"t":"hello","v":2})");
+      if (i % 10 == 9) w.pump(5);
+    }
+    w.send(R"({"t":"get","id":"g1","what":"snapshot"})");
+    CHECK(!w.waitFor("\"g1\",\"ok\":false,\"error\":\"rate-limited\"").empty());
+    Ws w2(f.port(), tok);  // another socket of the same device shares the bucket
+    w2.waitFor("\"ready\"");
+    w2.send(R"({"t":"hello","v":2})");
+    CHECK(!w2.waitFor("\"welcome\"").empty());
+    w.pump(200);
+    w2.pump(100);
+    CHECK(w.count("\"t\":\"snap\"") == 1);
+    CHECK(w2.count("\"t\":\"snap\"") == 0);
+    CHECK(f.pageCount("\"need\"") == 1);  // the cache answers; the page is never asked again for it
+    f.advance(5000);  // one token: one of the waiting bases goes, from the cache
+    w.pump(300);
+    w2.pump(300);
+    CHECK(w.count("\"t\":\"snap\"") + w2.count("\"t\":\"snap\"") == 2);
+    f.advance(5000);
+    w.pump(300);
+    w2.pump(300);
+    CHECK(w.count("\"t\":\"snap\"") + w2.count("\"t\":\"snap\"") == 3);  // both served, one per 5 s; then nothing
+    f.advance(5000);
+    w.pump(200);
+    w2.pump(200);
+    CHECK(w.count("\"t\":\"snap\"") + w2.count("\"t\":\"snap\"") == 3);
+    // a small catch-up costs nothing: a hello with `have` right after
+    f.server.publishV2(R"({"t":"patch","seq":2,"set":[],"del":[]})");
+    w.waitFor("\"seq\":2,\"set\"");
+    Ws w3(f.port(), tok);
+    w3.waitFor("\"ready\"");
+    w3.send(R"({"t":"hello","v":2,"have":1})");
+    CHECK(!w3.waitFor("\"t\":\"patch\",\"seq\":2").empty());
+  }
+
+  TEST_CASE("B2.2: hellos while no base is cached ask the page once; again only after 5 s or for a new page") {
+    V2Fixture f(true, v2::V2Limits{}, true);
+    Ws w(f.port(), f.token());
+    helloWithBase(w);
+    REQUIRE(!f.pageWait("\"need\"").second.empty());
+    for (int i = 0; i < 50; ++i) w.send(R"({"t":"hello","v":2})");
+    Ws w2(f.port(), f.token());
+    helloWithBase(w2);
+    w.pump(300);
+    CHECK(f.pageCount("\"need\"") == 1);
+    f.advance(4999);
+    w.pump(100);
+    CHECK(f.pageCount("\"need\"") == 1);
+    f.advance(1);
+    CHECK(!f.pageWait("\"need\"", 2000).second.empty());
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    CHECK(f.pageCount("\"need\"") == 2);
+    f.server.publishV2(snapOf(1));  // the page answers: both waiting devices get it, the question ends
+    CHECK(!w.waitFor("\"t\":\"snap\"").empty());
+    CHECK(!w2.waitFor("\"t\":\"snap\"").empty());
+    f.server.clearState();  // a reloaded page: nothing cached, and a waiting device is asked for at once
+    Ws w3(f.port(), f.token());
+    helloWithBase(w3);
+    std::size_t at = 0;
+    for (int k = 0; k < 3; ++k) f.pageWait("\"need\"", 2000, &at);
+    CHECK(f.pageCount("\"need\"") == 3);
+  }
+
+  TEST_CASE("B1 / B2.3: get packs / bankSong: control refused before the page (Lock or not); trusted 4 then 2/s") {
+    V2Fixture f(true, v2::V2Limits{}, true);
+    Ws c(f.port(), f.token());
+    liveDevice(f, c);
+    f.server.publishState(busState(true));
+    f.server.setScreenLocked(true);
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    for (int i = 0; i < 20; ++i) c.send("{\"t\":\"get\",\"id\":\"k" + std::to_string(i) + "\",\"what\":\"packs\"}");
+    CHECK(!c.waitFor("\"k19\",\"ok\":false,\"error\":\"not-trusted\"").empty());
+    CHECK(f.pageCount("\"what\":\"packs\"") == 0);
+    Ws t(f.port(), f.token());
+    liveDevice(f, t);
+    makeTrusted(f, t, "d2");
+    for (int i = 0; i < 10; ++i) t.send("{\"t\":\"get\",\"id\":\"p" + std::to_string(i) + "\",\"what\":\"packs\"}");
+    CHECK(!t.waitFor("\"p9\",\"ok\":false,\"error\":\"rate-limited\"").empty());
+    t.pump(100);
+    CHECK(f.pageCount("\"what\":\"packs\"") == 4);
+    CHECK(t.count("\"error\":\"rate-limited\"") == 6);
+    f.advance(1000);
+    for (int i = 0; i < 3; ++i) t.send("{\"t\":\"get\",\"id\":\"q" + std::to_string(i) + "\",\"what\":\"packs\"}");
+    CHECK(!t.waitFor("\"q2\",\"ok\":false,\"error\":\"rate-limited\"").empty());
+    CHECK(f.pageCount("\"what\":\"packs\"") == 6);
+  }
+
+  TEST_CASE("B2.4 / S3: trust toggles: 2 then 1 per 5 s; Settings refreshes coalesced") {
+    V2Fixture f(true, v2::V2Limits{}, true);
+    Ws w(f.port(), f.token());
+    liveDevice(f, w);
+    w.pump(300);
+    const int infos0 = f.infos.load();
+    for (int i = 0; i < 25; ++i) {  // 50 messages: inside the per-IP burst (B2.6), so only the trust rule answers
+      w.send(R"({"t":"trust","want":true})");
+      w.send(R"({"t":"trust","want":false})");
+    }
+    CHECK(!w.waitFor("\"error\":\"rate-limited\"").empty());
+    w.pump(400);
+    CHECK(w.closes.empty());
+    CHECK(w.count("\"t\":\"trust\",\"pending\":true") == 1);  // the first ask; its drop; then refused
+    CHECK(w.count("\"error\":\"rate-limited\"") == 48);
+    CHECK(f.infos.load() - infos0 <= 2);  // one refresh (the clock doesn't move: no second within 250 ms)
+    f.advance(250);
+    w.pump(100);
+    CHECK(f.infos.load() - infos0 <= 3);
+  }
+
+  TEST_CASE("B2.5: unanswered messages for the page are capped per device; PANIC is never; an ack frees one") {
+    v2::V2Limits lim;
+    lim.inflightMax = 8;
+    V2Fixture f(true, lim, true);
+    Ws w(f.port(), f.token());
+    liveDevice(f, w);
+    makeTrusted(f, w, "d1");
+    for (int i = 0; i < 12; ++i) {
+      w.send("{\"t\":\"op\",\"id\":\"o" + std::to_string(i)
+             + "\",\"op\":\"set\",\"path\":\"songs.a.name\",\"value\":1}");
+    }
+    CHECK(!w.waitFor("\"o11\",\"ok\":false,\"error\":\"rate-limited\"").empty());
+    CHECK(f.pageCount("\"op\":\"set\"") == 8);
+    w.send(R"({"t":"cmd","id":"p1","cmd":"panic"})");
+    CHECK(!f.pageWait("\"p1\"").second.empty());
+    REQUIRE(f.server.replyV2("d1", R"({"t":"ack","id":"o3","ok":true})"));
+    CHECK(!w.waitFor("\"id\":\"o3\",\"ok\":true").empty());
+    w.send(R"({"t":"op","id":"o12","op":"set","path":"songs.a.name","value":1})");
+    CHECK(!f.pageWait("\"o12\"").second.empty());
+    w.send(R"({"t":"op","id":"o13","op":"set","path":"songs.a.name","value":1})");
+    CHECK(!w.waitFor("\"o13\",\"ok\":false,\"error\":\"rate-limited\"").empty());
+    f.advance(lim.inflightMs);  // a page that never answers: the entries stop counting
+    w.send(R"({"t":"op","id":"o14","op":"set","path":"songs.a.name","value":1})");
+    CHECK(!f.pageWait("\"o14\"").second.empty());
+    // an op without an id: nothing could answer it, so it never reaches the page
+    w.send(R"({"t":"op","op":"set","path":"songs.a.name","value":"noid"})");
+    w.pump(200);
+    CHECK(f.pageCount("noid") == 0);
+  }
+
+  TEST_CASE("B2.6: a control device's messages count against v1's per-IP budget (30/s, burst 60)") {
+    V2Fixture f(true, v2::V2Limits{}, true);
+    Ws w(f.port(), f.token());
+    liveDevice(f, w);
+    for (int i = 0; i < 80; ++i) {
+      w.send(R"({"t":"ping"})");
+      if (i % 20 == 19) w.pump(5);
+    }
+    w.pump(500);
+    REQUIRE(!w.closes.empty());
+    CHECK(w.closes[0] == 1008);
+    CHECK(w.count("\"t\":\"pong\"") < 60);
+  }
+
+  TEST_CASE("S1: v2 traffic keeps a token recently used; a trusted or connected device is never evicted") {
+    V2Fixture f(true, v2::V2Limits{}, true);
+    const std::string tt = f.token();
+    std::vector<std::string> idle;
+    {
+      Ws w(f.port(), tt);
+      liveDevice(f, w, R"(,"name":"Ryan's iPhone")");
+      for (int i = 0; i < 7; ++i) {
+        f.advance(1000);  // (also refills the loopback's per-IP budget, which the frozen clock would not)
+        idle.push_back(f.token());  // band members pair and leave
+      }
+      f.advance(1000);
+      w.send(R"({"t":"ping"})");  // the oldest pairing, but used last
+      REQUIRE(!w.waitFor("\"t\":\"pong\"").empty());
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));  // its socket is gone: only lastUsed protects it
+    f.advance(2000);
+    const std::string ninth = f.token();
+    {
+      Ws back(f.port(), tt);
+      CHECK(!back.waitFor("\"ready\"").empty());  // still paired: the LRU idle token went instead
+      Ws gone(f.port(), idle[0]);
+      gone.pump(300);
+      REQUIRE(!gone.closes.empty());
+      CHECK(gone.closes[0] == 4001);
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    // every slot kept (trusted, or with an open socket): a new pairing is refused, nobody is evicted. Eight trusted
+    // devices one after another (one loopback address holds at most 4 sockets), the last one still connected.
+    std::vector<std::string> all = {tt};
+    all.insert(all.end(), idle.begin() + 1, idle.end());
+    all.push_back(ninth);
+    REQUIRE(all.size() == 8);
+    std::unique_ptr<Ws> last;
+    for (std::size_t i = 0; i < all.size(); ++i) {
+      f.advance(5000);  // the per-IP budget, the decision gap and the snap bucket refill
+      auto s = std::make_unique<Ws>(f.port(), all[i]);
+      liveDevice(f, *s);
+      makeTrusted(f, *s, deviceOf(*s));
+      if (i + 1 == all.size()) last = std::move(s);
+    }
+    f.advance(2000);
+    const std::string body = "{\"code\":\"" + f.code() + "\"}";
+    const std::string r = httpOnce(f.port(), "POST /api/pair HTTP/1.1\r\nHost: 127.0.0.1:8450\r\nContent-Type: "
+                                             "application/json\r\nContent-Length: " + std::to_string(body.size())
+                                                 + "\r\n\r\n" + body);
+    CHECK(r.find("\"too-many-phones\"") != std::string::npos);
+    last->pump(200);
+    CHECK(last->closes.empty());
+    CHECK(f.server.infoJson().find("\"paired\":8") != std::string::npos);
+  }
+
+  TEST_CASE("S2: an invisible character is no new name; every request listed; Allow needs the card's number") {
+    V2Fixture f(true, v2::V2Limits{}, true);
+    Ws ryan(f.port(), f.token());
+    liveDevice(f, ryan, R"(,"name":"Ryan's iPhone")");
+    Ws evil(f.port(), f.token());
+    liveDevice(f, evil, "," "\"name\":\"Ryan's\xE2\x80\x8B iPhone\"");
+    evil.send(R"({"t":"trust","want":true})");
+    REQUIRE(!evil.waitFor("\"pending\":true").empty());
+    f.advance(20);
+    ryan.send(R"({"t":"trust","want":true})");
+    REQUIRE(!ryan.waitFor("\"pending\":true").empty());
+    const std::string info = f.server.infoJson();
+    CHECK(info.find("\"name\":\"Ryan's iPhone #2\"") != std::string::npos);
+    const auto rq = info.find("\"requests\":[");
+    REQUIRE(rq != std::string::npos);
+    CHECK(info.find("\"device\":\"d2\"", rq) != std::string::npos);
+    CHECK(info.find("\"device\":\"d1\"", rq) != std::string::npos);
+    CHECK(info.find("\"address\":\"127.0.0.1\"", rq) != std::string::npos);
+    const int mine = lastCheck(ryan), theirs = lastCheck(evil);
+    if (mine != theirs) CHECK_FALSE(f.server.allowDevice("d2", mine));  // the number Ryan sees can't allow d2
+    CHECK(f.server.allowDevice("d1", mine));
+    CHECK_FALSE(f.server.allowDevice("d2", theirs));  // a second click within 1 s
+    f.advance(1000);
+    CHECK(f.server.allowDevice("d2", theirs));
+  }
+
+  TEST_CASE("S3: one check number per device per session; Not now and expiry start a doubling cooldown") {
+    v2::V2Limits lim;
+    lim.trustPerSec = lim.trustBurst = 1000;  // this test is about the number and the cooldown, not the bucket
+    lim.trustPendingMs = 10000;               // (the fake clock must stay inside the socket's 60 s idle limit)
+    V2Fixture f(true, lim, true);
+    Ws w(f.port(), f.token());
+    liveDevice(f, w);
+    std::size_t at = 0;
+    int first = -1;
+    for (int i = 0; i < 20; ++i) {
+      w.send(R"({"t":"trust","want":true})");
+      const std::string p = w.waitFor("\"pending\":true", 1000, &at);
+      REQUIRE(!p.empty());
+      if (first < 0) first = lastCheck(w);
+      CHECK(lastCheck(w) == first);
+      w.send(R"({"t":"trust","want":false})");
+    }
+    w.send(R"({"t":"trust","want":true})");
+    REQUIRE(!w.waitFor("\"pending\":true", 1000, &at).empty());
+    REQUIRE(f.server.denyDevice("d1"));
+    w.send(R"({"t":"trust","want":true})");
+    CHECK(!w.waitFor("\"error\":\"wait\",\"waitSec\":30", 1000, &at).empty());
+    CHECK(f.server.infoJson().find("\"pending\":null") != std::string::npos);
+    f.advance(30000);
+    w.send(R"({"t":"trust","want":true})");
+    CHECK(!w.waitFor("\"pending\":true,\"check\":" + std::to_string(first), 1000, &at).empty());
+    f.advance(lim.trustPendingMs);  // nobody answers: it expires, and the next cooldown is 60 s
+    CHECK(!w.waitFor("\"pending\":false", 1000, &at).empty());
+    w.send(R"({"t":"trust","want":true})");
+    CHECK(!w.waitFor("\"waitSec\":60", 1000, &at).empty());
+  }
+
+  TEST_CASE("S4 / B2.7: a library nested past any parser bound still publishes, and a new device gets it") {
+    std::string deep = "{\"t\":\"snap\",\"seq\":3,\"lib\":";
+    for (int i = 0; i < 300; ++i) deep += "{\"a\":";
+    deep += "1";
+    for (int i = 0; i < 300; ++i) deep += "}";
+    deep += ",\"inst\":[],\"ctl\":{}}";
+    V2Fixture f;
+    Ws w(f.port(), f.token());
+    helloWithBase(w);
+    REQUIRE(!f.pageWait("\"need\"").second.empty());
+    CHECK(f.server.publishV2(deep));
+    CHECK(!w.waitFor("\"t\":\"snap\",\"seq\":3").empty());
+  }
+
+  TEST_CASE("S5: Remove and Forget all always send bye with the reason, then close 4001 with it (one path)") {
+    for (int k = 0; k < 25; ++k) {
+      V2Fixture f;
+      Ws w(f.port(), f.token());
+      liveDevice(f, w);
+      std::atomic<bool> stop{false};
+      std::thread spin([&] {  // many server turns, so Remove lands anywhere in one
+        while (!stop) {
+          f.server.publishV2(R"({"t":"ctl","seq":1})");
+          std::this_thread::sleep_for(std::chrono::microseconds(50));
+        }
+      });
+      std::this_thread::sleep_for(std::chrono::microseconds(300 + (k * 37) % 900));
+      REQUIRE(f.server.removeDevice("d1"));
+      w.pump(300);
+      stop = true;
+      spin.join();
+      INFO("round " << k);
+      CHECK(w.count("{\"t\":\"bye\",\"reason\":\"removed\"}") == 1);
+      REQUIRE(!w.closes.empty());
+      CHECK(w.closes[0] == 4001);
+      CHECK(w.closeWhy[0] == "removed");
+    }
+    V2Fixture f;
+    Ws w(f.port(), f.token());
+    liveDevice(f, w);
+    f.server.forgetAll();
+    CHECK(!w.waitFor("{\"t\":\"bye\",\"reason\":\"forgotten\"}").empty());
+    w.pump(200);
+    REQUIRE(!w.closes.empty());
+    CHECK(w.closes[0] == 4001);
+    CHECK(w.closeWhy[0] == "forgotten");
+  }
+
+  TEST_CASE("S6: deviceTier is the tier now; Remove drops what the device had queued") {
+    V2Fixture f;
+    Ws w(f.port(), f.token());
+    liveDevice(f, w);
+    CHECK(f.server.deviceTier("d1") == v2::Tier::Control);
+    makeTrusted(f, w, "d1");
+    CHECK(f.server.deviceTier("d1") == v2::Tier::Trusted);
+    CHECK(f.server.setDeviceControl("d1"));
+    CHECK(f.server.deviceTier("d1") == v2::Tier::Control);
+    CHECK(f.server.removeDevice("d1"));
+    CHECK(!f.server.deviceTier("d1"));
+    CHECK(!f.server.deviceTier("d9"));
+  }
+
+  TEST_CASE("S8: a hello right after Forget all never registers the device (no welcome, bye, 4001)") {
+    for (int k = 0; k < 20; ++k) {
+      V2Fixture f;
+      Ws w(f.port(), f.token());
+      w.waitFor("\"ready\"");
+      f.server.forgetAll();
+      w.send(R"({"t":"hello","v":2})");
+      w.pump(300);
+      INFO("round " << k);
+      CHECK(w.count("welcome") == 0);
+      REQUIRE(!w.closes.empty());
+      CHECK(w.closes[0] == 4001);
+      CHECK(f.server.infoJson().find("\"devices\":[]") != std::string::npos);
+    }
+  }
+
+  TEST_CASE("N1: a snapshot older than the ring's latest goes out with the later patches; a declined one not at all") {
+    V2Fixture f;
+    Ws w(f.port(), f.token());
+    helloWithBase(w);
+    REQUIRE(!f.pageWait("\"need\"").second.empty());
+    for (int s = 1; s <= 3; ++s) {
+      f.server.publishV2("{\"t\":\"patch\",\"seq\":" + std::to_string(s) + ",\"set\":[],\"del\":[]}");
+    }
+    f.server.publishV2(R"({"t":"ctl","seq":3,"x":1})");
+    CHECK(f.server.publishV2(snapOf(1)));
+    std::size_t at = 0;
+    CHECK(!w.waitFor("\"t\":\"snap\",\"seq\":1", 2000, &at).empty());
+    CHECK(!w.waitFor("\"t\":\"patch\",\"seq\":2", 2000, &at).empty());
+    CHECK(!w.waitFor("\"t\":\"patch\",\"seq\":3", 2000, &at).empty());
+    CHECK(!w.waitFor("\"t\":\"ctl\",\"seq\":3", 2000, &at).empty());
+    // a new page's patches 1..300 (the ring keeps 256): a snapshot at 1 is no base, and nobody gets it
+    f.server.clearState();
+    Ws w2(f.port(), f.token());
+    helloWithBase(w2);
+    for (int s = 1; s <= 300; ++s) {
+      f.server.publishV2("{\"t\":\"patch\",\"seq\":" + std::to_string(s) + ",\"set\":[],\"del\":[]}");
+    }
+    CHECK_FALSE(f.server.publishV2(snapOf(1)));
+    w2.pump(300);
+    CHECK(w2.count("\"t\":\"snap\"") == 0);
+  }
+
+  TEST_CASE("N2 / N3: no state yet is locked for control; the page gets the message as the gate parsed it") {
+    V2Fixture f;
+    Ws w(f.port(), f.token());
+    liveDevice(f, w);
+    w.send(R"({"t":"cmd","id":"c1","cmd":"nextSong","x":"A","x":"B"})");
+    const auto m = f.pageWait("\"c1\"");
+    CHECK(m.second == R"({"t":"cmd","id":"c1","cmd":"nextSong","x":"B"})");
+    f.server.clearState();  // a reloaded Mac page: its Lock is not known yet
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    w.send(R"({"t":"cmd","id":"c2","cmd":"nextSong"})");
+    CHECK(!w.waitFor("\"c2\",\"ok\":false,\"error\":\"locked\"").empty());
+    w.send(R"({"t":"cmd","id":"c3","cmd":"panic"})");
+    CHECK(!f.pageWait("\"c3\"").second.empty());
   }
 }
