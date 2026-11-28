@@ -1,0 +1,209 @@
+// The full remote's views (D49; native/docs/lanes/REMOTE-FULL.md §4.2 R1, §4.5, §9 step 6): the Mac's own v6 views
+// (Perform, Edit, the sidebar modules, the chart, the Song bank), mounted unchanged over the mirror store
+// (remote-store.js), the remote controller (remote-controller.js) and the engine stub (remote-engine.js), with a
+// remote ctx shaped like main.js's. No view is forked; where a view needs the remote's answer it reads an optional
+// ctx member (CONTRACT_CHANGES "Full remote: views and layouts (steps 6, 7)"):
+//   - ctx.baseline: the Mac's Revert snapshot (R5, step 2), so changed dots and Revert agree on every screen;
+//   - ctx.remote: {tier(), trusted()} for the few places a view says something only the Mac can do.
+// The stylesheets the views link by a document-relative href (`./styles-v6.css`) would resolve under /full/ here,
+// which the static route never serves: this module links them first, from the build's root, with the attribute each
+// view's loader looks for (`data-v6-css`, …), so the loaders find them and add nothing (§4.12).
+// What touches Web Audio, MIDI, files or the native shell degrades as §4.5 says: midi, recorder and rig are null, the
+// engine is the stub, the controller answers Mac-only members inertly. With `spy` (tests, `?spy=1`) every member a
+// view reads that the controller or the engine lacks is recorded (§4.4 "spy test").
+// Module boundaries (CLAUDE.md): views write through store.set / helpers and controller.*; nothing here calls an
+// engine.
+import { mountPerformV6 } from '../../js/views/v6/perform.js';
+import { mountEditV6 } from '../../js/views/v6/edit/edit.js';
+import { mountChartV6 } from '../../js/views/v6/chart/chart.js';
+import { readStoredPrefs, writeStoredPrefs } from '../../js/views/chart/core.js';
+import { VIEW_CSS } from './view-css.js';
+
+export { VIEW_CSS };
+
+/** The build's root (/v/<build>/): every file the views load comes from under it (§4.12). */
+export const APP_ROOT = new URL('../../', import.meta.url).href;
+
+/**
+ * Engine members a view may feature-detect and the stub leaves out on purpose (§4.5; remote-engine.js ABSENT), plus
+ * the engine's private fallbacks the views read when getRuntimeState is missing.
+ */
+export const ENGINE_DETECTED = Object.freeze(['getEqResponse', 'getSlotPlayRange', 'eqAudition', 'auditionNote',
+  'slotAnalysers', 'reloadManifests', 'analyserL', 'analyserR', 'ctx', 'slotLevel', '_fade', 'setParam']);
+/** Controller members views feature-detect (`typeof controller.x === 'function'`): absent here, by design. */
+export const CONTROLLER_DETECTED = Object.freeze(['resumeAudio', 'eqAudition', 'getEqResponse', 'getSlotPlayRange',
+  'slotAnalysers', 'auditionNote']);
+
+/**
+ * Link one stylesheet from the build's root under `attr` (once) and wait for it.
+ * @param {string} href  relative to the build's root
+ * @param {string} attr
+ * @returns {Promise<boolean>}
+ */
+function linkCss(href, attr) {
+  let link = document.head.querySelector(`link[${attr}]`);
+  if (link && link.sheet) return Promise.resolve(true);
+  if (!link) {
+    link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = new URL(href, APP_ROOT).href;
+    link.setAttribute(attr, '');
+    // before remote.css, so the remote's layout rules win ties (§4.13)
+    const own = document.head.querySelector('link[data-rf-css]');
+    if (own) own.before(link);
+    else document.head.append(link);
+  }
+  return new Promise((res) => {
+    link.addEventListener('load', () => res(true), { once: true });
+    link.addEventListener('error', () => res(false), { once: true });
+  });
+}
+
+/** Link every view stylesheet (in order) and wait for all of them. */
+export function linkViewCss() {
+  return Promise.all(VIEW_CSS.map(([href, attr]) => linkCss(href, attr))).then((r) => r.every(Boolean));
+}
+
+/**
+ * A recording proxy (§4.4 spy test): reads of members the target lacks go into `seen` as `<name>.<member>`;
+ * functions come back bound to the target (EventTarget methods need their own `this`).
+ * @param {object} target
+ * @param {string} name
+ * @param {Set<string>} seen
+ * @returns {object}
+ */
+export function spyOn(target, name, seen) {
+  return new Proxy(target, {
+    get(t, k) {
+      if (typeof k !== 'string') return Reflect.get(t, k);
+      if (!(k in t)) seen.add(`${name}.${k}`);
+      const v = Reflect.get(t, k);
+      return typeof v === 'function' ? v.bind(t) : v;
+    },
+  });
+}
+
+/**
+ * Mount the v6 views in `els` over the remote objects.
+ * @param {{perform:HTMLElement, edit:HTMLElement}} els  the two view hosts (index.html's #view-perform / #view-edit)
+ * @param {object} o
+ * @param {object} o.store RemoteStore
+ * @param {object} o.controller RemoteController
+ * @param {object} o.engine RemoteEngine
+ * @param {() => ('control'|'trusted'|null)} o.tier
+ * @param {(msg:string, kind?:string, opts?:object) => void} o.toast
+ * @param {(opts?:object) => void} o.openSettings the remote's own Settings module (layout.js)
+ * @param {(name:string) => void} [o.onView] Perform / Edit switched (layout.js follows)
+ * @param {Set<string>|null} [o.spy]
+ * @param {boolean} [o.phone] the phone layout (the chart's default place is the sidebar there)
+ * @returns {Promise<object>} {perform, edit, chart, ctx, setView(name, opts), openBank(o), destroy()}
+ */
+export async function mountViews(els, o) {
+  await linkViewCss();
+  const { store } = o;
+  const spy = o.spy || null;
+  const controller = spy ? spyOn(o.controller, 'controller', spy) : o.controller;
+  const engine = spy ? spyOn(o.engine, 'engine', spy) : o.engine;
+  let perform = null;
+  let edit = null;
+  let chart = null;
+  const trusted = () => o.tier() === 'trusted';
+
+  function applyView(name) {
+    const v = name === 'edit' ? 'edit' : 'perform';
+    els.perform.hidden = v !== 'perform';
+    els.edit.hidden = v !== 'edit';
+    document.body.dataset.view = v;
+    o.onView?.(v);
+  }
+  /**
+   * main.js setView over the remote: `settings.view` is this device's own (R13), so the switch is local. Edit is for a
+   * trusted device (a control device reads the library from Perform, the sidebar and the chart: O2).
+   */
+  function setView(name, opts = {}) {
+    if (name === 'settings') return openSettings(opts);
+    if (name !== 'perform' && name !== 'edit') return false;
+    if (name === 'edit' && !trusted()) {
+      o.toast('Ask at the Mac for full access to edit.', 'info');
+      return false;
+    }
+    store.set('settings.view', name);
+    applyView(name);
+    if (name === 'edit' && opts && opts.block) {
+      const { block, ...rest } = opts;
+      edit?.editState?.select?.(block, rest);
+    }
+    return true;
+  }
+  function openSettings(opts = {}) {
+    if (opts && opts.section === 'bank') return openBank({});
+    o.openSettings(opts);
+    return true;
+  }
+  function openBank(b = {}) {
+    if (!perform || typeof perform.openBank !== 'function') return false;
+    if (!trusted()) { // §3.4: the Song bank list is trusted-only (busv2-review B1 / Q2)
+      o.toast('Ask at the Mac for full access to use the Song bank.', 'info');
+      return false;
+    }
+    if (store.get().settings.view !== 'perform') setView('perform');
+    perform.openBank({ mode: b.mode, focus: !!b.focus });
+    return true;
+  }
+
+  const ctx = {
+    store, controller, engine, midi: null, recorder: null, rig: null, isElectron: false,
+    toast: (msg, kind, opts) => o.toast(msg, kind, opts),
+    openSettings, closeSettings: () => {}, setView, openBank,
+    quickButton: null,
+    // R5: the Mac's Revert snapshot (remote-controller.js baseline); Edit's changed dots read the mounted Perform's
+    getBaseline: () => {
+      try {
+        return perform?.savedSnapshot ?? null;
+      } catch {
+        return null;
+      }
+    },
+    baseline: o.controller.baseline,
+    remote: Object.freeze({ tier: () => o.tier(), trusted }),
+  };
+
+  perform = mountPerformV6(els.perform, ctx);
+  edit = mountEditV6(els.edit, ctx) || null;
+  // a phone shows the chart as a module of its own (layout.js), i.e. in the sidebar: the v6 default (the stage,
+  // UI6-U7b decision a) would put it where Play is. Only while this device never chose (a choice is kept).
+  if (o.phone && !readStoredPrefs().placement) writeStoredPrefs({ placement: 'side' });
+  if (store.get().settings.chartView !== false) {
+    try {
+      chart = mountChartV6(ctx, perform.chartMounts);
+    } catch (err) {
+      console.warn('[remote] the chart did not mount', err);
+    }
+  }
+  applyView(store.get().settings.view === 'edit' && trusted() ? 'edit' : 'perform');
+
+  return {
+    ctx,
+    get perform() {
+      return perform;
+    },
+    get edit() {
+      return edit;
+    },
+    get chart() {
+      return chart;
+    },
+    setView,
+    openBank,
+    /** The tier changed: a control device leaves Edit (it cannot write there). */
+    onTier() {
+      if (!trusted() && store.get().settings.view === 'edit') setView('perform');
+    },
+    destroy() {
+      chart?.destroy();
+      edit?.destroy?.();
+      perform?.destroy();
+      chart = edit = perform = null;
+    },
+  };
+}

@@ -1,67 +1,207 @@
-/* The full remote's page shell (D49; REMOTE-FULL §4.13 "Every layout"): a fixed header with PANIC, the trust badge
-   (Control grey / Full access brass), "Mac locked" in amber and the connection state; one card below. The v6 views
-   bring their own styles in §9 steps 6–7. light-dark() is the page's floor anyway (O3: Safari 17.5). */
+/* The full remote's page (D49; REMOTE-FULL §4.13). Loaded after the Mac's styles.css and the v6 sheets (views.js links
+   them before this one), so these rules win ties. Colours are the theme's tokens (the remote follows its own theme,
+   theme.js), with Classic's values as fallbacks. light-dark() and nesting are the page's floor anyway (O3: Safari 17.5).
+   Layouts (layout.js sets .rf[data-layout] and [data-module] / [data-place]):
+   - phone (< 700 px): header · one module · bottom tab bar; a module is a region of the mounted v6 views
+     (the stage, one sidebar module, Edit, the Song bank) or one of the remote's panels;
+   - tablet (700–1099 px): header · rail | the v6 layout (its own iPad CSS);
+   - laptop (≥ 1100 px): header · rail | the v6 layout as on the Mac.
+   Phone Edit's friendly subset is the FRIENDLY ROWS block at the end (test/phase2/remote-full checks each selector
+   still matches). */
 :root {
-  color-scheme: light dark;
-  --rf-bg: light-dark(#f4f1ea, #15130f);
-  --rf-card: light-dark(#ffffff, #221f19);
-  --rf-text: light-dark(#1d1a14, #efe9dc);
-  --rf-dim: light-dark(#6b6457, #a59d8c);
-  --rf-line: light-dark(#d9d2c3, #3a352b);
-  --rf-brass: light-dark(#8a6418, #e0b456);
+  --rf-bg: var(--bg, #0b0d10);
+  --rf-card: var(--panel, #15181d);
+  --rf-text: var(--text, #f1f4f8);
+  --rf-dim: var(--muted, #a3acb8);
+  --rf-line: var(--line, #2d333d);
+  --rf-brass: var(--accent, #ffc94d);
   --rf-amber: light-dark(#9a5a00, #ffb340);
   --rf-panic: light-dark(#b3261e, #e5483e);
-  --rf-head: 64px;
+  --rf-head: 56px;
+  --rf-tabs: 60px;
+  --rf-rail: 76px;
 }
-* { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
+/* styles.css lays the Mac's window out (min 1024 × 700, a flex column): the remote is any size */
 body {
-  background: var(--rf-bg); color: var(--rf-text);
-  font: 17px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-  -webkit-text-size-adjust: 100%;
+  min-width: 0; min-height: 0; display: block; overflow: hidden; overscroll-behavior: none;
+  background: var(--rf-bg); color: var(--rf-text); -webkit-text-size-adjust: 100%;
 }
-.rf { min-height: 100%; padding-top: calc(var(--rf-head) + env(safe-area-inset-top)); }
+#app { height: 100%; }
+* { box-sizing: border-box; }
+
+/* ---- the frame */
+.rf {
+  position: fixed; inset: 0; display: grid;
+  grid-template: "head head" auto "rail body" 1fr "tabs tabs" auto / auto 1fr;
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
 .rf-header {
-  position: fixed; inset: 0 0 auto 0; z-index: 10; height: calc(var(--rf-head) + env(safe-area-inset-top));
-  padding: env(safe-area-inset-top) 12px 0 12px; display: flex; align-items: center; gap: 12px;
+  grid-area: head; z-index: 70; min-height: calc(var(--rf-head) + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 10px 0 12px; display: flex; align-items: center; gap: 10px;
   background: var(--rf-card); border-bottom: 1px solid var(--rf-line);
 }
-.rf-status { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.rf-body { grid-area: body; position: relative; min-width: 0; min-height: 0; overflow: hidden; display: flex;
+  flex-direction: column; }
+.rf-status { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
 .rf-conn { color: var(--rf-dim); font-size: 14px; }
 .rf-conn[data-state="live"] { color: var(--rf-text); }
-.rf-tier { font-size: 13px; font-weight: 600; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--rf-line); }
+.rf-tier {
+  font: 600 13px/1 inherit; padding: 5px 9px; border-radius: 99px; border: 1px solid var(--rf-line);
+  background: transparent; color: inherit; min-height: 28px;
+}
 .rf-tier:empty { display: none; }
 .rf-tier[data-tier="trusted"] { color: var(--rf-brass); border-color: var(--rf-brass); }
 .rf-tier[data-tier="control"] { color: var(--rf-dim); }
-.rf-lock { font-size: 13px; font-weight: 600; color: var(--rf-amber); }
-.rf-lock[hidden] { display: none; }
+.rf-lock { font-size: 13px; font-weight: 700; color: var(--rf-amber); }
+.rf-edited-top { font-size: 12px; color: var(--rf-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  max-width: 100%; }
+.rf-lockbtn { min-height: 40px; padding: 0 12px; font-size: 14px; }
+.rf-lockbtn[aria-pressed="true"] { border-color: var(--rf-amber); color: var(--rf-amber); }
 .rf-panic {
-  flex: none; min-width: 112px; height: 48px; border: 0; border-radius: 10px; background: var(--rf-panic);
-  color: #fff; font-family: inherit; font-size: 18px; font-weight: 700; letter-spacing: 0.06em;
-  touch-action: manipulation;
+  flex: none; min-width: 104px; height: 46px; border: 0; border-radius: 10px; background: var(--rf-panic);
+  color: #fff; font: 800 18px/1 inherit; letter-spacing: 0.06em; touch-action: manipulation; cursor: pointer;
 }
-.rf-body { max-width: 560px; margin: 0 auto; padding: 16px; }
-.rf-card { background: var(--rf-card); border: 1px solid var(--rf-line); border-radius: 14px; padding: 18px; }
-.rf-card[hidden] { display: none; }
+.rf-panic:active { filter: brightness(1.15); }
+
+/* ---- cards (pairing, waiting, the remote's panels) */
+.rf-card {
+  background: var(--rf-card); border: 1px solid var(--rf-line); border-radius: 14px; padding: 18px;
+  max-width: 560px; margin: 16px auto;
+}
 .rf-card h2 { margin: 0 0 6px; font-size: 20px; }
+.rf-sub { margin: 18px 0 4px; font-size: 15px; color: var(--rf-dim); font-weight: 700; }
 .rf-song { margin: 0; font-size: 26px; line-height: 1.2; overflow-wrap: anywhere; }
 .rf-meta { margin: 4px 0 16px; color: var(--rf-dim); min-height: 1.4em; }
-.rf-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.rf-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
 .rf-navrow .rf-nav { flex: 1; height: 64px; font-size: 19px; }
 .rf-btn {
   min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--rf-line);
-  background: var(--rf-bg); color: var(--rf-text); font: inherit; touch-action: manipulation;
+  background: var(--rf-bg); color: var(--rf-text); font: inherit; touch-action: manipulation; cursor: pointer;
 }
-.rf-btn:disabled { opacity: 0.45; }
-.rf-btn[hidden] { display: none; }
+.rf-btn:disabled { opacity: 0.45; cursor: default; }
+.rf-btn.needs-trust { opacity: 0.55; }
 .rf-code {
   flex: 1; min-width: 0; height: 48px; padding: 0 12px; font: 600 22px/1 ui-monospace, Menlo, monospace;
   letter-spacing: 0.2em; border-radius: 10px; border: 1px solid var(--rf-line); background: var(--rf-bg);
-  color: var(--rf-text);
+  color: var(--rf-text); user-select: text; -webkit-user-select: text;
 }
-.rf-hint, .rf-pair-note, .rf-check, .rf-edited { margin: 10px 0 0; color: var(--rf-dim); min-height: 1.2em; }
+.rf-hint, .rf-pair-note, .rf-check, .rf-edited, .rf-tiertext { margin: 10px 0 0; color: var(--rf-dim); min-height: 1.2em; }
 .rf-check { color: var(--rf-brass); font-weight: 600; }
-.rf-check[hidden], .rf-edited[hidden] { display: none; }
-.rf-toast { min-height: 1.4em; margin: 14px 4px 0; color: var(--rf-dim); }
-.rf-foot { max-width: 560px; margin: 0 auto; padding: 8px 20px 24px; font-size: 14px; }
+.rf-foot { margin: 16px 0 0; font-size: 14px; }
 .rf-foot a { color: var(--rf-dim); }
+.rf-pair, .rf-waitcard { position: relative; z-index: 5; }
+.rf-set { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; padding: 8px 0;
+  border-bottom: 1px solid var(--rf-line); }
+.rf-set-h { grid-column: 1 / -1; color: var(--rf-dim); font-size: 13px; }
+.rf-set input[type="checkbox"] { width: 24px; height: 24px; }
+.rf-sel, .rf-in { min-height: 40px; border-radius: 8px; border: 1px solid var(--rf-line); background: var(--rf-bg);
+  color: var(--rf-text); padding: 0 10px; font: inherit; max-width: 60vw; }
+.rf-in { user-select: text; -webkit-user-select: text; }
+.rf-rec.on { border-color: var(--rf-panic); color: var(--rf-panic); font-weight: 700; }
+.rf-rec-time { font: 600 22px/1 ui-monospace, Menlo, monospace; }
+.rf-toast {
+  position: fixed; z-index: 90; left: 50%; transform: translateX(-50%); max-width: min(92vw, 560px); margin: 0;
+  bottom: calc(var(--rf-tabs) + 14px + env(safe-area-inset-bottom)); padding: 10px 16px; border-radius: 12px;
+  background: var(--rf-card); border: 1px solid var(--rf-line); box-shadow: 0 10px 30px #0008; pointer-events: none;
+}
+.rf-toast:empty { display: none; }
+.rf-toast[data-kind="warn"], .rf-toast[data-kind="error"] { border-color: var(--rf-amber); }
+
+/* ---- the stage the v6 views mount on (styles.css .views / .view: absolute, inset 0) */
+.rf-views { position: relative; flex: 1 1 auto; min-height: 0; }
+.rf-playbar { display: none; flex: none; align-items: center; gap: 8px; padding: 8px 8px 0; }
+.rf-pnav { flex: none; width: 76px; height: 52px; font-size: 22px; padding: 0; }
+.rf-play-at { flex: 1; text-align: center; color: var(--rf-dim); font-size: 14px; }
+.rf[data-paired="false"] .rf-playbar { display: none; }
+.rf-views .view-edit { overflow: auto; -webkit-overflow-scrolling: touch; }
+/* the remote's panels: over the stage */
+.rf-panels { position: absolute; inset: 0; overflow: auto; padding: 0 12px 24px; z-index: 20; background: var(--rf-bg);
+  -webkit-overflow-scrolling: touch; }
+.rf-panel:not(.on) { display: none; }
+.rf:not([data-place="panel"]) .rf-panels { display: none; }
+.rf[data-paired="false"] .rf-panels, .rf[data-paired="false"] .rf-views { display: none; }
+/* §4.13: the v6 view's own Lock (the header carries the Mac's real one, §4.3 overlay) and its PANIC (the header's
+   is pinned) are not repeated on the remote */
+.rf .v6-bottom .lock-toggle, .rf .v6-bottom .btn-panic { display: none; }
+/* the Mac's first-run card (computer keys, USB keyboards) is about the Mac */
+.rf .v6.v6-perform > .v6-start { display: none !important; }
+
+/* ---- module switcher: tab bar (phone), More sheet, rail (tablet, laptop) */
+.rf-tabs { grid-area: tabs; display: none; z-index: 60; background: var(--rf-card); border-top: 1px solid var(--rf-line);
+  padding: 0 4px env(safe-area-inset-bottom); }
+.rf-tab, .rf-rail-b, .rf-more-item {
+  border: 0; background: transparent; color: var(--rf-dim); font: inherit; cursor: pointer; touch-action: manipulation;
+}
+.rf-tab { flex: 1; min-height: var(--rf-tabs); display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 2px; font-size: 12px; }
+.rf-tab-i { font-size: 20px; line-height: 1; }
+.rf-tab.on, .rf-rail-b.on, .rf-more-item.on { color: var(--rf-brass); }
+.rf-tab.needs-trust, .rf-rail-b.needs-trust, .rf-more-item.needs-trust { opacity: 0.5; }
+.rf-more {
+  position: fixed; z-index: 80; right: 8px; bottom: calc(var(--rf-tabs) + 8px + env(safe-area-inset-bottom));
+  min-width: 210px; padding: 6px; border-radius: 14px; background: var(--rf-card); border: 1px solid var(--rf-line);
+  box-shadow: 0 16px 40px #000a; display: grid;
+}
+.rf-more[hidden] { display: none; }
+.rf-more-item { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 14px; border-radius: 10px;
+  color: var(--rf-text); font-size: 17px; text-align: left; }
+.rf-more-item:active { background: var(--rf-bg); }
+.rf-rail { grid-area: rail; display: none; flex-direction: column; gap: 2px; padding: 8px 4px; overflow-y: auto;
+  width: var(--rf-rail); background: var(--rf-card); border-right: 1px solid var(--rf-line); z-index: 30; }
+.rf-rail-b { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px; border-radius: 10px;
+  font-size: 11px; }
+.rf-rail-b:hover { background: var(--rf-bg); }
+.rf-depth { position: fixed; z-index: 55; right: 12px; bottom: calc(var(--rf-tabs) + 12px + env(safe-area-inset-bottom));
+  min-height: 40px; box-shadow: 0 6px 18px #0008; }
+.rf-depth[hidden] { display: none; }
+
+/* ================================================================== phone (< 700 px) */
+.rf[data-layout="phone"] {
+  grid-template: "head" auto "body" 1fr "tabs" auto / 1fr;
+  & .rf-tabs { display: flex; }
+  &[data-place="play"][data-paired="true"] .rf-playbar { display: flex; }
+  & .rf-header { gap: 8px; padding-left: 10px; }
+  & .rf-panic { min-width: 92px; }
+  & .rf-lockbtn { padding: 0 10px; }
+  /* the v6 Perform is a ≥ 1024 px stage: on a phone each module is one region of it, stacked, scrolling */
+  & .v6.v6-perform { min-width: 0; height: 100%; overflow-y: auto; overflow-x: hidden; display: flex;
+    flex-direction: column; gap: 10px; padding: 8px; -webkit-overflow-scrolling: touch; }
+  & .v6-perform > * { flex: none; min-width: 0; }
+  & .v6-board { display: block; min-height: 0; height: auto; }
+  & .v6-board > * { min-width: 0; }
+  /* Play: the song bar, the snapshots, the strips; no wheel column, no sidebar, no keyboard (no notes from here) */
+  &[data-place="play"] .v6-board > :is(.v6-left, .v6-side),
+  &[data-place="play"] .v6-bottom .v6-keys { display: none; }
+  /* a sidebar module (Setlist, Chart, Drone, Click, Notes): that module alone, full width */
+  &[data-place="side"] .v6-perform > :not(.v6-board),
+  &[data-place="side"] .v6-board > :not(.v6-side) { display: none; }
+  &[data-place="side"] .v6-perform { padding: 0; }
+  &[data-place="side"] .v6-board { height: 100%; }
+  &[data-place="side"] .v6.v6-perform .v6-side { width: 100% !important; max-width: none; max-height: none;
+    height: 100%; border-radius: 0; }
+  &[data-place="side"] .v6-side .v6-sb-body { flex: 1 1 auto; min-height: 0; overflow: hidden auto; }
+  &[data-place="side"] .v6-side .v6-slist { max-height: none; }
+  /* the tab bar chooses the module: the sidebar's own tabs, fold and resize grip are not repeated */
+  &[data-place="side"] .v6-side :is(.v6-sb-tabs, .v6-sb-grip),
+  &[data-place="side"] .v6-side .v6-sb-h > button { display: none; }
+  /* the Song bank over the strips: it alone */
+  &[data-place="bank"] .v6-perform > :not(.v6-board),
+  &[data-place="bank"] .v6-board > :not(.v6-bank) { display: none; }
+  &[data-place="bank"] .v6-board { height: 100%; position: relative; }
+  &[data-place="bank"] .v6-bank { position: absolute; inset: 0; --bank-left: 0px; }
+}
+
+/* ================================================================== tablet and laptop: a rail of modules */
+.rf:is([data-layout="tablet"], [data-layout="laptop"]) {
+  & .rf-rail { display: flex; }
+  & .rf-toast { bottom: calc(20px + env(safe-area-inset-bottom)); }
+  /* the remote's panels: a card beside the rail, over the stage */
+  & .rf-panels { inset: 0 auto 0 0; width: min(560px, 100%); border-right: 1px solid var(--rf-line);
+    box-shadow: 12px 0 40px #0007; }
+  & .v6.v6-perform { min-width: 0; }
+}
+
+/* ================================================================== FRIENDLY ROWS (phone Edit, §4.13 tier 2)
+   [data-depth="friendly"]: each Edit panel's everyday controls first; "More…" (layout.js) shows the whole panel.
+   Filled in from the real panels' DOM below. */

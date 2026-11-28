@@ -1,6 +1,8 @@
-// The full remote page (D49; native/docs/lanes/REMOTE-FULL.md §4.1, §9 step 5): boots the page core: the transport
+// The full remote page (D49; native/docs/lanes/REMOTE-FULL.md §4.1, §9 steps 5–7): boots the page core: the transport
 // (transport.js), the mirror store (remote-store.js), the controller (remote-controller.js) and the engine stub
-// (remote-engine.js), and mounts the shell (shell.js). The v6 views mount on the same objects in §9 steps 6–7.
+// (remote-engine.js), and mounts the shell (shell.js), the layouts (layout.js), the remote's own panels (panels.js)
+// and its look (theme.js). The Mac's v6 views (views.js) are loaded and mounted on the same objects once the first
+// snapshot is in, so the pairing card shows before ~100 view modules load.
 // Served from the Mac at /full/ (index.html); every module comes from /v/<build>/… (the static route, §4.12).
 // Plain ES modules for Safari / iOS 17.5+ (O3): no bundler, nothing past what Safari 17.5 parses and has
 // (test/unit/remote/full-page.test.mjs checks the whole module graph).
@@ -9,8 +11,20 @@ import { createRemoteStore } from './remote-store.js';
 import { createRemoteController } from './remote-controller.js';
 import { createRemoteEngine } from './remote-engine.js';
 import { mountShell } from './shell.js';
+import { mountLayout } from './layout.js';
+import { mountPanels, NAME_KEY } from './panels.js';
+import { followTheme } from './theme.js';
+import { warmGraph, limiter, WARM_CONCURRENCY } from './preload.js';
+import { VIEW_CSS } from './view-css.js';
 
-const NAME_KEY = 'worship-rig.remote.full.name';
+/** The build's root (/v/<build>/) and its id (§4.12). */
+const BASE = new URL('../../', import.meta.url).href;
+const BUILD = (/\/v\/([^/]+)\//.exec(new URL(BASE).pathname) || [])[1] || '';
+/** `?spy=1` (tests): record every controller / engine member a view reads that the remote lacks (§4.4). */
+const SPY = new URLSearchParams(location.search).get('spy') === '1' ? new Set() : null;
+/** Every file after the page core goes through this: a few sockets at a time (preload.js). */
+const limit = limiter(WARM_CONCURRENCY);
+const sameBuild = (u) => u.startsWith(BASE);
 
 /** The pairing code from the QR link (`#p=123456`), taken out of the address bar (and history) at once. */
 function codeFromHash() {
@@ -25,6 +39,9 @@ function codeFromHash() {
 }
 
 let shell = null;
+let layout = null;
+let views = null;
+let viewsPending = null;
 const refuse = (error, what) => shell?.refused(error, what);
 const engine = createRemoteEngine();
 // the store and the controller reach the Mac through the transport (created below; they only call it later)
@@ -57,19 +74,45 @@ function onMessage(m) {
       break;
   }
   shell?.render();
+  if (store.seq !== null) loadViews();
 }
 
-let name = '';
-try {
-  name = localStorage.getItem(NAME_KEY) || ''; // empty: the Mac names it from the User-Agent (iPhone, iPad, Mac…)
-} catch {
-  name = '';
+/** The v6 views, once: after the first base (an empty mirror would show the empty-library card first). */
+function loadViews() {
+  if (views || viewsPending) return;
+  const entries = [new URL('./views.js', import.meta.url).href, ...VIEW_CSS.map(([href]) => new URL(href, BASE).href)];
+  viewsPending = warmGraph(entries, { fetch: (...a) => globalThis.fetch(...a), limit, same: sameBuild })
+    .then(() => import('./views.js')).then((mod) => mod.mountViews(shell.els, {
+    store, controller, engine, tier,
+    toast: (msg, kind, opts) => shell.toast(msg, kind, opts),
+    openSettings: () => layout.select('settings'),
+    onView: (name) => layout?.onView(name),
+    spy: SPY,
+    phone: layout.layout === 'phone',
+  })).then((v) => {
+    views = v;
+    layout.attach(v);
+    shell.render();
+  }, (err) => {
+    viewsPending = null;
+    console.warn('[remote] the views did not load', err);
+    shell.toast('The full page did not load: the Device panel still works.', 'warn');
+  });
 }
+
+/** This device's name (empty: the Mac names it from the User-Agent: iPhone, iPad, Mac…). */
+const name = () => {
+  try {
+    return localStorage.getItem(NAME_KEY) || '';
+  } catch {
+    return '';
+  }
+};
 transport = createTransport({
   wsUrl: () => `ws://${location.host}/ws`,
   WebSocket: globalThis.WebSocket,
   fetch: (...a) => globalThis.fetch(...a),
-  name: () => name,
+  name,
   // round 5 S5-2: after an edit failed offline / timed out, the next hello asks for a whole base (no `have`)
   have: () => (store.needsBase ? null : store.seq),
   onMessage,
@@ -77,6 +120,8 @@ transport = createTransport({
 const syncTier = () => {
   store.setTier(tier());
   controller.onTier();
+  views?.onTier();
+  layout?.onTier();
   shell?.render();
 };
 transport.addEventListener('welcome', syncTier);
@@ -85,6 +130,11 @@ transport.addEventListener('state', syncTier);
 
 const code = codeFromHash();
 shell = mountShell(document.getElementById('app'), { store, controller, transport, pairCode: code });
+const panels = mountPanels({ shell, store, controller, transport, tier, build: BUILD });
+layout = mountLayout({ shell, store, controller, tier, panels });
+const theme = followTheme({ store, base: BASE, warn: (m) => console.warn(`[remote] ${m}`),
+  fetch: (...a) => limit(() => globalThis.fetch(...a)), warm: (urls) => warmGraph(urls, {
+    fetch: (...a) => globalThis.fetch(...a), limit, same: sameBuild }) });
 // busv2-review S5 / Q3, round 5 S5-1: a code in the link pairs by itself only when this device has no pairing and
 // was not removed or forgotten at the Mac, and only before its first welcome; else it is only offered (filled in)
 armQrCode(transport, code);
@@ -95,4 +145,14 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // test and debug hook (as the Mac page's __rig)
-globalThis.__remote = { store, controller, engine, transport, get shell() { return shell; } };
+globalThis.__remote = {
+  store, controller, engine, transport, layout, panels, theme, spy: SPY,
+  get shell() {
+    return shell;
+  },
+  get views() {
+    return views;
+  },
+  /** Resolves once the v6 views are mounted (tests). */
+  viewsReady: () => viewsPending || Promise.resolve(null),
+};

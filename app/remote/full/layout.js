@@ -1,0 +1,278 @@
+// The full remote's layouts (D49; native/docs/lanes/REMOTE-FULL.md §4.13, §9 step 7): the module switcher (Ryan: "a
+// selection menu to jump around to control different things") over the mounted v6 views. No view is forked (R11):
+// a module is a place in the mounted views (the v6 Perform's stage, one of its sidebar modules, the v6 Edit, the Song
+// bank browser) or one of the remote's own panels (Device, Record, Settings), and remote.css shows one region at a
+// time on a phone from `data-module` on the root.
+// - Phone (< 700 px): a bottom tab bar Play · Setlist · Chart · Edit · More; More lists the rest.
+// - Tablet (700–1099 px) and laptop (≥ 1100 px): the v6 layout as on the Mac (iPad CSS on a tablet), plus a slim
+//   left rail of every module; a sidebar module opens in the v6 sidebar.
+// - Phone Edit (§4.13, tier 2): a friendly subset per panel (`data-depth="friendly"`, rows in remote.css
+//   FRIENDLY_ROWS), "More…" for the whole panel; tablet and laptop show the whole Edit.
+// - Laptop shortcuts (local, §4.13): ⌘. / Ctrl+. PANIC; Esc closes what is open, then panics when this device's
+//   "Esc always panics" is on (D24.7, escPanics is device-local); ← / → songs; [ / ] snapshots; ⌘E Perform / Edit;
+//   1–9 modules; ⌘L Lock (trusted). Never note keys (KEY_MAP): the remote plays no sound.
+// The chosen module is this device's (localStorage).
+import { h } from './shell.js';
+
+/** Where a module lives: a view, a v6 sidebar module (`side`), the Song bank, or a remote panel. */
+export const MODULES = Object.freeze([
+  { id: 'play', label: 'Play', icon: '▶︎', view: 'perform', tab: true },
+  { id: 'setlist', label: 'Setlist', icon: '☰', side: 'setlist', tab: true },
+  { id: 'chart', label: 'Chart', icon: '♫', side: 'chart', tab: true },
+  { id: 'edit', label: 'Edit', icon: '✎', view: 'edit', tab: true, trusted: true },
+  { id: 'drone', label: 'Drone', icon: '◎', side: 'drone' },
+  { id: 'click', label: 'Click', icon: '♩', side: 'metronome' },
+  { id: 'notes', label: 'Notes', icon: '✐', side: 'notes' },
+  { id: 'bank', label: 'Song bank', icon: '⊞', bank: true, trusted: true },
+  { id: 'record', label: 'Record', icon: '●', panel: 'record' },
+  { id: 'settings', label: 'Settings', icon: '⚙︎', panel: 'settings' },
+  { id: 'device', label: 'Device', icon: 'ⓘ', panel: 'device' },
+]);
+const byId = new Map(MODULES.map((m) => [m.id, m]));
+export const MODULE_KEY = 'worship-rig.remote.full.module';
+/** §4.13 breakpoints. */
+export const PHONE_MAX = 699;
+export const LAPTOP_MIN = 1100;
+
+/** The layout for a viewport width. */
+export const layoutFor = (w) => (w <= PHONE_MAX ? 'phone' : w >= LAPTOP_MIN ? 'laptop' : 'tablet');
+
+/**
+ * Is a keyboard event aimed at text entry (no shortcut then)?
+ * @param {KeyboardEvent} e
+ */
+function typing(e) {
+  const t = e.target;
+  if (!t || !t.tagName) return false;
+  if (t.isContentEditable) return true;
+  const tag = t.tagName.toLowerCase();
+  if (tag === 'textarea' || tag === 'select') return true;
+  if (tag !== 'input') return false;
+  return !['button', 'checkbox', 'radio', 'range', 'submit', 'reset'].includes((t.type || '').toLowerCase());
+}
+
+/**
+ * @param {object} o
+ * @param {ReturnType<import('./shell.js').mountShell>} o.shell
+ * @param {object} o.store
+ * @param {object} o.controller
+ * @param {() => ('control'|'trusted'|null)} o.tier
+ * @param {{show(id:string):void}} o.panels panels.js
+ * @param {Window} [o.win]
+ * @returns {object} {select(id), get module(), get layout(), attach(views), more(open), destroy()}
+ */
+export function mountLayout(o) {
+  const { shell, store, controller } = o;
+  const win = o.win || window;
+  const root = shell.el;
+  const offs = [];
+  let views = null; // views.js, once mounted
+  let module = 'play';
+  try {
+    const m = win.localStorage.getItem(MODULE_KEY);
+    if (byId.has(m)) module = m;
+  } catch {
+    /* storage blocked */
+  }
+  let layout = layoutFor(win.innerWidth);
+  let depth = 'friendly';
+
+  // ---- the phone tab bar + More sheet; the rail
+  const tabBtn = (m) => h('button.rf-tab', { type: 'button', 'data-module': m.id, 'data-testid': `rf-tab-${m.id}`,
+    'aria-label': m.label, onclick: () => select(m.id) }, h('span.rf-tab-i', { 'aria-hidden': 'true', text: m.icon }),
+  h('span.rf-tab-l', { text: m.label }));
+  const moreBtn = h('button.rf-tab', { type: 'button', 'data-module': 'more', 'data-testid': 'rf-tab-more',
+    'aria-label': 'More', 'aria-expanded': 'false', onclick: () => more(!sheetOpen) },
+  h('span.rf-tab-i', { 'aria-hidden': 'true', text: '⋯' }), h('span.rf-tab-l', { text: 'More' }));
+  const tabs = h('nav.rf-tabs', { 'data-testid': 'rf-tabs', 'aria-label': 'Modules' },
+    ...MODULES.filter((m) => m.tab).map(tabBtn), moreBtn);
+  const sheet = h('div.rf-more', { 'data-testid': 'rf-more', hidden: true, role: 'menu' },
+    ...MODULES.filter((m) => !m.tab).map((m) => h('button.rf-more-item', { type: 'button', role: 'menuitem',
+      'data-module': m.id, 'data-testid': `rf-more-${m.id}`, onclick: () => select(m.id) },
+    h('span.rf-tab-i', { 'aria-hidden': 'true', text: m.icon }), h('span', { text: m.label }))));
+  const rail = h('nav.rf-rail', { 'data-testid': 'rf-rail', 'aria-label': 'Modules' },
+    ...MODULES.map((m, i) => h('button.rf-rail-b', { type: 'button', 'data-module': m.id,
+      'data-testid': `rf-rail-${m.id}`, title: i < 9 ? `${m.label} (${i + 1})` : m.label, 'aria-label': m.label,
+      onclick: () => select(m.id) }, h('span.rf-tab-i', { 'aria-hidden': 'true', text: m.icon }),
+    h('span.rf-rail-l', { text: m.label }))));
+  // phone Edit: the friendly subset first, "More…" for the whole panel (§4.13)
+  const depthBtn = h('button.rf-btn.rf-depth', { type: 'button', 'data-testid': 'rf-edit-more',
+    onclick: () => setDepth(depth === 'friendly' ? 'full' : 'friendly') });
+  root.append(rail, tabs, sheet, depthBtn);
+  let sheetOpen = false;
+
+  function more(open) {
+    sheetOpen = !!open;
+    sheet.hidden = !sheetOpen;
+    moreBtn.setAttribute('aria-expanded', String(sheetOpen));
+  }
+  function setDepth(d) {
+    depth = d === 'full' ? 'full' : 'friendly';
+    root.dataset.depth = depth;
+    depthBtn.textContent = depth === 'friendly' ? 'More…' : 'Fewer';
+    depthBtn.setAttribute('aria-pressed', String(depth === 'full'));
+  }
+  setDepth('friendly');
+
+  const trusted = () => o.tier() === 'trusted';
+  /**
+   * Go to a module.
+   * @param {string} id
+   * @returns {boolean} shown
+   */
+  function select(id) {
+    const m = byId.get(id);
+    if (!m) return false;
+    more(false);
+    if (m.trusted && !trusted()) {
+      shell.toast(m.id === 'edit' ? 'Ask at the Mac for full access to edit.'
+        : 'Ask at the Mac for full access to use the Song bank.', 'info');
+      return false;
+    }
+    if (views) {
+      if (m.view === 'edit') {
+        if (!views.setView('edit')) return false;
+      } else if (m.view || m.side || m.bank) {
+        if (store.get().settings.view !== 'perform') views.setView('perform');
+      }
+      if (m.side) views.perform?.sidebar?.open(m.side, true);
+      if (m.bank && !views.openBank({})) return false;
+    }
+    if (m.panel) o.panels.show(m.panel);
+    module = id;
+    try {
+      win.localStorage.setItem(MODULE_KEY, id);
+    } catch {
+      /* storage blocked */
+    }
+    render();
+    return true;
+  }
+
+  function render() {
+    root.dataset.layout = layout;
+    root.dataset.module = module;
+    const m = byId.get(module);
+    root.dataset.place = m.panel ? 'panel' : m.view === 'edit' ? 'edit' : m.side ? 'side' : m.bank ? 'bank' : 'play';
+    shell.els.views.hidden = !views;
+    for (const b of root.querySelectorAll('[data-module].rf-tab, .rf-rail-b, .rf-more-item')) {
+      const cur = b.dataset.module === module || (b.dataset.module === 'more' && !byId.get(module).tab);
+      b.classList.toggle('on', cur);
+      if (b.dataset.module !== 'more') b.setAttribute('aria-current', cur ? 'page' : 'false');
+      const mm = byId.get(b.dataset.module);
+      b.classList.toggle('needs-trust', !!(mm && mm.trusted && !trusted()));
+    }
+    depthBtn.hidden = !(layout === 'phone' && module === 'edit' && views);
+  }
+
+  // ---- resize: the layout follows the width (an iPad rotation, a laptop window)
+  const onResize = () => {
+    const l = layoutFor(win.innerWidth);
+    if (l === layout) return;
+    layout = l;
+    render();
+  };
+  win.addEventListener('resize', onResize);
+  offs.push(() => win.removeEventListener('resize', onResize));
+  // the tier badge asks for the Device panel
+  const onModule = (e) => select(e.detail && e.detail.id);
+  root.addEventListener('rf-module', onModule);
+  offs.push(() => root.removeEventListener('rf-module', onModule));
+  offs.push(shell.onRender(() => render()));
+
+  // ---- laptop shortcuts (local; never note keys)
+  // D24.7 as main.js escPanicKey: Esc panics on Perform, never while typing or over a modal dialog, never in Edit.
+  // "Esc always panics" off (absent, as on the Mac): what is open closes first (overlay.js preventDefault()s that
+  // Esc) and a later Esc panics; on (this device's escPanics): the press does both (a capture listener).
+  const escMayPanic = (e) => !e.metaKey && !e.ctrlKey && !e.altKey && !typing(e) && !e.isComposing
+    && store.get().settings.view === 'perform' && !sheetOpen
+    && !document.querySelector('[role="dialog"][aria-modal="true"]:not([hidden]), [role="alertdialog"]');
+  const onEscCapture = (e) => {
+    if (e.key !== 'Escape' || store.get().settings.escPanics !== true || !escMayPanic(e)) return;
+    e.preventDefault();
+    if (!e.repeat) controller.panic();
+  };
+  win.addEventListener('keydown', onEscCapture, true);
+  offs.push(() => win.removeEventListener('keydown', onEscCapture, true));
+  const onKey = (e) => {
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key === '.') { // ⌘. / Ctrl+. PANIC, from anywhere (typing too)
+      e.preventDefault();
+      controller.panic();
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (sheetOpen) {
+        more(false);
+        e.preventDefault();
+      } else if (!e.defaultPrevented && escMayPanic(e) && !e.repeat) controller.panic();
+      return;
+    }
+    if (e.defaultPrevented) return;
+    if (typing(e) || e.altKey) return;
+    if (mod && (e.key === 'e' || e.key === 'E')) {
+      e.preventDefault();
+      select(module === 'edit' ? 'play' : 'edit');
+      return;
+    }
+    if (mod && (e.key === 'l' || e.key === 'L')) {
+      e.preventDefault();
+      if (trusted()) store.set('settings.performLock', !store.rawLocked());
+      return;
+    }
+    if (mod || e.shiftKey) return;
+    if (e.key === 'ArrowRight') controller.nextSong();
+    else if (e.key === 'ArrowLeft') controller.prevSong();
+    else if (e.key === ']') controller.scenes.next();
+    else if (e.key === '[') controller.scenes.prev();
+    else if (/^[1-9]$/.test(e.key) && MODULES[Number(e.key) - 1]) select(MODULES[Number(e.key) - 1].id);
+    else return;
+    e.preventDefault();
+  };
+  win.addEventListener('keydown', onKey);
+  offs.push(() => win.removeEventListener('keydown', onKey));
+  render();
+
+  return {
+    select,
+    more,
+    setDepth,
+    get module() {
+      return module;
+    },
+    get layout() {
+      return layout;
+    },
+    get depth() {
+      return depth;
+    },
+    /** The views mounted (views.js): go to the remembered module. */
+    attach(v) {
+      views = v;
+      if (!select(module)) select('play');
+    },
+    /** Perform / Edit switched inside the views (a strip's ⋯ › Edit, Edit's Perform button): follow it. */
+    onView(name) {
+      if (!views) return;
+      if (name === 'edit' && module !== 'edit') {
+        module = 'edit';
+        render();
+      } else if (name === 'perform' && module === 'edit') {
+        module = 'play';
+        render();
+      }
+    },
+    /** The tier changed: a control device leaves the trusted-only modules. */
+    onTier() {
+      if (byId.get(module).trusted && !trusted() && views) select('play');
+      else render();
+    },
+    destroy() {
+      for (const off of offs.splice(0)) off();
+      rail.remove();
+      tabs.remove();
+      sheet.remove();
+      depthBtn.remove();
+    },
+  };
+}

@@ -12,8 +12,8 @@
 // Rebase: a path with a send in flight keeps the local value over other devices' patches until its ack; a refused
 // set puts the Mac's value back (ack.ret.value), a refused helper asks for a fresh snapshot. A seq gap asks for one.
 // Lock overlay (§4.3): for a trusted device the views see performLock:false (trusted works under Lock, D49); the
-// header shows the Mac's real Lock (rawLocked()). A control device's mirror is read-only (setReadOnly) and every
-// write is refused with 'not-trusted'. Pure (no DOM): node tests drive it with a fake link.
+// header shows the Mac's real Lock (rawLocked()). A control device's views see performLock:true (their read-only
+// look), its mirror is read-only (setReadOnly) and every write is refused with 'not-trusted'. Pure (no DOM): node tests drive it with a fake link.
 import { createStore, memoryStorage, STORAGE_KEY, DEVICE_LOCAL_SETTINGS, isTrialId } from '../../js/store.js';
 import { setPathError, HELPERS, MAC_ONLY_HELPERS, NAV_SETTINGS, checkArgs } from '../../js/shared/remote-ops.js';
 
@@ -145,12 +145,19 @@ export function createRemoteStore(o) {
   // ---- listeners (the Lock overlay is applied to what they get)
   const listeners = new Set();
   const overlay = new WeakMap();
-  /** §4.3: a trusted device's views see performLock:false; the header reads rawLocked(). */
+  /**
+   * §4.3: a trusted device's views see performLock:false (trusted works under Lock, D49); a control device's see
+   * performLock:true (steps 6–7: the views' own Lock look is their read-only look: faders, Add, Arrange, Edit's
+   * entries and library changes frozen; Perform's song, snapshot and drone controls stay live, D34's set). Before a
+   * tier (offline) the views see the Mac's. The header reads rawLocked().
+   */
   function view(st) {
-    if (tier !== 'trusted' || !st || !st.settings || !st.settings.performLock) return st;
+    if (!st || !st.settings) return st;
+    const want = tier === 'trusted' ? false : tier === 'control' ? true : !!st.settings.performLock;
+    if (!!st.settings.performLock === want) return st;
     let v = overlay.get(st);
     if (!v) {
-      v = Object.freeze({ ...st, settings: Object.freeze({ ...st.settings, performLock: false }) });
+      v = Object.freeze({ ...st, settings: Object.freeze({ ...st.settings, performLock: want }) });
       overlay.set(st, v);
     }
     return v;
@@ -404,7 +411,7 @@ export function createRemoteStore(o) {
     tier = t === 'trusted' || t === 'control' ? t : null;
     if (tier === 'control') mirror.setReadOnly(true, 'remote-control');
     else mirror.setReadOnly(false);
-    if (was !== tier && mirror.get().settings.performLock) notifyAll(['settings.performLock']);
+    if (was !== tier) notifyAll(['settings.performLock']); // the overlay changed for every view
   }
 
   // ---- the surface: the mirror's own, wrapped

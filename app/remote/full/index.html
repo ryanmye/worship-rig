@@ -8,10 +8,12 @@
 <!--
   The full remote (D49; native/docs/lanes/REMOTE-FULL.md §4.12). Served by the Mac at /full/ with no-cache; the server
   puts its build id where %RIG_BUILD% stands, so every module and style comes from /v/<build>/… (cached for a year,
-  immutable). The CSP allows scripts from this host only: nothing inline here.
+  immutable). The CSP allows scripts from this host only: nothing inline here. styles.css is the Mac's base sheet (the
+  views' shared components); views.js links the v6 sheets before remote.css, so the remote's layout rules win ties.
 -->
 <link rel="icon" href="/v/%RIG_BUILD%/icons/icon.svg">
-<link rel="stylesheet" href="/v/%RIG_BUILD%/remote/full/remote.css">
+<link rel="stylesheet" href="/v/%RIG_BUILD%/styles.css" data-rf-base-css>
+<link rel="stylesheet" href="/v/%RIG_BUILD%/remote/full/remote.css" data-rf-css>
 <script type="module" src="/v/%RIG_BUILD%/remote/full/boot.js"></script>
 </head>
 <body>
