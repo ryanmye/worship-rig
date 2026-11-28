@@ -77,6 +77,39 @@ function fakeShell(info) {
     },
     remoteNewCode: () => Object.assign(window.__shell.remote, { code: '654321' }),
     remoteForgetAll: () => Object.assign(window.__shell.remote, { paired: 0 }),
+    // full remote (step 8): RigBus's v2 members over a registry the test sets in window.__shell.v2 (the C++'s
+    // devices / requests / basic lists); every body is kept in window.__shell.bodies
+    remoteSetFull: (b) => {
+      const r = window.__shell.remote;
+      r.fullRemote = b.on;
+      if (b.on && r.on) Object.assign(r, { v2: true }, window.__shell.v2Lists());
+      else for (const k of ['v2', 'devices', 'requests', 'basic', 'pending']) delete r[k];
+      // RigBus.setV2: the restart's info goes to every onInfo listener too (deliverInfoSoon), not only the reply
+      setTimeout(() => window.__rigShell.remoteInfo(JSON.stringify(r)), 0);
+      return r;
+    },
+    remoteAllow: (b) => window.__shell.v2Decide(b, (d) => d.check === b.check && Object.assign(d, { tier: 'trusted',
+      check: null })),
+    remoteDeny: (b) => window.__shell.v2Decide(b, (d) => d.check !== null && Object.assign(d, { check: null })),
+    remoteSetControl: (b) => window.__shell.v2Decide(b, (d) => Object.assign(d, { tier: 'control' })),
+    remoteRemove: (b) => window.__shell.v2Decide(b, (d) => {
+      window.__shell.v2.devices = window.__shell.v2.devices.filter((x) => x !== d);
+      return true;
+    }),
+    remoteRemovePairing: (b) => {
+      const v = window.__shell.v2;
+      const n = v.basic.length;
+      v.basic = v.basic.filter((p) => p.id !== b.id);
+      return { ...Object.assign(window.__shell.remote, window.__shell.v2Lists()), ok: v.basic.length < n };
+    },
+    remotePublish: (b) => {
+      if (window.__shell.published.length < 500) window.__shell.published.push(b.json);
+      return { ok: true };
+    },
+    remoteReply: (b) => {
+      window.__shell.replies.push([b.device, b.json]);
+      return { ok: true };
+    },
     // lane N2: RigSamples (the folder members answer as Finder would; the rescan as hostkit + rig_set_paths)
     userSamplesDir: () => ({ path: info.userSamplesDir, exists: true, roots: info.userSampleRoots }),
     rescanUserSamples: () => {
@@ -128,8 +161,25 @@ function fakeShell(info) {
       return { saved: true, name: b.name, path: `/Users/ryan/Desktop/${b.name}` };
     },
   };
+  Object.assign(window.__shell, { published: [], replies: [], bodies: [],
+    v2: { devices: [], basic: [] },
+    v2Lists() {
+      const v = window.__shell.v2;
+      const requests = v.devices.filter((d) => d.check !== null).map((d) => ({ device: d.id, name: d.name,
+        address: d.address, check: d.check, sec: 100 }));
+      return { devices: v.devices.map((d) => ({ ...d })), requests, pending: requests[0] || null,
+        basic: v.basic.map((p) => ({ ...p })) };
+    },
+    v2Decide(b, fn) {
+      const d = window.__shell.v2.devices.find((x) => x.id === b.device);
+      const ok = !!(d && fn(d));
+      return { ...Object.assign(window.__shell.remote, window.__shell.v2Lists()), ok };
+    } });
   window.webkit = { messageHandlers: { rigShell: { postMessage: (b) => {
     window.__shell.calls.push(b.m);
+    if (/^remote(Allow|Deny|SetControl|Remove|RemovePairing|SetFull)$/.test(b.m)) {
+      window.__shell.bodies.push(JSON.parse(JSON.stringify(b)));
+    }
     const h = handlers[b.m];
     return Promise.resolve(h ? h(b) : { error: `unknown method ${b.m}` });
   } } } };
@@ -332,8 +382,11 @@ test('native Mac app: flags, merged __rigShell, Settings without Chrome wording,
           await a.until(() => document.querySelector('#view-settings [data-testid="setting-remote"]')
             .getAttribute('aria-pressed') === 'false');
           assert.equal((await q('remote-details')).hidden, true);
-          assert.deepEqual((await a.ev(() => window.__shell.calls)).filter((m) => /^remote/.test(m)),
-            ['remoteInfo', 'remoteSetEnabled', 'remoteNewCode', 'remoteSetEnabled']);
+          // remoteInfo: Settings' and (full remote, step 8) remote-mac.js's at boot
+          const remoteCalls = (await a.ev(() => window.__shell.calls)).filter((m) => /^remote/.test(m));
+          assert.ok(remoteCalls.includes('remoteInfo'));
+          assert.deepEqual(remoteCalls.filter((m) => m !== 'remoteInfo'),
+            ['remoteSetEnabled', 'remoteNewCode', 'remoteSetEnabled']);
           assert.ok((await a.ev(() => window.__shell.states)) > 0, 'the controller publishes through rig.busPublish');
         });
 
@@ -385,6 +438,189 @@ test('native Mac app: flags, merged __rigShell, Settings without Chrome wording,
       });
 
       assert.deepEqual(a.errors, []);
+    } finally {
+      await a.context.close();
+    }
+  });
+
+// Full remote, REMOTE-FULL §9 step 8: the Mac side in the real app over the real native-shell files. remote-host.js
+// loads only once "Full remote (beta)" is on; Settings › Mac › Remote shows the request card (the check number,
+// Allow passes it, the 1 s lock), the devices and the basic-page pairings, names as text; a v2 message runs on the
+// real store and its patch and ack go back through the shell; "Edited from" toast and Revert line; the request
+// banner; the 'pick' variant mounted on its own; Full remote off disposes remote-host.
+const EVIL_NAME = 'Ryan’s <img src=x onerror="window.__pwned=1"> iPhone';
+test('full remote (step 8): Full remote switch, request card, devices, a v2 op end to end, Edited from, banner',
+  { timeout: 240000 }, async (t) => {
+    const a = await openApp({ platform: 'macos' });
+    try {
+      await a.ev((name) => {
+        window.__shell.v2.devices = [
+          { id: 'd1', name, tier: 'control', address: '192.168.1.30', check: 47, pendingSec: 100 },
+          { id: 'd2', name: 'iPad', tier: 'trusted', address: '192.168.1.31', check: null, pendingSec: 0 },
+        ];
+        window.__shell.v2.basic = [{ id: 'p7', address: '192.168.1.40', usedSec: 30 }];
+      }, EVIL_NAME);
+      const q = (sel) => a.ev((x) => {
+        const el = document.querySelector(`#view-settings [data-testid="${x}"]`);
+        return el ? { hidden: !!el.closest('[hidden]'), text: el.textContent, pressed: el.getAttribute('aria-pressed'),
+          disabled: !!el.disabled } : null;
+      }, sel);
+
+      await t.test('off by default: remote-mac.js is up, remote-host.js never requested', async () => {
+        await a.until(() => !!window.__rig.remoteMac);
+        assert.equal(await a.ev(() => window.__rig.remoteMac.host), null);
+        assert.equal(a.requests.filter((p) => p.endsWith('/remote-host.js')).length, 0);
+        await openSettings(a);
+        await cat(a, 'mac');
+        assert.equal((await q('setting-remote-full')).pressed, 'false', 'Full remote is off by default (D49)');
+        assert.equal((await q('remote-full')).hidden, true);
+      });
+
+      await t.test('Remote on, then Full remote: remote-host starts; the card shows the check number, as text',
+        async () => {
+          await a.page.click('#view-settings [data-testid="setting-remote"]');
+          await a.until(() => document.querySelector('#view-settings [data-testid="setting-remote"]')
+            .getAttribute('aria-pressed') === 'true');
+          await a.page.click('#view-settings [data-testid="setting-remote-full"]');
+          await a.until(() => !!window.__rig.remoteMac.host, null, 15000);
+          assert.equal(a.requests.filter((p) => p.endsWith('/remote-host.js')).length, 1);
+          const card = await a.ev(() => {
+            const c = document.querySelector('#view-settings [data-testid="remote-request"]');
+            return { device: c.dataset.device, title: c.querySelector('.st-remote-req-title').textContent,
+              check: c.querySelector('[data-testid="remote-req-check"]').textContent,
+              imgs: c.querySelectorAll('img').length,
+              allowDisabled: c.querySelector('[data-testid="remote-req-allow"]').disabled };
+          });
+          assert.deepEqual(card, { device: 'd1', title: `${EVIL_NAME} asks for full access.`, check: 'Check number 47',
+            imgs: 0, allowDisabled: true });
+          assert.equal(await a.ev(() => window.__pwned), undefined);
+          const rows = await a.ev(() => [...document.querySelectorAll('#view-settings [data-testid="remote-device"]')]
+            .map((r) => [r.dataset.device, r.querySelector('[data-testid="remote-device-meta"]').textContent]));
+          assert.deepEqual(rows, [['d1', ' · Control · 192.168.1.30 · asks for full access'],
+            ['d2', ' · Full access · 192.168.1.31']]);
+          assert.match((await q('remote-basic')).text, /basic page · 192\.168\.1\.40/);
+        });
+
+      await t.test('Allow after the 1 s lock passes the card’s number; the device turns Full access', async () => {
+        await a.until(() => !document.querySelector('#view-settings [data-testid="remote-req-allow"]').disabled, null,
+          3000);
+        await a.page.click('#view-settings [data-testid="remote-req-allow"]');
+        await a.until(() => !document.querySelector('#view-settings [data-testid="remote-request"]'));
+        const bodies = await a.ev(() => window.__shell.bodies.filter((b) => b.m === 'remoteAllow'));
+        assert.deepEqual(bodies, [{ device: 'd1', check: 47, m: 'remoteAllow' }]);
+        assert.equal(await a.ev(() => document.querySelector('#view-settings [data-testid="remote-device"]')
+          .dataset.tier), 'trusted');
+        assert.equal(await a.ev(() => window.rig.remote.tier('d1')), 'trusted', 'the tier map from the reply');
+        assert.equal(await a.ev(() => document.querySelector('#view-settings [data-testid="remote-device-control"]')
+          .disabled), true, 'S2: a decision locks the buttons for a moment');
+      });
+
+      await t.test('a v2 op from a trusted device runs on the real store; patch and ack go back; Edited from',
+        async () => {
+          await a.page.locator('#view-settings .st-close').first().click();
+          await a.until(() => !document.querySelector('#view-settings.open'));
+          const id = await a.ev(() => window.__rig.store.get().settings.currentSongId);
+          const path = `songs.${id}.patch.slots.0.gain`;
+          await a.ev(({ path: p }) => {
+            window.__rigShell.remoteTiers('{"d1":"trusted","d2":"trusted"}');
+            window.__rigShell.remoteV2(JSON.stringify({ device: 'd2', tier: 'trusted', name: 'iPad', now: 'trusted' }),
+              JSON.stringify({ t: 'op', id: 'c1', op: 'set', path: p, value: 0.37 }));
+          }, { path });
+          await a.until(() => window.__shell.replies.length > 0);
+          assert.deepEqual(await a.ev(() => window.__shell.replies.map(([d, j]) => [d, JSON.parse(j)])),
+            [['d2', { t: 'ack', id: 'c1', ok: true }]]);
+          assert.equal(await a.ev((i) => window.__rig.store.get().songs[i].patch.slots[0].gain, id), 0.37);
+          const patch = await a.ev(() => window.__shell.published.map((j) => JSON.parse(j)).find((m) => m.t === 'patch'
+            && m.cause === 'c1'));
+          assert.deepEqual(patch.set, [[path, 0.37]]);
+          assert.equal(patch.by, 'd2');
+          await a.until(() => [...document.querySelectorAll('.toast')].some((x) => x.textContent.includes(
+            'Edited from iPad')));
+          await a.until(() => [...document.querySelectorAll('[data-testid="revert-song"], [data-testid$="-revert"]')]
+            .some((b) => b.getAttribute('data-edited-from') === 'Last change from iPad'));
+          // a device removed meanwhile (not in the map): dropped, no ack
+          await a.ev(({ path: p }) => {
+            window.__rigShell.remoteTiers('{"d1":"trusted"}');
+            window.__rig.remoteMac.host.receive({ device: 'd2', tier: 'trusted', name: 'iPad' },
+              { t: 'op', id: 'c2', op: 'set', path: p, value: 0.5 });
+          }, { path });
+          await new Promise((r) => setTimeout(r, 300));
+          assert.equal(await a.ev(() => window.__shell.replies.length), 1);
+        });
+
+      await t.test('a pending request shows a banner; under Lock it says to unlock first', async () => {
+        await a.ev(() => {
+          window.__shell.v2.devices.push({ id: 'd3', name: 'Laptop', tier: 'control', address: '192.168.1.32',
+            check: 63, pendingSec: 100 });
+          window.__rigShell.remoteInfo(JSON.stringify(Object.assign(window.__shell.remote, window.__shell.v2Lists())));
+        });
+        await a.until(() => /Laptop asks for full access: Settings › Mac › Remote/.test(document
+          .querySelector('[data-testid="banner-remote-request"]')?.textContent || ''));
+        await a.ev(() => window.__rig.store.set('settings.performLock', true));
+        await a.until(() => /unlock, then Settings › Mac › Remote/.test(document
+          .querySelector('[data-testid="banner-remote-request"]')?.textContent || ''));
+        await a.ev(() => window.__rig.store.set('settings.performLock', false));
+        await a.ev(() => {
+          window.__shell.v2.devices = window.__shell.v2.devices.filter((d) => d.id !== 'd3');
+          window.__rigShell.remoteInfo(JSON.stringify(Object.assign(window.__shell.remote, window.__shell.v2Lists())));
+        });
+        await a.until(() => !document.querySelector('[data-testid="banner-remote-request"]'));
+      });
+
+      await t.test('the pick variant (mounted on its own): three numbers, a wrong pick is Not now, the right allows',
+        async () => {
+          const r = await a.ev(async () => {
+            const m = await import('/js/views/settings-remote.js');
+            const { h } = await import('/js/views/components/util.js');
+            const { toggle } = await import('/js/views/components/buttons.js');
+            window.__shell.v2.devices.push({ id: 'd4', name: 'Phone 4', tier: 'control', address: '192.168.1.33',
+              check: 58, pendingSec: 100 });
+            Object.assign(window.__shell.remote, window.__shell.v2Lists()); // what remoteInfo answers now
+            const btn = (text, on, attrs = {}) => h('button', { type: 'button', ...attrs, on: { click: on } }, text);
+            const row = (label, control, hint) => h('div', {}, label, control, hint);
+            const view = m.mountRemote({ rig: window.rig, h, btn, row, toggle, allowVariant: 'pick' });
+            view.el.id = 'pick-test';
+            document.body.append(view.el);
+            window.__pickView = view;
+            await view.refresh();
+            const nums = [...view.el.querySelectorAll('[data-testid="remote-req-pick"]')]
+              .map((b) => Number(b.dataset.n));
+            return { nums, check: !!view.el.querySelector('[data-testid="remote-req-check"]') };
+          });
+          assert.equal(r.nums.length, 3);
+          assert.ok(r.nums.includes(58));
+          assert.equal(new Set(r.nums).size, 3);
+          assert.equal(r.check, false, 'the number is not shown');
+          const wrong = r.nums.find((n) => n !== 58);
+          await a.page.click(`#pick-test [data-testid="remote-req-pick"][data-n="${wrong}"]`); // waits out the lock
+          await a.until(() => window.__shell.bodies.some((b) => b.m === 'remoteDeny' && b.device === 'd4'));
+          assert.equal(await a.ev(() => window.__shell.bodies.filter((b) => b.m === 'remoteAllow' && b.device === 'd4')
+            .length), 0, 'a wrong number never reaches Allow');
+          assert.match(await a.ev(() => document.querySelector('#pick-test [data-testid="remote-status"]').textContent),
+            /isn’t the number on Phone 4/);
+          await a.ev(() => {
+            window.__shell.v2.devices.find((d) => d.id === 'd4').check = 58;
+            const now = Object.assign(window.__shell.remote, window.__shell.v2Lists());
+            window.__rigShell.remoteInfo(JSON.stringify(now));
+          });
+          await a.page.click('#pick-test [data-testid="remote-req-pick"][data-n="58"]');
+          await a.until(() => window.__shell.bodies.some((b) => b.m === 'remoteAllow' && b.device === 'd4'));
+          assert.deepEqual(await a.ev(() => window.__shell.bodies.filter((b) => b.m === 'remoteAllow').at(-1)),
+            { device: 'd4', check: 58, m: 'remoteAllow' });
+          await a.ev(() => {
+            window.__pickView.destroy();
+            document.getElementById('pick-test').remove();
+          });
+        });
+
+      await t.test('Full remote off: remote-host disposed; zero console errors, no HTTP >= 400', async () => {
+        await openSettings(a);
+        await cat(a, 'mac');
+        await a.page.click('#view-settings [data-testid="setting-remote-full"]');
+        await a.until(() => window.__rig.remoteMac.host === null);
+        assert.equal((await q('remote-full')).hidden, true);
+        assert.deepEqual(a.errors, []);
+      });
     } finally {
       await a.context.close();
     }

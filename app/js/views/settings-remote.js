@@ -5,10 +5,106 @@
 // Everything shown comes from rig.remote.info() / onInfo(): {on, port, code, paired, pausedSec, addresses, url,
 // pairingSec, pairUrl, qr:{size, modules}}. The QR code is drawn from the module matrix the core made (no QR code in
 // JS); it opens the first address, and every address is listed when the Mac has more than one (UI skeptic S9).
+//
+// Full remote (D49; REMOTE-FULL §4.10, §4.15; §9 step 8), shown when rig.remote.setFullRemote exists: the "Full remote
+// (beta)" switch (info.fullRemote; off by default; switching it restarts a running server), and while it runs with v2
+// (info.v2): the Allow request cards (info.requests: name, address, check number; busv2-review S2), the devices
+// (info.devices: name · tier · address, with Make trusted / Make control / Remove) and the basic-page pairings
+// (info.basic, Remove → rig_remote_remove_pairing; round 2 S2-1). Every name is rendered as text (textContent), never
+// HTML. Allow passes the card's check number (rig.remote.allow(device, check)); a decision (Allow, Not now, Make
+// control, Remove) and any change of the request list disable the cards' buttons for DECISION_LOCK_MS (S2: a double
+// click on a card that re-rendered can't approve another one). ALLOW_VARIANT picks how Allow asks (round 2 N2-4,
+// Ryan's call): 'confirm' shows the number and asks "Does the phone show this number?"; 'pick' shows three numbers
+// and asks which one the phone shows (a wrong pick is "Not now"). Only Allow raises a tier (R2), so "Make trusted"
+// only takes the person to that device's request card.
 
 /** Plain words for what the remote can do (D34), shown under the switch. */
 export const REMOTE_HINT = 'Phones on this Wi-Fi can open a page that shows the song and snapshot, steps them, '
   + 'switches the drone and has PANIC. Nothing else. Lock blocks everything but PANIC.';
+
+/** What Full remote adds (D49), under its switch. */
+export const FULL_REMOTE_HINT = 'Phones and laptops get the whole app. A paired phone can still only do what the '
+  + 'basic remote does; one you allow here gets full access: it can edit everything, also while Lock is on or the '
+  + 'Mac is locked, until the remote goes off. Switching this restarts the remote: phones pair again.';
+
+/**
+ * How Allow asks (round 2 N2-4; Ryan is deciding). 'confirm': the card shows the check number, "Does the phone show
+ * this number?" Allow / Not now. 'pick': three numbers, "Which number does the phone show?"; a wrong pick is Not now.
+ */
+export const ALLOW_VARIANT = 'confirm';
+/** busv2-review S2: the cards' buttons stay disabled this long after a decision or a change of the request list. */
+export const DECISION_LOCK_MS = 1000;
+
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 64;
+const isCheck = (v) => Number.isInteger(v) && v >= 0 && v <= 999;
+const text = (v, max = 120) => (typeof v === 'string' ? v.slice(0, max) : '');
+
+/**
+ * The Allow requests in an info object, in its order (busv2-review S2: all of them, not only `pending`).
+ * @param {object} info
+ * @returns {Array<{device:string, name:string, address:string, check:number, sec:number}>}
+ */
+export function requestCards(info) {
+  if (!isObj(info) || !info.on || !Array.isArray(info.requests)) return [];
+  return info.requests.filter((r) => isObj(r) && isId(r.device) && isCheck(r.check)).map((r) => ({
+    device: r.device, name: text(r.name) || 'A device', address: text(r.address, 64), check: r.check,
+    sec: Number.isFinite(r.sec) ? Math.max(0, Math.round(r.sec)) : 0,
+  }));
+}
+
+/**
+ * The paired full-remote devices.
+ * @param {object} info
+ * @returns {Array<{id:string, name:string, tier:'control'|'trusted', address:string, pending:boolean}>}
+ */
+export function deviceRows(info) {
+  if (!isObj(info) || !info.on || !Array.isArray(info.devices)) return [];
+  return info.devices.filter((d) => isObj(d) && isId(d.id) && (d.tier === 'control' || d.tier === 'trusted'))
+    .map((d) => ({ id: d.id, name: text(d.name) || 'A device', tier: d.tier, address: text(d.address, 64),
+      pending: isCheck(d.check) }));
+}
+
+/**
+ * Pairings on the basic page (round 2 S2-1).
+ * @param {object} info
+ * @returns {Array<{id:string, address:string, usedSec:number}>}
+ */
+export function basicRows(info) {
+  if (!isObj(info) || !info.on || !Array.isArray(info.basic)) return [];
+  return info.basic.filter((b) => isObj(b) && isId(b.id)).map((b) => ({ id: b.id, address: text(b.address, 64),
+    usedSec: Number.isFinite(b.usedSec) ? Math.max(0, Math.round(b.usedSec)) : 0 }));
+}
+
+/** "Control" / "Full access" (§4.13's badge words). @param {string} tier */
+export const tierLabel = (tier) => (tier === 'trusted' ? 'Full access' : 'Control');
+
+/**
+ * The 'pick' variant's three numbers: the check and two others (two digits, like the check), in a random order.
+ * @param {number} check
+ * @param {() => number} [random]
+ * @returns {number[]}
+ */
+export function pickChoices(check, random = Math.random) {
+  const out = [check];
+  for (let guard = 0; out.length < 3 && guard < 1000; guard++) {
+    const n = 10 + Math.floor(random() * 90);
+    if (!out.includes(n)) out.push(n);
+  }
+  for (let n = 10; out.length < 3; n++) if (!out.includes(n)) out.push(n); // a broken random()
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1)) % (i + 1);
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+/** "used 3 min ago" for the basic-page list. @param {number} sec */
+export function usedAgo(sec) {
+  if (!(sec >= 60)) return 'used just now';
+  if (sec < 3600) return `used ${Math.floor(sec / 60)} min ago`;
+  return `used ${Math.floor(sec / 3600)} h ago`;
+}
 
 /**
  * Draw a QR module matrix on a canvas: dark modules black on white, a 4-module quiet zone.
@@ -39,17 +135,28 @@ export function drawQr(canvas, qr, px = 4) {
 
 /**
  * Mount the Remote section.
- * @param {{rig:object, h:Function, btn:Function, row:Function, toggle:Function}} d  settings.js's helpers
+ * @param {{rig:object, h:Function, btn:Function, row:Function, toggle:Function, allowVariant?:string,
+ *   now?:() => number, random?:() => number,
+ *   timers?:{setTimeout:Function, clearTimeout:Function, setInterval:Function, clearInterval:Function}}} d
+ *   settings.js's helpers; allowVariant / now / random / timers for tests
  * @returns {{el:HTMLElement, refresh:() => Promise<void>, destroy:() => void}}
  */
 export function mountRemote(d) {
   const { rig, h, btn, row } = d;
+  const variant = d.allowVariant === 'pick' || d.allowVariant === 'confirm' ? d.allowVariant : ALLOW_VARIANT;
+  const now = d.now || (() => Date.now());
+  const random = d.random || Math.random;
+  const T = d.timers || globalThis;
   let info = { on: false };
   let busy = false;
   let error = '';
+  let note = ''; // the last Full remote decision's result (ok)
   let destroyed = false; // S8: a call that resolves after destroy() renders nothing and starts no timer
   const onToggle = d.toggle({ label: 'Remote', onChange: (v) => setEnabled(v) });
   onToggle.el.dataset.testid = 'setting-remote';
+  const hasFull = typeof rig.remote.setFullRemote === 'function';
+  const fullToggle = hasFull ? d.toggle({ label: 'Full remote (beta)', onChange: (v) => setFull(v) }) : null;
+  if (fullToggle) fullToggle.el.dataset.testid = 'setting-remote-full';
   const url = h('p.st-remote-url', { 'data-testid': 'remote-url' });
   // S9: every address the Mac has (a wired Mac's en0 may be on another subnet than the phones' Wi-Fi)
   const addrs = h('ul.st-remote-addrs', { 'data-testid': 'remote-addresses' });
@@ -63,8 +170,17 @@ export function mountRemote(d) {
   const window_ = h('p.st-hint.st-remote-window', { 'data-testid': 'remote-window' });
   const forget = btn('Forget phones', () => run(() => rig.remote.forgetAll()), { 'data-testid': 'remote-forget',
     title: 'Every paired phone has to enter the code again' });
+  // full remote (step 8): request cards, devices, basic-page pairings
+  const requestsEl = h('div.st-remote-requests', { 'data-testid': 'remote-requests', role: 'group',
+    'aria-label': 'Requests for full access' });
+  const devicesH = h('h3.st-h3', { text: 'Devices' });
+  const devicesEl = h('ul.st-remote-devices', { 'data-testid': 'remote-devices' });
+  const basicH = h('h3.st-h3', { text: 'Basic page' });
+  const basicEl = h('ul.st-remote-basic', { 'data-testid': 'remote-basic' });
+  const fullEl = h('div.st-remote-full', { 'data-testid': 'remote-full', hidden: true }, requestsEl, devicesH,
+    devicesEl, basicH, basicEl);
   const details = h('div.st-remote-details', { 'data-testid': 'remote-details' }, url, addrs, qr, code, window_,
-    h('div.st-inline', {}, newCode, forget), paired);
+    h('div.st-inline', {}, newCode, forget), paired, fullEl);
   // the pairing window counts down here; the shell pushes an update when it (or a pause) ends
   let tick = null;
   let left = 0;
@@ -75,17 +191,17 @@ export function mountRemote(d) {
     qr.style.opacity = left > 0 ? '' : '0.25';
   }
   function startTick() {
-    if (tick) clearInterval(tick);
+    if (tick) T.clearInterval(tick);
     tick = null;
     if (destroyed) return;
     left = info.on ? Math.max(0, info.pairingSec | 0) : 0;
     renderWindow();
     if (left > 0) {
-      tick = setInterval(() => {
+      tick = T.setInterval(() => {
         left = Math.max(0, left - 1);
         renderWindow();
         if (!left) {
-          clearInterval(tick);
+          T.clearInterval(tick);
           tick = null;
         }
       }, 1000);
@@ -95,6 +211,7 @@ export function mountRemote(d) {
     'data-testid': 'settings-remote' },
   h('h2.st-h2', { text: 'Remote' }),
   row('Phone remote', onToggle.el, REMOTE_HINT),
+  fullToggle ? row('Full remote (beta)', fullToggle.el, FULL_REMOTE_HINT) : null,
   details, status);
 
   /** The addresses with their URLs; the first is the one in the QR code (info.url). */
@@ -114,10 +231,157 @@ export function mountRemote(d) {
     }
   }
 
+  // ---- full remote (step 8)
+  let lockUntil = 0;
+  let lockTimer = null;
+  let lastReqSig = '';
+  const choices = new Map(); // `${device}:${check}` → the 'pick' variant's numbers, stable across re-renders
+  const locked = () => now() < lockUntil;
+  /** S2: the cards' buttons wait DECISION_LOCK_MS; render again once they may be pressed. */
+  function lockDecisions() {
+    lockUntil = now() + DECISION_LOCK_MS;
+    if (lockTimer) T.clearTimeout(lockTimer);
+    lockTimer = destroyed ? null : T.setTimeout(() => {
+      lockTimer = null;
+      render();
+    }, DECISION_LOCK_MS + 20);
+  }
+  /** One decision: lock first (a second click lands on a disabled button), then the call, then its result. */
+  function decide(fn, refused, done = '') {
+    if (locked() || busy) return Promise.resolve();
+    lockDecisions();
+    note = '';
+    return run(async () => {
+      const r = await fn();
+      if (r && typeof r === 'object' && !r.error && r.ok === false) {
+        info = r; // the server's view now (the card that was stale is gone or changed)
+        return { error: refused };
+      }
+      if (r && !r.error && done) note = done;
+      return r;
+    });
+  }
+  const allow = (c, check) => decide(() => rig.remote.allow(c.device, check),
+    `Couldn’t allow ${c.name}: the request changed or ran out. Ask on the phone again.`,
+    `${c.name} has full access until the remote goes off.`);
+  const deny = (c, why) => decide(() => rig.remote.deny(c.device), `${c.name}’s request is already gone.`, why || '');
+  function pick(c, n) {
+    if (n === c.check) return allow(c, n);
+    return deny(c, `That isn’t the number on ${c.name}. Nothing was allowed; the phone can ask again later.`);
+  }
+
+  function renderRequests(list) {
+    const off = locked() || busy;
+    requestsEl.replaceChildren(...list.map((c) => {
+      const title = h('p.st-remote-req-title', { text: `${c.name} asks for full access.` });
+      const from = h('p.st-hint.st-remote-req-from', { text: c.address ? `From ${c.address}.` : '' });
+      const notNow = btn('Not now', () => deny(c), { 'data-testid': 'remote-req-deny',
+        title: 'Turn the request down; the phone can ask again later' });
+      notNow.disabled = off;
+      let body;
+      if (variant === 'pick') {
+        const k = `${c.device}:${c.check}`;
+        if (!choices.has(k)) choices.set(k, pickChoices(c.check, random));
+        const nums = choices.get(k).map((n) => {
+          const b = btn(String(n), () => pick(c, n), { 'data-testid': 'remote-req-pick', 'data-n': String(n),
+            class: 'st-remote-pick', 'aria-label': `The phone shows ${n}` });
+          b.disabled = off;
+          return b;
+        });
+        body = [h('p.st-remote-req-ask', { text: 'Which number does the phone show?' }),
+          h('div.st-inline.st-remote-picks', {}, ...nums, notNow)];
+      } else {
+        const yes = btn('Allow', () => allow(c, c.check), { 'data-testid': 'remote-req-allow',
+          title: 'Give this device full access until the remote goes off' });
+        yes.disabled = off;
+        body = [h('p.st-remote-check', { 'data-testid': 'remote-req-check', text: `Check number ${c.check}` }),
+          h('p.st-remote-req-ask', { text: 'Does the phone show this number?' }), h('div.st-inline', {}, yes, notNow)];
+      }
+      return h('div.st-remote-req', { 'data-testid': 'remote-request', 'data-device': c.device, role: 'group',
+        'aria-label': `${c.name} asks for full access` }, title, from, ...body);
+    }));
+    requestsEl.hidden = !list.length;
+  }
+
+  function renderDevices(list, reqs) {
+    const off = locked() || busy;
+    devicesEl.replaceChildren(...list.map((dv) => {
+      const label = h('span.st-remote-dev-name', { text: dv.name });
+      const where = dv.address ? ` · ${dv.address}` : '';
+      const asks = dv.pending ? ' · asks for full access' : '';
+      const meta = h('span.st-hint.st-remote-dev-meta', { 'data-testid': 'remote-device-meta',
+        text: ` · ${tierLabel(dv.tier)}${where}${asks}` });
+      const actions = [];
+      if (dv.tier === 'control') {
+        const req = reqs.find((c) => c.device === dv.id);
+        const up = btn('Make trusted', () => {
+          // R2: only Allow (with its check number) raises a tier: take the person to the card
+          const card = [...requestsEl.children].find((n) => n.dataset && n.dataset.device === dv.id);
+          const first = card && card.querySelector('button:not([disabled])');
+          if (card && card.scrollIntoView) card.scrollIntoView({ block: 'nearest' });
+          if (first) first.focus();
+        }, { 'data-testid': 'remote-device-trust', title: req ? 'Check the number on its request above, then Allow'
+          : 'On the phone, ask for full access first; then allow its request here' });
+        up.disabled = !req;
+        actions.push(up);
+      } else {
+        const down = btn('Make control', () => decide(() => rig.remote.setControl(dv.id),
+          `${dv.name} is already gone.`), { 'data-testid': 'remote-device-control',
+          title: 'Back to what the basic remote can do; it stays paired' });
+        down.disabled = off;
+        actions.push(down);
+      }
+      const rm = btn('Remove', () => decide(() => rig.remote.remove(dv.id), `${dv.name} is already gone.`),
+        { 'data-testid': 'remote-device-remove', title: 'Unpair it: it has to enter the code again' });
+      rm.disabled = off;
+      actions.push(rm);
+      return h('li.st-remote-dev', { 'data-testid': 'remote-device', 'data-device': dv.id, 'data-tier': dv.tier },
+        label, meta, h('span.st-inline', {}, ...actions));
+    }));
+    devicesH.hidden = devicesEl.hidden = !list.length;
+  }
+
+  function renderBasic(list) {
+    const off = locked() || busy;
+    basicEl.replaceChildren(...list.map((b) => {
+      const rm = btn('Remove', () => decide(() => rig.remote.removePairing(b.id), 'That phone is already gone.'),
+        { 'data-testid': 'remote-basic-remove', title: 'Unpair it: it has to enter the code again' });
+      rm.disabled = off;
+      return h('li.st-remote-dev', { 'data-testid': 'remote-basic-row', 'data-pairing': b.id },
+        h('span.st-remote-dev-name', { text: `basic page${b.address ? ` · ${b.address}` : ''}` }),
+        h('span.st-hint', { text: ` · ${usedAgo(b.usedSec)}` }), rm);
+    }));
+    basicH.hidden = basicEl.hidden = !list.length;
+  }
+
+  function renderFull() {
+    const show = hasFull && !!info.on && info.v2 === true;
+    fullEl.hidden = !show;
+    if (!show) {
+      lastReqSig = '';
+      return;
+    }
+    const reqs = requestCards(info);
+    // S2: the list changed (a new request, one gone, a new number): nothing on it can be pressed for a moment
+    const sig = reqs.map((c) => `${c.device}:${c.check}`).join(',');
+    if (sig !== lastReqSig) {
+      lastReqSig = sig;
+      if (sig) lockDecisions();
+    }
+    for (const k of [...choices.keys()]) if (!reqs.some((c) => `${c.device}:${c.check}` === k)) choices.delete(k);
+    renderRequests(reqs);
+    renderDevices(deviceRows(info), reqs);
+    renderBasic(basicRows(info));
+  }
+
   function render() {
     if (destroyed) return;
     onToggle.set(!!info.on);
     onToggle.setDisabled(busy);
+    if (fullToggle) {
+      fullToggle.set(!!info.fullRemote);
+      fullToggle.setDisabled(busy);
+    }
     newCode.disabled = busy || !info.on;
     forget.disabled = busy || !info.on || !(info.paired > 0);
     details.hidden = !info.on;
@@ -127,8 +391,9 @@ export function mountRemote(d) {
       code.textContent = `Code ${info.code || '—'}`;
       paired.textContent = info.paired === 1 ? '1 phone paired' : `${info.paired || 0} phones paired`;
     }
+    renderFull();
     startTick();
-    let s = error;
+    let s = error || note;
     if (!s && info.on && info.pausedSec > 0) {
       s = `Too many wrong codes: pairing paused for ${info.pausedSec} s, and the code changed.`;
     }
@@ -157,6 +422,15 @@ export function mountRemote(d) {
     });
   }
 
+  function setFull(on) {
+    note = '';
+    return run(async () => {
+      const r = await rig.remote.setFullRemote(on);
+      if (r && r.error) return { error: `Couldn’t restart the remote: ${r.error}` };
+      return r;
+    });
+  }
+
   const off = rig.remote.onInfo((i) => {
     if (i && typeof i === 'object') {
       info = i;
@@ -171,10 +445,13 @@ export function mountRemote(d) {
     refresh,
     destroy() {
       destroyed = true;
-      if (tick) clearInterval(tick);
+      if (tick) T.clearInterval(tick);
       tick = null;
+      if (lockTimer) T.clearTimeout(lockTimer);
+      lockTimer = null;
       off();
       onToggle.destroy();
+      if (fullToggle) fullToggle.destroy();
     },
   };
 }
