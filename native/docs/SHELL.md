@@ -111,8 +111,12 @@ recordTap, reloadManifests, sleepBlockers, volumeCC (need MIDI, pads, recorder, 
   for what it cannot see, NSOpenPanel for `<input type=file>`. CONTRACT_CHANGES "N3".
 - choosePadFolder, listPads.
 - backupNow, latestBackup, importLatestBackup menu id.
-- getInfo (done, lane N0: `RigInfo`), openFolder, openUserSamplesFolder, revealFile.
-- userSamplesDir, rescanUserSamples (and menu id).
+- getInfo (done, lane N0: `RigInfo`).
+- (done, lane N2) My Samples sound and the folders: `native-shell/40-samples.js` → `RigSamples`: userSamplesDir,
+  rescanUserSamples (rig_hostkit scan → `RigPaths.userSamplesManifest` with file paths → `rig_set_paths`; the
+  controller then sends `get instruments {reload}`), openUserSamplesFolder (+ README.txt), openFolder, revealFile
+  (Mac, S6), openDoc. The launch scan runs before the first page load (cap 3 s). The menu items (Rig › Open My Samples
+  Folder / Rescan My Samples) are lane N5's; the menu id `rescanUserSamples` already works. CONTRACT_CHANGES "N2".
 - garageBandScan / garageBandImport (Mac only).
 - onMenu ids: panic, fadeOutAll, nextSong, prevSong, toggleView, record, restartAudio, openSettings.
 - bus: busPublish, onBusCommand, miniSubscribe, miniCommand; menu-bar mode; global hotkeys; update check.

@@ -311,6 +311,17 @@ Total [E]: N1 2.0 + N0 1.5 + N10 1.0 + N2 2.0 + N3 1.5 + N5 1.5 + N4 1.5 + N8 1.
   - iPad: a pack in Files plays; the bookmark survives a relaunch.
 - **Acceptance:** packs imported by 1.x or the CLI play in 2.0 with no re-import; a Rescan picks up a new pack live;
   bank songs with `user:` slots sound.
+- **Status (lane-n2, 2026-11-28):** built as planned, with these differences:
+  - the JS file is `app/js/native-shell/40-samples.js` (20 was taken by N0's info file);
+  - the core change §3 Q5 asked about was needed: `get instruments` returned only the static catalogue, so `user:`
+    samplers played but never reached the picker. The core now lists them after the factory samplers (manifest
+    order, the catalogue's entry shape); the reply is byte-identical without My Samples;
+  - the launch scan runs before the first page load (at most 3 s, then the page loads and is asked to rescan when the
+    scan lands), so the page's first `get instruments` already has them;
+  - `/api/user-patches` now checks `user:` refs against the sample scan, as server.js does
+    (`rig_hostkit_user_patches_checked_json`);
+  - the iPad extra folder by bookmark (tier 2) is not built: only the app's own Samples folder is read.
+  CONTRACT_CHANGES "N2"; MAC_CHECK step 4 item 17, step 5, self-test `samples`.
 
 ### N3: B2, file import and export on both platforms (1.5 d)
 

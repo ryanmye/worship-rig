@@ -26,7 +26,16 @@ themselves. (That is a plain-language reading, not legal advice.) So:
 
 ## In the Mac app
 
-**Settings › My Samples › Import from GarageBand / Logic…** does the same as the command line, without Terminal:
+**Worship Rig 2.0 (the native Mac and iPad app)** plays the packs this guide makes without any import: it reads the
+same folder (`~/Music/Worship Rig/Samples/`, or the first `RIG_USER_SAMPLES` entry; on the iPad **Files › On My iPad
+› Worship Rig › Samples**), lists them under "My Samples" and picks up new ones with **Settings › Sounds & Samples ›
+Rescan**. At launch and on each Rescan the app writes its own merged list of the packs, with file paths, to
+`~/Library/Application Support/Worship Rig Native/user-samples.json` (the iPad: the app's Application Support); the
+sample files are read in place and never copied. The 2.0 app has no import button yet (NATIVE-GAPS lane N6): convert
+with 1.x's dialog below or the command line, then Rescan in 2.0.
+
+In **Worship Rig 1.x**, **Settings › My Samples › Import from GarageBand / Logic…** does the same as the command line,
+without Terminal:
 
 1. It looks through the same places the CLI searches (see "Where it looks") and lists every instrument it finds,
    with its size once converted (the same estimate as `--list`, after the 120 MB thinning) and a note when its sounds

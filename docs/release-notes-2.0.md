@@ -118,7 +118,16 @@ song in place of the current one without saving anything; the banner then offers
 
 Patch packs and the Song bank work in the Mac and iPad app too: on the Mac the packs go in
 `~/Music/Worship Rig/Samples`, on the iPad in **Files › On My iPad › Worship Rig › Samples**. A pack song that uses
-your own My Samples instruments loads, but those parts stay silent in the app for now (see "Known gaps").
+your own My Samples instruments plays them too.
+
+### My Samples in the Mac and iPad app
+
+Sample packs you made with Worship Rig 1.x (**Import from GarageBand / Logic…**) or the command line play in the 2.0
+app as they are, with no import: they are read from the same folder, `~/Music/Worship Rig/Samples` on the Mac and
+**Files › On My iPad › Worship Rig › Samples** on the iPad, and show up under **My Samples** in the instrument picker.
+Add or remove a pack, then press **Settings › Sounds & Samples › Rescan**: the picker changes at once, with no
+restart. **Open folder** shows the folder in Finder (on the iPad, in Files), and the folder gets a short README the
+first time. The sample files never leave your computer and are never copied into the app.
 
 ### The new layout (preview)
 
@@ -297,16 +306,17 @@ Required Notice: Copyright Ryan Ye (https://github.com/ryanmye)
 
 **Not in the Mac and iPad app yet** (they work in the Chrome version; the 1.x Mac app had them):
 
-- **My Samples** instruments: the app reads patch packs and the Song bank from the My Samples folder, but not its
-  sample instruments yet, so a part that uses one is silent; the **GarageBand / Logic importer** isn't there.
+- The **GarageBand / Logic importer**: My Samples packs play in the app, but converting new GarageBand / Logic
+  instruments still needs Worship Rig 1.x or the command line (`node tools/import-garageband.mjs`). On the iPad only
+  the app's own Samples folder is read (not an iCloud Drive or USB folder).
 - **My Pads**: a pad folder can't be chosen yet; the drone uses the synth drone.
 - **Menu-bar mode**, **Open at login**, **global shortcuts** and the **update check**.
 - **MIDI clock out** for the click.
 - **Keeping the screen awake**: the 1.x app stopped the display from sleeping while it was open; the 2.0 app doesn't
   yet, so set the Mac's display sleep to Never for a service.
 - Most of the 1.x **Rig** and **Help** menus: the 2.0 app's menu has **File › Import Library Backup…**, and **Settings
-  › Library & Backup › Import latest backup…** puts the newest backup back. Nothing opens the backups or recordings
-  folder yet: they are in `~/Library/Application Support/Worship Rig Native/backups` and **Music › Worship Rig**.
+  › Library & Backup › Import latest backup…** puts the newest backup back. **Settings › Library & Backup › Open
+  backups folder** and the recording toast's **Show** (Mac) open the folders; there are no menu items for them yet.
 
 **Not yet tried on a real Mac or iPad.** The engine was measured on Ryan's M2 Pro (buffer sizes, the cost per voice)
 and the app starts, loads and plays a note on GitHub's Mac test machines, but nobody has played it yet. Still to be
