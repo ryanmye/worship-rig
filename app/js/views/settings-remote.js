@@ -28,10 +28,13 @@ export const FULL_REMOTE_HINT = 'Phones and laptops get the whole app. A paired 
   + 'Mac is locked, until the remote goes off. Switching this restarts the remote: phones pair again.';
 
 /**
- * How Allow asks (round 2 N2-4; Ryan is deciding). 'confirm': the card shows the check number, "Does the phone show
- * this number?" Allow / Not now. 'pick': three numbers, "Which number does the phone show?"; a wrong pick is Not now.
+ * How Allow asks (round 2 N2-4). 'pick' (Ryan, 2026-11-29): three numbers, "Which number does the phone show?"; a
+ * wrong pick is Not now. 'confirm' (kept, tested): the card shows the check number, "Does the phone show this
+ * number?" Allow / Not now.
  */
-export const ALLOW_VARIANT = 'confirm';
+export const ALLOW_VARIANT = 'pick';
+/** Ryan 2026-11-29: how often the devices' times are read again while the list shows (last seen moves silently). */
+export const TIMES_REFRESH_MS = 30000;
 /** busv2-review S2: the cards' buttons stay disabled this long after a decision or a change of the request list. */
 export const DECISION_LOCK_MS = 1000;
 
@@ -62,7 +65,46 @@ export function deviceRows(info) {
   if (!isObj(info) || !info.on || !Array.isArray(info.devices)) return [];
   return info.devices.filter((d) => isObj(d) && isId(d.id) && (d.tier === 'control' || d.tier === 'trusted'))
     .map((d) => ({ id: d.id, name: text(d.name) || 'A device', tier: d.tier, address: text(d.address, 64),
-      pending: isCheck(d.check) }));
+      pending: isCheck(d.check), lastSeenSec: secs(d.lastSeenSec),
+      trustedSinceSec: d.tier === 'trusted' ? secs(d.trustedSinceSec) : null,
+      trustEndsSec: d.tier === 'trusted' ? secs(d.trustEndsSec) : null }));
+}
+const secs = (v) => (Number.isFinite(v) && v >= 0 ? Math.round(v) : null);
+
+/** "just now" / "3 min ago" / "2 h ago" / "1 day ago". @param {number} sec */
+export function ago(sec) {
+  if (!(sec >= 60)) return 'just now';
+  if (sec < 3600) return `${Math.floor(sec / 60)} min ago`;
+  if (sec < 172800) return `${Math.floor(sec / 3600)} h ago`;
+  return `${Math.floor(sec / 86400)} days ago`;
+}
+
+/** "in under a minute" / "in 12 min" / "in 9 h" / "in 9 h 30 min". @param {number} sec */
+export function inTime(sec) {
+  if (!(sec >= 60)) return 'in under a minute';
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  if (!h) return `in ${m} min`;
+  return m ? `in ${h} h ${m} min` : `in ${h} h`;
+}
+
+/**
+ * Ryan 2026-11-29: a device row's times line. `elapsed` = seconds since the info was read (the times move on).
+ * Control: "last seen …". Full access: "last seen … · full access since … · ends in …"; it ends after 12 h unused or
+ * 24 h after Allow, whichever comes first (the server's numbers; trustEndsSec is already the earlier one).
+ * @param {{tier:string, lastSeenSec:number|null, trustedSinceSec:number|null, trustEndsSec:number|null}} row
+ * @param {number} [elapsed]
+ * @returns {string}
+ */
+export function deviceTimes(row, elapsed = 0) {
+  const e = Math.max(0, Math.round(elapsed || 0));
+  const parts = [];
+  if (row.lastSeenSec !== null) parts.push(`last seen ${ago(row.lastSeenSec + e)}`);
+  if (row.tier === 'trusted') {
+    if (row.trustedSinceSec !== null) parts.push(`full access since ${ago(row.trustedSinceSec + e)}`);
+    if (row.trustEndsSec !== null) parts.push(`ends ${inTime(Math.max(0, row.trustEndsSec - e))}`);
+  }
+  return parts.join(' · ');
 }
 
 /**
@@ -235,6 +277,25 @@ export function mountRemote(d) {
   let lockUntil = 0;
   let lockTimer = null;
   let lastReqSig = '';
+  let infoAt = now(); // when `info` was read (the devices' times count on from it)
+  let infoSeen = null;
+  let timesTimer = null;
+  /** Ryan 2026-11-29: last seen moves without a registry change, so the list reads info again while it shows. */
+  function watchTimes(on) {
+    if (on && !timesTimer && !destroyed) {
+      timesTimer = T.setInterval(() => {
+        if (destroyed || busy) return;
+        Promise.resolve(rig.remote.info()).then((i) => {
+          if (destroyed || busy || !i || typeof i !== 'object' || i.error) return;
+          info = i;
+          render();
+        }, () => {});
+      }, TIMES_REFRESH_MS);
+    } else if (!on && timesTimer) {
+      T.clearInterval(timesTimer);
+      timesTimer = null;
+    }
+  }
   const choices = new Map(); // `${device}:${check}` → the 'pick' variant's numbers, stable across re-renders
   const locked = () => now() < lockUntil;
   /** S2: the cards' buttons wait DECISION_LOCK_MS; render again once they may be pressed. */
@@ -311,6 +372,10 @@ export function mountRemote(d) {
       const asks = dv.pending ? ' · asks for full access' : '';
       const meta = h('span.st-hint.st-remote-dev-meta', { 'data-testid': 'remote-device-meta',
         text: ` · ${tierLabel(dv.tier)}${where}${asks}` });
+      const times = h('span.st-hint.st-remote-dev-times', { 'data-testid': 'remote-device-times',
+        text: deviceTimes(dv, (now() - infoAt) / 1000),
+        title: dv.tier === 'trusted' ? 'Full access ends after 12 h without use, or 24 h after Allow, whichever comes '
+          + 'first (and when the remote goes off)' : null });
       const actions = [];
       if (dv.tier === 'control') {
         const req = reqs.find((c) => c.device === dv.id);
@@ -339,7 +404,7 @@ export function mountRemote(d) {
       rm.disabled = off;
       actions.push(rm);
       return h('li.st-remote-dev', { 'data-testid': 'remote-device', 'data-device': dv.id, 'data-tier': dv.tier },
-        label, meta, h('span.st-inline', {}, ...actions));
+        label, meta, h('span.st-inline', {}, ...actions), times);
     }));
     devicesH.hidden = devicesEl.hidden = !list.length;
   }
@@ -360,8 +425,13 @@ export function mountRemote(d) {
   function renderFull() {
     const show = hasFull && !!info.on && info.v2 === true;
     fullEl.hidden = !show;
+    if (info !== infoSeen) {
+      infoSeen = info;
+      infoAt = now();
+    }
     if (!show) {
       lastReqSig = '';
+      watchTimes(false);
       return;
     }
     const reqs = requestCards(info);
@@ -376,6 +446,7 @@ export function mountRemote(d) {
       if (reqs.length || devs.length || basic.length) lockDecisions();
     }
     for (const k of [...choices.keys()]) if (!reqs.some((c) => `${c.device}:${c.check}` === k)) choices.delete(k);
+    watchTimes(devs.length > 0);
     renderRequests(reqs);
     renderDevices(devs, reqs);
     renderBasic(basic);
@@ -456,6 +527,7 @@ export function mountRemote(d) {
       tick = null;
       if (lockTimer) T.clearTimeout(lockTimer);
       lockTimer = null;
+      watchTimes(false);
       off();
       onToggle.destroy();
       if (fullToggle) fullToggle.destroy();

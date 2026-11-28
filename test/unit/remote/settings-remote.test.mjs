@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   mountRemote, requestCards, deviceRows, basicRows, pickChoices, usedAgo, tierLabel, ALLOW_VARIANT, DECISION_LOCK_MS,
-  FULL_REMOTE_HINT,
+  FULL_REMOTE_HINT, ago, inTime, deviceTimes, TIMES_REFRESH_MS,
 } from '../../../app/js/views/settings-remote.js';
 import { loadShell, plain } from '../native-shell/fake-shell.mjs';
 import { helpers, El } from './mini-dom.mjs';
@@ -20,9 +20,12 @@ function fakeServer(clock) {
     on: true, v2: true, fullRemote: true, screenLocked: false, port: 8450, code: '123456', paired: 3, pausedSec: 0,
     pairingSec: 0, addresses: [{ name: 'en0', ip: '192.168.1.20' }], url: 'http://192.168.1.20:8450/', qr: null,
     devices: [
-      { id: 'd1', name: EVIL, tier: 'control', address: '192.168.1.30', check: 47, pendingSec: 100 },
-      { id: 'd2', name: 'iPad', tier: 'trusted', address: '192.168.1.31', check: null, pendingSec: 0 },
-      { id: 'd3', name: 'Laptop', tier: 'control', address: '192.168.1.32', check: null, pendingSec: 0 },
+      { id: 'd1', name: EVIL, tier: 'control', address: '192.168.1.30', check: 47, pendingSec: 100,
+        lastSeenSec: 5, trustedSinceSec: null, trustEndsSec: null },
+      { id: 'd2', name: 'iPad', tier: 'trusted', address: '192.168.1.31', check: null, pendingSec: 0,
+        lastSeenSec: 125, trustedSinceSec: 7300, trustEndsSec: 35900 },
+      { id: 'd3', name: 'Laptop', tier: 'control', address: '192.168.1.32', check: null, pendingSec: 0,
+        lastSeenSec: 4000, trustedSinceSec: null, trustEndsSec: null },
     ],
     basic: [{ id: 'p7', address: '192.168.1.40', usedSec: 125 }],
   };
@@ -71,12 +74,14 @@ function fakeServer(clock) {
 }
 
 function clockTimers() {
-  const c = { t: 1000, q: new Map(), id: 0 };
+  const c = { t: 1000, q: new Map(), iv: new Map(), id: 0 };
+  c.tickIntervals = (ms) => [...c.iv.values()].filter((v) => !ms || v.ms === ms).forEach((v) => v.fn());
   c.timers = {
     setTimeout: (fn, ms) => (c.q.set(++c.id, { fn, at: c.t + (ms || 0) }), c.id),
     clearTimeout: (i) => c.q.delete(i),
-    setInterval: () => 0, // the pairing countdown: not tested here
-    clearInterval: () => {},
+    // intervals: kept in `c.iv` (the pairing countdown and the times refresh); `c.tickIntervals()` runs each once
+    setInterval: (fn, ms) => (c.iv.set(++c.id, { fn, ms }), c.id),
+    clearInterval: (i) => c.iv.delete(i),
   };
   c.advance = (ms) => {
     c.t += ms;
@@ -110,7 +115,7 @@ async function setup(o = {}) {
 }
 
 test('pure parts: the lists from info, tier words, pickChoices, usedAgo', () => {
-  assert.equal(ALLOW_VARIANT, 'confirm', 'the default until Ryan decides (N2-4)');
+  assert.equal(ALLOW_VARIANT, 'pick', 'Ryan, 2026-11-29 (N2-4)');
   assert.equal(DECISION_LOCK_MS, 1000);
   assert.deepEqual(requestCards({ on: false, requests: [{ device: 'd1', check: 47 }] }), []);
   assert.deepEqual(requestCards({ on: true, requests: [
@@ -119,8 +124,10 @@ test('pure parts: the lists from info, tier words, pickChoices, usedAgo', () => 
   [{ device: 'd1', name: 'A', address: '1.2.3.4', check: 47, sec: 10 }]);
   assert.deepEqual(deviceRows({ on: true, devices: [{ id: 'd1', name: '', tier: 'trusted', check: null },
     { id: 'd2', tier: 'admin' }, { id: 'd3', name: 'x', tier: 'control', check: 12, address: 'a' }] }),
-  [{ id: 'd1', name: 'A device', tier: 'trusted', address: '', pending: false },
-    { id: 'd3', name: 'x', tier: 'control', address: 'a', pending: true }]);
+  [{ id: 'd1', name: 'A device', tier: 'trusted', address: '', pending: false, lastSeenSec: null,
+    trustedSinceSec: null, trustEndsSec: null },
+  { id: 'd3', name: 'x', tier: 'control', address: 'a', pending: true, lastSeenSec: null, trustedSinceSec: null,
+    trustEndsSec: null }]);
   assert.deepEqual(basicRows({ on: true, basic: [{ id: 'p1', address: 'b', usedSec: 3.2 }, { id: 3 }] }),
     [{ id: 'p1', address: 'b', usedSec: 3 }]);
   assert.equal(tierLabel('trusted'), 'Full access');
@@ -159,7 +166,7 @@ test('Full remote switch: shown with setFullRemote, follows info.fullRemote, res
   });
 
 test('request card (confirm): name and address as text, the check number, Allow passes it; 1 s lock', async () => {
-  const s = await setup();
+  const s = await setup({ variant: 'confirm' });
   const cards = s.qa('remote-request');
   assert.equal(cards.length, 1);
   const card = cards[0];
@@ -190,7 +197,7 @@ test('request card (confirm): name and address as text, the check number, Allow 
 
 test('request card: a re-rendered list locks again; a refused Allow says so and shows the server\'s view',
   async () => {
-    const s = await setup();
+    const s = await setup({ variant: 'confirm' });
     s.clock.advance(DECISION_LOCK_MS + 30);
     assert.equal(s.q('remote-req-allow').disabled, false);
     // another phone asks: the list changed, so nothing on it can be pressed for a moment
@@ -243,7 +250,7 @@ test('request card (pick): three stable numbers, the right one allows with it, a
 
 test('devices: name · tier · address; Make trusted only leads to a request; Make control, Remove; locked 1 s',
   async () => {
-    const s = await setup();
+    const s = await setup({ variant: 'confirm' });
     s.clock.advance(DECISION_LOCK_MS + 30);
     const rows = s.qa('remote-device');
     assert.deepEqual(rows.map((r) => r.dataset.device), ['d1', 'd2', 'd3']);
@@ -302,7 +309,7 @@ test('the full-remote lists hide with the server off; destroy stops the lock tim
 });
 
 test('N3: a new name on a card, or a device row changing, locks the buttons again', async () => {
-  const s = await setup();
+  const s = await setup({ variant: 'confirm' });
   s.clock.advance(DECISION_LOCK_MS + 30);
   assert.equal(s.q('remote-req-allow').disabled, false);
   s.server.st.devices[0].name = 'Someone else';
@@ -317,4 +324,45 @@ test('N3: a new name on a card, or a device row changing, locks the buttons agai
   s.clock.advance(DECISION_LOCK_MS + 30);
   s.push(); // nothing changed: no new lock
   assert.equal(s.qa('remote-device')[1].querySelector('[data-testid="remote-device-remove"]').disabled, false);
+});
+
+test('Ryan 2026-11-29: the default card is pick (three numbers, no number shown)', async () => {
+  const s = await setup();
+  assert.equal(s.qa('remote-req-pick').length, 3);
+  assert.equal(s.q('remote-req-check'), null);
+  assert.equal(s.q('remote-req-allow'), null);
+});
+
+test('Ryan 2026-11-29: devices show last seen, full access since and when it ends; read again every 30 s', async () => {
+  assert.equal(ago(5), 'just now');
+  assert.equal(ago(125), '2 min ago');
+  assert.equal(ago(7300), '2 h ago');
+  assert.equal(ago(200000), '2 days ago');
+  assert.equal(inTime(30), 'in under a minute');
+  assert.equal(inTime(600), 'in 10 min');
+  assert.equal(inTime(36000), 'in 10 h');
+  assert.equal(inTime(35900), 'in 9 h 58 min');
+  assert.equal(deviceTimes({ tier: 'control', lastSeenSec: 4000, trustedSinceSec: null, trustEndsSec: null }),
+    'last seen 1 h ago');
+  assert.equal(deviceTimes({ tier: 'trusted', lastSeenSec: 125, trustedSinceSec: 7300, trustEndsSec: 35900 }, 60),
+    'last seen 3 min ago · full access since 2 h ago · ends in 9 h 57 min');
+  assert.equal(deviceTimes({ tier: 'trusted', lastSeenSec: null, trustedSinceSec: null, trustEndsSec: 10 }, 60),
+    'ends in under a minute', 'never below zero');
+  const s = await setup();
+  const times = () => s.qa('remote-device-times').map((e) => e.textContent);
+  assert.deepEqual(times(), ['last seen just now',
+    'last seen 2 min ago · full access since 2 h ago · ends in 9 h 58 min', 'last seen 1 h ago']);
+  assert.match(s.qa('remote-device-times')[1].getAttribute('title'), /12 h without use, or 24 h after Allow/);
+  // the 30 s refresh reads info again (last seen moved without a registry change)
+  const n = s.shell.handler.calls.filter((c) => c.m === 'remoteInfo').length;
+  s.server.st.devices[1].lastSeenSec = 0;
+  s.clock.tickIntervals(TIMES_REFRESH_MS);
+  await settle();
+  assert.equal(s.shell.handler.calls.filter((c) => c.m === 'remoteInfo').length, n + 1);
+  assert.equal(times()[1], 'last seen just now · full access since 2 h ago · ends in 9 h 58 min');
+  // no devices: no refresh timer
+  s.server.st.devices = [];
+  s.push();
+  assert.equal([...s.clock.iv.values()].filter((v) => v.ms === TIMES_REFRESH_MS).length, 0);
+  s.view.destroy();
 });

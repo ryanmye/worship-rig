@@ -395,3 +395,5 @@
 .st-remote-dev { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13.5px; }
 .st-remote-dev-name { font-weight: 600; overflow-wrap: anywhere; }
 .st-remote-dev > .st-inline { margin-left: auto; }
+/* Ryan 2026-11-29: last seen, full access since, when it ends: its own line under the row */
+.st-remote-dev-times { flex: 1 1 100%; font-size: 12.5px; }

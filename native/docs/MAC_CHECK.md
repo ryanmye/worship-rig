@@ -701,11 +701,18 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     - **Full remote (beta)** is off on a fresh install. Remote on, then Full remote on: phones already paired have to
       pair again (the server restarted); `pmset -g assertions` still lists "Worship Rig remote" (and drops it only when
       the remote goes off).
-    - **Allow**: on the phone ask for full access. The Mac shows a card "<phone> asks for full access. From
-      192.168.…" with "Check number NN" equal to the phone's, and a banner if Settings is closed ("…: Settings › Mac
-      › Remote", Open); with Lock on the banner says "unlock, then Settings › Mac › Remote". Allow and Not now are
-      greyed for about a second after the card appears; then Allow: the phone shows Full access, the Devices row says
-      "Full access · <address>". Double-click Allow on a card that just appeared: nothing is allowed twice.
+    - **Allow** (Ryan 2026-11-29: the 'pick' card): on the phone ask for full access. The Mac shows a card "<phone>
+      asks for full access. From 192.168.…", "Which number does the phone show?" and three two-digit numbers, one of
+      them the phone's (the Mac does not show which), and a banner if Settings is closed ("…: Settings › Mac › Remote",
+      Open); with Lock on the banner says "unlock, then Settings › Mac › Remote". The numbers and Not now are greyed
+      for about a second after the card appears. Pick a **wrong** number: nothing is allowed, Settings says it isn't
+      the number on the phone, and the phone may ask again only after a wait. Ask again, pick the phone's number: the
+      phone shows Full access, the Devices row says "Full access · <address>". Double-click the number on a card that
+      just appeared: nothing is allowed twice. The three numbers stay in the same order while the card is open.
+    - **Times** (Ryan 2026-11-29): each Devices row has "last seen …"; a Full access row also "full access since …
+      · ends in …" (hover: 12 h without use, or 24 h after Allow, whichever comes first). Leave Settings open a
+      minute with the phone idle: "last seen" moves on (it is read again every 30 s). Use the phone: it goes back to
+      "just now" within 30 s.
     - **Not now**: the phone is told; asking again at once waits (cooldown). **Make control** drops it back, still
       paired. **Remove**: the phone is told and has to enter the code again (it must not re-pair by itself). A phone
       on the basic page is listed under "Basic page · <address>" with Remove.

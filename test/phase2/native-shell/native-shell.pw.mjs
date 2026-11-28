@@ -455,8 +455,10 @@ test('full remote (step 8): Full remote switch, request card, devices, a v2 op e
     try {
       await a.ev((name) => {
         window.__shell.v2.devices = [
-          { id: 'd1', name, tier: 'control', address: '192.168.1.30', check: 47, pendingSec: 100 },
-          { id: 'd2', name: 'iPad', tier: 'trusted', address: '192.168.1.31', check: null, pendingSec: 0 },
+          { id: 'd1', name, tier: 'control', address: '192.168.1.30', check: 47, pendingSec: 100, lastSeenSec: 3,
+            trustedSinceSec: null, trustEndsSec: null },
+          { id: 'd2', name: 'iPad', tier: 'trusted', address: '192.168.1.31', check: null, pendingSec: 0,
+            lastSeenSec: 125, trustedSinceSec: 7300, trustEndsSec: 35900 },
         ];
         window.__shell.v2.basic = [{ id: 'p7', address: '192.168.1.40', usedSec: 30 }];
       }, EVIL_NAME);
@@ -476,7 +478,7 @@ test('full remote (step 8): Full remote switch, request card, devices, a v2 op e
         assert.equal((await q('remote-full')).hidden, true);
       });
 
-      await t.test('Remote on, then Full remote: remote-host starts; the card shows the check number, as text',
+      await t.test('Remote on, then Full remote: remote-host starts; the card (pick) and the devices, as text',
         async () => {
           await a.page.click('#view-settings [data-testid="setting-remote"]');
           await a.until(() => document.querySelector('#view-settings [data-testid="setting-remote"]')
@@ -487,24 +489,32 @@ test('full remote (step 8): Full remote switch, request card, devices, a v2 op e
           const card = await a.ev(() => {
             const c = document.querySelector('#view-settings [data-testid="remote-request"]');
             return { device: c.dataset.device, title: c.querySelector('.st-remote-req-title').textContent,
-              check: c.querySelector('[data-testid="remote-req-check"]').textContent,
+              shown: !!c.querySelector('[data-testid="remote-req-check"]'),
+              nums: [...c.querySelectorAll('[data-testid="remote-req-pick"]')].map((b) => Number(b.dataset.n)),
               imgs: c.querySelectorAll('img').length,
-              allowDisabled: c.querySelector('[data-testid="remote-req-allow"]').disabled };
+              pickDisabled: [...c.querySelectorAll('[data-testid="remote-req-pick"]')].every((b) => b.disabled) };
           });
-          assert.deepEqual(card, { device: 'd1', title: `${EVIL_NAME} asks for full access.`, check: 'Check number 47',
-            imgs: 0, allowDisabled: true });
+          // Ryan 2026-11-29: the default is 'pick': three numbers, the check among them, the number not shown
+          assert.equal(card.nums.length, 3);
+          assert.ok(card.nums.includes(47));
+          assert.deepEqual({ ...card, nums: undefined }, { device: 'd1', title: `${EVIL_NAME} asks for full access.`,
+            shown: false, nums: undefined, imgs: 0, pickDisabled: true });
           assert.equal(await a.ev(() => window.__pwned), undefined);
           const rows = await a.ev(() => [...document.querySelectorAll('#view-settings [data-testid="remote-device"]')]
             .map((r) => [r.dataset.device, r.querySelector('[data-testid="remote-device-meta"]').textContent]));
           assert.deepEqual(rows, [['d1', ' · Control · 192.168.1.30 · asks for full access'],
             ['d2', ' · Full access · 192.168.1.31']]);
+          const times = await a.ev(() => [...document.querySelectorAll(
+            '#view-settings [data-testid="remote-device-times"]')].map((e) => e.textContent));
+          assert.deepEqual(times, ['last seen just now',
+            'last seen 2 min ago · full access since 2 h ago · ends in 9 h 58 min']);
           assert.match((await q('remote-basic')).text, /basic page · 192\.168\.1\.40/);
         });
 
-      await t.test('Allow after the 1 s lock passes the card’s number; the device turns Full access', async () => {
-        await a.until(() => !document.querySelector('#view-settings [data-testid="remote-req-allow"]').disabled, null,
+      await t.test('picking the phone’s number after the 1 s lock allows with it; Full access', async () => {
+        await a.until(() => !document.querySelector('#view-settings [data-testid="remote-req-pick"]').disabled, null,
           3000);
-        await a.page.click('#view-settings [data-testid="remote-req-allow"]');
+        await a.page.click('#view-settings [data-testid="remote-req-pick"][data-n="47"]');
         await a.until(() => !document.querySelector('#view-settings [data-testid="remote-request"]'));
         const bodies = await a.ev(() => window.__shell.bodies.filter((b) => b.m === 'remoteAllow'));
         assert.deepEqual(bodies, [{ device: 'd1', check: 47, m: 'remoteAllow' }]);
@@ -571,7 +581,7 @@ test('full remote (step 8): Full remote switch, request card, devices, a v2 op e
         await a.until(() => !document.querySelector('[data-testid="banner-remote-request"]'));
       });
 
-      await t.test('the pick variant (mounted on its own): three numbers, a wrong pick is Not now, the right allows',
+      await t.test('confirm (mounted on its own) shows the number; pick: a wrong pick is Not now, the right allows',
         async () => {
           const r = await a.ev(async () => {
             const m = await import('/js/views/settings-remote.js');
@@ -582,15 +592,28 @@ test('full remote (step 8): Full remote switch, request card, devices, a v2 op e
             Object.assign(window.__shell.remote, window.__shell.v2Lists()); // what remoteInfo answers now
             const btn = (text, on, attrs = {}) => h('button', { type: 'button', ...attrs, on: { click: on } }, text);
             const row = (label, control, hint) => h('div', {}, label, control, hint);
-            const view = m.mountRemote({ rig: window.rig, h, btn, row, toggle, allowVariant: 'pick' });
-            view.el.id = 'pick-test';
+            const view = m.mountRemote({ rig: window.rig, h, btn, row, toggle, allowVariant: 'confirm' });
+            view.el.id = 'confirm-test';
             document.body.append(view.el);
-            window.__pickView = view;
+            window.__confirmView = view;
             await view.refresh();
-            const nums = [...view.el.querySelectorAll('[data-testid="remote-req-pick"]')]
+            const check = view.el.querySelector('[data-testid="remote-req-check"]');
+            const out = { check: check ? check.textContent : null, allow: !!view.el.querySelector(
+              '[data-testid="remote-req-allow"]'), picks: view.el.querySelectorAll('[data-testid="remote-req-pick"]')
+              .length };
+            window.__confirmView.destroy();
+            view.el.remove();
+            const pv = m.mountRemote({ rig: window.rig, h, btn, row, toggle }); // the default: pick
+            pv.el.id = 'pick-test';
+            document.body.append(pv.el);
+            window.__pickView = pv;
+            await pv.refresh();
+            const view2 = pv;
+            const nums = [...view2.el.querySelectorAll('[data-testid="remote-req-pick"]')]
               .map((b) => Number(b.dataset.n));
-            return { nums, check: !!view.el.querySelector('[data-testid="remote-req-check"]') };
+            return { nums, check: !!view2.el.querySelector('[data-testid="remote-req-check"]'), confirm: out };
           });
+          assert.deepEqual(r.confirm, { check: 'Check number 58', allow: true, picks: 0 }, 'confirm still works');
           assert.equal(r.nums.length, 3);
           assert.ok(r.nums.includes(58));
           assert.equal(new Set(r.nums).size, 3);
