@@ -11253,3 +11253,39 @@ Files: new `native/apple/Sources/Shared/RigMenuBar.swift`, `RigLoginItem.swift`,
   probes); `test/phase1/shell/menubar.test.mjs` 21 (the flush on `immediate`); `test/phase2/native-shell` PASS
   (Settings › Mac › Menu bar through the shell; a shell without the members keeps the N0 gate); `test/phase2/mini`
   14/14 + mini-theme 14/14 on the BroadcastChannel path, unchanged; settings PASS. No latency was measured on Linux.
+
+## N7 review fixes (n7-skeptic, native/docs/reviews/n7-skeptic.md)
+
+Corrections to "N7: menu-bar mode and Open at login (native shell)" above; Swift still unbuilt until CI mac-check.
+
+- **S1 `__rigShell.busPump()`** calls `controller.publishState({immediate: true})`, not `{force: true, immediate:
+  true}`: a pump on an unchanged state sends nothing (was a full publish each time: the JSON, the IPC, two parses, a
+  remote wake), and the controller's "unchanged + immediate → flush" branch is the one that runs. The phase1 test now
+  drives the real document-start busPump against the real controller: the held state goes out once, 4 more pumps
+  send nothing.
+- **S2 tray hidden** is 1.x `tray-visibility.js`'s rule in AppKit coordinates (no / empty frame; parked at the main
+  screen's top left; below or left of its screen). Dropped: "on no screen" and "not at the top of its screen", which
+  flagged an auto-hidden menu bar or a full-screen Space (the item slides above the screen) and raised `trayHidden`.
+  `menubar-tray` has 9 frames with 1.x's answers; a node test runs the rule against 1.x on 363 frames.
+- **S3 `menubar-hidden`**: the main window is closed as menu-bar mode closes it (willClose, the web view in no window,
+  a new window takes it back), then ordered out (10 commands, reported); the runner's own `.latencyCritical` activity
+  is ended for the step. 20 `master` commands 150 ms apart after a warm-up; arrivals and answers matched by value
+  (was: any publish between two sends). Trailing state: B 30 ms after A must reach RigBus within 200 ms with the pump
+  (bus.js's own hold is ~220 ms, so only the pump can) and later than 200 ms with the pump off (negative control,
+  `RigMenuBar.pumpEnabled`, self-test only). `menubar-latency` (not required): every command answered, command p95 ≤
+  250 ms, answer p95 ≤ 300 ms. RigBus `onPublishForTest` now passes the JSON. About +4 s to the run [E].
+- **N8 RigPower `menubar`** is held while the popover or the status menu is open, or while a command's pumps are due
+  (≤ 300 ms after it), not for as long as the mode is on. The shell's timers only carry state at those moments; a
+  hidden page's throttling is WebKit's and no activity of the app reaches it.
+- **Settings › Open at login** (N10): `setLoginItem(true)` answering `loginItemStatus: 'requiresApproval'` (registered,
+  waiting for the user's OK; System Settings opened) is no longer an error: Settings turns the switch off and toasts
+  "Allow Worship Rig in System Settings › General › Login Items to open it at login."
+- **Smaller**: the menu key built in typed steps (N1); menu names by grapheme cluster, only C0 and DEL as controls (N2);
+  the close backup and the Dock from `RigApp.onClose` (willClose), not a visibility change (N3); Cancel after a
+  status-menu Quit leaves a window closed to the menu bar closed (N4); the menu is not rebuilt with the mode off or
+  while open (rebuilt on close; the 250 ms pump runs for the popover only) (N5); a popover opened with the mode off
+  drops its page when it closes (N6); the popover's `inactiveSchedulingPolicy` is `.throttle` (N7); the popover router
+  also checks the origin's host (N9); comment paths, `trayBounds` coordinates documented, the self-test's stand-in
+  window lets go of the popover page before `menubar-off` (N11).
+- **Numbers (Linux, 2026-11-29)**: node `test/unit/native-shell` 54, `selftest-scripts` 18, `phase1/shell/menubar` 21;
+  the Playwright suites in the gate run below.
