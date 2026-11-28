@@ -1,0 +1,276 @@
+// Full remote page core (REMOTE-FULL §4.3, §6 "RemoteStore", §9 step 5): app/remote/full/remote-store.js over the
+// real store module, fed snapshots and patches the way the Mac's remote-host builds them (mirrorState of a real
+// store): snapshot via reload, patches in order (a gap asks for a resync), optimistic writes with canonical paths,
+// per-path coalescing, rebase over other writers until the ack, refusal rollback, helpers with remote-minted ids the
+// Mac reuses (store.withIds), device-local settings (R13), the Lock overlay, and every store method classified.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRemoteStore, READ_METHODS, REFUSED_METHODS, LOCAL_KEY, SLIDER_MS, TEXT_MS } from
+  '../../../app/remote/full/remote-store.js';
+import { HELPERS } from '../../../app/js/shared/remote-ops.js';
+import { mirrorState } from '../../../app/js/remote-host.js';
+import { createStore, memoryStorage, TRIAL_PREFIX } from '../../../app/js/store.js';
+import { fakeClock, fakeStorage } from './full-fakes.mjs';
+
+const quiet = { requestIdle: null, warn: () => {}, autoFlush: false, debounceMs: 0 };
+const macStore = () => createStore({ storage: memoryStorage(), ...quiet });
+const tick = () => new Promise((r) => setImmediate(r));
+const snapOf = (mac, seq = 5) => ({ t: 'snap', seq, lib: JSON.parse(JSON.stringify(mirrorState(mac.get()))) });
+
+/** A RemoteStore with a fake link: `sent` holds requests; each answers when the test calls answer(i, ack). */
+function remote(o = {}) {
+  const clock = fakeClock();
+  const sent = [];
+  const refusals = [];
+  let tier = o.tier === undefined ? 'trusted' : o.tier;
+  const ls = o.localStorage || fakeStorage();
+  const store = createRemoteStore({
+    request: (msg) => new Promise((resolve) => sent.push({ msg, resolve })),
+    tier: () => tier,
+    onRefuse: (e, w) => refusals.push([e, w]),
+    localStorage: ls, timers: clock.timers, now: clock.now,
+  });
+  store.setTier(tier);
+  return {
+    store, clock, sent, refusals, ls,
+    setTier(t) {
+      tier = t;
+      store.setTier(t);
+    },
+    answer: async (i, ack) => {
+      sent[i].resolve({ t: 'ack', id: `c${i}`, ...ack });
+      await tick();
+    },
+  };
+}
+
+test('snapshot via reload: the Mac’s library as the real store reads it; trial songs and nav kept; device-local '
+  + 'settings are this device’s', () => {
+  const mac = macStore();
+  const id = mac.get().settings.currentSongId;
+  mac.set('settings.cvd', 'rg'); // the Mac player's colour-blind colours (device-local): never mirrored
+  const r = remote();
+  const snap = snapOf(mac);
+  assert.ok(!('cvd' in snap.lib.settings), 'remote-host leaves device-local keys out');
+  const trialId = `${TRIAL_PREFIX}pack-a`;
+  snap.lib.songs[trialId] = { ...snap.lib.songs[id], id: trialId, name: 'Trial' };
+  snap.lib.settings.currentSongId = trialId;
+  assert.equal(r.store.applySnap(snap), true);
+  assert.equal(r.store.seq, 5);
+  const st = r.store.get();
+  assert.deepEqual(Object.keys(st.songs).sort(), [...Object.keys(mac.get().songs), trialId].sort());
+  assert.equal(st.settings.currentSongId, trialId, 'nav as the Mac has it, a trial song included');
+  assert.equal(r.store.currentSong().name, 'Trial');
+  assert.deepEqual(r.store.navIds(), mac.navIds());
+  assert.notEqual(st.settings.cvd, 'rg', 'this device’s (absent), not the Mac’s');
+  assert.equal(r.store.getSong(id).name, mac.getSong(id).name);
+  assert.equal(r.store.applySnap({ t: 'snap', seq: 'x', lib: {} }), false);
+});
+
+test('patches in order; a gap or an old feed is refused (resync); whole settings keep this device’s keys', () => {
+  const mac = macStore();
+  const id = mac.get().settings.currentSongId;
+  const r = remote();
+  assert.equal(r.store.applyPatch({ t: 'patch', seq: 1, set: [] }), 'no-base');
+  r.store.applySnap(snapOf(mac, 10));
+  r.store.set('settings.theme', 'ember');
+  let notified = 0;
+  r.store.subscribe(() => notified++);
+  assert.equal(r.store.applyPatch({ t: 'patch', seq: 11, by: 'mac', cause: null,
+    set: [[`songs.${id}.name`, 'From the Mac']], del: [] }), 'ok');
+  assert.equal(r.store.getSong(id).name, 'From the Mac');
+  assert.equal(r.store.applyPatch({ t: 'patch', seq: 13, set: [] }), 'gap');
+  assert.equal(r.store.applyPatch({ t: 'patch', seq: 11, set: [] }), 'stale');
+  assert.equal(r.store.seq, 11);
+  const settings = { ...mirrorState(mac.get()).settings, monoOutput: true };
+  assert.equal(r.store.applyPatch({ t: 'patch', seq: 12, set: [['settings', settings]], del: [] }), 'ok');
+  assert.equal(r.store.get().settings.monoOutput, true);
+  assert.equal(r.store.get().settings.theme, 'ember', 'ours stays ours');
+  assert.equal(r.store.applyPatch({ t: 'patch', seq: 13, set: [['settings.theme', 'studio']], del: [] }), 'ok');
+  assert.equal(r.store.get().settings.theme, 'ember', 'a theme this device chose: the Mac’s is ignored');
+  assert.equal(r.store.checkSeq(13), 'ok');
+  assert.equal(r.store.checkSeq(15), 'gap');
+  return tick().then(() => assert.ok(notified >= 1));
+});
+
+test('writes: refused locally as the table refuses them (tier, nav, settings allowlist, offline); canonical paths '
+  + 'out; device-local settings stay here', async () => {
+  const mac = macStore();
+  const id = mac.get().settings.currentSongId;
+  const r = remote({ tier: 'control' });
+  r.store.applySnap(snapOf(mac));
+  assert.equal(r.store.set('slots.0.gain', 0.3), false);
+  assert.deepEqual(r.refusals.at(-1), ['not-trusted', `songs.${id}.patch.slots.0.gain`]);
+  assert.equal(r.sent.length, 0);
+  assert.notEqual(r.store.getSong(id).patch.slots[0].gain, 0.3, 'nothing applied');
+  r.setTier(null);
+  assert.equal(r.store.set('slots.0.gain', 0.3), false);
+  assert.equal(r.refusals.at(-1)[0], 'offline');
+  r.setTier('trusted');
+  assert.equal(r.store.set('settings.currentSongId', 'x'), false);
+  assert.equal(r.refusals.at(-1)[0], 'mac-only', 'nav only through the controller');
+  assert.equal(r.store.set('settings.latency', 'safe'), false);
+  assert.equal(r.refusals.at(-1)[0], 'mac-only', 'not in the settings allowlist');
+  // device-local (R13): applied, kept in localStorage, never sent, back after a snapshot
+  assert.equal(r.store.set('settings.theme', 'studio'), true);
+  assert.equal(r.store.set('settings.view', 'edit'), true);
+  assert.equal(r.sent.length, 0);
+  assert.deepEqual(JSON.parse(r.ls.getItem(LOCAL_KEY)), { theme: 'studio', view: 'edit' });
+  r.store.applySnap(snapOf(mac, 6));
+  assert.equal(r.store.get().settings.theme, 'studio');
+  assert.equal(r.store.get().settings.view, 'edit');
+  const fresh = remote({ localStorage: r.ls });
+  fresh.store.applySnap(snapOf(mac));
+  assert.equal(fresh.store.get().settings.theme, 'studio', 'a reload keeps this device’s look');
+  // a trusted write: optimistic, canonical, clamped as the store keeps it
+  assert.equal(r.store.set('slots.0.gain', 0.42), true);
+  assert.equal(r.store.getSong(id).patch.slots[0].gain, 0.42);
+  assert.deepEqual(r.sent.at(-1).msg, { t: 'op', op: 'set', path: `songs.${id}.patch.slots.0.gain`, value: 0.42 });
+  assert.equal(r.store.set('master.volume', 7), true);
+  const vol = r.store.getSong(id).patch.fx.master.volume;
+  assert.equal(vol, 2, 'clamped by the real validation (0..2)');
+  assert.deepEqual(r.sent.at(-1).msg, { t: 'op', op: 'set', path: `songs.${id}.patch.fx.master.volume`, value: vol });
+  assert.equal(r.store.set('settings.monoOutput', true), true);
+  assert.equal(r.sent.at(-1).msg.path, 'settings.monoOutput');
+  const n0 = r.sent.length;
+  assert.equal(r.store.set('slots.0.gain', 'loud'), false, 'the real validation refuses it');
+  assert.equal(r.sent.length, n0, 'and nothing is sent');
+});
+
+test('coalescing: a slider sends ≤ 20/s plus its last value; text 300 ms after the last change', () => {
+  const mac = macStore();
+  const id = mac.get().settings.currentSongId;
+  const r = remote();
+  r.store.applySnap(snapOf(mac));
+  for (let k = 1; k <= 10; k++) {
+    r.store.set('slots.0.gain', k / 20);
+    r.clock.advance(4); // 10 moves in 40 ms
+  }
+  const gains = () => r.sent.filter((s) => s.msg.path.endsWith('slots.0.gain')).map((s) => s.msg.value);
+  assert.deepEqual(gains(), [0.05], 'the first at once');
+  r.clock.advance(SLIDER_MS);
+  assert.deepEqual(gains(), [0.05, 0.5], 'then the newest, once');
+  r.clock.advance(1000);
+  assert.equal(gains().length, 2);
+  for (const t of ['H', 'He', 'Hel', 'Hell', 'Hello']) {
+    r.store.set(`songs.${id}.notes`, t);
+    r.clock.advance(100);
+  }
+  const notes = () => r.sent.filter((s) => s.msg.path === `songs.${id}.notes`).map((s) => s.msg.value);
+  assert.deepEqual(notes(), []);
+  r.clock.advance(TEXT_MS);
+  assert.deepEqual(notes(), ['Hello']);
+});
+
+test('rebase: an edit in flight stays over another writer’s patch until its ack; a refusal puts the Mac’s value '
+  + 'back', async () => {
+  const mac = macStore();
+  const id = mac.get().settings.currentSongId;
+  const path = `songs.${id}.patch.slots.0.gain`;
+  const r = remote();
+  r.store.applySnap(snapOf(mac, 20));
+  r.store.set(path, 0.6);
+  assert.equal(r.sent.length, 1);
+  // another device's write lands first on the Mac
+  r.store.applyPatch({ t: 'patch', seq: 21, by: 'd2', cause: 'x', set: [[path, 0.1]], del: [] });
+  assert.equal(r.store.getSong(id).patch.slots[0].gain, 0.6, 'ours stays on top while in flight');
+  assert.deepEqual(r.store.inflight(), [path]);
+  // ours lands (its patch, then its ack): the Mac's order wins from now on
+  r.store.applyPatch({ t: 'patch', seq: 22, by: 'd1', cause: 'c0', set: [[path, 0.6]], del: [] });
+  await r.answer(0, { ok: true });
+  assert.deepEqual(r.store.inflight(), []);
+  r.store.applyPatch({ t: 'patch', seq: 23, by: 'd2', cause: 'y', set: [[path, 0.2]], del: [] });
+  assert.equal(r.store.getSong(id).patch.slots[0].gain, 0.2);
+  // refused (the Mac locked this device down meanwhile): the Mac's value comes back with the ack
+  r.clock.advance(SLIDER_MS);
+  r.store.set(path, 0.9);
+  assert.equal(r.store.getSong(id).patch.slots[0].gain, 0.9);
+  await r.answer(1, { ok: false, error: 'not-trusted', ret: { value: 0.2 } });
+  assert.equal(r.store.getSong(id).patch.slots[0].gain, 0.2);
+  assert.deepEqual(r.refusals.at(-1), ['not-trusted', path]);
+  // refused without the value: ask for a snapshot
+  r.clock.advance(SLIDER_MS);
+  r.store.set(path, 0.7);
+  await r.answer(2, { ok: false, error: 'invalid' });
+  assert.deepEqual(r.sent.at(-1).msg, { t: 'get', what: 'snapshot' });
+  await r.answer(3, { ok: false, error: 'rate-limited' });
+  r.clock.advance(6000);
+  assert.deepEqual(r.sent.at(-1).msg, { t: 'get', what: 'snapshot' }, 'tried again after the 5 s budget');
+  assert.equal(r.sent.length, 5);
+});
+
+test('helpers: run on the mirror with ids minted here; the Mac runs them with the same ids (withIds); a refusal '
+  + 'resyncs; Mac-only methods are refused', async () => {
+  const mac = macStore();
+  const r = remote();
+  r.store.applySnap(snapOf(mac));
+  const id = r.store.addSong(null, { name: 'From the phone' });
+  assert.match(id, /^song_[a-z0-9]{6,24}$/);
+  assert.equal(r.store.getSong(id).name, 'From the phone');
+  const m = r.sent.at(-1).msg;
+  assert.equal(m.t, 'op');
+  assert.equal(m.op, 'addSong');
+  assert.deepEqual(m.ids, [id]);
+  const macId = mac.withIds(m.ids, () => mac.addSong(...m.args));
+  assert.equal(macId, id, 'the same id on both sides');
+  assert.equal(mac.getSong(id).name, 'From the phone');
+  const setId = r.store.addSetlist('Sunday', [id]);
+  const m2 = r.sent.at(-1).msg;
+  assert.match(setId, /^set_[a-z0-9]{6,24}$/);
+  assert.equal(mac.withIds(m2.ids, () => mac.addSetlist(...m2.args)), setId);
+  const k = r.store.addSlot(id);
+  assert.equal(r.sent.at(-1).msg.op, 'addSlot');
+  assert.equal(r.sent.at(-1).msg.ids, undefined, 'no ids for a helper that mints none');
+  assert.equal(typeof k, 'number');
+  const before = r.sent.length;
+  await r.answer(before - 1, { ok: false, error: 'failed' });
+  assert.deepEqual(r.sent.at(-1).msg, { t: 'get', what: 'snapshot' }, 'the Mac did not: take its library again');
+  // bad args are refused here, nothing sent
+  const n = r.sent.length;
+  assert.equal(r.store.moveSong('x', 'not-an-int', 2), false);
+  assert.equal(r.sent.length, n);
+  assert.equal(r.refusals.at(-1)[0], 'invalid');
+  for (const name of ['importJSON', 'setMidiLearn', 'setKeyboard', 'setClick', 'seedFactory', 'topUpPacks',
+    'applyDeviceSettings', 'selectSongId', 'next', 'prev', 'startTrial', 'withIds', 'applyMirror', 'update']) {
+    assert.equal(r.store[name]('x'), null, name);
+    assert.deepEqual(r.refusals.at(-1), ['mac-only', name]);
+  }
+  assert.equal(r.sent.length, n);
+  // a control device: refused, the mirror unchanged
+  r.setTier('control');
+  const count = Object.keys(r.store.get().songs).length;
+  assert.equal(r.store.addSong(null, { name: 'no' }), null);
+  assert.equal(Object.keys(r.store.get().songs).length, count);
+});
+
+test('Lock overlay: a trusted device’s views see performLock:false, the header the real Lock; control sees it; a '
+  + 'tier change re-notifies', async () => {
+  const mac = macStore();
+  mac.set('settings.performLock', true);
+  const r = remote({ tier: 'control' });
+  r.store.applySnap(snapOf(mac));
+  assert.equal(r.store.get().settings.performLock, true);
+  assert.equal(r.store.loadInfo.readOnly, true, 'control: the mirror is read-only');
+  const seen = [];
+  r.store.subscribe((st, paths) => seen.push([st.settings.performLock, paths]));
+  r.setTier('trusted');
+  assert.equal(r.store.get().settings.performLock, false);
+  assert.equal(r.store.rawLocked(), true);
+  assert.equal(r.store.loadInfo.readOnly, false);
+  assert.deepEqual(seen.at(-1), [false, ['settings.performLock']]);
+  // the Lock button writes the real setting
+  assert.equal(r.store.set('settings.performLock', false), true);
+  assert.deepEqual(r.sent.at(-1).msg, { t: 'op', op: 'set', path: 'settings.performLock', value: false });
+  assert.equal(r.store.rawLocked(), false);
+  await tick();
+});
+
+test('every store method is classified: read, forwarded helper, refused or set (a new one fails here)', () => {
+  const s = createStore({ storage: memoryStorage(), seed: false, ...quiet });
+  const fns = Object.keys(Object.getOwnPropertyDescriptors(s)).filter((k) => typeof s[k] === 'function');
+  const known = new Set([...READ_METHODS, ...Object.keys(HELPERS), ...REFUSED_METHODS, 'set']);
+  assert.deepEqual(fns.filter((k) => !known.has(k)), [], 'classify these in remote-store.js');
+  const r = remote();
+  for (const k of fns) assert.equal(typeof r.store[k], 'function', k);
+  for (const k of READ_METHODS) assert.ok(!REFUSED_METHODS.includes(k) && !(k in HELPERS), k);
+});

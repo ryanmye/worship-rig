@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Worship Rig remote</title>
+<!--
+  The full remote (D49; native/docs/lanes/REMOTE-FULL.md §4.12). Served by the Mac at /full/ with no-cache; the server
+  puts its build id where %RIG_BUILD% stands, so every module and style comes from /v/<build>/… (cached for a year,
+  immutable). The CSP allows scripts from this host only: nothing inline here.
+-->
+<link rel="icon" href="/v/%RIG_BUILD%/icons/icon.svg">
+<link rel="stylesheet" href="/v/%RIG_BUILD%/remote/full/remote.css">
+<script type="module" src="/v/%RIG_BUILD%/remote/full/main.js"></script>
+</head>
+<body>
+<div id="app"></div>
+</body>
+</html>

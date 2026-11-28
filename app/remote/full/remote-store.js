@@ -1,0 +1,426 @@
+// The full remote's store (D49; native/docs/lanes/REMOTE-FULL.md §4.3, §9 step 5): the real createStore (store.js)
+// over memory storage with {mirror:true, seed:false}, so every read the views make is the Mac's own code, fed by the
+// Mac's snapshot (written to the memory storage and reload()ed) and patches (applyMirror). Writes are wrapped:
+//   1. set(path): canonicalised first (store.canonicalPath: `slots.1.gain` → `songs.<id>.…` against the song this
+//      screen shows, never resolved again on the Mac), refused locally what shared/remote-ops.js refuses (tier,
+//      settings allowlist, nav), applied optimistically on the mirror through the real validated set(), then sent
+//      as {op:'set'}: sliders ≤ 20 sends/s plus the final value, text 300 ms after the last keystroke.
+//   2. store helpers (HELPERS) run on the mirror with ids minted here and go to the Mac with them (`ids`), so both
+//      sides give the new song / setlist the same id; Mac-only helpers are refused.
+//   3. device-local settings (DEVICE_LOCAL_SETTINGS, `view`; R13) are this device's own: kept here (localStorage),
+//      never sent, and put back over every snapshot.
+// Rebase: a path with a send in flight keeps the local value over other devices' patches until its ack; a refused
+// set puts the Mac's value back (ack.ret.value), a refused helper asks for a fresh snapshot. A seq gap asks for one.
+// Lock overlay (§4.3): for a trusted device the views see performLock:false (trusted works under Lock, D49); the
+// header shows the Mac's real Lock (rawLocked()). A control device's mirror is read-only (setReadOnly) and every
+// write is refused with 'not-trusted'. Pure (no DOM): node tests drive it with a fake link.
+import { createStore, memoryStorage, STORAGE_KEY, DEVICE_LOCAL_SETTINGS, isTrialId } from '../../js/store.js';
+import { setPathError, HELPERS, MAC_ONLY_HELPERS, NAV_SETTINGS, checkArgs } from '../../js/shared/remote-ops.js';
+
+/** §4.3 coalescing: a slider path sends at most every SLIDER_MS (≤ 20/s) plus its last value; text after TEXT_MS. */
+export const SLIDER_MS = 50;
+export const TEXT_MS = 300;
+/** A `get snapshot` refused 'rate-limited' (1 per 5 s per device) is tried again after this. */
+export const RESYNC_RETRY_MS = 5200;
+/** This device's own settings (R13), kept in localStorage under this key. */
+export const LOCAL_KEY = 'worship-rig.remote.full.local';
+/**
+ * Settings that are this device's own (R13): never sent. DEVICE_LOCAL_SETTINGS and `view` never come from the Mac
+ * either; `theme` is a library setting there, so this device shows the Mac's until it picks its own.
+ */
+export const LOCAL_SETTINGS = Object.freeze([...DEVICE_LOCAL_SETTINGS, 'view', 'theme']);
+const NEVER_MIRRORED = new Set([...DEVICE_LOCAL_SETTINGS, 'view']);
+
+/**
+ * Store methods the views may call that only read (or are local bookkeeping): passed straight to the mirror. Every
+ * method of a real store must be in exactly one of READ_METHODS, HELPERS (forwarded), REFUSED_METHODS or `set`:
+ * test/unit/remote/full-store.test.mjs fails on a new one, so a store addition from another lane shows up (risk 3).
+ */
+export const READ_METHODS = Object.freeze(['get', 'onInfo', 'onNotice', 'keptLibraries', 'unreadableRaw',
+  'canonicalPath', 'subscribe', 'onSlotMap', 'flush', 'persistNow', 'getSong', 'currentSong', 'songsInOrder',
+  'transposeSemisOf', 'currentSetlist', 'navIds', 'currentIndex', 'neighbors', 'packSongPreview', 'trialReturn',
+  'trialIds', 'persisted', 'packSongs', 'packIdOf', 'exportJSON', 'exportSong', 'deviceSettingsTouched',
+  'machineMarkers', 'dispose']);
+/** Mutating methods a remote never runs (Mac-only rows, nav without the controller, the mirror's own plumbing). */
+export const REFUSED_METHODS = Object.freeze([...new Set([...MAC_ONLY_HELPERS, 'withIds', 'applyMirror', 'next',
+  'prev', 'selectSongId', 'addPackSong', 'startTrial', 'endTrial', 'rememberMachineMarker'])]);
+
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+function getIn(obj, segs) {
+  let o = obj;
+  for (const s of segs) {
+    if (o === null || typeof o !== 'object') return undefined;
+    o = o[s];
+  }
+  return o;
+}
+/** Two paths overlap when one is the other or lies under it. */
+const overlaps = (a, b) => a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
+
+/** A new id the store accepts from a remote (store.js WITH_IDS_RE: `<prefix>_[a-z0-9]{6,24}`). */
+export function mintId(prefix, random = null) {
+  const bytes = new Uint8Array(14);
+  const c = globalThis.crypto;
+  if (!random && c && typeof c.getRandomValues === 'function') c.getRandomValues(bytes); // no secure context needed
+  else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor((random || Math.random)() * 256);
+  let s = '';
+  for (const b of bytes) s += (b % 36).toString(36);
+  return `${prefix}_${s}`;
+}
+
+/** What a refused helper returns to the view (by its row's ret kind). */
+const failValue = (name) => {
+  const ret = HELPERS[name] ? HELPERS[name].ret : 'scalar';
+  return ret === 'bool' ? false : ret === 'int' ? -1 : null;
+};
+
+/**
+ * @param {object} o
+ * @param {(msg:object) => Promise<object>} o.request send a message and get its ack (transport.request)
+ * @param {() => ('control'|'trusted'|null)} o.tier this device's tier now (null = not connected)
+ * @param {(error:string, what:string) => void} [o.onRefuse] a write refused here or by the Mac (the shell toasts)
+ * @param {Storage|null} [o.localStorage] where this device keeps its own settings (R13)
+ * @param {(prefix:string) => string} [o.mintId]
+ * @param {{setTimeout:Function, clearTimeout:Function}} [o.timers]
+ * @param {() => number} [o.now]
+ * @param {(msg:string) => void} [o.warn]
+ * @returns {object} a store with the real store's surface plus applySnap / applyPatch / seq / setTier / rawLocked
+ */
+export function createRemoteStore(o) {
+  const timers = o.timers || {
+    setTimeout: (...a) => globalThis.setTimeout(...a),
+    clearTimeout: (t) => globalThis.clearTimeout(t),
+  };
+  const now = o.now || (() => Date.now());
+  const warn = o.warn || (() => {});
+  const onRefuse = o.onRefuse || (() => {});
+  const mint = o.mintId || ((p) => mintId(p));
+  const tierNow = () => (o.tier ? o.tier() : null);
+  const mem = memoryStorage();
+  let minted = null; // while a helper runs on the mirror: the ids it took
+  const mirror = createStore({
+    storage: mem, seed: false, mirror: true, autoFlush: false, requestIdle: null, debounceMs: 0, warn,
+    idGen: (prefix) => {
+      const id = mint(prefix);
+      if (minted) minted.push(id);
+      return id;
+    },
+  });
+  let seq = null; // the seq of the base and patches applied (null = no base yet)
+  let tier = null;
+
+  // ---- this device's own settings (R13)
+  const local = {};
+  const ls = o.localStorage === undefined ? globalThis.localStorage : o.localStorage;
+  try {
+    const raw = ls ? JSON.parse(ls.getItem(LOCAL_KEY) || 'null') : null;
+    if (isObj(raw)) for (const k of LOCAL_SETTINGS) if (k in raw) local[k] = raw[k];
+  } catch {
+    /* unreadable: defaults */
+  }
+  function saveLocal() {
+    try {
+      if (ls) ls.setItem(LOCAL_KEY, JSON.stringify(local));
+    } catch {
+      /* private mode */
+    }
+  }
+  /** Put this device's own settings back (raw: each was validated by set() when it was made). */
+  function applyLocal() {
+    const st = mirror.get().settings;
+    const set = Object.keys(local).filter((k) => !same(st[k], local[k])).map((k) => [`settings.${k}`, local[k]]);
+    if (set.length) mirror.applyMirror(set);
+  }
+  applyLocal();
+
+  /** A setting this device keeps for itself: never mirrored ones, and the ones it chose here (theme). */
+  const ownSetting = (k) => NEVER_MIRRORED.has(k) || Object.prototype.hasOwnProperty.call(local, k);
+
+  // ---- listeners (the Lock overlay is applied to what they get)
+  const listeners = new Set();
+  const overlay = new WeakMap();
+  /** §4.3: a trusted device's views see performLock:false; the header reads rawLocked(). */
+  function view(st) {
+    if (tier !== 'trusted' || !st || !st.settings || !st.settings.performLock) return st;
+    let v = overlay.get(st);
+    if (!v) {
+      v = Object.freeze({ ...st, settings: Object.freeze({ ...st.settings, performLock: false }) });
+      overlay.set(st, v);
+    }
+    return v;
+  }
+  mirror.subscribe((st, paths) => {
+    const v = view(st);
+    for (const fn of [...listeners]) {
+      try {
+        fn(v, paths);
+      } catch (err) {
+        warn(`subscriber failed: ${err && err.message}`);
+      }
+    }
+  });
+  const notifyAll = (paths) => {
+    const v = view(mirror.get());
+    for (const fn of [...listeners]) {
+      try {
+        fn(v, paths);
+      } catch {
+        /* as above */
+      }
+    }
+  };
+
+  // ---- outgoing sets (coalesced per path) and what is still in flight
+  const out = new Map(); // path → {value, timer, lastAt, unsent}
+  const inflight = new Map(); // path → {n, value}
+  function refuse(error, what) {
+    try {
+      onRefuse(error, what);
+    } catch {
+      /* a toast must not break a write */
+    }
+    return false;
+  }
+  function sendSet(path) {
+    const e = out.get(path);
+    if (!e) return;
+    e.timer = null;
+    e.lastAt = now();
+    if (!e.unsent) return;
+    e.unsent = false;
+    const value = e.value;
+    const f = inflight.get(path) || { n: 0, value };
+    f.n += 1;
+    f.value = value;
+    inflight.set(path, f);
+    o.request({ t: 'op', op: 'set', path, value }).then((ack) => {
+      const g = inflight.get(path);
+      if (g) {
+        g.n -= 1;
+        if (g.n <= 0) inflight.delete(path);
+      }
+      if (ack && ack.ok) return;
+      const err = (ack && ack.error) || 'failed';
+      // the Mac's value back (a refused set sends no patch): busv2 "a refused set carries ret:{value}"
+      if (!inflight.has(path) && !(out.get(path) || {}).unsent) {
+        if (ack && isObj(ack.ret) && 'value' in ack.ret) {
+          mirror.applyMirror(ack.ret.value === undefined ? [] : [[path, ack.ret.value]],
+            ack.ret.value === undefined ? [path] : []);
+        } else resync();
+      }
+      refuse(err, path);
+    });
+  }
+  function queueSet(path, value) {
+    let e = out.get(path);
+    if (!e) {
+      e = { value, timer: null, lastAt: -Infinity, unsent: false };
+      out.set(path, e);
+    }
+    e.value = value;
+    e.unsent = true;
+    if (typeof value === 'string') { // text: whole-string last-writer-wins, 300 ms after the last change
+      if (e.timer !== null) timers.clearTimeout(e.timer);
+      e.timer = timers.setTimeout(() => sendSet(path), TEXT_MS);
+      return;
+    }
+    if (e.timer !== null) return; // the trailing send takes the newest value
+    const wait = SLIDER_MS - (now() - e.lastAt);
+    if (wait <= 0) sendSet(path);
+    else e.timer = timers.setTimeout(() => sendSet(path), wait);
+  }
+  /** Send what is waiting now (a page about to hide, tests). */
+  function flushOut() {
+    for (const [path, e] of out) {
+      if (e.timer !== null) timers.clearTimeout(e.timer);
+      e.timer = null;
+      if (e.unsent) sendSet(path);
+    }
+  }
+
+  // ---- resync
+  let resyncTimer = null;
+  let resyncing = false;
+  function resync() {
+    if (resyncing) return;
+    resyncing = true;
+    o.request({ t: 'get', what: 'snapshot' }).then((ack) => {
+      resyncing = false;
+      if (ack && ack.error === 'rate-limited' && resyncTimer === null) {
+        resyncTimer = timers.setTimeout(() => {
+          resyncTimer = null;
+          resync();
+        }, RESYNC_RETRY_MS);
+      }
+    });
+  }
+
+  // ---- the wrapped writes
+  function set(path, value) {
+    const canonical = mirror.canonicalPath(path);
+    if (!canonical) {
+      warn(`set: cannot resolve "${path}"`);
+      return false;
+    }
+    const segs = canonical.split('.');
+    if (segs[0] === 'settings' && segs.length === 2 && LOCAL_SETTINGS.includes(segs[1])) { // R13: ours
+      const changed = mirror.set(canonical, value);
+      if (changed) {
+        local[segs[1]] = clone(mirror.get().settings[segs[1]]);
+        saveLocal();
+      }
+      return changed;
+    }
+    if (segs[0] === 'settings' && NAV_SETTINGS.includes(segs[1])) return refuse('mac-only', canonical);
+    const err = setPathError(canonical);
+    if (err) return refuse(err, canonical);
+    const t = tierNow();
+    if (!t) return refuse('offline', canonical);
+    if (t !== 'trusted') return refuse('not-trusted', canonical);
+    if (!mirror.set(canonical, value)) return false; // refused by the real validation (or no change)
+    queueSet(canonical, clone(getIn(mirror.get(), segs))); // what the store kept (clamped)
+    return true;
+  }
+  function helper(name, args) {
+    const t = tierNow();
+    if (!t) return refuse('offline', name) || failValue(name);
+    if (t !== 'trusted') return refuse('not-trusted', name) || failValue(name);
+    let plain;
+    try {
+      plain = clone(args);
+    } catch {
+      return refuse('invalid', name) || failValue(name);
+    }
+    const chk = checkArgs(HELPERS[name], plain);
+    if (!chk.ok) return refuse('invalid', name) || failValue(name);
+    minted = [];
+    let ret;
+    let ids;
+    try {
+      ret = mirror[name](...args);
+    } finally {
+      ids = minted;
+      minted = null;
+    }
+    const msg = { t: 'op', op: name, args: chk.args };
+    if (ids.length) msg.ids = ids;
+    o.request(msg).then((ack) => {
+      if (ack && ack.ok) return;
+      resync(); // the mirror ran it; the Mac did not: take the Mac's library again
+      refuse((ack && ack.error) || 'failed', name);
+    });
+    return ret;
+  }
+
+  // ---- incoming
+  /**
+   * A base from the Mac ({t:'snap', seq, lib, inst, ctl}): the library through the real store's reload(), then the
+   * trial songs and nav the reload's migrate() leaves out, then this device's own settings. In-flight edits are
+   * dropped: the snapshot is the truth.
+   * @param {{seq:number, lib:object}} snap
+   * @returns {boolean} taken
+   */
+  function applySnap(snap) {
+    if (!isObj(snap) || !isObj(snap.lib) || !Number.isInteger(snap.seq)) return false;
+    for (const [, e] of out) if (e.timer !== null) timers.clearTimeout(e.timer);
+    out.clear();
+    inflight.clear();
+    const lib = snap.lib;
+    mem.setItem(STORAGE_KEY, JSON.stringify(lib));
+    mirror.reload();
+    const st = mirror.get();
+    const fix = [];
+    if (isObj(lib.songs)) {
+      for (const id of Object.keys(lib.songs)) if (isTrialId(id)) fix.push([`songs.${id}`, lib.songs[id]]);
+    }
+    const ls2 = isObj(lib.settings) ? lib.settings : {};
+    for (const k of NAV_SETTINGS) if (!same(st.settings[k], ls2[k])) fix.push([`settings.${k}`, ls2[k] ?? null]);
+    if (fix.length) mirror.applyMirror(fix);
+    applyLocal();
+    seq = snap.seq;
+    return true;
+  }
+  /**
+   * A patch ({t:'patch', seq, by, cause, set, del}). In order or not at all: a gap answers 'gap' (the caller asks for
+   * a snapshot); an old one 'stale'.
+   * @returns {'ok'|'gap'|'stale'|'no-base'}
+   */
+  function applyPatch(p) {
+    if (seq === null) return 'no-base';
+    if (!isObj(p) || !Number.isInteger(p.seq)) return 'stale';
+    if (p.seq <= seq) return 'stale';
+    if (p.seq !== seq + 1) return 'gap';
+    seq = p.seq;
+    const sets = [];
+    for (const e of Array.isArray(p.set) ? p.set : []) {
+      if (!Array.isArray(e) || typeof e[0] !== 'string') continue;
+      const [path, v] = e;
+      if (path === 'settings' && isObj(v)) { // a whole settings write: ours stay ours (R13)
+        const cur = mirror.get().settings;
+        const merged = { ...v };
+        for (const k of Object.keys(cur)) if (ownSetting(k)) merged[k] = cur[k];
+        sets.push([path, merged]);
+      } else if (!(path.startsWith('settings.') && ownSetting(path.split('.')[1]))) sets.push([path, v]);
+    }
+    const dels = (Array.isArray(p.del) ? p.del : []).filter((x) => typeof x === 'string');
+    mirror.applyMirror(sets, dels);
+    // rebase: our sends still in flight (and not yet sent) stay on top of other writers' patches until their ack
+    const touched = [...sets.map((e) => e[0]), ...dels];
+    const keep = [];
+    for (const [path, f] of inflight) {
+      const e = out.get(path);
+      const v = e && e.unsent ? e.value : f.value;
+      const hit = touched.some((t) => overlaps(t, path));
+      if (hit && !same(getIn(mirror.get(), path.split('.')), v)) keep.push([path, v]);
+    }
+    for (const [path, e] of out) {
+      if (!inflight.has(path) && e.unsent && touched.some((t) => overlaps(t, path))) keep.push([path, e.value]);
+    }
+    if (keep.length) mirror.applyMirror(keep);
+    return 'ok';
+  }
+  /** A ctl or the welcome says where the Mac is: a seq past ours means patches were missed. */
+  function checkSeq(s) {
+    if (seq === null || !Number.isInteger(s) || s <= seq) return 'ok';
+    return 'gap';
+  }
+  function setTier(t) {
+    const was = tier;
+    tier = t === 'trusted' || t === 'control' ? t : null;
+    if (tier === 'control') mirror.setReadOnly(true, 'remote-control');
+    else mirror.setReadOnly(false);
+    if (was !== tier && mirror.get().settings.performLock) notifyAll(['settings.performLock']);
+  }
+
+  // ---- the surface: the mirror's own, wrapped
+  const api = {};
+  const d = Object.getOwnPropertyDescriptors(mirror);
+  for (const k of Object.keys(d)) {
+    if (d[k].get) Object.defineProperty(api, k, { get: () => mirror[k], enumerable: true });
+    else if (typeof d[k].value === 'function') api[k] = d[k].value;
+  }
+  for (const k of REFUSED_METHODS) {
+    if (typeof mirror[k] === 'function') api[k] = () => refuse('mac-only', k) || null;
+  }
+  for (const k of Object.keys(HELPERS)) api[k] = (...args) => helper(k, args);
+  Object.assign(api, {
+    get: () => view(mirror.get()),
+    set,
+    subscribe(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    // remote-only
+    applySnap, applyPatch, checkSeq, setTier, resync, flushOut,
+    /** The Mac's real Perform Lock (the overlay hides it from a trusted device's views). */
+    rawLocked: () => !!mirror.get().settings.performLock,
+    /** Edits sent and not answered yet, by path (tests, the shell's "saving…"). */
+    inflight: () => [...inflight.keys()],
+    mirror,
+  });
+  Object.defineProperty(api, 'seq', { get: () => seq, enumerable: true });
+  Object.defineProperty(api, 'tier', { get: () => tier, enumerable: true });
+  return api;
+}
