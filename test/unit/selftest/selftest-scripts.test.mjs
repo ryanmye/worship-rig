@@ -9,7 +9,8 @@ import os from 'node:os';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { createStore, memoryStorage, SCHEMA } from '../../../app/js/store.js';
-import { loadShell } from '../native-shell/fake-shell.mjs';
+import { loadShell, loadMini } from '../native-shell/fake-shell.mjs';
+import { createRelay } from '../../../app/js/shared/bus-relay.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const swiftFile = path.join(root, 'native/apple/Sources/Shared/RigSelfTest.swift');
@@ -81,12 +82,13 @@ function fakeWindow({ handler = true } = {}) {
 
 test('the Swift file has no interpolation or escapes inside the JS (raw strings only)', () => {
   for (const name of ['pageHook', 'bootProbe', 'importProbe', 'packsProbe', 'shellProbe', 'filesProbe',
-    'samplesProbe', 'appProbe']) {
+    'samplesProbe', 'appProbe', 'menubarProbe', 'miniProbe']) {
     const body = rawString(name);
     assert.ok(!body.includes('"""'), name);
-    const phased = name === 'packsProbe' || name === 'samplesProbe' || name === 'appProbe';
+    const phased = ['packsProbe', 'samplesProbe', 'appProbe', 'menubarProbe', 'miniProbe'].includes(name);
+    const extra = name === 'menubarProbe' ? ['since'] : name === 'miniProbe' ? ['id'] : [];
     const compile = () => (name === 'pageHook' ? new Function('window', body)
-      : new AsyncFunction('timeoutMs', 'marker', ...(phased ? ['phase'] : []), body));
+      : new AsyncFunction('timeoutMs', 'marker', ...(phased ? ['phase'] : []), ...extra, body));
     assert.doesNotThrow(compile, name);
   }
 });
@@ -461,3 +463,63 @@ test('appProbe (lane N5): flags and the menu listener, record / recording, the v
   assert.equal(none.listening, false);
   assert.equal(none.menuOwnsShortcuts, null);
 });
+
+test('menubarProbe (lane N7): the page members, the bus-command log (one listener), the controller view, the timer',
+  async () => {
+    const { win } = loadShell({ handlers: {} });
+    const ctl = new EventTarget();
+    ctl.status = { popoverOpen: true, lowResource: true, windowVisible: false };
+    win.__rig = { controller: ctl, store: { get: () => ({ settings: { currentSongId: 'factory:still' } }) } };
+    const run = (args) => probe('menubarProbe', { since: 0, ...args })(win).then(JSON.parse);
+    const listen = await run({ phase: 'listen' });
+    assert.deepEqual(listen, { phase: 'listen', listening: true, setMenuBarMode: true, busPump: true });
+    await run({ phase: 'listen' }); // the hidden step listens again: a new list, not a second listener
+    const t0 = Date.now();
+    ctl.dispatchEvent(new CustomEvent('bus-command', { detail: { v: 1, type: 'hello' } }));
+    ctl.dispatchEvent(new CustomEvent('bus-command', { detail: { v: 1, type: 'selectMode', id: 'x' } }));
+    const read = await run({ phase: 'read', since: t0 });
+    assert.deepEqual(read.cmds.map((c) => c.type), ['hello', 'selectMode']);
+    assert.ok(read.cmds.every((c) => c.t >= t0));
+    assert.deepEqual({ ...read, cmds: undefined }, { phase: 'read', cmds: undefined, current: 'factory:still',
+      popoverOpen: true, lowResource: true, windowVisible: false });
+    const tm = await run({ phase: 'timer' });
+    await new Promise((r) => setTimeout(r, 350));
+    const tk = await run({ phase: 'ticks', since: tm.t });
+    assert.ok(tk.ticks >= 2 && tk.ticks <= 4, `ticks ${tk.ticks}`);
+    assert.equal(tk.visibility, 'visible');
+    const bare = JSON.parse(await probe('menubarProbe', { phase: 'listen', since: 0 })({}));
+    assert.equal(bare.listening, false);
+  });
+
+test('miniProbe (lane N7): the popover page waits for a state, selects through its bus, a forged via is refused',
+  async () => {
+    const relay = createRelay({ deliver: () => {}, openMain: () => {}, push: () => {} });
+    const { win } = loadMini({ handlers: { miniCommand: (b) => relay.command(b.json), miniLastState: () => null } });
+    const modes = [{ id: 'a' }, { id: 'b' }];
+    const view = { state: null, bus: { transport: { publish: 'none', commands: 'none', subscribe: 'rig',
+      command: 'rig' }, command: (c) => {
+      setTimeout(() => { view.state = { current: { id: c.id }, modes }; }, 60); // the state comes back later
+      return true;
+    } } };
+    win.__mini = view;
+    setTimeout(() => { view.state = { current: { id: 'a' }, modes }; }, 50);
+    win.__rigShell.miniState('{"v":1}', 3);
+    const run = (args) => probe('miniProbe', { timeoutMs: 1000, id: '', ...args })(win).then(JSON.parse);
+    const first = await run({ phase: 'wait' });
+    assert.equal(first.state, true);
+    assert.equal(first.current, 'a');
+    assert.deepEqual(first.modes, ['a', 'b']);
+    assert.deepEqual(first.transport, view.bus.transport);
+    assert.equal(first.rigMini, true);
+    assert.equal(first.noCore, true, 'no rig handler in the popover');
+    assert.equal(first.noPublish, true);
+    assert.equal(first.lastSeq, 0, 'nobody subscribed in this fake: no seq taken');
+    const sel = await run({ phase: 'select', id: 'b' });
+    assert.equal(sel.sent, true);
+    assert.equal(sel.arrived, true);
+    assert.equal(sel.current, 'b');
+    const forged = await run({ phase: 'forge' });
+    assert.deepEqual(forged.reply, { error: 'via is set by the relay only' });
+    const none = JSON.parse(await probe('miniProbe', { phase: 'wait', timeoutMs: 30, id: '' })({}));
+    assert.equal(none.state, false);
+  });

@@ -38,6 +38,8 @@ final class RigBus: NSObject, RigShellFeature {
     /// Lane N7: a local command was delivered (RigMenuBar's pump: the state that follows must not wait on the
     /// hidden page's throttled timers).
     var afterLocalCommand: (() -> Void)?
+    /// Self-test (N7 `menubar-hidden`): every accepted publish, changed or not (a `hello`'s answer is unchanged).
+    var onPublishForTest: (() -> Void)?
     /// The state set aside while a main-frame load is pending (pageLoading); back if that load fails (UI skeptic S6).
     private var parkedState: String?
     /// The pending main-frame load (R5): only its own failure restores the parked state.
@@ -72,6 +74,7 @@ final class RigBus: NSObject, RigShellFeature {
             if loading { stateWhileLoading = true } // the old page is still alive until the commit
             if let r = remote { Self.publish(r, json) }
             if changed { localPublish(json) }
+            onPublishForTest?()
             reply(["ok": true, "seq": seq], nil) // 1.x answered {ok, seq} too
         #if os(macOS)
         case "remoteInfo":

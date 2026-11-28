@@ -66,6 +66,7 @@
         take: function (json, seq) {
           if (!sub.live || typeof json !== 'string' || typeof seq !== 'number' || !(seq > sub.seen)) return;
           sub.seen = seq;
+          shell.lastSeq = seq; // diagnostics: the self-test's `menubar` step compares it with RigBus.seq
           try { cb(json); } catch (e) { console.warn('[rig] miniSubscribe handler failed', e); }
         },
       };
