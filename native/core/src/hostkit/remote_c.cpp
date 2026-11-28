@@ -1,5 +1,6 @@
 // rig_remote.h over remote::Server (remote lane, D45). Nothing throws across the C API (hostkit_c.cpp's rule): an
 // exception (allocation) becomes the function's documented failure value.
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -8,8 +9,16 @@
 #include "rig/rig_remote.h"
 
 struct rig_remote {
+  // bus v2 (D49): the page hook, set by rig_remote_set_v2 before start (declared first: the server's hook reads it)
+  std::atomic<rig_remote_v2_fn> v2fn{nullptr};
+  std::atomic<void *> v2ctx{nullptr};
   rig::hostkit::remote::Server server;
-  explicit rig_remote(rig::hostkit::remote::ServerHooks h) : server(std::move(h)) {}
+  explicit rig_remote(rig::hostkit::remote::ServerHooks h) : server(std::move(h)) {
+    server.setV2Hook([this](const std::string &from, const std::string &msg) {
+      const rig_remote_v2_fn f = v2fn.load();
+      if (f) f(v2ctx.load(), from.c_str(), msg.c_str());
+    });
+  }
 };
 
 namespace {
@@ -102,6 +111,73 @@ extern "C" void rig_remote_new_code(rig_remote *r) {
 extern "C" void rig_remote_forget_all(rig_remote *r) {
   try {
     if (r) r->server.forgetAll();
+  } catch (...) {
+  }
+}
+
+// ---- bus v2 (D49)
+
+extern "C" int rig_remote_set_v2(rig_remote *r, int enabled, rig_remote_v2_fn on_message, void *ctx) {
+  if (!r || r->server.running()) return 0;
+  try {
+    if (!r->server.setV2Enabled(enabled != 0)) return 0;
+    r->v2ctx = ctx;
+    r->v2fn = on_message;
+    return 1;
+  } catch (...) {
+    return 0;
+  }
+}
+
+extern "C" int rig_remote_v2_publish(rig_remote *r, const char *json, size_t len) {
+  if (!r || !json) return 0;
+  try {
+    return r->server.publishV2(std::string_view(json, len)) ? 1 : 0;
+  } catch (...) {
+    return 0;
+  }
+}
+
+extern "C" int rig_remote_v2_reply(rig_remote *r, const char *device, const char *json, size_t len) {
+  if (!r || !device || !json) return 0;
+  try {
+    return r->server.replyV2(device, std::string_view(json, len)) ? 1 : 0;
+  } catch (...) {
+    return 0;
+  }
+}
+
+namespace {
+template <typename F>
+int deviceCall(rig_remote *r, const char *device, F f) {
+  if (!r || !device) return 0;
+  try {
+    return f(std::string(device)) ? 1 : 0;
+  } catch (...) {
+    return 0;
+  }
+}
+}  // namespace
+
+extern "C" int rig_remote_allow(rig_remote *r, const char *device) {
+  return deviceCall(r, device, [r](const std::string &d) { return r->server.allowDevice(d); });
+}
+
+extern "C" int rig_remote_deny(rig_remote *r, const char *device) {
+  return deviceCall(r, device, [r](const std::string &d) { return r->server.denyDevice(d); });
+}
+
+extern "C" int rig_remote_set_control(rig_remote *r, const char *device) {
+  return deviceCall(r, device, [r](const std::string &d) { return r->server.setDeviceControl(d); });
+}
+
+extern "C" int rig_remote_remove(rig_remote *r, const char *device) {
+  return deviceCall(r, device, [r](const std::string &d) { return r->server.removeDevice(d); });
+}
+
+extern "C" void rig_remote_set_screen_locked(rig_remote *r, int locked) {
+  try {
+    if (r) r->server.setScreenLocked(locked != 0);
   } catch (...) {
   }
 }

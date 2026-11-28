@@ -61,6 +61,35 @@ RIG_HOSTKIT_API char *rig_remote_info_json(rig_remote *r);
 RIG_HOSTKIT_API void rig_remote_new_code(rig_remote *r);
 RIG_HOSTKIT_API void rig_remote_forget_all(rig_remote *r);
 
+/* ---- Bus v2 for the full remote (D49; native/docs/lanes/REMOTE-FULL.md §4.7). Off by default: until
+ * rig_remote_set_v2(r, 1, …) no device can speak v2 and nothing below has any effect, so the basic page (D34) works
+ * exactly as before. Device ids are the server's ("d1", "d2", …); tiers live in memory only and end with the pairing.
+ * When v2 is on, rig_remote_info_json also carries "v2":true, "devices":[{"id","name","tier","address","check",
+ * "pendingSec"}] and "pending":{"device","name","check","sec"}|null (an Allow request waiting in Settings). */
+
+/**
+ * A device message for the main page's remote-host, already gated (tier, Lock, size, rate): `from_json` =
+ * {"device","tier","name"} built by the server (never from the message), `msg_json` = what the device sent.
+ * Server notices come with "device":null. Server thread: hop to the main queue.
+ */
+typedef void (*rig_remote_v2_fn)(void *ctx, const char *from_json, const char *msg_json);
+/** The hidden switch and the page hook. Only before rig_remote_start: 1 = taken, 0 = running (ignored). */
+RIG_HOSTKIT_API int rig_remote_set_v2(rig_remote *r, int enabled, rig_remote_v2_fn on_message, void *ctx);
+/** From the main page to every v2 device: snap / patch / ctl / ev / m (REMOTE-FULL §4.7). 1 = taken. */
+RIG_HOSTKIT_API int rig_remote_v2_publish(rig_remote *r, const char *json, size_t len);
+/** From the main page to one device (acks, get results). 1 = taken. */
+RIG_HOSTKIT_API int rig_remote_v2_reply(rig_remote *r, const char *device, const char *json, size_t len);
+/**
+ * Settings › Remote. allow: a pending request becomes trusted (R2: only this raises a tier; call it only from the
+ * Allow click); deny: "Not now"; set_control: "Make control"; remove: unpair one device. 1 = done.
+ */
+RIG_HOSTKIT_API int rig_remote_allow(rig_remote *r, const char *device);
+RIG_HOSTKIT_API int rig_remote_deny(rig_remote *r, const char *device);
+RIG_HOSTKIT_API int rig_remote_set_control(rig_remote *r, const char *device);
+RIG_HOSTKIT_API int rig_remote_remove(rig_remote *r, const char *device);
+/** The Mac's screen lock (R12): control devices may then only PANIC, as under Perform Lock. */
+RIG_HOSTKIT_API void rig_remote_set_screen_locked(rig_remote *r, int locked);
+
 #ifdef __cplusplus
 }
 #endif

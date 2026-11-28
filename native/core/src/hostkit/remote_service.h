@@ -79,8 +79,11 @@ class Service {
   void openPairing();
   /** ms left in the pairing window, 0 = closed. */
   std::int64_t pairingMs() const;
-  /** Try a code from `ip`. */
-  PairResult pair(const std::string &ip, std::string_view code);
+  /**
+   * Try a code from `ip`. `bindKey` (bus v2, D49 R3): the address key the token is bound to (an IPv6 /64; empty =
+   * `ip`), read back by tokenKey for a v2 hello.
+   */
+  PairResult pair(const std::string &ip, std::string_view code, const std::string &bindKey = {});
   /** Pairing paused after a rotation: ms left, 0 = not paused. */
   std::int64_t pausedMs() const;
   bool tokenValid(std::string_view token);
@@ -88,6 +91,12 @@ class Service {
   bool hasToken(std::string_view token) const;
   /** Ends every pairing (Settings "Forget phones", the remote switched off). */
   void forgetAll();
+  /** Bus v2 (D49): end one pairing (Settings › Remote › Remove). false when the token is unknown. */
+  bool removeToken(std::string_view token);
+  /** Bus v2 (D49 R3): the address key `token` was paired from ("" when unknown). */
+  std::string tokenKey(std::string_view token) const;
+  /** Bus v2: the last state's Lock (`locked`). */
+  bool locked() const { return locked_; }
   std::size_t pairedCount() const { return tokens_.size(); }
   /** Changes when the code, the paired count or the pause changes (the host refreshes Settings). */
   std::uint64_t infoVersion() const { return infoVersion_; }
@@ -133,6 +142,7 @@ class Service {
   };
   struct Token {
     std::string value;
+    std::string bindKey;  // bus v2 (D49 R3): where it was paired from
     std::int64_t lastUsed = 0;
     Bucket bucket;
     std::deque<std::pair<std::string, std::pair<std::int64_t, std::string>>> seen;  // id → (time, reply)

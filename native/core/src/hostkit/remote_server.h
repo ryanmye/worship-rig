@@ -10,12 +10,14 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
 
 #include "remote_service.h"
+#include "remote_v2.h"
 
 namespace rig::hostkit::remote {
 
@@ -25,6 +27,14 @@ struct ServerHooks {
   /** What Settings shows changed (code, paired count, pause, on/off). Refresh with infoJson(). */
   std::function<void()> info;
 };
+
+/**
+ * Bus v2 (D49, REMOTE-FULL §4.7): a device message that passed the tier / Lock / size / rate gates, for the main
+ * page's remote-host: `from` = {"device","tier","name"} (built by the server, never from the message), `msg` = the
+ * device's JSON as sent. Server notices have "device":null: {"t":"subs",…} and {"t":"need","what":"snapshot"}.
+ * Server thread.
+ */
+using V2Hook = std::function<void(const std::string &from, const std::string &msg)>;
 
 struct StartOptions {
   std::string bind;         // empty = every interface (IPv6 dual stack, else IPv4); tests use "127.0.0.1"
@@ -65,6 +75,31 @@ class Server {
   bool publishState(std::string_view json);
   /** The main page went away (UI skeptic S6): the view goes back to "not ready" (Service::clearState). */
   void clearState();
+
+  // ---- bus v2 (D49; REMOTE-FULL §4.7): off unless enabled, so the basic page works exactly as before
+  /** The hidden switch and its page hook. Call before start(); false (ignored) while running. */
+  bool setV2Enabled(bool on);
+  bool setV2Hook(V2Hook hook);
+  bool v2Enabled() const { return v2On_.load(); }
+  /**
+   * From the main page: snap (cached as the base for new devices), patch (ring), ctl, ev (to every synced device),
+   * m (to devices with a meter subscription; dropped for one with more than 32 KB queued, the newest kept). false
+   * when malformed, too big or v2 is off.
+   */
+  bool publishV2(std::string_view json);
+  /** From the main page to one device (acks, get results). false when unknown / malformed / off. */
+  bool replyV2(const std::string &device, std::string_view json);
+  /** Settings › Remote: Allow a pending request (R2: the only way to trust a device). */
+  bool allowDevice(const std::string &device);
+  bool denyDevice(const std::string &device);
+  /** "Make control": drop a device's full access without unpairing it. */
+  bool setDeviceControl(const std::string &device);
+  /** Remove one device: its pairing ends ("bye", close 4001). */
+  bool removeDevice(const std::string &device);
+  /** The Mac's screen lock (R12): blocks control devices like Perform Lock. */
+  void setScreenLocked(bool on);
+  /** Bus v2 limits (tests shrink some). Call before start(). */
+  void setV2Limits(const v2::V2Limits &lim);
   void newCode();
   void forgetAll();
   /**
@@ -89,6 +124,21 @@ class Server {
 
  private:
   struct Client;
+  struct OutItem {
+    enum Kind { Snap, Patch, Broadcast, Meter, Reply, Tier, Bye, TrustEnded } kind = Broadcast;
+    std::string device;  // Reply / Tier / Bye / TrustEnded
+    std::string json;
+    std::uint64_t seq = 0;
+  };
+  void v2Hello(Client &c, const v2::Message &m);
+  void v2Message(Client &c, const std::string &payload);
+  void v2Base(Client &c, std::optional<std::uint64_t> have);
+  void v2Dispatch(std::vector<OutItem> &batch);
+  void v2SendMeter(Client &c, const std::string &json);
+  void v2UpdateSubs();
+  void v2Ack(Client &c, const std::string &id, const std::string &error);
+  std::string v2From(const v2::Device &d) const;
+  std::size_t v2MaxFor(v2::Tier t) const;
   void loop();
   void loopOnce();
   void wake();
@@ -110,6 +160,7 @@ class Server {
   ServerHooks hooks_;
   ServerTimeouts to_;
   Service::NowMs now_;
+  Service::Random random_;
   std::mutex mu_;  // guards svc_, page_, and pending_ / infoSeen_
   Service svc_;
   std::string page_;
@@ -128,6 +179,18 @@ class Server {
   std::vector<std::unique_ptr<Client>> clients_;  // server thread only
   std::map<std::string, std::pair<double, std::int64_t>> acceptBuckets_;  // key → (tokens, last), server thread
   std::uint64_t lastSeq_ = 0;
+  // bus v2 (D49): registry_, feed_, outbox_, v2Pending_, screenLocked_ and regSeen_ are guarded by mu_
+  std::atomic<bool> v2On_{false};
+  V2Hook v2Hook_;  // set before start only (server thread reads it)
+  v2::V2Limits v2lim_;
+  v2::Registry registry_;
+  v2::Feed feed_;
+  std::vector<OutItem> outbox_;
+  std::vector<std::pair<std::string, std::string>> v2Pending_;  // (from, msg) for hooks_.v2, handed out unlocked
+  bool screenLocked_ = false;
+  std::uint64_t regSeen_ = 0;
+  std::int64_t needAskedAt_ = -1000000;  // when the page was last asked for a snapshot (server thread)
+  v2::Sub subsSent_;                     // the union last sent to the page (server thread)
   std::atomic<std::uint64_t> forgetEpoch_{0};
   std::uint64_t seenForgetEpoch_ = 0;
 };

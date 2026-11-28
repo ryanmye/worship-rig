@@ -98,6 +98,9 @@ class WsParser {
   void feed(const char *data, std::size_t len) { buf_.append(data, len); }
   Event next();
   bool failed() const { return failCode_ != 0; }
+  /** Bus v2 (D49 R8): a trusted device may send bigger messages; takes effect from the next frame. */
+  void setMaxMessage(std::size_t n) { max_ = n; }
+  std::size_t maxMessage() const { return max_; }
   std::uint16_t failCode() const { return failCode_; }
   std::size_t buffered() const { return buf_.size() - pos_; }
 

@@ -169,7 +169,7 @@ std::string Service::randomToken() {
   return s;
 }
 
-PairResult Service::pair(const std::string &ip, std::string_view code) {
+PairResult Service::pair(const std::string &ip, std::string_view code, const std::string &bindKey) {
   PairResult r;
   const bool formatOk = code.size() == static_cast<std::size_t>(lim_.codeDigits)
                         && std::all_of(code.begin(), code.end(), [](char c) { return c >= '0' && c <= '9'; });
@@ -216,6 +216,7 @@ PairResult Service::pair(const std::string &ip, std::string_view code) {
   }
   Token tok;
   tok.value = randomToken();
+  tok.bindKey = bindKey.empty() ? ip : bindKey;
   tok.lastUsed = t;
   tok.bucket.tokens = lim_.cmdBurst;
   tok.bucket.at = t;
@@ -250,6 +251,24 @@ bool Service::hasToken(std::string_view token) const {
 void Service::forgetAll() {
   tokens_.clear();
   ++infoVersion_;
+}
+
+bool Service::removeToken(std::string_view token) {
+  const auto n = tokens_.size();
+  tokens_.erase(std::remove_if(tokens_.begin(), tokens_.end(),
+                               [&](const Token &t) { return constantTimeEquals(token, t.value); }),
+                tokens_.end());
+  if (tokens_.size() == n) return false;
+  ++infoVersion_;
+  return true;
+}
+
+std::string Service::tokenKey(std::string_view token) const {
+  std::string key;
+  for (const Token &t : tokens_) {
+    if (constantTimeEquals(token, t.value)) key = t.bindKey;
+  }
+  return key;
 }
 
 bool Service::setState(std::string_view json) {

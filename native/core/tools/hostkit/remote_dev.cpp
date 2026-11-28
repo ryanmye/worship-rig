@@ -7,8 +7,13 @@
 //        forget                   end every pairing             info <info json>        after `info`, and on changes
 //        info                     print the info JSON
 //        stop                     stop and exit
+//   bus v2 (D49; only with --v2, the hidden switch):
+//   in:  v2pub <json>             snap / patch / ctl / ev / m   out: v2 {"from":{…},"msg":{…}}  a device message
+//        v2reply <device> <json>  to one device                      or a server notice (from.device null)
+//        allow | deny | control | remove <device>   Settings › Remote
+//        screenlock 0|1           the Mac's screen lock
 // Usage: rig-remote-dev --page app/remote/index.html [--bind 127.0.0.1] [--port N | --any-port]
-//        [--long-poll-ms N] [--ws-auth-ms N]
+//        [--long-poll-ms N] [--ws-auth-ms N] [--v2]
 // --bind defaults to 127.0.0.1 (this is a test tool); pass --bind "" to listen everywhere, as the app does.
 #include <cstdio>
 #include <cstring>
@@ -32,6 +37,7 @@ void out(const std::string &line) {
 
 int main(int argc, char **argv) {
   std::string pagePath, bind = "127.0.0.1";
+  bool v2 = false;
   StartOptions opt;
   ServerTimeouts to;
   for (int i = 1; i < argc; ++i) {
@@ -43,6 +49,7 @@ int main(int argc, char **argv) {
     else if (a == "--any-port") opt.anyPort = true;
     else if (a == "--long-poll-ms") to.longPollMs = std::stoll(next());
     else if (a == "--ws-auth-ms") to.wsAuthMs = std::stoll(next());
+    else if (a == "--v2") v2 = true;
     else {
       std::fprintf(stderr, "unknown option %s\n", a.c_str());
       return 2;
@@ -55,6 +62,10 @@ int main(int argc, char **argv) {
                               if (srv) out("info " + srv->infoJson());
                             }},
                 Limits{}, to);
+  server.setV2Enabled(v2);
+  server.setV2Hook([](const std::string &from, const std::string &msg) {
+    out("v2 {\"from\":" + from + ",\"msg\":" + msg + "}");
+  });
   if (!pagePath.empty()) {
     std::ifstream f(pagePath, std::ios::binary);
     if (!f) {
@@ -83,6 +94,24 @@ int main(int argc, char **argv) {
       server.forgetAll();
     } else if (line == "info") {
       out("info " + server.infoJson());
+    } else if (line.rfind("v2pub ", 0) == 0) {
+      if (!server.publishV2(line.substr(6))) out("error v2pub refused");
+    } else if (line.rfind("v2reply ", 0) == 0) {
+      const std::string rest = line.substr(8);
+      const auto sp = rest.find(' ');
+      if (sp == std::string::npos || !server.replyV2(rest.substr(0, sp), rest.substr(sp + 1))) {
+        out("error v2reply refused");
+      }
+    } else if (line.rfind("allow ", 0) == 0) {
+      if (!server.allowDevice(line.substr(6))) out("error allow refused");
+    } else if (line.rfind("deny ", 0) == 0) {
+      if (!server.denyDevice(line.substr(5))) out("error deny refused");
+    } else if (line.rfind("control ", 0) == 0) {
+      if (!server.setDeviceControl(line.substr(8))) out("error control refused");
+    } else if (line.rfind("remove ", 0) == 0) {
+      if (!server.removeDevice(line.substr(7))) out("error remove refused");
+    } else if (line.rfind("screenlock ", 0) == 0) {
+      server.setScreenLocked(line.substr(11) == "1");
     } else if (line == "stop") {
       break;
     }

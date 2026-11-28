@@ -30,6 +30,8 @@ namespace {
 
 constexpr std::size_t kMaxIn = kMaxHead + kMaxBody;  // an HTTP request; a WebSocket reads in frames instead
 constexpr std::size_t kMaxOut = 256 * 1024;          // a client that stops reading is dropped
+constexpr std::size_t kMeterQueue = 32 * 1024;       // bus v2: meters wait (newest kept) behind this much (R7)
+constexpr std::int64_t kNeedRetryMs = 5000;          // bus v2: ask the page for a snapshot again after this
 
 void systemRandom(std::uint8_t *p, std::size_t n) {
 #if defined(__APPLE__)
@@ -139,14 +141,27 @@ struct Server::Client {
   std::string token;
   std::uint64_t sentSeq = 0;
   std::uint64_t forgetEpoch = 0;
+  // bus v2 (D49): after a hello the connection speaks v2 only
+  std::string ua;          // User-Agent of the upgrade (the default device name)
+  bool v2 = false;
+  std::string device;      // its registry id
+  bool live = false;       // has a base (snapshot or catch-up): gets patches / ctl / ev
+  bool waiting = false;    // waits for a snapshot from the page
+  v2::Sub sub;
+  std::string pendingM;    // the newest meter message, held while more than kMeterQueue bytes are queued
+  std::size_t outCap = 0;  // 0 = kMaxOut; raised while a snapshot is queued
 };
 
 Server::Server(ServerHooks hooks, Limits limits, ServerTimeouts timeouts, Service::NowMs now, Service::Random random)
     : hooks_(std::move(hooks)),
       to_(timeouts),
       now_(now ? std::move(now) : Service::NowMs(steadyMs)),
-      svc_(limits, now_, random ? std::move(random) : Service::Random(systemRandom)) {
+      random_(random ? std::move(random) : Service::Random(systemRandom)),
+      svc_(limits, now_, random_),
+      registry_(v2lim_, now_, random_),
+      feed_(v2lim_) {
   infoSeen_ = svc_.infoVersion();
+  regSeen_ = registry_.version();
 }
 
 Server::~Server() {
@@ -248,8 +263,18 @@ void Server::stop() {
   stop_ = true;
   wake();
   if (thread_.joinable()) thread_.join();
-  for (auto &c : clients_) close(c->fd);
+  for (auto &c : clients_) {
+    if (c->v2 && !c->dead && c->fd >= 0) {  // bus v2: best effort, one try, never blocks (the socket is non-blocking)
+      std::string bye;
+      wsEncodeFrame(bye, WsOp::Text, "{\"t\":\"bye\",\"reason\":\"remote-off\"}");
+      wsEncodeFrame(bye, WsOp::Close, wsClosePayload(kCloseNotPaired, "remote-off"));
+      [[maybe_unused]] auto n = send(c->fd, bye.data(), bye.size(), kSendFlags);
+    }
+    close(c->fd);
+  }
   clients_.clear();
+  needAskedAt_ = -1000000;
+  subsSent_ = v2::Sub{};
   close(listenFd_);
   listenFd_ = -1;
   {
@@ -262,6 +287,10 @@ void Server::stop() {
   {
     std::lock_guard<std::mutex> g(mu_);
     svc_.forgetAll();  // switching the remote off ends every pairing (REMOTE.md §2.3)
+    registry_.clear();  // and every trust (D49: never saved)
+    feed_.clear();
+    outbox_.clear();
+    v2Pending_.clear();
     svc_.newCode(true);
     pending_.clear();  // nothing from before the switch-off runs after a restart; no PANIC left "queued" (Q3)
     svc_.panicHandedOut();
@@ -291,6 +320,7 @@ void Server::clearState() {
   {
     std::lock_guard<std::mutex> g(mu_);
     svc_.clearState();
+    feed_.clear();  // bus v2: the next page starts its own seq; nothing of this one's is a base any more
   }
   wake();  // pushViews() sends the "not ready" view to every WebSocket and long poll
 }
@@ -307,6 +337,7 @@ void Server::forgetAll() {
   {
     std::lock_guard<std::mutex> g(mu_);
     svc_.forgetAll();
+    registry_.clear();  // D49: Forget ends every trust
   }
   ++forgetEpoch_;
   wake();  // open WebSockets are closed on the server thread
@@ -351,6 +382,17 @@ std::string Server::infoJson() {
     if (!addrs.empty()) url = "http://" + addrs[0].second + ":" + std::to_string(port) + "/";
   }
   j += "],\"url\":" + (url.empty() ? std::string("null") : quote(url));
+  if (v2On_.load()) {  // bus v2 (D49): the devices and a pending Allow request; absent while v2 is off
+    std::lock_guard<std::mutex> g(mu_);
+    j += ",\"v2\":true,\"devices\":" + registry_.devicesJson() + ",\"pending\":";
+    const auto p = registry_.pending();
+    if (p) {
+      j += "{\"device\":" + quote(p->device) + ",\"name\":" + quote(p->name) + ",\"check\":"
+           + std::to_string(p->check) + ",\"sec\":" + std::to_string((p->msLeft + 999) / 1000) + "}";
+    } else {
+      j += "null";
+    }
+  }
   if (!url.empty()) {
     const std::string pairUrl = url + "#p=" + code;
     j += ",\"pairUrl\":" + quote(pairUrl) + ",\"qr\":" + qrJson(pairUrl);
@@ -404,6 +446,7 @@ void Server::loopOnce() {
     if (epoch != seenForgetEpoch_) {
       seenForgetEpoch_ = epoch;
       for (auto &c : clients_) {
+        if (c->ws && c->authed && c->v2 && !c->closing) wsSend(*c, "{\"t\":\"bye\",\"reason\":\"forgotten\"}");
         if (c->ws && c->authed) wsClose(*c, kCloseNotPaired, "not-paired");
         if (c->polling) {
           c->polling = false;
@@ -411,10 +454,33 @@ void Server::loopOnce() {
         }
       }
     }
+    // bus v2 (D49): what the page and Settings queued, in order, then Allow requests that ran out
+    if (v2On_.load()) {
+      std::vector<OutItem> batch;
+      std::vector<std::string> expired;
+      {
+        std::lock_guard<std::mutex> g(mu_);
+        batch.swap(outbox_);
+        expired = registry_.expire();
+      }
+      for (const std::string &id : expired) {
+        batch.push_back({OutItem::TrustEnded, id, "{\"t\":\"trust\",\"pending\":false}", 0});
+      }
+      v2Dispatch(batch);
+    }
     dropStaleTokens();
     pushViews();
     // timeouts
     const std::int64_t t = nowMs();
+    if (v2On_.load()) {  // a device still waits for a base: ask the page (again after kNeedRetryMs)
+      const bool waiting = std::any_of(clients_.begin(), clients_.end(),
+                                       [](const auto &c) { return c->waiting && !c->dead && !c->closing; });
+      if (waiting && t - needAskedAt_ >= kNeedRetryMs) {
+        needAskedAt_ = t;
+        std::lock_guard<std::mutex> g(mu_);
+        v2Pending_.emplace_back("{\"device\":null}", "{\"t\":\"need\",\"what\":\"snapshot\"}");
+      }
+    }
     for (auto &c : clients_) {
       if (c->dead) continue;
       if (c->closing) {
@@ -440,18 +506,25 @@ void Server::loopOnce() {
     }
     // hand out commands and info changes without the lock
     std::vector<std::string> cmds;
+    std::vector<std::pair<std::string, std::string>> v2msgs;
     bool infoChanged;
     {
       std::lock_guard<std::mutex> g(mu_);
       cmds.swap(pending_);
+      v2msgs.swap(v2Pending_);
       svc_.panicHandedOut();  // whatever was queued goes to the host now
       const bool pairing = svc_.pairingMs() > 0, paused = svc_.pausedMs() > 0;
-      infoChanged = svc_.infoVersion() != infoSeen_ || pairing != pairingSeen_ || paused != pausedSeen_;
+      infoChanged = svc_.infoVersion() != infoSeen_ || pairing != pairingSeen_ || paused != pausedSeen_
+                    || registry_.version() != regSeen_;
+      regSeen_ = registry_.version();
       pairingSeen_ = pairing;
       pausedSeen_ = paused;
     }
     for (const std::string &m : cmds) {
       if (hooks_.command) hooks_.command(m);
+    }
+    for (const auto &m : v2msgs) {
+      if (v2Hook_) v2Hook_(m.first, m.second);
     }
     if (infoChanged) notifyInfo();
     // reap
@@ -461,6 +534,7 @@ void Server::loopOnce() {
     }
     clients_.erase(std::remove_if(clients_.begin(), clients_.end(), [](const auto &c) { return c->dead; }),
                    clients_.end());
+    if (v2On_.load()) v2UpdateSubs();  // a closed device's meters stop
   }
 }
 
@@ -546,8 +620,10 @@ void Server::onReadable(Client &c) {
       if (c.closing || (c.ws && c.parser.failed())) continue;  // closing: drain and drop (skeptic-2 C1)
       if (c.ws) {
         c.parser.feed(buf, static_cast<std::size_t>(n));
-        if (c.parser.buffered() > 2 * kMaxWsMessage + 64) {  // a frame bigger than allowed is refused by the parser;
-          wsClose(c, 1009, "too big");                         // this bounds what it can make us hold before that
+        // a frame bigger than allowed is refused by the parser; this bounds what it can make us hold before that
+        // (bus v2: a trusted device's parser takes bigger messages, R8, and the bound follows it)
+        if (c.parser.buffered() > 2 * c.parser.maxMessage() + 64) {
+          wsClose(c, 1009, "too big");
           return;
         }
       } else {
@@ -593,7 +669,13 @@ void Server::flush(Client &c) {
     c.dead = true;
     return;
   }
-  if (c.out.size() > kMaxOut) c.dead = true;
+  // bus v2: a held meter message goes once the queue is short again; a snapshot's raised cap ends once it drained
+  if (!c.pendingM.empty() && c.out.size() <= kMeterQueue && !c.closing) {
+    wsEncodeFrame(c.out, WsOp::Text, c.pendingM);
+    c.pendingM.clear();
+  }
+  if (c.outCap && c.out.size() <= kMaxOut) c.outCap = 0;
+  if (c.out.size() > (c.outCap ? c.outCap : kMaxOut)) c.dead = true;
 }
 
 void Server::onHttp(Client &c) {
@@ -643,6 +725,7 @@ void Server::onHttp(Client &c) {
                           "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "
                               + wsAcceptKey(req.header("sec-websocket-key")) + "\r\n");
     c.ws = true;
+    c.ua = req.header("user-agent").substr(0, 512);
     c.since = c.openedAt = nowMs();
     c.forgetEpoch = forgetEpoch_.load();
     flush(c);
@@ -664,7 +747,7 @@ void Server::onHttp(Client &c) {
     PairResult r;
     {
       std::lock_guard<std::mutex> g(mu_);
-      r = svc_.pair(c.ip, stringField(body, "code"));
+      r = svc_.pair(c.ip, stringField(body, "code"), c.key);  // v2 hello checks the key (R3)
     }
     if (r.status == 200) return respond(c, 200, "application/json", "{\"token\":" + quote(r.token) + "}");
     return respond(c, r.status, "application/json", "{\"error\":" + quote(r.error) + "}",
@@ -742,12 +825,23 @@ void Server::onWs(Client &c) {
         return;
       case WsParser::Event::Message: {
         if (ev.binary) return wsClose(c, 1003, "text only");
+        if (c.v2) {  // bus v2: the device's own buckets (R8), not the per-IP one (a trusted device sends 40 ops/s)
+          v2Message(c, ev.payload);
+          break;
+        }
         bool allowed;
         {
           std::lock_guard<std::mutex> g(mu_);
           allowed = svc_.allowRequest(c.ip);
         }
         if (!allowed) return wsClose(c, 1008, "rate-limited");
+        if (c.authed && v2On_.load() && ev.payload.find("\"t\"") != std::string::npos) {
+          const v2::Message m = v2::parseMessage(ev.payload);
+          if (m.kind == v2::Kind::Hello) {
+            v2Hello(c, m);
+            break;
+          }
+        }
         if (!c.authed) {
           const std::string tok = stringField(ev.payload, "auth");
           std::string view;
@@ -790,9 +884,11 @@ void Server::dropStaleTokens() {
   std::vector<Client *> gone;
   {
     std::lock_guard<std::mutex> g(mu_);
+    registry_.prune([this](const std::string &tok) { return svc_.hasToken(tok); });  // trust ends with the token
     for (auto &c : clients_) {
       if (c->dead || c->closing) continue;
       if (((c->ws && c->authed) || c->polling) && !svc_.hasToken(c->token)) gone.push_back(c.get());
+      else if (c->v2 && !registry_.byToken(c->token)) gone.push_back(c.get());
     }
   }
   for (Client *c : gone) {
@@ -816,7 +912,7 @@ void Server::pushViews() {
   lastSeq_ = seq;
   for (auto &c : clients_) {
     if (c->dead || c->closing) continue;
-    if (c->ws && c->authed && c->sentSeq != seq) {
+    if (c->ws && c->authed && !c->v2 && c->sentSeq != seq) {
       c->sentSeq = seq;
       wsSend(*c, view);
     } else if (c->polling && c->pollSince != seq) {
@@ -824,6 +920,372 @@ void Server::pushViews() {
       respond(*c, 200, "application/json", view);
     }
   }
+}
+
+// ---- bus v2 (D49; REMOTE-FULL §4.7). Off unless setV2Enabled(true): until then no message reaches any of this.
+
+bool Server::setV2Enabled(bool on) {
+  if (running_.load()) return false;
+  v2On_ = on;
+  return true;
+}
+
+bool Server::setV2Hook(V2Hook hook) {
+  if (running_.load()) return false;
+  v2Hook_ = std::move(hook);
+  return true;
+}
+
+void Server::setV2Limits(const v2::V2Limits &lim) {
+  if (running_.load()) return;
+  std::lock_guard<std::mutex> g(mu_);
+  v2lim_ = lim;
+  registry_ = v2::Registry(lim, now_, random_);
+  feed_ = v2::Feed(lim);
+}
+
+void Server::setScreenLocked(bool on) {
+  std::lock_guard<std::mutex> g(mu_);
+  screenLocked_ = on;
+}
+
+std::size_t Server::v2MaxFor(v2::Tier t) const {
+  return t == v2::Tier::Trusted ? v2lim_.trustedMessageMax : v2lim_.controlMessageMax;
+}
+
+/** `from` for the page: built here from the registry, never from anything the device sent (R2). */
+std::string Server::v2From(const v2::Device &d) const {
+  return "{\"device\":" + quote(d.id) + ",\"tier\":\"" + v2::tierName(d.tier) + "\",\"name\":" + quote(d.name) + "}";
+}
+
+bool Server::publishV2(std::string_view json) {
+  if (!v2On_.load() || !running_.load()) return false;
+  const v2::Feed::Published p = feed_.classify(json);  // reads only the limits, which never change while running
+  if (p.type == v2::Feed::Type::Bad) return false;
+  OutItem it;
+  it.json = std::string(json);
+  it.seq = p.seq;
+  {
+    std::lock_guard<std::mutex> g(mu_);
+    switch (p.type) {
+      case v2::Feed::Type::Snap:
+        feed_.setSnapshot(p.seq, it.json);
+        it.kind = OutItem::Snap;
+        break;
+      case v2::Feed::Type::Patch:
+        feed_.addPatch(p.seq, it.json);
+        it.kind = OutItem::Patch;
+        break;
+      case v2::Feed::Type::Ctl:
+        feed_.setCtl(it.json);
+        it.kind = OutItem::Broadcast;
+        break;
+      case v2::Feed::Type::Meter:
+        it.kind = OutItem::Meter;
+        // one meter message queued at most (the newest): a slow turn never piles them up
+        outbox_.erase(std::remove_if(outbox_.begin(), outbox_.end(),
+                                     [](const OutItem &o) { return o.kind == OutItem::Meter; }),
+                      outbox_.end());
+        break;
+      default:
+        it.kind = OutItem::Broadcast;
+        break;
+    }
+    outbox_.push_back(std::move(it));
+  }
+  wake();
+  return true;
+}
+
+bool Server::replyV2(const std::string &device, std::string_view json) {
+  if (!v2On_.load() || !running_.load() || json.size() > v2lim_.publishMax) return false;
+  ParseResult p = jsonParse(decodeUtf8(json), 96);
+  if (!p.ok || p.tooDeep || p.value.type != JVal::Obj) return false;
+  {
+    std::lock_guard<std::mutex> g(mu_);
+    if (!registry_.byId(device)) return false;
+    outbox_.push_back({OutItem::Reply, device, std::string(json), 0});
+  }
+  wake();
+  return true;
+}
+
+bool Server::allowDevice(const std::string &device) {
+  bool ok;
+  {
+    std::lock_guard<std::mutex> g(mu_);
+    ok = registry_.allow(device);
+    if (ok) outbox_.push_back({OutItem::Tier, device, "{\"t\":\"tier\",\"tier\":\"trusted\"}", 1});
+  }
+  if (ok) {
+    wake();
+    notifyInfo();
+  }
+  return ok;
+}
+
+bool Server::denyDevice(const std::string &device) {
+  bool ok;
+  {
+    std::lock_guard<std::mutex> g(mu_);
+    ok = registry_.deny(device);
+    if (ok) outbox_.push_back({OutItem::TrustEnded, device, "{\"t\":\"trust\",\"pending\":false}", 0});
+  }
+  if (ok) {
+    wake();
+    notifyInfo();
+  }
+  return ok;
+}
+
+bool Server::setDeviceControl(const std::string &device) {
+  bool ok;
+  {
+    std::lock_guard<std::mutex> g(mu_);
+    ok = registry_.setControl(device);
+    if (ok) outbox_.push_back({OutItem::Tier, device, "{\"t\":\"tier\",\"tier\":\"control\"}", 0});
+  }
+  if (ok) {
+    wake();
+    notifyInfo();
+  }
+  return ok;
+}
+
+bool Server::removeDevice(const std::string &device) {
+  bool ok;
+  {
+    std::lock_guard<std::mutex> g(mu_);
+    const std::string tok = registry_.remove(device);
+    ok = !tok.empty();
+    if (ok) {
+      svc_.removeToken(tok);
+      outbox_.push_back({OutItem::Bye, device, "{\"t\":\"bye\",\"reason\":\"removed\"}", 0});
+    }
+  }
+  if (ok) {
+    wake();
+    notifyInfo();
+  }
+  return ok;
+}
+
+void Server::v2Ack(Client &c, const std::string &id, const std::string &error) {
+  if (id.empty()) return;  // nothing to answer (parseMessage keeps only valid ids)
+  wsSend(c, "{\"t\":\"ack\",\"id\":" + quote(id) + ",\"ok\":false,\"error\":" + quote(error) + "}");
+}
+
+void Server::v2SendMeter(Client &c, const std::string &json) {
+  if (c.out.size() > kMeterQueue) c.pendingM = json;  // dropped behind other traffic, the newest kept (R7)
+  else wsSend(c, json);
+}
+
+void Server::v2Dispatch(std::vector<OutItem> &batch) {
+  for (OutItem &it : batch) {
+    for (auto &cp : clients_) {
+      Client &c = *cp;
+      if (!c.v2 || c.dead || c.closing) continue;
+      switch (it.kind) {
+        case OutItem::Snap:
+          if (!c.waiting) break;
+          c.outCap = it.json.size() + kMaxOut;  // a snapshot may be up to ~4 MB: the cap rises until it drained
+          c.waiting = false;
+          c.live = true;
+          wsSend(c, it.json);
+          break;
+        case OutItem::Patch:
+        case OutItem::Broadcast:
+          if (c.live) wsSend(c, it.json);
+          break;
+        case OutItem::Meter:
+          if (c.live && c.sub.any()) v2SendMeter(c, it.json);
+          break;
+        case OutItem::Reply:
+        case OutItem::TrustEnded:
+          if (c.device == it.device) wsSend(c, it.json);
+          break;
+        case OutItem::Tier:
+          if (c.device != it.device) break;
+          c.parser.setMaxMessage(v2MaxFor(it.seq ? v2::Tier::Trusted : v2::Tier::Control));
+          wsSend(c, it.json);
+          break;
+        case OutItem::Bye:
+          if (c.device != it.device) break;
+          wsSend(c, it.json);
+          wsClose(c, kCloseNotPaired, "removed");
+          break;
+      }
+    }
+  }
+}
+
+void Server::v2Base(Client &c, std::optional<std::uint64_t> have) {
+  std::vector<OutItem> batch;
+  std::vector<std::string> out;
+  bool caught = false;
+  {
+    // the outbox is taken under the same lock as the base: what it holds is already in the feed, so it goes to the
+    // devices that are live now and not to this one, which gets it in its base; later items reach it as live
+    std::lock_guard<std::mutex> g(mu_);
+    batch.swap(outbox_);
+    if (have) {
+      const auto a = feed_.after(*have);
+      if (a) {
+        for (const std::string *p : *a) out.push_back(*p);
+        caught = true;
+      }
+    }
+    if (!caught) {
+      if (const std::string *s = feed_.snapshot()) {
+        out.push_back(*s);
+        const auto a = feed_.after(feed_.snapshotSeq());
+        if (a) {
+          for (const std::string *p : *a) out.push_back(*p);
+          caught = true;
+        }
+      }
+    }
+    if (caught && !feed_.ctl().empty()) out.push_back(feed_.ctl());
+  }
+  v2Dispatch(batch);
+  if (c.dead || c.closing) return;
+  if (!caught) {
+    c.live = false;
+    c.waiting = true;
+    needAskedAt_ = -1000000;  // ask the page this turn
+    return;
+  }
+  std::size_t total = 0;
+  for (const std::string &s : out) total += s.size();
+  if (total > kMaxOut / 2) c.outCap = total + kMaxOut;
+  for (const std::string &s : out) wsSend(c, s);
+  c.waiting = false;
+  c.live = true;
+}
+
+void Server::v2Hello(Client &c, const v2::Message &m) {
+  std::string err, welcome;
+  {
+    std::lock_guard<std::mutex> g(mu_);
+    const std::string name = v2::cleanName(m.name, c.ua, v2lim_.nameMax);
+    v2::Device *d = registry_.hello(c.token, c.key, svc_.tokenKey(c.token), name, &err);
+    if (d) {
+      c.v2 = true;
+      c.device = d->id;
+      c.parser.setMaxMessage(v2MaxFor(d->tier));
+      const bool waiting = d->check && d->pendingUntil > nowMs();
+      welcome = "{\"t\":\"welcome\",\"v\":2,\"device\":" + quote(d->id) + ",\"tier\":\"" + v2::tierName(d->tier)
+                + "\",\"name\":" + quote(d->name)
+                + ",\"seq\":" + (feed_.hasLatest() ? std::to_string(feed_.latest()) : std::string("null"))
+                + ",\"check\":" + (waiting ? std::to_string(d->check) : std::string("null")) + "}";
+    }
+  }
+  if (welcome.empty()) {  // R3 / O4: another address than the pairing's: pair again
+    wsSend(c, "{\"t\":\"bye\",\"reason\":" + quote(err) + "}");
+    return wsClose(c, kCloseNotPaired, err);
+  }
+  wsSend(c, welcome);
+  v2Base(c, m.have);
+}
+
+void Server::v2Message(Client &c, const std::string &payload) {
+  const v2::Message m = v2::parseMessage(payload);
+  enum { Go, Unpaired, Flood } verdict = Go;
+  std::string ackErr;
+  std::vector<std::string> sends;
+  bool base = false, subs = false;
+  {
+    std::lock_guard<std::mutex> g(mu_);
+    v2::Device *d = svc_.hasToken(c.token) ? registry_.byToken(c.token) : nullptr;
+    const v2::V2Limits &L = v2lim_;
+    if (!d) verdict = Unpaired;
+    else if (!registry_.take(d->any, L.anyPerSec, L.anyBurst)) verdict = Flood;
+    else if (payload.size() > L.bigMessage && !registry_.take(d->big, L.bigPerSec, L.bigBurst)) ackErr = "rate-limited";
+    else if (auto gerr = v2::gate(d->tier, m, svc_.locked() || screenLocked_)) ackErr = *gerr;
+    else {
+      bool forward = false;
+      switch (m.kind) {
+        case v2::Kind::Ping:
+          sends.push_back("{\"t\":\"pong\"}");
+          break;
+        case v2::Kind::Hello:  // again on the same socket: a fresh base
+          base = true;
+          break;
+        case v2::Kind::Trust:
+          if (m.want) {
+            const int check = registry_.requestTrust(*d);
+            if (!check) sends.push_back("{\"t\":\"tier\",\"tier\":\"trusted\"}");
+            else {
+              sends.push_back("{\"t\":\"trust\",\"pending\":true,\"check\":" + std::to_string(check) + ",\"sec\":"
+                              + std::to_string((d->pendingUntil - nowMs() + 999) / 1000) + "}");
+            }
+          } else {
+            registry_.dropTrust(*d);  // "Drop full access" on the device: every socket of it goes back to control
+            outbox_.push_back({OutItem::Tier, d->id, "{\"t\":\"tier\",\"tier\":\"control\"}", 0});
+          }
+          break;
+        case v2::Kind::Sub:
+          c.sub = v2::Sub{m.slots, m.out, m.rta};
+          subs = true;
+          break;
+        case v2::Kind::Get:
+          if (m.what == "snapshot") {
+            if (registry_.take(d->snap, L.snapPerSec, L.snapBurst)) base = true;
+            else ackErr = "rate-limited";
+          } else if (m.what == "packs" || m.what == "bankSong") {
+            forward = true;
+          } else {
+            ackErr = "invalid";
+          }
+          break;
+        case v2::Kind::Cmd: {
+          const bool panic = m.cmd == "panic";  // its own bucket: never rate-limited away by other traffic
+          if (panic ? registry_.take(d->panic, L.panicPerSec, L.panicBurst)
+                    : registry_.take(d->cmd, L.cmdPerSec, L.cmdBurst)) {
+            forward = true;
+          } else {
+            ackErr = "rate-limited";
+          }
+          break;
+        }
+        case v2::Kind::Op:
+        case v2::Kind::Act:
+          if (registry_.take(d->op, L.opPerSec, L.opBurst)) forward = true;
+          else ackErr = "rate-limited";
+          break;
+        default:
+          ackErr = "invalid";
+          break;
+      }
+      if (forward) v2Pending_.emplace_back(v2From(*d), payload);
+    }
+  }
+  if (verdict == Unpaired) {
+    wsSend(c, "{\"t\":\"bye\",\"reason\":\"removed\"}");
+    return wsClose(c, kCloseNotPaired, "not-paired");
+  }
+  if (verdict == Flood) return wsClose(c, 1008, "rate-limited");
+  if (!ackErr.empty()) return v2Ack(c, m.id, ackErr);
+  for (const std::string &s : sends) wsSend(c, s);
+  if (subs) v2UpdateSubs();
+  if (base) {
+    c.live = false;
+    v2Base(c, m.kind == v2::Kind::Hello ? m.have : std::nullopt);
+  }
+}
+
+void Server::v2UpdateSubs() {
+  v2::Sub u;
+  for (auto &c : clients_) {
+    if (!c->v2 || c->dead || c->closing) continue;
+    u.slots |= c->sub.slots;
+    u.out = u.out || c->sub.out;
+    u.rta = u.rta || c->sub.rta;
+  }
+  if (u == subsSent_) return;
+  subsSent_ = u;
+  std::lock_guard<std::mutex> g(mu_);
+  v2Pending_.emplace_back("{\"device\":null}", v2::subsJson(u));
 }
 
 // ---- addresses and QR
