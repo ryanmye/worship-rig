@@ -649,3 +649,33 @@ parallel agents after step 2, about 9–11 calendar agent-days [E].
 
 None open. O1–O4 were answered by Ryan's "looks good" (accepted defaults, §2). O1 (control = D34's set) could widen
 later if a band member needs more than D34 without full access.
+
+## Status
+
+### Bus v2 builder notes (lane-busv2, 2026-11-28; unreviewed, part of feature full-remote)
+
+Done: §9 step 2's store seams and the controller's tiered gate; step 3 (`shared/remote-ops.js`, `remote-host.js`);
+step 4 without the static route (`remote_v2.{h,cpp}`, the server behind `rig_remote_set_v2`, the C API,
+`rig-remote-dev --v2`); step 9's wire format (`shared/meter-feed.js`), the Mac-side reader and the C++ `sub` / `m`
+rules. Off by default: nothing calls `rig_remote_set_v2` or loads remote-host.js yet. Interface: CONTRACT_CHANGES
+"Full remote: bus v2". Choices where the plan left one, and deviations:
+- Screen lock reaches the server through `rig_remote_set_screen_locked` (and remote-host's `screenLocked()`), not an
+  optional `screenLocked` field in the v1 state: no bus.js / C++ parity change.
+- `set` on `settings.*` is an allowlist (`monoOutput`, `performLock`), so no DL key, nav key or `view` can pass.
+  `setClick` is refused (it writes `settings.click`, a DL key), unlike §4.3's helper list.
+- Snapshots and patches leave out every DL key and `settings.view` (R13): a phone never learns the Mac's folders,
+  MIDI devices or keyboards; the remote supplies its own values.
+- A v2 `cmd` goes to remote-host (`controller.handleCommand(cmd, {tier})`), not to the v1 command hook.
+- `get snapshot` is answered by the server from its cache; the page is asked with `{"t":"need"}` only when there is
+  no valid base. Other gets reach the page.
+- The device name comes with `hello` (cleaned: ≤ 40 code points, no control / bidi characters, " #2" if taken; empty
+  → from the upgrade's User-Agent). The address binding (R3) is checked at hello only, so the basic page is unchanged.
+- Too-large messages close the socket (1009) rather than ack `too-large`; ack error `failed` added (an action threw,
+  or Revert without a baseline).
+- Not yet: 64 KB downstream fragmentation and shared refcounted chunks (a snapshot is one frame, copied per device;
+  the device's out cap rises while it drains); 24 / 6 connection caps (with the static route); `ctx.baseline` in v6
+  Perform and main.js (remote-host already takes `baseline`); the analyser facade move; `40-bus.js` / RigBus / main.js
+  wiring (step 8). Step 2's "levels": `controller.slotLevel` already exists, nothing added.
+- Known: a Remove landing between the server's dispatch and its token sweep in the same turn closes the socket with
+  4001 without the `bye`. Some controller actions refuse under Lock on their own (`keepTrial`: 'perform-locked'), so a
+  trusted device cannot Keep a trial under Lock yet.

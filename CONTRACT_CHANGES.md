@@ -10791,3 +10791,49 @@ Files: `app/js/native-shell/35-app.js` (new), `app/js/controller.js` (quit hook)
   are added to the Mac's titles from `RigMenus.hints`, not stored in the table, and never on the iPad (N7).
 - **S3** test/phase2/native-shell: a test with the shipped Mac flags (menu owns ⌘E ⌘R ⌘. ⌘⇧F, `toggleView` once,
   `windowState` asked once on load, no wake lock, quitQuery / windowVisible / quitStop on a MockNative take).
+
+## Full remote: bus v2 (D49; native/docs/lanes/REMOTE-FULL.md §4.3–§4.7, §9 steps 2–4 and the Mac half of 9; 2026-11-28)
+
+Unreviewed, part of feature full-remote. Everything is off by default: nothing loads remote-host.js yet, and the
+native server speaks v2 only after `rig_remote_set_v2(r, 1, …)`, which nothing calls yet. The basic page (D34) and
+bus v1 are unchanged.
+- **store.js** (additive): `canonicalPath(path)` (resolvePath joined: current-song aliases → `songs.<id>.…`, null
+  when it does not resolve); `withIds(ids, fn)` (the helpers mint the given ids in order; each `(song|set)_[a-z0-9]
+  {6,24}`, unique and new, ≤ 8; a missing / wrong-kind id throws `RangeError` before any write); `createStore({mirror:
+  true})` never persists, and `applyMirror(set, del)` writes `[path, value]` pairs raw (reserved keys refused), one
+  notification, `meta.edited` untouched; on an ordinary store it refuses.
+- **controller.js**: `handleCommand(cmd, {tier})`: `tier:'trusted'` lifts only the Lock rule for `via:'remote'`
+  commands; the command list stays D34's. The bus still calls `handleCommand(cmd)`.
+- **shared/remote-ops.js** (new, pure): tiers, page commands → bus v1, `setPathError` (canonical `songs.` /
+  `setlists.` paths only; settings an allowlist: `monoOutput`, `performLock`; so no DEVICE_LOCAL_SETTINGS key, nav
+  key or `view` at any tier), `HELPERS` / `ACTIONS` with argument shapes (no `when`, no restart options, no
+  current-song defaults), `MAC_ONLY_HELPERS` (incl. `setClick`: it writes `settings.click`, device-local), `GETS`,
+  `tierError`.
+- **shared/meter-feed.js** (new, pure): `{"t":"m","o":[L,R],"s":[[pk,rms],…],"f":"<b64 of 96 bands>"}`; levels Uint8
+  in 0.5 dB steps from 0 dBFS (240 = −120 dB = silence), spectrum 96 log bands 20 Hz–20 kHz (max of L and R).
+  ≈ 60 bytes for out + 2 slots, ≈ 200 with the spectrum (tested < 220).
+- **app/js/remote-host.js** (new): `createRemoteHost({store, controller, engine, publish, reply, baseline,
+  screenLocked, onEdited, macVersion, now, timers})` → `{receive(from, msg), snapshot(), flush(), lastEditor(id),
+  seq, subs, dispose()}`. Acks `{t:'ack', id, ok, error?, ret?}`; a refused `set` carries `ret:{value}` (the Mac's
+  value: a refused write sends no patch). Patches `{t:'patch', seq, by, cause, set, del}`: the Mac's own changes
+  coalesced to one per 50 ms (`by:'mac'`), a remote op's published before its ack. `ctl` on change, ≤ 10/s. Dedupe
+  per device, 30 s, 128 ids. Edited from: `onEdited` at most once per device per song per 30 s; the line clears on
+  Revert and on a song change. Meter reader every 66 ms, only for what the server's `subs` union asks, nothing in
+  low-resource. `mirrorState`: the snapshot and patches never carry DEVICE_LOCAL_SETTINGS or `settings.view` (R13;
+  the Mac's folders, MIDI devices, keyboards stay on the Mac).
+- **Native** (`rig_remote.h`, additive): `rig_remote_set_v2(r, enabled, fn, ctx)` (before start only),
+  `rig_remote_v2_publish`, `rig_remote_v2_reply`, `rig_remote_allow` / `deny` / `set_control` / `remove`,
+  `rig_remote_set_screen_locked`; `rig_remote_info_json` gains `"v2":true`, `"devices":[…]`, `"pending":{…}|null`
+  only while v2 is on. `rig-remote-dev --v2` with stdin lines `v2pub`, `v2reply`, `allow`, `deny`, `control`,
+  `remove`, `screenlock`, and stdout `v2 {"from":…,"msg":…}`.
+- Wire (REMOTE-FULL §4.7) as planned, plus: `{"t":"ping"}` → `{"t":"pong"}`; `{"t":"trust","pending":true,
+  "check":n,"sec":n}` / `{"t":"trust","pending":false}` (expired or Not now); server notices to the page with
+  `from.device` null: `{"t":"need","what":"snapshot"}` and `{"t":"subs","meters":{…}}`; `welcome` carries `name`.
+- Limits (R8): control messages ≤ 4 KB, trusted ≤ 256 KB (a bigger frame closes 1009); per device: every message
+  120/s burst 240 (over it: close 1008), op / act 40/s burst 80, cmd 10/s burst 20, PANIC 5/s burst 10 of its own,
+  messages over 16 KB 2 per 10 s, `get snapshot` 1 per 5 s; page publishes ≤ 512 KB (snapshots ≤ 4 MB); ring 256
+  patches / 1 MB; `m` held (newest kept) while a device has more than 32 KB queued; a device's out cap rises to the
+  snapshot's size + 256 KB while one drains. A v2 socket is exempt from the per-IP request bucket (30/s) — its own
+  buckets apply — but not from the per-IP connection limits.
+- Numbers (Linux, g++ release): hostkit-remote-v2 10 cases / 165 assertions, hostkit-remote-v2-server 12 / 264,
+  hostkit-remote-v2-e2e 1 (node), every other hostkit suite unchanged; node test/unit/remote 40 tests.
