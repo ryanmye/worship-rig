@@ -925,3 +925,44 @@ steps:
 - **Trust ends** (N5-4, N6-3): after 12 h without a message, and in any case 24 h after Allow. Settings (step 8)
   could show "Full access since …".
 - **Dedupe** (N6-2): only with the native `from.session`. Without it nothing is deduped.
+
+### Steps 6–7: views and layouts (lane-remote-views, 2026-11-29; unreviewed, part of feature full-remote)
+
+Interface and numbers: CONTRACT_CHANGES "Full remote: views and layouts (steps 6, 7)". Nothing on the Mac changed:
+no view, no `app/js/**` module, no C++ / Swift; the files are `app/remote/full/{views,layout,panels,theme,preload,
+view-css,boot}.js`, the core's `shell.js` / `main.js` / `remote-store.js` / `remote.css` / `index.html`, and the tests.
+Done against §3:
+- §3.1 Perform, §3.2 Quick sheet + wheel, §3.3 sidebar modules, §3.4 Song bank, §3.5–3.6 Edit (down to EQ bands),
+  §3.7 charts (view, write, import a file through the chart editor's own path) and notes: the real v6 views over the
+  mirror (R1), no seam added (step 2's `ctx.baseline` was enough). §3.8: Record and the header (PANIC, Lock, trust).
+  §3.9: the remote's own Settings card (below). Meters and the EQ spectrum: step 9 (they stay blank; no feed).
+- §4.13 layouts: phone tab bar (Play · Setlist · Chart · Edit · More) as CSS over the mounted views (no forked view,
+  R11; no view needed `v` exported), phone Edit friendly subset + More…, tablet (v6 iPad CSS + rail), laptop (v6 +
+  rail), header, shortcuts.
+Choices where the plan left one, and deviations:
+- **Settings `remote` profile (§3.9, §5 "views/settings.js")**: not a profile of the Mac's Settings view but the
+  remote's own card (panels.js) with §3.9's remote rows: Theme, Colour-blind, Chord charts, Esc always panics (local);
+  Mono output, Restart audio, Export library (trusted); About (read); plus the device's name. The Mac view fetches
+  `/api/health`, reaches MIDI / folders / backups / the native shell on most rows; a profile would mean seams all over
+  a 2 300-line Mac file for ten rows. MIDI Learn's read-only list (§3.9) is not shown.
+- **Notes (§3.3)**: the v6 sidebar's Notes module only reads; a phone's "write notes" is the remote's own Notes panel
+  (song-bound, same path and rule as Edit › Song's notes). Edit › Song's notes field works too (trusted).
+- **Control devices (O2, §4.3)**: view-only is the views' own Lock look (the overlay shows them `performLock: true`):
+  Perform, Setlist, Chart, Drone, Click, Notes read; Edit and Song bank say "Ask at the Mac for full access". Edit is
+  not shown read-only to Control (v6 Edit has no read-only state; under Lock the Mac never shows it).
+- **Chart on a phone**: placement `side` (a module) when the device never chose; the Stage / Sidebar switch is
+  hidden there. Tablet / laptop keep the v6 default (the stage).
+- **Hidden on every remote** (§3 "no" rows the views draw): Quick › This Mac, Set lowest / highest by playing, EQ
+  A / B (§3.5 says it would fall back to a store compare: that flips the Mac's EQ, so hidden instead), Copy as text,
+  My Pads folder, computer-key letters; the v6 bottom row's Lock and PANIC (the header's are the real ones).
+- **Page load (risk 5, a server limit; not changed)**: the server's 6 sockets per address count the page's WebSocket,
+  and a browser loads a module graph 6 wide; the views' first load failed with connection resets. The page now warms
+  every file 3 at a time first (preload.js, boot.js). Ryan / the server lane may still want the per-address cap to
+  leave the authenticated WebSocket out, or raise it to 8: two tabs on one laptop, or a phone and a laptop behind one
+  NAT address, share it.
+- **WebKit**: not installed under /home/claude/pw; the suite runs a WebKit smoke case when it is. The Safari 17.5
+  parse / API lint now covers the whole graph from boot.js (109 modules + the dynamic chart editor).
+Not done / later: step 9's meter feed (blank meters, no spectrum); CSV song lists through the chart editor make one
+`addSong` per row and hit the heavy-helper budget (2/s) past a few rows (untested; a batch helper would be the fix);
+a Control device can't open Edit read-only; the remote's Settings has no MIDI Learn list.
+Gates: see LANE.md (git-excluded) and the final report.
