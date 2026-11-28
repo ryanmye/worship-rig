@@ -51,6 +51,11 @@ targets:
       - path: ../../docs
         type: folder
         buildPhase: resources
+      # LIC-F1: LICENSE, LICENSES.md and the shipped third-party licence texts at their repo paths, staged by
+      # scripts/build-core.sh (stage-licenses.sh, from LICENSES.md "Third-party code"); package-release.sh checks them
+      - path: build/Licenses
+        type: folder
+        buildPhase: resources
     dependencies:
       - framework: build/RigCore.xcframework
         embed: false
@@ -98,6 +103,9 @@ targets:
         type: folder
         buildPhase: resources
       - path: ../../docs
+        type: folder
+        buildPhase: resources
+      - path: build/Licenses # LIC-F1, as the Mac target
         type: folder
         buildPhase: resources
     dependencies:

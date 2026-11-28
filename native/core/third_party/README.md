@@ -25,4 +25,5 @@ Notes:
   x86-64, NEON on arm64, scalar fallback); `pf_*` headers other than those listed are not needed.
 - miniaudio is NOT vendored here: it belongs to the Linux dev host (T09, `native/devhost/`).
 - Licence texts: `yyjson/LICENSE`, `doctest/LICENSE.txt`, `pffft/LICENSE.txt`, `v8_ieee754/LICENSE`; dr_libs carries
-  its dual licence at the end of each header.
+  its dual licence at the end of each header, copied verbatim into `dr_libs/LICENSE` (the two headers' texts are
+  identical) so the native app can ship it as a file (LIC-F1).

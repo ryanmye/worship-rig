@@ -190,9 +190,9 @@ can be shipped inside a PolyForm Noncommercial app, provided the notices travel 
 | V8 12.4 `ieee754.cc` (fdlibm) and V8 15.7 sinh/cosh | `native/core/third_party/v8_ieee754/`, `native/core/src/num/` | BSD-3-Clause + Sun fdlibm notice | `native/core/third_party/v8_ieee754/LICENSE` |
 | LLVM libc math subset | `native/core/src/num/llvm_libc/` | Apache-2.0 WITH LLVM-exception | `native/core/src/num/llvm_libc/LICENSE.TXT` |
 | Arm optimized-routines pow (= glibc `__pow_fma`) | `native/core/src/num/js_pow*.{cpp,inc}` | MIT (or Apache-2.0 WITH LLVM-exception) | `native/core/src/num/LICENSE.arm-optimized-routines` |
-| glibc `__tanh_fma` / `__expm1_fma` (fdlibm) | `native/core/src/num/js_tanh.cpp` | Sun fdlibm notice; see the note below | in the file |
+| glibc `__tanh_fma` / `__expm1_fma` (fdlibm) | `native/core/src/num/js_tanh.cpp` | Sun fdlibm notice; see the note below | `native/core/src/num/LICENSE.fdlibm` (also in the file) |
 | pffft (marton78 fork) | `native/core/third_party/pffft/` | BSD-like (FFTPACK / UCAR) | `native/core/third_party/pffft/LICENSE.txt` |
-| dr_mp3, dr_wav (dr_libs) | `native/core/third_party/dr_libs/` | public domain (Unlicense) or MIT-0 | end of each header |
+| dr_mp3, dr_wav (dr_libs) | `native/core/third_party/dr_libs/` | public domain (Unlicense) or MIT-0 | `native/core/third_party/dr_libs/LICENSE` (= the end of each header) |
 | Unicode / ICU collation order (data, generated) | `native/core/src/hostkit/collation_table.inc` | Unicode License V3 | `native/core/src/hostkit/LICENSE.unicode` |
 | yyjson | `native/core/third_party/yyjson/` | MIT | `native/core/third_party/yyjson/LICENSE` |
 | QR Code generator (Project Nayuki, C++) | `native/core/third_party/qrcodegen/` | MIT | `native/core/third_party/qrcodegen/LICENSE` |

@@ -75,13 +75,20 @@ jobs:
           xcodegen --version
           cmake --version | head -n 1
 
-      # on a tag: the tag (minus v and any -pre) must equal project.yml's MARKETING_VERSION (MAC_CHECK step 7), checked
-      # here before a 20-minute build and again on the built bundle (package-release.sh --expect-version)
+      # native/VERSION is the 2.x version (the engine's rig_version_string, via CMake); project.yml's MARKETING_VERSION
+      # must equal it (XcodeGen can't read a file; the core's CMake configure checks the same), and on a tag the tag
+      # (minus v and any -pre) must equal both (MAC_CHECK step 7). Checked here before a 20-minute build and again on
+      # the built bundle (package-release.sh, --expect-version)
       - name: Version
         id: version
         run: |
+          nv="$(tr -d '[:space:]' < native/VERSION)"
           mv="$(sed -nE 's/^ *MARKETING_VERSION: *"?([0-9][0-9.]*)"?.*/\1/p' native/apple/project.yml | head -n 1)"
-          echo "project.yml MARKETING_VERSION: ${mv:-?}"
+          echo "native/VERSION: ${nv:-?}, project.yml MARKETING_VERSION: ${mv:-?}"
+          if [ -z "$nv" ] || [ "$nv" != "$mv" ]; then
+            echo "::error title=version::native/VERSION is ${nv:-?} but project.yml MARKETING_VERSION is ${mv:-?}"
+            exit 1
+          fi
           expect=""
           tag="v$mv"
           if [[ "$GITHUB_REF" == refs/tags/v2.* ]]; then
@@ -258,6 +265,8 @@ jobs:
           app="build/WorshipRig-iPad.xcarchive/Products/Applications/Worship Rig.app"
           test -x "$app/Worship Rig"
           lipo -archs "$app/Worship Rig"
+          # LIC-F1: the licence notices are in the iPad bundle too (Licenses/ at the bundle root)
+          bash scripts/stage-licenses.sh --check "$app/Licenses"
           echo "### iPad Release archive (unsigned, not installable): $(du -sh "$app" | cut -f1)" \
             >> "$GITHUB_STEP_SUMMARY"
           ditto -c -k --keepParent build/WorshipRig-iPad.xcarchive build/WorshipRig-iPad-unsigned.xcarchive.zip

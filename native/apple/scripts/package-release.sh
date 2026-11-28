@@ -9,7 +9,7 @@
 #   --app <path>           package an already built "Worship Rig.app" instead of building (it is re-signed ad hoc)
 #   --out <dir>            where the files go (default native/apple/build/release-dist)
 #   --expect-version <v>   fail unless the bundle's CFBundleShortVersionString is <v> (release-native.yml passes the
-#                          tag without its "v" on a tag ref)
+#                          tag without its "v" on a tag ref); it must always equal native/VERSION as well
 #   --clean                rm -rf native/apple/build first (the RigCore xcframework, CMake trees, DerivedData)
 #
 # Output in <out>: Worship-Rig-arm64.zip and Worship-Rig-arm64.dmg (the names 1.1's update check offers:
@@ -18,8 +18,9 @@
 # built app, for `tools/mac/check.sh --stage selftest --app`).
 # Signing is 1.x's: ad hoc (`codesign --force --deep --sign -`, build/afterPack.js), no hardened runtime, not
 # notarized. Gates: arm64 only, Signature=adhoc, identifier com.ryanmye.worshiprig.native, the web app is in the
-# bundle, nothing from My Samples / sound packs is (no Apple/pack audio types; every file of Resources/app and
-# Resources/docs tracked in git), app size <= 480 MB (CLAUDE.md "Size budget": 500 MB rule, the
+# bundle, so are the licence notices (Resources/Licenses = stage-licenses.sh --list, LIC-F1), nothing from My
+# Samples / sound packs is (no Apple/pack audio types; every file of Resources/app and Resources/docs tracked in
+# git), app size <= 480 MB (CLAUDE.md "Size budget": 500 MB rule, the
 # same 480 MB line build-lint uses; warns above 400 MB), the zip and the dmg each hold an app that verifies.
 # Exit 0 = packaged, 1 = a gate failed, 2 = usage. Written for /bin/bash 3.2 (macOS).
 set -euo pipefail
@@ -127,6 +128,12 @@ case "$version" in *'$('*|"") die "CFBundleShortVersionString is '$version' (a b
 if [ -n "$expect" ] && [ "$version" != "$expect" ]; then
   die "the bundle says version $version, expected $expect (project.yml MARKETING_VERSION; MAC_CHECK step 7)"
 fi
+# native/VERSION is the 2.x version the engine reports (rig_version_string); the bundle must say the same
+native_version="$(tr -d '[:space:]' < "$here/../VERSION" 2>/dev/null || true)"
+if [ "$version" != "$native_version" ]; then
+  die "the bundle says version $version, native/VERSION says '${native_version}' (project.yml MARKETING_VERSION" \
+    "must equal native/VERSION)"
+fi
 
 archs="$(lipo -archs "$exe")"
 [ "$archs" = arm64 ] || die "executable architectures are '$archs', expected arm64 only"
@@ -145,6 +152,9 @@ leak="$(find "$app" \( -iname 'user-samples' -o -iname 'sound-packs' -o -iname '
 #    committed, often git-ignored) is caught even when its name looks like a bundled sample's.
 res="$app/Contents/Resources"
 [ -d "$res/docs" ] || die "no Resources/docs in the bundle (project.yml folder reference ../../docs)"
+# LIC-F1: LICENSE, LICENSES.md and every shipped third-party licence text, byte-identical to this checkout
+bash "$here/scripts/stage-licenses.sh" --check "$res/Licenses" \
+  || die "licence notices missing or stale in Resources/Licenses (project.yml build/Licenses; build-core.sh stages it)"
 repo_root="$(git -C "$here" rev-parse --show-toplevel 2>/dev/null || true)"
 [ -n "$repo_root" ] || die "$here is not in a git checkout: cannot check the bundle's web app against git"
 (cd "$repo_root" && git ls-files -z -- app docs) | tr '\0' '\n' | LC_ALL=C sort > "$work/tracked.txt" \
