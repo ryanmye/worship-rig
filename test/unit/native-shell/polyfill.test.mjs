@@ -149,10 +149,11 @@ test('Swift side: the router loads this folder with this separator; every call()
   const js = shellFiles().map((f) => fs.readFileSync(path.join(SHELL_DIR, f), 'utf8')).join('\n');
   const called = [...js.matchAll(/shell\.call\('([A-Za-z]+)'/g)].map((m) => m[1]);
   assert.deepEqual([...new Set(called)].sort(), ['backupNow', 'busPublish', 'getInfo', 'getLoginItem',
-    'getMenuBarState', 'latestBackup', 'openDoc', 'openFolder', 'openUserSamplesFolder', 'remoteForgetAll',
-    'remoteInfo', 'remoteNewCode', 'remoteSetEnabled', 'rescanUserSamples', 'revealFile', 'saveFile', 'setLoginItem',
-    'setMenuBarMode', 'userSamplesDir', 'windowState']); // + remote lane (D45) 40-bus.js, N2 50-samples.js,
-    // N5 35-app.js, N7 90-menubar.js
+    'getMenuBarState', 'latestBackup', 'openDoc', 'openFolder', 'openUserSamplesFolder', 'remoteAllow', 'remoteDeny',
+    'remoteForgetAll', 'remoteInfo', 'remoteNewCode', 'remotePublish', 'remoteRemove', 'remoteRemovePairing',
+    'remoteReply', 'remoteSetControl', 'remoteSetEnabled', 'remoteSetFull', 'rescanUserSamples', 'revealFile',
+    'saveFile', 'setLoginItem', 'setMenuBarMode', 'userSamplesDir', 'windowState']); // + remote lane (D45, full remote step 8)
+    // 40-bus.js, N2 50-samples.js, N5 35-app.js, N7 90-menubar.js
   const swift = fs.readdirSync(SWIFT_DIR).filter((f) => f.endsWith('.swift'))
     .map((f) => fs.readFileSync(path.join(SWIFT_DIR, f), 'utf8')).join('\n');
   const declared = [...swift.matchAll(/let methods(?:: \[String\])? = \[([^\]]*)\]/g)]
