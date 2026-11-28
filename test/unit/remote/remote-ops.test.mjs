@@ -1,0 +1,101 @@
+// Full remote (D49; REMOTE-FULL §4.3, §4.4, §4.7): the shared allowlist (app/js/shared/remote-ops.js).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  TIERS, setPathError, HELPERS, MAC_ONLY_HELPERS, ACTIONS, checkArgs, busCommandOf, PAGE_COMMANDS, tierError,
+  NAV_SETTINGS, SETTINGS_WRITABLE, TIER_TYPES,
+} from '../../../app/js/shared/remote-ops.js';
+import { DEVICE_LOCAL_SETTINGS, DEFAULT_SETTINGS, createStore, memoryStorage } from '../../../app/js/store.js';
+import { commandError } from '../../../app/js/shared/bus.js';
+
+test('every DEVICE_LOCAL_SETTINGS key, nav key, view and other setting is refused; only the allowlist passes', () => {
+  for (const k of [...DEVICE_LOCAL_SETTINGS, ...NAV_SETTINGS, 'view', 'midiLearn', 'theme', 'latency',
+    ...Object.keys(DEFAULT_SETTINGS)]) {
+    if (SETTINGS_WRITABLE.includes(k)) continue;
+    assert.equal(setPathError(`settings.${k}`), 'mac-only', k);
+    assert.equal(setPathError(`settings.${k}.x`), 'mac-only', `${k}.x`);
+  }
+  for (const k of DEVICE_LOCAL_SETTINGS) assert.ok(!SETTINGS_WRITABLE.includes(k), k);
+  for (const k of NAV_SETTINGS) assert.ok(!SETTINGS_WRITABLE.includes(k), k);
+  assert.equal(setPathError('settings.monoOutput'), null);
+  assert.equal(setPathError('settings.performLock'), null);
+  assert.equal(setPathError('settings'), 'mac-only');
+});
+
+test('set paths: canonical song / setlist paths only; aliases and other roots are invalid', () => {
+  assert.equal(setPathError('songs.song_abc123.patch.slots.1.gain'), null);
+  assert.equal(setPathError('songs.factory:sunday-pad.name'), null);
+  assert.equal(setPathError('songs.trial:abc.patch.fx.master.volume'), null);
+  assert.equal(setPathError('setlists.set_abc123.name'), null);
+  for (const p of ['slots.1.gain', 'master.volume', 'drone.gain', 'song.name', 'fx.reverb.mix', 'songOrder',
+    'setlistOrder', 'meta.edited', 'schema', 'songs.x', 'songs', 'setlists.x', '', 'a..b', 'songs.x.__proto__.y',
+    'songs.constructor.name', 'songs.x y.name', 'songs.x.name\n', 3, null, `songs.x.${'a'.repeat(300)}`]) {
+    assert.equal(setPathError(p), 'invalid', String(p));
+  }
+});
+
+test('helpers: allowlist matches the store; Mac-only helpers are not in it and exist on the store', () => {
+  const s = createStore({ storage: memoryStorage(), warn: () => {}, autoFlush: false, requestIdle: null });
+  for (const name of Object.keys(HELPERS)) assert.equal(typeof s[name], 'function', name);
+  for (const name of MAC_ONLY_HELPERS) {
+    assert.ok(!(name in HELPERS), name);
+    assert.equal(typeof s[name], 'function', `${name} exists (so the refusal means something)`);
+  }
+  assert.ok(!('setClick' in HELPERS), 'setClick writes settings.click (device-local)');
+  for (const [name, row] of Object.entries(HELPERS)) {
+    if (row.ids) assert.ok(['addSong', 'duplicateSong', 'addSetlist'].includes(name), name);
+  }
+});
+
+test('checkArgs: shapes, optional trailing args, unknown option keys, extra args', () => {
+  const ok = (row, a) => checkArgs(row, a);
+  assert.deepEqual(ok(HELPERS.addSong, [null, { name: 'X' }]), { ok: true, args: [undefined, { name: 'X' }] });
+  assert.deepEqual(ok(HELPERS.addSong, []), { ok: true, args: [undefined, {}] });
+  assert.equal(ok(HELPERS.addSong, [null, { name: 'X', evil: 1 }]).ok, false);
+  assert.equal(ok(HELPERS.addSong, [null, {}, 3]).ok, false, 'extra argument');
+  assert.equal(ok(HELPERS.addSong, ['song']).ok, false);
+  assert.deepEqual(ok(HELPERS.moveSlot, ['song_a1', 0, 2]), { ok: true, args: ['song_a1', 0, 2] });
+  assert.equal(ok(HELPERS.moveSlot, ['song_a1', 0]).ok, false, 'a required argument missing');
+  assert.equal(ok(HELPERS.moveSlot, ['song_a1', 0.5, 2]).ok, false);
+  assert.equal(ok(HELPERS.removeSlot, [null, 1]).ok, false, 'no current-song default');
+  assert.equal(ok(HELPERS.deleteSong, ['__proto__']).ok, false);
+  assert.equal(ok(HELPERS.deleteSong, ['a.b']).ok, false);
+  assert.deepEqual(ok(HELPERS.setCurrentSetlist, [null]), { ok: true, args: [null] });
+  assert.deepEqual(ok(HELPERS.setChart, ['song_a1', null]), { ok: true, args: ['song_a1', null] });
+  assert.equal(ok(HELPERS.addSetlist, ['Sun', ['song_a', 3]]).ok, false);
+  assert.deepEqual(ok(ACTIONS.selectSong, ['song_a1', { index: 2 }]), { ok: true, args: ['song_a1', { index: 2 }] });
+  assert.equal(ok(ACTIONS.selectSong, ['song_a1', { when: 5 }]).ok, false, 'engine timing is never forwarded');
+  assert.deepEqual(ok(ACTIONS.restartAudio, []), { ok: true, args: [] });
+  assert.equal(ok(ACTIONS.restartAudio, [{ force: true }]).ok, false);
+  assert.deepEqual(ok(ACTIONS['scenes.go'], [null]), { ok: true, args: [] });
+  assert.equal(ok(ACTIONS.nextSong, 'x').ok, false);
+  assert.equal(ok(undefined, []).ok, false);
+});
+
+test('page commands map to D34 bus commands with via remote', () => {
+  for (const name of Object.keys(PAGE_COMMANDS)) {
+    const c = busCommandOf(name);
+    assert.equal(commandError(c), null, name);
+    assert.equal(c.via, 'remote');
+  }
+  assert.deepEqual(busCommandOf('droneOn'), { v: 1, type: 'droneToggle', on: true, via: 'remote' });
+  assert.equal(busCommandOf('master'), null);
+  assert.equal(busCommandOf('toString'), null);
+  assert.equal(busCommandOf('__proto__'), null);
+});
+
+test('tierError: control sends hello/cmd/get/trust/sub only; Lock refuses its cmd but panic; trusted passes', () => {
+  assert.deepEqual([...TIERS], ['control', 'trusted']);
+  for (const t of TIER_TYPES.control) assert.equal(tierError('control', { t, cmd: 'nextSong' }), null, t);
+  assert.equal(tierError('control', { t: 'op' }), 'not-trusted');
+  assert.equal(tierError('control', { t: 'act' }), 'not-trusted');
+  assert.equal(tierError('control', { t: 'nope' }), 'invalid');
+  assert.equal(tierError('control', { t: 'cmd', cmd: 'nextSong' }, { locked: true }), 'locked');
+  assert.equal(tierError('control', { t: 'cmd', cmd: 'panic' }, { locked: true }), null);
+  assert.equal(tierError('control', { t: 'get' }, { locked: true }), null, 'reading is never locked (O2)');
+  assert.equal(tierError('trusted', { t: 'cmd', cmd: 'nextSong' }, { locked: true }), null);
+  assert.equal(tierError('trusted', { t: 'op' }, { locked: true }), null);
+  assert.equal(tierError('admin', { t: 'op' }), 'invalid');
+  assert.equal(tierError('trusted', null), 'invalid');
+  assert.equal(tierError('trusted', { t: 'allow' }), 'invalid', 'no message raises a tier');
+});

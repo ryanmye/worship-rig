@@ -15,7 +15,7 @@ const CORPUS = [
   'slots.3', 'settings.theme', 'settings.monoOutput', 'settings.performLock', 'setlistOrder', 'songOrder',
 ];
 
-test('canonicalPath: aliases resolve against the current song; set(alias) and set(canonical) write the same', () => {
+test('canonicalPath: aliases resolve against the current song; set(alias) = set(canonical)', () => {
   const a = mac();
   const b = mac();
   const id = a.get().settings.currentSongId;
@@ -31,7 +31,7 @@ test('canonicalPath: aliases resolve against the current song; set(alias) and se
   for (const bad of ['', null, 3, 'songs.__proto__.x', 'settings.constructor', 'a..b']) {
     assert.equal(a.canonicalPath(bad), null, String(bad));
   }
-  const values = { brightness: 0.61, gain: 0.42, pan: -0.3, volume: 0.8, level: 0.33, name: 'Renamed', tempo: 97, notes: 'hi' };
+  const values = { brightness: 0.61, gain: 0.42, pan: -0.3, volume: 0.8, name: 'Renamed', tempo: 97, notes: 'hi' };
   for (const p of CORPUS) {
     const c = a.canonicalPath(p);
     assert.ok(c, p);
