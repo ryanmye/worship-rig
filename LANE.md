@@ -138,3 +138,22 @@ Both sides appended a section at the end; keep both.
    copies it, and the rewrite is not clean-room. The alternative is to keep js_tanh.cpp under LGPL on its own.
 2. A version bump now edits two files, native/VERSION and project.yml MARKETING_VERSION, and CMake / CI refuse a
    mismatch. Is that acceptable, or should project.yml be generated?
+
+## Skeptic (small2-skeptic, 2026-11-28)
+
+Rebased onto origin/v2-native 853ebd11 (CONTRACT_CHANGES conflict: kept both). Report: native/docs/reviews/small2-skeptic.md.
+
+- [x] rebase
+- [x] own tanh old-vs-new probe (/home/claude/scratch/small2-skeptic/probe: 1.07e8 inputs, g++/clang, + contract=fast)
+- [x] num_tanh_test: pinned special values + both sides of each threshold
+- [ ] Chromium per-file notices (WebKit-era Google/Apple/Intel texts) in the shipped Licenses folder
+- [ ] stage-licenses.sh parser robustness
+- [ ] gates: ctest g++ / clang++-20 / ASan, fixtures, unit, shell-unit, native-shell, settings
+- [ ] report
+
+Findings so far:
+- F1 (licence completeness): the shipped notices carry Chromium's LICENSE (Chromium Authors) only; the WebKit-era files
+  ported (biquad.cc Google 2010, dynamics_compressor.cc Google 2011, delay.cc Google 2010 / Apple-Inc text,
+  up/down_sampler.cc Google 2013, direct_convolver.cc Intel 2012 / Apple text, ...) carry their own copyright lines and
+  licence texts, which BSD's binary clause wants reproduced. resampler_updown.cpp's header omits Intel 2012.
+- O1: digest canonicalises NaN and reaches the thresholds only via its stride; added an explicit table.
