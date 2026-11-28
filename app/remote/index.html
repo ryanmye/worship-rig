@@ -50,6 +50,10 @@ h1 { font-size: 15px; font-weight: 600; letter-spacing: 0.04em; text-transform: 
 #main { position: fixed; top: 0; left: 0; right: 0; bottom: 0; }
 #ctl { position: absolute; top: 0; left: 0; right: 0; bottom: 113px; overflow-x: hidden; overflow-y: auto;
   -webkit-overflow-scrolling: touch; }
+/* Q1: always 1 px taller than its box, so old iOS sets the touch scroller up even before Lock or a long name makes
+   it overflow (a -webkit-overflow-scrolling box that didn't overflow at first layout can stay stuck) */
+#ctl > .wrap { min-height: 100%; }
+#ctl:after { content: ''; display: block; height: 1px; }
 .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 113px; z-index: 10; background: #101114;
   border-top: 1px solid #24262c; padding: 4px 14px 10px; box-sizing: border-box; -webkit-box-sizing: border-box; }
 .barin { max-width: 452px; margin: 0 auto; }
@@ -217,6 +221,7 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     }
     x.open(method, path, true);
     var t = getToken();
+    x.rigToken = t; // the token this request tried (Q4)
     if (t) x.setRequestHeader('X-Rig-Token', t);
     if (body !== null) x.setRequestHeader('Content-Type', 'application/json'); // the server takes JSON only
     x.onreadystatechange = function () {
@@ -253,7 +258,10 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
   }
 
   /** The Mac doesn't know this phone's token (forgotten, evicted, the app restarted): drop it and pair again. */
-  function unpaired() {
+  function unpaired(tok) {
+    var cur = getToken();
+    // Q4: another tab paired this phone again meanwhile: its newer token is the one to use, not to drop
+    if (tok && cur && cur !== tok) return startMain();
     setToken(null);
     showPair('This phone isn’t paired any more. Enter the code again.');
   }
@@ -397,7 +405,7 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     request('POST', '/api/cmd', { cmd: p.cmd, id: id }, function (st, data, x) {
       p.inFlight = false;
       if (!pending[id]) return; // answered over the WebSocket meanwhile
-      if (st === 401) return unpaired();
+      if (st === 401) return unpaired(x.rigToken);
       if (st === 200 && data) return onAck(data);
       if (st === 429) {
         if (p.cmd === 'panic') {
@@ -481,7 +489,8 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     s.startedAt = now();
     s.onopen = function () {
       s.opened = true;
-      try { s.send(JSON.stringify({ auth: getToken() })); } catch (e) { /* onclose follows */ }
+      s.rigToken = getToken();
+      try { s.send(JSON.stringify({ auth: s.rigToken })); } catch (e) { /* onclose follows */ }
     };
     s.onmessage = function (ev) {
       if (ws !== s) return;
@@ -511,7 +520,7 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     if (ws !== s) return;
     closeWs();
     if (stopped) return;
-    if (code === 4001) return unpaired();
+    if (code === 4001) return unpaired(s.rigToken);
     if (mode === 'poll') { scheduleWsRetry(); return; } // a try from poll mode failed: keep polling
     status('Reconnecting…', 'bad');
     if (s.authed) return later(openWs, 1000);
@@ -522,9 +531,9 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     // never opened: the network is down (don't count it, polling wouldn't help), or something on the way blocks
     // WebSockets (count it). HTTP tells which.
     wsConnFails += 1;
-    request('GET', '/api/state', null, function (st) {
+    request('GET', '/api/state', null, function (st, d, x) {
       if (stopped || ws || mode !== 'ws') return;
-      if (st === 401) return unpaired();
+      if (st === 401) return unpaired(x.rigToken);
       if (st === 200) wsFails += 1;
       later(openWs, st === 200 ? 500 : backoff(wsConnFails));
     }, REQ_MS);
@@ -593,7 +602,7 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     var x = request('GET', '/api/state' + since, null, function (st, data) {
       if (pollXhr === x) pollXhr = null;
       if (stopped || mode !== 'poll') return;
-      if (st === 401) return unpaired();
+      if (st === 401) return unpaired(x.rigToken);
       if (st === 200 && data && typeof data.seq === 'number') {
         pollFails = 0;
         setView(data);
@@ -626,11 +635,14 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
   // more than MOVE_PX, or lifts outside the button, is a scroll and does nothing (B1); a second finger on the same
   // button cancels it. `grow` (PANIC, R3): never a scroll, so any lift inside the button grown by `grow` px counts,
   // however far the finger slid, and other fingers never cancel it.
+  var lastScroll = 0;
+  $('ctl').addEventListener('scroll', function () { lastScroll = now(); }, false);
   function onTap(el, fn, grow) {
     var id = null; // the tracked finger
     var x0 = 0;
     var y0 = 0;
     var lastTouch = 0;
+    var top0 = 0;
     function cancel() { id = null; removeClass(el, 'down'); }
     function mine(list) {
       if (id === null || !list) return null;
@@ -644,9 +656,12 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
         if (!grow) cancel();
         return;
       }
+      // Q2: a finger that lands to stop a fling of the controls is not a press (FastClick's guard)
+      if (!grow && now() - lastScroll < 100) return;
       id = t.identifier;
       x0 = t.clientX;
       y0 = t.clientY;
+      top0 = $('ctl').scrollTop;
       addClass(el, 'down');
     }, false);
     el.addEventListener('touchmove', function (e) {
@@ -672,6 +687,7 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
       var g = grow || 0;
       // the lift point too: browsers may hold back touchmoves inside their own slop
       if (!grow && (Math.abs(t.clientX - x0) > MOVE_PX || Math.abs(t.clientY - y0) > MOVE_PX)) return;
+      if (!grow && $('ctl').scrollTop !== top0) return; // the controls scrolled under the finger
       var inside = t.clientX >= r.left - g && t.clientX <= r.right + g && t.clientY >= r.top - g &&
         t.clientY <= r.bottom + g;
       if (!inside) return;

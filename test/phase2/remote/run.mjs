@@ -73,7 +73,9 @@ await T('old browsers: no post-ES5 APIs, no HTML sinks, nothing loaded from else
   assert.ok(!/var\(--|--[a-z-]+\s*:/i.test(styles), 'no CSS custom properties (iOS 9.3+)');
   assert.ok(!/display:\s*(flex|grid|inline-flex)/i.test(styles), 'no flex/grid (iOS 7 needs prefixes)');
   assert.ok(/<meta charset="utf-8">/i.test(html));
-  assert.ok(Buffer.byteLength(html) < 32 * 1024, `small (${Buffer.byteLength(html)} bytes)`);
+  // Q5: 40 KB on purpose (old phones on church Wi-Fi load it once; it was 32 KB until the review fixes took it to
+  // 33 KB). Raise it again only for a reason, never to fit a comment.
+  assert.ok(Buffer.byteLength(html) < 40 * 1024, `small (${Buffer.byteLength(html)} bytes)`);
 });
 
 // ---- 2. Chromium against the real server
@@ -421,6 +423,7 @@ if (host) {
     await sleep(300);
     assert.deepEqual(host.cmds.splice(0), [], 'a drag is a scroll, never a press');
     await page.evaluate(() => { document.getElementById('ctl').scrollTop = 0; });
+    await sleep(200); // Q2: a touch right after a scroll stops it rather than pressing
     await page.tap('#nextSong');
     assert.deepEqual(await host.takeCmds(1), [{ v: 1, type: 'nextSong', via: 'remote' }]);
     await ctx.close();
@@ -582,7 +585,7 @@ if (host) {
     assert.ok(last < dedupe - 1000, `last copy at ${last} ms vs dedupe ${dedupe} ms`);
   });
 
-  await T('R7: PANICs pressed within 200 ms reach the Mac once; a later one again', async () => {
+  await T('R7 / Q3: a burst of PANICs collapses while one is queued, all acked; a later one always goes', async () => {
     const { ctx, page } = await paired();
     await waitText(page, 'status', /^Connected/);
     await sleep(300);
@@ -594,11 +597,14 @@ if (host) {
       click();
     });
     await sleep(400);
+    // how many of 3 back-to-back copies share one turn of the Mac's loop is timing; the rule itself is unit-tested
+    const burst = host.cmds.splice(0).map((c) => c.type);
+    assert.ok(burst.length >= 1 && burst.length <= 3 && burst.every((t) => t === 'panic'), JSON.stringify(burst));
     await page.evaluate(() => {
       document.getElementById('panic').dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     await sleep(400);
-    assert.deepEqual(host.cmds.splice(0).map((c) => c.type), ['panic', 'panic']);
+    assert.deepEqual(host.cmds.splice(0).map((c) => c.type), ['panic'], 'the previous ones were handed out');
     assert.equal(await textOf(page, 'note'), '', 'every press was acked ok');
     await ctx.close();
   });
@@ -867,6 +873,80 @@ if (host) {
     await waitText(page, 'song', 'Goodness of God');
     await ctx.close();
   });
+
+  await T('Q2: a touch that stops a scroll of the controls, or that they scroll under, presses nothing', async () => {
+    host.state({ current: { id: 'a', name: LONG, key: 'A' }, scene: { n: 0, count: 3, name: 'Verse' } });
+    const { ctx, page } = await paired({ viewport: { width: 320, height: 372 } });
+    await waitText(page, 'snap', 'Verse');
+    const pad = touchPad(await ctx.newCDPSession(page));
+    const ctlTop = (y) => page.evaluate((v) => { document.getElementById('ctl').scrollTop = v; }, y);
+    host.cmds.splice(0);
+    // a fling still moving: a scroll event just now, then the finger lands on Song ▶ and lifts
+    await ctlTop(0);
+    await sleep(300);
+    await ctlTop(25);
+    await sleep(20);
+    let n = await centreOf(page, 'nextSong');
+    await pad.start(1, n.x, n.y);
+    await pad.end(1);
+    // the controls scroll under a resting finger (momentum ends during the touch)
+    await sleep(300);
+    n = await centreOf(page, 'nextSong');
+    await pad.start(1, n.x, n.y);
+    await sleep(200);
+    await ctlTop(5);
+    await sleep(200);
+    await pad.end(1);
+    await sleep(400);
+    assert.deepEqual(host.cmds.splice(0), [], 'neither is a press');
+    // all still: a plain tap works
+    await sleep(300);
+    n = await centreOf(page, 'nextSong');
+    await pad.start(1, n.x, n.y);
+    await pad.end(1);
+    assert.deepEqual(await host.takeCmds(1), [{ v: 1, type: 'nextSong', via: 'remote' }]);
+    // Q1: the controls' box is always 1 px taller than itself (old iOS sets up a touch scroller only if it overflows)
+    const fit = await paired({ viewport: { width: 375, height: 667 } });
+    await waitText(fit.page, 'song', LONG.slice(0, 80));
+    assert.equal(await fit.page.$eval('#ctl', (c) => c.scrollHeight - c.clientHeight), 1);
+    await fit.ctx.close();
+    await ctx.close();
+    host.state();
+  });
+
+  await T('Q4: an old token failing doesn\'t drop the newer one another tab stored; the page uses the newer one',
+    async () => {
+      const h5 = await startHost();
+      try {
+        h5.state();
+        const { ctx, page } = await paired({}, h5);
+        await waitText(page, 'status', 'Connected');
+        let opens = 0;
+        page.on('websocket', () => { opens += 1; });
+        const { code } = await h5.info();
+        // another tab pairs this phone again and stores T2; then one more pairing fills the 8-token limit, which
+        // evicts this tab's token, T1 (the least recently used)
+        const t2 = await page.evaluate(async (c) => {
+          const pairOnce = async () => (await (await fetch('/api/pair', { method: 'POST',
+            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: c }) })).json()).token;
+          let tok = null;
+          for (let i = 0; i < 7; i++) tok = await pairOnce();
+          localStorage.setItem('worship-rig.remote.token', tok);
+          await pairOnce();
+          return tok;
+        }, code);
+        // T1's socket gets 4001; the page goes on with T2 instead of the pair screen
+        await waitText(page, 'status', /Reconnecting|Connecting|Connected/);
+        await sleep(1500);
+        await waitText(page, 'status', 'Connected', 5000);
+        assert.equal(await visible(page, 'pair'), false);
+        assert.ok(opens >= 1, 'T1\'s socket was closed and a new one opened');
+        assert.equal(await page.evaluate(() => localStorage.getItem('worship-rig.remote.token')), t2);
+        await ctx.close();
+      } finally {
+        h5.stop();
+      }
+    });
 
   await T('zero console errors across the suite', async () => {
     assert.deepEqual(errors, []);

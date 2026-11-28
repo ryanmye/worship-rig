@@ -288,6 +288,10 @@ TEST_SUITE("hostkit-remote-server") {
     sendAll(fd, body.substr(5));
     CHECK(bodyOf(readAll(fd)) == R"({"id":"c5","ok":true})");
     close(fd);
+    // Q3: c4 was handed to the host already, so c5 is relayed too (coalescing only while one is still queued)
+    cmds = f.takeCommands();
+    REQUIRE(cmds.size() == 1);
+    CHECK(cmds[0] == R"({"v":1,"type":"panic","via":"remote"})");
     CHECK(status(post(f.port(), "/api/cmd", std::string(2000, 'x'), tok)) == 431);  // Content-Length > 1 KB
   }
 

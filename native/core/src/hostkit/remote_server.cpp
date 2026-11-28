@@ -263,6 +263,8 @@ void Server::stop() {
     std::lock_guard<std::mutex> g(mu_);
     svc_.forgetAll();  // switching the remote off ends every pairing (REMOTE.md §2.3)
     svc_.newCode(true);
+    pending_.clear();  // nothing from before the switch-off runs after a restart; no PANIC left "queued" (Q3)
+    svc_.panicHandedOut();
   }
   if (!destroying_) notifyInfo();
 }
@@ -442,6 +444,7 @@ void Server::loopOnce() {
     {
       std::lock_guard<std::mutex> g(mu_);
       cmds.swap(pending_);
+      svc_.panicHandedOut();  // whatever was queued goes to the host now
       const bool pairing = svc_.pairingMs() > 0, paused = svc_.pausedMs() > 0;
       infoChanged = svc_.infoVersion() != infoSeen_ || pairing != pairingSeen_ || paused != pausedSeen_;
       pairingSeen_ = pairing;

@@ -10693,3 +10693,11 @@ What changed (review: the UI skeptic's B1, S1–S9, N1, N2, N4, N5, N9, N10):
   restores a parked state only on the failure of the navigation that parked it (R5). Numbers: hostkit-* 62 cases;
   test/phase2/remote 28/28; the skeptic's n1 (thumb + PANIC, 14 px slide) now `["panic"]`, n2 (20/30/60 s gaps)
   1 WebSocket open each, n4: the document is exactly the viewport at all 6 sizes.
+- Follow-up (third review Q1–Q5): **PANIC coalescing is no longer a 200 ms window** (`Limits::panicCoalesceMs` is
+  gone). A PANIC is acked `{ok:true}` without being queued again only while the previous one is still waiting in the
+  server's queue; once the host has taken it (`Service::panicHandedOut`, called where RemoteServer hands its queue to
+  the command hook), the next PANIC always goes, so a PANIC the page lost (reloading) is never masked. In practice:
+  copies queued in the same server turn collapse; the per-IP request limit bounds the rest. Page: a touch
+  within 100 ms of a scroll of the controls, or during which they scroll, is not a press (Q2); `#ctl` always overflows
+  by 1 px (Q1); `unpaired(token)` clears storage only when it still holds the failing token (Q4). The suite's page
+  cap is 40 KB (page 33.6 KB). hostkit-* 62 cases; test/phase2/remote 30/30.

@@ -31,7 +31,6 @@ struct Limits {
   double reqBurst = 60;
   std::int64_t dedupeMs = 30000;          // a repeated command id within this is answered, not run
   std::size_t dedupePerToken = 64;
-  std::int64_t panicCoalesceMs = 200;     // a PANIC this soon after the last one relayed is acked, not relayed (R7)
   std::size_t maxTrackedIps = 256;        // per-IP tables are capped (oldest entry dropped)
   std::size_t songNameMax = 80;           // code points shown on the page
 };
@@ -117,6 +116,13 @@ class Service {
   std::string viewJson() const;
 
   // ---- commands
+  /**
+   * The host took the queued bus commands (RemoteServer hands them to the main page). A PANIC that arrives while an
+   * earlier one is still queued is acked ok but not queued again (R7 / Q3): copies queued in the same server turn
+   * collapse; the per-IP request limit bounds the rest. A PANIC after the previous one reached the host always goes,
+   * even if that one was lost there (a page reloading).
+   */
+  void panicHandedOut() { panicQueued_ = false; }
   /** A page command body `{"cmd":"nextSong","id":"…"}` from a paired `token`. */
   CommandResult command(std::string_view token, std::string_view bodyJson);
 
@@ -160,7 +166,7 @@ class Service {
   std::uint64_t seq_ = 0;
   std::string viewBody_;  // the view without seq
   bool locked_ = false;
-  std::int64_t lastPanic_ = 0;  // when the last PANIC was relayed (0 = never)
+  bool panicQueued_ = false;  // a relayed PANIC the host hasn't taken yet (panicHandedOut)
 };
 
 /** Constant-time comparison of two strings (length leaks; content does not). */

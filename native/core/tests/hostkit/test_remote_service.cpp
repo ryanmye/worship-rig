@@ -347,7 +347,7 @@ TEST_SUITE("hostkit-remote-service") {
       CHECK_FALSE(l.bus);
       CHECK(l.replyJson == std::string(R"({"id":"l)") + c + R"(","ok":false,"error":"locked"})");
     }
-    r.t += 200;  // past the PANIC coalescing window (R7)
+    r.svc.panicHandedOut();  // the host took the first one (R7 / Q3)
     CommandResult p = r.svc.command(tok, cmd("panic", "p1"));
     CHECK(p.ok);
     CHECK(p.bus.value() == R"({"v":1,"type":"panic","via":"remote"})");
@@ -363,7 +363,6 @@ TEST_SUITE("hostkit-remote-service") {
     Limits l;
     l.cmdBurst = 3;
     l.cmdRatePerSec = 1;
-    l.panicCoalesceMs = 0;  // every PANIC relayed here (coalescing has its own test)
     Rig r(l);
     REQUIRE(r.svc.setState(state()));
     CHECK(r.svc.command("", cmd("panic", "x")).status == 401);
@@ -388,6 +387,7 @@ TEST_SUITE("hostkit-remote-service") {
     CHECK(limited.replyJson == R"({"id":"rx","ok":false,"error":"rate-limited"})");  // the page knows which press
     // UI skeptic N1: PANIC is exempt from the per-token bucket (idempotent; it must get through after a burst)
     for (int i = 0; i < 5; ++i) {
+      r.svc.panicHandedOut();  // each one taken by the host (coalescing has its own test)
       CommandResult p = r.svc.command(tok, cmd("panic", "p" + std::to_string(i)));
       CHECK(p.status == 200);
       CHECK(p.ok);
@@ -401,26 +401,28 @@ TEST_SUITE("hostkit-remote-service") {
     CHECK(r.svc.command(tok, cmd("nextSong", "rz")).ok);
   }
 
-  TEST_CASE("PANIC coalescing (UI skeptic R7): within 200 ms of the last relayed PANIC, acked ok but not relayed") {
+  TEST_CASE("PANIC coalescing (R7 / Q3): acked but not queued again only while the last one is still queued") {
     Rig r;
     const std::string a = r.pairOk();
     const std::string b = r.pairOk("192.168.1.21");
     CommandResult p1 = r.svc.command(a, cmd("panic", "c1"));
     CHECK(p1.ok);
     CHECK(p1.bus);
-    r.t += 199;
+    r.t += 5000;  // time doesn't matter: only whether the host took it
     CommandResult p2 = r.svc.command(b, cmd("panic", "c2"));  // another phone too: PANIC is global
     CHECK(p2.ok);
     CHECK(p2.status == 200);
     CHECK_FALSE(p2.bus);
     CHECK(p2.replyJson == R"({"id":"c2","ok":true})");
     CHECK(r.svc.command(b, cmd("panic", "c2")).repeated);  // and its id is remembered like any ok command
-    r.t += 1;  // 200 ms after the relayed one (the coalesced press doesn't extend the window)
-    CommandResult p3 = r.svc.command(a, cmd("panic", "c3"));
+    r.svc.panicHandedOut();
+    CommandResult p3 = r.svc.command(a, cmd("panic", "c3"));  // the previous one reached the host: this one goes
     CHECK(p3.bus);
+    r.svc.panicHandedOut();
+    CHECK(r.svc.command(a, cmd("panic", "c4")).bus);  // even 0 ms later (Q3: a lost first one isn't masked)
     REQUIRE(r.svc.setState(state()));
-    CHECK(r.svc.command(a, cmd("nextSong", "c4")).bus);  // other commands are not coalesced
-    CHECK(r.svc.command(a, cmd("nextSong", "c5")).bus);
+    CHECK(r.svc.command(a, cmd("nextSong", "c5")).bus);  // other commands are not coalesced
+    CHECK(r.svc.command(a, cmd("nextSong", "c6")).bus);
   }
 
   TEST_CASE("dedupe: 30 s and 64 ids per token") {

@@ -212,7 +212,12 @@ Known and accepted (UI skeptic nits, 2026-11-28):
   (CONTRACT_CHANGES "Remote lane: UI skeptic fixes"). Regression tests in `test/phase2/remote` for each.
 - **Round 2 (re-review R1–R11):** done: taps by finger identifier (R1), the document never scrolls (R2), PANIC
   tolerates a slide (R3), liveness by unanswered ping (R4), RigBus navigation identity (R5), retry window vs
-  dedupe checked (R6), the server coalesces PANICs within 200 ms (R7), R8–R11.
+  dedupe checked (R6), PANIC coalescing (R7, reworked in Q3), R8–R11.
+- **Follow-up (third review Q1–Q5):** the control box always overflows by 1 px (old iOS touch scrollers; Q1); a touch
+  that stops or rides a scroll of the controls presses nothing (Q2); PANIC copies queued in the same server turn
+  collapse, never one after the previous was handed to the host, and the per-IP request limit bounds the rest (Q3,
+  V1); a failing token clears storage only if storage
+  still holds it, else the page goes on with the newer one (Q4); the suite's page cap is 40 KB (Q5).
 - **Accepted:** N3, N6, N7, N8 (above).
 - **Mac-verify:** Swift (RigBus page hooks, the self-test's new checks) compiles only in CI `mac-check`; on a phone,
   the arrows draw as text (U+FE0E), the page itself never scrolls (Safari's bars stay put; only the controls scroll
