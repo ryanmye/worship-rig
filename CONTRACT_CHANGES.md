@@ -10624,3 +10624,32 @@ read, so packs made by 1.x or the CLI did not play in 2.0, and bank songs with `
     the same bounds at the same load, and the Release builds pass it.
   - Swift: tree-sitter-swift 0.7.4 parses all 14 `Shared/*.swift` files with 0 ERROR nodes (compiled only by CI
     mac-check).
+
+## n2-skeptic: realpath decoding, late launch scan, the listing checked against the web registry (review of lane N2)
+
+- **rig_hostkit `fsRealpath` decodes as Node (F4).** It returned raw bytes, while Node's `fsp.realpath` returns a
+  string decoded as UTF-8 (invalid bytes → U+FFFD).
+  - **What broke:** a pack link to a non-UTF-8 folder inside the root, or a root that is a link to one.
+    - server.js skips it silently (the decoded path's stat fails).
+    - hostkit scanned it and wrote invalid UTF-8 into the rescan answer (Swift JSONSerialization refuses it: "the
+      scan failed", no rig_set_paths) and into the core's manifest (yyjson refuses it: every `user:` sampler lost).
+  - **The fix:** decoding is the identity for valid UTF-8. N1's patch-pack parity is unchanged.
+  - **Parity `edge` tree:** + those two links, + a pack `Hash #2 50% ?q` with rels `p%20q#x?y` / `a%41/b#c.wav`.
+    The counts are now 20 instruments / 20 packs / 42 errors / 23 sample locations, still identical to server.js.
+  - **main and caps:** unchanged (88 / 146 / 409, 500 / 500 / 1).
+- **The page is asked to rescan after a late launch scan only when it can hear it (F2).**
+  - `RigSamples.lateRescanJS` polls `__rigShell.menuReady()` (250 ms, ≤ 30 s), then sends `menu('rescanUserSamples')`
+    once.
+  - Before, `menu()` dropped the id if the controller had not yet called `rig.onMenu`.
+- **`openDoc` name rule** is checked byte by byte (F3). ICU's `$` in `^[a-z0-9-]{1,64}$` also matched before a final
+  new-line.
+- **native-shell `40-samples.js` → `50-samples.js`** (F1): the remote lane's `40-bus.js` holds 40.
+- **The listing is checked against the web registry:** `test/unit/hostkit/samples-shape.test.mjs` (opt-in
+  `RIG_DEVHOST`).
+  - It compares rig-devhost's `get instruments` `user:` entries with app/js/engine's `InstrumentRegistry` on
+    server.js's scan of the same packs (build-engine-api.mjs's fields).
+  - The packs cover clamped release / gainTrim / widthDefault, a category group, an explicit group, decodeOpts, a
+    files map, MIDI-number notes, and `#` / `%` / `?` in folder names.
+  - **Result:** 5 of 5 deep-equal, and the whole list in the same order.
+- **ctest `hostkit-core`'s round trip** now runs under `…/Samples 漢 #1 50%/…`: `#` and `%` reach the core's path
+  join literally, and the sample sounds.
