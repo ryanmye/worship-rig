@@ -8,7 +8,8 @@
 //   applicationShouldTerminateAfterLastWindowClosed   true (1.x window-all-closed → quit), unless menu-bar mode keeps
 //                                               the app running without a window (lane N7 sets
 //                                               keepsRunningWithoutWindow)
-//   applicationShouldHandleReopen               a minimised window comes back; with no window SwiftUI opens one
+//   applicationShouldHandleReopen               a minimised window comes back; a closed one is opened afresh
+//                                               (openWindow), n5-skeptic S2
 //   applicationDidFinishLaunching               the Chrome window check, once, after the page has had time to load
 // The iPad has no delegate here: RigApp watches UIApplication's notifications itself (background → backup).
 #if os(macOS)
@@ -49,19 +50,31 @@ final class RigAppDelegate: NSObject, NSApplicationDelegate {
         host.app.prepareQuit { [weak self] outcome in
             guard let self else { return sender.reply(toApplicationShouldTerminate: outcome.proceed) }
             self.quitAsking = false
-            if outcome.proceed { self.quitApproved = true }
+            if outcome.proceed {
+                // n5-skeptic N2: only for this quit; if the system aborts it (another app cancels a logout), the
+                // next ⌘Q asks and backs up again
+                self.quitApproved = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.quitApproved = false }
+            }
             sender.reply(toApplicationShouldTerminate: outcome.proceed)
             // Cancel after the last window closed (the red button while recording): bring the window back, as 1.x
-            // kept it open (the page never went away: RigHost owns the web view)
-            if !outcome.proceed && host.webView.window == nil { self.openMain?() }
+            // kept it open (the page never went away: RigHost owns the web view). S2: the web view may still sit in
+            // the closed window, so ask RigApp, not `webView.window == nil`
+            if !outcome.proceed && host.app.mainWindowIsGone() { self.openMain?() }
         }
         return .terminateLater
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        guard !flag, let w = host?.webView.window else { return true } // no window: SwiftUI's WindowGroup opens one
-        if w.isMiniaturized { w.deminiaturize(nil) }
-        w.makeKeyAndOrderFront(nil)
+        guard !flag, let host else { return true }
+        if !host.app.mainWindowIsGone(), let w = host.webView.window {
+            if w.isMiniaturized { w.deminiaturize(nil) }
+            w.makeKeyAndOrderFront(nil)
+            return false
+        }
+        // closed (S2): a fresh window, which takes the web view over; without our way back, SwiftUI's default
+        guard let open = openMain else { return true }
+        open()
         return false
     }
 }

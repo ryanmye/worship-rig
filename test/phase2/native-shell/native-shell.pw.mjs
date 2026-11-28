@@ -112,8 +112,12 @@ function fakeShell(info) {
   } } } };
 }
 
-/** A page of the real app. `platform`: the native shell's ('macos' | 'ipados'), or null for plain Chrome. */
-async function openApp({ platform = 'macos', info = {} } = {}) {
+const N0_FLAGS = { menuOwnsShortcuts: false, keepsAwake: false };
+/**
+ * A page of the real app. `platform`: the native shell's ('macos' | 'ipados'), or null for plain Chrome. `flags`: the
+ * shell's menuOwnsShortcuts / keepsAwake (the N0 tests keep both false; the shipped Mac app has both true, lane N5).
+ */
+async function openApp({ platform = 'macos', info = {}, flags = N0_FLAGS } = {}) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await pinTheme(context, 'classic');
   await context.grantPermissions([...MIDI_PERMISSIONS], { origin });
@@ -130,8 +134,7 @@ async function openApp({ platform = 'macos', info = {} } = {}) {
     });
     await context.addInitScript(() => { delete Navigator.prototype.requestMIDIAccess; });
     await context.addInitScript(fakeShell, { ...INFO, ...info, platform });
-    await context.addInitScript({ content: documentStartScript({ platform, menuOwnsShortcuts: false,
-      keepsAwake: false }) });
+    await context.addInitScript({ content: documentStartScript({ platform, ...flags }) });
   }
   const page = await context.newPage();
   page.on('console', (m) => {
@@ -564,6 +567,82 @@ test('B2 (lane N3): exports during a recording go through rig.saveText: no downl
           .some((x) => /Imported 1 song/.test(x.textContent)));
       });
 
+    assert.deepEqual(a.errors, []);
+  } finally {
+    await a.context.close();
+  }
+});
+
+test('N5: the shipped Mac flags (menuOwnsShortcuts, keepsAwake): the menu owns ⌘E ⌘R ⌘. ⌘⇧F, the quit path, '
+  + 'window visibility', { timeout: 240000 }, async () => {
+  // n5-skeptic S3: the probe from the review, as a test. The app with the flags RigHost.shellConfig ships on the Mac
+  const asked = [];
+  const a = await openApp({ platform: 'macos', flags: { menuOwnsShortcuts: true, keepsAwake: true } });
+  try {
+    const flags = await a.ev(() => ({ menu: window.rig.menuOwnsShortcuts, awake: window.rig.keepsAwake,
+      stop: typeof window.__rigShell.stopRecording, state: typeof window.__rigShell.recordingState,
+      query: typeof window.__rigShell.quitQuery, quitStop: typeof window.__rigShell.quitStop,
+      visible: typeof window.__rigShell.windowVisible, wakeLock: (() => {
+        let st = null;
+        window.__rig.controller.onStatus((s) => { st = s; })();
+        return st ? st.wakeLock : null;
+      })() }));
+    assert.deepEqual(flags, { menu: true, awake: true, stop: 'function', state: 'function', query: 'function',
+      quitStop: 'function', visible: 'function', wakeLock: false }, 'keepsAwake: no navigator.wakeLock');
+    asked.push(...(await a.ev(() => window.__shell.calls.filter((m) => m === 'windowState'))));
+    assert.deepEqual(asked, ['windowState'], 'the page asked windowState once on load');
+
+    // ⌘E / ⌘R / ⌘. / ⌘⇧F: the page neither acts nor preventDefaults (the native menu does it, once)
+    const view0 = await a.ev(() => window.__rig.store.get().settings.view);
+    const keys = await a.ev(() => {
+      const out = [];
+      for (const [key, code, shiftKey] of [['e', 'KeyE', false], ['r', 'KeyR', false], ['.', 'Period', false],
+        ['F', 'KeyF', true]]) {
+        const ev = new KeyboardEvent('keydown', { key, code, metaKey: true, shiftKey, bubbles: true,
+          cancelable: true });
+        document.body.dispatchEvent(ev);
+        out.push(ev.defaultPrevented);
+      }
+      return { out, view: window.__rig.store.get().settings.view, rec: window.__rigShell.recording() };
+    });
+    assert.deepEqual(keys, { out: [false, false, false, false], view: view0, rec: false });
+
+    // the menu's id toggles once
+    await a.ev(() => window.__rigShell.menu('toggleView'));
+    await a.until((v) => window.__rig.store.get().settings.view !== v, view0);
+    await a.ev(() => window.__rigShell.menu('toggleView'));
+    await a.until((v) => window.__rig.store.get().settings.view === v, view0);
+
+    // quitQuery (the pristine case is controller-tested: the view toggles above already touched the store)
+    const q0 = JSON.parse(await a.ev(() => window.__rigShell.quitQuery()));
+    assert.deepEqual({ ...q0, library: undefined }, { hooked: true, recording: false, state: 'idle',
+      library: undefined });
+    await a.ev(() => window.__rig.store.set('song.tempo', 93));
+    await a.until(() => typeof JSON.parse(window.__rigShell.quitQuery()).library === 'string');
+
+    // rig:window-visible → <html data-window-hidden>, both ways
+    const vis = await a.ev(() => {
+      window.__rigShell.windowVisible(false);
+      const hidden = document.documentElement.hasAttribute('data-window-hidden');
+      window.__rigShell.windowVisible(true);
+      return [hidden, document.documentElement.hasAttribute('data-window-hidden')];
+    });
+    assert.deepEqual(vis, [true, false]);
+
+    // quitStop: nothing recording; then a real (MockNative) take: quitQuery says recording, quitStop stops it
+    assert.deepEqual(JSON.parse(await a.ev(() => window.__rigShell.quitStop(500))), { stopped: true,
+      recording: false });
+    const r = await a.ev(async () => {
+      await window.__rig.controller.record();
+      const t = Date.now();
+      while (!window.__rigShell.recording() && Date.now() - t < 4000) await new Promise((x) => setTimeout(x, 50));
+      const q = JSON.parse(window.__rigShell.quitQuery());
+      const s = JSON.parse(await window.__rigShell.quitStop(3000));
+      return { q: q.recording, state: q.state, s, after: window.__rigShell.recording(),
+        idle: window.__rig.recorder.state };
+    });
+    assert.deepEqual(r, { q: true, state: 'recording', s: { stopped: true, recording: false }, after: false,
+      idle: 'idle' });
     assert.deepEqual(a.errors, []);
   } finally {
     await a.context.close();

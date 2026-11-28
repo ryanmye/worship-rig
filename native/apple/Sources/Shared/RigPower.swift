@@ -5,11 +5,15 @@
 //   display  the app runs (1.x parity: Electron's powerSaveBlocker 'prevent-display-sleep' for the app's whole life,
 //            main.js:2071). macOS: IOPM assertion PreventUserIdleDisplaySleep "Worship Rig" (also keeps the system
 //            awake). iPad: UIApplication.isIdleTimerDisabled (the screen does not dim during a set).
-//   remote   the browser remote is on (RigBus). macOS: PreventUserIdleSystemSleep "Worship Rig remote": the display may
-//            sleep and the screen may lock (the trusted remote works through both, D49), the Mac stays reachable.
-//            The iPad serves no remote, so nothing.
-//   any      ProcessInfo activity [.userInitiated, .latencyCritical]: no App Nap timer coalescing while a reason is
-//            held (the page's timers and the bus would otherwise drift when the window is hidden, finding 9).
+//   remote   the browser remote is on (RigBus). macOS: PreventUserIdleSystemSleep "Worship Rig remote": the Mac stays
+//            reachable from the phones. Today `display` (held for the app's life) already keeps the system awake, so
+//            this adds nothing yet; it is kept as its own reason so the remote stays right if keeping the display
+//            awake ever becomes a setting or stops while hidden (n5-skeptic N5). Neither stops a manual screen lock;
+//            the trusted remote works through it (D49). The iPad serves no remote, so nothing.
+//   any      ProcessInfo activity [.userInitiated] (it includes idleSystemSleepDisabled): no App Nap timer coalescing
+//            while a reason is held (the page's timers and the bus would otherwise drift when the window is hidden,
+//            finding 9). Not .latencyCritical: audio runs on its own real-time thread, and 1.x had nothing like it
+//            for the app's whole life (n5-skeptic N5).
 // A closed lid on battery sleeps anyway [U]. Main thread only (like everything the shell features do).
 import Foundation
 #if os(macOS)
@@ -68,7 +72,7 @@ final class RigPower {
         #endif
         let any = display || system
         if any && activity == nil {
-            activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical],
+            activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated],
                                                              reason: "Worship Rig is ready to play")
         } else if !any, let a = activity {
             ProcessInfo.processInfo.endActivity(a)

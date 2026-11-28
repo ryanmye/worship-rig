@@ -673,12 +673,15 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     File › Import Library Backup… (⇧⌘I).
   - **No shortcut acts twice**: ⌘R once starts and once stops a recording; ⌘E once toggles Perform / Edit (also with
     the cursor in a text field: the menu acts, as 1.x); ⌘. panics; ⌘⇧F fades out; ⌘→ / ⌘← change the song but move the
-    cursor inside a text field. Note whether the Edit menu still has a Find submenu (it was removed so ⌘E is ours) and
-    whether Cut / Copy / Paste / Undo work in a song name.
+    cursor inside a text field. Holding ⌘R or ⌘E acts once (repeats are ignored). The Edit menu has no Find submenu
+    (removed so ⌘E is ours) but has Spelling and Grammar, Substitutions, Transformations and Speech: select a song
+    name and try Speech › Start Speaking and Transformations › Make Upper Case (note any item that does nothing);
+    Cut / Copy / Paste / Undo work in a song name.
   - **Quit while recording**: REC, then ⌘Q: "A recording is in progress." Cancel keeps recording; ⌘Q again › Stop
     Recording and Quit: the app quits, the WAV in Music › Worship Rig plays to the end, and a new `rig-*.json` is in
     `~/Library/Application Support/Worship Rig Native/backups` (after an edit; a pristine library writes none). The
-    same with the window's red close button (the window may go first; Cancel brings it back).
+    same with the window's red close button (the window may go first; Cancel brings it back, and so does a Dock
+    click after a Cancel).
   - Close the window (not recording): the app quits. Minimise it, click the Dock icon: it comes back.
   - **Display stays on**: `pmset -g assertions | grep -i "worship"` shows "Worship Rig" (PreventUserIdleDisplaySleep)
     while the app runs; Settings › Remote on adds "Worship Rig remote" (PreventUserIdleSystemSleep), off removes it.

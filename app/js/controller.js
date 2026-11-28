@@ -1791,7 +1791,8 @@ export function createController(o) {
         else nextSong();
         return;
       }
-      if (menuOwnsShortcuts) return; // the app menu owns ⌘. ⌘E ⌘R ⌘⇧F (Electron; native once lane N5 binds them)
+      // the app menu owns ⌘. ⌘E ⌘R ⌘⇧F (Electron; the native Mac app's RigMenus since lane N5; not the iPad's)
+      if (menuOwnsShortcuts) return;
       const k = String(e.key || '').toLowerCase();
       if (e.repeat) return;
       if (k === '.') {
@@ -3869,9 +3870,16 @@ export function createController(o) {
     };
     // lane N5: the native shell's "Stop Recording and Quit" waits on this (recorder.stop() resolves once the core has
     // closed the WAV) before it lets the app quit. Electron's main.js closes its own streams, so its hook is unchanged.
+    // n5-skeptic S1: recordingState too, so a take that is still starting or stopping also counts at quit
+    // (isRecording is only 'recording').
     if (nativeShell && !isElectron) {
       hook.stopRecording = () => (recorder && recorder.isRecording && typeof recorder.stop === 'function'
         ? recorder.stop() : null);
+      hook.recordingState = () => {
+        if (!recorder) return 'idle';
+        if (typeof recorder.state === 'string') return recorder.state;
+        return recorder.isRecording ? 'recording' : 'idle';
+      };
     }
     if (isElectron) {
       globalThis.__rigShell = hook;

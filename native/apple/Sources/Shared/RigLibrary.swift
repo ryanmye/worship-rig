@@ -31,6 +31,9 @@ enum RigBackups {
     /// app/js/store.js `SCHEMA`: a newer file is never offered by latestAnywhere (test/unit/selftest checks the pair).
     static let maxSchema = 2
     private static let nameRE = try! NSRegularExpression(pattern: #"^rig-\d{8}-\d{6}(-\d+)?\.json$"#)
+    /// The one queue every backup read and write runs on (RigLibrary, and lane N5's quit / background backups:
+    /// n5-skeptic N3, so two writes in the same second never race for one `rig-<stamp>.json` name).
+    static let io = DispatchQueue(label: "rig.library.io", qos: .utility)
 
     struct Entry { let url: URL; let mtime: Date }
 
@@ -177,7 +180,7 @@ final class RigLibrary: NSObject, RigShellFeature {
     var persistAnswer = true
     /// Non-nil: every dialog of this class is answered with this value instead of being shown (self-test, E4).
     var autoAnswer: Bool?
-    private let io = DispatchQueue(label: "rig.library.io", qos: .utility)
+    private let io = RigBackups.io
     private static let migrationKey = "rig.electronImportAnswered.v1"
     #if os(iOS)
     private var pickerDelegate: PickerDelegate?

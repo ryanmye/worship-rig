@@ -162,7 +162,7 @@ test('native (lane N5): the quit path through 35-app.js: quitQuery, then quitSto
   };
   const { ctl, store } = await setup({ rig, recorder });
   assert.equal(typeof shell.stopRecording, 'function', 'merged for the native shell');
-  assert.deepEqual(JSON.parse(shell.quitQuery()), { hooked: true, recording: false, library: null });
+  assert.deepEqual(JSON.parse(shell.quitQuery()), { hooked: true, recording: false, state: 'idle', library: null });
   store.set('song.tempo', 97);
   await tick();
   recorder.isRecording = true;
@@ -176,6 +176,26 @@ test('native (lane N5): the quit path through 35-app.js: quitQuery, then quitSto
   assert.equal(stops, 1);
   ctl.dispose();
   assert.equal(shell.stopRecording, undefined, 'removed with the controller’s other members');
+  assert.equal(shell.recordingState, undefined);
   assert.deepEqual(JSON.parse(await shell.quitStop(50)), { stopped: false, recording: false,
     error: 'no stopRecording' });
+});
+
+test('native (n5-skeptic S1): a take still starting or stopping counts as recording at quit', async () => {
+  const rig = nativeRig({ platform: 'macos', menuOwnsShortcuts: true, keepsAwake: true });
+  const shell = globalThis.__rigShell;
+  const recorder = {
+    state: 'starting',
+    get isRecording() { return this.state === 'recording'; },
+    stop: async () => {},
+  };
+  const { ctl } = await setup({ rig, recorder });
+  assert.equal(shell.recording(), false, 'isRecording is only "recording"');
+  assert.equal(JSON.parse(shell.quitQuery()).recording, true);
+  recorder.state = 'stopping';
+  assert.equal(JSON.parse(shell.quitQuery()).state, 'stopping');
+  assert.equal(JSON.parse(shell.quitQuery()).recording, true);
+  recorder.state = 'idle';
+  assert.equal(JSON.parse(shell.quitQuery()).recording, false);
+  ctl.dispose();
 });

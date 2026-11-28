@@ -64,17 +64,28 @@ test('on load: asks windowState once; a hidden window is told to the new page, a
 test('quitQuery: JSON text; no controller yet → hooked false; throwing members are reported', () => {
   const { win } = loadShell({ pre: withDom });
   const s = win.__rigShell;
-  assert.deepEqual(JSON.parse(s.quitQuery()), { hooked: false, recording: false, library: null });
+  assert.deepEqual(JSON.parse(s.quitQuery()), { hooked: false, recording: false, state: null, library: null });
   s.recording = () => true;
   s.library = () => '{"songs":{}}';
-  assert.deepEqual(JSON.parse(s.quitQuery()), { hooked: true, recording: true, library: '{"songs":{}}' });
+  assert.deepEqual(JSON.parse(s.quitQuery()), { hooked: true, recording: true, state: null,
+    library: '{"songs":{}}' });
+  // n5-skeptic S1: a take that is starting or stopping counts (recording() is only 'recording')
+  s.recording = () => false;
+  for (const [st, busy] of [['starting', true], ['stopping', true], ['recording', true], ['idle', false],
+    ['unavailable', false]]) {
+    s.recordingState = () => st;
+    const q = JSON.parse(s.quitQuery());
+    assert.equal(q.recording, busy, st);
+    assert.equal(q.state, st);
+  }
+  delete s.recordingState;
   s.library = () => '{}'; // main.js: library.length > 2
   assert.equal(JSON.parse(s.quitQuery()).library, null);
   s.library = () => ({ not: 'text' });
   assert.equal(JSON.parse(s.quitQuery()).library, null);
   s.recording = () => { throw new Error('r'); };
   s.library = () => { throw new Error('l'); };
-  assert.deepEqual(JSON.parse(s.quitQuery()), { hooked: true, recording: false, library: null,
+  assert.deepEqual(JSON.parse(s.quitQuery()), { hooked: true, recording: false, state: null, library: null,
     error: 'recording: r; library: l' });
 });
 
@@ -94,8 +105,16 @@ test('quitStop: waits for stopRecording, caps the wait, reports errors; never re
   assert.deepEqual(JSON.parse(await s.quitStop(1000)), { stopped: false, recording: true, error: 'disk full' });
   s.stopRecording = () => { throw new Error('sync'); };
   assert.deepEqual(JSON.parse(await s.quitStop(1000)), { stopped: false, recording: true, error: 'sync' });
+  // n5-skeptic S1: resolved with an error (a bridge timeout: the recorder goes idle anyway) is NOT stopped, so Swift
+  // has the core close the file
   s.stopRecording = async () => { rec = false; return { error: 'short write' }; };
-  assert.deepEqual(JSON.parse(await s.quitStop()), { stopped: true, recording: false, error: 'short write' });
+  assert.deepEqual(JSON.parse(await s.quitStop()), { stopped: false, recording: false, error: 'short write' });
+  // still stopping afterwards: not stopped
+  let st = 'recording';
+  s.recordingState = () => st;
+  s.stopRecording = async () => { st = 'stopping'; return {}; };
+  assert.deepEqual(JSON.parse(await s.quitStop(1000)), { stopped: false, recording: true });
+  delete s.recordingState;
   rec = true;
   s.stopRecording = async () => null; // said done but still recording: not stopped
   assert.equal(JSON.parse(await s.quitStop(1000)).stopped, false);
@@ -154,8 +173,18 @@ test('RigMenus: every 1.x Rig / App menu item that sends an id, with its 1.x sho
     assert.equal(by[id].key, k, `${id} key`);
     assert.deepEqual(by[id].mods, [...mods].sort(), `${id} modifiers`);
   }
-  assert.match(by.nextSong.title, /⌘→/, 'shown, not bound: text fields keep ⌘→ (REVIEW 1.17)');
-  assert.match(by.prevSong.title, /⌘←/);
+  // shown, not bound: text fields keep ⌘→ (REVIEW 1.17); the hint is added to the Mac's titles only (n5-skeptic N7)
+  const swiftSrc = fs.readFileSync(path.join(SWIFT, 'RigMenus.swift'), 'utf8');
+  assert.match(swiftSrc, /static let hints: \[String: String\] = \["nextSong": "⌘→", "prevSong": "⌘←"\]/);
+  assert.equal(by.nextSong.title, 'Next Song');
+  assert.equal(by.prevSong.title, 'Previous Song');
+  // n5-skeptic N1 / S5: repeats ignored; the Edit menu keeps Speech (1.x) without Find
+  assert.match(swiftSrc, /e\.type == \.keyDown, e\.isARepeat \{ return \}/);
+  assert.match(swiftSrc, /CommandGroup\(replacing: \.textEditing\) \{ RigTextCommands\(\) \}/);
+  for (const sel of ['startSpeaking:', 'stopSpeaking:', 'showGuessPanel:', 'orderFrontSubstitutionsPanel:']) {
+    assert.ok(swiftSrc.includes(`send("${sel}")`), sel);
+  }
+  assert.ok(!/Find/.test(swiftSrc.slice(swiftSrc.indexOf('struct RigTextCommands'))), 'no Find item');
   const handled = pageIds();
   for (const r of rows.filter((x) => x.kind === 'page')) assert.ok(handled.has(r.id), `the page handles ${r.id}`);
   // the native ones: 1.x items that main.js did itself

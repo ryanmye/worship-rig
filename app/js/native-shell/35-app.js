@@ -5,11 +5,15 @@
 //                                       (main.js listens, as for Electron's preload). The page starts out visible, so
 //                                       a first `true` sends nothing; `force` re-sends the current value.
 //   __rigShell.quitQuery()              Swift asks before the app quits (and the iPad when it goes to the background):
-//                                       JSON text {hooked, recording, library, error?}. `library` is the controller's
-//                                       libraryJSON() or null (pristine / secondary / not booted yet): 1.x finishClose.
+//                                       JSON text {hooked, recording, state, library, error?}. `recording`: a take
+//                                       that is starting, recording or stopping (the controller's recordingState(),
+//                                       n5-skeptic S1; else recording()). `library` is the controller's libraryJSON()
+//                                       or null (pristine / secondary / not booted yet): 1.x finishClose.
 //   __rigShell.quitStop(timeoutMs)      after "Stop Recording and Quit": awaits the controller's stopRecording()
 //                                       (resolves once the core has closed the WAV). Resolves with JSON text
 //                                       {stopped, recording, error?}; never rejects; at most timeoutMs (default 3 s).
+//                                       stopped: no error and nothing busy afterwards (a stop that resolved with an
+//                                       error is not stopped: Swift then has the core close the file, S1).
 //   on load                             asks the shell `windowState` once: a page (re)loaded while the window is
 //                                       hidden or minimised hears it (Swift's own events only come on a change).
 (function () {
@@ -34,13 +38,20 @@
     return true;
   };
 
+  var BUSY = { starting: true, recording: true, stopping: true };
+  var stateNow = function () {
+    return typeof shell.recordingState === 'function' ? String(shell.recordingState()) : null;
+  };
   var recordingNow = function () {
+    var st = stateNow();
+    if (st !== null) return BUSY[st] === true;
     return typeof shell.recording === 'function' && !!shell.recording();
   };
 
   shell.quitQuery = function () {
-    var out = { hooked: typeof shell.recording === 'function', recording: false, library: null };
+    var out = { hooked: typeof shell.recording === 'function', recording: false, state: null, library: null };
     try {
+      out.state = stateNow();
       out.recording = recordingNow();
     } catch (e) {
       out.error = 'recording: ' + errText(e);
@@ -78,7 +89,8 @@
         return finish(false, errText(e));
       }
       Promise.resolve(p).then(function (r) {
-        finish(true, r && r.error ? String(r.error) : null);
+        var err = r && r.error ? String(r.error) : null;
+        finish(!err, err);
       }, function (e) {
         finish(false, errText(e));
       });

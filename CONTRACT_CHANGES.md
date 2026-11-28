@@ -10765,3 +10765,29 @@ Files: `app/js/native-shell/35-app.js` (new), `app/js/controller.js` (quit hook)
 - Numbers (Linux, node 22): test/unit/native-shell 7 new tests (`app.test.mjs`), 2 new controller tests
   (`test/phase1/shell/native-shell.test.mjs`), `appProbe` in `test/unit/selftest`; files.test's listener count now
   ignores 35-app.js's `load` listener.
+
+## n5-skeptic: the quit path never leaves a take open; window reopen; Edit menu (review of lane N5)
+
+- **S1** `RigApp.finishQuit` always posts the core's `rec stop` before the reply and waits until the core's `rec`
+  event says stopped (≤ 1 s, at least 0.3 s), whatever the page said. `__rigShell.quitQuery().recording` now means a
+  take that is starting, recording or stopping: the controller's native-only hook gains **`recordingState()`** (the
+  recorder's `state`), and the query gains `state`. `quitStop` reports `stopped: false` when `stop()` resolved with
+  an `error` or something is still busy afterwards.
+- **S4** Swift follows the core's own recording state from the `rec` events it hands to the page
+  (`RigApp.sawCoreEvents`, called in `RigHost.flush`; only texts holding `"ev":"rec"` are parsed): a hung page still
+  gets "A recording is in progress", and Stop then goes straight to the core.
+- **S2** `RigApp.mainWindowIsGone()` (the window SwiftUI closed, from `willClose`, or one neither on screen nor in the
+  Dock) decides both the Cancel-after-close reopen and the Dock reopen, which now opens a fresh window
+  (`openWindow(id: "main")`) instead of fronting a closed one.
+- **S5** the Edit menu gets back what `.textEditing` held, without Find: Spelling and Grammar (Show, Check Document
+  Now), Substitutions (Show Substitutions), Transformations, Speech (1.x's editMenu had Speech), sent down the
+  responder chain to the WKWebView. On/off toggles stay in their panels (a SwiftUI button has no check mark). The
+  iPad drops `.textEditing` too (N8, UIKit's Find ⌘E [U]).
+- Nits: held-key repeats of a menu shortcut are ignored (N1); `quitApproved` lasts 2 s (N2: an aborted logout asks
+  again); every backup write runs on the one `RigBackups.io` queue (N3; RigLibrary's io is that queue); the iPad's
+  background backup is at most one per 120 s and only when the library changed (N4); RigPower's activity is
+  `.userInitiated` only (no `.latencyCritical`) and the `remote` reason's comment says why it is kept although
+  `display` already keeps the system awake (N5); controller.js's shortcut comment updated (N6); the ⌘→ / ⌘← hints
+  are added to the Mac's titles from `RigMenus.hints`, not stored in the table, and never on the iPad (N7).
+- **S3** test/phase2/native-shell: a test with the shipped Mac flags (menu owns ⌘E ⌘R ⌘. ⌘⇧F, `toggleView` once,
+  `windowState` asked once on load, no wake lock, quitQuery / windowVisible / quitStop on a MockNative take).

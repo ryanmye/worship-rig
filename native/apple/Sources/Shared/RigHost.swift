@@ -375,6 +375,7 @@ final class RigHost: NSObject, ObservableObject {
         pumpLock.unlock()
         guard !batch.isEmpty else { return }
         selfTest?.incoming?(batch)
+        app.sawCoreEvents(batch) // lane N5 (n5-skeptic S4): the core's own recording state, for the quit question
         // each entry is a message object or an array of them: nested arrays are flattened by BridgeLink._receive
         let js = "window.__rigNative.receive([\(batch.joined(separator: ","))]);"
         webView.evaluateJavaScript(js) { _, error in

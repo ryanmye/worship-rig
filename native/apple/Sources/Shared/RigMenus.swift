@@ -7,11 +7,16 @@
 //   shell  done here, as main.js did itself (folders, docs, the backup confirm, Reload Window)
 //
 // Shortcuts: on the Mac the menu binds ⌘. ⌘⇧F ⌘E ⌘R ⌘, and RigHost.shellConfig says menuOwnsShortcuts, so the page's
-// keydown handler leaves them alone (controller.js) and a press acts once. ⌘→ / ⌘← stay the page's (text fields keep
-// their arrows, REVIEW 1.17): the titles show them, nothing is bound (1.x registerAccelerator:false). On the iPad the
+// keydown handler leaves them alone (controller.js) and a press acts once; a held key's repeats are ignored
+// (n5-skeptic N1: the page had an e.repeat guard). ⌘→ / ⌘← stay the page's (text fields keep their arrows, REVIEW
+// 1.17): nothing is bound (1.x registerAccelerator:false), and as SwiftUI cannot show a shortcut it does not bind,
+// the Mac's titles carry the hint (`hints`; n5-skeptic N7: not in the table, not on the iPad). On the iPad the
 // page keeps its keys (menuOwnsShortcuts false), so those four are listed without a shortcut (the ⌘-hold HUD and the
 // iPadOS menu bar list the commands); the Mac-only items (Finder folders, Reload, Help docs) are not there.
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 struct RigMenuItem {
     enum Kind {
@@ -47,8 +52,8 @@ enum RigMenus {
             RigMenuItem(id: "fadeOutAll", title: "Fade Out All", key: "f", mods: [.command, .shift], kind: .page),
         ],
         [
-            RigMenuItem(id: "nextSong", title: "Next Song   ⌘→", key: nil, mods: [], kind: .page),
-            RigMenuItem(id: "prevSong", title: "Previous Song   ⌘←", key: nil, mods: [], kind: .page),
+            RigMenuItem(id: "nextSong", title: "Next Song", key: nil, mods: [], kind: .page),
+            RigMenuItem(id: "prevSong", title: "Previous Song", key: nil, mods: [], kind: .page),
         ],
         [
             RigMenuItem(id: "toggleView", title: "Perform / Edit", key: "e", mods: [.command], kind: .page),
@@ -88,6 +93,16 @@ enum RigMenus {
 
     static var all: [RigMenuItem] { app + file + rig.flatMap { $0 } + view + help }
 
+    /// Shortcuts the page handles that the menu shows but does not bind (Mac titles only).
+    static let hints: [String: String] = ["nextSong": "⌘→", "prevSong": "⌘←"]
+
+    static func title(_ item: RigMenuItem) -> String {
+        #if os(macOS)
+        if let h = hints[item.id] { return "\(item.title)   \(h)" }
+        #endif
+        return item.title
+    }
+
     /// The keys the page handles itself unless the shell's menu owns them (controller.js onKeyDown).
     static let pageHandledIds: Set<String> = ["panic", "fadeOutAll", "toggleView", "record"]
 
@@ -113,6 +128,10 @@ enum RigMenus {
     /// What a menu item does (main thread). The self-test calls this too.
     static func perform(_ id: String, host: RigHost) {
         guard let entry = Self.item(id) else { return NSLog("rig menu: unknown item %@", id) }
+        #if os(macOS)
+        // N1: a held ⌘R / ⌘E would record / toggle again on every repeat (isARepeat is only valid on key events)
+        if let e = NSApp.currentEvent, e.type == .keyDown, e.isARepeat { return }
+        #endif
         if entry.kind == .page { return host.library.emitMenu(id) }
         switch id {
         case "importLibraryBackup":
@@ -156,7 +175,11 @@ struct RigCommands: Commands {
         #if os(macOS)
         CommandGroup(replacing: .newItem) {} // one window: it holds the one WKWebView
         // SwiftUI's Find submenu ("Use Selection for Find" ⌘E) would take Perform / Edit's key, and nothing in the
-        // WKWebView answers it (no find bar): the group goes, Cut / Copy / Paste / Undo (.pasteboard, .undoRedo) stay
+        // WKWebView answers it (no find bar). The group goes; the rest of it comes back without Find (n5-skeptic S5:
+        // 1.x's Edit menu had Speech). Cut / Copy / Paste / Undo (.pasteboard, .undoRedo) are untouched.
+        CommandGroup(replacing: .textEditing) { RigTextCommands() }
+        #else
+        // N8 [U]: UIKit's Find ("Use Selection for Find" ⌘E) could take ⌘E from the page while text is selected
         CommandGroup(replacing: .textEditing) {}
         #endif
         CommandGroup(replacing: .appSettings) { items(RigMenus.app) }
@@ -187,10 +210,41 @@ struct RigCommands: Commands {
     @ViewBuilder
     private func button(_ item: RigMenuItem) -> some View {
         if let k = RigMenus.shortcut(item) {
-            Button(item.title) { RigMenus.perform(item.id, host: host) }
+            Button(RigMenus.title(item)) { RigMenus.perform(item.id, host: host) }
                 .keyboardShortcut(k, modifiers: item.mods)
         } else {
-            Button(item.title) { RigMenus.perform(item.id, host: host) }
+            Button(RigMenus.title(item)) { RigMenus.perform(item.id, host: host) }
         }
     }
 }
+
+#if os(macOS)
+/// What SwiftUI's `.textEditing` group held, without Find (n5-skeptic S5): Spelling and Grammar, Substitutions,
+/// Transformations, Speech, each sent down the responder chain to the focused WKWebView as AppKit's own items do
+/// (it answers these selectors [U]). The on/off toggles (Check Spelling While Typing, Smart Quotes, …) are left to
+/// their panels, which show their state: a SwiftUI button here could not show a check mark.
+struct RigTextCommands: View {
+    var body: some View {
+        Menu("Spelling and Grammar") {
+            Button("Show Spelling and Grammar") { send("showGuessPanel:") }
+            Button("Check Document Now") { send("checkSpelling:") }
+        }
+        Menu("Substitutions") {
+            Button("Show Substitutions") { send("orderFrontSubstitutionsPanel:") }
+        }
+        Menu("Transformations") {
+            Button("Make Upper Case") { send("uppercaseWord:") }
+            Button("Make Lower Case") { send("lowercaseWord:") }
+            Button("Capitalize") { send("capitalizeWord:") }
+        }
+        Menu("Speech") {
+            Button("Start Speaking") { send("startSpeaking:") }
+            Button("Stop Speaking") { send("stopSpeaking:") }
+        }
+    }
+
+    private func send(_ name: String) {
+        _ = NSApp.sendAction(Selector(name), to: nil, from: nil)
+    }
+}
+#endif

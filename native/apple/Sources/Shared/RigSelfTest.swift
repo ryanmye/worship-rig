@@ -45,8 +45,10 @@
 //              table binds ⌘. ⌘⇧F ⌘E ⌘R ⌘,; RigMenus.perform("panic") (what Rig › Panic runs) reaches the page's onMenu
 //              and the core gets the page's `play panic`. The SwiftUI menu bar itself is not built here (no app scene)
 //   quit       (lane N5) RigApp.prepareQuit with a recording running: answered Cancel, the app would stay and the take
-//              keeps going; answered "Stop Recording and Quit", the page stops it (the WAV is in <temp>/Recordings) and
-//              the last library backup is written. Nothing quits. Required only when the recording started
+//              keeps going (Swift also saw it in the core's `rec` events); answered "Stop Recording and Quit", the page
+//              stops it (the WAV is in <temp>/Recordings), the last library backup is written, the core's `rec stop`
+//              is posted anyway and the core is idle before the reply. Nothing quits. Required only when the
+//              recording started
 //   window     (lane N5, not required) the window ordered out: the page hears rig:window-visible false and its 100 ms
 //              timer keeps ticking ("window-timers", inactiveSchedulingPolicy .none); ordered in again: true
 //   midi       (not required) the CoreMIDI client was created
@@ -1226,9 +1228,12 @@ final class RigSelfTestRunner {
                             }.max() ?? 0
                             let backup = quit.backupPath ?? ""
                             let backupOK: Bool = !backup.isEmpty && fm.fileExists(atPath: backup)
+                            // n5-skeptic S4: Swift knew of the take from the core's own `rec` events too; S1: the
+                            // core's `rec stop` went out anyway, and the core said stopped before the reply
                             let cancelOK: Bool = !cancel.proceed && cancel.asked && cancel.recording && kept
+                                && cancel.coreRecording
                             let quitOK: Bool = quit.proceed && quit.asked && quit.stopped == true && stoppedNow
-                                && size > 44
+                                && size > 44 && quit.coreStopPosted && !quit.coreRecordingAtExit
                             let quitInfo: [String: Any] = ["cancel": cancel.dict, "quit": quit.dict, "wavs": wavs,
                                                            "wavBytes": size]
                             report.set("quit", quitInfo)
@@ -1237,7 +1242,9 @@ final class RigSelfTestRunner {
                             var detail = "Cancel: stays \(!cancel.proceed), asked \(cancel.asked), still recording "
                             detail += "\(kept); Stop Recording and Quit: proceeds \(quit.proceed), stopped "
                             detail += "\(stoppedWord), page idle \(stoppedNow), "
-                            detail += "new WAV \(size) bytes, last backup \(backupWord)"
+                            detail += "new WAV \(size) bytes, last backup \(backupWord); core: recording seen "
+                            detail += "\(cancel.coreRecording), rec stop posted \(quit.coreStopPosted), still "
+                            detail += "recording at the reply \(quit.coreRecordingAtExit)"
                             report.check("quit", cancelOK && quitOK && backupOK, ms: ms(since: t), detail)
                             stepWindow()
                         }
