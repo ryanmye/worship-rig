@@ -883,15 +883,15 @@ final class RigSelfTestRunner {
                 // the note: a baseline first (the song's drone or a tail may sound), then C4 on the new sampler
                 _ = host.nullSinkPeak(reset: true)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in
-                    let floor = host.nullSinkPeak(reset: true)
+                    let quiet = host.nullSinkPeak(reset: true)
                     let on = #"[{"v":1,"op":"play","e":"input"},{"v":1,"op":"play","e":"on","n":60,"vel":110}]"#
                     host.post(Data(on.utf8))
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [self] in
                         let peak = host.nullSinkPeak(reset: false)
                         host.post(Data(#"{"v":1,"op":"play","e":"off","n":60}"#.utf8))
-                        let finite: Bool = peak.isFinite && floor.isFinite
+                        let finite: Bool = peak.isFinite && quiet.isFinite
                         let db: Double = finite && peak > 0 ? 20 * log10(Double(peak)) : -200
-                        let floorDb: Double = finite && floor > 0 ? 20 * log10(Double(floor)) : -200
+                        let floorDb: Double = finite && quiet > 0 ? 20 * log10(Double(quiet)) : -200
                         let louder: Bool = finite && db > -100 && db > floorDb + 3
                         let note: [String: Any] = ["peakDb": (db * 10).rounded() / 10,
                                                    "floorDb": (floorDb * 10).rounded() / 10]

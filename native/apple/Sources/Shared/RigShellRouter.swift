@@ -80,7 +80,8 @@ final class RigInfo: RigShellFeature {
         #if os(macOS)
         return RigPaths.userSamplesHome.path
         #else
-        return RigPaths.userSamplesShownName == nil ? RigPaths.userSamplesHome.path : NSNull()
+        if RigPaths.userSamplesShownName == nil { return RigPaths.userSamplesHome.path }
+        return NSNull()
         #endif
     }
 
