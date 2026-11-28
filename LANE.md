@@ -26,10 +26,9 @@ native/core/build-s2-{gcc,clang} (+ asan), deleted at the end. Probe logs: .prob
 - [ ] 5. Report below, tip SHA; delete build dirs
 
 ## Next step
-4. Done: g++ Release ctest (core3 passes on retry at load 2: 18.9 s), clang++-20 Release -Werror ctest 94/95
-   (golden.touch skipped as on base), golden-out of both byte-identical to the base g++ renders. Running: ASan+UBSan
-   (g++, native/core/build-s2-asan, log .probe/final-asan-ctest.log). Then gates shell-unit,unit,native-shell,settings
-   one at a time, report, delete build-s2-asan.
+4. Native done: ASan+UBSan (g++) ctest 94/95 (golden.touch skipped), its golden-out byte-identical too. Build dirs
+   deleted. Now gates (RESUMABLE "Gate scope": settings.js -> settings, native-shell; native-shell/20-info.js ->
+   unit, native-shell; + shell-unit): `node tools/cloud/gates.mjs unit,shell-unit,native-shell,settings`. Then report.
 
 ## Findings / notes
 - LIC-F2 probe (/home/claude/scratch/small2/probe.cpp, logs in .probe/probe-{gcc,clang}-1.log): 400,239,884 inputs
