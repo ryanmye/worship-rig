@@ -151,6 +151,7 @@ TEST_SUITE("kbd") {
     k.inputs(R"([{"keyboard":"FP-10"},null])");
     k.off(60, 0.20, KS);
     k.off(60, 0.21, FP);
+    k.e.until(0.25);
     t14::clear();
     k.on(62, 0.30, FP);
     k.on(62, 0.32, FP);
@@ -194,7 +195,7 @@ TEST_SUITE("kbd") {
     t14::clear();
     k.off(60, 0.30, KS);
     k.e.until(0.35);
-    CHECK(log() == "F60@1 F60@2 ");
+    CHECK(log() == "F60@2 F60@1 ");  // in the order the voices were started (one frame)
     CHECK(k.perf().held().empty());
   }
 
@@ -306,6 +307,7 @@ TEST_SUITE("kbd") {
     k.e.call(R"({"v":1,"id":22,"op":"play","e":"panic","when":0.32})");
     CHECK(k.perf().sourcesHolding(64) == 0);
     CHECK_FALSE(k.perf().pedal());
+    k.e.until(0.35);
     t14::clear();
     k.on(64, 0.40, FP);  // plays again (the source no longer holds it)
     k.e.until(0.45);
