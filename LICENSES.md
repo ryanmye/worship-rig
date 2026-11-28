@@ -197,6 +197,7 @@ ships `LICENSE` and this file in `app.asar`.
 | pffft (marton78 fork) | `native/core/third_party/pffft/` | BSD-like (FFTPACK / UCAR) | `native/core/third_party/pffft/LICENSE.txt` |
 | dr_mp3, dr_wav (dr_libs) | `native/core/third_party/dr_libs/` | public domain (Unlicense) or MIT-0 | `native/core/third_party/dr_libs/LICENSE` (= the end of each header) |
 | Unicode / ICU collation order (data, generated) | `native/core/src/hostkit/collation_table.inc` | Unicode License V3 | `native/core/src/hostkit/LICENSE.unicode` |
+| Unicode Character Database properties (data, generated: device-name tables, busv2-review N2-3) | `native/core/src/hostkit/remote_v2_names.inc` (from `native/core/tools/hostkit/gen_name_tables.py`) | Unicode License V3 | `native/core/src/hostkit/LICENSE.unicode` |
 | yyjson | `native/core/third_party/yyjson/` | MIT | `native/core/third_party/yyjson/LICENSE` |
 | QR Code generator (Project Nayuki, C++) | `native/core/third_party/qrcodegen/` | MIT | `native/core/third_party/qrcodegen/LICENSE` |
 | doctest (tests only, not shipped) | `native/core/third_party/doctest/` | MIT | `native/core/third_party/doctest/LICENSE.txt` |

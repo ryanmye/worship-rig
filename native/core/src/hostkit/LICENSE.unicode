@@ -1,4 +1,6 @@
 The collation data in collation_table.inc is derived from ICU 78.3 / Unicode 17.0 (via Node's Intl.Collator).
+The device-name tables in remote_v2_names.inc are derived from the Unicode Character Database 15.1 (via Python's
+unicodedata; tools/hostkit/gen_name_tables.py).
 ICU and the Unicode data are under the Unicode License V3, reproduced below (text as distributed with
 Unicode data files; the copyright years of the ICU 78.3 release may be later).
 
