@@ -35,7 +35,7 @@
 //              when the recording started). "files-download" (not required): a detached <a download> as a WKDownload
 //   remote     (remote lane, D45) rig_remote through RigBus on loopback: the page over HTTP, pairing with the code,
 //              /api/state ready (the controller's state reached rig_remote), a PANIC from the "phone" reaching the
-//              page's rig.onBusCommand with via:"remote"; a Lock state refuses nextSong; stopped again, and the port
+//              page's rig.onBusCommand with via:"remote"; a Lock state refuses droneOff; stopped again, and the port
 //              is closed (a request gets no answer). The setting's UserDefaults key is untouched
 //   midi       (not required) the CoreMIDI client was created
 //   webcontent the WebContent process did not terminate
@@ -1028,19 +1028,28 @@ final class RigSelfTestRunner {
     /// page's own state takes) makes the server refuse nextSong with 'locked'; then stop, and the port is closed.
     private func stepRemoteLockAndStop(_ call: @escaping RemoteCall, _ tok: String, _ firstOK: Bool, _ detail0: String,
                                        _ t: Date) {
-        let lockPublished = host.bus.publishLockedForTest()
-        call("/api/cmd", "{\"cmd\":\"nextSong\",\"id\":\"selftest2\"}", tok) { [self] lockStatus, lockBody in
-            let lockOK: Bool = lockPublished && lockStatus == 200 && lockBody.contains("\"error\":\"locked\"")
+        // R11: the page's controller may publish (unlocked) between our locked state and the request, so up to 3
+        // tries, each right after publishing the locked state again. droneOff: harmless if it does run (idempotent).
+        func lockDone(_ lockOK: Bool, _ lockDetail: String) {
             host.bus.setEnabled(false)
             let off: Bool = (host.bus.info() as? [String: Any])?["on"] as? Bool == false
             call("/api/state", nil, tok) { [self] afterStatus, _ in
                 let closed: Bool = afterStatus == 0
                 var detail = detail0
-                detail += ", Lock refuses \(lockOK) (\(lockStatus) \(lockBody)), stopped \(off), port closed \(closed)"
+                detail += ", Lock refuses \(lockOK) (\(lockDetail)), stopped \(off), port closed \(closed)"
                 report.check("remote", firstOK && lockOK && off && closed, ms: ms(since: t), detail)
                 stepEnd()
             }
         }
+        func attempt(_ n: Int) {
+            let published = host.bus.publishLockedForTest()
+            call("/api/cmd", "{\"cmd\":\"droneOff\",\"id\":\"selftest-lock\(n)\"}", tok) { [self] st, body in
+                let locked: Bool = published && st == 200 && body.contains("\"error\":\"locked\"")
+                if !locked && n < 3 { return attempt(n + 1) }
+                lockDone(locked, "\(st) \(body), try \(n)")
+            }
+        }
+        attempt(1)
     }
 
     private func stepEnd() {

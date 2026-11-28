@@ -22,6 +22,11 @@ final class RigBus: NSObject, RigShellFeature {
     private var lastState: String?
     /// The state set aside while a main-frame load is pending (pageLoading); back if that load fails (UI skeptic S6).
     private var parkedState: String?
+    /// The pending main-frame load (R5): only its own failure restores the parked state.
+    private var loading = false
+    private var loadingNav: WKNavigation?
+    /// A state arrived while that load was pending: the old page's, so it goes at commit (R5).
+    private var stateWhileLoading = false
     private var remote: OpaquePointer? // rig_remote*, created on first use; main thread only
 
     deinit {
@@ -42,6 +47,7 @@ final class RigBus: NSObject, RigShellFeature {
             if let why = Self.checkState(json) { return reply(["error": why], nil) }
             lastState = json
             parkedState = nil
+            if loading { stateWhileLoading = true } // the old page is still alive until the commit
             if let r = remote { Self.publish(r, json) }
             reply(["ok": true], nil)
         #if os(macOS)
@@ -68,35 +74,57 @@ final class RigBus: NSObject, RigShellFeature {
     // The bus state belongs to one page. While a page reloads, navigates or after its WebContent process died, a phone
     // must not see "Connected" with the old song and have its commands acked and dropped (40-bus.js has no subscriber
     // until the new controller starts): rig_remote_clear_state puts the remote back to "Waiting for the Mac" (every
-    // command but PANIC answers not-ready) until the new page publishes. Cleared when the load starts, not at commit:
-    // a didCommit may be handled after the new page's first messages (RigHost.pageDidCommit), and the new page
-    // publishes only on change.
+    // command but PANIC answers not-ready) until the new page publishes. Cleared when the load starts; a state the old
+    // page publishes after that is shown until the commit, then dropped, and the new page is asked to publish (R5).
 
     /// A main-frame load is starting (RigNavigationDelegate didStartProvisionalNavigation).
-    func pageLoading() {
+    func pageLoading(_ nav: WKNavigation?) {
         if let s = lastState { parkedState = s }
         lastState = nil
+        loading = true
+        loadingNav = nav
+        stateWhileLoading = false
         if let r = remote { rig_remote_clear_state(r) }
     }
 
-    /// That load failed before it replaced the page: the old page and its state are still there.
-    func pageLoadFailed() {
+    /// A load failed before it replaced the page. Only the pending one counts (R5: a load superseded by a newer one
+    /// fails too, possibly after the newer one started): then the old page and its state are still there.
+    func pageLoadFailed(_ nav: WKNavigation?) {
+        guard loading, nav === loadingNav else { return }
+        loading = false
+        loadingNav = nil
+        stateWhileLoading = false
         guard lastState == nil, let s = parkedState else { return }
         parkedState = nil
         lastState = s
         if let r = remote { Self.publish(r, s) }
     }
 
-    /// The load committed: the old page is gone, so its parked state never comes back (lastState may already be the
-    /// new page's: it is kept).
+    /// The load committed: the old page is gone, with its parked state and anything it published since the load
+    /// started (R5; a new document's script messages come after its own commit). If that was a state, ask the new
+    /// page to publish its own now: it publishes only on change (a page whose controller isn't up yet does on start).
     func pageCommitted() {
+        let stale = loading && stateWhileLoading
+        loading = false
+        loadingNav = nil
+        stateWhileLoading = false
         parkedState = nil
+        guard stale else { return }
+        lastState = nil
+        if let r = remote { rig_remote_clear_state(r) }
+        host?.webView.evaluateJavaScript(
+            "window.__rig && window.__rig.controller && window.__rig.controller.publishState"
+                + " && void window.__rig.controller.publishState({force: true, immediate: true})",
+            completionHandler: nil)
     }
 
     /// The old page is gone for good: its WebContent process died.
     func pageGone() {
         parkedState = nil
         lastState = nil
+        loading = false
+        loadingNav = nil
+        stateWhileLoading = false
         if let r = remote { rig_remote_clear_state(r) }
     }
 
