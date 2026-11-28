@@ -296,8 +296,7 @@ if (host) {
     await page.tap('#pairBtn');
     await waitText(page, 'pairNote', /not right/);
     await page.screenshot({ path: path.join(SHOTS, 'remote-pair.png') });
-    await page.fill('#code', code);
-    await page.tap('#pairBtn');
+    await page.fill('#code', code); // reaching 6 digits sends it (S1: only a new code; Pair resends)
     await page.waitForFunction(() => !/hidden/.test(document.getElementById('main').className));
     await ctx.close();
   });

@@ -14,11 +14,12 @@
   on the local network. One file: ES5 script and plain CSS, no modules, no build step, no web fonts, nothing loaded
   from anywhere else (the server's CSP allows only this file's inline script and style). Targets: Safari on iOS 12
   reliably, iOS 7 best effort, Android Chrome 50+. Song and snapshot names come from the Mac and are only ever set
-  with textContent. WebSocket first; after two failed opens (or with no WebSocket) it polls /api/state instead.
+  with textContent. WebSocket first; after two sockets that open but never authenticate (or with no WebSocket) it
+  polls /api/state instead, and tries the WebSocket again every 30 s. PANIC is pinned to the bottom of the screen.
   test/phase2/remote checks it parses as ES5 and uses none of the newer APIs listed there.
 -->
 <style>
-html, body { margin: 0; padding: 0; background: #101114; color: #eceae4; height: 100%; }
+html, body { margin: 0; padding: 0; background: #101114; color: #eceae4; }
 body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 17px;
   -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: rgba(0,0,0,0); -webkit-user-select: none;
   user-select: none; }
@@ -32,29 +33,57 @@ h1 { font-size: 15px; font-weight: 600; letter-spacing: 0.04em; text-transform: 
 .status.warn { color: #e5b567; }
 .status.bad { color: #ef7d6e; }
 .label { font-size: 13px; color: #9a978f; text-transform: uppercase; letter-spacing: 0.05em; margin: 0 0 2px; }
-.song { font-size: 28px; font-weight: 700; line-height: 1.15; margin: 0 0 14px; word-wrap: break-word; }
-.snap { font-size: 21px; font-weight: 600; margin: 0 0 18px; word-wrap: break-word; }
+/* names: at most 2 lines (UI skeptic B1). line-clamp adds the ellipsis where -webkit-box exists; max-height and
+   overflow cut it everywhere else */
+.song, .snap { overflow: hidden; word-wrap: break-word; display: block; display: -webkit-box;
+  -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.song { font-size: 28px; font-weight: 700; line-height: 32px; max-height: 64px; margin: 0 0 12px; }
+.snap { font-size: 21px; font-weight: 600; line-height: 25px; max-height: 50px; margin: 0 0 16px; }
 .row { overflow: hidden; margin: 0 0 12px; }
 .btn { display: block; float: left; width: 48.5%; box-sizing: border-box; -webkit-box-sizing: border-box;
   margin: 0; padding: 0; height: 64px; line-height: 64px; text-align: center; font-size: 19px; font-weight: 600;
   color: #eceae4; background: #24262c; border: 1px solid #3a3d45; border-radius: 12px; cursor: pointer;
-  -webkit-appearance: none; font-family: inherit; }
+  -webkit-appearance: none; font-family: inherit; white-space: nowrap; overflow: hidden; }
 .btn + .btn { margin-left: 3%; }
 .btn.wide { width: 100%; float: none; }
 .btn.on { background: #2f4a37; border-color: #4f7a5b; }
 .btn.down { background: #34373f; }
-.btn[disabled], .btn.dis { opacity: 0.35; }
-.panic { display: block; width: 100%; height: 84px; margin: 22px 0 0; font-size: 26px; font-weight: 800;
+.btn[disabled] { opacity: 0.35; }
+/* PANIC is pinned to the bottom so it is on screen at any height, with any name and with Lock shown (B1); the
+   control screen's padding keeps the last row above it */
+#main { padding-bottom: 124px; }
+.bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: #101114;
+  border-top: 1px solid #24262c; padding: 4px 14px 10px; }
+.barin { max-width: 452px; margin: 0 auto; }
+.panic { display: block; width: 100%; height: 76px; margin: 0; font-size: 26px; font-weight: 800;
   letter-spacing: 0.08em; color: #fff; background: #b3261e; border: 2px solid #e5544a; border-radius: 14px;
   -webkit-appearance: none; font-family: inherit; cursor: pointer; }
 .panic.down { background: #8c1d17; }
 .note { font-size: 14px; color: #ef7d6e; min-height: 20px; margin: 10px 0 0; text-align: center; }
+.bar .note { font-size: 13px; height: 18px; min-height: 0; line-height: 18px; margin: 0 0 4px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; }
 .locked { font-size: 15px; color: #e5b567; text-align: center; margin: 0 0 12px; }
 input.code { display: block; width: 100%; box-sizing: border-box; -webkit-box-sizing: border-box; height: 60px;
   font-size: 30px; letter-spacing: 0.3em; text-align: center; color: #eceae4; background: #1b1c21;
   border: 1px solid #3a3d45; border-radius: 12px; margin: 0 0 12px; font-family: inherit; -webkit-appearance: none;
   -webkit-user-select: text; user-select: text; }
 p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
+/* short screens (iPhone 4 / 5 with Safari's bars, landscape): compact, so the controls fit above PANIC */
+@media (max-height: 520px) {
+  .wrap { padding: 6px 12px 10px; }
+  h1 { display: none; }
+  .status { font-size: 13px; min-height: 18px; line-height: 18px; margin: 0 0 4px; }
+  .locked { font-size: 13px; margin: 0 0 4px; }
+  .label { font-size: 11px; line-height: 14px; margin: 0; }
+  .song { font-size: 20px; line-height: 24px; max-height: 48px; margin: 0 0 4px; }
+  .snap { font-size: 16px; line-height: 20px; max-height: 40px; margin: 0 0 8px; }
+  .row { margin: 0 0 8px; }
+  .btn { height: 48px; line-height: 48px; font-size: 16px; border-radius: 10px; }
+  #main { padding-bottom: 88px; }
+  .bar { padding: 2px 12px 6px; }
+  .bar .note { height: 16px; line-height: 16px; font-size: 12px; margin: 0 0 2px; }
+  .panic { height: 60px; font-size: 22px; }
+}
 </style>
 </head>
 <body>
@@ -62,7 +91,7 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
   <h1>Worship Rig Remote</h1>
 
   <div id="pair" class="hidden">
-    <p class="help">Enter the 6-digit code shown on the Mac in Settings › Remote.</p>
+    <p class="help">Enter the 6-digit code shown on the Mac in Settings › Mac › Remote.</p>
     <input id="code" class="code" type="tel" maxlength="6" autocomplete="off" autocorrect="off" pattern="[0-9]*"
       inputmode="numeric" aria-label="Pairing code">
     <button id="pairBtn" class="btn wide" type="button">Pair</button>
@@ -76,39 +105,59 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     <div id="song" class="song">—</div>
     <div class="label">Snapshot</div>
     <div id="snap" class="snap">—</div>
+    <!-- U+FE0E after the arrows: text, not emoji, on iOS (UI skeptic N5) -->
     <div class="row">
-      <button id="prevSong" class="btn" type="button">◀ Song</button>
-      <button id="nextSong" class="btn" type="button">Song ▶</button>
+      <button id="prevSong" class="btn" type="button">◀&#xFE0E; Song</button>
+      <button id="nextSong" class="btn" type="button">Song ▶&#xFE0E;</button>
     </div>
     <div class="row">
-      <button id="prevSnap" class="btn" type="button">◀ Snapshot</button>
-      <button id="nextSnap" class="btn" type="button">Snapshot ▶</button>
+      <button id="prevSnap" class="btn" type="button">◀&#xFE0E; Snapshot</button>
+      <button id="nextSnap" class="btn" type="button">Snapshot ▶&#xFE0E;</button>
     </div>
     <div class="row">
       <button id="drone" class="btn wide" type="button">Drone</button>
     </div>
-    <button id="panic" class="panic" type="button">PANIC</button>
-    <div id="note" class="note" role="alert"></div>
+    <div id="bar" class="bar"><div class="barin">
+      <div id="note" class="note" role="alert"></div>
+      <button id="panic" class="panic" type="button">PANIC</button>
+    </div></div>
   </div>
 </div>
 <script>
 (function () {
   'use strict';
   var TOKEN_KEY = 'worship-rig.remote.token';
+  // timings (UI skeptic S3 / S4): the Mac answers a long poll within 10 s and pongs a ping at once
+  var WS_PING_MS = 10000;    // ping an authenticated WebSocket this often
+  var WS_DEAD_MS = 25000;    // nothing heard for this long: the socket is dead (Wi-Fi gone, Mac asleep): reconnect
+  var WS_OPEN_MS = 8000;     // a socket must open and authenticate this soon
+  var WS_RETRY_MS = 30000;   // in poll mode, try the WebSocket again this often
+  var CMD_MS = 8000;         // a command request with no answer is aborted, then retried with the same id
+  var REQ_MS = 8000;         // any other short request
+  var LONG_POLL_MS = 15000;  // a long poll (the Mac holds it 10 s)
+  var MOVE_PX = 10;          // a touch that moves further is a scroll, not a tap (B1)
   var memToken = null; // when localStorage throws (old private Safari)
   var view = null; // the last {seq, ready, song, snapshot, snapshotN, snapshotCount, droneOn, locked, audio}
   var ws = null;
-  var wsFails = 0; // opens in a row that never reached the auth reply
+  var wsFails = 0; // WebSockets in a row that opened but never authenticated, or failed while HTTP worked (S4)
+  var wsConnFails = 0; // sockets in a row that never opened (the network is down): the retry backs off
+  var wsBroken = false; // the WebSocket constructor throws here: poll for good
   var mode = 'ws'; // 'ws' | 'poll'
+  var lastHeard = 0; // the last message (or pong) on the current WebSocket
+  var lastPing = 0;
   var pollXhr = null;
-  var reconnectTimer = null;
-  var pingTimer = null;
+  var pollFails = 0;
+  var reconnectTimer = null; // the next WebSocket open
+  var pollTimer = null; // the next poll after an error
+  var wsRetryTimer = null; // poll mode: the next WebSocket try
+  var liveTimer = null; // WebSocket liveness (S3)
   var noteTimer = null;
   var idCounter = 0;
-  var pending = {}; // id -> {cmd, tries}
+  var pending = {}; // id -> {cmd, tries, inFlight}
   var stopped = false;
 
   function $(id) { return document.getElementById(id); }
+  function now() { return new Date().getTime(); }
   function setText(el, s) { el.textContent = s; }
   function hasClass(el, c) { return (' ' + el.className + ' ').indexOf(' ' + c + ' ') >= 0; }
   function addClass(el, c) { if (!hasClass(el, c)) el.className = (el.className ? el.className + ' ' : '') + c; }
@@ -127,10 +176,13 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     } catch (e) { /* private browsing on old Safari: memory only */ }
   }
 
+  // role=status re-announces on every write: only write when the words change (N10)
   function status(text, kind) {
     var el = $('status');
+    var cls = 'status' + (kind ? ' ' + kind : '');
+    if (el.textContent === text && el.className === cls) return;
     setText(el, text);
-    el.className = 'status' + (kind ? ' ' + kind : '');
+    el.className = cls;
   }
   function note(text) {
     var el = $('note');
@@ -138,27 +190,53 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     if (noteTimer) clearTimeout(noteTimer);
     if (text) noteTimer = setTimeout(function () { setText(el, ''); }, 4000);
   }
+  function backoff(n) { return Math.min(1000 * Math.pow(2, Math.max(0, n - 1)), 5000); }
 
-  // ---- HTTP (XMLHttpRequest: there is no fetch on iOS 7 / 9)
-  function request(method, path, body, cb) {
+  // ---- HTTP (XMLHttpRequest: there is no fetch on iOS 7 / 9). A watchdog aborts a request nothing answers (a
+  // black-holed network sends no RST), and cb then runs once with status 0 (S3). xhr.timeout is not trusted on old
+  // WebKit.
+  function request(method, path, body, cb, ms) {
     var x = new XMLHttpRequest();
+    var done = false;
+    var timer = null;
+    function finish(st, data) {
+      if (done) return;
+      done = true;
+      if (timer) clearTimeout(timer);
+      if (!x.rigAborted) cb(st, data, x);
+    }
     x.open(method, path, true);
     var t = getToken();
     if (t) x.setRequestHeader('X-Rig-Token', t);
     if (body !== null) x.setRequestHeader('Content-Type', 'application/json'); // the server takes JSON only
     x.onreadystatechange = function () {
-      if (x.readyState !== 4) return;
+      if (x.readyState !== 4 || done) return;
       var data = null;
       try { data = JSON.parse(x.responseText); } catch (e) { data = null; }
-      cb(x.status, data, x);
+      finish(x.status, data);
     };
+    timer = setTimeout(function () {
+      timer = null;
+      if (done) return;
+      done = true; // the abort's own readystatechange is ignored: cb runs once, here
+      try { x.abort(); } catch (e) { /* ignore */ }
+      if (!x.rigAborted) cb(0, null, x);
+    }, ms || REQ_MS);
     x.send(body === null ? null : JSON.stringify(body));
     return x;
   }
+  /** Abort without a callback (we are moving on). */
+  function drop(x) {
+    if (!x) return;
+    x.rigAborted = true;
+    try { x.abort(); } catch (e) { /* ignore */ }
+  }
 
   // ---- pairing
+  var lastSent = ''; // the last code sent: never resent by itself, only by Pair (S1)
   function showPair(message) {
     stopTransport();
+    lastSent = '';
     show($('main'), false);
     show($('pair'), true);
     setText($('pairNote'), message || '');
@@ -168,6 +246,7 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
   function pair(code) {
     if (pairing) return;
     pairing = true;
+    lastSent = code;
     setText($('pairNote'), 'Pairing…');
     request('POST', '/api/pair', { code: code }, function (st, data, x) {
       pairing = false;
@@ -180,8 +259,9 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
       }
       var err = data && data.error;
       var after = x.getResponseHeader('Retry-After');
-      if (err === 'wrong-code') setText($('pairNote'), 'That code is not right. Check Settings › Remote on the Mac.');
-      else if (err === 'too-many-tries' || err === 'paused') {
+      if (err === 'wrong-code') {
+        setText($('pairNote'), 'That code is not right. Check Settings › Mac › Remote on the Mac.');
+      } else if (err === 'too-many-tries' || err === 'paused') {
         setText($('pairNote'), 'Too many tries. Wait ' + (after || '60') + ' seconds' +
           (err === 'paused' ? ', then use the new code on the Mac.' : '.'));
       } else if (err === 'bad-code-format') setText($('pairNote'), 'The code is 6 digits.');
@@ -191,7 +271,7 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
       }
       else if (st === 0) setText($('pairNote'), 'Can’t reach the Mac. Is the phone on the same Wi-Fi?');
       else setText($('pairNote'), 'Pairing failed (' + st + ').');
-    });
+    }, REQ_MS);
   }
 
   function codeFromHash() {
@@ -211,7 +291,8 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
   // ---- the control screen
   function render() {
     var v = view;
-    if (!v || !v.ready) {
+    var ready = !!(v && v.ready);
+    if (!ready) {
       setText($('song'), '—');
       setText($('snap'), '—');
       status('Waiting for the Mac…', 'warn');
@@ -231,19 +312,17 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     show($('locked'), locked);
     var ids = ['prevSong', 'nextSong', 'prevSnap', 'nextSnap', 'drone'];
     for (var i = 0; i < ids.length; i++) {
-      var b = $(ids[i]);
-      b.disabled = locked || !(v && v.ready);
-      if (ids[i] === 'prevSnap' || ids[i] === 'nextSnap') {
-        if (v && v.ready && !(v.snapshotCount > 0)) addClass(b, 'dis'); else removeClass(b, 'dis');
-      }
+      var snapBtn = ids[i] === 'prevSnap' || ids[i] === 'nextSnap';
+      // a song with no snapshots: the snapshot buttons are off, not just dimmed (N10)
+      $(ids[i]).disabled = locked || !ready || (snapBtn && !(v.snapshotCount > 0));
     }
   }
 
   function connected() {
-    if (view && view.ready && view.audio && view.audio !== 'running') {
-      status('Connected · audio ' + view.audio, 'warn');
-    }
-    else if (view && view.ready) status(mode === 'ws' ? 'Connected' : 'Connected (slow mode)', 'ok');
+    if (!view || !view.ready) return;
+    if (mode === 'ws' && !(ws && ws.authed)) return; // a stray HTTP answer doesn't make a dead socket green
+    if (view.audio && view.audio !== 'running') status('Connected · audio ' + view.audio, 'warn');
+    else status(mode === 'ws' ? 'Connected' : 'Connected (slow mode)', 'ok');
   }
 
   function setView(v) {
@@ -266,29 +345,57 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     'bad-command': 'The Mac didn’t understand that.'
   };
 
+  // PANIC is never given up on a busy answer: the same id again shortly (the Mac runs an id once; N1)
+  var PANIC_TRIES = 12;
+  function retryPanic(id, ms) {
+    var p = pending[id];
+    if (!p || p.tries >= PANIC_TRIES) {
+      delete pending[id];
+      return note('Didn’t reach the Mac.');
+    }
+    setTimeout(function () { sendViaHttp(id); }, ms);
+  }
+
   function onAck(data) {
-    if (!data || !data.id || !pending[data.id]) return;
+    var p = data && data.id ? pending[data.id] : null;
+    if (!p) return;
+    if (!data.ok && data.error === 'rate-limited' && p.cmd === 'panic') return retryPanic(data.id, 250);
     delete pending[data.id];
     if (!data.ok) note(ERRORS[data.error] || 'Not done (' + data.error + ').');
   }
 
   function sendViaHttp(id) {
     var p = pending[id];
-    if (!p) return;
+    if (!p || p.inFlight) return;
     p.tries += 1;
-    request('POST', '/api/cmd', { cmd: p.cmd, id: id }, function (st, data) {
+    p.inFlight = true;
+    request('POST', '/api/cmd', { cmd: p.cmd, id: id }, function (st, data, x) {
+      p.inFlight = false;
+      if (!pending[id]) return; // answered over the WebSocket meanwhile
       if (st === 401) return showPair('This phone isn’t paired any more. Enter the code again.');
       if (st === 200 && data) return onAck(data);
-      if (st === 429) { delete pending[id]; return note(ERRORS['rate-limited']); }
-      // no answer: the same id once more (the Mac runs an id once, so a retry can't do it twice)
-      if (pending[id] && pending[id].tries < 3) setTimeout(function () { sendViaHttp(id); }, 700);
+      if (st === 429) {
+        if (p.cmd === 'panic') {
+          var after = parseInt(x.getResponseHeader('Retry-After'), 10);
+          return retryPanic(id, after > 0 ? Math.min(after * 1000, 1000) : 250);
+        }
+        delete pending[id];
+        return note(ERRORS['rate-limited']);
+      }
+      if (st >= 400 && st < 500) {
+        delete pending[id];
+        return note(ERRORS[data && data.error] || 'Not done (' + st + ').');
+      }
+      // no answer (or the watchdog): say so, then the same id once more (it can't run twice)
+      status('Reconnecting…', 'bad');
+      if (p.tries < (p.cmd === 'panic' ? 4 : 3)) setTimeout(function () { sendViaHttp(id); }, 700);
       else { delete pending[id]; note('Didn’t reach the Mac.'); }
-    });
+    }, CMD_MS);
   }
 
   function send(cmd) {
     var id = newId();
-    pending[id] = { cmd: cmd, tries: 0 };
+    pending[id] = { cmd: cmd, tries: 0, inFlight: false };
     if (mode === 'ws' && ws && ws.readyState === 1 && ws.authed) {
       try {
         ws.send(JSON.stringify({ cmd: cmd, id: id }));
@@ -300,102 +407,222 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     sendViaHttp(id);
   }
 
-  // ---- WebSocket
+  // ---- transport
+  function clearTimer(t) { if (t) clearTimeout(t); return null; }
   function stopTransport() {
     stopped = true;
-    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
-    if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
-    if (ws) { try { ws.onclose = null; ws.close(); } catch (e) { /* ignore */ } ws = null; }
-    if (pollXhr) { try { pollXhr.abort(); } catch (e2) { /* ignore */ } pollXhr = null; }
+    reconnectTimer = clearTimer(reconnectTimer);
+    pollTimer = clearTimer(pollTimer);
+    wsRetryTimer = clearTimer(wsRetryTimer);
+    if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
+    closeWs();
+    drop(pollXhr);
+    pollXhr = null;
+  }
+  function closeWs() {
+    var s = ws;
+    ws = null;
+    if (!s) return;
+    s.onopen = s.onmessage = s.onclose = s.onerror = null;
+    try { s.close(); } catch (e) { /* ignore */ }
+  }
+  function later(fn, ms) {
+    reconnectTimer = clearTimer(reconnectTimer);
+    reconnectTimer = setTimeout(function () { reconnectTimer = null; fn(); }, ms);
   }
 
+  // ---- WebSocket
   function openWs() {
-    if (stopped) return;
-    if (!window.WebSocket || wsFails >= 2) return startPolling();
+    if (stopped || ws) return;
+    if (!window.WebSocket || wsBroken || wsFails >= 2) return startPolling();
+    connectWs();
+  }
+
+  /** A new socket. In poll mode it is a try: polling goes on until the socket authenticates. */
+  function connectWs() {
     var s;
     try {
       s = new window.WebSocket('ws://' + window.location.host + '/ws');
     } catch (e) {
-      wsFails = 2;
-      return startPolling();
+      wsBroken = true;
+      if (mode !== 'poll') startPolling();
+      return;
     }
     ws = s;
     s.authed = false;
-    s.onopen = function () { s.send(JSON.stringify({ auth: getToken() })); };
+    s.opened = false;
+    s.startedAt = now();
+    s.onopen = function () {
+      s.opened = true;
+      try { s.send(JSON.stringify({ auth: getToken() })); } catch (e) { /* onclose follows */ }
+    };
     s.onmessage = function (ev) {
+      if (ws !== s) return;
+      lastHeard = now();
       var data = null;
       try { data = JSON.parse(ev.data); } catch (e) { return; }
       if (!data) return;
       if (typeof data.seq === 'number') {
-        if (!s.authed) { s.authed = true; wsFails = 0; }
+        if (!s.authed) {
+          s.authed = true;
+          wsFails = 0;
+          wsConnFails = 0;
+          if (mode === 'poll') leavePolling();
+        }
         setView(data);
       } else if (data.id) {
         onAck(data);
+      } else if (data.pong) {
+        connected(); // the status comes back after a liveness scare
       }
     };
-    s.onclose = function (ev) {
-      if (ws !== s) return;
-      ws = null;
-      if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
-      if (stopped) return;
-      if (ev && ev.code === 4001) return showPair('This phone isn’t paired any more. Enter the code again.');
-      if (!s.authed) wsFails += 1;
-      status('Reconnecting…', 'bad');
-      reconnectTimer = setTimeout(openWs, s.authed ? 1000 : 2000);
-    };
-    if (pingTimer) clearInterval(pingTimer);
-    pingTimer = setInterval(function () {
-      if (s.readyState === 1 && s.authed) { try { s.send('{"ping":1}'); } catch (e) { /* onclose follows */ } }
-    }, 20000);
+    s.onclose = function (ev) { wsGone(s, ev ? ev.code : 0); };
+  }
+
+  /** The socket closed, or the watchdog gave up on it. */
+  function wsGone(s, code) {
+    if (ws !== s) return;
+    closeWs();
+    if (stopped) return;
+    if (code === 4001) return showPair('This phone isn’t paired any more. Enter the code again.');
+    if (mode === 'poll') { scheduleWsRetry(); return; } // a try from poll mode failed: keep polling
+    status('Reconnecting…', 'bad');
+    if (s.authed) return later(openWs, 1000);
+    if (s.opened) { // the upgrade worked, auth never came back (4002 auth timeout, a proxy): counts (S4)
+      wsFails += 1;
+      return later(openWs, 2000);
+    }
+    // never opened: the network is down (don't count it, polling wouldn't help), or something on the way blocks
+    // WebSockets (count it). HTTP tells which.
+    wsConnFails += 1;
+    request('GET', '/api/state', null, function (st) {
+      if (stopped || ws || mode !== 'ws') return;
+      if (st === 401) return showPair('This phone isn’t paired any more. Enter the code again.');
+      if (st === 200) wsFails += 1;
+      later(openWs, st === 200 ? 500 : backoff(wsConnFails));
+    }, REQ_MS);
+  }
+
+  /** WebSocket liveness: ping, and give up on a socket that says nothing (S3). */
+  function wsTick() {
+    var s = ws;
+    if (!s || stopped) return;
+    var t = now();
+    if (!s.authed) {
+      if (t - s.startedAt > WS_OPEN_MS) wsGone(s, 0);
+      return;
+    }
+    if (t - lastHeard > WS_DEAD_MS) return wsGone(s, 0);
+    if (t - lastPing >= WS_PING_MS && s.readyState === 1) {
+      lastPing = t;
+      try { s.send('{"ping":1}'); } catch (e) { /* onclose follows */ }
+    }
   }
 
   // ---- polling (no WebSocket, or it keeps failing: some proxies and very old browsers)
   function startPolling() {
     if (stopped) return;
     mode = 'poll';
-    poll();
+    pollFails = 0;
+    poll(true);
+    scheduleWsRetry();
   }
 
-  function poll() {
-    if (stopped) return;
-    var since = view && view.ready ? '?since=' + view.seq : '';
-    pollXhr = request('GET', '/api/state' + since, null, function (st, data) {
-      pollXhr = null;
-      if (stopped) return;
+  function scheduleWsRetry() {
+    wsRetryTimer = clearTimer(wsRetryTimer);
+    if (!window.WebSocket || wsBroken) return;
+    wsRetryTimer = setTimeout(function () {
+      wsRetryTimer = null;
+      if (!stopped && mode === 'poll' && !ws) connectWs();
+    }, WS_RETRY_MS);
+  }
+
+  /** A WebSocket try from poll mode authenticated: back to the WebSocket. */
+  function leavePolling() {
+    mode = 'ws';
+    wsFails = 0;
+    pollTimer = clearTimer(pollTimer);
+    wsRetryTimer = clearTimer(wsRetryTimer);
+    drop(pollXhr);
+    pollXhr = null;
+  }
+
+  /** fresh: answered at once (the first poll, after an error: the status is right again soon; S4). */
+  function poll(fresh) {
+    if (stopped || mode !== 'poll') return;
+    // once any view arrived (ready or not) the Mac holds the request until it changes (S2)
+    var since = !fresh && view ? '?since=' + view.seq : '';
+    var x = request('GET', '/api/state' + since, null, function (st, data) {
+      if (pollXhr === x) pollXhr = null;
+      if (stopped || mode !== 'poll') return;
       if (st === 401) return showPair('This phone isn’t paired any more. Enter the code again.');
-      if (st === 200 && data) {
+      if (st === 200 && data && typeof data.seq === 'number') {
+        pollFails = 0;
         setView(data);
-        return poll();
+        return poll(false);
       }
-      status('Reconnecting…', 'bad');
-      reconnectTimer = setTimeout(poll, 2000);
-    });
+      pollFails += 1;
+      if (st === 429) status('Waiting for the Mac…', 'warn'); // reachable, only busy
+      else status('Reconnecting…', 'bad');
+      pollTimer = setTimeout(function () { pollTimer = null; poll(true); }, backoff(pollFails));
+    }, since ? LONG_POLL_MS : REQ_MS);
+    pollXhr = x;
   }
 
   function startMain() {
     stopTransport();
     stopped = false;
+    mode = 'ws'; // a new start (pairing again included) tries the WebSocket again (S4)
+    wsFails = 0;
     show($('pair'), false);
     show($('main'), true);
     view = null;
     render();
     status('Connecting…', 'warn');
-    if (mode === 'ws') openWs(); else startPolling();
+    liveTimer = setInterval(wsTick, 1000);
+    openWs();
   }
 
-  // ---- taps: act on touchend (old iOS waits 300 ms for a click), and ignore the click that follows
+  // ---- taps: act on touchend (old iOS waits 300 ms for a click), and ignore the click that follows. A touch that
+  // moves more than MOVE_PX, or lifts outside the button, is a scroll and does nothing (B1).
   function onTap(el, fn) {
     var touched = false;
-    el.addEventListener('touchstart', function () { touched = true; addClass(el, 'down'); }, false);
-    el.addEventListener('touchcancel', function () { touched = false; removeClass(el, 'down'); }, false);
+    var x0 = 0;
+    var y0 = 0;
+    var lastTouch = 0;
+    function cancel() { touched = false; removeClass(el, 'down'); }
+    el.addEventListener('touchstart', function (e) {
+      var t = e.touches && e.touches[0];
+      if (!t || e.touches.length > 1) return cancel();
+      touched = true;
+      x0 = t.clientX;
+      y0 = t.clientY;
+      addClass(el, 'down');
+    }, false);
+    el.addEventListener('touchmove', function (e) {
+      var t = e.touches && e.touches[0];
+      if (touched && t && (Math.abs(t.clientX - x0) > MOVE_PX || Math.abs(t.clientY - y0) > MOVE_PX)) cancel();
+    }, false);
+    el.addEventListener('touchcancel', cancel, false);
     el.addEventListener('touchend', function (e) {
-      removeClass(el, 'down');
-      if (!touched) return;
-      touched = false;
-      e.preventDefault();
+      var was = touched;
+      cancel();
+      // no click after this touch, tap or not; if that can't be stopped, ignore the click that comes
+      if (e.cancelable !== false) e.preventDefault();
+      if (!e.defaultPrevented) lastTouch = now();
+      if (!was) return;
+      var t = e.changedTouches && e.changedTouches[0];
+      if (t) {
+        var r = el.getBoundingClientRect();
+        if (t.clientX < r.left || t.clientX > r.right || t.clientY < r.top || t.clientY > r.bottom) return;
+      }
       if (!el.disabled) fn();
     }, false);
-    el.addEventListener('click', function () { if (!el.disabled) fn(); }, false);
+    // a mouse or keyboard click; the click a touch makes (if preventDefault didn't stop it) is ignored
+    el.addEventListener('click', function () {
+      if (now() - lastTouch < 800) return;
+      if (!el.disabled) fn();
+    }, false);
   }
 
   onTap($('prevSong'), function () { send('prevSong'); });
@@ -404,26 +631,50 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
   onTap($('nextSnap'), function () { send('nextSnapshot'); });
   onTap($('drone'), function () { send(view && view.droneOn ? 'droneOff' : 'droneOn'); });
   onTap($('panic'), function () { send('panic'); });
+  function codeDigits() { return ($('code').value || '').replace(/\D/g, ''); }
   onTap($('pairBtn'), function () {
-    var c = ($('code').value || '').replace(/\D/g, '');
+    var c = codeDigits();
     if (c.length !== 6) return setText($('pairNote'), 'The code is 6 digits.');
-    pair(c);
+    pair(c); // Pair always sends, the same code included
   });
-  $('code').addEventListener('keyup', function (e) {
-    var digits = ($('code').value || '').replace(/\D/g, '');
-    if ((e.keyCode === 13 || digits.length === 6) && !hasClass($('pair'), 'hidden')) {
-      var c = ($('code').value || '').replace(/\D/g, '');
-      if (c.length === 6) pair(c);
+  // typing: send when the field reaches 6 digits, but never the code that was just sent (S1: every keyup used to
+  // resend a wrong code, and 5 of them lock the phone out for a minute)
+  function autoPair() {
+    var c = codeDigits();
+    if (c.length === 6 && c !== lastSent && !hasClass($('pair'), 'hidden')) pair(c);
+  }
+  $('code').addEventListener('input', autoPair, false);
+  $('code').addEventListener('keyup', function (e) { if (e.keyCode === 13) autoPair(); }, false);
+
+  // a page hidden for a while (phone locked) comes back with a checked or fresh connection (S3)
+  document.addEventListener('visibilitychange', function () {
+    var back = document.visibilityState === 'visible' && getToken() && !hasClass($('main'), 'hidden');
+    if (!back || stopped) return;
+    if (mode === 'ws') {
+      var s = ws;
+      if (s && s.authed) {
+        var at = now();
+        lastPing = at;
+        try { s.send('{"ping":1}'); } catch (e) { /* onclose follows */ }
+        setTimeout(function () { if (ws === s && lastHeard < at) wsGone(s, 0); }, 3500);
+      } else if (!s) {
+        reconnectTimer = clearTimer(reconnectTimer);
+        openWs();
+      }
+    } else if (!pollTimer) {
+      drop(pollXhr); // a long poll held across a sleep may be dead: ask again now
+      pollXhr = null;
+      poll(true);
     }
   }, false);
 
-  // a page hidden for a while (phone locked) comes back with a fresh connection
-  document.addEventListener('visibilitychange', function () {
-    var back = document.visibilityState === 'visible' && getToken() && !hasClass($('main'), 'hidden');
-    if (back && !ws && mode === 'ws') {
-      if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
-      openWs();
-    }
+  // the QR link opened in a tab that already shows this page changes only the fragment (N2)
+  window.addEventListener('hashchange', function () {
+    var c = codeFromHash();
+    if (!c) return;
+    if (!hasClass($('main'), 'hidden') && getToken()) return; // paired already: just take the code out of the URL
+    showPair('');
+    pair(c);
   }, false);
 
   var hashCode = codeFromHash();
