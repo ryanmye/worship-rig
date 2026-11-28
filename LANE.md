@@ -18,13 +18,13 @@ Worktree /home/claude/wt-kbd, branch lane-kbd from origin/v2-native c64aa857.
 - [x] 5. Store: slots.<i>.keyboard / channel validation (normalizeSlot + validatePatch), tests
 - [x] 6. Controller: per-source note path when the engine has noteSources; effective layer inputs (fallback + warning)
 - [x] 7. UI: Edit slot panel (old layout + v6) Keyboard + Channel pickers, hidden without the capability; tests
-- [~] 8. CONTRACT_CHANGES section (draft in; numbers to add); MAC_CHECK step 4 item 18 (done)
-- [ ] 9. Gates: fixtures byte-identical (base vs lane render, g++ + clang), ctest g++ / clang++-20 -Werror / ASan,
+- [x] 8. CONTRACT_CHANGES section with numbers; MAC_CHECK step 4 item 18
+- [x] 9. Gates: fixtures byte-identical (base vs lane render, g++ + clang), ctest g++ / clang++-20 -Werror / ASan,
       shell-unit, unit, native-midi, native-shell, settings, ui-core, ui-v6, ui-v6-edit, edit-v2, migration-1x
-- [ ] 10. Final report here
+- [x] 10. Final report here
 
 ## Next step
-9. final tree: ASan unit.kbd/perform/sleep (+ full ASan ctest), then all JS gates on one tree; fill measurements.
+Done: hand back (skeptic next). Code + tests tip 5b2550fe; this report commit on top.
 
 ## Design (decided)
 - Engine source = `from {port, keyboard, channel}`: port = the controller's input id ('kb' / 'ui' for the computer
@@ -47,3 +47,44 @@ Worktree /home/claude/wt-kbd, branch lane-kbd from origin/v2-native c64aa857.
 - The native MIDI direct path (`midi route`, midi_route.cpp) is not used by the app (no JS sends `route`).
 
 ## Open questions
+
+## Report (builder, 2026-11-28)
+
+**Built**
+- Native core (perform.{h,cpp}, sleep.{h,cpp}, model.h, bridge.cpp, schema.cpp): `play {on|off|pedal, from:{port,
+  keyboard?, channel?}}`, `song {inputs:[{keyboard?,channel?}|null ×16]}`, hello minor 6 + cap `noteSource`.
+  Unfiltered = note-level netting that calls the unchanged noteOnTouch / noteOff / sustain (today's sound by
+  construction); filtered = per-layer voices with their own holders, pedal per input, safe flips with notes held,
+  duplicate = re-strike, sleep queue carries the source, panic clears all.
+- Contract: engine-api.spec.mjs + json (71 methods: setLayerInputs, noteSources native-only), README line.
+- Shim / mock: bridge-engine.js `from` on noteOn/noteOff/sustain, `setLayerInputs`, `noteSources`, pedal readout OR;
+  mock-native minor 6 / noteSource, nets sources, keeps inputs.
+- Store: `slots.<i>.keyboard` (name ≤ 120) / `slots.<i>.channel` (1–16), optional, Any = absent; not PARAMS rows
+  (free-string name, connection-dependent fallback, web setParam must not see them).
+- Controller (note path + song level only): per-source calls when `engine.noteSources` (latched while anything is
+  held), per-input pedal; layer filters resolved (not connected / not listened → Any + one warning per keyboard,
+  re-armed when it comes back); `keyboardRouting()` + `keyboard-routing` event.
+- UI: views/edit/layer-input.js "Played from" (Keyboard + Channel), under Where it plays › range (old) and Range ›
+  Octave (v6), built only when routing is available (Chrome DOM unchanged), --warn token + words.
+
+**Evidence** (tree 5b2550fe)
+- Fixtures 117/117 `cmp`-identical to a c64aa857 base build, g++ and clang++-20 (/home/claude/scratch/kbd/cmp-*.txt;
+  base renders kept in /home/claude/scratch/kbd/base-renders for the skeptic).
+- unit.kbd 10 cases incl. "every layer on Any": `from` path render memcmp-identical to the old netted calls.
+- ctest: g++ 95/95 (core3 load flake, quiet rerun pass); clang-20 -Werror 0 warnings, 95/95; ASan+UBSan 82/82
+  non-golden, 0 reports. golden.* skip here (no golden WAVs in a worktree).
+- Gates PASS on 5b2550fe: shell-unit, unit, native-midi, native-shell, settings, ui-core, ui-v6, ui-v6-edit, edit-v2,
+  migration-1x. `git diff origin/v2-native...HEAD -- app/js/engine` empty.
+
+**Decisions**: not PARAMS rows (above); filters resolved in the controller and sent as `song {inputs}`; a keyboard
+connected but not listened to (First / one device) also falls back to Any; pedal holds only its own input's notes
+when any layer has a filter (spec rule) — open question for Ryan below; CONTRACT_VERSION stays 1.0.0 (minor 6 is
+the bump, as minors 2–5); native MIDI direct path (`midi route`, unused by the app) stays source-less.
+
+**Only Ryan's hardware can verify**: MAC_CHECK step 4 item 18 (FP-10 + Keystation: routing, same note on both, pedal
+per keyboard, unplug, channel, First mode fallback).
+
+**Open questions**
+- Ryan: with filters set, should the FP-10's pedal also hold Any-layer notes played from the Keystation? (now: no)
+- Merge: v2-native moved (D48 per-layer touch edits slot.js; CI golden.touch fix in flight): expect a slot.js
+  rebase conflict near Where it plays.
