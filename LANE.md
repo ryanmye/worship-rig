@@ -14,15 +14,15 @@ IO-2.0.md "Lane TOUCH2". Gates: shell-unit, unit, settings, ui-core, ui-v6, ui-v
 - [x] store: settings.keyboards[name].{adjust, balance, fixed}, settings.touchCurves (device-local),
       slots.<i>.fixedVelocity; migrate idempotent; exports exclude device-local
 - [x] controller: effective curve, balance, keyboard fixed, layer fixed → engine 'custom' translation; tests
-- [ ] UI: editor sliders, Fixed, library, key balance strip + Even out (old layout + v6 settings)
-- [ ] UI: layer Fixed value (old Edit slot panel + v6 instrument Touch)
-- [ ] release velocity check recorded
-- [ ] CONTRACT_CHANGES "TOUCH2 (D48)", MAC_CHECK step 4 item 22
+- [x] UI: editor sliders, Fixed, library, key balance strip + Even out (old layout + v6 settings)
+- [x] UI: layer Fixed value (old Edit slot panel + v6 instrument Touch)
+- [x] release velocity check recorded
+- [x] CONTRACT_CHANGES "TOUCH2 (D48)", MAC_CHECK step 4 item 22
 - [ ] gates
 - [ ] report
 
 ## Next step
-UI: velocity-editor sliders / Fixed / library; components/key-balance.js
+gates (tools/cloud/gates.mjs shell-unit,unit,settings,ui-core,ui-v6,ui-v6-edit,edit-v2,migration-1x), then report
 
 ## Findings / decisions
 - Heavier/Lighter = a power bend of the output keeping 0 and 127 (64 → 64·(1 − w/100)), not an input scale: an input
@@ -40,5 +40,9 @@ UI: velocity-editor sliders / Fixed / library; components/key-balance.js
   not in DEVICE_BLOCK_SETTINGS (2.0-only, like polyphony).
 - A keyboard cut-off still silences a Fixed layer (no note is sent at all): a press the keyboard calls silent is no
   note (TOUCH behaviour kept).
+
+- Release velocity: no Rig instrument takes note-off velocity (engine noteOff(note,{when}), instruments
+  noteOff(voice, when), native Perform/midi_route noteOff(note, when)); midi.js carries it, the controller drops it.
+- settings suite (app, fixture, v6) passed once before the CSS fix (125 ✓, zero console.error).
 
 ## Open questions

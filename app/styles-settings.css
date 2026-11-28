@@ -411,9 +411,9 @@
 .st-cal-adjrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; align-items: center;
   font-size: 13px; }
 .st-cal-adjrow input { grid-column: 1 / -1; width: 100%; min-width: 0; accent-color: var(--accent, #ffc94d); }
-.st-cal-adjname { grid-row: 1; grid-column: 1; }
-.st-cal-adjval { grid-row: 1; grid-column: 2; text-align: right; font-variant-numeric: tabular-nums;
-  color: var(--muted, #a3acb8); font-size: 12.5px; }
+.st-cal-adjrow .st-cal-adjname { grid-row: 1; grid-column: 1; }
+.st-cal-adjrow .st-cal-adjval { grid-row: 1; grid-column: 2; text-align: right; }
+.st-cal-adjval { font-variant-numeric: tabular-nums; color: var(--muted, #a3acb8); font-size: 12.5px; }
 .st-cal-shape[data-set="true"] .st-cal-h::after { content: " · shaped"; color: var(--muted, #a3acb8);
   font-weight: 500; }
 .st-cal-fixedrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
