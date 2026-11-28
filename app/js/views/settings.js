@@ -830,6 +830,7 @@ export function mountSettings(el, ctx) {
   const keyboards = mountKeyboards({ store, controller, midi, listen, toast });
   cleanups.push(() => keyboards.destroy());
   settingBinds.push({ key: 'keyboards', apply: () => keyboards.render() });
+  settingBinds.push({ key: 'touchCurves', apply: () => keyboards.render() }); // TOUCH2: the curve library
   settingBinds.push({ key: 'dynamicRange', apply: () => keyboards.render() }); // the Range slider
 
   // MIDI Learn table. UIC (UIA review O1): one level row per slot of the current song (learnRowsFor), rebuilt when

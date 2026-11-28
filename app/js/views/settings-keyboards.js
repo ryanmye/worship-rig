@@ -14,7 +14,9 @@ import {
   normalizeTouch, touchWord, COMPUTER_KEYBOARD, DYN_RANGE, DYN_SPAN_MULTI_DB, DYN_SPAN_SINGLE_DB,
   velocityDb, dynamicsDb, rangeOfDynamicsDb,
 } from '../shared/touch-curve.js';
-import { presetOfCurve, CAL_PRESET_LABELS } from '../shared/velocity-cal.js';
+import {
+  presetOfCurve, CAL_PRESET_LABELS, normalizeAdjust, normalizeBalance, validFixed, normalizeLibrary, sameCurve,
+} from '../shared/velocity-cal.js';
 import { say } from './components/voice.js';
 import { velocityEditor } from './components/velocity-editor.js';
 
@@ -125,8 +127,9 @@ export function mountKeyboards({ store, controller, midi, listen, toast = () => 
 
     // ---- editor (built once, shown while open; it listens to notes only while open)
     const cal = velocityEditor({ name, label: labelOf(name), store, controller, toast });
-    const stdBtn = btn('Back to standard', () => store.setKeyboard(name, { touch: null, velocity: null }),
-      { class: 'st-kb-std' });
+    // TOUCH2 (D48): the curve's shape and Fixed go with it; the key balance has its own Clear all
+    const stdBtn = btn('Back to standard', () => store.setKeyboard(name, { touch: null, velocity: null, adjust: null,
+      fixed: null }), { class: 'st-kb-std' });
     const editor = h('div.st-kb-edit', { hidden: true }, cal.el, h('div.st-kb-btns', {}, stdBtn));
     const head = h('div.st-kb-head', {}, h('span.st-kb-who', {}, title, state), summary,
       h('span.st-kb-acts', {}, touchBtn, remember, forget));
@@ -141,9 +144,17 @@ export function mountKeyboards({ store, controller, midi, listen, toast = () => 
         setText(state, isPc ? '' : connected ? (virtual ? 'connected · virtual port' : 'connected') : 'not connected');
         const t = e.touch ? normalizeTouch(e.touch) : null;
         const p = e.velocity ? presetOfCurve(e.velocity) : null;
-        setText(summary, e.velocity ? `Own curve · ${p ? CAL_PRESET_LABELS[p] : `${e.velocity.in.length} points`}`
-          : t ? `Own touch · ${touchWord(t)}` : 'Standard touch');
-        summary.classList.toggle('own', !!(t || e.velocity));
+        // TOUCH2 (D48): Fixed, a saved curve's name, "shaped", key balance
+        const fixed = validFixed(e.fixed);
+        const adj = normalizeAdjust(e.adjust);
+        const lib = e.velocity ? normalizeLibrary(store.get().settings.touchCurves).find((it) => sameCurve(it.velocity,
+          e.velocity) && JSON.stringify(normalizeAdjust(it.adjust)) === JSON.stringify(adj)) : null;
+        const bal = normalizeBalance(e.balance);
+        const base = fixed !== null ? `Fixed ${fixed}` : e.velocity ? `Own curve · ${lib ? `“${lib.name}”` : p
+          ? CAL_PRESET_LABELS[p] : `${e.velocity.in.length} points`}${adj && !lib ? ' · shaped' : ''}`
+          : t ? `Own touch · ${touchWord(t)}` : 'Standard touch';
+        setText(summary, `${base}${bal ? ' · key balance' : ''}`);
+        summary.classList.toggle('own', !!(t || e.velocity || fixed !== null || bal));
         if (remember) {
           const on = e.remember === true;
           remember.setAttribute('aria-pressed', String(on));
@@ -154,7 +165,7 @@ export function mountKeyboards({ store, controller, midi, listen, toast = () => 
         const open = openName === name;
         editor.hidden = !open;
         touchBtn.setAttribute('aria-expanded', String(open));
-        stdBtn.disabled = !(t || e.velocity);
+        stdBtn.disabled = !(t || e.velocity || adj || fixed !== null);
         if (open && !wasOpen) cal.open();
         else if (!open && wasOpen) cal.close();
         else if (open) cal.update();

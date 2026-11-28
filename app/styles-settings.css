@@ -397,3 +397,54 @@
 .st-remote-dev > .st-inline { margin-left: auto; }
 /* Ryan 2026-11-29: last seen, full access since, when it ends: its own line under the row */
 .st-remote-dev-times { flex: 1 1 100%; font-size: 12.5px; }
+/* TOUCH2 (D48): Shape sliders, Fixed, Saved curves, Key balance (components/velocity-editor.js, key-balance.js).
+   Theme tokens only; the strip's states are told apart by shape as well as colour (a ring for the picked key, a
+   dashed outline for Even out's suggestion, a dot for a key heard), so they read in the colour-blind modes and on
+   the Day themes. */
+.st-cal-baseline { stroke: var(--muted, #a3acb8); stroke-width: 1.4; stroke-dasharray: 4 3; }
+.st-cal-more { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 8px 16px; }
+.st-cal-shape, .st-cal-lib, .st-kbal { display: flex; flex-direction: column; gap: 6px; min-width: 0;
+  border-top: 1px solid var(--line, #2d333d); padding-top: 8px; }
+.st-kbal { grid-column: 1 / -1; }
+.st-cal-h { font-size: 14px; }
+.st-cal-adjrow { display: grid; grid-template-columns: 130px minmax(0, 1fr) 150px; gap: 8px;
+  align-items: center; font-size: 13px; }
+.st-cal-adjrow input { width: 100%; min-width: 0; accent-color: var(--accent, #ffc94d); }
+.st-cal-adjval { font-variant-numeric: tabular-nums; color: var(--muted, #a3acb8); font-size: 12.5px; }
+.st-cal-shape[data-set="true"] .st-cal-h::after { content: " · shaped"; color: var(--muted, #a3acb8);
+  font-weight: 500; }
+.st-cal-fixedrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+.st-cal-fixedrow .st-cal-num { width: 64px; }
+.st-cal-fixed.on, .st-cal-fixed[aria-pressed="true"] {
+  background: var(--accent, #ffc94d); color: var(--accent-ink, #1a1400); border-color: var(--accent, #ffc94d);
+}
+.st-cal-fixednote:empty, .st-cal-libnote:empty, .st-kbal-evenbox:empty { display: none; }
+.st-cal-libsel { flex: 1 1 160px; min-width: 0; }
+.st-cal-libname { flex: 1 1 140px; min-width: 0; }
+.st-cal-libname[aria-invalid="true"] { outline: 2px solid var(--warn, #ffb020); }
+.st-kbal-strip { display: grid; grid-template-columns: repeat(88, minmax(0, 1fr)); gap: 1px; height: 64px;
+  min-width: 0; }
+.st-kbal-key { position: relative; padding: 0; min-width: 0; border: 0; border-radius: 1px; cursor: pointer;
+  background: var(--panel, #15181d); }
+.st-kbal-key.black { background: var(--line-2, #3a414d); }
+.st-kbal-key::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px;
+  background: var(--line, #2d333d); }
+.st-kbal-bar { position: absolute; left: 0; right: 0; height: 0; background: var(--accent, #ffc94d); }
+.st-kbal-bar.up { bottom: 50%; }
+.st-kbal-bar.down { top: 50%; background: var(--text, #f1f4f8); }
+.st-kbal-key.preview .st-kbal-bar { outline: 1px dashed var(--text, #f1f4f8); outline-offset: -1px; }
+.st-kbal-key.heard::after { content: ""; position: absolute; left: 50%; bottom: 3px; width: 4px; height: 4px;
+  margin-left: -2px; border-radius: 50%; background: var(--text, #f1f4f8); }
+.st-kbal-key.sel { box-shadow: 0 0 0 2px var(--text, #f1f4f8); z-index: 1; }
+.st-kbal-key:focus-visible { outline: 2px solid var(--accent, #ffc94d); outline-offset: 1px; z-index: 2; }
+.st-kbal-sel { display: grid; grid-template-columns: 90px minmax(0, 1fr) 40px auto; gap: 8px; align-items: center;
+  font-size: 13px; }
+.st-kbal-sel input { width: 100%; min-width: 0; accent-color: var(--accent, #ffc94d); }
+.st-kbal-evenbox { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.st-kbal .ed-btn { min-height: 30px; padding: 0 10px; font-size: 13px; }
+@media (max-width: 720px) {
+  .st-cal-adjrow { grid-template-columns: 100px minmax(0, 1fr); }
+  .st-cal-adjrow .st-cal-adjval { grid-column: 2; }
+  .st-kbal-sel { grid-template-columns: 80px minmax(0, 1fr) 36px; }
+}

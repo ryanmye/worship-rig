@@ -1524,8 +1524,8 @@ export function createController(o) {
   /**
    * v11-touch: listen to every played note-on's raw velocity (before the Touch setting or any curve) for the "play
    * soft, then hard" calibration. One listener at a time (a new one replaces the old). The notes still play.
-   * @param {(n:{velocity:number, device:string|null, inputId:string|null}) => void} cb  device = the MIDI device's
-   *        name, or COMPUTER_KEYBOARD for the on-screen and computer keys
+   * @param {(n:{velocity:number, device:string|null, inputId:string|null, note:number|null}) => void} cb  device =
+   *        the MIDI device's name, or COMPUTER_KEYBOARD for the on-screen and computer keys; note = as played
    * @returns {() => void} stop
    */
   function captureTouch(cb) {
@@ -1536,11 +1536,12 @@ export function createController(o) {
     };
   }
   /** Tell a captureTouch() listener about a played note (raw velocity, before any curve). */
-  function captured(velocity, device, inputId) {
+  function captured(velocity, device, inputId, note = null) {
     logVelocity(device, velocity);
     if (!touchCapture) return;
     try {
-      touchCapture({ velocity, device, inputId: inputId ?? null });
+      // TOUCH2 (D48): + the MIDI note as played (key balance, Even out)
+      touchCapture({ velocity, device, inputId: inputId ?? null, note });
     } catch (err) {
       console.warn('[controller] touch capture', err);
     }
@@ -1802,7 +1803,7 @@ export function createController(o) {
       const learned = learnedFor('note', d.note, d.channel);
       if (learned && isButtonControl(learned)) return triggerButton(learned, d.velocity > 0);
       if (d.velocity === 0) return noteOffFrom(midiSrc(d), d.note);
-      captured(d.velocity, inputNames.get(d.inputId) ?? null, d.inputId);
+      captured(d.velocity, inputNames.get(d.inputId) ?? null, d.inputId, d.note);
       // v11-touch / TOUCH: a keyboard with its own curve (calibration or {touch}) replaces the Touch setting
       keyboardNoteOn(midiSrc(d), d.inputId, d.note, d.velocity);
     },
@@ -2045,7 +2046,7 @@ export function createController(o) {
       const note = 60 + 12 * kbOctave + KEY_MAP[e.code];
       if (note < 0 || note > 127) return;
       kbHeld.set(e.code, note);
-      captured(KB_VELOCITY, COMPUTER_KEYBOARD, null);
+      captured(KB_VELOCITY, COMPUTER_KEYBOARD, null, note);
       // TOUCH: the computer keys' calibration (velocity 100 through it); TOUCH2: or their Fixed value
       const k = kbTouch.get(COMPUTER_KEYBOARD);
       if (k && (k.cal || k.fixed !== null)) keyboardNoteOn('kb', COMPUTER_KEYBOARD, note, KB_VELOCITY);
@@ -4897,7 +4898,7 @@ export function createController(o) {
     perform: {
       noteOn: (note, vel = KB_VELOCITY) => {
         const raw = Math.min(127, Math.max(1, Math.round(Number(vel) || 0)));
-        captured(raw, COMPUTER_KEYBOARD, null);
+        captured(raw, COMPUTER_KEYBOARD, null, Number.isInteger(note) ? note : null);
         // v11-touch / TOUCH: the on-screen keys' own curve (settings.keyboards['@computer']) replaces the Touch setting
         const k = kbTouch.get(COMPUTER_KEYBOARD);
         if ((k && (k.cal || k.fixed !== null)) || touchOpts.has(COMPUTER_KEYBOARD)) {

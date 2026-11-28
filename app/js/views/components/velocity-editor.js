@@ -11,12 +11,22 @@
 // something (a drag on release, a number, a preset, a paste, the assistant's "Use this"); just opening the editor
 // saves nothing, so an older {shape,min,max,top} curve keeps playing until then (it is shown converted to points).
 // Notes reach the editor through controller.captureTouch while it is open (one listener: readout + assistant).
+// TOUCH2 (D48) adds, all saved through store.setKeyboard:
+//   - Shape: Lighter ↔ Heavier, Squeeze ↔ Spread, Silent below, Loudest (`adjust`, next to the points: Reset shape
+//     undoes them); the graph draws the shaped curve (what plays) over the saved points (dashed) while a slider moves;
+//   - Fixed: every note from this keyboard at one velocity (`fixed`; the curve stays saved underneath);
+//   - the curve library (settings.touchCurves, this device): pick a saved curve, save this one by name, add pasted
+//     Pianoteq text, copy a saved curve as Pianoteq text, delete;
+//   - Key balance (MIDI keyboards: components/key-balance.js), fed the same notes.
 import { h, setText } from './util.js';
 import {
   checkCurve, parseVelocity, formatVelocity, compileCurve, calAt, calVelocity, curveFromTouch, CAL_PRESETS,
   CAL_PRESET_LABELS, presetOfCurve, CAL_MAX_POINTS, CAL_MIN_POINTS, CAL_STEPS, CAL_TARGETS, CAL_NOTES, fitCalibration,
-  sameCurve, VEL_MAX,
+  sameCurve, VEL_MAX, ADJUST_RANGE, ADJUST_KEYS, normalizeAdjust, adjustCurve, compileKeyboard, balanceVelocity,
+  validFixed, FIXED_DEFAULT, normalizeLibrary, validCurveName, curveText, LIBRARY_MAX,
 } from '../../shared/velocity-cal.js';
+import { COMPUTER_KEYBOARD } from '../../shared/touch-curve.js';
+import { keyBalance, keyName } from './key-balance.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const W = 260;
@@ -31,7 +41,18 @@ const BINS = 16;
 const r2 = (v) => Math.round(v * 100) / 100;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const copyOf = (c) => ({ in: c.in.slice(), out: c.out.slice() });
+const sameAdjust = (a, b) => JSON.stringify(normalizeAdjust(a)) === JSON.stringify(normalizeAdjust(b));
 
+/** TOUCH2: the Shape sliders' labels and their value words. */
+const ADJUST_UI = Object.freeze({
+  heavier: { label: 'Lighter ↔ Heavier', ends: ['lighter', 'heavier'], step: 1,
+    word: (v) => (v ? `${v < 0 ? 'Lighter' : 'Heavier'} ${Math.abs(v)} %` : 'As the curve') },
+  spread: { label: 'Squeeze ↔ Spread', ends: ['squeeze', 'spread'], step: 5,
+    word: (v) => (v ? `${v < 0 ? 'Squeeze' : 'Spread'} ${Math.abs(v)} %` : 'As the curve') },
+  silentBelow: { label: 'Silent below', ends: ['off', '64'], step: 1,
+    word: (v) => (v ? `keys under ${v} are silent` : 'Off') },
+  loudest: { label: 'Loudest', ends: ['1', '127'], step: 1, word: (v) => (v < VEL_MAX ? `at most ${v}` : 'Full (127)') },
+});
 /** What each assistant step asks for (the step's median plays CAL_TARGETS[step]). */
 export const STEP_TEXT = Object.freeze({
   silence: 'Silence: press keys as gently as you can, so softly that a real piano would make no sound.',
@@ -64,6 +85,7 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
     return copyOf(CAL_PRESETS.linear);
   };
   let draft = shown();
+  let adj = normalizeAdjust(entry().adjust); // TOUCH2: the shape sliders on show (a moving slider: not saved yet)
   let drag = null; // {i, pointerId}
   let last = null; // last note {raw, out}
   let stopCapture = null;
@@ -89,6 +111,8 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
     x: X((i * (VEL_MAX + 1)) / BINS) + 0.5, width: Math.max(1, X((VEL_MAX + 1) / BINS) - PL - 1), y: H - PB, height: 0,
   }));
   svgEl(svg, 'line', { x1: X(0), y1: Y(0), x2: X(VEL_MAX), y2: Y(VEL_MAX), class: 'st-kb-ref' });
+  // TOUCH2: the saved points' line, dashed, under the shaped curve (shown while a slider or Fixed is set)
+  const baseLine = svgEl(svg, 'polyline', { class: 'st-cal-baseline', fill: 'none', 'data-testid': 'cal-baseline' });
   const line = svgEl(svg, 'polyline', { class: 'st-kb-line', fill: 'none' });
   const liveV = svgEl(svg, 'line', { class: 'st-cal-live', y1: PT, y2: H - PB });
   const liveDot = svgEl(svg, 'circle', { class: 'st-cal-livedot', r: 3.5 });
@@ -119,6 +143,63 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
   const calBtn = h('button.ed-btn.st-cal-start', { type: 'button', on: { click: () => startFit() } }, 'Calibrate…');
   const fitBox = h('div.st-cal-fit', { 'aria-live': 'polite' });
 
+  // ---- TOUCH2: Shape sliders, Fixed, the library, key balance
+  const adjIn = {};
+  const adjOut = {};
+  const adjRows = ADJUST_KEYS.map((k) => {
+    const r = ADJUST_RANGE[k];
+    const u = ADJUST_UI[k];
+    const input = h('input.st-cal-adj', { type: 'range', min: r.min, max: r.max, step: u.step,
+      'aria-label': `${u.label} for ${label}`, dataset: { adjust: k } });
+    input.addEventListener('input', () => previewAdjust());
+    input.addEventListener('change', () => saveAdjust());
+    adjIn[k] = input;
+    adjOut[k] = h('output.st-cal-adjval', { dataset: { adjustVal: k } });
+    return h('label.st-cal-adjrow', {}, h('span.st-cal-adjname', { text: u.label }), input, adjOut[k]);
+  });
+  const adjReset = h('button.ed-btn.st-cal-adjreset', { type: 'button', on: { click: () => {
+    adj = null;
+    saveAdjust(true);
+  } } }, 'Reset shape');
+  const shapeBox = h('div.st-cal-shape', { role: 'group', 'aria-label': `Shape of the curve for ${label}`,
+    dataset: { testid: 'cal-shape' } },
+  h('strong.st-cal-h', { text: 'Shape' }),
+  h('small.st-hint', { text: 'Bends the curve above without moving its points; Reset shape takes it back.' }),
+  adjRows, h('div.st-cal-row', {}, adjReset));
+
+  const fixedBtn = h('button.ed-btn.st-cal-fixed', { type: 'button', 'aria-pressed': 'false',
+    on: { click: () => setFixed(validFixed(entry().fixed) === null) } }, 'Fixed');
+  const fixedNum = h('input.st-cal-num.st-cal-fixednum', { type: 'number', min: 1, max: VEL_MAX, step: 1,
+    'aria-label': `Fixed velocity for ${label}`, dataset: { testid: 'cal-fixed' },
+    on: { change: () => setFixed(true) } });
+  const fixedNote = h('small.st-hint.st-cal-fixednote');
+  const fixedBox = h('div.st-cal-fixedrow', { role: 'group', 'aria-label': 'Fixed velocity' },
+    fixedBtn, h('span', { text: 'every note plays at' }), fixedNum, fixedNote);
+
+  const libSel = h('select.select-input.st-cal-libsel', { 'aria-label': 'Saved curves on this device',
+    dataset: { testid: 'cal-lib' } });
+  const libUse = h('button.ed-btn.st-cal-libuse', { type: 'button', on: { click: () => useLibrary() } }, 'Use');
+  const libCopy = h('button.ed-btn.st-cal-libcopy', { type: 'button', on: { click: () => copyLibrary() } },
+    'Copy as text');
+  const libDel = h('button.ed-btn.st-cal-libdel', { type: 'button', on: { click: () => deleteLibrary() } }, 'Delete');
+  const libName = h('input.st-cal-libname', { type: 'text', maxlength: 40, placeholder: 'Name',
+    'aria-label': 'Name for a saved curve', dataset: { testid: 'cal-lib-name' } });
+  const libSave = h('button.ed-btn.st-cal-libsave', { type: 'button', on: { click: () => saveLibrary(false) } },
+    'Save this curve');
+  const libAdd = h('button.ed-btn.st-cal-libadd', { type: 'button', on: { click: () => saveLibrary(true) } },
+    'Save the pasted text');
+  const libNote = h('small.st-hint.st-cal-libnote', { 'aria-live': 'polite' });
+  const libBox = h('div.st-cal-lib', { role: 'group', 'aria-label': 'Saved curves', dataset: { testid: 'cal-library' } },
+    h('strong.st-cal-h', { text: 'Saved curves' }),
+    h('small.st-hint', { text: 'Kept on this device for any keyboard. Copy as text gives Pianoteq’s format.' }),
+    h('div.st-cal-row', {}, libSel, libUse, libCopy, libDel),
+    h('div.st-cal-row', {}, libName, libSave, libAdd),
+    libNote);
+
+  const isPc = name === COMPUTER_KEYBOARD;
+  // the computer / on-screen keys have no physical keys to balance (velocity-cal.js: the controller ignores it)
+  const balance = isPc ? null : keyBalance({ name, label, store, toast, say: (m, k) => say(m, k) });
+
   const el = h('div.st-cal', { dataset: { testid: 'cal-editor' } },
     h('div.st-cal-left', {}, svg, readout, histNote),
     h('div.st-cal-right', {},
@@ -128,8 +209,11 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
       h('div.st-cal-row', {}, addBtn),
       h('label.st-cal-textrow', {}, h('span', { text: 'Pianoteq text' }), text),
       h('div.st-cal-row', {}, copyBtn, useBtn),
+      fixedBox,
       status),
-    fitBox);
+    fitBox,
+    h('div.st-cal-more', {}, shapeBox, libBox),
+    balance ? balance.el : null);
 
   function say(msg, kind = '') {
     setText(status, msg || '');
@@ -153,22 +237,40 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
     hist.dataset.count = String(vels.length);
   }
 
+  /** TOUCH2: the curve that plays (Fixed as a flat line, the shaped points), or null when it is the points. */
+  function shapedOf() {
+    const f = validFixed(entry().fixed);
+    if (f !== null) return { in: [0, VEL_MAX], out: [f, f] };
+    return adj ? adjustCurve(draft, adj) : null;
+  }
+  /** TOUCH2: a note through this keyboard's whole chain (Fixed, key balance, the shaped curve), as the controller. */
+  function playOf(raw, note) {
+    const k = compileKeyboard({ velocity: draft, adjust: adj, balance: isPc ? null : entry().balance,
+      fixed: entry().fixed });
+    if (k.fixed !== null) return { bal: raw, out: k.fixed, cal: compileCurve(shapedOf()) };
+    const bal = Number.isInteger(note) ? balanceVelocity(k.bal, note, raw) : raw;
+    return { bal, out: calVelocity(k.cal, bal), cal: k.cal };
+  }
+
   function drawLive() {
-    const c = compileCurve(draft);
-    if (!last || !c) {
+    if (!last || !compileCurve(draft)) {
       liveV.style.display = 'none';
       liveDot.style.display = 'none';
       setText(readout, 'Play a key: its velocity shows here.');
       return;
     }
-    const out = calVelocity(c, last.raw);
+    const p = playOf(last.raw, last.note);
+    const out = p.out;
+    const x = validFixed(entry().fixed) !== null ? last.raw : p.bal;
     liveV.style.display = '';
     liveDot.style.display = '';
-    liveV.setAttribute('x1', X(last.raw).toFixed(1));
-    liveV.setAttribute('x2', X(last.raw).toFixed(1));
-    liveDot.setAttribute('cx', X(last.raw).toFixed(1));
-    liveDot.setAttribute('cy', Y(calAt(c, last.raw)).toFixed(1));
-    setText(readout, `Last note: ${last.raw} → ${out ? `plays ${out}` : 'silent'}`);
+    liveV.setAttribute('x1', X(x).toFixed(1));
+    liveV.setAttribute('x2', X(x).toFixed(1));
+    liveDot.setAttribute('cx', X(x).toFixed(1));
+    liveDot.setAttribute('cy', Y(calAt(p.cal, x)).toFixed(1));
+    const d = p.bal - last.raw;
+    const key = d ? ` (${keyName(last.note)} ${d > 0 ? '+' : '−'}${Math.abs(d)} → ${p.bal})` : '';
+    setText(readout, `Last note: ${last.raw}${key} → ${out ? `plays ${out}` : 'silent'}`);
     readout.dataset.raw = String(last.raw);
     readout.dataset.out = String(out);
   }
@@ -181,9 +283,14 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
     }
   }
 
-  function drawCurve(curve) {
-    const pts = [[0, curve.out[0]], ...curve.in.map((x, i) => [x, curve.out[i]]), [VEL_MAX, curve.out.at(-1)]];
-    line.setAttribute('points', pts.map(([x, y]) => `${X(x).toFixed(1)},${Y(y).toFixed(1)}`).join(' '));
+  const polyOf = (curve) => [[0, curve.out[0]], ...curve.in.map((x, i) => [x, curve.out[i]]),
+    [VEL_MAX, curve.out.at(-1)]].map(([x, y]) => `${X(x).toFixed(1)},${Y(y).toFixed(1)}`).join(' ');
+  /** The points (draggable, on the dashed line when shaped) and the curve that plays (`shaped`, else the points). */
+  function drawCurve(curve, shaped = null) {
+    line.setAttribute('points', polyOf(shaped || curve));
+    baseLine.style.display = shaped ? '' : 'none';
+    if (shaped) baseLine.setAttribute('points', polyOf(curve));
+    line.dataset.shaped = shaped ? 'true' : 'false';
     const n = curve.in.length;
     while (ptsG.children.length > n) ptsG.lastChild.remove();
     while (ptsG.children.length < n) {
@@ -230,7 +337,7 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
 
   function draw() {
     const preview = fit && fit.result && fit.result.ok ? fit.result.curve : null;
-    drawCurve(preview || draft);
+    drawCurve(preview || draft, preview ? null : shapedOf());
     if (!preview) drawMarks(null);
     drawTable();
     drawLive();
@@ -246,6 +353,180 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
     setText(origin, e.velocity ? 'This keyboard plays this curve. Changes are saved as you make them.'
       : e.touch ? 'This keyboard has an older touch curve, shown here as points. Change anything to save it as points.'
         : 'Standard touch (the Touch setting) until you save a curve: change anything, or calibrate.');
+    renderAdjust();
+    renderFixed();
+    renderLibrary();
+    if (balance) balance.update();
+  }
+
+  // ---- TOUCH2: Shape sliders (saved next to the points; the curve that plays is drawn while one moves)
+  function readAdjust() {
+    const a = {};
+    for (const k of ADJUST_KEYS) a[k] = Number(adjIn[k].value);
+    return normalizeAdjust(a);
+  }
+  function renderAdjust() {
+    for (const k of ADJUST_KEYS) {
+      const v = adj && adj[k] !== undefined ? adj[k] : ADJUST_RANGE[k].default;
+      if (document.activeElement !== adjIn[k]) adjIn[k].value = String(v);
+      const live = Number(adjIn[k].value);
+      setText(adjOut[k], ADJUST_UI[k].word(live));
+      adjIn[k].setAttribute('aria-valuetext', ADJUST_UI[k].word(live));
+    }
+    adjReset.disabled = !adj;
+    shapeBox.dataset.set = adj ? 'true' : 'false';
+  }
+  function previewAdjust() {
+    adj = readAdjust();
+    for (const k of ADJUST_KEYS) setText(adjOut[k], ADJUST_UI[k].word(Number(adjIn[k].value)));
+    drawCurve(draft, shapedOf());
+    drawLive();
+  }
+  /** Save the sliders (with the points on show, so a keyboard on the standard touch gets this curve). */
+  function saveAdjust(reset = false) {
+    if (!reset) adj = readAdjust();
+    if (sameAdjust(adj, entry().adjust) && entry().velocity) {
+      draw();
+      return;
+    }
+    const r = checkCurve(draft);
+    if (!r.ok || !store.setKeyboard(name, { velocity: r.curve, touch: null, adjust: adj })) {
+      say('That shape could not be saved.', 'error');
+      return;
+    }
+    say(reset ? 'Shape reset: the curve plays its points again.' : '');
+    draw();
+  }
+
+  // ---- TOUCH2: Fixed (this keyboard plays one velocity; the curve stays saved underneath)
+  function renderFixed() {
+    const f = validFixed(entry().fixed);
+    fixedBtn.setAttribute('aria-pressed', String(f !== null));
+    fixedBtn.classList.toggle('on', f !== null);
+    if (document.activeElement !== fixedNum) fixedNum.value = String(f ?? FIXED_DEFAULT);
+    fixedNum.removeAttribute('aria-invalid');
+    setText(fixedNote, f !== null ? 'On: the curve, its shape and the key balance are kept for when you turn it off.'
+      : '');
+  }
+  function setFixed(on) {
+    if (!on) {
+      store.setKeyboard(name, { fixed: null });
+      draw();
+      return;
+    }
+    const v = Number(fixedNum.value);
+    if (validFixed(v) === null) {
+      fixedNum.setAttribute('aria-invalid', 'true');
+      say(`Fixed is a whole velocity from 1 to ${VEL_MAX}.`, 'error');
+      return;
+    }
+    store.setKeyboard(name, { fixed: v });
+    say('');
+    draw();
+  }
+
+  // ---- TOUCH2: the curve library (settings.touchCurves, this device)
+  const library = () => normalizeLibrary(store.get().settings.touchCurves);
+  /** The saved curve this keyboard plays (the same points and shape), or null. */
+  function playingItem(lib = library()) {
+    const e = entry();
+    if (!e.velocity) return null;
+    return lib.find((it) => sameCurve(it.velocity, e.velocity) && sameAdjust(it.adjust, e.adjust)) || null;
+  }
+  let libPick = '';
+  function renderLibrary() {
+    const lib = library();
+    const playing = playingItem(lib);
+    if (!lib.some((it) => it.name === libPick)) libPick = playing ? playing.name : lib[0]?.name || '';
+    const opts = lib.length ? lib.map((it) => [it.name, it.name === playing?.name ? `${it.name} (playing)` : it.name])
+      : [['', 'No saved curves yet']];
+    const key = JSON.stringify(opts);
+    if (libSel.dataset.key !== key) {
+      libSel.dataset.key = key;
+      libSel.replaceChildren(...opts.map(([v, t]) => h('option', { value: v }, t)));
+    }
+    if (libSel.value !== libPick) libSel.value = libPick;
+    libSel.disabled = !lib.length;
+    libUse.disabled = !lib.length || playing?.name === libPick;
+    libCopy.disabled = !lib.length;
+    libDel.disabled = !lib.length;
+    libSave.disabled = libAdd.disabled = lib.length >= LIBRARY_MAX && !lib.some((it) => it.name === libName.value);
+  }
+  libSel.addEventListener('change', () => {
+    libPick = libSel.value;
+    renderLibrary();
+  });
+  const picked = () => library().find((it) => it.name === libSel.value) || null;
+  function useLibrary() {
+    const it = picked();
+    if (!it) return;
+    if (store.setKeyboard(name, { velocity: it.velocity, adjust: it.adjust || null, touch: null, fixed: null })) {
+      draft = copyOf(it.velocity);
+      adj = normalizeAdjust(it.adjust);
+      toast(`${label} plays “${it.name}”`);
+      say('');
+      draw();
+    }
+  }
+  async function copyLibrary() {
+    const it = picked();
+    const t = it && curveText(it);
+    if (!t) return;
+    text.value = t.text;
+    const approx = t.error > 0 ? ` (in ${CAL_MAX_POINTS} points: within ${t.error} of the shaped curve)` : '';
+    try {
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') throw new Error('no clipboard');
+      await navigator.clipboard.writeText(t.text);
+      setText(libNote, `Copied “${it.name}” as Pianoteq text${approx}.`);
+    } catch {
+      text.focus();
+      text.select();
+      setText(libNote, `“${it.name}” is in the Pianoteq text box${approx}: press ⌘C (Ctrl+C) to copy it.`);
+    }
+  }
+  function deleteLibrary() {
+    const it = picked();
+    if (!it) return;
+    store.set('settings.touchCurves', library().filter((x) => x.name !== it.name));
+    setText(libNote, `Deleted “${it.name}”.`);
+    libPick = '';
+    renderLibrary();
+  }
+  /** Save this keyboard's curve (points + shape), or the pasted Pianoteq text, under the name typed. */
+  function saveLibrary(pasted) {
+    const nm = validCurveName(libName.value);
+    if (!nm) {
+      libName.setAttribute('aria-invalid', 'true');
+      setText(libNote, 'Type a name first (up to 40 characters).');
+      return;
+    }
+    libName.removeAttribute('aria-invalid');
+    let item;
+    if (pasted) {
+      const r = parseVelocity(text.value);
+      if (!r.ok) {
+        text.setAttribute('aria-invalid', 'true');
+        setText(libNote, r.error);
+        return;
+      }
+      item = { name: nm, velocity: r.curve };
+    } else {
+      const r = checkCurve(draft);
+      if (!r.ok) return;
+      item = { name: nm, velocity: r.curve, ...(adj ? { adjust: adj } : {}) };
+    }
+    const lib = library();
+    const at = lib.findIndex((x) => x.name.toLowerCase() === nm.toLowerCase());
+    if (at < 0 && lib.length >= LIBRARY_MAX) {
+      setText(libNote, `At most ${LIBRARY_MAX} saved curves: delete one first.`);
+      return;
+    }
+    const next = at < 0 ? [...lib, item] : lib.map((x, i) => (i === at ? item : x));
+    store.set('settings.touchCurves', next);
+    libPick = nm;
+    libName.value = '';
+    setText(libNote, at < 0 ? `Saved “${nm}” on this device.` : `Replaced “${nm}”.`);
+    renderLibrary();
   }
 
   // ---- edits
@@ -255,11 +536,12 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
       say(r.error, 'error');
       return false;
     }
-    if (!store.setKeyboard(name, { velocity: r.curve, touch: null })) {
+    if (!store.setKeyboard(name, { velocity: r.curve, touch: null, adjust: adj })) {
       say('That curve could not be saved.', 'error');
       return false;
     }
     draft = copyOf(r.curve);
+    adj = normalizeAdjust(entry().adjust);
     say('');
     draw();
     return true;
@@ -298,7 +580,7 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
     if (!p) return;
     movePoint(draft, drag.i, p.x, p.y);
     drag.moved = true;
-    drawCurve(draft);
+    drawCurve(draft, shapedOf());
     drawTable();
     drawLive();
     if (document.activeElement !== text) text.value = formatVelocity(draft);
@@ -485,17 +767,23 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
     },
     /** Store changed: show the saved curve (unless a drag is under way). */
     update() {
-      if (!drag) draft = shown();
+      if (!drag) {
+        draft = shown();
+        // a slider being moved keeps its preview until it is let go
+        if (!ADJUST_KEYS.some((k) => document.activeElement === adjIn[k])) adj = normalizeAdjust(entry().adjust);
+      }
       draw();
     },
     /** The editor is on show: listen to this keyboard's notes. */
     open() {
       draft = shown();
+      adj = normalizeAdjust(entry().adjust);
       if (!stopCapture && typeof controller.captureTouch === 'function') {
         stopCapture = controller.captureTouch((n) => {
           if (n.device !== name) return;
-          last = { raw: n.velocity };
+          last = { raw: n.velocity, note: Number.isInteger(n.note) ? n.note : null };
           if (fit) onFitNote(n.velocity);
+          if (balance) balance.onNote(n);
           drawLive();
           drawHist();
         });
@@ -507,10 +795,12 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
       if (stopCapture) stopCapture();
       stopCapture = null;
       stopFit();
+      if (balance) balance.close();
       drag = null;
     },
     destroy() {
       this.close();
+      if (balance) balance.destroy();
       el.remove();
     },
   };

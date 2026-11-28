@@ -105,6 +105,8 @@ const browser = await chromium.launch({ headless: true, args: ['--autoplay-polic
 
 /** TOUCH (D43): modules the branch loads at boot that a pre-D43 base lacks (the only intended request change). */
 const TOUCH_MODULES = ['/js/shared/velocity-cal.js', '/js/views/components/velocity-editor.js',
+  // TOUCH2 (D48): the Key balance strip of the (hidden) Touch editor
+  '/js/views/components/key-balance.js',
   // KBD (D42): the Edit views' Played from row (views/edit/layer-input.js); it builds nothing in Chrome
   '/js/views/edit/layer-input.js'];
 /** Boot a page on `base` (an origin, + `q`) with the probes; returns what the purity check compares. */
