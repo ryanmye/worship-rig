@@ -96,8 +96,8 @@ per keyboard, unplug, channel, First mode fallback).
 - [x] S3. Own randomized tests: native/core/tests/test_kbd_fuzz.cpp (unit.kbd-fuzz): Any = legacy memcmp over 6
       random multi-keyboard streams; filtered streams (12 seeds) leave no probe voice without note-off (mutation-checked)
 - [x] S4. F1 fix: afterRestart keeps held notes for a noteSources engine (+2 shell-unit tests)
-- [ ] S5. Gates: g++ / clang-20 / ASan ctest, fixtures cmp vs base-renders, UI suites (gates.mjs)
-- [ ] S6. Report native/docs/reviews/kbd-skeptic.md (draft committed; gates section pending)
+- [x] S5. Gates: g++ / clang-20 / ASan ctest, fixtures cmp vs base-renders, UI suites (gates.mjs)
+- [x] S6. Report native/docs/reviews/kbd-skeptic.md (verdict MERGE)
 
 Findings so far
 - F1 (fixed): controller afterRestart cleared heldBySrc while the native core keeps its notes + noteSrc_ holders
@@ -111,3 +111,5 @@ Findings so far
 - Gates so far: g++ fixtures 117/117 cmp; g++ ctest 98/99 (rt.realtime xruns under load; 3 quiet reruns pass);
   clang-20 0 warnings, fixtures 117/117, ctest 99/99. ASan running. UI suites next (gates.mjs).
 - O3 (Ryan): on-screen / computer keys only play Any layers in a filtered song (Edit audition). Pedal rule A/B/C.
+- Final: g++ 98/99 (+rt.realtime quiet reruns pass), clang-20 99/99 0 warnings, ASan 98/99 0 reports (core3 load
+  flake, quiet rerun pass), fixtures 117/117 cmp g++ + clang, UI gates 10/10 on c309e960. Verdict MERGE.

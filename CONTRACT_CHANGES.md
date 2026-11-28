@@ -11026,3 +11026,16 @@ for minors 2..5; engine-api.json regenerated: 71 methods)
   the second keyboard would need "the pedal holds Any layers from every keyboard": a one-line rule change in
   `releaseSrc` (use the sustain as a whole for a voice on an Any layer), if he asks for it after MAC_CHECK step 4
   item 19.
+
+## kbd-skeptic (KBD review, native/docs/reviews/kbd-skeptic.md)
+
+- **F1, controller `afterRestart`**: with a noteSources engine (the 2.0 core) the held notes are no longer cleared at
+  an audio restart. The core keeps its notes and per-source holders across `audio restart` / `output` (engine.cpp
+  `requestAudio`, `hostAudioStarted` reset nothing in Perform), so clearing them left a stale holder: the same note
+  from another keyboard joined it silently and the key-up never reached the core. The web engine path is unchanged
+  (its AudioContext is new). shell-unit `kbd.test.mjs` "kbd-skeptic F1" ×2.
+- **`unit.kbd-fuzz`** (native/core/tests/test_kbd_fuzz.cpp): every layer on Any, 6 random multi-keyboard streams
+  (5 sources, pedals per input, unplugs, fades, panics, a per-keyboard `{touch}`) render L/R `memcmp`-identical to
+  the pre-KBD netted calls; filters switched at random while notes are held (12 seeds, probe layers with pedalHold,
+  sustain off, mono) leave no voice without its note-off.
+- MAC_CHECK: the KBD item is step 4 item **19** (N2 took 18).

@@ -172,6 +172,28 @@ one warning, the pad falls back to Any, back after re-plug, no restart); a real 
 fallback. Also: the device names CoreMIDI reports for both keyboards (the filter matches them exactly), and item 14
 (audio device change while holding keys) for F1.
 
-## Gates (rebased tree)
+## Gates (rebased tree; native on a51e28b6, UI on c309e960, same code)
 
-(filled in below)
+Full set (the lane touches `native/core/src` outside hostkit and the controller note path; RESUMABLE "Gate scope").
+The box was shared with another agent's builds (load 2.5-5 on 2 CPUs). Logs: /home/claude/scratch/kbd/sk/.
+
+| gate | result |
+|---|---|
+| g++ 13 Release ctest | 98/99; `rt.realtime` xruns under load, 3 quiet reruns pass (with unit.kbd, unit.kbd-fuzz) |
+| clang++-20 Release (`RigWarnings.cmake` `-Werror`) | 0 warnings; ctest **99/99** |
+| g++ ASan + UBSan RelWithDebInfo, full ctest | 98/99, **0 sanitizer reports**; `unit.core3` tick-gap bounds (1303 ms / 949 ms vs 250, build worker timing, untouched by KBD) failed under load twice, passed on a quiet rerun (load 0.5) |
+| fixtures, g++ `rig_render` vs c64aa857 base renders | **117/117 `cmp`-identical** |
+| fixtures, clang++-20 `rig_render` vs the same | **117/117 `cmp`-identical** |
+| `git status --porcelain native/golden native/core/tests/fixtures test/fixtures` | empty |
+| `build-engine-api.mjs --check` | up to date |
+| `git diff origin/v2-native...HEAD -- app/js/engine` | empty |
+| gates.mjs (tree c309e960) | shell-unit, unit, native-midi, native-shell (incl. the KBD end-to-end test), settings, ui-core, ui-v6, ui-v6-edit, edit-v2, migration-1x: **10/10 PASS** |
+
+golden.* ctests skip in a worktree (no rendered goldens); the `cmp` against the base build stands in for them, and
+CI's golden job is the backstop.
+
+## Commits by this review
+
+- `kbd-skeptic: rebase onto fc52fdd2; F1 afterRestart keeps a noteSources engine's held notes; unit.kbd-fuzz
+  randomized tests; MAC_CHECK KBD item 19; LANE.md`
+- `kbd-skeptic: review report draft; LANE.md progress`, then this report.
