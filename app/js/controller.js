@@ -2280,6 +2280,16 @@ export function createController(o) {
     return n ? { id: n.id, index: entryOf(n.id, n.index).index, cued: false } : null;
   }
 
+  /**
+   * Full remote (busv2-review round 4 S4-1): the song switch under way (a GO waiting for its samples, or a switch
+   * still loading) as a promise, or null. remote-host holds a device's next song change until it settles.
+   * @returns {Promise|null}
+   */
+  function switchPromise() {
+    const way = going || (switching() ? inflight : null);
+    return way && way.promise && typeof way.promise.then === 'function' ? way.promise : null;
+  }
+
   /** Switch to an entry, waiting for its samples first when they are known not to be decoded. */
   function goTo(t, dir = 0) {
     if (going && sameEntry(going, t.id, t.index)) return going.promise; // second press while it waits / loads
@@ -4740,6 +4750,7 @@ export function createController(o) {
     songState,
     songReady,
     goTarget,
+    switchPromise,
     panic,
     fadeOutAll,
     toggleView,

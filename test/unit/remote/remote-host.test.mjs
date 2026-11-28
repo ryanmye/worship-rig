@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createStore, memoryStorage, DEVICE_LOCAL_SETTINGS } from '../../../app/js/store.js';
 import {
   createRemoteHost, mirrorState, PATCH_MIN_MS, METER_MS, EDITED_TOAST_MS, BUDGET, feedFrame, LAG_TICK_MS, LAG_MAX_MS,
-  SERIAL_MIN_MS,
+  SERIAL_MIN_MS, LAG_CONTROL_MS, SERIAL_CMDS,
 } from '../../../app/js/remote-host.js';
 import { ACTIONS, PAGE_COMMANDS } from '../../../app/js/shared/remote-ops.js';
 import { decodeMeters } from '../../../app/js/shared/meter-feed.js';
@@ -89,6 +89,7 @@ function setup(o = {}) {
     publish: (j) => out.push(JSON.parse(j)), reply: (d, j) => replies.push([d, JSON.parse(j)]),
     onEdited: (e) => edited.push(e), baseline: o.baseline, screenLocked: o.screenLocked, macVersion: '2.0.0-test',
     tierOf: o.tierOf || (() => 'trusted'), // the stamp decides (tierOf never raises it); round 2 N2-5: required
+    probe: o.probe ? o.probe(ck) : undefined, // round 4 S4-2: the governor's busy-time probe on this clock
   });
   const trusted = { device: 'd1', tier: 'trusted', name: "Ryan's iPhone" };
   const control = { device: 'd2', tier: 'control', name: 'iPad' };
@@ -759,16 +760,40 @@ test('round 3 S3-3: one song-changing action in flight per device, until its pro
   assert.equal((await host.receive(trusted, { t: 'act', id: 's6', fn: 'go' })).ok, true);
 });
 
-test('round 3 S3-3: while the Mac page lags (a tick > 50 ms late), non-PANIC remote work is refused', async () => {
-  const { host, ck, trusted } = setup();
-  assert.equal((await host.receive(trusted, { t: 'act', id: 'a1', fn: 'go' })).ok, true); // starts the governor
-  ck.skip(LAG_TICK_MS + LAG_MAX_MS + 30); // the page was busy: the next tick runs late
-  ck.advance(0);
-  assert.equal((await host.receive(trusted, { t: 'act', id: 'a2', fn: 'go' })).error, 'rate-limited');
-  assert.equal((await host.receive(trusted, { t: 'cmd', id: 'a3', cmd: 'panic' })).ok, true);
-  ck.advance(LAG_TICK_MS); // on time again
-  assert.equal((await host.receive(trusted, { t: 'act', id: 'a4', fn: 'go' })).ok, true);
-});
+// round 4 S4-2: the probe is a task on the test clock; a timer queued ahead of it at the same time stands for the
+// main thread being busy (it moves the clock before the probe runs)
+const clockProbe = (ck) => (cb) => ck.timers.setTimeout(cb, 0);
+const busy = (ck, at, ms) => ck.timers.setTimeout(() => ck.skip(ms), at);
+
+test('round 3 S3-3 / round 4 S4-1: while the main thread is busy, remote work waits; control at a lower threshold',
+  async () => {
+    const { host, ck, trusted, control } = setup({ probe: clockProbe });
+    assert.equal((await host.receive(trusted, { t: 'act', id: 'a1', fn: 'transposeUp' })).ok, true); // starts it
+    busy(ck, LAG_TICK_MS, LAG_CONTROL_MS + 10); // 35 ms busy when the next probe is posted
+    ck.advance(LAG_TICK_MS);
+    assert.equal((await host.receive(control, { t: 'cmd', id: 'c1', cmd: 'droneOff' })).error, 'rate-limited');
+    assert.equal((await host.receive(trusted, { t: 'act', id: 'a2', fn: 'transposeUp' })).ok, true, 'under 50 ms');
+    busy(ck, LAG_TICK_MS, LAG_MAX_MS + 30); // 80 ms busy: trusted waits too
+    ck.advance(LAG_TICK_MS);
+    assert.equal((await host.receive(trusted, { t: 'act', id: 'a3', fn: 'transposeUp' })).error, 'rate-limited');
+    assert.equal((await host.receive(trusted, { t: 'cmd', id: 'a4', cmd: 'panic' })).ok, true);
+    assert.equal((await host.receive(control, { t: 'cmd', id: 'c2', cmd: 'panic' })).ok, true);
+    ck.advance(LAG_TICK_MS); // idle again
+    assert.equal((await host.receive(trusted, { t: 'act', id: 'a5', fn: 'transposeUp' })).ok, true);
+    assert.equal((await host.receive(control, { t: 'cmd', id: 'c3', cmd: 'droneOff' })).ok, true);
+  });
+
+test('round 4 S4-2: timers 1 s late (a throttled, screen-locked page) with an idle main thread: trusted edits all go',
+  async () => {
+    const { host, ck, trusted } = setup({ probe: clockProbe });
+    const r = [];
+    for (let i = 0; i < 25; i++) {
+      r.push((await host.receive(trusted, { t: 'act', id: `t${i}`, fn: 'transposeUp' })).error || 'ok');
+      ck.skip(1000); // nothing ran for a second: the governor's tick is a second late
+      ck.advance(0); // …and runs now, late; its probe runs at once (the thread is idle)
+    }
+    assert.deepEqual([...new Set(r)], ['ok']);
+  });
 
 test('round 3 S3-1: a control device\'s act panic runs, under Lock and the screen lock too', async () => {
   let screen = false;
@@ -866,3 +891,73 @@ test('round 3 S3-3: song-changing actions cost at least SERIAL_MIN_MS, so their 
     assert.equal(ok, Math.ceil(BUDGET.deviceBurstMs / SERIAL_MIN_MS), r.join());
     assert.equal(controller.calls.filter((c) => c[0] === 'selectSong').length, ok);
   });
+
+test('round 4 S4-1: 3 control phones at 10 Next/s, each switch 40 ms of main thread: no trusted edit is refused',
+  async () => {
+    let pending = null;
+    let switches = 0;
+    const { host, ck, trusted, controller } = setup({
+      probe: clockProbe,
+      controller: (store, clk) => {
+        const c = fakeController(store);
+        c.handleRemoteCommand = (cmd, tier) => {
+          c.calls.push(['handleRemoteCommand', cmd.type, tier]);
+          if (cmd.type === 'nextSong') { // the switch runs as one main-thread task after the call
+            pending = new Promise((resolve) => clk.timers.setTimeout(() => {
+              clk.skip(40);
+              switches += 1;
+              resolve(true);
+            }, 0));
+          }
+          return true;
+        };
+        c.switchPromise = () => pending;
+        c.transposeBy = (n) => (c.calls.push(['transposeBy', n]), true);
+        return c;
+      },
+    });
+    const phones = [0, 1, 2].map((i) => ({ device: `c${i}`, tier: 'control', name: `phone ${i}` }));
+    let trustedRefused = 0;
+    let controlRefused = 0;
+    for (let step = 0; step < 30; step++) { // 3 s in 100 ms steps
+      for (const p of phones) {
+        const a = await host.receive(p, { t: 'cmd', id: `n${step}`, cmd: 'nextSong' });
+        if (!a.ok) controlRefused += 1;
+      }
+      const e = await host.receive(trusted, { t: 'act', id: `e${step}`, fn: 'transposeBy', args: [1] });
+      if (!e.ok) trustedRefused += 1;
+      ck.advance(100);
+      for (let i = 0; i < 3; i++) await tick();
+    }
+    assert.equal(trustedRefused, 0);
+    assert.ok(controlRefused > 0);
+    // control switches ≤ the control pool: its burst + 50 ms/s over 3 s, at 40 ms each (+ one in budget)
+    assert.ok(switches * 40 <= BUDGET.controlBurstMs + BUDGET.controlMsPerSec * 3 + 40, `${switches} switches`);
+    assert.ok(controller.calls.filter((c) => c[0] === 'transposeBy').length === 30);
+  });
+
+test('round 4 S4-1: a D34 cmd song change is held until its switch settles, per device', async () => {
+  let release = null;
+  const { host, trusted, control } = setup({
+    controller: (store) => {
+      const c = fakeController(store);
+      c.handleRemoteCommand = () => {
+        if (!release) c.pending = new Promise((r) => (release = r));
+        return true;
+      };
+      c.switchPromise = () => c.pending || null;
+      return c;
+    },
+  });
+  assert.deepEqual([...SERIAL_CMDS], ['nextSong', 'prevSong']);
+  assert.equal((await host.receive(control, { t: 'cmd', id: 'a', cmd: 'nextSong' })).ok, true);
+  assert.equal((await host.receive(control, { t: 'cmd', id: 'b', cmd: 'prevSong' })).error, 'rate-limited');
+  assert.equal((await host.receive(control, { t: 'cmd', id: 'c', cmd: 'droneOn' })).ok, true, 'not a song change');
+  assert.equal((await host.receive(control, { t: 'cmd', id: 'p', cmd: 'panic' })).ok, true);
+  assert.equal((await host.receive(trusted, { t: 'cmd', id: 'd', cmd: 'nextSong' })).ok, true, 'another device');
+  assert.equal((await host.receive(trusted, { t: 'cmd', id: 'd2', cmd: 'nextSong' })).error, 'rate-limited');
+  release(true);
+  await tick();
+  await tick();
+  assert.equal((await host.receive(trusted, { t: 'cmd', id: 'e', cmd: 'nextSong' })).ok, true, 'settled: free again');
+});

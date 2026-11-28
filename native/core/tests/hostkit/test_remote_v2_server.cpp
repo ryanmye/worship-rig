@@ -1510,7 +1510,9 @@ TEST_SUITE("hostkit-remote-v2-review4") {
     }
     CHECK(!t.waitFor("\"ta\",\"ok\":false,\"error\":\"rate-limited\"").empty());
     CHECK(f.pageCount("Song\"}") == 8);
-    for (int i = 0; i < 10; ++i) c.send("{\"t\":\"cmd\",\"id\":\"s" + std::to_string(i) + "\",\"cmd\":\"nextSnapshot\"}");
+    for (int i = 0; i < 10; ++i) {
+      c.send("{\"t\":\"cmd\",\"id\":\"s" + std::to_string(i) + "\",\"cmd\":\"nextSnapshot\"}");
+    }
     CHECK(!f.pageWait("\"s9\"").second.empty());
     f.advance(1000);  // 2 more a second
     c.send(R"({"t":"cmd","id":"late1","cmd":"nextSong"})");
