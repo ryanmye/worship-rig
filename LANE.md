@@ -10,10 +10,10 @@ IO-2.0.md "Lane TOUCH2". Gates: shell-unit, unit, settings, ui-core, ui-v6, ui-v
 
 ## Checklist
 - [x] rebase onto origin/v2-native (19deea88)
-- [ ] pure maths: shape sliders, balance, even out, library helpers, fixed (velocity-cal.js) + unit tests
-- [ ] store: settings.keyboards[name].{adjust, balance, fixed}, settings.touchCurves (device-local),
+- [x] pure maths: shape sliders, balance, even out, library helpers, fixed (velocity-cal.js) + unit tests
+- [x] store: settings.keyboards[name].{adjust, balance, fixed}, settings.touchCurves (device-local),
       slots.<i>.fixedVelocity; migrate idempotent; exports exclude device-local
-- [ ] controller: effective curve, balance, keyboard fixed, layer fixed → engine 'custom' translation; tests
+- [x] controller: effective curve, balance, keyboard fixed, layer fixed → engine 'custom' translation; tests
 - [ ] UI: editor sliders, Fixed, library, key balance strip + Even out (old layout + v6 settings)
 - [ ] UI: layer Fixed value (old Edit slot panel + v6 instrument Touch)
 - [ ] release velocity check recorded
@@ -22,9 +22,23 @@ IO-2.0.md "Lane TOUCH2". Gates: shell-unit, unit, settings, ui-core, ui-v6, ui-v
 - [ ] report
 
 ## Next step
-pure maths in velocity-cal.js
+UI: velocity-editor sliders / Fixed / library; components/key-balance.js
 
 ## Findings / decisions
-(see below as they come)
+- Heavier/Lighter = a power bend of the output keeping 0 and 127 (64 → 64·(1 − w/100)), not an input scale: an input
+  scale would cut the top on Heavier (the FP-10 complaint was "hard notes don't get louder").
+- Shaped curve: exact corners + a 4-step grid only under a bend; up to 64 points (compiled without the 12 limit);
+  Pianoteq export simplified to ≤ 12 points (greedy, error reported; < 3 steps over 1200 random cases).
+- Squeeze lifts the softest note off 0 at once: a point 0.01 after each place the curve leaves 0.
+- Balance offsets in velocity steps (not %), clamped 1..127 after the offset; the cut-off / the curve's own 0 still
+  apply to the balanced velocity (the player's own rule for soft notes). No balance on the computer keys.
+- Keyboard Fixed = its own field (`fixed`), overrides balance + curve, which stay saved (turning Fixed off restores).
+- Layer Fixed: `slots.<i>.fixedVelocity` (1..127, 100 = absent); the controller sends a Fixed layer with a value as
+  velocityCurve 'custom' + touch {1, v/127, v/127, 127} (enginePatch + applyParamDiff via engineSlot); no PARAMS row
+  (would reach the frozen web engine's setParam and native gates).
+- Library: `settings.touchCurves` [{name, velocity, adjust?}] (device-local, ≤ 24, names ≤ 40, unique case-blind);
+  not in DEVICE_BLOCK_SETTINGS (2.0-only, like polyphony).
+- A keyboard cut-off still silences a Fixed layer (no note is sent at all): a press the keyboard calls silent is no
+  note (TOUCH behaviour kept).
 
 ## Open questions

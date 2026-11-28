@@ -37,7 +37,9 @@ import {
   readDeviceSettings, deviceSettingUnset, DEVICE_SELECTIONS, isTrialId,
 } from './store.js';
 import { compileTouch } from './shared/touch-curve.js';
-import { compileCurve, calVelocity } from './shared/velocity-cal.js';
+import {
+  calVelocity, compileKeyboard, balanceVelocity, validFixed, FIXED_DEFAULT, VEL_MAX,
+} from './shared/velocity-cal.js';
 import { transposeSemis, mod12, keyName } from './shared/music.js';
 import {
   PARAMS, isValidPath, isLearnButton, isLearnable, parsePath, describe, SLOT_COUNT, MAX_SLOTS, slotGainIndex,
@@ -287,13 +289,31 @@ export function createController(o) {
    */
   function enginePatch(patch) {
     const n = engineSlots();
-    if (!patch || !Array.isArray(patch.slots) || patch.slots.length <= n) return patch;
-    const out = { ...patch, slots: patch.slots.slice(0, n) };
+    if (!patch || !Array.isArray(patch.slots)) return patch;
+    const fixedAt = patch.slots.some((sl, i) => i < n && engineSlot(sl) !== sl); // TOUCH2: a layer's Fixed value
+    if (patch.slots.length <= n && !fixedAt) return patch;
+    const out = { ...patch, slots: patch.slots.slice(0, n).map(engineSlot) };
+    if (patch.slots.length <= n) return out;
     for (const k of ['modWheel', 'expression', 'volume']) {
       const t = patch[k] && patch[k].target;
       if (slotGainIndex(t) !== null && slotGainIndex(t, n) === null) out[k] = { ...patch[k], target: 'none' };
     }
     return out;
+  }
+
+  /**
+   * TOUCH2 (D48): a layer as the engine gets it. Fixed with its own value (`fixedVelocity`, not the default 100) goes
+   * out as the 'custom' curve flat at that value (touch {min = max = value / 127}): both engines' 'fixed' is 100/127
+   * and `app/js/engine` stays as it is. touchAt then gives lo + 0 · x = value / 127 for every note, whatever the
+   * keyboard's curve, as 'fixed' does. Every other slot (Fixed at 100 or absent included) is passed through as it is.
+   * @param {object} sl
+   * @returns {object}
+   */
+  function engineSlot(sl) {
+    if (!sl || sl.velocityCurve !== 'fixed') return sl;
+    const v = validFixed(sl.fixedVelocity);
+    if (v === null || v === FIXED_DEFAULT) return sl;
+    return { ...sl, velocityCurve: 'custom', touch: { shape: 1, min: v / VEL_MAX, max: v / VEL_MAX, top: VEL_MAX } };
   }
 
   // D26.1: the controller's glide of the sends / Space / Echo levels (glideMix, in the scenes section); here because
@@ -557,8 +577,9 @@ export function createController(o) {
     // UIA: the slots the engine plays (slots both songs have; a count change past them is no structural change)
     const n = Math.min(engineSlots(), prev.patch.slots.length, next.patch.slots.length);
     for (let i = 0; i < n; i++) {
-      const a = prev.patch.slots[i];
-      const b = next.patch.slots[i];
+      if (prev.patch.slots[i] === next.patch.slots[i]) continue;
+      const a = engineSlot(prev.patch.slots[i]); // TOUCH2: a Fixed value's flat curve, as enginePatch sends it
+      const b = engineSlot(next.patch.slots[i]);
       if (!a || !b || a === b) continue;
       for (const [rel, segs, def] of SLOT_PARAMS) {
         const va = getIn(a, segs);
@@ -1412,19 +1433,22 @@ export function createController(o) {
    * TOUCH (D43): input id (or COMPUTER_KEYBOARD) → the keyboard's compiled calibration curve (settings.keyboards[name]
    * .velocity). It maps the key velocity before the engine, which then plays it on the linear curve; it takes the place
    * of an older {touch} curve on the same entry and of the Touch setting, as {touch} did.
+   * TOUCH2 (D48): the compiled entry (velocity-cal.js compileKeyboard): `cal` = the points shaped by the sliders
+   * (one curve, compiled once), `bal` = the key balance, `fixed` = the keyboard's Fixed value.
    */
-  const calCurves = new Map();
+  const kbTouch = new Map();
   let touchCapture = null; // captureTouch() listener
   function rebuildTouch() {
     touchOpts.clear();
-    calCurves.clear();
+    kbTouch.clear();
     const kb = settings().keyboards || {};
     const add = (key, name) => {
       const e = kb[name];
       if (!e) return;
-      const cal = e.velocity ? compileCurve(e.velocity) : null;
-      if (cal) calCurves.set(key, cal);
-      else if (e.touch) touchOpts.set(key, { touch: compileTouch(e.touch) });
+      // TOUCH2: the computer / on-screen keys have no physical keys to balance (their notes follow the octave keys)
+      const k = compileKeyboard(name === COMPUTER_KEYBOARD && e.balance ? { ...e, balance: undefined } : e);
+      if (k) kbTouch.set(key, k);
+      if (e.touch && !(k && (k.cal || k.fixed !== null))) touchOpts.set(key, { touch: compileTouch(e.touch) });
     };
     for (const [id, name] of inputNames) add(id, name);
     add(COMPUTER_KEYBOARD, COMPUTER_KEYBOARD);
@@ -1438,11 +1462,20 @@ export function createController(o) {
    * @param {number} vel  raw velocity 1..127
    */
   function keyboardNoteOn(src, key, note, vel) {
-    const cal = calCurves.get(key);
-    if (cal) {
-      const v = calVelocity(cal, vel);
-      if (v > 0) noteOnFrom(src, note, v);
-      return;
+    const k = kbTouch.get(key);
+    if (k) {
+      // TOUCH2 (D48): Fixed plays its value (balance and curve stay saved underneath); else the key's balance offset
+      // on the raw velocity (by the physical MIDI note), then the keyboard's one shaped curve
+      if (k.fixed !== null) {
+        noteOnFrom(src, note, k.fixed);
+        return;
+      }
+      vel = balanceVelocity(k.bal, note, vel);
+      if (k.cal) {
+        const v = calVelocity(k.cal, vel);
+        if (v > 0) noteOnFrom(src, note, v);
+        return;
+      }
     }
     const own = touchOpts.get(key);
     if (own) noteOnFrom(src, note, vel, own);
@@ -2013,11 +2046,10 @@ export function createController(o) {
       if (note < 0 || note > 127) return;
       kbHeld.set(e.code, note);
       captured(KB_VELOCITY, COMPUTER_KEYBOARD, null);
-      const cal = calCurves.get(COMPUTER_KEYBOARD); // TOUCH: the computer keys' calibration (velocity 100 through it)
-      if (cal) {
-        const v = calVelocity(cal, KB_VELOCITY);
-        if (v > 0) noteOnFrom('kb', note, v);
-      } else noteOnFrom('kb', note, KB_VELOCITY, touchOpts.get(COMPUTER_KEYBOARD));
+      // TOUCH: the computer keys' calibration (velocity 100 through it); TOUCH2: or their Fixed value
+      const k = kbTouch.get(COMPUTER_KEYBOARD);
+      if (k && (k.cal || k.fixed !== null)) keyboardNoteOn('kb', COMPUTER_KEYBOARD, note, KB_VELOCITY);
+      else noteOnFrom('kb', note, KB_VELOCITY, touchOpts.get(COMPUTER_KEYBOARD));
     }
   }
 
@@ -4867,7 +4899,8 @@ export function createController(o) {
         const raw = Math.min(127, Math.max(1, Math.round(Number(vel) || 0)));
         captured(raw, COMPUTER_KEYBOARD, null);
         // v11-touch / TOUCH: the on-screen keys' own curve (settings.keyboards['@computer']) replaces the Touch setting
-        if (calCurves.has(COMPUTER_KEYBOARD) || touchOpts.has(COMPUTER_KEYBOARD)) {
+        const k = kbTouch.get(COMPUTER_KEYBOARD);
+        if ((k && (k.cal || k.fixed !== null)) || touchOpts.has(COMPUTER_KEYBOARD)) {
           keyboardNoteOn('ui', COMPUTER_KEYBOARD, note, raw);
         } else noteOnFrom('ui', note, applyVelocitySens(vel, settings().velocitySens));
       },

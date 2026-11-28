@@ -58,7 +58,9 @@ import {
   PARAMS, clamp, describe, isValidPath as isValidPath4, defaultSlot, SLOT_COUNT, MAX_SLOTS, slotGainIndex, isLearnable,
 } from './shared/params.js';
 import { normalizeTouch, PEDAL_CURVES, COMPUTER_KEYBOARD, validDynRange } from './shared/touch-curve.js';
-import { validCurve } from './shared/velocity-cal.js';
+import {
+  validCurve, normalizeAdjust, normalizeBalance, validFixed, normalizeLibrary, FIXED_DEFAULT,
+} from './shared/velocity-cal.js';
 import { normalizeClick, validTimeSig } from './shared/click-math.js';
 import { normalizeScenes } from './shared/scenes.js';
 import { validPackEntry, packModeOf, songFingerprint, PACK_ID_RE, PACK_ID_MAX } from './shared/patch-packs.js';
@@ -111,6 +113,9 @@ export const DEVICE_LOCAL_SETTINGS = Object.freeze([
   'chartView',
   // UI v6 (D22, hidden until Ryan flips it): a preview switch for this machine
   'uiV6',
+  // TOUCH2 (D48): the curve library (named velocity curves saved on this device, picked per keyboard), like the
+  // keyboards' own curves
+  'touchCurves',
   // D24.7: "Esc always panics" is how this player's hands work this machine's keyboard; true or absent (off)
   'escPanics',
   // D32 (U-CVD): "Colour-blind colours" is this player's eyes on this screen, like the theme's Auto light: 'rg' |
@@ -610,6 +615,17 @@ export function validLayerChannel(v) {
   return Number.isInteger(v) && v >= 1 && v <= 16 ? v : undefined;
 }
 
+/**
+ * TOUCH2 (D48): a layer's Fixed value (`slots.<i>.fixedVelocity`, 1..127, read while velocityCurve is 'fixed';
+ * absent = FIXED_DEFAULT 100, the fixed curve of SPEC §2, so a song saved before plays as it did).
+ * @param {*} v
+ * @returns {number|null|undefined} the value, null = the default (absent), undefined = refused
+ */
+export function validLayerFixed(v) {
+  if (v === null || v === undefined || v === FIXED_DEFAULT) return null;
+  return validFixed(v) ?? undefined;
+}
+
 export function normalizeSlot(raw, i) {
   if (!isObj(raw) || !isInstrumentRef(raw.instrument)) return null;
   const inst = { ...raw.instrument, type: raw.instrument.type, id: raw.instrument.id };
@@ -634,8 +650,10 @@ export function normalizeSlot(raw, i) {
     o[segs[segs.length - 1]] = c;
   }
   out.params = cleanInstrumentParams(raw.params);
-  // KBD (D42): Keyboard / Channel are optional; Any (or a bad value from a hand-edited file) is stored as absent
-  for (const [k, fn] of [['keyboard', validLayerKeyboard], ['channel', validLayerChannel]]) {
+  // KBD (D42): Keyboard / Channel are optional; Any (or a bad value from a hand-edited file) is stored as absent.
+  // TOUCH2 (D48): so is the Fixed value (absent = 100, today's fixed curve)
+  for (const [k, fn] of [['keyboard', validLayerKeyboard], ['channel', validLayerChannel],
+    ['fixedVelocity', validLayerFixed]]) {
     if (!hasOwn(out, k)) continue;
     const v = fn(out[k]);
     if (v === null || v === undefined) delete out[k];
@@ -817,6 +835,7 @@ function normalizeMidiLearn(raw) {
  * v11-touch: settings.keyboards (see COMPUTER_KEYBOARD). Unknown entry fields are kept; empty entries dropped.
  * TOUCH (D43): an entry's optional `velocity` {in, out} is a calibration curve (shared/velocity-cal.js); one that
  * fails validCurve is dropped (a hand-edited file), never repaired. Idempotent (validCurve of a valid curve is itself).
+ * TOUCH2 (D48): optional `adjust` (shape sliders), `balance` (key balance) and `fixed` (1..127), see velocity-cal.js.
  */
 export function normalizeKeyboards(raw) {
   const out = {};
@@ -834,6 +853,14 @@ export function normalizeKeyboards(raw) {
       const c = validCurve(e.velocity);
       if (c) e.velocity = c;
       else delete e.velocity;
+    }
+    // TOUCH2 (D48): the shape sliders, the key balance (clamped, defaults absent) and a Fixed value (1..127, else
+    // dropped); idempotent like the rest
+    for (const [k, fn] of [['adjust', normalizeAdjust], ['balance', normalizeBalance], ['fixed', validFixed]]) {
+      if (e[k] === undefined) continue;
+      const v = fn(e[k]);
+      if (v === null) delete e[k];
+      else e[k] = v;
     }
     if (e.remember !== true) delete e.remember;
     if (Object.keys(e).length) out[name] = e;
@@ -899,6 +926,12 @@ function normalizeSettings(raw, songs, setlists) {
   if (hasOwn(out, 'updateCheck') && typeof out.updateCheck !== 'boolean') delete out.updateCheck;
   // UIB (D5): settings.droneFreeze optional, absent = on (1.x behaviour); a non-boolean is dropped
   if (hasOwn(out, 'droneFreeze') && typeof out.droneFreeze !== 'boolean') delete out.droneFreeze;
+  // TOUCH2 (D48): settings.touchCurves, the curve library: optional; bad entries dropped, empty = absent
+  if (hasOwn(out, 'touchCurves')) {
+    const lib = normalizeLibrary(out.touchCurves);
+    if (lib.length) out.touchCurves = lib;
+    else delete out.touchCurves;
+  }
   // settings.dynamicRange: optional (absent = 1, today's sound); a bad value is dropped, 1 is stored as absent
   if (hasOwn(out, 'dynamicRange')) {
     const v = validDynRange(out.dynamicRange);
@@ -1946,7 +1979,7 @@ export function createStore(opts = {}) {
         const whole = k === 'theme' || k === 'audioSleepSec' || k === 'hotkeys' || k === 'updateCheck'
           || k === 'keyboards' || k === 'click' || k === 'midiClockOut' || k === 'dynamicRange'
           || k === 'droneFreeze' || k === 'chartView' || k === 'uiV6' || k === 'escPanics' || k === 'cvd'
-          || k === 'programChangeChannel'
+          || k === 'programChangeChannel' || k === 'touchCurves'
           || k === 'programChangeAction' || hasOwn(SOUND_2_CHOICES, k);
         return hasOwn(SETTINGS_VALIDATORS, k) || whole ? null : { segs, value: clone(value) };
       }
@@ -1957,6 +1990,13 @@ export function createStore(opts = {}) {
         if (!isObj(value)) return null;
         const kb = normalizeKeyboards(value);
         return { segs, value: Object.keys(kb).length ? kb : undefined }; // v11-touch: empty = absent
+      }
+      // TOUCH2 (D48): the curve library is set whole (normalizeLibrary: bad entries dropped); empty = absent
+      if (k === 'touchCurves') {
+        if (value === null || value === undefined) return { segs, value: undefined };
+        if (!Array.isArray(value)) return null;
+        const lib = normalizeLibrary(value);
+        return { segs, value: lib.length ? lib : undefined };
       }
       if (k === 'audioSleepSec') {
         const v = validAudioSleepSec(value); // lowres2: a number, rounded and clamped; anything else is refused
@@ -2082,9 +2122,11 @@ export function createStore(opts = {}) {
         if (r === INVALID) return null;
         if (r !== null) return { segs: segs.slice(0, 5), value: r };
       }
-      if ((b === 'keyboard' || b === 'channel') && more.length === 0) {
-        // KBD (D42): a name / 1..16; null, '' (and channel 0) = Any = absent; anything else is refused
-        const v = b === 'keyboard' ? validLayerKeyboard(value) : validLayerChannel(value);
+      if ((b === 'keyboard' || b === 'channel' || b === 'fixedVelocity') && more.length === 0) {
+        // KBD (D42): a name / 1..16; null, '' (and channel 0) = Any = absent; anything else is refused.
+        // TOUCH2 (D48): fixedVelocity 1..127; null (and 100, the default) = absent
+        const v = b === 'keyboard' ? validLayerKeyboard(value) : b === 'channel' ? validLayerChannel(value)
+          : validLayerFixed(value);
         return v === undefined ? null : { segs, value: v === null ? undefined : v };
       }
       if (b === 'sends' && more.length === 0 && rest.length === 3) return isObj(value) ? { segs, value: normalizeSlot({ ...slot, sends: value }, i).sends } : null;
@@ -3031,13 +3073,25 @@ export function createStore(opts = {}) {
      * set() path). A field set to null is removed; `fields` null forgets the keyboard. An entry left empty is dropped.
      * @param {string} name  MIDI device name, or COMPUTER_KEYBOARD
      * TOUCH (D43): `velocity` is a calibration curve {in, out}; an invalid one refuses the whole call (false).
-     * @param {{touch?:object|null, velocity?:{in:number[], out:number[]}|null, remember?:boolean|null}|null} fields
+     * TOUCH2 (D48): `adjust` (shape sliders), `balance` (key balance), `fixed` (1..127); a wrong type refuses.
+     * @param {{touch?:object|null, velocity?:{in:number[], out:number[]}|null, remember?:boolean|null,
+     *   adjust?:object|null, balance?:object|null, fixed?:number|null}|null} fields
      * @returns {boolean} changed
      */
     setKeyboard(name, fields) {
       if (typeof name !== 'string' || !name || name.length > KEYBOARD_NAME_MAX || isReservedKey(name)) return false;
       if (isObj(fields) && fields.velocity !== undefined && fields.velocity !== null && !validCurve(fields.velocity)) {
         return false;
+      }
+      // TOUCH2 (D48): adjust / balance are objects (normalised; all defaults = removed), fixed a whole 1..127
+      if (isObj(fields)) {
+        for (const k of ['adjust', 'balance']) {
+          if (fields[k] !== undefined && fields[k] !== null && !isObj(fields[k])) return false;
+        }
+        if (fields.fixed !== undefined && fields.fixed !== null && validFixed(fields.fixed) === null) return false;
+        fields = { ...fields };
+        if (isObj(fields.adjust)) fields.adjust = normalizeAdjust(fields.adjust);
+        if (isObj(fields.balance)) fields.balance = normalizeBalance(fields.balance);
       }
       const next = { ...(state.settings.keyboards || {}) };
       if (fields === null) delete next[name];
