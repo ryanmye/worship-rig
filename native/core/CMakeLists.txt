@@ -211,6 +211,11 @@ if(RIG_BUILD_TESTS)
              COMMAND ${NODE_EXECUTABLE} --test ${RIG_REPO_ROOT}/test/unit/hostkit/bus-parity.test.mjs)
     set_tests_properties(unit.hostkit-bus-parity PROPERTIES LABELS unit TIMEOUT 300
                          ENVIRONMENT "RIG_HOSTKIT_CLI=$<TARGET_FILE:rig-hostkit>")
+    # full remote (D49): bus v2 end to end, rig-remote-dev --v2 between a WebSocket device and app/js/remote-host.js
+    add_test(NAME unit.hostkit-remote-v2-e2e
+             COMMAND ${NODE_EXECUTABLE} --test ${RIG_REPO_ROOT}/test/unit/remote/busv2-e2e.test.mjs)
+    set_tests_properties(unit.hostkit-remote-v2-e2e PROPERTIES LABELS unit TIMEOUT 300
+                         ENVIRONMENT "RIG_REMOTE_DEV=$<TARGET_FILE:rig-remote-dev>")
     # lane N2: the My Samples scanner, server.js's scanUserSamples vs hostkit (URL vs path normalised)
     add_test(NAME unit.hostkit-samples-parity
              COMMAND ${NODE_EXECUTABLE} --test ${RIG_REPO_ROOT}/test/unit/hostkit/samples-parity.test.mjs)
