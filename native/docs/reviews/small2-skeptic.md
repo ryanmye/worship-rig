@@ -1,7 +1,8 @@
 # small2-skeptic: review of lane-small2 (LIC-F1 notices, native/VERSION, LIC-F2 js_tanh)
 
 Lane `lane-small2`, worktree `/home/claude/wt-small2`, builder tip 98c1daa9 (base 9e58e73a). Rebased onto
-origin/v2-native 853ebd11 (one conflict, CONTRACT_CHANGES.md, both sections kept). Reviewer commits are prefixed
+origin/v2-native 853ebd11 for the review, then twice more as the branch moved: onto daaacb56 (busv2-review) and onto
+0967fcbf (lane-kbd merge). Every conflict was CONTRACT_CHANGES.md (both sections kept, appended at the end). Reviewer commits are prefixed
 `small2-skeptic:`. Not legal advice: licence points below are observations and questions for Ryan.
 
 **Verdict: MERGE** (with the reviewer fixes below, already on the lane). What only CI mac-check / a Mac can verify is
@@ -99,7 +100,10 @@ All on tree ccc6b349 (rebased; later commits are this report and LANE.md only). 
 | fixtures | byte-identical | base renders: origin/v2-native 853ebd11, g++ `rig_render`, all 117 golden-out files the 13 golden lists produce; `diff -rq` against the lane's g++, clang and ASan golden-out: identical. `git status --porcelain native/golden native/core/tests/fixtures test/fixtures` empty |
 | `gates.mjs unit,shell-unit,native-shell,settings` | PASS / PASS / PASS / PASS | unit 790 pass (31 skip, as usual) incl. native-notices 7/7; native-shell 27/27 (About row); settings 119/119; `PLAYWRIGHT_BROWSERS_PATH=/root/.cache/rig-pw` |
 
-Build dirs and the base worktree were deleted afterwards. ccache is not installed on this box, so the builds ran
+After the rebase onto daaacb56 (both sides touched `native/core/CMakeLists.txt`): g++ Release full ctest 101/102
+(`golden.touch` skipped), clang++-20 configure ok. After the rebase onto 0967fcbf (both sides touched
+`native-shell.pw.mjs`, MAC_CHECK.md, CONTRACT_CHANGES.md): `gates.mjs native-shell,unit` on tree 3cc6714c: PASS /
+PASS; fixture folders clean. Build dirs and the base worktree were deleted afterwards. ccache is not installed on this box, so the builds ran
 without it (RESUMABLE asks for it; nothing to point it at).
 
 ## Questions for Ryan (not legal advice)
