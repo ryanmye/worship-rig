@@ -3,7 +3,8 @@
 // when window.rig.remote exists (app/js/native-shell/40-bus.js → RigBus.swift → rig_remote). Off by default; the
 // setting lives in the shell (UserDefaults), not in the library, because it belongs to this Mac, not to the songs.
 // Everything shown comes from rig.remote.info() / onInfo(): {on, port, code, paired, pausedSec, addresses, url,
-// pairUrl, qr:{size, modules}}. The QR code is drawn from the module matrix the core made (no QR code in JS).
+// pairingSec, pairUrl, qr:{size, modules}}. The QR code is drawn from the module matrix the core made (no QR code in
+// JS); it opens the first address, and every address is listed when the Mac has more than one (UI skeptic S9).
 
 /** Plain words for what the remote can do (D34), shown under the switch. */
 export const REMOTE_HINT = 'Phones on this Wi-Fi can open a page that shows the song and snapshot, steps them, '
@@ -46,9 +47,12 @@ export function mountRemote(d) {
   let info = { on: false };
   let busy = false;
   let error = '';
+  let destroyed = false; // S8: a call that resolves after destroy() renders nothing and starts no timer
   const onToggle = d.toggle({ label: 'Remote', onChange: (v) => setEnabled(v) });
   onToggle.el.dataset.testid = 'setting-remote';
   const url = h('p.st-remote-url', { 'data-testid': 'remote-url' });
+  // S9: every address the Mac has (a wired Mac's en0 may be on another subnet than the phones' Wi-Fi)
+  const addrs = h('ul.st-remote-addrs', { 'data-testid': 'remote-addresses' });
   const qr = h('canvas.st-remote-qr', { 'data-testid': 'remote-qr', role: 'img',
     'aria-label': 'QR code: scan it with the phone’s camera to open the remote and pair it' });
   const code = h('p.st-remote-code', { 'data-testid': 'remote-code' });
@@ -59,7 +63,7 @@ export function mountRemote(d) {
   const window_ = h('p.st-hint.st-remote-window', { 'data-testid': 'remote-window' });
   const forget = btn('Forget phones', () => run(() => rig.remote.forgetAll()), { 'data-testid': 'remote-forget',
     title: 'Every paired phone has to enter the code again' });
-  const details = h('div.st-remote-details', { 'data-testid': 'remote-details' }, url, qr, code, window_,
+  const details = h('div.st-remote-details', { 'data-testid': 'remote-details' }, url, addrs, qr, code, window_,
     h('div.st-inline', {}, newCode, forget), paired);
   // the pairing window counts down here; the shell pushes an update when it (or a pause) ends
   let tick = null;
@@ -73,6 +77,7 @@ export function mountRemote(d) {
   function startTick() {
     if (tick) clearInterval(tick);
     tick = null;
+    if (destroyed) return;
     left = info.on ? Math.max(0, info.pairingSec | 0) : 0;
     renderWindow();
     if (left > 0) {
@@ -92,15 +97,32 @@ export function mountRemote(d) {
   row('Phone remote', onToggle.el, REMOTE_HINT),
   details, status);
 
+  /** The addresses with their URLs; the first is the one in the QR code (info.url). */
+  function renderAddresses() {
+    const list = Array.isArray(info.addresses) ? info.addresses.filter((a) => a && typeof a.ip === 'string') : [];
+    addrs.replaceChildren(...(list.length > 1 ? list.map((a, i) => h('li', {
+      text: `${a.name || 'network'}: http://${a.ip}:${info.port}/${i === 0 ? ' (the QR code)' : ''}`,
+    })) : []));
+    addrs.hidden = list.length < 2;
+    if (!info.url) {
+      url.textContent = 'This Mac has no Wi-Fi or network address. Connect it to the same network as the phones.';
+    } else if (list.length > 1) {
+      url.textContent = `On a phone on the same Wi-Fi, open ${info.url}, or another address below if the phone `
+        + 'can’t reach it (the Mac is on more than one network):';
+    } else {
+      url.textContent = `On a phone on the same Wi-Fi, open ${info.url}`;
+    }
+  }
+
   function render() {
+    if (destroyed) return;
     onToggle.set(!!info.on);
     onToggle.setDisabled(busy);
     newCode.disabled = busy || !info.on;
     forget.disabled = busy || !info.on || !(info.paired > 0);
     details.hidden = !info.on;
     if (info.on) {
-      url.textContent = info.url ? `On a phone on the same Wi-Fi, open ${info.url}`
-        : 'This Mac has no Wi-Fi or network address. Connect it to the same network as the phones.';
+      renderAddresses();
       drawQr(qr, info.url ? info.qr : null);
       code.textContent = `Code ${info.code || '—'}`;
       paired.textContent = info.paired === 1 ? '1 phone paired' : `${info.paired || 0} phones paired`;
@@ -148,7 +170,9 @@ export function mountRemote(d) {
     el,
     refresh,
     destroy() {
+      destroyed = true;
       if (tick) clearInterval(tick);
+      tick = null;
       off();
       onToggle.destroy();
     },

@@ -377,4 +377,8 @@
 .st-remote-url { font-weight: 600; user-select: text; -webkit-user-select: text; }
 .st-remote-qr { display: block; width: 176px; height: 176px; margin: 8px 0; image-rendering: pixelated;
   border-radius: 6px; }
+/* UI skeptic S7: the class's display beats the UA [hidden] rule, so a stale QR stayed on screen */
+.st-remote-qr[hidden] { display: none; }
+.st-remote-addrs { margin: 4px 0 8px; padding-left: 18px; user-select: text; -webkit-user-select: text; }
+.st-remote-addrs[hidden] { display: none; }
 .st-remote-code { font-size: 1.4em; font-weight: 700; letter-spacing: 0.12em; margin: 4px 0 8px; }

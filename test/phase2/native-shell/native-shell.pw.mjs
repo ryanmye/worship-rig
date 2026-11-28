@@ -250,6 +250,19 @@ test('native Mac app: flags, merged __rigShell, Settings without Chrome wording,
           await a.ev(() => window.__rigShell.remoteInfo(JSON.stringify({ ...window.__shell.remote, paired: 2 })));
           await a.until(() => /2 phones/.test(document.querySelector('#view-settings [data-testid="remote-paired"]')
             .textContent));
+          // UI skeptic S9: a Mac on two networks lists both addresses (the QR code opens the first)
+          assert.equal((await q('remote-addresses')).hidden, true, 'one address: no list');
+          await a.ev(() => window.__rigShell.remoteInfo(JSON.stringify({ ...window.__shell.remote,
+            addresses: [{ name: 'en0', ip: '192.168.1.20' }, { name: 'en1', ip: '10.0.0.5' }] })));
+          await a.until(() => document.querySelectorAll('#view-settings [data-testid="remote-addresses"] li')
+            .length === 2);
+          assert.match((await q('remote-addresses')).text, /en1: http:\/\/10\.0\.0\.5:8450\//);
+          // S7: no address any more (the Mac left the network): the old QR code goes away
+          await a.ev(() => window.__rigShell.remoteInfo(JSON.stringify({ ...window.__shell.remote, url: null,
+            pairUrl: null, qr: null, addresses: [] })));
+          await a.until(() => getComputedStyle(document.querySelector('#view-settings [data-testid="remote-qr"]'))
+            .display === 'none');
+          await a.ev(() => window.__rigShell.remoteInfo(JSON.stringify(window.__shell.remote)));
           await a.page.click('#view-settings [data-testid="remote-new-code"]');
           await a.until(() => /654321/.test(document.querySelector('#view-settings [data-testid="remote-code"]')
             .textContent));
