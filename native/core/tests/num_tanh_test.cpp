@@ -1,22 +1,18 @@
-// LIC-F2 (lane small2): src/num/js_tanh.cpp was re-derived from fdlibm (Estrin evaluation of expm1's polynomial
-// written out from the polynomial, not carried over from glibc). Its bits must not move: the golden renders and
+// LIC-F2 (lane small2): src/num/js_tanh.cpp was re-derived from fdlibm (expm1's polynomial evaluated by Estrin's
+// scheme written out from the polynomial, not carried over from glibc). Its bits must not move: the golden renders and
 // tests/num_math_test.cpp's Chromium vectors depend on them. This pins a digest of rig::js::tanh over a fixed input
 // set (every 16th high word of the non-trivial domain, both signs, plus random bit patterns), measured on the
-// previous port; any change to a single output bit changes the digest. Runs on every ctest platform (Linux g++ /
-// clang, macOS arm64 in CI), so it also checks that the explicit-fma port gives the same bits there.
+// previous port: before it was deleted, a transient case here found 0 of 384,239,887 inputs (every high word)
+// different between the two files (lane small2, LANE.md). Any change to a single output bit changes the digest. Runs
+// on every ctest platform (Linux g++ / clang, macOS arm64 in CI), so it also checks the explicit-fma port's bits there.
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <string>
 
 #include "doctest.h"
 #include "num/js_math.h"
-
-namespace rigtest::legacy_tanh {
-double tanh(double x);  // TRANSIENT: tests/num_tanh_legacy.cpp, the previous port (deleted after this comparison)
-}
 
 namespace {
 
@@ -75,24 +71,6 @@ struct Digest {
 }  // namespace
 
 TEST_SUITE("num") {
-  TEST_CASE("js tanh: re-derived file is bit-identical to the previous port (TRANSIENT)") {
-    // RIG_TANH_STRIDE=1 walks every high word (3.8e8 inputs; the lane's probe did that for g++ and clang)
-    const char *env = std::getenv("RIG_TANH_STRIDE");
-    const std::uint64_t stride = env ? std::strtoull(env, nullptr, 10) : 4;
-    std::uint64_t diffs = 0;
-    const std::uint64_t n = forEachInput(stride ? stride : 1, 4000000, [&](double x) {
-      const std::uint64_t a = bitsOf(rigtest::legacy_tanh::tanh(x)), b = bitsOf(rig::js::tanh(x));
-      if (a != b && diffs++ < 10) std::printf("tanh(%a): previous %a, re-derived %a\n", x, fromBits(a), fromBits(b));
-    });
-    MESSAGE("compared " << n << " inputs, stride " << stride << ", " << diffs << " differ");
-    CHECK(diffs == 0);
-    Digest d;
-    forEachInput(16, 1000000, [&](double x) { d.add(rigtest::legacy_tanh::tanh(x)); });
-    char hex[32];
-    std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(d.h));
-    MESSAGE("digest of the previous port: " << hex);
-  }
-
   TEST_CASE("js tanh: output bits pinned (digest over every 16th high word + 1e6 random patterns)") {
     Digest d;
     const std::uint64_t n = forEachInput(16, 1000000, [&](double x) { d.add(rig::js::tanh(x)); });
