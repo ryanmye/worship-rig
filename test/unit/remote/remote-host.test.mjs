@@ -248,8 +248,9 @@ test('dedupe: a retried id is answered from the first result, not run again (per
 
 test('act: allowlisted actions with checked args; async results awaited; revert through the baseline', async () => {
   let reverted = 0;
+  let canRevert = true;
   const baseline = { get: () => ({ id: 'x', song: { name: 'b' } }), onChange: () => () => {},
-    revert: () => ++reverted };
+    revert: () => (canRevert ? (++reverted, true) : false) };
   const { host, trusted, controller } = setup({ baseline });
   const s = await host.receive(trusted, { t: 'act', id: 'a1', fn: 'selectSong', args: ['song_x', { index: 2 }] });
   assert.deepEqual(s, { t: 'ack', id: 'a1', ok: true, ret: true });
@@ -261,6 +262,8 @@ test('act: allowlisted actions with checked args; async results awaited; revert 
   assert.deepEqual(controller.calls.at(-1), ['scenes.go', 1]);
   assert.equal((await host.receive(trusted, { t: 'act', id: 'a5', fn: 'revert' })).ok, true);
   assert.equal(reverted, 1);
+  canRevert = false; // round 5 follow-up: a Revert that did nothing is 'failed', never a silent ok
+  assert.equal((await host.receive(trusted, { t: 'act', id: 'a5b', fn: 'revert' })).error, 'failed');
   controller.fadeOutAll = () => {
     throw new Error('boom');
   };

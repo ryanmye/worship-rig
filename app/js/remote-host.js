@@ -704,7 +704,12 @@ export function createRemoteHost(o) {
       ret: ACTIONS[name].ret, // round 2 N2-2: the shape the ack carries back
       call: () => {
         const ret = fn();
-        if (name === 'revert') clearEditor(store.get().settings.currentSongId);
+        if (name === 'revert') {
+          // round 5 follow-up: a Revert that did nothing (no snapshot for this song, a Perform without one) is
+          // 'failed', never a silent ok
+          if (ret !== true && !(ret && typeof ret.then === 'function')) throw new Error('nothing reverted');
+          clearEditor(store.get().settings.currentSongId);
+        }
         return ret;
       },
     };

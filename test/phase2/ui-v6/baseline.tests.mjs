@@ -127,4 +127,62 @@ export async function baselineTests(x) {
       saved: true, changed: true, revert: true, reverts: 1, saved2: true, changed2: 0, offs: 1, macStill: true,
     });
   });
+
+  await T('R5 on the H-v2 Perform (the Mac’s default): ctx.macBaseline follows its snapshot, onChange fires, and '
+    + 'remote-host’s act revert reverts; with nothing to revert it acks failed', async () => {
+    await ev((on) => window.__rig.setUiV6(on), false);
+    await until(() => !window.__rig.views.v6);
+    try {
+      await ev(() => window.__rig.ctx.setView('perform'));
+      await until(() => document.body.dataset.view === 'perform');
+      await settled();
+      const sid = (await song()).id;
+      const r = await ev(async (sid) => {
+        const { store, controller, engine, ctx, views } = window.__rig;
+        const { createRemoteHost } = await import('/js/remote-host.js');
+        const replies = [];
+        let changes = 0;
+        const off = ctx.macBaseline.onChange(() => changes++);
+        const host = createRemoteHost({ store, controller, engine, publish: () => {},
+          reply: (d, j) => replies.push(JSON.parse(j)), tierOf: () => 'trusted', baseline: ctx.macBaseline });
+        const from = { device: 'd1', tier: 'trusted', name: 'Phone', session: 1 };
+        const b0 = ctx.macBaseline.get();
+        const out = { same: b0?.song === views.perform.savedSnapshot, id: b0?.id };
+        const path = `songs.${sid}.patch.fx.reverb.returnGain`;
+        const was = store.getSong(sid).patch.fx.reverb.returnGain;
+        store.set(path, was > 0.5 ? 0.2 : 0.8);
+        await host.receive(from, { t: 'act', id: 'r1', fn: 'revert' });
+        out.ack = replies.find((m) => m.id === 'r1');
+        out.back = store.getSong(sid).patch.fx.reverb.returnGain === was;
+        // Edit → Perform: H-v2 takes a new snapshot and says so
+        const before = changes;
+        ctx.setView('edit');
+        await new Promise((res) => setTimeout(res, 100));
+        ctx.setView('perform');
+        await new Promise((res) => setTimeout(res, 200));
+        out.changed = changes > before;
+        // a baseline for another song than the one shown: nothing to revert → failed, not a silent ok
+        const real = ctx.macBaseline;
+        const h2 = createRemoteHost({ store, controller, engine, publish: () => {},
+          reply: (d, j) => replies.push(JSON.parse(j)), tierOf: () => 'trusted',
+          baseline: { get: real.get, onChange: real.onChange, revert: () => false } });
+        await h2.receive(from, { t: 'act', id: 'r2', fn: 'revert' });
+        out.ack2 = replies.find((m) => m.id === 'r2');
+        off();
+        host.dispose();
+        h2.dispose();
+        return out;
+      }, sid);
+      assert.deepEqual([r.same, r.id], [true, sid]);
+      assert.equal(r.ack.ok, true, JSON.stringify(r.ack));
+      assert.equal(r.back, true, 'reverted on the H-v2 Perform');
+      assert.equal(r.changed, true, 'H-v2 says when it takes a snapshot');
+      assert.deepEqual([r.ack2.ok, r.ack2.error], [false, 'failed']);
+      const plain = await ev(() => window.__rig.views.perform.revert());
+      assert.equal(typeof plain, 'boolean');
+    } finally {
+      await ev((on) => window.__rig.setUiV6(on), true);
+      await until(() => !!window.__rig.views.v6);
+    }
+  });
 }

@@ -1110,22 +1110,34 @@ export function mountPerform(root, ctx) {
 
   // "Revert to saved": the song as it was when it was selected (or when Edit was left)
   let snap = null; // {id, song, json}
+  // REMOTE-FULL §4.8 (R5; round 5 follow-up): as the v6 Perform, say when the Revert snapshot changes, so main.js's
+  // ctx.macBaseline (what remote-host advertises as ctl.baseline) follows this Perform too: H-v2 is the Mac's default
+  const noteBaseline = () => {
+    try {
+      ctx.onBaselineChange?.();
+    } catch (err) {
+      console.warn('[perform] onBaselineChange failed', err);
+    }
+  };
   const takeSnapshot = (song) => {
     snap = song ? { id: song.id, song, json: savedJSON(song) } : null;
+    noteBaseline();
   };
   // skeptic UI6-small F4 (UI6-U1 review O4): a Perform swapped in by the v6 switch (main.js swapPerform) keeps the
   // one it replaces' Revert snapshot, so a flip from Settings never makes unsaved changes the new baseline
   if (ctx.carrySnapshot) takeSnapshot(ctx.carrySnapshot);
+  /** @returns {boolean} reverted (remote-host's `act revert` acks `failed` on false) */
   function revertSong() {
-    if (!snap || !shownId || snap.id !== shownId) return;
+    if (!snap || !shownId || snap.id !== shownId) return false;
     const s = snap.song;
     const cur = store.getSong(shownId);
-    if (!cur) return;
+    if (!cur) return false;
     for (const k of SAVED_FIELDS) {
       if (JSON.stringify(cur[k]) !== JSON.stringify(s[k])) store.set(`songs.${shownId}.${k}`, s[k]);
     }
     if (controller.scenes?.state().n !== null) controller.scenes?.go(null); // v11-scenes: the song's own levels
     ctx.toast?.(`“${s.name}” is back to how it was when you selected it.`, 'ok', { ms: 3000 });
+    return true;
   }
 
   // ---------------------------------------------------------------- reads
@@ -1177,8 +1189,9 @@ export function mountPerform(root, ctx) {
     const locked = !!st.performLock;
     // round2-ui #8: the snapshot follows the controller's *commit* ('songSelected'), not the store's selection
     // request, so a refused/failed load keeps the applied song's snapshot. Leaving Edit makes the edits the baseline.
-    if (!song) snap = null;
-    else if (!snap || (st.view === 'perform' && lastView === 'edit')) takeSnapshot(song);
+    if (!song) {
+      if (snap) takeSnapshot(null);
+    } else if (!snap || (st.view === 'perform' && lastView === 'edit')) takeSnapshot(song);
     lastView = st.view;
     if (st.view !== 'perform') quick.close();
     changed = song && snap && snap.id === song.id ? changedPaths(song, snap.song) : new Set();
@@ -1993,6 +2006,8 @@ export function mountPerform(root, ctx) {
     get savedSnapshot() {
       return snap ? snap.song : null;
     },
+    /** REMOTE-FULL §4.8: Revert to the snapshot (main.js ctx.macBaseline.revert). @returns {boolean} reverted */
+    revert: () => revertSong(),
     /** Test/debug: the paths that carry a "changed" dot (shared/song-diff.js). */
     get changedPaths() {
       return [...changed];
