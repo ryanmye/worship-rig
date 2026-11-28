@@ -267,9 +267,10 @@ TEST_SUITE("hostkit-samples") {
 TEST_SUITE("hostkit-core") {
   TEST_CASE("round trip: a manifest under spaces / non-ASCII plays a user: sampler; a rescan adds a pack live") {
     TempDir t;
-    const std::string root = t.path + "/Music/Worship Rig/Samples \xE6\xBC\xA2";  // 漢
-    t.file("Music/Worship Rig/Samples \xE6\xBC\xA2/Keys \xC3\x9C/piano soft/C4.wav", wav(261.63, 0.6));
-    t.file("Music/Worship Rig/Samples \xE6\xBC\xA2/Keys \xC3\x9C/manifest.json",
+    // 漢; n2-skeptic: '#' and '%' too (the core joins file paths: it must not read them as a URL)
+    const std::string root = t.path + "/Music/Worship Rig/Samples \xE6\xBC\xA2 #1 50%";
+    t.file("Music/Worship Rig/Samples \xE6\xBC\xA2 #1 50%/Keys \xC3\x9C/piano soft/C4.wav", wav(261.63, 0.6));
+    t.file("Music/Worship Rig/Samples \xE6\xBC\xA2 #1 50%/Keys \xC3\x9C/manifest.json",
            R"({"instruments":[{"id":"keys-\u00fc","name":"Keys \u00dc","ext":"wav","layers":[{"dir":"piano soft",)"
            R"("notes":["C4"]}]}]})");
     const std::string roots = "[" + q(root) + "]";
@@ -301,8 +302,8 @@ TEST_SUITE("hostkit-core") {
 
     // a second pack after launch: rescan to the same file, rig_set_paths, `get instruments {reload}` (the bridge's
     // reloadManifests): listed and sounding without a restart
-    t.file("Music/Worship Rig/Samples \xE6\xBC\xA2/Late Pack/c/C4.wav", wav(523.25, 0.6));
-    t.file("Music/Worship Rig/Samples \xE6\xBC\xA2/Late Pack/manifest.json",
+    t.file("Music/Worship Rig/Samples \xE6\xBC\xA2 #1 50%/Late Pack/c/C4.wav", wav(523.25, 0.6));
+    t.file("Music/Worship Rig/Samples \xE6\xBC\xA2 #1 50%/Late Pack/manifest.json",
            R"([{"id":"late","ext":"wav","layers":[{"dir":"c","notes":[60]}]}])");
     CHECK(e.instruments(false).find("\"user:late\"") == std::string::npos);
     const JVal again = parse(take(rig_hostkit_scan_samples(roots.c_str(), mf.c_str())));

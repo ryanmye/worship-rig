@@ -108,7 +108,7 @@ test('Swift RigSamples.lateRescanJS: waits for menuReady, then sends rescanUserS
   assert.equal(n, 120);
 });
 
-test('Swift RigSamples.openDoc: the name rule is checked byte by byte (no ICU `$`, which allows a final new-line)', () => {
+test('Swift RigSamples.openDoc: the name is checked byte by byte (ICU `$` allows a final new-line)', () => {
   const swift = fs.readFileSync(SWIFT, 'utf8');
   assert.doesNotMatch(swift, /range\(of: "\^\[a-z0-9-\]/, 'no NSRegularExpression for the doc name');
   assert.match(swift, /\(1\.\.\.64\)\.contains\(name\.utf8\.count\)/);
