@@ -16,13 +16,23 @@
 // look), its mirror is read-only (setReadOnly) and every write is refused with 'not-trusted'. Pure (no DOM): node
 // tests drive it with a fake link.
 import { createStore, memoryStorage, STORAGE_KEY, DEVICE_LOCAL_SETTINGS, isTrialId } from '../../js/store.js';
-import { setPathError, HELPERS, MAC_ONLY_HELPERS, NAV_SETTINGS, checkArgs } from '../../js/shared/remote-ops.js';
+import { setPathError, HELPERS, MAC_ONLY_HELPERS, NAV_SETTINGS, HEAVY_OPS, checkArgs } from
+  '../../js/shared/remote-ops.js';
 
 /** §4.3 coalescing: a slider path sends at most every SLIDER_MS (≤ 20/s) plus its last value; text after TEXT_MS. */
 export const SLIDER_MS = 50;
 export const TEXT_MS = 300;
 /** A `get snapshot` refused 'rate-limited' (1 per 5 s per device) is tried again after this. */
 export const RESYNC_RETRY_MS = 5200;
+/**
+ * Views review S7: an op the Mac answered 'rate-limited' (the heavy helpers' 2/s, the trusted budget) is sent again
+ * after RETRY_MS × the try (≤ RETRY_MAX_MS), up to RETRY_TRIES times, instead of being refused and rolled back.
+ */
+export const RETRY_MS = 600;
+export const RETRY_MAX_MS = 3000;
+export const RETRY_TRIES = 40;
+/** A batch of this many heavy helpers (a CSV song list) reports its progress (onProgress). */
+export const PROGRESS_MIN = 3;
 /** This device's own settings (R13), kept in localStorage under this key. */
 export const LOCAL_KEY = 'worship-rig.remote.full.local';
 /**
@@ -87,6 +97,8 @@ const failValue = (name) => {
  * @param {{setTimeout:Function, clearTimeout:Function}} [o.timers]
  * @param {() => number} [o.now]
  * @param {(msg:string) => void} [o.warn]
+ * @param {(p:{done:number, total:number, refused:number, finished:boolean}) => void} [o.onProgress] views review
+ *   S7: a batch of heavy helpers (≥ PROGRESS_MIN, e.g. a CSV song list's addSong per row) as the Mac takes them
  * @param {(path:string, value:*) => boolean} [o.controlWrite] a control device's write that is one of D34's commands
  *   in a view's words (the v6 Drone tile writes the song's drone.mode; for Control that is droneOn / droneOff, steps
  *   6–7): true = sent as that command, nothing written here
@@ -114,6 +126,10 @@ export function createRemoteStore(o) {
   });
   let seq = null; // the seq of the base and patches applied (null = no base yet)
   let tier = null;
+  // views review B1: the last tier the Mac gave. While reconnecting the tier is unknown (null), not "control": the
+  // views keep the overlay they had, so a Mac locked meanwhile never shows them Lock (which closes dialogs, chart-view
+  // V4) and nothing navigates
+  let known = null;
   // round 5 S5-2: an edit (or a resync) failed 'offline' / 'timeout': the Mac may or may not have it, and a catch-up
   // from `have` would not say. The next hello asks for a whole base (main.js: have → null); a live socket resyncs.
   let needsBase = false;
@@ -157,7 +173,8 @@ export function createRemoteStore(o) {
    */
   function view(st) {
     if (!st || !st.settings) return st;
-    const want = tier === 'trusted' ? false : tier === 'control' ? true : !!st.settings.performLock;
+    const t = tier || known;
+    const want = t === 'trusted' ? false : t === 'control' ? true : !!st.settings.performLock;
     if (!!st.settings.performLock === want) return st;
     let v = overlay.get(st);
     if (!v) {
@@ -198,6 +215,74 @@ export function createRemoteStore(o) {
     }
     return false;
   }
+  /**
+   * Views review S2: a set refused here (control, offline, a Mac-only path) changed nothing in the mirror, so no view
+   * was told; one that moved itself (a fader dragged, a toggle flipped, a select changed) kept the moved value. Every
+   * view is told now and draws the store's value again.
+   */
+  function refuseSet(error, path) {
+    refuse(error, path);
+    notifyAll([path]);
+    return false;
+  }
+  // ---- views review S7: helpers go out one at a time, in order, and a set waits behind a helper still on its way (a
+  // CSV list's `songs.<new id>.notes` must not reach the Mac before the addSong that makes the song). 'rate-limited'
+  // is waited out and sent again, so a 20-row song list lands whole at the Mac's 2 heavy ops a second; the batch's
+  // progress is reported as the Mac acks it (an import's own "Added 20" toast is otherwise only the mirror's word).
+  const queue = []; // {msg, resolve, heavy, tries}
+  let pumping = false;
+  let batch = null; // {total, done, refused}
+  const wait = (ms) => new Promise((r) => timers.setTimeout(r, ms));
+  function report(finished) {
+    if (!batch || batch.total < PROGRESS_MIN || !o.onProgress) return;
+    try {
+      o.onProgress({ done: batch.done, total: batch.total, refused: batch.refused, finished });
+    } catch {
+      /* a toast must not stop the queue */
+    }
+  }
+  async function pump() {
+    if (pumping) return;
+    pumping = true;
+    try {
+      while (queue.length) {
+        const q = queue[0];
+        const ack = await o.request(q.msg);
+        if (ack && ack.error === 'rate-limited' && q.tries < RETRY_TRIES) {
+          q.tries += 1;
+          await wait(Math.min(RETRY_MAX_MS, RETRY_MS * q.tries));
+          continue;
+        }
+        queue.shift();
+        if (q.heavy && batch) {
+          if (ack && ack.ok) batch.done += 1;
+          else batch.refused += 1;
+          report(false);
+        }
+        q.resolve(ack);
+      }
+    } finally {
+      pumping = false;
+      report(true);
+      batch = null;
+    }
+  }
+  /** An op in order: through the queue (helpers always; a set only while something waits there). */
+  function sendOp(msg) {
+    if (msg.op === 'set' && !queue.length) return o.request(msg);
+    return new Promise((resolve) => {
+      const heavy = msg.op !== 'set' && HEAVY_OPS.includes(msg.op);
+      if (heavy) {
+        batch ||= { total: 0, done: 0, refused: 0 };
+        batch.total += 1;
+      }
+      queue.push({ msg, resolve, heavy, tries: 0 });
+      pump();
+    });
+  }
+  /** Ops still waiting in order (tests, the shell). */
+  const queued = () => queue.length;
+
   function sendSet(path) {
     const e = out.get(path);
     if (!e) return;
@@ -210,7 +295,7 @@ export function createRemoteStore(o) {
     f.n += 1;
     f.value = value;
     inflight.set(path, f);
-    o.request({ t: 'op', op: 'set', path, value }).then((ack) => {
+    sendOp({ t: 'op', op: 'set', path, value }).then((ack) => {
       const g = inflight.get(path);
       if (g) {
         g.n -= 1;
@@ -218,6 +303,14 @@ export function createRemoteStore(o) {
       }
       if (ack && ack.ok) return;
       const err = (ack && ack.error) || 'failed';
+      if (err === 'rate-limited' && !(out.get(path) || {}).unsent) { // views review S7: sent again, the newest value
+        timers.setTimeout(() => {
+          if ((out.get(path) || {}).unsent) return;
+          const now2 = getIn(mirror.get(), path.split('.'));
+          queueSet(path, now2 === undefined ? value : clone(now2));
+        }, RETRY_MS);
+        return;
+      }
       if (lost(err)) { // round 5 S5-2: not saved (or not known to be): the Mac's library again, now or at the welcome
         needsBase = true;
         resync();
@@ -294,13 +387,13 @@ export function createRemoteStore(o) {
       }
       return changed;
     }
-    if (segs[0] === 'settings' && NAV_SETTINGS.includes(segs[1])) return refuse('mac-only', canonical);
+    if (segs[0] === 'settings' && NAV_SETTINGS.includes(segs[1])) return refuseSet('mac-only', canonical);
     const err = setPathError(canonical);
-    if (err) return refuse(err, canonical);
+    if (err) return refuseSet(err, canonical);
     const t = tierNow();
-    if (!t) return refuse('offline', canonical);
+    if (!t) return refuseSet('offline', canonical);
     if (t !== 'trusted' && o.controlWrite && o.controlWrite(canonical, value)) return true;
-    if (t !== 'trusted') return refuse('not-trusted', canonical);
+    if (t !== 'trusted') return refuseSet('not-trusted', canonical);
     if (!mirror.set(canonical, value)) return false; // refused by the real validation (or no change)
     // what the store kept (clamped); a value the store keeps as absent (an optional field set to its default, e.g.
     // a slot's `muted: false`) goes as given, and the Mac's store drops it the same way (steps 6–7: it used to go as
@@ -332,7 +425,7 @@ export function createRemoteStore(o) {
     }
     const msg = { t: 'op', op: name, args: chk.args };
     if (ids.length) msg.ids = ids;
-    o.request(msg).then((ack) => {
+    sendOp(msg).then((ack) => {
       if (ack && ack.ok) return;
       const err = (ack && ack.error) || 'failed';
       if (lost(err)) needsBase = true; // round 5 S5-2
@@ -416,11 +509,13 @@ export function createRemoteStore(o) {
     return 'gap';
   }
   function setTier(t) {
-    const was = tier;
+    const was = tier || known;
     tier = t === 'trusted' || t === 'control' ? t : null;
+    if (tier) known = tier;
     if (tier === 'control') mirror.setReadOnly(true, 'remote-control');
-    else mirror.setReadOnly(false);
-    if (was !== tier) notifyAll(['settings.performLock']); // the overlay changed for every view
+    else if (tier === 'trusted') mirror.setReadOnly(false);
+    // (null: reconnecting, the mirror stays as it was; every write is refused 'offline' anyway)
+    if (was !== (tier || known)) notifyAll(['settings.performLock']); // the overlay changed for every view
   }
 
   // ---- the surface: the mirror's own, wrapped
@@ -447,12 +542,15 @@ export function createRemoteStore(o) {
     rawLocked: () => !!mirror.get().settings.performLock,
     /** Edits sent and not answered yet, by path (tests, the shell's "saving…"). */
     inflight: () => [...inflight.keys()],
+    queued,
     /** Is an edit to `path` waiting here to be sent (coalescing: text 300 ms, sliders 50 ms)? */
     pending: (path) => !!(out.get(path) || {}).unsent,
     mirror,
   });
   Object.defineProperty(api, 'seq', { get: () => seq, enumerable: true });
   Object.defineProperty(api, 'tier', { get: () => tier, enumerable: true });
+  /** Views review B1: the last tier the Mac gave (kept while reconnecting; null before the first). */
+  Object.defineProperty(api, 'knownTier', { get: () => tier || known, enumerable: true });
   /** Round 5 S5-2: an edit may be lost; the next hello must ask for a whole base. */
   Object.defineProperty(api, 'needsBase', { get: () => needsBase, enumerable: true });
   return api;

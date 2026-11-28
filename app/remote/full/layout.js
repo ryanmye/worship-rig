@@ -8,9 +8,10 @@
 //   left rail of every module; a sidebar module opens in the v6 sidebar.
 // - Phone Edit (§4.13, tier 2): a friendly subset per panel (`data-depth="friendly"`, rows in remote.css
 //   FRIENDLY_ROWS), "More…" for the whole panel; tablet and laptop show the whole Edit.
-// - Laptop shortcuts (local, §4.13): ⌘. / Ctrl+. PANIC; Esc closes what is open, then panics when this device's
-//   "Esc always panics" is on (D24.7, escPanics is device-local); ← / → songs; [ / ] snapshots; ⌘E Perform / Edit;
-//   1–9 modules; ⌘L Lock (trusted). Never note keys (KEY_MAP): the remote plays no sound.
+// - Laptop shortcuts (local, §4.13; views review B2): ⌘. / Ctrl+. PANIC from anywhere; Esc as the Mac's (D24.7);
+//   ⌘← / ⌘→ songs (Ctrl on non-Apple keyboards, as the Mac) and [ / ] snapshots on Perform only; ⌘E Perform / Edit;
+//   1–9 modules; ⌘L Lock (trusted). None of them (but PANIC) while a field, slider, select or button has the focus.
+//   Never note keys (KEY_MAP): the remote plays no sound.
 // The chosen module is this device's (localStorage).
 import { h } from './shell.js';
 
@@ -56,12 +57,31 @@ export const MAC_ONLY_HIDDEN = Object.freeze([
 ]);
 /** Phone-only: the chart's Stage / Sidebar switch (a phone shows the chart as its own module, never on the stage). */
 export const PHONE_HIDDEN = Object.freeze(['[data-testid="v6-chart-place"]']);
-/** The stylesheet for both lists (inline <style>: the CSP has style-src 'unsafe-inline'). */
+/**
+ * Views review S2: on a Control device (O1: D34 only), the trusted-only controls the views' Lock look leaves enabled
+ * (they opened dialogs or looked live and were refused only at the end) are hidden: Save / Update snapshot, Arrange,
+ * the Space room, the key and transpose, Revert, Fade out, the Quick sheet, Click's Tap, Setlist's + Add, Add a chart.
+ */
+export const CONTROL_HIDDEN = Object.freeze([
+  '[data-testid="v6-snap-save"]', '[data-testid="v6-snap-update"]', '[data-testid="v6-arrange"]',
+  '[data-testid="v6-space"]', '[data-testid="v6-key"]', '[data-testid="v6-transpose-down"]',
+  '[data-testid="v6-transpose-up"]', '[data-testid="v6-revert"]', '[data-testid="v6-fade"]', '[data-testid="v6-quick"]',
+  '[data-testid="v6-click-tap"]', '[data-testid="v6-sl-add"]', '[data-testid="v6-chart-add"]',
+  '[data-testid="v6-snap-new"]',
+]);
+/**
+ * Views review S2: on a Control device, shown but not touchable (they read the Mac's state): every control on a strip
+ * (ON, fader, steps, Change, ⋯; the strips row still scrolls) and the snapshot chips (going to one is trusted, O1).
+ */
+export const CONTROL_INERT = Object.freeze(['.v6-strip *', '.v6-snaps .v6-snap']);
+/** The stylesheet for the lists (inline <style>: the CSP has style-src 'unsafe-inline'). */
 export function hiddenCss() {
   return `.rf[data-layout="phone"][data-depth="friendly"] .v6-edit :is(${FRIENDLY_HIDDEN.join(', ')}) `
     + '{ display: none !important; }\n'
     + `.rf :is(${MAC_ONLY_HIDDEN.join(', ')}) { display: none !important; }\n`
-    + `.rf[data-layout="phone"] :is(${PHONE_HIDDEN.join(', ')}) { display: none !important; }\n`;
+    + `.rf[data-layout="phone"] :is(${PHONE_HIDDEN.join(', ')}) { display: none !important; }\n`
+    + `.rf[data-tier="control"] :is(${CONTROL_HIDDEN.join(', ')}) { display: none !important; }\n`
+    + `.rf[data-tier="control"] :is(${CONTROL_INERT.join(', ')}) { pointer-events: none !important; }\n`;
 }
 export const MODULE_KEY = 'worship-rig.remote.full.module';
 /** §4.13 breakpoints. */
@@ -69,7 +89,54 @@ export const PHONE_MAX = 699;
 export const LAPTOP_MIN = 1100;
 
 /** The layout for a viewport width. */
-export const layoutFor = (w) => (w <= PHONE_MAX ? 'phone' : w >= LAPTOP_MIN ? 'laptop' : 'tablet');
+/** Views review S6: a short side under this is a phone, landscape included (an iPhone is 390–430 px short). */
+export const PHONE_SHORT = 500;
+/**
+ * The layout for a viewport (views review S6: by its shorter side too, not the width alone, so a phone turned
+ * landscape, 844 × 390, stays a phone rather than a 390 px tall tablet).
+ * @param {number} w
+ * @param {number} [h] default w
+ * @param {boolean} [coarse] a touch screen (pointer: coarse): ≤ 500 px tall is a phone too
+ * @returns {'phone'|'tablet'|'laptop'}
+ */
+export const layoutFor = (w, h = w, coarse = false) => (w <= PHONE_MAX || Math.min(w, h) < PHONE_SHORT
+  || (coarse && h <= PHONE_SHORT) ? 'phone' : w >= LAPTOP_MIN ? 'laptop' : 'tablet');
+
+/** Apple keyboards use ⌘ for the Mac's shortcuts, others Ctrl (views review B2: as the Mac's controller.js). */
+export const APPLE = typeof navigator !== 'undefined'
+  && /Mac|iPhone|iPad|iPod/.test(`${navigator.platform || ''} ${navigator.userAgent || ''}`);
+/** The shortcut modifier for this device: ⌘ on Apple, Ctrl elsewhere. */
+const modOf = (e) => (APPLE ? e.metaKey : e.ctrlKey);
+
+/**
+ * Views review B2: does the key belong to the control it is aimed at? A text field, a slider (native range or
+ * role=slider), a select, a button (they all take arrows, Space or digits themselves) or editable text: no shortcut
+ * then but PANIC.
+ * @param {KeyboardEvent} e
+ * @returns {boolean}
+ */
+export function keyForControl(e) {
+  const t = e.target;
+  if (!t || !t.tagName) return false;
+  if (t.isContentEditable) return true;
+  const tag = t.tagName.toLowerCase();
+  if (['input', 'textarea', 'select', 'button'].includes(tag)) return true;
+  const role = t.getAttribute ? t.getAttribute('role') : null;
+  return ['slider', 'button', 'spinbutton', 'textbox', 'combobox', 'tab', 'menuitem', 'option'].includes(role);
+}
+
+/**
+ * Views review S1: a modal dialog on screen, by main.js escModalOpen's test (a shown one only: the mounted Edit keeps
+ * hidden alertdialogs, which made every Esc look like a dialog's).
+ * @param {Document} [doc]
+ * @returns {boolean}
+ */
+export function modalOpen(doc = document) {
+  for (const el of doc.querySelectorAll('[role="dialog"][aria-modal="true"], [role="alertdialog"]')) {
+    if (!el.closest('[hidden]') && el.getClientRects().length > 0) return true;
+  }
+  return false;
+}
 
 /**
  * Is a keyboard event aimed at text entry (no shortcut then)?
@@ -108,7 +175,11 @@ export function mountLayout(o) {
   } catch {
     /* storage blocked */
   }
-  let layout = layoutFor(win.innerWidth);
+  const coarseMq = typeof win.matchMedia === 'function' ? win.matchMedia('(pointer: coarse)') : null;
+  const measure = () => layoutFor(win.innerWidth, win.innerHeight, !!(coarseMq && coarseMq.matches));
+  const orientOf = () => (win.innerWidth > win.innerHeight ? 'landscape' : 'portrait');
+  let layout = measure();
+  let orient = orientOf();
   let depth = 'friendly';
 
   // ---- the phone tab bar + More sheet; the rail
@@ -177,6 +248,8 @@ export function mountLayout(o) {
       return false;
     }
     if (views) {
+      // views review S3: leaving the Song bank closes it (it stayed open over Play, and each visit stacked listeners)
+      if (!m.bank && module === 'bank') views.closeBank();
       if (m.view === 'edit') {
         if (!views.setView('edit')) return false;
       } else if (m.view || m.side || m.bank) {
@@ -199,6 +272,7 @@ export function mountLayout(o) {
 
   function render() {
     root.dataset.layout = layout;
+    root.dataset.orient = orient;
     root.dataset.module = module;
     const m = byId.get(module);
     root.dataset.place = m.panel ? 'panel' : m.view === 'edit' ? 'edit' : m.side ? 'side' : m.bank ? 'bank' : 'play';
@@ -215,9 +289,11 @@ export function mountLayout(o) {
 
   // ---- resize: the layout follows the width (an iPad rotation, a laptop window)
   const onResize = () => {
-    const l = layoutFor(win.innerWidth);
-    if (l === layout) return;
+    const l = measure();
+    const or = orientOf();
+    if (l === layout && or === orient) return;
     layout = l;
+    orient = or;
     render();
   };
   win.addEventListener('resize', onResize);
@@ -248,8 +324,7 @@ export function mountLayout(o) {
   // "Esc always panics" off (absent, as on the Mac): what is open closes first (overlay.js preventDefault()s that
   // Esc) and a later Esc panics; on (this device's escPanics): the press does both (a capture listener).
   const escMayPanic = (e) => !e.metaKey && !e.ctrlKey && !e.altKey && !typing(e) && !e.isComposing
-    && store.get().settings.view === 'perform' && !sheetOpen
-    && !document.querySelector('[role="dialog"][aria-modal="true"]:not([hidden]), [role="alertdialog"]');
+    && store.get().settings.view === 'perform' && !sheetOpen && !modalOpen();
   const onEscCapture = (e) => {
     if (e.key !== 'Escape' || store.get().settings.escPanics !== true || !escMayPanic(e)) return;
     e.preventDefault();
@@ -258,8 +333,8 @@ export function mountLayout(o) {
   win.addEventListener('keydown', onEscCapture, true);
   offs.push(() => win.removeEventListener('keydown', onEscCapture, true));
   const onKey = (e) => {
-    const mod = e.metaKey || e.ctrlKey;
-    if (mod && e.key === '.') { // ⌘. / Ctrl+. PANIC, from anywhere (typing too)
+    const mod = modOf(e);
+    if ((e.metaKey || e.ctrlKey) && e.key === '.') { // ⌘. / Ctrl+. PANIC, from anywhere (typing too)
       e.preventDefault();
       controller.panic();
       return;
@@ -272,7 +347,8 @@ export function mountLayout(o) {
       return;
     }
     if (e.defaultPrevented) return;
-    if (typing(e) || e.altKey) return;
+    // views review B2: nothing but PANIC while a field, slider, select or button has the key
+    if (keyForControl(e) || e.altKey) return;
     if (mod && (e.key === 'e' || e.key === 'E')) {
       e.preventDefault();
       select(module === 'edit' ? 'play' : 'edit');
@@ -283,11 +359,15 @@ export function mountLayout(o) {
       if (trusted()) store.set('settings.performLock', !store.rawLocked());
       return;
     }
-    if (mod || e.shiftKey) return;
-    if (e.key === 'ArrowRight') controller.nextSong();
-    else if (e.key === 'ArrowLeft') controller.prevSong();
-    else if (e.key === ']') controller.scenes.next();
-    else if (e.key === '[') controller.scenes.prev();
+    if (e.shiftKey) return;
+    const perform = store.get().settings.view === 'perform';
+    // views review B2: songs on ⌘← / ⌘→ (Ctrl elsewhere), as the Mac (controller.js), on Perform only; plain arrows
+    // belong to whatever has the focus
+    if (mod && e.key === 'ArrowRight' && perform) controller.nextSong();
+    else if (mod && e.key === 'ArrowLeft' && perform) controller.prevSong();
+    else if (mod || e.metaKey || e.ctrlKey) return;
+    else if (e.key === ']' && perform) controller.scenes.next();
+    else if (e.key === '[' && perform) controller.scenes.prev();
     else if (/^[1-9]$/.test(e.key) && MODULES[Number(e.key) - 1]) select(MODULES[Number(e.key) - 1].id);
     else return;
     e.preventDefault();
@@ -334,9 +414,12 @@ export function mountLayout(o) {
         render();
       }
     },
-    /** The tier changed: a control device leaves the trusted-only modules. */
+    /**
+     * The tier changed: a control device leaves the trusted-only modules. Views review B1: only a real 'control' tier
+     * does; null (offline, reconnecting) is unknown and keeps the module.
+     */
     onTier() {
-      if (byId.get(module).trusted && !trusted() && views) select('play');
+      if (byId.get(module).trusted && o.tier() === 'control' && views) select('play');
       else render();
     },
     destroy() {

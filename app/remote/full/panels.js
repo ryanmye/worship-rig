@@ -77,8 +77,16 @@ export function mountPanels(o) {
       renderNotes();
     }, 250);
   }
+  // views review N1: while the box is in use it stays on its song (a song change mid-word split the word between
+  // the two songs); this says the Mac moved on and switches when tapped (or when the box is left)
+  const notesSwitch = h('button.rf-btn.rf-notes-switch', { type: 'button', 'data-testid': 'rf-notes-switch',
+    hidden: true, onclick: () => {
+      notesTyping = false;
+      notesArea.blur();
+      render();
+    } });
   const notes = h('section.rf-card.rf-panel', { 'data-panel': 'notes', 'data-testid': 'rf-panel-notes' },
-    notesFor, notesArea, notesState);
+    notesFor, notesSwitch, notesArea, notesState);
 
   // ---- Record
   let recAt = null; // when this device saw the recording start (ms)
@@ -173,17 +181,23 @@ export function mountPanels(o) {
   }
 
   function renderNotes() {
-    const cur = store.currentSong();
+    const playing = store.currentSong();
+    notesTyping = notesTyping && document.activeElement === notesArea;
+    // N1: in use, the box keeps its song while it still exists
+    const kept = notesTyping && notesId && store.getSong(notesId) ? store.getSong(notesId) : null;
+    const cur = kept || playing;
     const id = cur ? cur.id : null;
     if (id !== notesId) { // another song: the last keys went to the one they were typed for (song-bound)
       store.flushOut?.();
       notesId = id;
-      notesTyping = notesTyping && document.activeElement === notesArea;
       notesArea.value = cur ? cur.notes || '' : '';
     } else if (!notesTyping && cur && notesArea.value !== (cur.notes || '')) {
       notesArea.value = cur.notes || ''; // another device or the Mac wrote them
     }
     notesFor.textContent = cur ? `Notes · ${cur.name}` : 'Notes';
+    const moved = !!(kept && playing && playing.id !== kept.id);
+    notesSwitch.hidden = !moved;
+    notesSwitch.textContent = moved ? `Now playing: ${playing.name} · tap to switch` : '';
     notesArea.readOnly = !trusted();
     notesArea.disabled = !cur;
     const path = `songs.${notesId}.notes`;

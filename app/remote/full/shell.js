@@ -16,7 +16,8 @@ export const REFUSAL_TEXT = Object.freeze({
   'mac-only': 'That is only at the Mac.',
   offline: 'Not connected to the Mac.',
   // round 5 S5-2: an edit lost to the network; the phone takes the Mac's version back as soon as it can
-  'not-saved': 'Not saved: the Mac did not get that change. Showing the Mac’s version; try again.',
+  // views review N2: the Mac's version comes with the next base, which can take a few seconds (its 1-per-5-s budget)
+  'not-saved': 'Not saved: the Mac did not get that change. The Mac’s version comes back in a moment; try again.',
   'rate-limited': 'The Mac is busy. Try again in a moment.',
   timeout: 'The Mac did not answer.',
   invalid: 'That did not work.',
@@ -63,6 +64,7 @@ export function mountShell(root, ctx) {
   const renderers = new Set();
   let trust = { pending: false, check: null, sec: null, error: null };
   let noteTimer = null;
+  let busyUntil = 0; // views review N10: the play bar says "loading…" until then
 
   // ---- header (fixed; PANIC never in a tab bar, never scrolled away: §4.13)
   const conn = h('span.rf-conn', { 'data-testid': 'rf-conn', role: 'status' });
@@ -154,7 +156,10 @@ export function mountShell(root, ctx) {
   const views = h('div.views.rf-views', { id: 'views', 'data-testid': 'rf-views', hidden: true }, perform, editEl);
   const panels = h('div.rf-panels', { 'data-testid': 'rf-panels' }, mainCard);
   const toastEl = h('p.rf-toast', { 'data-testid': 'rf-toast', role: 'status', 'aria-live': 'polite' });
-  const body = h('main.rf-body', {}, banner, pairCard, waitCard, playbar, views, panels);
+  // views review S4: the stage (play bar, views, the remote's panels over them) is its own box under the banner, so a
+  // banner moves it down instead of covering a panel's heading (Notes' song, Device's song name)
+  const stage = h('div.rf-stage', { 'data-testid': 'rf-stage' }, playbar, views, panels);
+  const body = h('main.rf-body', {}, banner, pairCard, waitCard, stage);
   const el = h('div.rf', { 'data-testid': 'rf' }, header, body, toastEl);
   root.replaceChildren(el);
 
@@ -188,7 +193,8 @@ export function mountShell(root, ctx) {
     conn.textContent = CONN_TEXT[st] || st;
     conn.dataset.state = st;
     el.dataset.state = st;
-    el.dataset.tier = live ? tier || '' : '';
+    // views review B1: the last known tier while reconnecting (the Control look must not drop and come back)
+    el.dataset.tier = (live ? tier : store.knownTier) || '';
     el.dataset.macLocked = String(live && locked);
     tierBadge.textContent = live ? (tier === 'trusted' ? 'Full access' : 'Control') : '';
     tierBadge.dataset.tier = live ? tier : '';
@@ -212,8 +218,9 @@ export function mountShell(root, ctx) {
     next.disabled = !navOk;
     playPrev.disabled = !navOk;
     playNext.disabled = !navOk;
-    playAt.textContent = cur ? [at >= 0 ? `${at + 1} / ${ids.length}` : '', ss && ss.loading ? 'loading…' : '']
-      .filter(Boolean).join(' · ') : '';
+    // views review N10: a Next pressed while the last one loads says "loading…" here too, not only in the toast
+    const busy = ss && ss.loading ? 'loading…' : Date.now() < busyUntil ? 'loading…' : '';
+    playAt.textContent = cur ? [at >= 0 ? `${at + 1} / ${ids.length}` : '', busy].filter(Boolean).join(' · ') : '';
     panic.disabled = false;
     trustBtn.hidden = !live;
     trustBtn.textContent = tier === 'trusted' ? 'Drop full access' : trust.pending ? 'Waiting for the Mac…'
@@ -258,11 +265,17 @@ export function mountShell(root, ctx) {
   for (const type of ['status', 'lock', 'ctl', 'edited']) offs.push(controller.on(type, () => render()));
   offs.push(controller.on('busy', (d) => { // pending UX decision (RATE_LIMITED): a hint, press again; never queued
     if (RATE_LIMITED.mode !== 'hint') return;
-    const text = d && (d.fn === 'nextSong' || d.fn === 'prevSong') ? 'loading…' : 'busy…';
+    const song = d && (d.fn === 'nextSong' || d.fn === 'prevSong');
+    const text = song ? 'loading…' : 'busy…';
     hint.textContent = text;
     note(text, RATE_LIMITED.hintMs);
+    if (song) {
+      busyUntil = Date.now() + RATE_LIMITED.hintMs;
+      render();
+    }
     setTimeout(() => {
       hint.textContent = '';
+      render();
     }, RATE_LIMITED.hintMs);
   }));
   const onState = (e) => {
@@ -305,7 +318,7 @@ export function mountShell(root, ctx) {
 
   return {
     el, render, refused, note, toast,
-    els: { perform, edit: editEl, views, body, header, panels, device: mainCard },
+    els: { perform, edit: editEl, views, body, stage, header, panels, device: mainCard },
     /** Run `fn` after every render (layout.js, panels.js). @returns {Function} off */
     onRender(fn) {
       renderers.add(fn);

@@ -213,7 +213,12 @@ export function mountChartV6(ctx, mounts) {
   async function openEdit(opener = null) {
     const s = store.currentSong();
     if (!s || locked() || editor || destroyed) return editor;
-    editPending ||= import('./edit.js');
+    // remote-views-skeptic N5: a failed load is not kept, so the next tap asks again (a browser that caches the failed
+    // module still fails; the full remote then reloads for a new build, its S5)
+    editPending ||= import('./edit.js').catch((err) => {
+      editPending = null;
+      throw err;
+    });
     const { openChartEditor } = await editPending;
     // the view may have gone (flag off), the song switched or Lock come on while the module loaded (chart-view V3)
     if (editor || destroyed || locked() || store.currentSong()?.id !== s.id) return editor;

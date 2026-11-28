@@ -206,3 +206,30 @@ test('pairing errors read as the basic page words them; no network = status 0', 
   assert.equal((await t.tr.pair('123456')).message, 'Too many tries. Wait 42 seconds.');
   await flush();
 });
+
+test('views review B1: back in the foreground, a live socket is pinged and kept; a silent one is replaced; a dead one '
+  + 'reconnects at once', async () => {
+  const s = setup({ storage: fakeStorage({ [TOKEN_KEY]: 'tok1' }) });
+  s.tr.start();
+  const ws = s.WS.last;
+  ws.open();
+  ws.recv({ seq: 1, ready: true });
+  ws.recv({ t: 'welcome', v: 2, device: 'd1', tier: 'trusted', seq: 1, check: null });
+  assert.equal(s.tr.state, 'live');
+  assert.equal(s.tr.check(), 'checking');
+  assert.equal(ws.sentOf('ping').length, 1, 'a ping, not a drop');
+  s.clock.advance(100);
+  ws.recv({ t: 'pong' });
+  s.clock.advance(T.CHECK_MS);
+  assert.equal(s.WS.all.length, 1, 'answered: the same socket');
+  assert.equal(s.tr.state, 'live');
+  // silent: replaced
+  assert.equal(s.tr.check(), 'checking');
+  s.clock.advance(T.CHECK_MS + 1);
+  assert.equal(s.WS.all.length, 2, 'nothing heard: a new socket');
+  assert.equal(s.tr.state, 'connecting');
+  // not live: at once
+  assert.equal(s.tr.check(), 'reconnect');
+  assert.equal(s.WS.all.length, 3);
+  await flush();
+});

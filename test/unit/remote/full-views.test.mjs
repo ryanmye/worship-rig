@@ -18,7 +18,7 @@ import * as acorn from 'acorn';
 import { namedFiles, warmGraph, limiter, WARM_CONCURRENCY } from '../../../app/remote/full/preload.js';
 import { VIEW_CSS } from '../../../app/remote/full/view-css.js';
 import { rebaseCssUrls, cssUrls } from '../../../app/remote/full/theme.js';
-import { createRemoteStore } from '../../../app/remote/full/remote-store.js';
+import { createRemoteStore, RETRY_MS, TEXT_MS } from '../../../app/remote/full/remote-store.js';
 import { mirrorState } from '../../../app/js/remote-host.js';
 import { createStore, memoryStorage } from '../../../app/js/store.js';
 import { THEMES } from '../../../app/js/shared/themes.js';
@@ -245,4 +245,89 @@ test('views.js spyOn: reads of missing members are recorded, functions keep thei
   assert.equal(p.here(), 1);
   assert.equal(typeof p.resumeAudio, 'undefined');
   assert.deepEqual([...seen], ['controller.resumeAudio']);
+});
+
+// ---- views review fixes (remote-views-skeptic)
+test('B1: a null tier (reconnecting) keeps the overlay the views had; the Mac locked meanwhile shows them no Lock',
+  () => {
+    const mac = createStore({ storage: memoryStorage(), ...quiet });
+    const r = remote('trusted');
+    r.store.applySnap({ t: 'snap', seq: 1, lib: JSON.parse(JSON.stringify(mirrorState(mac.get()))) });
+    const seen = [];
+    r.store.subscribe((st) => seen.push(st.settings.performLock));
+    r.setTier(null);
+    assert.deepEqual(seen, [], 'unknown: nothing changed for the views');
+    r.store.applyPatch({ t: 'patch', seq: 2, set: [['settings.performLock', true]], del: [] });
+    assert.equal(r.store.get().settings.performLock, false, 'trusted look kept while reconnecting');
+    assert.equal(r.store.rawLocked(), true);
+    assert.equal(r.store.knownTier, 'trusted');
+    r.setTier('control');
+    assert.equal(r.store.get().settings.performLock, true);
+  });
+
+test('S2: a write refused here tells every view, so a control that moved itself draws the store’s value again', () => {
+  const mac = createStore({ storage: memoryStorage(), ...quiet });
+  const id = mac.get().settings.currentSongId;
+  const r = remote('control');
+  r.store.applySnap({ t: 'snap', seq: 1, lib: JSON.parse(JSON.stringify(mirrorState(mac.get()))) });
+  const seen = [];
+  r.store.subscribe((st, paths) => seen.push(paths));
+  assert.equal(r.store.set(`songs.${id}.patch.slots.0.gain`, 0.2), false);
+  assert.deepEqual(seen, [[`songs.${id}.patch.slots.0.gain`]]);
+  r.setTier(null);
+  assert.equal(r.store.set(`songs.${id}.tempo`, 99), false, 'offline');
+  assert.deepEqual(seen.at(-1), [`songs.${id}.tempo`]);
+});
+
+test('S7: helpers go one at a time; a set waits behind one; rate-limited is waited out; a batch reports progress',
+  async () => {
+    const mac = createStore({ storage: memoryStorage(), ...quiet });
+    const clock = fakeClock();
+    const sent = [];
+    const progress = [];
+    const store = createRemoteStore({ request: (msg) => new Promise((resolve) => sent.push({ msg, resolve })),
+      tier: () => 'trusted', localStorage: fakeStorage(), timers: clock.timers, now: clock.now,
+      onProgress: (p) => progress.push(p) });
+    store.setTier('trusted');
+    store.applySnap({ t: 'snap', seq: 1, lib: JSON.parse(JSON.stringify(mirrorState(mac.get()))) });
+    const ids = [];
+    for (let i = 0; i < 4; i++) ids.push(store.addSong(null, { name: `Song ${i}`, setlistId: null }));
+    store.set(`songs.${ids[3]}.notes`, 'n');
+    clock.advance(TEXT_MS + 1);
+    assert.equal(sent.length, 1, 'one helper on its way, the rest and the set wait');
+    assert.equal(store.queued(), 5);
+    const ack = async (a) => {
+      sent.at(-1).resolve({ t: 'ack', ...a });
+      await tick();
+    };
+    await ack({ ok: false, error: 'rate-limited' });
+    assert.equal(sent.length, 1, 'waited, not refused');
+    clock.advance(RETRY_MS);
+    await tick();
+    assert.equal(sent.length, 2);
+    assert.deepEqual(sent[1].msg, sent[0].msg, 'the same op again (its ids too)');
+    for (let i = 0; i < 4; i++) await ack({ ok: true });
+    assert.equal(sent.at(-1).msg.op, 'set', 'the set went last, after the song it names');
+    await ack({ ok: true });
+    assert.equal(store.queued(), 0);
+    assert.deepEqual(progress.map((p) => [p.done, p.total, p.finished]), [[1, 4, false], [2, 4, false], [3, 4, false],
+      [4, 4, false], [4, 4, true]]);
+    assert.equal(Object.keys(store.get().songs).length, Object.keys(mac.get().songs).length + 4);
+  });
+
+test('S6 / B2 / S1: layout by the shorter side; keys never taken from a control; only shown modals count', async () => {
+  const { layoutFor, keyForControl } = await import(pathToFileURL(path.join(APP, 'remote/full/layout.js')).href);
+  assert.equal(layoutFor(844, 390), 'phone', 'a phone in landscape');
+  assert.equal(layoutFor(932, 430, true), 'phone');
+  assert.equal(layoutFor(1180, 820, true), 'laptop', 'an iPad in landscape');
+  assert.equal(layoutFor(820, 1180, true), 'tablet');
+  assert.equal(layoutFor(1440, 900), 'laptop');
+  const ev = (tagName, attrs = {}) => ({ target: { tagName, getAttribute: (k) => attrs[k] ?? null,
+    isContentEditable: false } });
+  for (const t of ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON']) assert.equal(keyForControl(ev(t)), true, t);
+  assert.equal(keyForControl(ev('DIV', { role: 'slider' })), true);
+  assert.equal(keyForControl(ev('DIV')), false);
+  assert.equal(keyForControl(ev('BODY')), false);
+  const src = fs.readFileSync(path.join(APP, 'remote/full/layout.js'), 'utf8');
+  assert.match(src, /!el\.closest\('\[hidden\]'\) && el\.getClientRects\(\)\.length > 0/, 'main.js escModalOpen test');
 });

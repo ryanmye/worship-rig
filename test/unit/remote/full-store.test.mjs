@@ -214,10 +214,13 @@ test('helpers: run on the mirror with ids minted here; the Mac runs them with th
   const macId = mac.withIds(m.ids, () => mac.addSong(...m.args));
   assert.equal(macId, id, 'the same id on both sides');
   assert.equal(mac.getSong(id).name, 'From the phone');
+  // views review S7: helpers go one at a time, each after the last one's ack
+  await r.answer(r.sent.length - 1, { ok: true });
   const setId = r.store.addSetlist('Sunday', [id]);
   const m2 = r.sent.at(-1).msg;
   assert.match(setId, /^set_[a-z0-9]{6,24}$/);
   assert.equal(mac.withIds(m2.ids, () => mac.addSetlist(...m2.args)), setId);
+  await r.answer(r.sent.length - 1, { ok: true });
   const k = r.store.addSlot(id);
   assert.equal(r.sent.at(-1).msg.op, 'addSlot');
   assert.equal(r.sent.at(-1).msg.ids, undefined, 'no ids for a helper that mints none');

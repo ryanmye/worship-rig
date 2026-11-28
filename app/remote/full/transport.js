@@ -23,6 +23,7 @@ export const TOKEN_KEY = 'worship-rig.remote.full.token';
 export const BLOCK_KEY = 'worship-rig.remote.full.blocked';
 export const T = Object.freeze({
   PING_MS: 10000, // ping a live socket this often
+  CHECK_MS: 2500, // views review B1: back in the foreground, a live socket must answer a ping within this
   SILENT_MS: 25000, // nothing heard for this long: the socket is dead, replace it
   OPEN_MS: 8000, // a socket must open and get its welcome this soon
   ACK_MS: 10000, // a request with no ack this long resolves {ok:false, error:'timeout'}
@@ -389,6 +390,29 @@ export function createTransport(o) {
     if (retryTimer !== null) timers.clearTimeout(retryTimer);
     retryTimer = null;
     connect();
+  };
+  /**
+   * Views review B1: the page came back to the foreground. A socket that is not live reconnects now; a live one is
+   * pinged and kept when anything is heard within CHECK_MS (dropping a healthy socket on every visibility change sent
+   * a phone through 'connecting' and a fresh welcome each time it came back from Messages).
+   * @returns {'reconnect'|'checking'|'none'}
+   */
+  api.check = () => {
+    if (stopped || state === 'blocked' || state === 'unpaired') return 'none';
+    if (state !== 'live' || !ws || ws.readyState !== 1) {
+      api.reconnect();
+      return 'reconnect';
+    }
+    const asked = now();
+    rawSend({ t: 'ping' });
+    timers.setTimeout(() => {
+      if (stopped || state !== 'live' || heard >= asked) return;
+      lastClose = { code: 0, reason: 'silent' };
+      drop();
+      setState('connecting', { why: 'silent' });
+      connect();
+    }, T.CHECK_MS);
+    return 'checking';
   };
   api.stop = () => {
     stopped = true;

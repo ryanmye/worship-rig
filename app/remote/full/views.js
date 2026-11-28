@@ -98,7 +98,9 @@ export function spyOn(target, name, seen) {
  * @returns {Promise<object>} {perform, edit, chart, ctx, setView(name, opts), openBank(o), destroy()}
  */
 export async function mountViews(els, o) {
-  await linkViewCss();
+  // views review N6: a stylesheet that did not load is a failed load (main.js reloads once, then says so), never a
+  // silently unstyled stage
+  if (!(await linkViewCss())) throw new Error('a view stylesheet did not load');
   const { store } = o;
   const spy = o.spy || null;
   const controller = spy ? spyOn(o.controller, 'controller', spy) : o.controller;
@@ -146,8 +148,12 @@ export async function mountViews(els, o) {
       return false;
     }
     if (store.get().settings.view !== 'perform') setView('perform');
-    perform.openBank({ mode: b.mode, focus: !!b.focus });
+    if (!perform.bank?.isOpen) perform.openBank({ mode: b.mode, focus: !!b.focus }); // views review S3: once
     return true;
+  }
+  /** Views review S3: the Song bank closes when its module is left. */
+  function closeBank() {
+    if (perform?.bank?.isOpen) perform.bank.close();
   }
 
   const ctx = {
@@ -206,9 +212,13 @@ export async function mountViews(els, o) {
     },
     setView,
     openBank,
-    /** The tier changed: a control device leaves Edit (it cannot write there). */
+    closeBank,
+    /**
+     * The tier changed: a control device leaves Edit (it cannot write there). Views review B1: only a real 'control'
+     * does; null (offline, reconnecting) is unknown and keeps the view.
+     */
     onTier() {
-      if (!trusted() && store.get().settings.view === 'edit') setView('perform');
+      if (o.tier() === 'control' && store.get().settings.view === 'edit') setView('perform');
     },
     destroy() {
       offChart();

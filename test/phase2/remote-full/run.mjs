@@ -15,12 +15,13 @@
 // WebKit: a project when PLAYWRIGHT_BROWSERS_PATH has it (`webkit-*`), else noted as skipped (the cloud box has none).
 // Browsers: PLAYWRIGHT_BROWSERS_PATH (the cloud box: /home/claude/pw).
 import path from 'node:path';
+import net from 'node:net';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import {
   APP, BASIC, sleep, until, findDevHost, realInstruments, startMac, watchPage, pairPage,
 } from './fake-mac.mjs';
-import { FRIENDLY_HIDDEN, MAC_ONLY_HIDDEN, PHONE_HIDDEN } from '../../../app/remote/full/layout.js';
+import { FRIENDLY_HIDDEN, MAC_ONLY_HIDDEN, PHONE_HIDDEN, CONTROL_HIDDEN } from '../../../app/remote/full/layout.js';
 import { ENGINE_DETECTED, CONTROLLER_DETECTED } from '../../../app/remote/full/views.js';
 
 const VERBOSE = !!process.env.VERBOSE;
@@ -71,9 +72,36 @@ const text = (id, p = page) => p.textContent(tid(id));
 const curName = () => mac.store.currentSong().name;
 const curId = () => mac.store.get().settings.currentSongId;
 const select = (p, m) => p.evaluate((m) => window.__remote.layout.select(m), m);
-const viewsUp = (p) => until(() => p.evaluate(() => !!(window.__remote && window.__remote.views)), 20000, 'the views');
+const viewsUp = (p) => until(() => p.evaluate(() => !!(window.__remote && window.__remote.views)).catch(() => false),
+  20000, 'the views'); // (a reload in between: asked again)
 const visible = (p, sel) => p.locator(sel).first().isVisible();
 const flush = (p) => p.evaluate(() => window.__remote.store.flushOut());
+/** The shortcut modifier the page uses here (layout.js: ⌘ on Apple, Ctrl elsewhere; Playwright's Chromium on Linux). */
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+const T_CHECK = 2500; // transport.js T.CHECK_MS
+/** Screenshots (not committed): views review S6's landscape sizes. */
+const SHOTS = process.env.RF_SHOTS || '/tmp/remote-full-shots';
+fs.mkdirSync(SHOTS, { recursive: true });
+/** A port free now (a Mac restarted on the same address, S5). */
+const freePort = () => new Promise((res) => {
+  const srv = net.createServer();
+  srv.listen(0, '127.0.0.1', () => {
+    const { port } = srv.address();
+    srv.close(() => res(port));
+  });
+});
+const blurAll = (p) => p.evaluate(() => document.activeElement && document.activeElement.blur());
+const panics = () => mac.actions.filter((a) => a === 'panic').length;
+/** Background then foreground, as a phone switching apps (document.visibilityState + visibilitychange). */
+async function backAndForth(p) {
+  for (const state of ['hidden', 'visible']) {
+    await p.evaluate((st) => {
+      Object.defineProperty(document, 'visibilityState', { value: st, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, state);
+    await sleep(150);
+  }
+}
 /** The first instrument of the Mac's current song (its Edit tab has every category). */
 const firstSlot = () => mac.store.currentSong().patch.slots.findIndex((x) => x && x.instrument);
 
@@ -283,12 +311,117 @@ try {
     await until(() => page.inputValue(tid('rf-notes-text')).then((v) => v === 'From the Mac'), 3000, 'follows');
   });
 
+  await T('views review B1: background / foreground and a reconnect (the Mac locked meanwhile) keep Edit open, the '
+    + 'socket when it answers, and the chart import with its typed text', async () => {
+    await page.click(tid('rf-tab-edit'));
+    const sock0 = await page.evaluate(() => window.__remote.transport.device);
+    await page.evaluate(() => {
+      window.__rfW = 0;
+      window.__remote.transport.addEventListener('welcome', () => (window.__rfW += 1));
+    });
+    const welcomes = () => page.evaluate(() => window.__rfW);
+    await backAndForth(page);
+    await sleep(T_CHECK + 300);
+    assert.equal(await welcomes(), 0, 'a live socket answered the ping: no reconnect');
+    assert.equal(await page.getAttribute(tid('rf'), 'data-module'), 'edit');
+    // a real reconnect, with the Mac locked while the page is away
+    await page.evaluate(() => window.__remote.transport.reconnect());
+    mac.store.set('settings.performLock', true);
+    await until(() => page.evaluate(() => window.__remote.transport.state === 'live'), 6000, 'back');
+    assert.ok(await welcomes() >= 1);
+    assert.equal(await page.getAttribute(tid('rf'), 'data-module'), 'edit', 'Edit stays');
+    assert.equal(await visible(page, tid('v6-edit')), true);
+    assert.equal(await page.evaluate(() => window.__remote.transport.device), sock0);
+    // the chart import, typed, through the same
+    await page.click(tid('rf-tab-chart'));
+    await page.evaluate(() => window.__remote.views.chart.openEdit()); // Add / Edit chart…
+    await until(() => visible(page, tid('v6-ce-text')), 3000, 'the chart editor (Mac locked: trusted works)');
+    await page.fill(tid('v6-ce-text'), '{title: Typed on the phone}\n[G]Still here');
+    await backAndForth(page);
+    await page.evaluate(() => window.__remote.transport.reconnect());
+    await until(() => page.evaluate(() => window.__remote.transport.state === 'live'), 6000, 'back');
+    await sleep(400);
+    assert.equal(await visible(page, tid('v6-ce-text')), true, 'the dialog survived');
+    assert.match(await page.inputValue(tid('v6-ce-text')), /Still here/);
+    await page.click(tid('v6-ce-cancel'));
+    mac.store.set('settings.performLock', false);
+    await until(async () => !(await visible(page, tid('rf-lock'))), 3000, 'unlocked');
+  });
+
+  await T('views review S4: the banner moves the remote’s panels down; the Notes heading with the song stays visible',
+    async () => {
+      await page.click(tid('rf-tab-more'));
+      await page.click(tid('rf-more-notes'));
+      await page.evaluate(() => window.__remote.controller.onCtl({ ...window.__remote.controller.ctl,
+        status: { ...window.__remote.controller.ctl.status, audio: 'stalled' } }));
+      await until(() => visible(page, tid('rf-banner')), 2000, 'the banner');
+      const b = await page.locator(tid('rf-banner')).boundingBox();
+      const h = await page.locator(tid('rf-notes-song')).boundingBox();
+      assert.ok(h.y >= b.y + b.height - 1, `the heading (${h.y}) under the banner (${b.y + b.height})`);
+      const top = await page.evaluate(() => { // what is drawn at the heading's middle is the heading
+        const r = document.querySelector('[data-testid="rf-notes-song"]').getBoundingClientRect();
+        return document.elementFromPoint(r.x + 10, r.y + r.height / 2)?.dataset.testid;
+      });
+      assert.equal(top, 'rf-notes-song');
+      await page.evaluate(() => window.__remote.controller.onCtl({ ...window.__remote.controller.ctl,
+        status: { ...window.__remote.controller.ctl.status, audio: 'running' } }));
+    });
+
+  await T('views review S7: a CSV song list on the phone lands whole on the Mac (one addSong at a time, rate-limited '
+    + 'ones sent again), with the Mac’s progress', async () => {
+    const before = Object.keys(mac.store.get().songs).length;
+    await page.click(tid('rf-tab-chart'));
+    await page.evaluate(() => window.__remote.views.chart.openEdit()); // Add / Edit chart…
+    await until(() => visible(page, tid('v6-ce-text')), 3000, 'the editor');
+    const rows = Array.from({ length: 8 }, (_, i) => `Placeholder ${i + 1},Writer ${i + 1}`);
+    await page.locator(tid('v6-ce-file')).setInputFiles({ name: 'set-list.csv', mimeType: 'text/csv',
+      buffer: Buffer.from(['Title,Author', ...rows].join('\n')) });
+    await until(() => page.inputValue(tid('v6-ce-text')).then((t) => /Placeholder 8/.test(t)), 3000, 'read');
+    await sleep(400);
+    await page.click(tid('v6-ce-save'));
+    await until(() => Object.keys(mac.store.get().songs).length === before + 8, 20000, 'all 8 on the Mac');
+    await until(() => text('rf-toast').then((t) => /Done on the Mac: 8 of 8/.test(t)), 5000, 'the Mac’s count');
+    const names = new Set(Object.values(mac.store.get().songs).map((s) => s.name));
+    for (let i = 1; i <= 8; i++) assert.ok(names.has(`Placeholder ${i}`), `Placeholder ${i}`);
+    await until(() => page.evaluate(() => window.__remote.store.queued() === 0), 3000, 'the queue empty');
+    assert.equal(await page.evaluate(() => Object.keys(window.__remote.store.get().songs).length), before + 8);
+  });
+
+  await T('views review S3: leaving the Song bank closes it; 30 visits leak no listeners or nodes', async () => {
+    await page.click(tid('rf-tab-more'));
+    await page.click(tid('rf-more-bank'));
+    await until(() => page.evaluate(() => window.__remote.views.perform.bank?.isOpen), 2000, 'open');
+    await page.click(tid('rf-tab-play'));
+    assert.equal(await page.evaluate(() => window.__remote.views.perform.bank.isOpen), false, 'closed on leaving');
+    assert.equal(await visible(page, tid('v6-strips')), true, 'Play shows the strips');
+    const cdp = await page.context().newCDPSession(page);
+    const counters = async () => {
+      for (let k = 0; k < 3; k++) {
+        await cdp.send('HeapProfiler.collectGarbage');
+        await sleep(60);
+      }
+      const c = await cdp.send('Memory.getDOMCounters');
+      return [c.nodes, c.jsEventListeners];
+    };
+    const visit = () => page.evaluate(() => {
+      window.__remote.layout.select('bank');
+      window.__remote.layout.select('play');
+    });
+    for (let i = 0; i < 3; i++) await visit(); // warm
+    const a = await counters();
+    for (let i = 0; i < 30; i++) await visit();
+    const z = await counters();
+    assert.ok(z[1] - a[1] <= 4, `listeners ${a[1]} → ${z[1]}`);
+    assert.ok(z[0] - a[0] <= 40, `nodes ${a[0]} → ${z[0]}`);
+    await cdp.detach();
+  });
+
   // ======================================================================== laptop, a control phone, both at once
   const laptop = await newPage({ width: 1440, height: 900 }, false);
   const ctlPage = await newPage({ width: 390, height: 844 }, true);
   let laptopDevice = null;
 
-  await T('laptop: rail + the v6 layout (strips and sidebar side by side); shortcuts ← → 1–9 ⌘E ⌘.', async () => {
+  await T('laptop: rail + the v6 layout (strips and sidebar side by side); shortcuts ⌘← ⌘→ 1–9 ⌘E ⌘.', async () => {
     laptopDevice = await pairPage(laptop, mac, origin, { trusted: true });
     await viewsUp(laptop);
     assert.equal(await laptop.getAttribute(tid('rf'), 'data-layout'), 'laptop');
@@ -298,10 +431,10 @@ try {
     for (const id of ['v6-songbar', 'v6-strips', 'v6-right', 'v6-left']) {
       assert.equal(await visible(laptop, tid(id)), true, `${id} on the laptop's stage`);
     }
-    await laptop.locator(tid('v6-strips')).click({ position: { x: 5, y: 5 } }); // focus on the page, not a field
+    await blurAll(laptop); // the keys on the page, not on a control
     const before = curId();
-    await laptop.keyboard.press('ArrowRight');
-    await until(() => curId() !== before, 5000, '→ = Next on the Mac');
+    await laptop.keyboard.press(`${MOD}+ArrowRight`); // views review B2: ⌘→ (Ctrl→ off Apple), as the Mac
+    await until(() => curId() !== before, 5000, '⌘→ = Next on the Mac');
     await laptop.keyboard.press('2');
     await until(() => laptop.getAttribute(tid('rf'), 'data-module').then((m) => m === 'setlist'), 2000, '2 = Setlist');
     assert.equal(await laptop.evaluate(() => window.__remote.views.perform.sidebar.tab), 'setlist');
@@ -327,6 +460,52 @@ try {
     await until(async () => (await mods()).includes('chart'), 3000, 'back');
     await laptop.click(tid('rf-panel-close')); // ⌘E twice above left the stage on Play
     await until(() => laptop.getAttribute(tid('rf'), 'data-module').then((m) => m === 'play'), 2000, 'the stage');
+  });
+
+  await T('views review B2: no song change from a focused slider or button (plain or ⌘ arrows); 1–9 / [ ] / ⌘E '
+    + 'neither; ⌘→ on Perform does', async () => {
+    await laptop.click(tid('rf-rail-edit'));
+    await laptop.click(tid(`v6e-tab-slot-${firstSlot()}`));
+    await laptop.click(tid('v6e-cat-sound'));
+    const slider = laptop.locator('.v6e-pane input[type="range"]').first();
+    await slider.focus();
+    const v0 = await slider.inputValue();
+    const song0 = curId();
+    for (const k of ['ArrowRight', `${MOD}+ArrowRight`, 'ArrowLeft', '2', ']', `${MOD}+e`]) {
+      await laptop.keyboard.press(k);
+      await sleep(150);
+    }
+    assert.equal(curId(), song0, 'the Mac’s song never moved');
+    assert.equal(await laptop.getAttribute(tid('rf'), 'data-module'), 'edit', 'still Edit');
+    assert.notEqual(await slider.inputValue(), v0, 'the slider took its arrows');
+    // a focused button on Perform: the same
+    await laptop.click(tid('rf-rail-play'));
+    await laptop.locator(tid('v6-songmenu-btn')).focus();
+    await laptop.keyboard.press(`${MOD}+ArrowRight`);
+    await sleep(300);
+    assert.equal(curId(), song0);
+    await blurAll(laptop);
+    await laptop.keyboard.press(`${MOD}+ArrowRight`);
+    await until(() => curId() !== song0, 5000, '⌘→ on Perform, nothing focused');
+  });
+
+  await T('views review S1: Esc on Perform panics (hidden alertdialogs no longer count); Esc in a shown dialog closes '
+    + 'it and does not panic', async () => {
+    await laptop.click(tid('rf-rail-play'));
+    await blurAll(laptop);
+    let n = panics();
+    await laptop.keyboard.press('Escape');
+    await until(() => panics() > n, 3000, 'Esc = PANIC on Perform');
+    await laptop.click(tid('rf-rail-chart'));
+    const s = curId();
+    await laptop.evaluate(() => window.__remote.views.chart.openEdit());
+    await until(() => visible(laptop, tid('v6-ce-text')), 3000, 'the chart editor');
+    n = panics();
+    await laptop.keyboard.press('Escape');
+    await until(async () => !(await visible(laptop, tid('v6-ce-text'))), 3000, 'Esc closed the dialog');
+    await sleep(300);
+    assert.equal(panics(), n, 'and did not panic');
+    assert.equal(curId(), s);
   });
 
   await T('Edited from: an edit from the laptop shows “Edited from …” on the phone, not on the laptop', async () => {
@@ -402,6 +581,24 @@ try {
     assert.equal(await text('rf-tier', ctlPage), 'Control');
     await until(() => ctlPage.evaluate(() => document.querySelector('.v6-perform').classList.contains('locked')),
       3000, 'the views show Lock');
+    // views review S2: the trusted-only controls the Lock look left enabled are gone; the strips are not touchable
+    for (const sel of CONTROL_HIDDEN) {
+      const shown = await ctlPage.locator(sel).evaluateAll((els) => els.filter((e) => e.getClientRects().length)
+        .length);
+      assert.equal(shown, 0, `${sel} hidden on Control`);
+    }
+    for (const id of ['v6-snap-save', 'v6-space', 'v6-key', 'v6-revert']) {
+      assert.ok(await ctlPage.locator(tid(id)).count(), `${id} exists (the list still matches the views)`);
+    }
+    const fader = ctlPage.locator(`${tid(`v6-strip-${firstSlot()}`)} input[type="range"]`).first();
+    assert.equal(await fader.evaluate((e) => getComputedStyle(e).pointerEvents), 'none');
+    // and a control that moved itself anyway (the keys) shows the store's value again after the refusal
+    const v0 = await fader.inputValue();
+    await fader.focus();
+    await ctlPage.keyboard.press('ArrowDown');
+    await ctlPage.keyboard.press('ArrowDown');
+    await until(() => fader.inputValue().then((v) => v === v0), 3000, `the fader back at ${v0}`);
+    await blurAll(ctlPage);
     await ctlPage.click(tid('rf-tab-edit'));
     await until(() => text('rf-toast', ctlPage).then((t) => /full access to edit/.test(t)), 2000, 'Edit refused');
     assert.notEqual(await ctlPage.getAttribute(tid('rf'), 'data-module'), 'edit');
@@ -463,6 +660,35 @@ try {
   // real network are two): the laptop and the Control phone leave before the next pages load
   await laptop.context().close();
   await ctlPage.context().close();
+
+  await T('views review S6: a phone in landscape (844 × 390, 932 × 430) is a phone: tabs down the left, PANIC and the '
+    + 'strips on screen', async () => {
+    for (const [w, hgt] of [[844, 390], [932, 430]]) {
+      const c = await browser.newContext({ viewport: { width: w, height: hgt }, hasTouch: true, isMobile: true });
+      const p = await c.newPage();
+      watched.push(watchPage(p, `land${w}`));
+      await pairPage(p, mac, origin, { trusted: false });
+      await viewsUp(p);
+      assert.equal(await p.getAttribute(tid('rf'), 'data-layout'), 'phone');
+      assert.equal(await p.getAttribute(tid('rf'), 'data-orient'), 'landscape');
+      for (const m of ['play', 'setlist', 'chart']) {
+        await p.click(tid(`rf-tab-${m}`));
+        await sleep(250);
+        await p.screenshot({ path: `${SHOTS}/land${w}-${m}.png` });
+      }
+      await p.click(tid('rf-tab-play'));
+      const inView = async (sel) => {
+        const b = await p.locator(sel).first().boundingBox();
+        return b && b.x >= 0 && b.y >= 0 && b.x + b.width <= w + 1 && b.y + b.height <= hgt + 1;
+      };
+      for (const id of ['rf-panic', 'rf-tab-play', 'rf-tab-more', 'rf-play-next']) assert.ok(await inView(tid(id)), id);
+      const tabs = await p.locator(tid('rf-tabs')).boundingBox();
+      assert.ok(tabs.height > tabs.width, 'the tab bar is a column');
+      const strips = await p.locator(tid('v6-strips')).boundingBox();
+      assert.ok(strips.height <= hgt, `the strips fit (${Math.round(strips.height)} px)`);
+      await c.close();
+    }
+  });
 
   // ======================================================================== the core's last cases
   await T('dropped to Control under the Mac’s Lock: Next is refused, PANIC gets through', async () => {
@@ -558,12 +784,20 @@ try {
       await p3.route(pat, fail);
       const loads = [];
       p3.on('load', () => loads.push(p3.url()));
+      if (VERBOSE) {
+        p3.on('console', (m) => console.log(`   [p3] ${m.type()}: ${m.text()}`));
+        p3.on('load', () => p3.evaluate(() => JSON.stringify(sessionStorage))
+          .then((x) => console.log(`   [p3] load ${x}`), () => {}));
+        p3.on('requestfailed', (r) => console.log(`   [p3] failed ${r.url()} ${r.failure()?.errorText}`));
+        p3.on('response', (r) => r.status() >= 400 && console.log(`   [p3] ${r.status()} ${r.url()}`));
+      }
       const { code } = await mac.info();
       await p3.goto(`${origin}/full/#p=${code}`);
       await until(() => loads.length >= 2, 15000, 'the one reload');
-      await viewsUp(p3);
+      // (the reload's base waits on the server's 1-per-5-s snapshot token, views review S8: more room than viewsUp)
+      await until(() => p3.evaluate(() => !!window.__remote?.views).catch(() => false), 30000, 'the views after it');
       assert.equal(blocked, 2);
-      assert.equal(loads.length, 2, 'one reload, not a loop');
+      assert.equal(loads.length, 2, `one reload, not a loop: ${loads.join(' | ')}`);
       assert.equal(await p3.evaluate(() => sessionStorage.getItem('worship-rig.remote.full.views-reloaded')), null);
       await c3.close();
     });
@@ -576,6 +810,46 @@ try {
 } finally {
   await browser.close();
   await mac.stop();
+}
+
+// views review S5: the Mac app updated while the page stayed open (the server back with another build id on the same
+// address). Its own Macs and browser: the old build's files answer 404 here, which is the signal (no error watch).
+{
+  const port = await freePort();
+  let m1 = await startMac(bin, { instruments, build: 'e2e1', port });
+  const b2 = await pw.chromium.launch({ headless: true });
+  try {
+    await T('views review S5: the Mac comes back with another build: the page reloads once into it; a welcome naming '
+      + 'another build reloads once per build, then says so', async () => {
+      const c = await b2.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+      const p = await c.newPage();
+      const o = `http://127.0.0.1:${port}`;
+      await pairPage(p, m1, o, { trusted: false });
+      await viewsUp(p);
+      assert.equal(await p.evaluate(() => window.__remote.build), 'e2e1');
+      await m1.stop();
+      m1 = await startMac(bin, { instruments, build: 'e2e2', port });
+      await until(() => p.evaluate(() => window.__remote && window.__remote.build).catch(() => null)
+        .then((b) => b === 'e2e2'), 20000, 'reloaded into e2e2');
+      assert.equal(await p.evaluate(() => sessionStorage.getItem('worship-rig.remote.full.build-reloaded')), 'e2e1');
+      // welcome.build (the native lane adds it): another build reloads, once per build
+      const welcome = (b) => p.evaluate((b) => window.__remote.transport.dispatchEvent(Object.assign(
+        new Event('welcome'), { detail: { build: b } })), b);
+      await welcome('e2e9').catch(() => {});
+      await until(() => p.evaluate(() => sessionStorage.getItem('worship-rig.remote.full.build-reloaded'))
+        .catch(() => null).then((k) => k === 'e2e2'), 10000, 'reloaded once for it');
+      // (the restarted Mac forgot the pairing: the page waits on its pairing card, which is enough here)
+      await until(() => p.evaluate(() => !!window.__remote?.transport).catch(() => false), 10000, 'back');
+      await sleep(300);
+      await welcome('e2e9');
+      await until(() => p.textContent(tid('rf-toast')).then((t) => /The Mac was updated/.test(t)), 3000,
+        'said, not looped');
+      await c.close();
+    });
+  } finally {
+    await b2.close();
+    await m1.stop();
+  }
 }
 
 // WebKit (Safari's engine; the remote's floor is Safari / iOS 17.5, O3): a smoke run when Playwright has it here

@@ -61,11 +61,13 @@ export function limiter(n) {
  * Fetch `entries` and everything they import (recursively, once each) through `limit`.
  * @param {string[]} entries absolute URLs
  * @param {{fetch:Function, limit:Function, same?:(url:string) => boolean}} o
- * @returns {Promise<{files:string[], failed:string[]}>}
+ * @returns {Promise<{files:string[], failed:string[], notFound:string[]}>} notFound: 404s (views review S5: under
+ *   /v/<build>/ that means the Mac runs another build now)
  */
 export async function warmGraph(entries, o) {
   const seen = new Set();
   const failed = [];
+  const notFound = [];
   const same = o.same || (() => true);
   async function visit(url) {
     if (seen.has(url) || !same(url)) return;
@@ -75,15 +77,16 @@ export async function warmGraph(entries, o) {
       // the body is read inside the slot too: a socket is busy until its last byte
       text = await o.limit(async () => {
         const r = await o.fetch(url, { cache: 'force-cache', credentials: 'same-origin' });
-        if (!r.ok) throw new Error(String(r.status));
+        if (!r.ok) throw Object.assign(new Error(String(r.status)), { status: r.status });
         return r.text();
       });
-    } catch {
+    } catch (err) {
       failed.push(url);
+      if (err && err.status === 404) notFound.push(url);
       return;
     }
     await Promise.all(namedFiles(text, url).map(visit));
   }
   await Promise.all(entries.map(visit));
-  return { files: [...seen], failed };
+  return { files: [...seen], failed, notFound };
 }

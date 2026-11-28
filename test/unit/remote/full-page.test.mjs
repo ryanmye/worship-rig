@@ -69,8 +69,8 @@ test('the full page’s module graph: ES2022 modules, nothing past Safari 17.5, 
   assert.ok(g.size >= 100, `${g.size} modules`); // the core, store.js and its shared/ modules, the v6 views
   const files = [...g.keys()].map(rel);
   for (const f of ['remote/full/boot.js', 'remote/full/main.js', 'remote/full/transport.js',
-    'remote/full/remote-store.js', 'remote/full/remote-controller.js', 'remote/full/remote-engine.js', 'remote/full/shell.js', 'js/store.js',
-    'js/shared/remote-ops.js', 'remote/full/views.js', 'js/views/v6/perform.js', 'js/views/v6/edit/edit.js',
+    'remote/full/remote-store.js', 'remote/full/remote-controller.js', 'remote/full/remote-engine.js',
+    'remote/full/shell.js', 'js/store.js', 'js/shared/remote-ops.js', 'remote/full/views.js', 'js/views/v6/perform.js', 'js/views/v6/edit/edit.js',
     'js/views/v6/chart/chart.js', 'js/views/components/eq-keyboard.js']) {
     assert.ok(files.includes(f), f);
   }

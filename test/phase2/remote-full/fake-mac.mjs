@@ -81,10 +81,12 @@ const busState = (locked) => ({
 /**
  * Start the fake Mac.
  * @param {string} bin rig-remote-dev
- * @param {{build?:string, instruments?:object[], baseline?:boolean}} [o]
+ * @param {{build?:string, instruments?:object[], baseline?:boolean, port?:number}} [o]  port: a fixed one (a Mac
+ *   restarted on the same address, views review S5)
  */
 export async function startMac(bin, o = {}) {
-  const child = spawn(bin, ['--any-port', '--v2', '--static', APP, '--build', o.build || 'e2e1', '--page', BASIC],
+  const child = spawn(bin, [...(o.port ? ['--port', String(o.port)] : ['--any-port']), '--v2', '--static', APP,
+    '--build', o.build || 'e2e1', '--page', BASIC],
     { stdio: ['pipe', 'pipe', 'inherit'] });
   const send = (line) => child.stdin.write(`${line}\n`);
   const store = makeStore();

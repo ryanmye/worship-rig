@@ -111,16 +111,32 @@ export function songBank(v, o = {}) {
 
   // ---------------------------------------------------------------- render
   const pressed = (b, on) => b.setAttribute('aria-pressed', String(!!on));
+  // remote-views-skeptic S3: the buttons a render makes register their blur-after-pointer listener on a disposer of
+  // that render (a new one each time), not on the browser's own: on `d` every open, filter tap and selection kept the
+  // replaced buttons and their listeners alive until Perform was destroyed (+5 listeners and +10 nodes a visit)
+  const renderDisposer = () => {
+    let r = disposer();
+    d.add(() => r.dispose());
+    return () => {
+      r.dispose();
+      r = disposer();
+      return r;
+    };
+  };
+  const filtersD = renderDisposer();
+  const listD = renderDisposer();
+  const detailD = renderDisposer();
   function renderFilters() {
+    const fd = filtersD();
     const kopts = keyOptions(rowsAll);
     if (f.key !== 'any' && !kopts.includes(f.key)) f.key = 'any';
     keys.replaceChildren(...['any', ...kopts].map((k) => {
-      const b = button(d, '.v6-bank-k', k === 'any' ? 'Any' : k, { 'data-key': k, 'data-testid': `v6-bank-key-${k}` });
+      const b = button(fd, '.v6-bank-k', k === 'any' ? 'Any' : k, { 'data-key': k, 'data-testid': `v6-bank-key-${k}` });
       pressed(b, f.key === k);
       return b;
     }));
     tempos.replaceChildren(...[{ id: 'any', label: 'Any' }, ...TEMPO_BANDS].map((t) => {
-      const b = button(d, '.v6-bank-sp', t.label, {
+      const b = button(fd, '.v6-bank-sp', t.label, {
         'data-tempo': t.id, 'data-testid': `v6-bank-tempo-${t.id}`,
         title: t.id === 'any' ? 'Any tempo' : `${t.min}${t.max === Infinity ? '+' : `–${t.max - 1}`} BPM`,
       });
@@ -130,7 +146,7 @@ export function songBank(v, o = {}) {
     const topts = tagOptions(rowsAll);
     for (const t of [...f.tags]) if (!topts.some((x) => x.tag === t)) f.tags.delete(t);
     feel.replaceChildren(...topts.map(({ tag }) => {
-      const b = button(d, '.chip.v6-bank-tag', tag, { 'data-tag': tag, 'data-testid': `v6-bank-tag-${tag}` });
+      const b = button(fd, '.chip.v6-bank-tag', tag, { 'data-tag': tag, 'data-testid': `v6-bank-tag-${tag}` });
       pressed(b, f.tags.has(tag));
       return b;
     }));
@@ -157,6 +173,7 @@ export function songBank(v, o = {}) {
     } else setText(count, `${plural(rowsAll.length, 'song')} in your library`);
   }
   function renderList() {
+    const ld = listD();
     rows = filterRows(rowsAll, f);
     if (!rows.some((r) => r.id === selected)) selected = rows[0] ? rows[0].id : null;
     const cur = store.get().settings.currentSongId;
@@ -177,7 +194,7 @@ export function songBank(v, o = {}) {
       const msg = mode === 'bank' && empty
         ? 'No Song bank songs yet. A patch pack set to “bank” in My Samples adds them (docs: patch packs).'
         : empty ? 'Your library is empty.' : 'No song matches.';
-      const clear = !empty ? button(d, '.ghost.v6-bank-clear', 'Clear filters', { 'data-testid': 'v6-bank-clear' })
+      const clear = !empty ? button(ld, '.ghost.v6-bank-clear', 'Clear filters', { 'data-testid': 'v6-bank-clear' })
         : null;
       items.push(h('div.v6-bank-none', { 'data-testid': 'v6-bank-none' }, h('p', { text: msg }), clear));
     }
@@ -195,6 +212,7 @@ export function songBank(v, o = {}) {
   let detailRender = null;
   function renderDetail() {
     detailRender = null;
+    const dd = detailD();
     const r = rows.find((x) => x.id === selected);
     if (!r) {
       detail.replaceChildren();
@@ -211,7 +229,7 @@ export function songBank(v, o = {}) {
     const orig = r.originalKey && r.originalKey !== r.key ? `original ${r.originalKey}` : '';
     const scenes = song && Array.isArray(song.scenes) ? song.scenes.length : 0;
     const also = alsoIn(song);
-    const tryBtn = button(d, '.v6-bank-try', [h('b', { text: '▶ Try it' }),
+    const tryBtn = button(dd, '.v6-bank-try', [h('b', { text: '▶ Try it' }),
       h('small', { text: r.kind === 'bank' ? 'play it now; nothing is saved' : 'switch to this song now' })], {
       'data-testid': 'v6-bank-try',
       disabled: locked || (r.kind === 'lib' && r.id === store.get().settings.currentSongId),
@@ -219,13 +237,13 @@ export function songBank(v, o = {}) {
     });
     const acts = [tryBtn];
     if (r.kind === 'bank') {
-      acts.push(button(d, '.v6-bank-add', r.inLibrary ? 'In library' : 'Add to library', {
+      acts.push(button(dd, '.v6-bank-add', r.inLibrary ? 'In library' : 'Add to library', {
         'data-testid': 'v6-bank-addlib', disabled: locked || !!r.inLibrary,
         'aria-label': r.inLibrary ? `${r.title}: in library` : `Add ${r.title} to library`,
         title: locked ? LOCK_HINT : undefined,
       }));
     }
-    const setBtn = button(d, '.v6-bank-set', 'Add to setlist ▾', {
+    const setBtn = button(dd, '.v6-bank-set', 'Add to setlist ▾', {
       'data-testid': 'v6-bank-addset', 'aria-haspopup': 'dialog', 'aria-expanded': 'false',
       disabled: locked || !store.get().setlistOrder.length,
       title: locked ? LOCK_HINT : !store.get().setlistOrder.length ? 'No setlists yet: make one in Edit' : undefined,

@@ -120,6 +120,7 @@ body {
 .rf-toast[data-kind="warn"], .rf-toast[data-kind="error"] { border-color: var(--rf-amber); }
 
 /* ---- the stage the v6 views mount on (styles.css .views / .view: absolute, inset 0) */
+.rf-stage { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .rf-views { position: relative; flex: 1 1 auto; min-height: 0; }
 .rf-playbar { display: none; flex: none; align-items: center; gap: 8px; padding: 8px 8px 0; }
 .rf-pnav { flex: none; width: 76px; height: 52px; font-size: 22px; padding: 0; }
@@ -173,6 +174,12 @@ body {
 .rf[data-layout="phone"] {
   grid-template: "head" auto "body" 1fr "tabs" auto / 1fr;
   & .rf-tabs { display: flex; }
+  /* views review N4: the strips fit the screen (faders were ~700 px tall, Space / Echo / Change a screen below) */
+  & .v6-perform .v6-strips { height: clamp(260px, calc(100dvh - 210px), 470px); }
+  /* views review N3: 44 px targets in the remote's own chrome */
+  & :is(.rf-tier, .rf-lockbtn, .rf-depth, .rf-sel, .rf-in) { min-height: 44px; }
+  /* views review N3: More… / Fewer no longer floats over the panel's last row: the column ends with room for it */
+  & .v6.v6-edit.ev2 { padding-bottom: 64px; }
   /* a remote panel covers the stage: the views behind it are out of reach (and of screen readers) */
   &[data-place="panel"] .rf-views { visibility: hidden; }
   &[data-place="play"][data-paired="true"] .rf-playbar { display: flex; }
@@ -219,6 +226,23 @@ body {
     margin-top: 6px; }
   & .v6.v6-edit .v6-bottom .v6-keys { display: none; }
   & .rf-depth { bottom: calc(var(--rf-tabs) + 20px + env(safe-area-inset-bottom)); }
+}
+
+/* ================================================================== phone in landscape (views review S6)
+   An iPhone turned (844 × 390, 932 × 430) is a phone with little height: the tab bar becomes a column on the left
+   (as the rail), the header is shorter, the More sheet opens beside the column. */
+.rf[data-layout="phone"][data-orient="landscape"] {
+  --rf-head: 48px;
+  --rf-tabs: 0px;
+  grid-template: "tabs head" auto "tabs body" 1fr / auto 1fr;
+  & .rf-tabs { flex-direction: column; justify-content: flex-start; gap: 2px; width: 72px; overflow-y: auto;
+    border-top: 0; border-right: 1px solid var(--rf-line); padding: env(safe-area-inset-top) 4px 4px; }
+  & .rf-tab { flex: none; min-height: 52px; }
+  & .rf-panic { height: 44px; }
+  & .rf-more { left: 80px; right: auto; bottom: 8px; }
+  & .rf-depth { bottom: calc(12px + env(safe-area-inset-bottom)); }
+  & .rf-toast { bottom: calc(12px + env(safe-area-inset-bottom)); }
+  & .v6-perform .v6-strips { height: clamp(220px, calc(100dvh - 120px), 470px); }
 }
 
 /* ================================================================== tablet and laptop: a rail of modules */

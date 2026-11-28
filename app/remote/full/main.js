@@ -59,8 +59,20 @@ function controlWrite(path, value) {
   else controller.droneOn();
   return true;
 }
+/**
+ * Views review S7: a batch of heavy helpers (a CSV song list's one addSong per row) as the Mac takes them, ≤ 2 a
+ * second: the import's own "Added n" is only the mirror's word, this is the Mac's.
+ */
+function onProgress(p) {
+  if (!shell) return;
+  if (!p.finished) {
+    shell.toast(`Adding on the Mac: ${p.done} of ${p.total}…`, 'info', { ms: 20000 });
+  } else if (p.refused) {
+    shell.toast(`The Mac took ${p.done} of ${p.total}; it refused ${p.refused}.`, 'warn', { ms: 8000 });
+  } else shell.toast(`Done on the Mac: ${p.done} of ${p.total}.`, 'ok', { ms: 4000 });
+}
 const store = createRemoteStore({ request, tier, onRefuse: refuse, warn: (m) => console.warn(`[remote] ${m}`),
-  controlWrite });
+  controlWrite, onProgress });
 const controller = createRemoteController({ request, tier, store, onRefuse: refuse });
 
 function onMessage(m) {
@@ -89,6 +101,64 @@ function onMessage(m) {
   if (store.seq !== null) loadViews();
 }
 
+/**
+ * Views review S5: the Mac runs another build than this page (the app was updated while the phone stayed on the
+ * page): every lazy file of ours is a 404 under /v/<our build>/, and the bus may have moved on. The page reloads once
+ * per build (sessionStorage holds the build it reloaded from), then only says so. Signals: `welcome.build` (when the
+ * Mac sends it) differs from ours; else a HEAD of our own boot.js answers 404 at a welcome or an unpaired state; a
+ * warm-up 404.
+ */
+const BUILD_RELOAD_KEY = 'worship-rig.remote.full.build-reloaded';
+let buildNoted = false;
+function buildChanged() {
+  let from = BUILD;
+  try {
+    from = sessionStorage.getItem(BUILD_RELOAD_KEY);
+    if (from !== BUILD) sessionStorage.setItem(BUILD_RELOAD_KEY, BUILD);
+  } catch {
+    from = BUILD; // storage blocked: never risk a loop
+  }
+  if (from !== BUILD) {
+    store.flushOut();
+    location.reload();
+    return;
+  }
+  if (buildNoted) return;
+  buildNoted = true;
+  shell?.toast('The Mac was updated: reload this page.', 'warn', { ms: 30000 });
+}
+let probeAt = -Infinity;
+let probeLater = null;
+/** Is our build still the Mac's? (HEAD of our own entry: a 404 means another build serves now.) At most 1 a second. */
+function probeBuild() {
+  if (!BUILD || probeLater !== null) return;
+  const wait = 1000 - (Date.now() - probeAt);
+  if (wait > 0) {
+    probeLater = setTimeout(() => {
+      probeLater = null;
+      probeBuild();
+    }, wait);
+    return;
+  }
+  probeAt = Date.now();
+  globalThis.fetch(new URL('remote/full/boot.js', BASE).href, { method: 'HEAD', cache: 'no-store' })
+    .then((r) => {
+      if (r.status === 404) buildChanged();
+    }, () => {});
+}
+/** Listen for the signals (called once the transport exists). */
+function watchBuild() {
+  transport.addEventListener('welcome', (e) => {
+    const b = e.detail && e.detail.build;
+    if (typeof b === 'string' && b) {
+      if (b !== BUILD) buildChanged();
+    } else probeBuild();
+  });
+  transport.addEventListener('state', (e) => {
+    if (e.detail && (e.detail.state === 'unpaired' || e.detail.state === 'blocked')) probeBuild();
+  });
+}
+
 /** Steps 6–7: the page reloads once when the views' modules would not load (round 6 S6-1's rule for boot.js). */
 const VIEWS_RELOAD_KEY = 'worship-rig.remote.full.views-reloaded';
 /**
@@ -101,7 +171,10 @@ function loadViews() {
   if (views || viewsPending) return;
   const entries = [new URL('./views.js', import.meta.url).href, ...VIEW_CSS.map(([href]) => new URL(href, BASE).href)];
   viewsPending = warmGraph(entries, { fetch: (...a) => globalThis.fetch(...a), limit, same: sameBuild })
-    .then(() => import('./views.js')).then((mod) => mod.mountViews(shell.els, {
+    .then((w) => {
+      if (w.notFound.length) buildChanged(); // views review S5: another build serves /v/ now
+      return import('./views.js');
+    }).then((mod) => mod.mountViews(shell.els, {
     store, controller, engine, tier,
     toast: (msg, kind, opts) => shell.toast(msg, kind, opts),
     openSettings: () => layout.select('settings'),
@@ -160,6 +233,7 @@ const syncTier = () => {
   layout?.onTier();
   shell?.render();
 };
+watchBuild();
 transport.addEventListener('welcome', syncTier);
 transport.addEventListener('tier', syncTier);
 transport.addEventListener('state', syncTier);
@@ -176,13 +250,14 @@ const theme = followTheme({ store, base: BASE, warn: (m) => console.warn(`[remot
 armQrCode(transport, code);
 transport.start();
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') transport.reconnect();
+  // views review B1: a live socket is pinged, not dropped; only a dead one reconnects (transport.check)
+  if (document.visibilityState === 'visible') transport.check();
   else store.flushOut();
 });
 
 // test and debug hook (as the Mac page's __rig)
 globalThis.__remote = {
-  store, controller, engine, transport, layout, panels, theme, spy: SPY,
+  store, controller, engine, transport, layout, panels, theme, spy: SPY, build: BUILD,
   get shell() {
     return shell;
   },
