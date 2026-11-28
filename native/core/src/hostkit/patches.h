@@ -11,6 +11,8 @@
 #include <unordered_set>
 #include <vector>
 
+#include "fs_node.h"  // jsPathResolve, jsPathJoin (moved there by lane N2)
+
 namespace rig::hostkit {
 
 // server.js:76-88
@@ -30,11 +32,6 @@ struct ScanOptions {
   bool checkUserIds = false;                // server.js `userIds` given (not null)
   std::unordered_set<std::string> userIds;  // the `user:<id>` refs My Samples has
 };
-
-/** `path.resolve(p)` (POSIX): absolute against the working directory, normalised, no trailing '/'. */
-std::string jsPathResolve(const std::string &p);
-/** `path.join(a, b)` (POSIX). */
-std::string jsPathJoin(const std::string &a, const std::string &b);
 
 /** JSON.stringify(await scanUserPatches(roots, {userIds})) */
 std::string scanUserPatchesJson(const std::vector<std::string> &roots, const ScanOptions &o);
