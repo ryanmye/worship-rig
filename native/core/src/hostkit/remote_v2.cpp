@@ -673,7 +673,31 @@ std::string subsJson(const Sub &s) {
   j += s.out ? "true" : "false";
   j += ",\"rta\":";
   j += s.rta ? "true" : "false";
+  if (s.rta) {  // N8: who the spectrum runs for (device ids are the registry's own "d<n>": nothing to escape)
+    j += ",\"rtaBy\":[";
+    for (std::size_t i = 0; i < s.rtaBy.size(); ++i) j += (i ? ",\"" : "\"") + s.rtaBy[i] + "\"";
+    j += "]";
+  }
   return j + "}}";
+}
+
+std::string withoutSpectrum(std::string_view meter) {
+  const std::size_t at = meter.find("\"f\":");
+  if (at == std::string_view::npos) return std::string(meter);
+  // the page's encodeMeters writes {"t":"m","o":[…],"s":[…],"f":"<base64>"}: a base64 string has no quote or escape
+  const std::size_t v = at + 4;
+  const std::size_t end = v < meter.size() && meter[v] == '"' ? meter.find('"', v + 1) : std::string_view::npos;
+  if (end == std::string_view::npos || meter.find('\\', v) < end) return {};
+  std::string out;
+  if (at > 0 && meter[at - 1] == ',') {
+    out = std::string(meter.substr(0, at - 1)) + std::string(meter.substr(end + 1));
+  } else if (end + 1 < meter.size() && meter[end + 1] == ',') {
+    out = std::string(meter.substr(0, at)) + std::string(meter.substr(end + 2));
+  } else {
+    return {};
+  }
+  if (out.find("\"f\":") != std::string::npos || out == "{\"t\":\"m\"}") return {};
+  return out;
 }
 
 }  // namespace rig::hostkit::remote::v2

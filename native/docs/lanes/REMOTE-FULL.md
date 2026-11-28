@@ -151,7 +151,7 @@ Files: `views/v6/edit/{edit,instrument,chooser,catpanel,bottom}.js`; H-v2 `views
 | Range: low / high note fields | trusted | | |
 | Range: Set lowest / highest from a played key | no | needs a key at the Mac [U how it reads] | |
 | Tone EQ: 8 bands, shelves Brightness / Warmth | trusted | | curve computed locally (`eq-math.js`) |
-| EQ live spectrum (behind the curve) | read | control and trusted | spectrum feed, master RTA (§4.5) |
+| EQ live spectrum (behind the curve) | read | trusted (N8) | spectrum feed, master RTA (§4.5); control: curve only |
 | EQ A/B, key audition | no | need sound on the remote / a key | A/B falls back to store compare [C] |
 | EQ copy as text | no | `navigator.clipboard` needs a secure context [U] | hidden on the remote |
 | Touch (Response, `slots.<i>.touch.*`) | trusted | song data, not DL | |
@@ -349,7 +349,11 @@ Views read the engine directly in a few places [C]: `listInstruments` (11), `ana
     Size: ≈ 60 bytes without spectrum, ≈ 200 with [E]; at 15 Hz ≈ 1 KB/s or ≈ 3 KB/s per device [E].
   - **Delivery:** C++ forwards `m` only to the devices subscribed to it, and drops an `m` for a client with more than
     32 KB queued (the newest replaces it), so meters never delay patches or acks.
-  - **Who:** control and trusted alike (meters are read-only, like O2's library).
+  - **Who:** levels for control and trusted alike (meters are read-only, like O2's library). **The spectrum is for
+    trusted devices only** (N8, Ryan 2026-11-29): C++ ignores a control device's `rta` (its `sub` is not refused, the
+    levels still count; it counts once Allow makes it trusted). The `subs` union names the trusted devices it is for
+    (`"rtaBy":["d2"]`); remote-host reads `getFloatFrequencyData` only while one of them is trusted now
+    (`tierOf`), so the analyser never runs for control. A control device's `m` has no `"f"`.
 
 ### 4.6 Mac side: `app/js/remote-host.js`
 
@@ -439,7 +443,8 @@ S8); PANIC its own bucket (5/s); static GETs their own per-IP budget (120/s, bur
 ### 4.10 Security and trust
 
 - Everything in REMOTE.md §2.4 stays: off by default, LAN peers only, Host / Origin checks, header token not
-  cookie, JSON-only bodies, no CORS, pairing window, brute-force backoff.
+  cookie, JSON-only bodies, no CORS, pairing window, brute-force backoff. A Remove (device or pairing) closes the
+  pairing window until New code (Ryan 2026-11-29): pair attempts get `pairing-closed`.
 - **Device registry (C++):** at pairing the page sends a name (≤ 40 code points, control characters removed; default
   from the user agent: iPhone, iPad, Android, Mac, Windows; "#2" if taken). Each token gets a device id, a name, a tier
   (`control` at pairing) and the address it paired from.

@@ -11827,3 +11827,27 @@ hostkit only; no page change.
   (fake clock) each get the cached snapshot at once, with one `need`; with nothing cached the snap token rules again.
   The welcome has `"build":"b1"` with a static root and no `build` without one. With the old rules the first two
   tests fail (checked).
+- **Ryan's decisions (2026-11-29), added to fix 8:**
+  - *A Remove closes the pairing window.* `Server::removeDevice` and `removePairing` call the new
+    `Service::closePairing()` when they remove something. The window then stays closed until New code. Pair attempts
+    get the existing 403 `pairing-closed` (info `pairingSec` 0), even with the right code. Forget all is unchanged.
+    The full page's "removed" text now says to press New code on the Mac (`transport.js` `endedMessage`, the only page
+    change). The remote-full e2e Remove case now expects the closed-window answer, then New code, then pairs.
+  - *N8: the spectrum (RTA) is for trusted devices only.* C++ **ignores** a control device's `rta`. Its `sub` is not
+    refused and gets no ack. Its levels count, and its `rta` is kept, so it counts once Allow makes the device trusted.
+    The union `subs` sent to the page now has `"rtaBy":[ids]` when `rta` is true (additive). Each socket tracks its
+    tier (welcome, `tier`), and the union is recomputed every turn, so a Make control or a trust expiry drops the
+    spectrum at once. A control subscriber's `m` is sent without `"f"` (`v2::withoutSpectrum`), or not at all when
+    the spectrum is all it holds. remote-host's reader reads `getFloatFrequencyData` only while a device in `rtaBy` is
+    trusted now (`tierOf`, checked on every tick), so the analyser never runs for control, even with a stale or
+    forged union. Levels stay available to control.
+  - *Confirmed as already built (no change):* after a Remove the QR link (`#p=`) only fills in the code and the person
+    taps Pair. There is no POST by itself (remote-full e2e "Remove at the Mac…"; `shell.js` `onState`). Next / Prev
+    while a song is loading is not queued. remote-host holds a device's song change until its switch settles and
+    answers `rate-limited`, and the page says "loading…" and never retries by itself (round 4 S4-1;
+    `full-controller.test.mjs` "a song change refused rate-limited says busy (loading…)…", `remote-host.test.mjs`
+    "round 4 S4-1: a D34 cmd song change is held until its switch settles").
+  - Tests: ctests "Remove (device or pairing) closes the pairing window…" and "N8: a control device's rta is
+    ignored…" (`hostkit-remote-fix8`), `withoutSpectrum (N8)` and `subsJson` (`test_remote_v2.cpp`). The union test
+    now trusts device b before its `rta` counts. S5-1 and N6-1 press New code after their Remove. `remote-host.test.mjs`
+    "N8: the spectrum is read only while a device the union names (rtaBy) is trusted now…".

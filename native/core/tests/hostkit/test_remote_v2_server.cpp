@@ -678,10 +678,16 @@ TEST_SUITE("hostkit-remote-v2-server") {
     std::size_t at = 0;
     CHECK(f.pageWait(R"({"t":"subs","meters":{"slots":[0,1],"out":true,"rta":false}})", 2000, &at).first
           == "{\"device\":null}");
+    // N8 (Ryan, 2026-11-29): a control device's spectrum is ignored; once trusted it counts (rtaBy names it)
     b.send(R"({"t":"sub","meters":{"rta":true}})");
-    CHECK(!f.pageWait(R"("slots":[0,1],"out":true,"rta":true)", 2000, &at).second.empty());
+    b.pump(300);
+    CHECK(f.pageWait(R"("rta":true)", 100, &at).second.empty());
+    b.send(R"({"t":"trust","want":true})");
+    REQUIRE(!b.waitFor("\"pending\":true").empty());
+    REQUIRE(f.server.allowDevice("d2", lastCheck(b)));
+    CHECK(!f.pageWait(R"("slots":[0,1],"out":true,"rta":true,"rtaBy":["d2"])", 2000, &at).second.empty());
     b.send(R"({"t":"sub","meters":null})");
-    CHECK(!f.pageWait(R"("slots":[0,1],"out":true,"rta":false)", 2000, &at).second.empty());
+    CHECK(!f.pageWait(R"("slots":[0,1],"out":true,"rta":false})", 2000, &at).second.empty());
     CHECK(f.server.publishV2(R"({"t":"m","o":[10,12]})"));
     CHECK(!a.waitFor("\"t\":\"m\"").empty());
     b.pump(200);
@@ -1818,6 +1824,7 @@ TEST_SUITE("hostkit-remote-round5") {
       CHECK(w.closes[0] == 4001);
       CHECK(w.closeWhy[0] == "removed");
     }
+    f.server.newCode();  // Ryan 2026-11-29: a Remove closed the pairing window
     const std::string t2 = f.token();
     f.server.forgetAll();
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
@@ -2019,6 +2026,7 @@ TEST_SUITE("hostkit-remote-round6") {
       REQUIRE(f.server.removeDevice("d1"));
       CHECK(!w.waitFor("\"reason\":\"removed\"").empty());
     }
+    f.server.newCode();  // Ryan 2026-11-29: a Remove closed the pairing window
     for (int i = 0; i < 90; ++i) {  // each pairing past the 8th evicts the least recent ("evicted" ×82)
       f.token();
       std::this_thread::sleep_for(std::chrono::milliseconds(40));  // under v1's 30/s per address
@@ -2213,5 +2221,88 @@ TEST_SUITE("hostkit-remote-fix8") {
     REQUIRE(!wel.empty());
     CHECK(wel.find("\"build\"") == std::string::npos);
     CHECK(wel.find("\"check\":") != std::string::npos);  // the rest unchanged (additive)
+  }
+}
+
+// ---- fix 8, Ryan's decisions (2026-11-29): a Remove closes the pairing window until New code; N8 the spectrum (RTA)
+// for trusted devices only.
+namespace {
+/** A pairing POST with `code`: the whole HTTP response. */
+std::string pairRaw(std::uint16_t port, const std::string &code) {
+  const std::string body = "{\"code\":\"" + code + "\"}";
+  return httpOnce(port, "POST /api/pair HTTP/1.1\r\nHost: 127.0.0.1:8450\r\nContent-Type: application/json\r\n"
+                        "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body);
+}
+}  // namespace
+
+TEST_SUITE("hostkit-remote-fix8") {
+  TEST_CASE("Remove (device or pairing) closes the pairing window: pairing-closed until New code") {
+    V2Fixture f;
+    {
+      Ws w(f.port(), f.token());
+      helloWithBase(w);
+    }
+    f.token();  // a second phone pairs: the window is open
+    REQUIRE(f.server.infoJson().find("\"pairingSec\":0,") == std::string::npos);
+    REQUIRE(f.server.removeDevice("d1"));
+    CHECK(f.server.infoJson().find("\"pairingSec\":0,") != std::string::npos);
+    std::string r = pairRaw(f.port(), f.code());  // the right code, even
+    CHECK(r.find("403") != std::string::npos);
+    CHECK(r.find("\"error\":\"pairing-closed\"") != std::string::npos);
+    f.server.newCode();
+    CHECK(f.server.infoJson().find("\"pairingSec\":0,") == std::string::npos);
+    CHECK(f.token().size() == 32);
+    // a basic page's pairing (Remove pairing in Settings) closes it too
+    const std::string info = f.server.infoJson();
+    const auto bi = info.find("\"basic\":[{\"id\":\"");
+    REQUIRE(bi != std::string::npos);
+    REQUIRE(f.server.removePairing(info.substr(bi + 16, info.find('"', bi + 16) - bi - 16)));
+    r = pairRaw(f.port(), f.code());
+    CHECK(r.find("\"error\":\"pairing-closed\"") != std::string::npos);
+    // a Remove that finds nothing changes nothing
+    f.server.newCode();
+    CHECK_FALSE(f.server.removeDevice("d9"));
+    CHECK(f.token().size() == 32);
+  }
+
+  TEST_CASE("N8: a control device's rta is ignored (levels kept, no spectrum in its meters); trusted only; Make "
+            "control stops it") {
+    V2Fixture f;
+    Ws c(f.port(), f.token());  // d1, control
+    liveDevice(f, c);
+    Ws t(f.port(), f.token());  // d2, made trusted
+    liveDevice(f, t);
+    t.send(R"({"t":"trust","want":true})");
+    REQUIRE(!t.waitFor("\"pending\":true").empty());
+    REQUIRE(f.server.allowDevice("d2", lastCheck(t)));
+    REQUIRE(!t.waitFor("\"tier\":\"trusted\"").empty());
+    std::size_t at = 0;
+    c.send(R"({"t":"sub","meters":{"out":true,"rta":true}})");
+    CHECK(!f.pageWait(R"({"t":"subs","meters":{"slots":[],"out":true,"rta":false}})", 2000, &at).second.empty());
+    c.pump(200);
+    CHECK(f.pageWait(R"("rta":true)", 100, &at).second.empty());  // ignored: not refused, no ack
+    CHECK(c.count("\"t\":\"ack\"") == 0);
+    t.send(R"({"t":"sub","meters":{"rta":true}})");
+    CHECK(!f.pageWait(R"("out":true,"rta":true,"rtaBy":["d2"])", 2000, &at).second.empty());
+    // the page's meter message: the trusted device gets it whole, the control one without "f"
+    REQUIRE(f.server.publishV2(R"({"t":"m","o":[10,12],"f":"AAECAw"})"));
+    CHECK(!t.waitFor("\"f\":\"AAECAw\"").empty());
+    CHECK(!c.waitFor(R"({"t":"m","o":[10,12]})").empty());
+    CHECK(c.count("\"f\":") == 0);
+    // spectrum only (nothing else left for control): the control device gets no copy
+    REQUIRE(f.server.publishV2(R"({"t":"m","f":"AAECAw"})"));
+    for (int k = 0; k < 50 && t.count("\"t\":\"m\"") < 2; ++k) t.pump(20);
+    CHECK(t.count("\"t\":\"m\"") == 2);
+    c.pump(200);
+    CHECK(c.count("\"t\":\"m\"") == 1);
+    // Make control: the union drops the spectrum at once, and its meters lose "f" too
+    REQUIRE(f.server.setDeviceControl("d2"));
+    CHECK(!f.pageWait(R"({"t":"subs","meters":{"slots":[],"out":true,"rta":false}})", 2000, &at).second.empty());
+    REQUIRE(!t.waitFor("\"tier\":\"control\"").empty());
+    t.send(R"({"t":"sub","meters":{"out":true,"rta":true}})");
+    t.pump(200);
+    REQUIRE(f.server.publishV2(R"({"t":"m","o":[3,4],"f":"AAECAw"})"));
+    CHECK(!t.waitFor(R"({"t":"m","o":[3,4]})").empty());
+    CHECK(t.count("\"f\":") == 2);  // the two from before, none since
   }
 }

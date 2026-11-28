@@ -79,6 +79,11 @@ class Service {
    * F3). Bumps infoVersion().
    */
   void openPairing();
+  /**
+   * Close the pairing window now (Ryan, 2026-11-29: after a Remove it stays closed until New code, so a removed phone
+   * can't pair straight back from its old QR link). Bumps infoVersion().
+   */
+  void closePairing();
   /** ms left in the pairing window, 0 = closed. */
   std::int64_t pairingMs() const;
   /**

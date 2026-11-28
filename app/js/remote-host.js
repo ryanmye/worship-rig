@@ -585,6 +585,11 @@ export function createRemoteHost(o) {
 
   // ---- meters (§4.5)
   let subs = { slots: [], out: false, rta: false };
+  // N8 (Ryan, 2026-11-29): the spectrum runs for trusted devices only. The union names them (`rtaBy`, from the
+  // native `sub` gate); the reader checks their tier now (tierOf) before each read, so the analyser never runs for a
+  // control device, even when the union is older than a Make control
+  let rtaBy = [];
+  const rtaWanted = () => subs.rta && rtaBy.some((d) => safe(() => o.tierOf(d)) === 'trusted');
   let meterTimer = null;
   const peakBuf = new Float32Array(2048);
   function readPeak(an) {
@@ -609,7 +614,8 @@ export function createRemoteHost(o) {
       r.slots = Array.from({ length: n }, (_, i) => level(i));
     }
     if (subs.out && engine) r.out = [readPeak(engine.analyserL), readPeak(engine.analyserR)];
-    if (subs.rta && engine && engine.analyserL && typeof engine.analyserL.getFloatFrequencyData === 'function') {
+    if (subs.rta && rtaWanted() && engine && engine.analyserL
+      && typeof engine.analyserL.getFloatFrequencyData === 'function') {
       const n = engine.analyserL.frequencyBinCount || 1024;
       const left = new Float32Array(n);
       const right = new Float32Array(n);
@@ -619,11 +625,13 @@ export function createRemoteHost(o) {
       const sampleRate = (engine.ctx && engine.ctx.sampleRate) || 48000;
       r.spectrum = { left, right, sampleRate };
     }
-    publish(JSON.stringify(encodeMeters(r)));
+    if (Object.keys(r).length) publish(JSON.stringify(encodeMeters(r))); // N8: rta alone, nobody trusted: nothing
   }
   function setSubs(meters) {
     const c = cleanSub(meters);
     if (!c) return false;
+    const by = meters && Array.isArray(meters.rtaBy) ? meters.rtaBy.filter((d) => typeof d === 'string') : [];
+    rtaBy = by.slice(0, 16);
     subs = c;
     const any = c.slots.length || c.out || c.rta;
     if (any && meterTimer === null) meterTimer = timers.setTimeout(meterTick, 0);

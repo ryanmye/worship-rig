@@ -469,6 +469,18 @@ TEST_SUITE("hostkit-remote-v2") {
     CHECK(subsJson(s) == R"({"t":"subs","meters":{"slots":[],"out":false,"rta":false}})");
     s.slots = 0b101;
     s.rta = true;
-    CHECK(subsJson(s) == R"({"t":"subs","meters":{"slots":[0,2],"out":false,"rta":true}})");
+    CHECK(subsJson(s) == R"({"t":"subs","meters":{"slots":[0,2],"out":false,"rta":true,"rtaBy":[]}})");
+    s.rtaBy = {"d1", "d3"};  // N8: the trusted devices the spectrum runs for
+    CHECK(subsJson(s) == R"({"t":"subs","meters":{"slots":[0,2],"out":false,"rta":true,"rtaBy":["d1","d3"]}})");
+  }
+
+  TEST_CASE("withoutSpectrum (N8): a control device's copy of a meter message has no \"f\"") {
+    CHECK(withoutSpectrum(R"({"t":"m","o":[10,12],"s":[[1,2]],"f":"AAEC"})") == R"({"t":"m","o":[10,12],"s":[[1,2]]})");
+    CHECK(withoutSpectrum(R"({"t":"m","o":[10,12]})") == R"({"t":"m","o":[10,12]})");
+    CHECK(withoutSpectrum(R"({"t":"m","f":"AAEC"})").empty());  // nothing left for it
+    CHECK(withoutSpectrum(R"({"f":"AAEC","t":"m","o":[1,2]})") == R"({"t":"m","o":[1,2]})");
+    CHECK(withoutSpectrum(R"({"t":"m","o":[1,2],"f":[1,2]})").empty());  // a form the page never writes: no copy
+    CHECK(withoutSpectrum(R"({"t":"m","o":[1,2],"f":"A\"B"})").empty());
+    CHECK(withoutSpectrum(R"({"t":"m","o":[1,2],"f":"AA","f":"BB"})").empty());
   }
 }

@@ -113,7 +113,10 @@ class Server {
   bool denyDevice(const std::string &device);
   /** "Make control": drop a device's full access without unpairing it. */
   bool setDeviceControl(const std::string &device);
-  /** Remove one device: its pairing ends ("bye" removed, close 4001 "removed"). */
+  /**
+   * Remove one device: its pairing ends ("bye" removed, close 4001 "removed"). The pairing window closes until New
+   * code (Ryan, 2026-11-29); removePairing too.
+   */
   bool removeDevice(const std::string &device);
   /**
    * Round 2 S2-1: end a pairing by its id from info's "basic" list (a phone on the basic page, which never said

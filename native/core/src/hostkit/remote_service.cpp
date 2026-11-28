@@ -103,6 +103,11 @@ void Service::openPairing() {
   ++infoVersion_;
 }
 
+void Service::closePairing() {
+  pairingUntil_ = 0;
+  ++infoVersion_;
+}
+
 std::int64_t Service::pairingMs() const {
   const std::int64_t left = pairingUntil_ - now_();
   return left > 0 ? left : 0;

@@ -324,11 +324,22 @@ class Feed {
 struct Sub {
   std::uint32_t slots = 0;
   bool out = false, rta = false;
+  // N8 (Ryan, 2026-11-29): in the union only, the trusted devices whose subscription asks for the spectrum (sorted);
+  // remote-host runs the analyser only while one of them is trusted
+  std::vector<std::string> rtaBy;
   bool any() const { return slots || out || rta; }
-  bool operator==(const Sub &o) const { return slots == o.slots && out == o.out && rta == o.rta; }
+  bool operator==(const Sub &o) const {
+    return slots == o.slots && out == o.out && rta == o.rta && rtaBy == o.rtaBy;
+  }
   bool operator!=(const Sub &o) const { return !(*this == o); }
 };
-/** {"t":"subs","meters":{"slots":[…],"out":b,"rta":b}} for the page. */
+/** {"t":"subs","meters":{"slots":[…],"out":b,"rta":b}} for the page; with rta also "rtaBy":[device ids] (N8). */
 std::string subsJson(const Sub &s);
+/**
+ * N8: a meter message (`{"t":"m",…}` from the page, ≤ 4 KB) without its spectrum member `"f":"<b64>"`, for a control
+ * device. Unchanged when it has none; "" when nothing but the spectrum is left, or when `"f"` is in a form the page
+ * never writes (then the control device gets no copy: never the spectrum by accident).
+ */
+std::string withoutSpectrum(std::string_view meter);
 
 }  // namespace rig::hostkit::remote::v2

@@ -477,7 +477,7 @@ test('meters: the subs union starts a 66 ms reader; nothing subscribed, nothing 
     assert.ok(Math.abs(d.slots[1].peak - 0.25) < 0.01);
     assert.equal(d.bands, null);
     assert.equal(reads.fd, 0, 'no spectrum read without rta');
-    await host.receive({ device: null }, { t: 'subs', meters: { rta: true } });
+    await host.receive({ device: null }, { t: 'subs', meters: { rta: true, rtaBy: ['d1'] } });
     ck.advance(METER_MS);
     assert.ok(reads.fd > 0);
     assert.equal(decodeMeters(meters().at(-1)).bands.length, 96);
@@ -492,6 +492,46 @@ test('meters: the subs union starts a 66 ms reader; nothing subscribed, nothing 
     assert.ok(meters().length <= m + 1);
     assert.equal(ck.pending() <= 2, true, 'the reader stopped');
     assert.equal(await host.receive({ device: null }, { t: 'subs', meters: { slots: [99] } }), null);
+  });
+
+test('N8: the spectrum is read only while a device the union names (rtaBy) is trusted now; levels stay for control',
+  async () => {
+    const reads = { fd: 0 };
+    const an = {
+      frequencyBinCount: 1024,
+      getFloatTimeDomainData: (b) => b.fill(0.1),
+      getFloatFrequencyData: (b) => {
+        reads.fd++;
+        b.fill(-50);
+      },
+    };
+    const tiers = { d1: 'control', d2: 'trusted' };
+    const engine = { analyserL: an, analyserR: an, ctx: { sampleRate: 48000 } };
+    const { host, ck, out } = setup({ engine, tierOf: (d) => tiers[d] ?? null });
+    const meters = () => out.filter((m) => m.t === 'm');
+    // no rtaBy (an older server, or a forged union): no spectrum
+    await host.receive({ device: null }, { t: 'subs', meters: { rta: true } });
+    ck.advance(METER_MS * 3);
+    assert.equal(reads.fd, 0);
+    assert.equal(meters().length, 0, 'rta alone with nobody trusted: nothing is sent');
+    // the union names a control device (its tier dropped meanwhile): no spectrum; its levels still go
+    await host.receive({ device: null }, { t: 'subs', meters: { out: true, rta: true, rtaBy: ['d1'] } });
+    ck.advance(METER_MS * 3);
+    assert.equal(reads.fd, 0, 'the analyser never runs for control');
+    assert.ok(meters().length >= 2);
+    assert.equal(decodeMeters(meters().at(-1)).bands, null);
+    assert.ok(decodeMeters(meters().at(-1)).out);
+    // a trusted device: read; Make control at the Mac: reads stop at the next tick, before any new union
+    await host.receive({ device: null }, { t: 'subs', meters: { out: true, rta: true, rtaBy: ['d2'] } });
+    ck.advance(METER_MS * 2);
+    assert.ok(reads.fd > 0);
+    assert.equal(decodeMeters(meters().at(-1)).bands.length, 96);
+    tiers.d2 = 'control';
+    const n = reads.fd;
+    ck.advance(METER_MS * 3);
+    assert.equal(reads.fd, n);
+    assert.equal(decodeMeters(meters().at(-1)).bands, null);
+    host.dispose();
   });
 
 test('a device cannot pose as the server (device null is only the server\'s own notices)', async () => {

@@ -171,6 +171,7 @@ struct Server::Client {
   bool live = false;       // has a base (snapshot or catch-up): gets patches / ctl / ev
   bool waiting = false;    // waits for a snapshot from the page
   v2::Sub sub;
+  bool trusted = false;    // N8: the device's tier as this socket last heard it (welcome, tier): the spectrum gate
   std::string pendingM;    // the newest meter message, held while more than kMeterQueue bytes are queued
   std::size_t outCap = 0;  // 0 = kMaxOut; raised while a snapshot is queued
   // busv2-review B2.1: a base the device's snap bucket can't pay for yet: retried each turn until it can
@@ -1675,6 +1676,7 @@ bool Server::removeDevice(const std::string &device) {
       svc_.removeToken(tok);
       noteEnded(tok, "removed");  // busv2-review S5: the token sweep sends bye "removed", then closes 4001
       purgePending(device);     // S6: nothing it sent runs after this
+      svc_.closePairing();      // Ryan 2026-11-29: closed until New code (a removed phone can't pair straight back)
     }
   }
   if (ok) {
@@ -1697,6 +1699,7 @@ bool Server::removePairing(const std::string &pairingId) {
         purgePending(id);
       }
       noteEnded(tok, "removed");  // S5: the sweep tells a v2 socket why; a v1 socket gets 4001 as before
+      svc_.closePairing();        // Ryan 2026-11-29: as removeDevice, closed until New code
     }
   }
   if (ok) {
@@ -1761,6 +1764,7 @@ void Server::v2SendMeter(Client &c, const std::string &json) {
 
 void Server::v2Dispatch(std::vector<OutItem> &batch) {
   for (OutItem &it : batch) {
+    std::optional<std::string> stripped;  // N8: a meter message without its spectrum, made once for control sockets
     if (it.kind == OutItem::Snap) needOutstanding_ = false;  // B2.2: the page answered
     for (auto &cp : clients_) {
       Client &c = *cp;
@@ -1782,7 +1786,13 @@ void Server::v2Dispatch(std::vector<OutItem> &batch) {
           if (c.live) wsSend(c, it.json);
           break;
         case OutItem::Meter:
-          if (c.live && c.sub.any()) v2SendMeter(c, it.json);
+          if (!c.live || !c.sub.any()) break;
+          if (c.trusted) {
+            v2SendMeter(c, it.json);
+          } else {  // N8: a control device gets the levels, never the spectrum a trusted one asked for
+            if (!stripped) stripped = v2::withoutSpectrum(it.json);
+            if (!stripped->empty()) v2SendMeter(c, *stripped);
+          }
           break;
         case OutItem::Reply:
         case OutItem::TrustEnded:
@@ -1791,6 +1801,7 @@ void Server::v2Dispatch(std::vector<OutItem> &batch) {
         case OutItem::Tier:
           if (c.device != it.device) break;
           c.parser.setMaxMessage(v2MaxFor(it.tier));
+          c.trusted = it.tier == v2::Tier::Trusted;  // N8: the union (v2UpdateSubs, every turn) follows
           wsSend(c, it.json);
           break;
       }
@@ -1882,6 +1893,7 @@ void Server::v2Hello(Client &c, const v2::Message &m) {
       if (d) {
         c.v2 = true;
         c.device = d->id;
+        c.trusted = d->tier == v2::Tier::Trusted;
         if (!c.session) c.session = ++sessionSeq_;  // round 5 B5-2: one per socket (a repeated hello keeps it)
         c.parser.setMaxMessage(v2MaxFor(d->tier));
         const bool waiting = d->pending(nowMs());
@@ -1993,7 +2005,7 @@ void Server::v2Message(Client &c, const std::string &payload) {
           break;
         }
         case v2::Kind::Sub:
-          c.sub = v2::Sub{m.slots, m.out, m.rta};
+          c.sub = v2::Sub{m.slots, m.out, m.rta, {}};
           subs = true;
           break;
         case v2::Kind::Get:
@@ -2069,8 +2081,14 @@ void Server::v2UpdateSubs() {
     if (!c->v2 || c->dead || c->closing) continue;
     u.slots |= c->sub.slots;
     u.out = u.out || c->sub.out;
-    u.rta = u.rta || c->sub.rta;
+    // N8 (Ryan, 2026-11-29): the spectrum (RTA) runs for trusted devices only; a control device's rta is ignored
+    // (kept, so it counts once Allow makes it trusted), its levels are not
+    if (c->sub.rta && c->trusted) {
+      u.rta = true;
+      if (std::find(u.rtaBy.begin(), u.rtaBy.end(), c->device) == u.rtaBy.end()) u.rtaBy.push_back(c->device);
+    }
   }
+  std::sort(u.rtaBy.begin(), u.rtaBy.end());
   const bool resend = subsResend_.exchange(false);
   if (u == subsSent_ && !(resend && u.any())) return;
   subsSent_ = u;
