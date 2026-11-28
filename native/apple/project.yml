@@ -56,6 +56,11 @@ targets:
       - path: build/Licenses
         type: folder
         buildPhase: resources
+      # lane N7: 1.x's menu-bar icon (node build/make-tray-icon.mjs), NSImage(named: "trayTemplate") in RigMenuBar
+      - path: ../../build/trayTemplate.png
+        buildPhase: resources
+      - path: ../../build/trayTemplate@2x.png
+        buildPhase: resources
     dependencies:
       - framework: build/RigCore.xcframework
         embed: false
@@ -63,6 +68,7 @@ targets:
       - sdk: AudioToolbox.framework
       - sdk: CoreMIDI.framework
       - sdk: WebKit.framework
+      - sdk: ServiceManagement.framework # lane N7: SMAppService.mainApp (Open at login)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ryanmye.worshiprig.native

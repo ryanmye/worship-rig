@@ -4,8 +4,16 @@
 // messages along and keeps the on/off setting.
 //
 //   page rig.busPublish(json) --busPublish--> rig_bus_check_state --> last state --> rig_remote_publish_state
-//                                                                                  (later also N7's popover)
+//                                                                       (changed: seq + 1) --> onLocalState (N7)
 //   phone --LAN--> rig_remote (its own thread) --on_command--> main queue --> page __rigShell.bus(json)
+//   popover / status menu (N7) --localCommand--> rig_bus_check_command, no `via` --> page __rigShell.bus(json)
+//                                                (openMain: onOpenMain, the shell shows the window itself)
+//
+// Lane N7 (REMOTE-FULL §4.16: one hub): RigMenuBar subscribes through onLocalState (the popover's push and the
+// status menu) and sends its commands through localCommand. A state equal to the last one (the shell's pump, a
+// `hello` answered by bus.js) costs no seq and no local push, so the popover's seq only moves on news; the remote
+// still gets every publish, as before (its Lock self-test relies on the page's next publish being the truth). The
+// rules are app/js/shared/bus-relay.js's (test/unit/native-shell/menubar.test.mjs runs them on Linux).
 //
 // Remote commands come only from rig_remote's callback, which builds them itself with `via:"remote"`: nothing a page
 // sends is ever relayed back as a command (the controller's Lock gate trusts `via` to come from here; skeptic note).
@@ -19,7 +27,17 @@ final class RigBus: NSObject, RigShellFeature {
     static let enabledKey = "rig.remote.enabled.v1"
     /// false in the self-test: it never reads or writes Ryan's real setting.
     var persist = true
-    private var lastState: String?
+    /// The page's last valid state (nil while none, or while its page reloads).
+    private(set) var lastState: String?
+    /// Lane N7: bumped by every accepted state that differs from the one before (bus-relay.js `seq`).
+    private(set) var seq = 0
+    /// Lane N7: a changed state for the local subscribers (RigMenuBar: popover push, status menu), main thread.
+    var onLocalState: ((String, Int) -> Void)?
+    /// Lane N7: an `openMain` command from a local page or the status menu (never forwarded, as 1.x main.js).
+    var onOpenMain: (() -> Void)?
+    /// Lane N7: a local command was delivered (RigMenuBar's pump: the state that follows must not wait on the
+    /// hidden page's throttled timers).
+    var afterLocalCommand: (() -> Void)?
     /// The state set aside while a main-frame load is pending (pageLoading); back if that load fails (UI skeptic S6).
     private var parkedState: String?
     /// The pending main-frame load (R5): only its own failure restores the parked state.
@@ -48,11 +66,13 @@ final class RigBus: NSObject, RigShellFeature {
         case "busPublish":
             guard let json = body["json"] as? String else { return reply(["error": "expected a JSON string"], nil) }
             if let why = Self.checkState(json) { return reply(["error": why], nil) }
+            let changed = json != lastState
             lastState = json
             parkedState = nil
             if loading { stateWhileLoading = true } // the old page is still alive until the commit
             if let r = remote { Self.publish(r, json) }
-            reply(["ok": true], nil)
+            if changed { localPublish(json) }
+            reply(["ok": true, "seq": seq], nil) // 1.x answered {ok, seq} too
         #if os(macOS)
         case "remoteInfo":
             reply(info(), nil)
@@ -101,6 +121,7 @@ final class RigBus: NSObject, RigShellFeature {
         parkedState = nil
         lastState = s
         if let r = remote { Self.publish(r, s) }
+        localPublish(s)
     }
 
     /// The load committed: the old page is gone, with its parked state and anything it published since the load
@@ -142,11 +163,47 @@ final class RigBus: NSObject, RigShellFeature {
         return reason.map { String(cString: $0) } ?? "invalid"
     }
 
+    /// rig_bus_check_command: nil when valid, else the reason (lane N7: the popover's and the status menu's commands
+    /// go through the same 4 KB cap and rules as Electron main.js's).
+    static func checkCommand(_ json: String) -> String? {
+        var reason: UnsafeMutablePointer<CChar>?
+        let rc = json.withCString { rig_bus_check_command($0, json.utf8.count, &reason) }
+        defer { rig_hostkit_free(reason) }
+        if rc == 0 { return nil }
+        return reason.map { String(cString: $0) } ?? "invalid"
+    }
+
+    /// Lane N7: a changed state to the local subscribers.
+    private func localPublish(_ json: String) {
+        seq += 1
+        onLocalState?(json, seq)
+    }
+
+    /// Lane N7 (bus-relay.js `command`): a command from the popover page or the status menu. nil when relayed (or
+    /// handled: openMain), else the reason. `via` is this relay's mark for the browser remote's commands (D45); a
+    /// local page never sets it, so a command that carries one is refused rather than passed on.
+    func localCommand(_ json: String) -> String? {
+        if let why = Self.checkCommand(json) { return why }
+        guard let obj = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] else {
+            return "not JSON"
+        }
+        if obj["via"] != nil { return "via is set by the relay only" }
+        if (obj["type"] as? String) == "openMain" {
+            onOpenMain?()
+            return nil
+        }
+        deliver(json)
+        afterLocalCommand?()
+        return nil
+    }
+
     private static func publish(_ r: OpaquePointer, _ json: String) {
         _ = json.withCString { rig_remote_publish_state(r, $0, json.utf8.count) }
     }
 
-    /// A relayed command into the page (main thread). `json` comes from rig_remote, never from a page.
+    /// A relayed command into the page (main thread). `json` comes from rig_remote or (lane N7) from localCommand,
+    /// which checked it; never from the main page itself. evaluateJavaScript, not a page timer: it reaches a hidden,
+    /// throttled page at once (finding 9).
     private func deliver(_ json: String) {
         host?.webView.evaluateJavaScript(
             "window.__rigShell && window.__rigShell.bus && window.__rigShell.bus(\(Self.jsString(json)))",

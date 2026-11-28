@@ -9,8 +9,8 @@
 //
 // What this deliberately does not do yet (native/docs/lanes/NATIVE-GAPS.md lanes N1-N9): hotkeys, the rest of
 // window.rig (backupNow / latestBackup / onMenu / getInfo / saveText / My Samples + folders exist), importer, pads,
-// update check, menu-bar mode. The menu bar, quit path and keep-awake are lane N5's (RigMenus, RigApp,
-// RigAppDelegate, RigPower).
+// update check. The menu bar, quit path and keep-awake are lane N5's (RigMenus, RigApp, RigAppDelegate, RigPower);
+// menu-bar mode, the popover and Open at login lane N7's (RigMenuBar, RigLoginItem).
 import Foundation
 import SwiftUI
 import WebKit
@@ -18,7 +18,8 @@ import WebKit
 final class RigHost: NSObject, ObservableObject {
     private(set) var engine: OpaquePointer?
     let webView: WKWebView
-    private let scheme: RigSchemeHandler
+    /// Lane N7: the popover's web view uses this one too (RigMenuBar.ensureMiniView).
+    let scheme: RigSchemeHandler
     private let bridge: RigBridgeHandler
     private let navigation: RigNavigationDelegate
     let library: RigLibrary
@@ -30,6 +31,10 @@ final class RigHost: NSObject, ObservableObject {
     let samples: RigSamples
     /// The window's visibility, the quit path and Reload Window (lane N5, RigApp.swift).
     let app: RigApp
+    #if os(macOS)
+    /// Menu-bar mode, the popover and Open at login (lane N7, RigMenuBar.swift / RigLoginItem.swift).
+    let menuBar: RigMenuBar
+    #endif
     /// window.rig's message handler (`rigShell`); WeakReplyHandler holds it weakly, so the host keeps it.
     private let shellRouter: RigShellRouter
     private(set) var audio: RigAudio!
@@ -65,6 +70,9 @@ final class RigHost: NSObject, ObservableObject {
         let busHandler = RigBus()
         let samplesHandler = RigSamples()
         let appHandler = RigApp()
+        #if os(macOS)
+        let menuBarHandler = RigMenuBar()
+        #endif
         let router = RigShellRouter()
         router.register(libraryHandler)
         router.register(RigInfo())
@@ -72,6 +80,14 @@ final class RigHost: NSObject, ObservableObject {
         router.register(busHandler)
         router.register(samplesHandler)
         router.register(appHandler)
+        #if os(macOS)
+        router.register(menuBarHandler)
+        menuBar = menuBarHandler
+        if selfTest != nil { // the self-test never touches Ryan's setting, the Dock, the menu bar or the login item
+            menuBarHandler.persist = false
+            menuBarHandler.managesApp = false
+        }
+        #endif
         shellRouter = router
         scheme = schemeHandler
         bridge = bridgeHandler
@@ -131,6 +147,10 @@ final class RigHost: NSObject, ObservableObject {
         samples.host = self
         app.host = self
         app.start()
+        #if os(macOS)
+        menuBar.host = self
+        menuBar.start() // after bus and app have their host: it joins the hub and takes onVisibility
+        #endif
         // lane N5: the display stays awake while the app runs (1.x powerSaveBlocker 'prevent-display-sleep')
         RigPower.shared.take(.display)
         RigPaths.ensureDirectories()

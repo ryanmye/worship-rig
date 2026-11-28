@@ -10,10 +10,17 @@
 //            this adds nothing yet; it is kept as its own reason so the remote stays right if keeping the display
 //            awake ever becomes a setting or stops while hidden (n5-skeptic N5). Neither stops a manual screen lock;
 //            the trusted remote works through it (D49). The iPad serves no remote, so nothing.
+//   menubar  (lane N7) menu-bar mode is on (RigMenuBar). No assertion of its own; it adds .latencyCritical to the
+//            activity below while held: the main window is usually hidden then, so the shell's own clock (the bus
+//            pump, command relays, the popover's pushes) is what keeps the popover and the hotkeys prompt, and timer
+//            coalescing in this process would bunch them. Only while the mode is on (n5-skeptic N5 kept it off for
+//            the app's whole life). The WebContent processes are WebKit's: this does not reach their timers (CI:
+//            6 of 20 ticks of a hidden page's 100 ms timer even under the self-test's own latencyCritical activity),
+//            which is why commands and state go by evaluateJavaScript, not page timers.
 //   any      ProcessInfo activity [.userInitiated] (it includes idleSystemSleepDisabled): no App Nap timer coalescing
 //            while a reason is held (the page's timers and the bus would otherwise drift when the window is hidden,
 //            finding 9). Not .latencyCritical: audio runs on its own real-time thread, and 1.x had nothing like it
-//            for the app's whole life (n5-skeptic N5).
+//            for the app's whole life (n5-skeptic N5); `menubar` adds it.
 // A closed lid on battery sleeps anyway [U]. Main thread only (like everything the shell features do).
 import Foundation
 #if os(macOS)
@@ -26,6 +33,7 @@ final class RigPower {
     enum Reason: String, CaseIterable {
         case display
         case remote
+        case menubar
     }
 
     static let shared = RigPower()
@@ -40,6 +48,8 @@ final class RigPower {
     private var systemAssertion: IOPMAssertionID = 0
     #endif
     private var activity: NSObjectProtocol?
+    /// The options `activity` was begun with (lane N7: `menubar` adds .latencyCritical, which needs a new activity).
+    private var activityOptions: ProcessInfo.ActivityOptions?
 
     /// Hold `r` once more (main thread).
     func take(_ r: Reason) {
@@ -70,13 +80,16 @@ final class RigPower {
         #else
         UIApplication.shared.isIdleTimerDisabled = display
         #endif
-        let any = display || system
-        if any && activity == nil {
-            activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated],
-                                                             reason: "Worship Rig is ready to play")
-        } else if !any, let a = activity {
-            ProcessInfo.processInfo.endActivity(a)
-            activity = nil
+        let menubar = count(.menubar) > 0
+        let any = display || system || menubar
+        var want: ProcessInfo.ActivityOptions? = nil
+        if any { want = menubar ? [.userInitiated, .latencyCritical] : [.userInitiated] }
+        guard want != activityOptions else { return }
+        if let a = activity { ProcessInfo.processInfo.endActivity(a) }
+        activity = nil
+        activityOptions = want
+        if let opts = want {
+            activity = ProcessInfo.processInfo.beginActivity(options: opts, reason: "Worship Rig is ready to play")
         }
     }
 
@@ -126,6 +139,7 @@ final class RigPower {
         var out: [String: Any] = [:]
         for r in Reason.allCases { out[r.rawValue] = count(r) }
         out["activity"] = activity != nil
+        out["latencyCritical"] = activityOptions?.contains(.latencyCritical) == true
         #if os(macOS)
         out["displayAssertion"] = displayAssertion != 0
         out["systemAssertion"] = systemAssertion != 0

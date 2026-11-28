@@ -5,7 +5,8 @@
 //   window visibility   NSWindow occlusion / miniaturize / close and app hide (macOS), background / foreground (iPad)
 //                       → __rigShell.windowVisible(v) → the page's 'rig:window-visible' event (main.js → controller
 //                       setWindowVisible: meters stop, low-resource in menu-bar mode). Coalesced, sent on change only;
-//                       a (re)loaded page asks `windowState` once. N7 hooks `onVisibility` for windowShown / Hidden.
+//                       a (re)loaded page asks `windowState` once. N7 hooks `onVisibility` for windowShown / Hidden
+//                       (RigMenuBar: the Dock icon, the backup on close, the menu ids) and calls resendVisible.
 //   quit (macOS)        ask the page (__rigShell.quitQuery, 1.5 s, as main.js finishClose) → a take in progress (the
 //                       page's, or the core's own `rec` state when the page does not answer: n5-skeptic S4, as 1.x
 //                       also asked for its open streams): "Stop Recording and Quit" / Cancel → __rigShell.quitStop
@@ -138,6 +139,13 @@ final class RigApp: NSObject, RigShellFeature {
         if w === closedWindow { return true }
         return !w.isVisible && !w.isMiniaturized
     }
+
+    /// Lane N7: the main window was closed (or never opened), not just minimised, ordered out or hidden with the app.
+    /// Menu-bar mode hides the Dock icon only then (1.x: setDock(false) on hide-to-menu-bar only).
+    func mainWindowClosed() -> Bool {
+        guard let w = host?.webView.window else { return true }
+        return w === closedWindow
+    }
     #endif
 
     // MARK: the core's recording state (n5-skeptic S4)
@@ -178,6 +186,16 @@ final class RigApp: NSObject, RigShellFeature {
         #else
         return UIApplication.shared.applicationState != .background
         #endif
+    }
+
+    /// Lane N7 (1.x applyMenuBarMode): tell the page the current visibility again, change or not, on every
+    /// setMenuBarMode (the page is listening by then). No window: hidden.
+    func resendVisible() {
+        let v = currentVisible() ?? false
+        visible = v
+        host?.webView.evaluateJavaScript(
+            "window.__rigShell && window.__rigShell.windowVisible && window.__rigShell.windowVisible(\(v), true)",
+            completionHandler: nil)
     }
 
     private func setVisible(_ v: Bool) {

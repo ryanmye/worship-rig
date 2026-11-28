@@ -189,7 +189,8 @@ test('RigMenus: every 1.x Rig / App menu item that sends an id, with its 1.x sho
   for (const r of rows.filter((x) => x.kind === 'page')) assert.ok(handled.has(r.id), `the page handles ${r.id}`);
   // the native ones: 1.x items that main.js did itself
   for (const id of ['importLatestBackup', 'openUserSamplesFolder', 'reloadWindow', 'openReadme',
-    'openGarageBandGuide', 'openRecordingsFolder', 'openBackupsFolder']) {
+    'openGarageBandGuide', 'openRecordingsFolder', 'openBackupsFolder', 'showWorshipRig', 'openMenuBarPanel']) {
+    // lane N7: the last two are 1.x's L-30 way back (main.js buildMenu ids showWorshipRig / openMenuBarPanel)
     assert.ok(by[id], `menu item ${id}`);
     assert.equal(by[id].kind, 'shell', `${id} is done natively`);
   }

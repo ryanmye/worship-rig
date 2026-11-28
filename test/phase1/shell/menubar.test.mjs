@@ -560,6 +560,28 @@ test('controller: publishes on every relevant change, throttled by the bus (≤ 
   ctl.dispose();
 });
 
+test('controller: publishState({immediate}) flushes a held trailing send, and re-sends nothing (lane N7 pump)',
+  async () => {
+    const BC = fakeBroadcast();
+    const clk = clock();
+    const { store, ctl, bus } = await setup({ BC, clk });
+    clk.advance(1000);
+    const id = store.currentSong().id;
+    store.set(`songs.${id}.patch.fx.master.volume`, 0.25); // leading edge: sent at once
+    await tick();
+    store.set(`songs.${id}.patch.fx.master.volume`, 0.5); // inside the window: held for the timer
+    await tick();
+    const held = bus.sent;
+    assert.equal(bus.lastState.master, 0.5);
+    ctl.publishState({ immediate: true }); // the shell's pump, before the (throttled) timer fires
+    assert.equal(bus.sent, held + 1, 'the held state went out now');
+    ctl.publishState({ immediate: true });
+    clk.advance(1000);
+    await settle();
+    assert.equal(bus.sent, held + 1, 'nothing pending, nothing changed: no send');
+    ctl.dispose();
+  });
+
 test('controller: hello → an immediate state even before anything changed', async () => {
   const BC = fakeBroadcast();
   const clk = clock();

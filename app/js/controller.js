@@ -4557,14 +4557,19 @@ export function createController(o) {
   }
   /**
    * Publish the state on the bus (throttled there to ≤ 4/s; an unchanged state is skipped unless `force`).
-   * @param {{force?:boolean, immediate?:boolean}} [opts] immediate: send a throttled state now
+   * @param {{force?:boolean, immediate?:boolean}} [opts] immediate: send a throttled state now (also when unchanged:
+   *   lane N7's shell pump, native-shell 90-menubar.js busPump, flushes a trailing send that a hidden page's
+   *   throttled timer would hold back, without re-sending a state that already went out)
    * @returns {object} the state
    */
   function publishState(opts = {}) {
     const st = menuBarState();
     if (!bus || secondary) return st;
     const json = JSON.stringify(st);
-    if (!opts.force && json === lastPublished) return st;
+    if (!opts.force && json === lastPublished) {
+      if (opts.immediate) bus.flush();
+      return st;
+    }
     lastPublished = json;
     bus.publish(st);
     if (opts.immediate) bus.flush();

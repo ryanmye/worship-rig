@@ -17,6 +17,8 @@ import {
 } from '../../../app/js/shared/bus-relay.js';
 import { createBus } from '../../../app/js/shared/bus.js';
 
+const SWIFT = path.join(ROOT, 'native/apple/Sources/Shared');
+const swift = (f) => fs.readFileSync(path.join(SWIFT, f), 'utf8');
 const FIX = JSON.parse(fs.readFileSync(path.join(ROOT, 'test/phase2/mini/fixtures/bus-messages.json'), 'utf8'));
 const flush = () => new Promise((r) => setImmediate(r));
 
@@ -195,6 +197,44 @@ test('popover script: Esc the page left alone closes the popover; injected twice
   assert.deepEqual(plain(await noReply.win.rig.miniCommand('{}')), { error: 'no reply' });
 });
 
+test('90-menubar.js: the Mac members; non-booleans refused before Swift; onMenuBarState; busPump; none on the iPad',
+  async () => {
+    const answers = { setMenuBarMode: (b) => ({ on: b.on, tray: b.on }), getMenuBarState: () => ({ on: false }),
+      setLoginItem: (b) => ({ loginItem: b.on }),
+      getLoginItem: () => ({ openAtLogin: false, status: 'notRegistered' }) };
+    const { win, handler } = loadShell({ handlers: answers });
+    const rig = win.rig;
+    assert.deepEqual(plain(await rig.setMenuBarMode(true)), { on: true, tray: true });
+    assert.deepEqual(plain(await rig.setMenuBarMode(1)), { error: 'expected a boolean' });
+    assert.deepEqual(plain(await rig.setLoginItem('yes')), { error: 'expected a boolean' });
+    assert.deepEqual(plain(await rig.setLoginItem(false)), { loginItem: false });
+    assert.deepEqual(plain(await rig.getMenuBarState()), { on: false });
+    assert.deepEqual(plain(await rig.getLoginItem()), { openAtLogin: false, status: 'notRegistered' });
+    assert.deepEqual(handler.calls.map((c) => [c.m, c.on]), [['setMenuBarMode', true], ['setLoginItem', false],
+      ['getMenuBarState', undefined], ['getLoginItem', undefined]]);
+    const seen = [];
+    const off = rig.onMenuBarState((s) => seen.push(plain(s)));
+    rig.onMenuBarState(() => { throw new Error('x'); });
+    win.__rigShell.menuBarState('{"on":true,"popoverOpen":true}');
+    win.__rigShell.menuBarState('{');
+    off();
+    win.__rigShell.menuBarState('{"on":false}');
+    assert.deepEqual(seen, [{ on: true, popoverOpen: true }]);
+    // the pump: no controller yet → false; then publishState with force + immediate
+    assert.equal(win.__rigShell.busPump(), false);
+    const calls = [];
+    win.__rig = { controller: { publishState: (o) => calls.push(plain(o)) } };
+    assert.equal(win.__rigShell.busPump(), true);
+    assert.deepEqual(calls, [{ force: true, immediate: true }]);
+    win.__rig.controller.publishState = () => { throw new Error('boom'); };
+    assert.equal(win.__rigShell.busPump(), false);
+    const ipad = loadShell({ config: { platform: 'ipados' } });
+    for (const m of ['setMenuBarMode', 'getMenuBarState', 'setLoginItem', 'getLoginItem', 'onMenuBarState']) {
+      assert.equal(ipad.win.rig[m], undefined, `${m}: no menu bar on iPadOS`);
+    }
+    assert.equal(ipad.win.__rigShell.busPump, undefined);
+  });
+
 test('end to end: the popover\'s bus → polyfill → relay → 40-bus.js → the controller\'s bus, and the state back',
   async () => {
     let mainWin = null;
@@ -254,3 +294,35 @@ test('end to end: the popover\'s bus → polyfill → relay → 40-bus.js → th
     mainBus.close();
     miniBus.close();
   });
+
+test('the Swift twins (as text): caps from rig_bus, via refused, dedupe, push while shown, the pump', () => {
+  const bus = swift('RigBus.swift');
+  assert.match(bus, /rig_bus_check_command/, 'RigBus checks local commands with rig_bus_check_command');
+  assert.match(bus, /via is set by the relay only/);
+  assert.match(bus, /json != lastState|json == lastState/, 'the unchanged-state rule');
+  const mb = swift('RigMenuBar.swift');
+  for (const s of ['__rigShell.miniState', '__rigShell.busPump', '__rigShell.menuBarState', 'popoverShown',
+    'popoverHidden', 'windowShown', 'windowHidden', 'windowFollowDocument', 'trayHidden', 'trayShown',
+    'inactiveSchedulingPolicy', 'setActivationPolicy', '"js/native-mini"']) {
+    assert.ok(mb.includes(s), `RigMenuBar.swift: ${s}`);
+  }
+  const popover = /static let popoverMethods: \[String\] = \[([^\]]*)\]/.exec(mb);
+  assert.ok(popover, 'the popover router lists its methods');
+  const pm = [...popover[1].matchAll(/"([A-Za-z]+)"/g)].map((x) => x[1]).sort();
+  const js = fs.readFileSync(path.join(MINI_DIR, '00-mini.js'), 'utf8');
+  const called = [...new Set([...js.matchAll(/call\('([A-Za-z]+)'/g)].map((x) => x[1]))].sort();
+  assert.deepEqual(pm, called, 'every popover call has a Swift answer, and nothing more');
+  assert.deepEqual(called, ['getMenuBarState', 'miniClose', 'miniCommand', 'miniLastState']);
+  // the hooks N5 left open, and the self-test's isolation
+  assert.match(mb, /RigAppDelegate\.keepsRunningWithoutWindow = \{ \[weak self\] in self\?\.on \?\? false \}/);
+  assert.match(mb, /host\.app\.onVisibility = /);
+  assert.match(mb, /NSApp\.terminate\(nil\)/, 'Quit from the status menu: N5\'s quit path');
+  const host = swift('RigHost.swift');
+  assert.match(host, /router\.register\(menuBarHandler\)/);
+  assert.match(host, /menuBarHandler\.persist = false\n\s*menuBarHandler\.managesApp = false/);
+  assert.match(swift('RigAppDelegate.swift'), /host\.menuBar\.showMain\(\)/, 'reopen shows a hidden window');
+  assert.match(swift('RigPower.swift'), /case menubar/);
+  // the pump timings the docs give
+  assert.match(mb, /static let pumpEvery: TimeInterval = 0\.25/);
+  assert.match(mb, /static let pumpAfterCommand: \[TimeInterval\] = \[0\.05, 0\.3\]/);
+});

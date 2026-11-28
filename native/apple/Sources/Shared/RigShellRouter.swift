@@ -46,13 +46,20 @@ enum RigShellScripts {
     static let separator = "\n;\n"
 
     static func documentStart(appDir: URL, config: [String: Any]) -> String {
+        let cfg = (try? JSONSerialization.data(withJSONObject: config, options: [.sortedKeys]))
+            .map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        return (["window.__rigShellConfig = \(cfg);"] + files(appDir: appDir, dirName: dirName))
+            .joined(separator: separator)
+    }
+
+    /// Every `*.js` of `appDir/dirName` in name order, each after a `// name` line. Lane N7: the menu-bar popover
+    /// gets only its own folder this way (RigMenuBar, "js/native-mini"), with no config line.
+    static func files(appDir: URL, dirName: String) -> [String] {
         let dir = appDir.appendingPathComponent(dirName, isDirectory: true)
         let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [])
             .filter { $0.hasSuffix(".js") }.sorted()
         if names.isEmpty { NSLog("rig shell: no scripts in %@ (window.rig will be missing)", dir.path) }
-        let cfg = (try? JSONSerialization.data(withJSONObject: config, options: [.sortedKeys]))
-            .map { String(decoding: $0, as: UTF8.self) } ?? "{}"
-        var parts = ["window.__rigShellConfig = \(cfg);"]
+        var parts: [String] = []
         for n in names {
             guard let s = try? String(contentsOf: dir.appendingPathComponent(n), encoding: .utf8) else {
                 NSLog("rig shell: cannot read %@", n)
@@ -60,7 +67,7 @@ enum RigShellScripts {
             }
             parts.append("// \(n)\n\(s)")
         }
-        return parts.joined(separator: separator)
+        return parts
     }
 }
 

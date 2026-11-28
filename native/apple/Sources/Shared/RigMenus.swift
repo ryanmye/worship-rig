@@ -44,8 +44,9 @@ enum RigMenus {
                     kind: .shell),
     ]
 
-    /// The Rig menu, in 1.x's order and sections (main.js:557-582). Show Worship Rig / Open menu-bar panel come with
-    /// menu-bar mode (lane N7).
+    /// The Rig menu, in 1.x's order and sections (main.js:557-582). Lane N7: Show Worship Rig / Open menu-bar panel
+    /// (1.x's L-30 way back when the status item has no slot; always there, as in 1.x; the trayHidden toast names
+    /// the first).
     static let rig: [[RigMenuItem]] = [
         [
             RigMenuItem(id: "panic", title: "Panic (All Notes Off)", key: ".", mods: [.command], kind: .page),
@@ -69,6 +70,12 @@ enum RigMenus {
         ],
         [
             RigMenuItem(id: "importLatestBackup", title: "Import Latest Backup…", key: nil, mods: [],
+                        kind: .shell, macOnly: true),
+        ],
+        [
+            RigMenuItem(id: "showWorshipRig", title: "Show Worship Rig", key: nil, mods: [],
+                        kind: .shell, macOnly: true),
+            RigMenuItem(id: "openMenuBarPanel", title: "Open menu-bar panel", key: nil, mods: [],
                         kind: .shell, macOnly: true),
         ],
     ]
@@ -150,6 +157,18 @@ enum RigMenus {
             call(host.samples, "openFolder", ["kind": "recordings"])
         case "openBackupsFolder":
             call(host.samples, "openFolder", ["kind": "backups"])
+        case "showWorshipRig":
+            #if os(macOS)
+            host.menuBar.showMain()
+            #else
+            break // macOnly: not shown on the iPad
+            #endif
+        case "openMenuBarPanel":
+            #if os(macOS)
+            host.menuBar.togglePopover()
+            #else
+            break
+            #endif
         default:
             NSLog("rig menu: no action for %@", id)
         }

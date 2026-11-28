@@ -9,8 +9,10 @@
 //                                               the app running without a window (lane N7 sets
 //                                               keepsRunningWithoutWindow)
 //   applicationShouldHandleReopen               a minimised window comes back; a closed one is opened afresh
-//                                               (openWindow), n5-skeptic S2
-//   applicationDidFinishLaunching               the Chrome window check, once, after the page has had time to load
+//                                               (openWindow), n5-skeptic S2. In menu-bar mode (lane N7): RigMenuBar
+//                                               .showMain (the Dock icon back first, then the window)
+//   applicationDidFinishLaunching               the Chrome window check, once, after the page has had time to load;
+//                                               lane N7: the launch kind (login item / --hidden) for the hidden start
 // The iPad has no delegate here: RigApp watches UIApplication's notifications itself (background → backup).
 #if os(macOS)
 import AppKit
@@ -29,11 +31,21 @@ final class RigAppDelegate: NSObject, NSApplicationDelegate {
     func attach(_ host: RigHost, openMain: @escaping () -> Void) {
         self.host = host
         self.openMain = openMain
+        host.menuBar.openWindow = openMain // lane N7: Open Worship Rig after a close in menu-bar mode
+        host.menuBar.windowAppeared()
+    }
+
+    /// Lane N7: the open-application event is current here and in didFinishLaunching (whichever has it).
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        RigLoginItem.noteLaunchEvent()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !launched else { return }
         launched = true
+        RigLoginItem.noteLaunchEvent()
+        RigLoginItem.launchDone = true
+        host?.menuBar.launchFinished() // the window may not exist yet: windowAppeared does it then
         // 1.x ran it on the window's first did-finish-load; 4 s is about when the page is up
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.host?.app.checkChromeWindow() }
     }
@@ -67,6 +79,10 @@ final class RigAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         guard !flag, let host else { return true }
+        if host.menuBar.on { // lane N7: a closed (hidden-to-the-menu-bar) or minimised window, Dock icon first
+            host.menuBar.showMain()
+            return false
+        }
         if !host.app.mainWindowIsGone(), let w = host.webView.window {
             if w.isMiniaturized { w.deminiaturize(nil) }
             w.makeKeyAndOrderFront(nil)
