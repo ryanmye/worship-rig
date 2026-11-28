@@ -1254,6 +1254,48 @@ test('slot: round3-edit m1/m2/m3 — off shelf reads 0 dB, "Sound edited" copy, 
   }
 });
 
+test('slot: KBD (D42) Played from — none in Chrome; with noteSources Keyboard / Channel write the slot', async () => {
+  const t = await page();
+  await fresh(t, 'factory:sunday-pad-piano', 'slot:0');
+  const row = `${t.host} [data-kbd="0"]`;
+  try {
+    // the web engine (Chrome): no row at all, so the DOM is as before KBD
+    assert.equal(await t.ev(() => document.querySelectorAll('#view-edit [data-kbd]').length), 0);
+    assert.equal(await t.ev(() => window.__rig.controller.keyboardRouting().available), false);
+    // an engine that routes by source (the 2.0 core): the controller sees it on its next tick and the row appears
+    // under the range
+    await t.ev(() => {
+      window.__rig.engine.noteSources = true;
+    });
+    await t.until((sel) => !!document.querySelector(sel), row, 8000);
+    assert.ok(await t.ev((sel) => document.querySelector(sel).previousElementSibling
+      ?.classList.contains('ev2-slot-range'), row));
+    const kbOpts = () => t.ev((sel) => [...document.querySelector(`${sel} [data-kbd-field="keyboard"]`).options]
+      .map((o) => o.textContent), row);
+    assert.equal((await kbOpts())[0], 'Any keyboard');
+    // a keyboard the song names that isn't plugged in: kept as a choice, and said
+    const id = (await t.song()).id;
+    await t.setParam(`songs.${id}.patch.slots.0.keyboard`, 'Imaginary Keys');
+    await t.until((sel) => document.querySelector(sel).classList.contains('warn'), row);
+    assert.ok((await kbOpts()).includes('Imaginary Keys (not connected)'));
+    assert.match(await t.page.textContent(`${row} .ev2-from-note`), /Imaginary Keys isn’t connected/);
+    // the channel picker writes slots.0.channel; Any clears it
+    await t.page.selectOption(`${row} [data-kbd-field="channel"]`, '3');
+    await t.until((x) => window.__rig.store.getSong(x).patch.slots[0].channel === 3, id);
+    await t.page.selectOption(`${row} [data-kbd-field="keyboard"]`, '');
+    await t.until((x) => !('keyboard' in window.__rig.store.getSong(x).patch.slots[0]), id);
+    assert.match(await t.page.textContent(`${row} .ev2-from-note`), /Only Channel 3 plays this sound/);
+    await t.page.selectOption(`${row} [data-kbd-field="channel"]`, '');
+    await t.until((x) => !('channel' in window.__rig.store.getSong(x).patch.slots[0]), id);
+    await t.screenshot('slot-kbd');
+    t.assertNoConsoleErrors();
+  } finally {
+    await t.ev(() => {
+      delete window.__rig.engine.noteSources;
+    });
+  }
+});
+
 test('slot: full view at 1024×700 and 1440×900 — fits, no overflow; focus on mount and on update', async () => {
   await shared?.close(); // one page at a time on the shared box
   shared = null;

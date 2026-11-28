@@ -103,7 +103,9 @@ const origin = `http://127.0.0.1:${info.port}`;
 const browser = await chromium.launch({ headless: true, args: ['--autoplay-policy=no-user-gesture-required'] });
 
 /** TOUCH (D43): modules the branch loads at boot that a pre-D43 base lacks (the only intended request change). */
-const TOUCH_MODULES = ['/js/shared/velocity-cal.js', '/js/views/components/velocity-editor.js'];
+const TOUCH_MODULES = ['/js/shared/velocity-cal.js', '/js/views/components/velocity-editor.js',
+  // KBD (D42): the Edit views' Played from row (views/edit/layer-input.js); it builds nothing in Chrome
+  '/js/views/edit/layer-input.js'];
 /** Boot a page on `base` (an origin, + `q`) with the probes; returns what the purity check compares. */
 async function purityBoot(base, q = '') {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });

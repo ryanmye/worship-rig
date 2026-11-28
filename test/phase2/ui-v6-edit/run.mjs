@@ -28,6 +28,7 @@ import { polish2EditTests } from './polish2.tests.mjs';
 import { snaplineEditTests } from './snapline.tests.mjs';
 import { snapresEditTests } from './snapres.tests.mjs';
 import { layoutFu2Tests } from './layout-fu2.tests.mjs';
+import { kbdEditTests } from './kbd.tests.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -87,7 +88,9 @@ const origin = `http://127.0.0.1:${info.port}`;
 const browser = await chromium.launch({ headless: true, args: ['--autoplay-policy=no-user-gesture-required'] });
 
 /** TOUCH (D43): modules the branch loads at boot that a pre-D43 base lacks (the only intended request change). */
-const TOUCH_MODULES = ['/js/shared/velocity-cal.js', '/js/views/components/velocity-editor.js'];
+const TOUCH_MODULES = ['/js/shared/velocity-cal.js', '/js/views/components/velocity-editor.js',
+  // KBD (D42): the Edit views' Played from row (views/edit/layer-input.js); it builds nothing in Chrome
+  '/js/views/edit/layer-input.js'];
 async function purityBoot(base, q = '') {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await pinTheme(context, 'sanctuary');
@@ -1152,6 +1155,8 @@ try {
   await polish2EditTests({ T, page, ev, until, tid, toEdit, assert, settled });
   // ---------------------------------------------------------------- U-SNAP follow-up (snapline.tests.mjs, O1 / O2)
   await snaplineEditTests({ T, page, ev, until, tid, toEdit, assert, settled });
+  // ---------------------------------------------------------------- KBD (kbd.tests.mjs, D42): Range › Played from
+  await kbdEditTests({ T, page, ev, until, tid, toEdit, assert, settled });
   await snapresEditTests({ T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors });
   await layoutFu2Tests({ T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors });
 

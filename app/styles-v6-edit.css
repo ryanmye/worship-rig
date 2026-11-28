@@ -399,11 +399,11 @@
 }
 /* KBD (D42): Range › Played from (views/edit/layer-input.js; native only: never built in Chrome). Theme tokens only;
    the warning is also said in words (colour-blind modes). */
-.v6.v6-edit .v6e-kbd { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; min-width: 0; }
-.v6.v6-edit .v6e-kbd-h em { font-style: normal; color: var(--muted); }
-.v6.v6-edit .v6e-kbd-ctls { display: flex; flex-wrap: wrap; gap: 8px 12px; min-width: 0; }
-.v6.v6-edit .v6e-kbd-ctls .select { flex: 1 1 160px; min-width: 0; }
-.v6.v6-edit .v6e-kbd-ctls .select-input { width: 100%; min-width: 0; min-height: 44px; }
-.v6.v6-edit .v6e-kbd-note { color: var(--muted); font-size: 13px; }
-.v6.v6-edit .v6e-kbd-note:empty { display: none; }
-.v6.v6-edit .v6e-kbd.warn .v6e-kbd-note { color: var(--warn, #d9a441); }
+.v6.v6-edit .v6e-from { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; min-width: 0; }
+.v6.v6-edit .v6e-from-h em { font-style: normal; color: var(--muted); }
+.v6.v6-edit .v6e-from-ctls { display: flex; flex-wrap: wrap; gap: 8px 12px; min-width: 0; }
+.v6.v6-edit .v6e-from-ctls .select { flex: 1 1 160px; min-width: 0; }
+.v6.v6-edit .v6e-from-ctls .select-input { width: 100%; min-width: 0; min-height: 44px; }
+.v6.v6-edit .v6e-from-note { color: var(--muted); font-size: 13px; }
+.v6.v6-edit .v6e-from-note:empty { display: none; }
+.v6.v6-edit .v6e-from.warn .v6e-from-note { color: var(--warn, #d9a441); }

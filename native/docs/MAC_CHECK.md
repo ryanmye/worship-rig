@@ -691,6 +691,25 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   - With the 1.x Chrome page open (`npm run serve`), launch the app: "Worship Rig is also open in Google Chrome."
   - Release build only: `defaults write com.ryanmye.worshiprig.native RigInspectable -bool true`, relaunch: Safari ›
     Develop › this Mac lists the page.
+- [ ] 18. **Two keyboards, one layer each** (lane KBD, D42; CONTRACT_CHANGES "KBD (D42)"). FP-10 and Keystation
+  both plugged in; Settings › Keyboards & MIDI › **All inputs**. The pedal on the FP-10 only.
+  - Edit › a song with piano + pad: piano › Range (new layout) or Where it plays (old) › **Played from**: Keyboard
+    FP-10; pad: Keystation. Chrome on the same library shows no Played from row (and plays both from either).
+  - Each keyboard plays only its own layer; a layer left on Any keyboard plays from both.
+  - **The same note on both keyboards**, on a layer set to Any: hold C on the FP-10, press and let go of the same C on
+    the Keystation: the FP-10's C keeps sounding (it never cuts itself off), and lets go when you let go of it.
+  - **The pedal**: FP-10 pedal down, play the Keystation's pad: it stops when you let go of its keys; the FP-10's
+    piano notes ring under the pedal as before. (A note played from the Keystation on an Any layer is not held by
+    the FP-10's pedal either, in a song where any layer has a keyboard set; with every layer on Any the pedal holds
+    everything, as in 1.x.)
+  - **Unplug the Keystation** while holding a pad chord on it: the chord stops; the FP-10 keeps playing. Rig says
+    once "Keystation … isn't connected, so the layers set to it play from any keyboard", and the pad now plays from
+    the FP-10. Plug it back in: the pad plays only from the Keystation again (no restart).
+  - **Channel**: if the Keystation can send on another MIDI channel (its own setting), set the pad's Channel to
+    that channel: only notes on it play the pad.
+  - Settings › Keyboards & MIDI back on **First**: Rig says it listens to one keyboard and the layer set to the
+    other plays from any keyboard (the song is never silent).
+  - A song with every layer on Any sounds and holds exactly as before (2.0 without KBD).
 
 ### Step 5: iPad install (Ryan; needs his Apple ID)
 

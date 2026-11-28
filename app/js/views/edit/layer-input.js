@@ -50,7 +50,7 @@ export function layerInput(ctx, { i, slotOf, ns = 'ev2', anchor = null } = {}) {
   let lastOpts = '';
 
   const build = () => {
-    const id = `${ns}-kbd-${i}-${Math.random().toString(36).slice(2, 8)}`;
+    const id = `${ns}-from-${i}-${Math.random().toString(36).slice(2, 8)}`;
     kbSel = h('select.select-input', { id: `${id}-k`, dataset: { kbdField: 'keyboard' } });
     chSel = h('select.select-input', { id: `${id}-c`, dataset: { kbdField: 'channel' } });
     chSel.append(h('option', { value: ANY }, 'Any channel'));
@@ -59,11 +59,11 @@ export function layerInput(ctx, { i, slotOf, ns = 'ev2', anchor = null } = {}) {
     chSel.addEventListener('change', () => {
       ctx.set(`slots.${i}.channel`, chSel.value === ANY ? null : Number(chSel.value));
     });
-    note = h(`small.${ns}-kbd-note`, { 'aria-live': 'polite' });
-    row = h(`div.${ns}-kbd`, { dataset: { kbd: String(i) }, 'data-testid': `${ns}-kbd-${i}` },
-      h(`span.${ns}-kbd-h`, {}, h('b', { text: 'Played from' }), ' ',
+    note = h(`small.${ns}-from-note`, { 'aria-live': 'polite' });
+    row = h(`div.${ns}-from`, { dataset: { kbd: String(i) }, 'data-testid': `${ns}-from-${i}` },
+      h(`span.${ns}-from-h`, {}, h('b', { text: 'Played from' }), ' ',
         h('em', { text: '· which keyboard and MIDI channel play this sound' })),
-      h(`div.${ns}-kbd-ctls`, {},
+      h(`div.${ns}-from-ctls`, {},
         h('div.select', {}, h('label.select-label', { for: kbSel.id, text: 'Keyboard' }), kbSel),
         h('div.select', {}, h('label.select-label', { for: chSel.id, text: 'Channel' }), chSel)),
       note);
