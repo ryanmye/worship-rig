@@ -93,11 +93,19 @@ See `git log -1` on lane-n2 (this commit).
       RigHost.swift bus+samples members, polyfill method list, native-shell.pw.mjs fake shell, CONTRACT_CHANGES: both
       kept); pre-rebase tip kept as branch lane-n2-prerebase-95262ac
 - [x] S2. 40-samples.js → 50-samples.js (the remote lane's 40-bus.js holds 40)
-- [ ] S3. parity review + added cases
-- [ ] S4. core list change review
+- [x] S3. parity review + added cases (F4, URL-special names)
+- [x] S4. core list change review (samples-shape.test.mjs vs the web registry: identical)
 - [ ] S5. safety review (paths, revealFile, openDoc, README)
 - [ ] S6. Swift review
 - [ ] S7. gates
 - [ ] S8. report native/docs/reviews/n2-skeptic.md
 
 ### Findings
+- F1 (merge) 40-samples.js renamed 50-samples.js (remote lane's 40-bus.js). Fixed.
+- F2 late launch scan: __rigShell.menu('rescanUserSamples') dropped if the controller's onMenu isn't registered yet.
+  Fixed (lateRescanJS waits for menuReady, 30 s).
+- F3 openDoc name rule via NSRegularExpression: ICU `$` matches before a final \n. Fixed (byte check).
+- F4 fsRealpath kept raw bytes (Node decodes): a link to a non-UTF-8 folder → invalid UTF-8 in the scan answer and
+  the core's manifest (JSONSerialization / yyjson refuse it all). Fixed + edge corpus cases.
+- O1 core reads a sample file through a symlink inside the pack that points outside it (1.x's /user-samples/ route
+  realpath-checks inside the pack). Local only; noted, not fixed.
