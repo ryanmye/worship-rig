@@ -295,6 +295,40 @@ final class RigLibrary: NSObject, RigShellFeature {
         }
     }
 
+    // MARK: Rig > Import Latest Backup... (lane N5; 1.x main.js confirmImportBackup)
+
+    /// Names the newest good library file (ours, then the Electron app's: `latestAnywhere`) and its date; Import stages
+    /// that very file and hands it to the controller (`importLatestBackup`), so the file imported is the one named
+    /// even though the controller writes a newer rotation file (the current library) before it imports.
+    func confirmLatestBackup() {
+        io.async { [weak self] in
+            var r = RigBackups.latestAnywhere()
+            // D11: this Mac's backups folders, as latestBackup says for the same file (the iPad has no Rig menu)
+            if r["error"] == nil { r["via"] = "backups" }
+            let found = r
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard found["error"] == nil, let path = found["path"] as? String else {
+                    return self.confirm("No library backup found yet.",
+                                        "Backups are written to \(RigPaths.backupsDir.path) while you use Worship Rig.",
+                                        ok: "OK", cancel: nil) { _ in }
+                }
+                let ms = (found["savedAt"] as? Double) ?? 0
+                let when = DateFormatter.localizedString(from: Date(timeIntervalSince1970: ms / 1000),
+                                                         dateStyle: .medium, timeStyle: .short)
+                let from = (found["origin"] as? String).map { ", from \($0)" } ?? ""
+                let name = (path as NSString).lastPathComponent
+                self.confirm("Replace the library with the latest backup?",
+                             "\(name) (\(when)\(from)). The current library is backed up first; device settings are "
+                             + "kept.", ok: "Import", cancel: "Cancel") { yes in
+                    guard yes else { return }
+                    self.staged = found
+                    self.emitMenu("importLatestBackup")
+                }
+            }
+        }
+    }
+
     // MARK: explicit import: File > Import Library Backup..., AirDrop / "Open in", drag onto the icon
 
     func pickBackup() {

@@ -7,9 +7,10 @@
 //   page JS --webkit.messageHandlers.rigShell {m}--> RigShellRouter --> RigLibrary / RigInfo / RigFiles / RigSamples
 //            (window.rig, lane N0: the JS is app/js/native-shell/*.js, injected at document start by RigShellScripts)
 //
-// What this deliberately does not do yet (native/docs/lanes/NATIVE-GAPS.md lanes N1-N9): menu bar, hotkeys, the rest
-// of window.rig (backupNow / latestBackup / onMenu / getInfo / saveText / My Samples + folders exist), importer,
-// pads, update check.
+// What this deliberately does not do yet (native/docs/lanes/NATIVE-GAPS.md lanes N1-N9): hotkeys, the rest of
+// window.rig (backupNow / latestBackup / onMenu / getInfo / saveText / My Samples + folders exist), importer, pads,
+// update check, menu-bar mode. The menu bar, quit path and keep-awake are lane N5's (RigMenus, RigApp,
+// RigAppDelegate, RigPower).
 import Foundation
 import SwiftUI
 import WebKit
@@ -27,6 +28,8 @@ final class RigHost: NSObject, ObservableObject {
     let bus: RigBus
     /// My Samples (the launch scan, rescanUserSamples) and the folder members (lane N2, RigSamples.swift).
     let samples: RigSamples
+    /// The window's visibility, the quit path and Reload Window (lane N5, RigApp.swift).
+    let app: RigApp
     /// window.rig's message handler (`rigShell`); WeakReplyHandler holds it weakly, so the host keeps it.
     private let shellRouter: RigShellRouter
     private(set) var audio: RigAudio!
@@ -61,12 +64,14 @@ final class RigHost: NSObject, ObservableObject {
         let filesHandler = RigFiles()
         let busHandler = RigBus()
         let samplesHandler = RigSamples()
+        let appHandler = RigApp()
         let router = RigShellRouter()
         router.register(libraryHandler)
         router.register(RigInfo())
         router.register(filesHandler)
         router.register(busHandler)
         router.register(samplesHandler)
+        router.register(appHandler)
         shellRouter = router
         scheme = schemeHandler
         bridge = bridgeHandler
@@ -76,6 +81,7 @@ final class RigHost: NSObject, ObservableObject {
         bus = busHandler
         if selfTest != nil { busHandler.persist = false } // the self-test never reads or writes the remote setting
         samples = samplesHandler
+        app = appHandler
         conf.setURLSchemeHandler(schemeHandler, forURLScheme: RigSchemeHandler.scheme)
         let ucc = WKUserContentController()
         if let hooks = selfTest {
@@ -95,6 +101,10 @@ final class RigHost: NSObject, ObservableObject {
         ucc.addUserScript(WKUserScript(source: shellScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         conf.userContentController = ucc
         conf.preferences.javaScriptCanOpenWindowsAutomatically = false
+        // lane N5 (1.x backgroundThrottling:false): a hidden / minimised / occluded window keeps its timers and bus
+        // publishes running (macOS 14+ / iOS 17+, within the deployment targets). iOS still suspends a background
+        // app's WebContent [U]; the audio is native, so only UI state lags there.
+        conf.preferences.inactiveSchedulingPolicy = WKPreferences.InactiveSchedulingPolicy.none
         #if os(iOS)
         conf.allowsInlineMediaPlayback = true
         #endif
@@ -102,6 +112,9 @@ final class RigHost: NSObject, ObservableObject {
         #if DEBUG
         wv.isInspectable = true // Safari > Develop > <device> > Worship Rig
         #endif
+        // lane N5: 1.x's View › Toggle DevTools, in a Release build: `defaults write com.ryanmye.worshiprig.native
+        // RigInspectable -bool true`, relaunch, then Safari › Develop › <this Mac> › Worship Rig
+        if UserDefaults.standard.bool(forKey: "RigInspectable") { wv.isInspectable = true }
         #if os(iOS)
         wv.scrollView.pinchGestureRecognizer?.isEnabled = false // WEBKIT_AUDIT 6: inputs < 16 px zoom the page
         wv.scrollView.bounces = false
@@ -116,6 +129,10 @@ final class RigHost: NSObject, ObservableObject {
         files.host = self
         bus.host = self
         samples.host = self
+        app.host = self
+        app.start()
+        // lane N5: the display stays awake while the app runs (1.x powerSaveBlocker 'prevent-display-sleep')
+        RigPower.shared.take(.display)
         RigPaths.ensureDirectories()
         audio = RigAudio(host: self)
         midi = RigMIDI(host: self)
@@ -125,6 +142,12 @@ final class RigHost: NSObject, ObservableObject {
         // at most launchWait, then the page loads anyway and is asked to rescan when the scan lands)
         samples.launchScan { [weak self] in self?.loadUI() }
         bus.restore() // the remote on, if Settings › Remote left it on (D34: off by default)
+    }
+
+    /// View › Reload Window (lane N5, RigApp.reloadWindow): a fresh load of the UI, which pageDidCommit releases as
+    /// any reload (panic, `rec stop`). loadUI, not webView.reload(): after the crash page the URL is not ours.
+    func reloadPage() {
+        loadUI()
     }
 
     private func loadUI() {
@@ -171,11 +194,16 @@ final class RigHost: NSObject, ObservableObject {
     }
 
     /// window.__rigShellConfig for app/js/native-shell/00-core.js (which also parks early native -> JS deliveries in
-    /// `__rigNative.queue` for webkitTransport()). menuOwnsShortcuts / keepsAwake stay false until lane N5 binds the
-    /// menu key equivalents and holds the display-sleep assertion: true without them would leave ⌘. ⌘E ⌘R ⌘⇧F dead
-    /// and the screen free to sleep.
+    /// `__rigNative.queue` for webkitTransport()). Lane N5: on the Mac the menu bar binds ⌘. ⌘E ⌘R ⌘⇧F (RigMenus), so
+    /// the page leaves them alone (a press acts once); the iPad keeps them in the page. Both hold the display awake
+    /// (RigPower `display`), so the controller asks for no navigator.wakeLock.
     static var shellConfig: [String: Any] {
-        ["platform": platformName, "menuOwnsShortcuts": false, "keepsAwake": false]
+        #if os(macOS)
+        let menuOwnsShortcuts = true
+        #else
+        let menuOwnsShortcuts = false
+        #endif
+        return ["platform": platformName, "menuOwnsShortcuts": menuOwnsShortcuts, "keepsAwake": true]
     }
 
     static var platformName: String {

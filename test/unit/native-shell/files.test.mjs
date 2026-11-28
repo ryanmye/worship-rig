@@ -72,10 +72,11 @@ test('saveText: canceled and error replies pass through; no handler answers {err
 
 test('capture listeners on window for click and auxclick; injected twice they are still one each', () => {
   const s = filesWindow();
-  assert.deepEqual(s.listeners.map((l) => [l.type, l.capture]), [['click', true], ['auxclick', true]]);
+  const clicks = () => s.listeners.filter((l) => /click$/.test(l.type)); // 35-app.js adds a 'load' one (lane N5)
+  assert.deepEqual(clicks().map((l) => [l.type, l.capture]), [['click', true], ['auxclick', true]]);
   const save = s.win.rig.saveText;
   s.run();
-  assert.equal(s.listeners.length, 2);
+  assert.equal(clicks().length, 2);
   assert.equal(s.win.rig.saveText, save);
 });
 

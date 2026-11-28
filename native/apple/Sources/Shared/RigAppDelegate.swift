@@ -1,0 +1,67 @@
+// The macOS application delegate (lane N5, NATIVE-GAPS §1c "Close / quit"). UNBUILT on Linux (compiled only by CI
+// mac-check). Thin: the work is RigApp's (RigApp.swift), which the self-test drives directly (it runs its own
+// delegate, RigSelfTestDelegate, instead of this one).
+//
+//   applicationShouldTerminate                  RigApp.prepareQuit (recording question, last backup) → .terminateLater,
+//                                               then reply. ⌘Q, the Dock's Quit, logout and closing the last window
+//                                               all come here.
+//   applicationShouldTerminateAfterLastWindowClosed   true (1.x window-all-closed → quit), unless menu-bar mode keeps
+//                                               the app running without a window (lane N7 sets keepsRunningWithoutWindow)
+//   applicationShouldHandleReopen               a minimised window comes back; with no window SwiftUI opens one
+//   applicationDidFinishLaunching               the Chrome window check, once, after the page has had time to load
+// The iPad has no delegate here: RigApp watches UIApplication's notifications itself (background → backup).
+#if os(macOS)
+import AppKit
+
+final class RigAppDelegate: NSObject, NSApplicationDelegate {
+    private weak var host: RigHost?
+    /// Opens the main window again (SwiftUI's openWindow(id: "main"), handed over by the window's view).
+    private var openMain: (() -> Void)?
+    private var quitApproved = false
+    private var quitAsking = false
+    private var launched = false
+    /// Lane N7: true while menu-bar mode keeps the app alive with its window closed.
+    static var keepsRunningWithoutWindow: () -> Bool = { false }
+
+    /// Called by the main window's view when it appears (again after a reopen); idempotent.
+    func attach(_ host: RigHost, openMain: @escaping () -> Void) {
+        self.host = host
+        self.openMain = openMain
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard !launched else { return }
+        launched = true
+        // 1.x ran it on the window's first did-finish-load; 4 s is about when the page is up
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.host?.app.checkChromeWindow() }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        !Self.keepsRunningWithoutWindow()
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if quitApproved { return .terminateNow }
+        guard let host else { return .terminateNow }
+        if quitAsking { return .terminateCancel } // a second ⌘Q while the first one is still asking
+        quitAsking = true
+        host.app.prepareQuit { [weak self] outcome in
+            guard let self else { return sender.reply(toApplicationShouldTerminate: outcome.proceed) }
+            self.quitAsking = false
+            if outcome.proceed { self.quitApproved = true }
+            sender.reply(toApplicationShouldTerminate: outcome.proceed)
+            // Cancel after the last window closed (the red button while recording): bring the window back, as 1.x
+            // kept it open (the page never went away: RigHost owns the web view)
+            if !outcome.proceed && host.webView.window == nil { self.openMain?() }
+        }
+        return .terminateLater
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard !flag, let w = host?.webView.window else { return true } // no window: SwiftUI's WindowGroup opens one
+        if w.isMiniaturized { w.deminiaturize(nil) }
+        w.makeKeyAndOrderFront(nil)
+        return false
+    }
+}
+#endif

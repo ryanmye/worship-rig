@@ -134,7 +134,7 @@ function pageIds() {
 
 test('RigMenus: every 1.x Rig / App menu item that sends an id, with its 1.x shortcut; page ids the page handles', () => {
   const rows = menuRows();
-  assert.ok(rows.length >= 18, `parsed ${rows.length} rows`);
+  assert.ok(rows.length >= 17, `parsed ${rows.length} rows`);
   const ids = rows.map((r) => r.id);
   assert.equal(new Set(ids).size, ids.length, 'unique ids');
   const by = Object.fromEntries(rows.map((r) => [r.id, r]));

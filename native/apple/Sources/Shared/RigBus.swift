@@ -28,6 +28,9 @@ final class RigBus: NSObject, RigShellFeature {
     /// A state arrived while that load was pending: the old page's, so it goes at commit (R5).
     private var stateWhileLoading = false
     private var remote: OpaquePointer? // rig_remote*, created on first use; main thread only
+    /// Lane N5 / REMOTE-FULL §4.14: RigPower's `remote` reason, held while the server runs (the Mac stays reachable
+    /// with the display asleep or the screen locked).
+    private var holdsPower = false
 
     deinit {
         if let r = remote { rig_remote_destroy(r) } // stops the server thread before anything here goes away
@@ -186,6 +189,7 @@ final class RigBus: NSObject, RigShellFeature {
         if persist { UserDefaults.standard.set(on, forKey: Self.enabledKey) }
         if !on {
             if let r = remote { rig_remote_stop(r) }
+            setPowerHeld(false)
             return nil
         }
         if remote == nil {
@@ -205,7 +209,14 @@ final class RigBus: NSObject, RigShellFeature {
             return err.map { String(cString: $0) } ?? "could not start"
         }
         if let s = lastState { Self.publish(r, s) }
+        setPowerHeld(true)
         return nil
+    }
+
+    private func setPowerHeld(_ on: Bool) {
+        guard on != holdsPower else { return }
+        holdsPower = on
+        if on { RigPower.shared.take(.remote) } else { RigPower.shared.release(.remote) }
     }
 
     private func infoText() -> String? {

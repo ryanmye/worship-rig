@@ -16,28 +16,45 @@ enum RigEntry {
 
 struct WorshipRigApp: App {
     @StateObject private var host = RigHost()
+    #if os(macOS)
+    /// Lane N5: quit (recording question, last backup), quit after the last window, reopen (RigAppDelegate.swift).
+    @NSApplicationDelegateAdaptor(RigAppDelegate.self) private var appDelegate
+    #endif
 
     var body: some Scene {
-        WindowGroup {
-            RigWebView(host: host)
-                #if os(macOS)
-                .frame(minWidth: 1024, minHeight: 700)
-                #endif
-                // a library .json from AirDrop / Files / Finder (CFBundleDocumentTypes in project.yml)
-                .onOpenURL { host.library.handleOpen($0) }
+        // id "main": RigAppDelegate opens it again after a Cancel left the app without a window (openWindow)
+        WindowGroup(id: "main") {
+            #if os(macOS)
+            RigMainView(host: host, delegate: appDelegate)
+            #else
+            RigMainView(host: host)
+            #endif
         }
         #if os(macOS)
         .windowResizability(.contentMinSize)
         #endif
         .commands {
-            // Later task: the real menu bar (WEBKIT_AUDIT section 5, `onMenu` ids). Only these items for now.
-            #if os(macOS)
-            CommandGroup(replacing: .newItem) {}
-            #endif
-            CommandGroup(after: .importExport) {
-                Button("Import Library Backup\u{2026}") { host.library.pickBackup() }
-                    .keyboardShortcut("i", modifiers: [.command, .shift])
-            }
+            // lane N5: 1.x's menu bar (RigMenus.swift): App Settings…, File › Import Library Backup…, Rig, View, Help
+            RigCommands(host: host)
         }
+    }
+}
+
+/// The main window's content: the one WKWebView, plus (macOS) the delegate's way back to this window.
+struct RigMainView: View {
+    let host: RigHost
+    #if os(macOS)
+    let delegate: RigAppDelegate
+    @Environment(\.openWindow) private var openWindow
+    #endif
+
+    var body: some View {
+        RigWebView(host: host)
+            #if os(macOS)
+            .frame(minWidth: 1024, minHeight: 700)
+            .onAppear { delegate.attach(host, openMain: { openWindow(id: "main") }) }
+            #endif
+            // a library .json from AirDrop / Files / Finder (CFBundleDocumentTypes in project.yml)
+            .onOpenURL { host.library.handleOpen($0) }
     }
 }
