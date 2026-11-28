@@ -1,0 +1,541 @@
+// Full remote (D49; native/docs/lanes/REMOTE-FULL.md §4.6): the Mac-side executor of bus v2. It runs in the Mac's
+// main page, takes messages the native server already gated (tier, Lock, size, rate; the tier is stamped by the
+// server, never read from the message) and checks them again against shared/remote-ops.js, then runs them on the real
+// store and controller and answers. It also turns store changes into patches, publishes the `ctl` feed, builds
+// snapshots on request, tracks "Edited from <device>" and reads the meters remotes subscribed to.
+//
+// Nothing loads this yet (step 8 wires main.js to rig.onRemote / rig.remotePublish behind the remote's switch); until
+// then it is exercised by test/unit/remote/remote-host.test.mjs against a real store.
+//
+// Timers only, no rAF (rAF stops in a hidden window). Patches: coalesced, at most every 50 ms for the Mac's own
+// changes; a remote op's own changes go out at once, before its ack, so the remote never drops its optimistic value
+// before the Mac's arrives (§4.3 rebase).
+import {
+  setPathError, HELPERS, MAC_ONLY_HELPERS, ACTIONS, checkArgs, busCommandOf, tierError, GETS,
+} from './shared/remote-ops.js';
+import { encodeMeters, cleanSub } from './shared/meter-feed.js';
+import { DEVICE_LOCAL_SETTINGS } from './store.js';
+
+export const PATCH_MIN_MS = 50;
+export const CTL_MIN_MS = 100;
+export const METER_MS = 66;
+export const DEDUPE_MS = 30000;
+export const DEDUPE_PER_DEVICE = 128;
+export const EDITED_TOAST_MS = 30000;
+/** A return value bigger than this (JSON) is acked as null: acks stay small. */
+export const RET_MAX_CHARS = 65536;
+const ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+/**
+ * Settings a remote never sees (R13: they are each device's own) and never writes: the mirror leaves them out, so a
+ * paired phone does not learn the Mac's folders, MIDI devices or keyboards. The remote supplies its own values.
+ */
+export const HIDDEN_SETTINGS = Object.freeze([...DEVICE_LOCAL_SETTINGS, 'view']);
+const HIDDEN = new Set(HIDDEN_SETTINGS.map((k) => `settings.${k}`));
+const hiddenPath = (p) => HIDDEN.has(p) || [...HIDDEN].some((h) => p.startsWith(`${h}.`));
+
+function getIn(obj, segs) {
+  let o = obj;
+  for (const s of segs) {
+    if (o === null || typeof o !== 'object') return undefined;
+    o = o[s];
+  }
+  return o;
+}
+const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+/** A JSON-safe copy of a return value (functions, cycles and big values become null). */
+function jsonRet(v) {
+  if (v === undefined) return null;
+  try {
+    const s = JSON.stringify(v);
+    if (s === undefined || s.length > RET_MAX_CHARS) return null;
+    return JSON.parse(s);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The state a remote mirrors: everything but HIDDEN_SETTINGS.
+ * @param {object} state
+ * @returns {object}
+ */
+export function mirrorState(state) {
+  const settings = { ...state.settings };
+  for (const k of HIDDEN_SETTINGS) delete settings[k];
+  return { ...state, settings };
+}
+
+/**
+ * @param {object} o
+ * @param {object} o.store the Mac's real store
+ * @param {object} o.controller the Mac's real controller
+ * @param {object} [o.engine] for listInstruments and the analysers (meter feed)
+ * @param {(json:string) => void} o.publish to every v2 client (rig.remotePublish)
+ * @param {(device:string, json:string) => void} o.reply to one device (rig.remoteReply)
+ * @param {{get:() => (object|null), onChange:(cb:Function) => Function, revert:() => *}} [o.baseline] Perform's Revert
+ *   snapshot (§4.8, R5); absent until main.js wires ctx.baseline
+ * @param {() => boolean} [o.screenLocked] the Mac's screen lock (R12), from the shell
+ * @param {(e:{device:string, name:string, songId:string}) => void} [o.onEdited] "Edited from" toast (R6)
+ * @param {string} [o.macVersion]
+ * @param {() => number} [o.now]
+ * @param {{setTimeout:Function, clearTimeout:Function}} [o.timers]
+ * @returns {object} the host
+ */
+export function createRemoteHost(o) {
+  const { store, controller, engine = null, publish, reply } = o;
+  const now = o.now || (() => Date.now());
+  const timers = o.timers || {
+    setTimeout: (...a) => globalThis.setTimeout(...a),
+    clearTimeout: (t) => globalThis.clearTimeout(t),
+  };
+  const screenLocked = o.screenLocked || (() => false);
+  const cleanups = [];
+  let disposed = false;
+
+  // ---- patches
+  let seq = 0;
+  let queued = new Set();
+  let patchTimer = null;
+  let lastPatchAt = -Infinity;
+  let attributing = null; // {by, cause} while a remote op runs
+
+  function flushPatches(tag = { by: 'mac', cause: null }) {
+    if (patchTimer !== null) timers.clearTimeout(patchTimer);
+    patchTimer = null;
+    if (!queued.size) return null;
+    const paths = [...queued].filter((p) => !hiddenPath(p));
+    queued = new Set();
+    // a path under another queued one is covered by it
+    paths.sort();
+    const kept = [];
+    for (const p of paths) if (!kept.length || !p.startsWith(`${kept[kept.length - 1]}.`)) kept.push(p);
+    if (!kept.length) return null;
+    const st = store.get();
+    const set = [];
+    const del = [];
+    for (const p of kept) {
+      const v = getIn(st, p.split('.'));
+      if (v === undefined) del.push(p);
+      else if (p === 'settings') set.push([p, mirrorState({ settings: v }).settings]); // a whole settings write
+      else set.push([p, v]);
+    }
+    seq += 1;
+    lastPatchAt = now();
+    const msg = { t: 'patch', seq, by: tag.by, cause: tag.cause, set, del };
+    publish(JSON.stringify(msg));
+    return msg;
+  }
+  function schedulePatches() {
+    if (patchTimer !== null || disposed) return;
+    const wait = Math.max(0, PATCH_MIN_MS - (now() - lastPatchAt));
+    patchTimer = timers.setTimeout(() => {
+      patchTimer = null;
+      flushPatches();
+    }, wait);
+  }
+  cleanups.push(store.subscribe((_st, paths) => {
+    for (const p of paths) queued.add(p);
+    noteEdits(paths);
+    if (!attributing) schedulePatches();
+    scheduleCtl();
+  }));
+
+  // ---- "Edited from" (R6)
+  const lastEditor = new Map(); // songId → {device, name, at}
+  const toasted = new Map(); // `${device}\u0000${songId}` → time
+  function noteEdits(paths) {
+    if (!attributing || !attributing.device) return;
+    const ids = new Set();
+    for (const p of paths) if (p.startsWith('songs.')) ids.add(p.split('.')[1]);
+    for (const songId of ids) {
+      lastEditor.set(songId, { device: attributing.device, name: attributing.name, at: now() });
+      const k = `${attributing.device}\u0000${songId}`;
+      const t = toasted.get(k);
+      if (t === undefined || now() - t >= EDITED_TOAST_MS) {
+        toasted.set(k, now());
+        if (toasted.size > 256) toasted.delete(toasted.keys().next().value);
+        if (o.onEdited) {
+          try {
+            o.onEdited({ device: attributing.device, name: attributing.name, songId });
+          } catch {
+            /* a view's toast must not break the op */
+          }
+        }
+      }
+    }
+  }
+  /** Revert or a song change ends the "last change from" line. */
+  const clearEditor = (songId) => {
+    if (lastEditor.delete(songId)) scheduleCtl();
+  };
+
+  // ---- ctl
+  let ctlTimer = null;
+  let lastCtlAt = -Infinity;
+  let lastCtl = null;
+  const safe = (fn, d = null) => {
+    try {
+      const v = fn();
+      return v === undefined ? d : v;
+    } catch {
+      return d;
+    }
+  };
+  let status = null;
+  if (typeof controller.onStatus === 'function') {
+    const off = controller.onStatus((s) => {
+      status = s;
+      scheduleCtl();
+    });
+    if (typeof off === 'function') cleanups.push(off);
+  }
+  function ctlState() {
+    const st = store.get();
+    const cur = st.settings.currentSongId;
+    const ids = safe(() => store.navIds(), []);
+    const at = Math.max(0, ids.indexOf(cur));
+    const songs = {};
+    for (let j = Math.max(0, at - 4); j < Math.min(ids.length, at + 5); j++) {
+      songs[`${ids[j]}@${j}`] = safe(() => controller.songState(ids[j], j));
+    }
+    const b = o.baseline ? safe(() => o.baseline.get()) : null;
+    const ed = cur ? lastEditor.get(cur) : null;
+    return {
+      status: jsonRet(status),
+      songs,
+      scenes: jsonRet(safe(() => controller.scenes.state())),
+      goTarget: jsonRet(safe(() => controller.goTarget())),
+      trial: jsonRet(safe(() => controller.trial())),
+      engineSlots: safe(() => controller.engineSlots()),
+      locked: !!st.settings.performLock,
+      screenLocked: !!safe(screenLocked, false),
+      baseline: b && b.id ? { id: b.id, song: jsonRet(b.song) } : null,
+      edited: ed ? { songId: cur, device: ed.device, name: ed.name } : null,
+      mac: o.macVersion || null,
+    };
+  }
+  function flushCtl(force = false) {
+    if (ctlTimer !== null) timers.clearTimeout(ctlTimer);
+    ctlTimer = null;
+    const c = ctlState();
+    if (!force && same(c, lastCtl)) return null;
+    lastCtl = c;
+    lastCtlAt = now();
+    const msg = { t: 'ctl', seq, ...c };
+    publish(JSON.stringify(msg));
+    return msg;
+  }
+  function scheduleCtl() {
+    if (ctlTimer !== null || disposed) return;
+    ctlTimer = timers.setTimeout(() => {
+      ctlTimer = null;
+      flushCtl();
+    }, Math.max(0, CTL_MIN_MS - (now() - lastCtlAt)));
+  }
+  for (const type of ['scene', 'trial', 'song', 'songSelected', 'song-loading', 'action', 'statechange']) {
+    const fn = () => scheduleCtl();
+    controller.addEventListener?.(type, fn);
+    cleanups.push(() => controller.removeEventListener?.(type, fn));
+  }
+  if (o.baseline && typeof o.baseline.onChange === 'function') {
+    const off = o.baseline.onChange(() => scheduleCtl());
+    if (typeof off === 'function') cleanups.push(off);
+  }
+
+  // ---- events (R6 toasts on remotes, warnings)
+  for (const type of ['songSelected', 'action', 'warn']) {
+    const fn = (e) => {
+      if (type === 'songSelected' && lastEditor.size) { // R6: the line lasts until a song change
+        lastEditor.clear();
+        scheduleCtl();
+      }
+      publish(JSON.stringify({ t: 'ev', type, detail: jsonRet(e && e.detail) }));
+    };
+    controller.addEventListener?.(type, fn);
+    cleanups.push(() => controller.removeEventListener?.(type, fn));
+  }
+
+  // ---- snapshot
+  function snapshot() {
+    store.flush?.();
+    flushPatches();
+    const list = engine && typeof engine.listInstruments === 'function' ? safe(() => engine.listInstruments(), []) : [];
+    const inst = jsonRet(list);
+    const c = ctlState();
+    lastCtl = c;
+    return { t: 'snap', seq, lib: mirrorState(store.get()), inst: inst || [], ctl: { t: 'ctl', seq, ...c } };
+  }
+
+  // ---- dedupe: a retried id is answered from its first result, not run again
+  const seen = new Map(); // device → Map(id → {at, ack})
+  function seenAck(device, id) {
+    const m = seen.get(device);
+    const e = m && m.get(id);
+    return e && now() - e.at < DEDUPE_MS ? e.ack : null;
+  }
+  function remember(device, id, ack) {
+    let m = seen.get(device);
+    if (!m) {
+      m = new Map();
+      seen.set(device, m);
+      if (seen.size > 64) seen.delete(seen.keys().next().value);
+    }
+    m.set(id, { at: now(), ack });
+    if (m.size > DEDUPE_PER_DEVICE) m.delete(m.keys().next().value);
+  }
+
+  // ---- meters (§4.5)
+  let subs = { slots: [], out: false, rta: false };
+  let meterTimer = null;
+  const peakBuf = new Float32Array(2048);
+  function readPeak(an) {
+    if (!an || typeof an.getFloatTimeDomainData !== 'function') return 0;
+    an.getFloatTimeDomainData(peakBuf);
+    let m = 0;
+    for (let i = 0; i < peakBuf.length; i++) {
+      const v = Math.abs(peakBuf[i]);
+      if (v > m) m = v;
+    }
+    return m;
+  }
+  function meterTick() {
+    meterTimer = null;
+    if (disposed || (!subs.slots.length && !subs.out && !subs.rta)) return;
+    meterTimer = timers.setTimeout(meterTick, METER_MS);
+    if (store.get().settings.lowResource) return; // the engine answers 0 there; send nothing (§4.5)
+    const r = {};
+    if (subs.slots.length) {
+      const n = Math.max(...subs.slots) + 1;
+      const level = (i) => (subs.slots.includes(i) ? safe(() => controller.slotLevel(i)) : null);
+      r.slots = Array.from({ length: n }, (_, i) => level(i));
+    }
+    if (subs.out && engine) r.out = [readPeak(engine.analyserL), readPeak(engine.analyserR)];
+    if (subs.rta && engine && engine.analyserL && typeof engine.analyserL.getFloatFrequencyData === 'function') {
+      const n = engine.analyserL.frequencyBinCount || 1024;
+      const left = new Float32Array(n);
+      const right = new Float32Array(n);
+      engine.analyserL.getFloatFrequencyData(left);
+      if (engine.analyserR && engine.analyserR.getFloatFrequencyData) engine.analyserR.getFloatFrequencyData(right);
+      else right.set(left);
+      const sampleRate = (engine.ctx && engine.ctx.sampleRate) || 48000;
+      r.spectrum = { left, right, sampleRate };
+    }
+    publish(JSON.stringify(encodeMeters(r)));
+  }
+  function setSubs(meters) {
+    const c = cleanSub(meters);
+    if (!c) return false;
+    subs = c;
+    const any = c.slots.length || c.out || c.rta;
+    if (any && meterTimer === null) meterTimer = timers.setTimeout(meterTick, 0);
+    if (!any && meterTimer !== null) {
+      timers.clearTimeout(meterTimer);
+      meterTimer = null;
+    }
+    return true;
+  }
+
+  // ---- running messages
+  const macLocked = () => !!store.get().settings.performLock || !!safe(screenLocked, false);
+  const ack = (id, ok, extra = {}) => ({ t: 'ack', id, ok, ...extra });
+
+  /** A `set` op. ok when it wrote or the value is already there; else invalid with the Mac's value (the remote
+   *  restores it: a refused write sends no patch). */
+  function runSet(msg) {
+    const err = setPathError(msg.path);
+    if (err) return { ok: false, error: err };
+    // the Mac's own resolution must agree: no alias reaches set() from a remote (§4.3)
+    if (store.canonicalPath(msg.path) !== msg.path) return { ok: false, error: 'invalid' };
+    if (!hasOwn(msg, 'value')) return { ok: false, error: 'invalid' };
+    const segs = msg.path.split('.');
+    const before = getIn(store.get(), segs);
+    if (same(before, msg.value)) return { ok: true };
+    if (store.set(msg.path, msg.value)) return { ok: true };
+    return { ok: false, error: 'invalid', ret: { value: jsonRet(getIn(store.get(), segs)) } };
+  }
+  function runHelper(msg) {
+    const name = msg.op;
+    if (MAC_ONLY_HELPERS.includes(name)) return { ok: false, error: 'mac-only' };
+    if (!hasOwn(HELPERS, name)) return { ok: false, error: 'invalid' };
+    const row = HELPERS[name];
+    const a = checkArgs(row, msg.args);
+    if (!a.ok) return { ok: false, error: 'invalid' };
+    const ids = msg.ids === undefined ? [] : msg.ids;
+    if (!Array.isArray(ids) || ids.length > (row.ids || 0)) return { ok: false, error: 'invalid' };
+    if (row.ids && ids.length !== row.ids) return { ok: false, error: 'invalid' };
+    let ret;
+    try {
+      ret = row.ids ? store.withIds(ids, () => store[name](...a.args)) : store[name](...a.args);
+    } catch (err) {
+      return { ok: false, error: err instanceof RangeError ? 'invalid' : 'failed' };
+    }
+    return { ok: true, ret: jsonRet(ret) };
+  }
+  /** Check an `act` and return the call to make (its synchronous part runs while this device is attributed). */
+  function prepareAction(msg) {
+    const name = msg.fn;
+    if (typeof name !== 'string' || !hasOwn(ACTIONS, name)) return { ok: false, error: 'invalid' };
+    const a = checkArgs(ACTIONS[name], msg.args);
+    if (!a.ok) return { ok: false, error: 'invalid' };
+    let fn;
+    if (name === 'revert') {
+      if (!o.baseline || typeof o.baseline.revert !== 'function') return { ok: false, error: 'failed' };
+      fn = () => o.baseline.revert();
+    } else if (name.startsWith('scenes.')) {
+      const s = controller.scenes && controller.scenes[name.slice(7)];
+      if (typeof s !== 'function') return { ok: false, error: 'failed' };
+      fn = () => s(...a.args);
+    } else {
+      if (typeof controller[name] !== 'function') return { ok: false, error: 'failed' };
+      fn = () => controller[name](...a.args);
+    }
+    return {
+      call: () => {
+        const ret = fn();
+        if (name === 'revert') clearEditor(store.get().settings.currentSongId);
+        return ret;
+      },
+    };
+  }
+  function runCmd(msg, tier) {
+    const cmd = busCommandOf(msg.cmd);
+    if (!cmd) return { ok: false, error: 'invalid' };
+    const ran = controller.handleCommand(cmd, { tier });
+    if (ran) return { ok: true };
+    return { ok: false, error: macLocked() && cmd.type !== 'panic' ? 'locked' : 'failed' };
+  }
+  function runGet(msg) {
+    if (!GETS.includes(msg.what)) return { ok: false, error: 'invalid' };
+    if (msg.what === 'packs') return { ok: true, ret: jsonRet(safe(() => controller.patchPacks())) };
+    if (msg.what === 'bankSong') {
+      if (typeof msg.arg !== 'string' || msg.arg.length > 200) return { ok: false, error: 'invalid' };
+      return { ok: true, ret: jsonRet(safe(() => controller.bankSong(msg.arg))) };
+    }
+    return null; // snapshot: published, not acked
+  }
+
+  /**
+   * One message from the native server: `from` = {device, tier, name} (stamped there), `msg` the device's message
+   * (an object, or its JSON). Server notices come with `from.device` null: `{t:'subs', meters}` (the union of every
+   * remote's meter subscription) and `{t:'need', what:'snapshot'}` (a client needs a base).
+   * @param {{device:string|null, tier?:string, name?:string}} from
+   * @param {object|string} raw
+   * @returns {Promise<object|null>} the ack sent (tests), or null
+   */
+  async function receive(from, raw) {
+    if (disposed) return null;
+    let msg = raw;
+    if (typeof raw === 'string') {
+      try {
+        msg = JSON.parse(raw);
+      } catch {
+        return null;
+      }
+    }
+    if (!isObj(msg) || !isObj(from)) return null;
+    if (from.device === null || from.device === undefined) { // the server itself
+      if (msg.t === 'subs') setSubs(msg.meters);
+      else if (msg.t === 'need' && msg.what === 'snapshot') publish(JSON.stringify(snapshot()));
+      return null;
+    }
+    const device = String(from.device);
+    const name = typeof from.name === 'string' ? from.name : device;
+    const tier = from.tier;
+    const gate = tierError(tier, msg, { locked: macLocked() });
+    const id = typeof msg.id === 'string' && ID_RE.test(msg.id) ? msg.id : null;
+    const answer = (a) => {
+      if (id) {
+        remember(device, id, a);
+        reply(device, JSON.stringify(a));
+      }
+      return a;
+    };
+    if (gate) return answer(ack(id, false, { error: gate }));
+    if (msg.t === 'sub' || msg.t === 'hello' || msg.t === 'trust') return null; // the server's own
+    if (msg.t === 'get' && msg.what === 'snapshot') {
+      publish(JSON.stringify(snapshot()));
+      return null;
+    }
+    if (!id) return null; // op / act / cmd / get need an id to be answered
+    const again = seenAck(device, id);
+    if (again) {
+      reply(device, JSON.stringify(again));
+      return again;
+    }
+    if (msg.t === 'get') return answer(ack(id, ...okArgs(runGet(msg))));
+    // op / act / cmd: the changes they make go out tagged with this device, before the ack
+    flushPatches();
+    attributing = { device, name, by: device, cause: id };
+    let r;
+    let later = null; // an action's promise: awaited after this device's attribution ends
+    try {
+      if (msg.t === 'op') r = msg.op === 'set' ? runSet(msg) : runHelper(msg);
+      else if (msg.t === 'cmd') r = runCmd(msg, tier);
+      else if (msg.t === 'act') {
+        const x = prepareAction(msg);
+        if (x.call) {
+          const v = x.call();
+          if (v && typeof v.then === 'function') later = v;
+          else r = { ok: true, ret: jsonRet(v) };
+        } else r = x;
+      } else r = { ok: false, error: 'invalid' };
+    } catch {
+      r = { ok: false, error: 'failed' };
+    }
+    store.flush?.(); // deliver this op's notifications now, while attributing
+    attributing = null;
+    flushPatches({ by: device, cause: id });
+    if (later) {
+      try {
+        r = { ok: true, ret: jsonRet(await later) };
+      } catch {
+        r = { ok: false, error: 'failed' };
+      }
+      if (disposed) return null;
+      store.flush?.();
+      flushPatches(); // what the action did meanwhile: the Mac's (other edits may have mixed in)
+    }
+    return answer(ack(id, ...okArgs(r)));
+  }
+  const okArgs = (r) => {
+    const extra = {};
+    if (r.error) extra.error = r.error;
+    if (r.ret !== undefined) extra.ret = r.ret;
+    return [!!r.ok, extra];
+  };
+
+  return {
+    receive,
+    snapshot,
+    /** Publish pending patches and the ctl feed now (tests; the page going hidden). */
+    flush() {
+      store.flush?.();
+      flushPatches();
+      return flushCtl();
+    },
+    /** The last remote writer of a song (R6 "last change from …"), or null. */
+    lastEditor: (songId) => lastEditor.get(songId) || null,
+    get seq() {
+      return seq;
+    },
+    get subs() {
+      return { ...subs, slots: subs.slots.slice() };
+    },
+    dispose() {
+      disposed = true;
+      for (const t of [patchTimer, ctlTimer, meterTimer]) if (t !== null) timers.clearTimeout(t);
+      patchTimer = ctlTimer = meterTimer = null;
+      for (const c of cleanups.splice(0)) {
+        try {
+          c();
+        } catch {
+          /* already gone */
+        }
+      }
+    },
+  };
+}
