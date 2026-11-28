@@ -1062,7 +1062,8 @@ bool Server::publishV2(std::string_view json) {
 
 bool Server::replyV2(const std::string &device, std::string_view json) {
   if (!v2On_.load() || !running_.load() || json.size() > v2lim_.publishMax) return false;
-  ParseResult p = jsonParse(decodeUtf8(json), 96);
+  // depth 512, as the feed's ctl / ev (S4): a bankSong preview or a helper's ret carries library data
+  ParseResult p = jsonParse(decodeUtf8(json), 512);
   if (!p.ok || p.tooDeep || p.value.type != JVal::Obj) return false;
   {
     std::lock_guard<std::mutex> g(mu_);
