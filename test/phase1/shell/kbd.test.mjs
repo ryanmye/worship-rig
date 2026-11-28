@@ -6,7 +6,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MidiInput } from '../../../app/js/midi.js';
 import { createController } from '../../../app/js/controller.js';
-import { normalizeSlot, migrate, validLayerKeyboard, validLayerChannel, COMPUTER_KEYBOARD } from '../../../app/js/store.js';
+import {
+  normalizeSlot, migrate, validLayerKeyboard, validLayerChannel, COMPUTER_KEYBOARD,
+} from '../../../app/js/store.js';
 import { makeStore, fakeEngine, fakeTimers, fakeDoc, tick } from './helpers.mjs';
 
 const FP = 'Roland FP-10';
@@ -99,7 +101,7 @@ test('store: slots.<i>.keyboard / channel are optional, validated, and Any is ab
   assert.equal(once.songs[id].patch.slots[0].keyboard, KS);
 });
 
-test('web engine (no noteSources): the same note on two keyboards and two pedals go out netted, as before', async () => {
+test('web engine (no noteSources): one note on two keyboards and two pedals go out netted, as before', async () => {
   const engine = fakeEngine();
   const { midi, ctl } = await setup({ engine });
   engine.clear();
@@ -146,7 +148,7 @@ test('noteSources: every source goes out with {port, keyboard, channel}; each in
   ctl.dispose();
 });
 
-test('noteSources: unplugging a keyboard mid-note releases its notes and its pedal (the other keeps playing)', async () => {
+test('noteSources: unplugging a keyboard mid-note releases its notes and pedal (the other plays on)', async () => {
   const { engine, midi, ctl, access } = await setup();
   engine.clear();
   ped(midi, 'a', true);
@@ -164,7 +166,7 @@ test('noteSources: unplugging a keyboard mid-note releases its notes and its ped
   ctl.dispose();
 });
 
-test('layer filters: a connected, listened-to keyboard is sent; a missing one plays from any (one warning)', async () => {
+test('layer filters: a listened-to keyboard is sent; a missing one plays from any (one warning)', async () => {
   const store = makeStore();
   const { engine, ctl, warns, access } = await setup({ store, ports: [port('a', FP)] });
   const id = store.currentSong().id;

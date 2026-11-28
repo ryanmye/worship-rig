@@ -15,7 +15,8 @@ import { validDynRange } from '../shared/touch-curve.js';
 /**
  * hello.minor and caps as the core answers them (native/core/src/bridge/bridge.cpp opHello): minor 1 = T00c
  * (polyphony, bufferFrames, slots16), 2 = voiceLimit (D4), 3 = droneFreeze (D5 / T16), 4 = dynamicRange (T12 O1 /
- * UIB), 5 = getParam (`get {what:'param'}`, CORE2B), 6 = noteSource (`play {from}` + `song {inputs}`, KBD D42). T11 O7 / UI wave item 7: the mock used to answer 0; the shim
+ * UIB), 5 = getParam (`get {what:'param'}`, CORE2B), 6 = noteSource (`play {from}` + `song {inputs}`,
+ * KBD D42). T11 O7 / UI wave item 7: the mock used to answer 0; the shim
  * reads it only to skip `get param` on a core older than minor 5.
  */
 export const MOCK_MINOR = 6;

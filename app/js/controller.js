@@ -514,10 +514,11 @@ export function createController(o) {
       if (!i || !i.name || i.state === 'disconnected' || i.virtual) continue;
       seen.set(i.name, (seen.get(i.name) || false) || !!i.selected);
     }
+    const mid = settings().midiInputId;
     return {
       available: !!(engine && engine.noteSources === true),
       inputs: [...seen].map(([name, listened]) => ({ name, listened })),
-      mode: settings().midiInputId === 'all' ? 'all' : settings().midiInputId === 'first' || !settings().midiInputId ? 'first' : 'device',
+      mode: mid === 'all' ? 'all' : !mid || mid === 'first' ? 'first' : 'device',
     };
   }
 

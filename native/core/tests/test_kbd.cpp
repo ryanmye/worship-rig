@@ -47,7 +47,7 @@ std::string probe(const std::string &extra = "") {
   return slot("t14probe", "p", 1, extra);
 }
 
-/** "N60@0 F60@1 L48>52@1" style log of note-ons / note-offs / fades / legato per layer (channel = the probe's origin slot). */
+/** "N60@0 F60@1 L48>52@1": note-ons / note-offs / fades / legato per layer (channel = the probe's origin slot). */
 std::string log() {
   std::string s;
   for (const auto &c : t14::calls()) {

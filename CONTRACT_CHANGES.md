@@ -10921,3 +10921,88 @@ remote-host.js); v1 and the basic page are unchanged except one new pairing erro
   1 `need` in 0.7 s (was 48), the busy trusted device not evicted, 1 check number in 40 rolls (was 37), 0 / 200
   control `get packs` forwarded (was 200), 0 / 150 Removes without bye (was 6 / 150), the 119-deep snapshot
   published; its leak / dedupe PoCs no longer reproduce.
+
+## KBD (D42): assign a layer to a keyboard / MIDI channel (native core perform.{h,cpp}, sleep.{h,cpp}, model.h, bridge.cpp + schema.cpp; engine-api.spec.mjs + json; bridge-engine.js, mock-native.js; store.js, controller.js; views/edit/layer-input.js (new), panels/slot.js + slot.css, v6/edit/instrument.js, styles-v6-edit.css)
+
+Spec: native/docs/lanes/IO-2.0.md "Lane KBD", DECISIONS D42. Native only in 2.0: `git diff origin/v2-native...HEAD --
+app/js/engine` is empty, and the Chrome version never builds the pickers.
+
+**Store** (no SCHEMA bump; CLAUDE.md "Store schema")
+- `slots.<i>.keyboard`: a MIDI device name (string, 1..KEYBOARD_NAME_MAX = 120 characters, not blank), kept by name
+  as the device reports it (ids change on a re-plug; the `midiInputId` rebind and `settings.keyboards` match by name
+  too). `slots.<i>.channel`: an integer 1..16. Both optional; absent = Any. `store.set` takes null / '' (and channel
+  0) as Any (the field goes), refuses anything else; `normalizeSlot` drops a bad value from a hand-edited file and
+  never adds one; `migrate()` idempotent (test). They travel with the song (exports, backups, snapshots of the slot).
+- **Not PARAMS rows** (decision): a keyboard name is a free string (PARAMS rows are numbers, bools and enums), the
+  filter the engine needs depends on which keyboards are connected (the fallback below), and a PARAMS row would reach
+  the web engine's `setParam`, which must not change. The store validates them in `validatePatch` / `normalizeSlot`
+  (`validLayerKeyboard` / `validLayerChannel`), and the controller sends the resolved filters as their own bridge
+  message (`song {inputs}`).
+
+**Engine contract** (additive: hello `minor` 5 → **6**, capability **`noteSource`**; `CONTRACT_VERSION` stays 1.0.0 as
+for minors 2..5; engine-api.json regenerated: 71 methods)
+- `play {e: 'on'|'off'|'pedal', from: {port, keyboard?, channel?}}`: the note's / pedal's source. `port` = the
+  controller's input id ('@kb' / '@ui' = the computer keys and the on-screen keys), `keyboard` = the device name,
+  `channel` 1..16 (absent = none). Without `from` a call is source-less, exactly as before.
+- `song {inputs: [{keyboard?, channel?}|null × 16]}` = `engine.setLayerInputs(list, {when})` (native-only method):
+  each layer's filter, as the controller resolved it. null / {} / junk = Any.
+- `engine.noteSources` (native-only property, shim-local): true once hello listed `noteSource`.
+- Methods doc: noteOn's `o.from`, noteOff / sustain `{from}`; the mock answers minor 6 with `noteSource`, nets sources
+  at note level, keeps `inputs` and ORs the pedals.
+
+**Native core** (`model/perform.cpp` "per-source notes")
+- With `from`, the controller no longer nets the sources; the engine does:
+  - **No filter on any layer** (every layer on Any): note-level netting across sources, which is what controller.js
+    heldCount / updatePedal did. The first source's note-on calls the unchanged `noteOnTouch`, the last source's
+    note-off the unchanged `noteOff`, and the sustain is the OR of the inputs' pedals through the unchanged `sustain`.
+    So the sound is bit for bit today's. Test `unit.kbd` "every layer on Any": a pad + a mono organ, two keyboards
+    sharing a note, two pedals, the computer keys, a second channel, rendered with `from` vs the controller's old
+    netted source-less calls: **L and R `memcmp`-identical** (2.0 s, 88 200 frames each).
+  - **A filter on some layer**: a source plays only the layers that accept it (`keyboard` empty or equal to the
+    source's name, and `channel` 0 or equal). A layer's voice of a note is one voice with its own holders: the same
+    note from a second accepting keyboard joins it (no re-strike), and only the last holder's note-off releases it,
+    so it never cuts itself off. A released note goes under **its own input's pedal only**; an input's pedal-up
+    releases what it holds (and, when the sustain as a whole goes up, what was pedaled under it before filters came
+    on). The pedal readout / pedal swell / quietFor follow the OR of the inputs.
+  - Switching between the two with notes held (a song change): voices started without filters take the note's
+    sources as their holders at the next filtered press; a switch to filtered releases notes pedaled under an input
+    whose pedal is already up. `unit.kbd` "filters switched on and off with notes held: nothing sticks".
+  - A duplicate note-on from the same source (the controller drops those, so one means a lost step, e.g. after a
+    restart) strikes again, as a source-less duplicate does. Panic clears every source's notes and pedals.
+  - The sleep queue carries the source (`SleepCall::src`), so a filtered call made while asleep replays in order.
+  - Interned sources / inputs (port + channel), at most 4096; past that a call plays source-less.
+  - Not covered: the native MIDI direct path (`midi route`, midi_route.cpp) still plays source-less (as Any). No JS
+    sends `midi route` today; if it is turned on later, it needs to pass `NoteFrom` too.
+- `unit.kbd` (11 cases): hello / schema; Any = legacy bit-exact; two inputs to their own layers (name, channel, the
+  computer keys on Any only); the same note on both keyboards; the pedal on one keyboard doesn't hold the other's;
+  unplug mid-note (the controller's releaseSource: note-offs, then the input's pedal up); a mono layer shared by two
+  keyboards; duplicate = re-strike; flips with notes held; an input's pedal up while the sustain held; panic.
+
+**Controller** (`controller.js`, the note path only)
+- `sourceMode()`: true when `engine.noteSources` (latched while anything is held or pedaled, so a hello that answers
+  mid-note never splits a note-on and its note-off across the two paths). Then `noteOnFrom` / `noteOffFrom` send
+  every source's call with `{from}` (still dropping a same-source duplicate), and `updatePedal` sends each input's
+  pedal change (`sustain(down, {from: {port, keyboard}})`); `status.pedal` stays the OR. MIDI channels go 0..15 →
+  1..16. The web engine keeps the old path (test: two keyboards, one note, two pedals → one noteOn, one sustain).
+- Layer filters (`applyLayerInputs`, called from `applySongLevel` and on every MIDI `devices` event; re-sent when
+  `noteSources` turns true): one entry per slot. A layer set to a keyboard Rig doesn't hear goes out as Any, so a
+  song never goes silent, with one warning per keyboard until it is back: not connected → "<name> isn't connected,
+  so the layers set to it play from any keyboard."; connected but not listened to (Keyboards & MIDI on First / one
+  device) → "Rig isn't listening to <name> … Choose All inputs …". The channel filter always applies. An unchanged
+  list is not re-sent.
+- `controller.keyboardRouting()` → `{available, inputs: [{name, listened}], mode: 'all'|'first'|'device'}` and a
+  `keyboard-routing` event for the pickers.
+
+**UI** (`views/edit/layer-input.js`, shared)
+- "Played from": Keyboard (Any keyboard, the connected keyboards, and a named one that isn't plugged in shown as
+  "<name> (not connected)") and Channel (Any channel, 1..16). Under Where it plays › Keyboard range (old layout) and
+  under Range › Octave (v6); the v6 Range row's changed dot counts both fields. A note says "Only FP-10 · channel 2
+  plays this sound.", or why it plays from any keyboard (marked `.warn`, the `--warn` token; the words carry it for
+  the colour-blind modes). Built only while `keyboardRouting().available`: in Chrome no row exists (DOM unchanged;
+  the purity checks of ui-v6 / ui-v6-edit allow the one new module request, as TOUCH's).
+- Tests: edit-v2 `slot` "KBD (D42) Played from" (none in Chrome; with `noteSources` the row appears under the range,
+  the not-connected choice and note, the Channel / Any writes); ui-v6-edit `kbd.tests.mjs` (Range); shell-unit
+  `kbd.test.mjs` (store, both controller paths, unplug, filters + warnings, song switch); unit
+  `engine-bridge/kbd.test.mjs` (contract, `from` on the wire, `setLayerInputs`, pedal OR, mock netting).
+
+**Measurements**
