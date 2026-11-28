@@ -102,6 +102,9 @@ class ReverbUnit final : public Unit {
 
   /** Control side, before the unit is attached: the first unit, active at once (Reverb.init). */
   void installInitial(ConvUnit *u);
+  /** INTERFACE-CHANGE(out-skeptic F1): control side, before the unit is attached: a unit parked in its render slot
+   *  (disconnected, silent), as the primary's idle slots are, so a later Reactivate of that slot finds its space. */
+  void installIdle(ConvUnit *u);
   /** Test/bench introspection. */
   const ConvUnit *slotUnit(unsigned s) const { return slots_[s].unit; }
   unsigned activeSlot() const { return active_; }

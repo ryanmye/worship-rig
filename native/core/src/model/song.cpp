@@ -311,8 +311,12 @@ std::uint32_t SongGraph::prepare(PatchSpec &&patch, std::uint32_t token) {
     const Channel &cur = slots_[i];
     if (!slotUsed(s)) continue;
     // same instrument with the same effective params -> keep the instance (audio.js:617)
+    // out-skeptic F2: and on the same output pair (as played: a pair the device lacks is Main). A reused strip
+    // changes pair at the commit with its old notes; a fresh one leaves them ringing out on the old pair, as a
+    // different instrument does. Everything on Main: always equal, so the reuse (and the render) is as before.
     if (cur.live && cur.cfg.instType == s.instType && cur.cfg.instId == s.instId &&
-        paramsMatch(m_.active_.slots[i], s)) {
+        paramsMatch(m_.active_.slots[i], s) &&
+        m_.effectivePair(m_.active_.slots[i].output) == m_.effectivePair(s.output)) {
       ps.kind = PlanSlot::Reuse;
       ps.reuseId = cur.id;
       continue;

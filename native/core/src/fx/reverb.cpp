@@ -210,6 +210,18 @@ void ReverbUnit::installInitial(ConvUnit *u) {
   start(s, 0.0, 0.0, u->predelay, -1);  // Reverb.init: setNow(out.gain, 1, 0)
 }
 
+void ReverbUnit::installIdle(ConvUnit *u) {
+  const unsigned s = u->slot < kReverbSlots ? u->slot : 0;
+  Slot &sl = slots_[s];
+  delete sl.unit;
+  sl.unit = u;
+  sl.connected = false;
+  sl.skipping = true;
+  sl.disconnectFrame = -1;
+  sl.silentFrames = static_cast<std::size_t>(-1) / 2;  // fresh state: nothing rings
+  setUnitPd(sl, u->predelay);                          // out gain stays 0 until a Reactivate starts it
+}
+
 void ReverbUnit::apply(const Command &c) {
   const std::uint16_t op = static_cast<std::uint16_t>(c.op);
   if (op == static_cast<std::uint16_t>(ReverbOp::AttachKernel)) {

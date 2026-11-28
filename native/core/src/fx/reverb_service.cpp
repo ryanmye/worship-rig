@@ -447,15 +447,21 @@ void ReverbPool::quietTick() {
 Unit *ReverbPool::buildReplica() const {  // INTERFACE-CHANGE(OUT) D42
   if (!unitBuilt_) return nullptr;
   auto *u = new ReverbUnit(sr_, m_.patch().reverb.returnGain);
-  if (active_ >= 0) {
-    const SlotMirror &s = slots_[active_];
+  // out-skeptic F1: every render slot that holds a space gets it, not only the active one. The pool reuses an idle
+  // slot with Reactivate (no kernel in the command); a copy that lacked that slot ignored it and kept playing the old
+  // space on its pair (song A's space, then B's, then A's again with a layer on Out 3-4: the pair played B's).
+  for (unsigned i = 0; i < kReverbSlots; ++i) {
+    const SlotMirror &s = slots_[i];
+    if (s.st == SlotState::Empty) continue;
     const auto it = pool_.find(s.key);
-    if (it != pool_.end() && it->second.first) {
-      auto *cu = new ConvUnit(it->second.first, sr_);
-      cu->slot = static_cast<unsigned>(active_);
-      cu->predelay = s.pdV[s.cur];
+    if (it == pool_.end() || !it->second.first) continue;
+    auto *cu = new ConvUnit(it->second.first, sr_);
+    cu->slot = i;
+    cu->predelay = s.pdV[s.cur];
+    if (static_cast<int>(i) == active_)
       u->installInitial(cu);
-    }
+    else
+      u->installIdle(cu);  // a fading space is parked too: its tail is not copied (the primary's carries it)
   }
   return u;
 }
