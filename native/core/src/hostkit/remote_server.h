@@ -35,7 +35,7 @@ struct StartOptions {
 struct ServerTimeouts {
   std::int64_t httpMs = 15000;     // a plain HTTP connection, start to finish
   std::int64_t longPollMs = 10000; // /api/state?since=… holds this long, then answers anyway
-  std::int64_t wsAuthMs = 5000;    // the first WebSocket message must authenticate
+  std::int64_t wsAuthMs = 5000;    // the first WebSocket message must authenticate (else close 4002, kCloseAuthTimeout)
   std::int64_t wsIdleMs = 60000;   // a WebSocket with no message at all (the page pings every 20 s)
   // new connections per IP (per IPv6 /64), skeptic-2 H1: a polling page opens one per request, so this only stops
   // fast reconnect churn. Loopback is exempt (a local process can do anything anyway) unless a test says otherwise.
@@ -63,6 +63,8 @@ class Server {
 
   /** A bus state from the main page; false when it is invalid (ignored). Wakes long-polls / WebSockets. */
   bool publishState(std::string_view json);
+  /** The main page went away (UI skeptic S6): the view goes back to "not ready" (Service::clearState). */
+  void clearState();
   void newCode();
   void forgetAll();
   /**
@@ -70,6 +72,13 @@ class Server {
    * "qr":{…}}. pairingSec: seconds left to pair a phone (0 = closed: press New code).
    */
   std::string infoJson();
+
+  /**
+   * WebSocket close codes the page acts on: 4001 = the token is unknown (wrong, forgotten, evicted): pair again;
+   * 4002 = no auth message in time (a slow network, iOS suspending the page): just reconnect (UI skeptic S5).
+   */
+  static constexpr std::uint16_t kCloseNotPaired = 4001;
+  static constexpr std::uint16_t kCloseAuthTimeout = 4002;
 
   /** Connection limits (tests read them). */
   static constexpr int kMaxClients = 16;

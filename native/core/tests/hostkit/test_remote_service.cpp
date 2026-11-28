@@ -284,6 +284,26 @@ TEST_SUITE("hostkit-remote-service") {
     CHECK(r.svc.viewJson().find(R"("song":null)") != std::string::npos);
   }
 
+  TEST_CASE("clearState (UI skeptic S6): not ready again, seq advances, commands refused until the next state") {
+    Rig r;
+    const std::string tok = r.pairOk();
+    r.svc.clearState();  // nothing to clear: no change
+    CHECK(r.svc.viewJson() == R"({"seq":0,"ready":false})");
+    REQUIRE(r.svc.setState(state(R"(,"locked":true)")));
+    CHECK(r.svc.seq() == 1);
+    r.svc.clearState();
+    CHECK_FALSE(r.svc.hasState());
+    CHECK(r.svc.viewJson() == R"({"seq":2,"ready":false})");
+    CHECK(r.svc.command(tok, cmd("nextSong", "c1")).error == "not-ready");  // not acked and dropped
+    CHECK(r.svc.command(tok, cmd("panic", "c2")).ok);                       // PANIC always goes
+    r.svc.clearState();
+    CHECK(r.svc.seq() == 2);  // already cleared
+    REQUIRE(r.svc.setState(state(R"(,"locked":true)")));  // the same state as before the clear: still a change
+    CHECK(r.svc.seq() == 3);
+    CHECK(r.svc.viewJson().find(R"({"seq":3,"ready":true,"song":"Goodness of God")") == 0);
+    CHECK(r.svc.command(tok, cmd("nextSong", "c3")).error == "locked");
+  }
+
   TEST_CASE("commands: mapping to bus commands with via remote") {
     Rig r;
     const std::string tok = r.pairOk();
@@ -347,7 +367,7 @@ TEST_SUITE("hostkit-remote-service") {
     CHECK(r.svc.command("", cmd("panic", "x")).status == 401);
     CHECK(r.svc.command(std::string(32, '0'), cmd("panic", "x")).status == 401);
     const std::string tok = r.pairOk();
-    CHECK(r.svc.command(tok, "nope").status == 400);  // takes a token from the bucket too
+    CHECK(r.svc.command(tok, "nope").status == 400);
     CommandResult badId = r.svc.command(tok, R"({"cmd":"panic","id":"<b>"})");
     CHECK(badId.status == 400);
     CHECK(badId.error == "bad-id");
@@ -358,11 +378,25 @@ TEST_SUITE("hostkit-remote-service") {
     CHECK(r.svc.command(tok, R"({"cmd":"panic","id":"z","x":[[[[[1]]]]]})").error == "bad-id");  // too deep
     r.t += 3000;
     int ok = 0;
-    for (int i = 0; i < 10; ++i) ok += r.svc.command(tok, cmd("panic", "r" + std::to_string(i))).status == 200;
+    for (int i = 0; i < 10; ++i) ok += r.svc.command(tok, cmd("nextSong", "r" + std::to_string(i))).status == 200;
     CHECK(ok == 3);
-    CHECK(r.svc.command(tok, cmd("panic", "rx")).error == "rate-limited");
+    CommandResult limited = r.svc.command(tok, cmd("nextSong", "rx"));
+    CHECK(limited.status == 429);
+    CHECK(limited.error == "rate-limited");
+    CHECK(limited.replyJson == R"({"id":"rx","ok":false,"error":"rate-limited"})");  // the page knows which press
+    // UI skeptic N1: PANIC is exempt from the per-token bucket (idempotent; it must get through after a burst)
+    for (int i = 0; i < 5; ++i) {
+      CommandResult p = r.svc.command(tok, cmd("panic", "p" + std::to_string(i)));
+      CHECK(p.status == 200);
+      CHECK(p.ok);
+      REQUIRE(p.bus);
+      CHECK(*p.bus == R"({"v":1,"type":"panic","via":"remote"})");
+    }
+    CHECK(r.svc.command(tok, cmd("prevSong", "ry")).error == "rate-limited");  // and it used none of the bucket
+    // a repeated id is answered from the first result without touching the bucket either
+    CHECK(r.svc.command(tok, cmd("nextSong", "r0")).repeated);
     r.t += 1000;
-    CHECK(r.svc.command(tok, cmd("panic", "ry")).ok);
+    CHECK(r.svc.command(tok, cmd("nextSong", "rz")).ok);
   }
 
   TEST_CASE("dedupe: 30 s and 64 ids per token") {

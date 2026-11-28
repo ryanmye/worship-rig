@@ -285,6 +285,14 @@ bool Server::publishState(std::string_view json) {
   return ok;
 }
 
+void Server::clearState() {
+  {
+    std::lock_guard<std::mutex> g(mu_);
+    svc_.clearState();
+  }
+  wake();  // pushViews() sends the "not ready" view to every WebSocket and long poll
+}
+
 void Server::newCode() {
   {
     std::lock_guard<std::mutex> g(mu_);
@@ -394,7 +402,7 @@ void Server::loopOnce() {
     if (epoch != seenForgetEpoch_) {
       seenForgetEpoch_ = epoch;
       for (auto &c : clients_) {
-        if (c->ws && c->authed) wsClose(*c, 4001, "not-paired");
+        if (c->ws && c->authed) wsClose(*c, kCloseNotPaired, "not-paired");
         if (c->polling) {
           c->polling = false;
           respond(*c, 401, "application/json", "{\"error\":\"not-paired\"}");
@@ -412,7 +420,7 @@ void Server::loopOnce() {
         continue;
       }
       if (c->ws) {
-        if (!c->authed && t - c->openedAt > to_.wsAuthMs) wsClose(*c, 4001, "auth timeout");
+        if (!c->authed && t - c->openedAt > to_.wsAuthMs) wsClose(*c, kCloseAuthTimeout, "auth timeout");
         else if (t - c->since > to_.wsIdleMs) wsClose(*c, 1001, "idle");
       } else if (c->polling) {
         if (t >= c->pollDeadline) {
@@ -747,7 +755,7 @@ void Server::onWs(Client &c) {
             view = svc_.viewJson();
             c.sentSeq = svc_.seq();
           }
-          if (!valid) return wsClose(c, 4001, "not-paired");
+          if (!valid) return wsClose(c, kCloseNotPaired, "not-paired");
           c.authed = true;
           c.token = tok;
           wsSend(c, view);
@@ -763,7 +771,7 @@ void Server::onWs(Client &c) {
           r = svc_.command(c.token, ev.payload);
           if (r.bus) pending_.push_back(*r.bus);
         }
-        if (r.status == 401) return wsClose(c, 4001, "not-paired");
+        if (r.status == 401) return wsClose(c, kCloseNotPaired, "not-paired");
         wsSend(c, r.replyJson);
         break;
       }
@@ -785,7 +793,7 @@ void Server::dropStaleTokens() {
     }
   }
   for (Client *c : gone) {
-    if (c->ws) wsClose(*c, 4001, "not-paired");
+    if (c->ws) wsClose(*c, kCloseNotPaired, "not-paired");
     else {
       c->polling = false;
       respond(*c, 401, "application/json", "{\"error\":\"not-paired\"}");

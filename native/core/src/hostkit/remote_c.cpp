@@ -77,6 +77,13 @@ extern "C" int rig_remote_publish_state(rig_remote *r, const char *json, size_t 
   }
 }
 
+extern "C" void rig_remote_clear_state(rig_remote *r) {
+  try {
+    if (r) r->server.clearState();
+  } catch (...) {
+  }
+}
+
 extern "C" char *rig_remote_info_json(rig_remote *r) {
   try {
     return r ? dup(r->server.infoJson()) : nullptr;

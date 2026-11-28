@@ -2,7 +2,8 @@
 // app/remote/index.html (test/phase2/remote) and for trying the page from a phone on Linux. The main page's side is
 // stdin / stdout, one line each:
 //   in:  state <bus state json>   publish a state          out: ready <port>          listening
-//        code                     roll the pairing code         cmd <bus command json>  a command for the main page
+//        clear                    the main page went away       cmd <bus command json>  a command for the main page
+//        code                     roll the pairing code
 //        forget                   end every pairing             info <info json>        after `info`, and on changes
 //        info                     print the info JSON
 //        stop                     stop and exit
@@ -74,6 +75,8 @@ int main(int argc, char **argv) {
   for (std::string line; std::getline(std::cin, line);) {
     if (line.rfind("state ", 0) == 0) {
       if (!server.publishState(line.substr(6))) out("error invalid state");
+    } else if (line == "clear") {
+      server.clearState();
     } else if (line == "code") {
       server.newCode();
     } else if (line == "forget") {

@@ -44,10 +44,18 @@ RIG_HOSTKIT_API void rig_remote_stop(rig_remote *r);
 
 /** The main page's bus `state` JSON (rig_bus_check_state's rules). 1 = taken, 0 = invalid (ignored). */
 RIG_HOSTKIT_API int rig_remote_publish_state(rig_remote *r, const char *json, size_t len);
+/**
+ * The main page went away (a reload, a navigation, the WebContent process crashed): forget its state. Phones show
+ * "Waiting for the Mac" and every command but PANIC answers 'not-ready' until the next rig_remote_publish_state.
+ */
+RIG_HOSTKIT_API void rig_remote_clear_state(rig_remote *r);
 
 /**
- * {"on":bool,"port":n,"code":"123456","paired":n,"pausedSec":n,"addresses":[{"name":"en0","ip":"192.168.1.20"}],
- *  "url":"http://…/"|null,"pairUrl":"http://…/#p=123456"|null,"qr":{"size":n,"modules":"0101…"}|null}
+ * {"on":bool,"port":n,"code":"123456","paired":n,"pausedSec":n,"pairingSec":n,
+ *  "addresses":[{"name":"en0","ip":"192.168.1.20"}],"url":"http://…/"|null,"pairUrl":"http://…/#p=123456"|null,
+ *  "qr":{"size":n,"modules":"0101…"}|null}
+ * pausedSec: pairing paused after too many wrong codes (0 = not paused). pairingSec: seconds left in the pairing
+ * window (0 = closed: rig_remote_new_code opens it again). url / pairUrl / qr use the first address (en0 first).
  */
 RIG_HOSTKIT_API char *rig_remote_info_json(rig_remote *r);
 RIG_HOSTKIT_API void rig_remote_new_code(rig_remote *r);

@@ -281,8 +281,16 @@ bool Service::setState(std::string_view json) {
   return true;
 }
 
+void Service::clearState() {
+  if (!hasState_) return;
+  hasState_ = false;
+  locked_ = false;
+  viewBody_.clear();  // the next state differs from "", so it bumps seq again
+  ++seq_;
+}
+
 std::string Service::viewJson() const {
-  if (!hasState_) return "{\"seq\":0,\"ready\":false}";
+  if (!hasState_) return "{\"seq\":" + std::to_string(seq_) + ",\"ready\":false}";
   return "{\"seq\":" + std::to_string(seq_) + "," + viewBody_ + "}";
 }
 
@@ -304,11 +312,7 @@ CommandResult Service::command(std::string_view token, std::string_view bodyJson
     r.error = "not-paired";
     return finish(nullptr, "", r);
   }
-  if (!take(t->bucket, lim_.cmdRatePerSec, lim_.cmdBurst)) {
-    r.status = 429;
-    r.error = "rate-limited";
-    return finish(nullptr, "", r);
-  }
+  // the body is at most 1 KB (the server's cap), so it is parsed before the bucket: PANIC must be known to skip it
   ParseResult p = jsonParse(decodeUtf8(bodyJson), 4);
   const JVal *cmd = p.ok && !p.tooDeep && p.value.type == JVal::Obj ? p.value.get("cmd") : nullptr;
   const JVal *idv = p.ok && !p.tooDeep && p.value.type == JVal::Obj ? p.value.get("id") : nullptr;
@@ -328,6 +332,14 @@ CommandResult Service::command(std::string_view token, std::string_view bodyJson
       r.replyJson = s.second.second;
       return r;
     }
+  }
+  // PANIC skips the per-token bucket: it is idempotent and must get through right after a burst of taps (UI skeptic
+  // N1). The per-IP request limit still bounds it. The reply carries the id, so the page knows which press it was.
+  const bool isPanic = cmd && cmd->type == JVal::Str && cmd->str == "panic";
+  if (!isPanic && !take(t->bucket, lim_.cmdRatePerSec, lim_.cmdBurst)) {
+    r.status = 429;
+    r.error = "rate-limited";
+    return finish(nullptr, id, r);
   }
   if (!(cmd && cmd->type == JVal::Str && isPageCommand(cmd->str))) {
     r.status = 400;

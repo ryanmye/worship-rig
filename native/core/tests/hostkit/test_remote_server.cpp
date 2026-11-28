@@ -317,6 +317,54 @@ TEST_SUITE("hostkit-remote-server") {
     CHECK(bodyOf(get(f.port(), "/api/state?since=1", tok)).find(R"("seq":2)") == 1);  // behind: answered at once
   }
 
+  TEST_CASE("clearState (UI skeptic S6): WebSockets and long polls get the not-ready view; commands not-ready") {
+    Fixture f;
+    const std::string tok = f.pair();
+    REQUIRE(f.server.publishState(state()));
+    const int fd = connectTo(f.port());
+    sendAll(fd, "GET /ws HTTP/1.1\r\nHost: 127.0.0.1:8450\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n");
+    std::string in = readUntil(fd, "\r\n\r\n");
+    sendAll(fd, frame("{\"auth\":\"" + tok + "\"}"));
+    in += readUntil(fd, "Way Maker");
+    std::string polled;
+    std::thread t([&] { polled = get(f.port(), "/api/state?since=1", tok); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    f.server.clearState();
+    t.join();
+    CHECK(bodyOf(polled) == R"({"seq":2,"ready":false})");
+    in += readUntil(fd, "\"ready\":false");
+    auto texts = serverTexts(in);
+    REQUIRE(texts.size() == 2);
+    CHECK(texts[1] == R"({"seq":2,"ready":false})");
+    CHECK(bodyOf(post(f.port(), "/api/cmd", R"({"cmd":"nextSong","id":"k1"})", tok))
+          == R"({"id":"k1","ok":false,"error":"not-ready"})");
+    // a not-ready page long-polls with since=<its seq> (UI skeptic S2): held, then answered by the next state
+    std::int64_t took = 0;
+    std::thread t2([&] {
+      const std::int64_t t0 = nowMs();
+      polled = get(f.port(), "/api/state?since=2", tok);
+      took = nowMs() - t0;
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    REQUIRE(f.server.publishState(state()));
+    t2.join();
+    CHECK(took >= 150);
+    CHECK(bodyOf(polled).find(R"({"seq":3,"ready":true,"song":"Way Maker")") == 0);
+    close(fd);
+  }
+
+  TEST_CASE("C API: rig_remote_clear_state") {
+    rig_remote *r = rig_remote_create(nullptr, nullptr, nullptr);
+    REQUIRE(r);
+    rig_remote_clear_state(r);  // not started, no state: harmless
+    rig_remote_clear_state(nullptr);
+    const std::string s = state();
+    CHECK(rig_remote_publish_state(r, s.data(), s.size()) == 1);
+    rig_remote_clear_state(r);
+    rig_remote_destroy(r);
+  }
+
   TEST_CASE("WebSocket: upgrade, auth, view pushes, commands and acks, ping, forgetAll closes it") {
     Fixture f;
     const std::string tok = f.pair();
@@ -375,7 +423,11 @@ TEST_SUITE("hostkit-remote-server") {
     };
     CHECK(closeCode("", frame("{\"auth\":\"" + std::string(32, 'a') + "\"}")) == 4001);
     CHECK(closeCode("", frame("not json")) == 4001);
-    CHECK(closeCode("", "") == 4001);  // nothing within wsAuthMs
+    // nothing within wsAuthMs: 4002, not 4001, so a paired phone that was only slow reconnects instead of being told
+    // to pair again (UI skeptic S5)
+    CHECK(closeCode("", "") == 4002);
+    CHECK(Server::kCloseAuthTimeout == 4002);
+    CHECK(Server::kCloseNotPaired == 4001);
     const std::string tok = f.pair();
     CHECK(closeCode("", frame("{\"auth\":\"" + tok + "\"}") + frame("x", 0x82)) == 1003);
     CHECK(closeCode("", frame(std::string(5000, 'a'))) == 1009);

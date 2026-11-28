@@ -101,9 +101,18 @@ class Service {
    * false) and the last good one stays. The view's seq advances only when what the page shows changed.
    */
   bool setState(std::string_view busStateJson);
+  /**
+   * The main page went away (reload, navigation, WebContent crash; UI skeptic S6): back to "not ready" until the new
+   * page publishes, so phones show "Waiting for the Mac" and commands other than PANIC answer 'not-ready' instead of
+   * being acked and dropped. seq advances, so long polls and WebSockets get the change.
+   */
+  void clearState();
   bool hasState() const { return hasState_; }
   std::uint64_t seq() const { return seq_; }
-  /** {"seq":n,"ready":bool,"song":…,"snapshot":…,"snapshotN":…,"snapshotCount":n,"droneOn":b,"locked":b,"audio":…} */
+  /**
+   * {"seq":n,"ready":false} with no state, else
+   * {"seq":n,"ready":true,"song":…,"snapshot":…,"snapshotN":…,"snapshotCount":n,"droneOn":b,"locked":b,"audio":…}
+   */
   std::string viewJson() const;
 
   // ---- commands
