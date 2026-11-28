@@ -23,13 +23,13 @@ function nativeRig(config) {
   return win.rig;
 }
 
-async function setup({ rig, nav = null } = {}) {
+async function setup({ rig, nav = null, recorder = null } = {}) {
   const store = makeStore();
   const engine = fakeEngine();
   const midi = new MidiInput({ nav: null, warn: () => {} });
   midi.access = {};
   const doc = fakeDoc();
-  const ctl = createController({ store, engine, midi, recorder: null, doc, nav, win: new EventTarget(), rig,
+  const ctl = createController({ store, engine, midi, recorder, doc, nav, win: new EventTarget(), rig,
     timers: fakeTimers(), now: () => 0, locks: null, heartbeat: false, indexedDB: null });
   await ctl.start();
   return { store, engine, ctl, doc };
@@ -131,4 +131,50 @@ test('Chrome unchanged: no window.rig, no __rigShell from the controller', async
   const { ctl } = await setup({ rig: null });
   assert.equal(globalThis.__rigShell, undefined);
   ctl.dispose();
+});
+
+test('native (lane N5): ⌘E ⌘R ⌘⇧F are left to the menu too once rig.menuOwnsShortcuts; ⌘←/⌘→ stay the page’s',
+  async () => {
+    const on = await setup({ rig: nativeRig({ platform: 'macos', menuOwnsShortcuts: true }) });
+    for (const k of [{ key: 'e', code: 'KeyE' }, { key: 'r', code: 'KeyR' }, { key: 'F', code: 'KeyF', shiftKey: true }]) {
+      const ev = key(on.doc, 'keydown', { ...k, metaKey: true });
+      assert.equal(ev.defaultPrevented, false, `⌘${k.key} left to the native menu`);
+    }
+    assert.equal(on.store.get().settings.view !== 'edit', true, '⌘E did not toggle the view in the page');
+    const right = key(on.doc, 'keydown', { key: 'ArrowRight', code: 'ArrowRight', metaKey: true });
+    assert.equal(right.defaultPrevented, true, '⌘→ is the page’s (the menu only shows it)');
+    on.ctl.dispose();
+  });
+
+test('native (lane N5): the quit path through 35-app.js: quitQuery, then quitStop waits for the recorder', async () => {
+  const rig = nativeRig({ platform: 'macos', menuOwnsShortcuts: true, keepsAwake: true });
+  const shell = globalThis.__rigShell;
+  let stops = 0;
+  const recorder = {
+    isRecording: false,
+    async stop() {
+      stops++;
+      await tick();
+      this.isRecording = false;
+      return { path: '/rec/take.wav' };
+    },
+  };
+  const { ctl, store } = await setup({ rig, recorder });
+  assert.equal(typeof shell.stopRecording, 'function', 'merged for the native shell');
+  assert.deepEqual(JSON.parse(shell.quitQuery()), { hooked: true, recording: false, library: null });
+  store.set('song.tempo', 97);
+  await tick();
+  recorder.isRecording = true;
+  const q = JSON.parse(shell.quitQuery());
+  assert.equal(q.recording, true);
+  assert.equal(typeof q.library, 'string');
+  assert.ok(q.library.length > 2);
+  assert.deepEqual(JSON.parse(await shell.quitStop(1000)), { stopped: true, recording: false });
+  assert.equal(stops, 1);
+  assert.deepEqual(JSON.parse(await shell.quitStop(1000)), { stopped: true, recording: false }, 'nothing to stop');
+  assert.equal(stops, 1);
+  ctl.dispose();
+  assert.equal(shell.stopRecording, undefined, 'removed with the controller’s other members');
+  assert.deepEqual(JSON.parse(await shell.quitStop(50)), { stopped: false, recording: false,
+    error: 'no stopRecording' });
 });

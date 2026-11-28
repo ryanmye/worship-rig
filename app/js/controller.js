@@ -3867,6 +3867,12 @@ export function createController(o) {
       recording: () => !!(recorder && recorder.isRecording),
       library: () => (secondary || store.pristine ? null : libraryJSON()), // round2-shell #2 (see backupNow)
     };
+    // lane N5: the native shell's "Stop Recording and Quit" waits on this (recorder.stop() resolves once the core has
+    // closed the WAV) before it lets the app quit. Electron's main.js closes its own streams, so its hook is unchanged.
+    if (nativeShell && !isElectron) {
+      hook.stopRecording = () => (recorder && recorder.isRecording && typeof recorder.stop === 'function'
+        ? recorder.stop() : null);
+    }
     if (isElectron) {
       globalThis.__rigShell = hook;
     } else if (nativeShell && globalThis.__rigShell && typeof globalThis.__rigShell === 'object') {
