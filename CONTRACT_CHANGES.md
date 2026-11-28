@@ -11516,7 +11516,8 @@ not touched.
   pairing answered < 1.5 s, a v1 WebSocket reconnect with PANIC and a v2 reconnect with PANIC < 2.5 s each; the
   partial head closed at 3 s; S5-1 `removed` / `forgotten` / `not-paired`; N5-4; B5-2 sessions). The reviewer's
   poc5 on this tree: every mode answers a newcomer at once (was 14.8 s), case variants 404, the removed token's
-  close says `removed`. Node: test/unit/remote 101 (round5.test.mjs 6); remote-full 9/9.
+  close says `removed`. Node: test/unit/remote 121 after step 8 (round5.test.mjs 6); remote-full 9/9;
+  ui-v6 98/98.
 - **Follow-ups (coordinator, after step 8):**
   - `act revert` on the H-v2 Perform: `views/perform.js` (H-v2, the Mac's default) now calls
     `ctx.onBaselineChange()` whenever it takes its Revert snapshot, and returns `revert()` → boolean. So
