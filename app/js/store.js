@@ -1063,6 +1063,8 @@ function defaultStorage() {
   return memoryStorage();
 }
 
+/** D49: the ids a remote may hand withIds() (defaultIdGen's are `<prefix>_` + 14 base-36 characters). */
+const WITH_IDS_RE = /^(song|set)_[a-z0-9]{6,24}$/;
 let idCounter = 0;
 function defaultIdGen(prefix) {
   idCounter = (idCounter + 1) % 1296;
@@ -1084,6 +1086,8 @@ function defaultIdGen(prefix) {
  * @param {Function|null} [opts.requestIdle]  requestIdleCallback (default global if present)
  * @param {(msg:string)=>void} [opts.warn]
  * @param {boolean} [opts.autoFlush=true]  persist on pagehide / visibility hidden (browser only)
+ * @param {boolean} [opts.mirror=false]  full remote (D49, REMOTE-FULL §4.3): a read mirror of another store's library;
+ *   never persists, and takes that store's patches through applyMirror()
  */
 export function createStore(opts = {}) {
   const storage = opts.storage || defaultStorage();
@@ -1091,7 +1095,20 @@ export function createStore(opts = {}) {
   const key = opts.key || STORAGE_KEY;
   const debounceMs = opts.debounceMs ?? 300;
   const factory = opts.factory || FACTORY_SONGS;
-  const idGen = opts.idGen || defaultIdGen;
+  const baseIdGen = opts.idGen || defaultIdGen;
+  // full remote (D49, REMOTE-FULL §4.3): withIds() hands the helpers the ids a remote minted, so the remote's mirror
+  // and this store give the new song / setlist the same id. null = mint as usual.
+  let idQueue = null;
+  function idGen(prefix) {
+    if (!idQueue) return baseIdGen(prefix);
+    const id = idQueue.shift();
+    if (typeof id !== 'string' || !id.startsWith(`${prefix}_`)) throw new RangeError(`withIds: no ${prefix} id given`);
+    if ((state.songs && hasOwn(state.songs, id)) || (state.setlists && hasOwn(state.setlists, id))) {
+      throw new RangeError(`withIds: ${id} exists`);
+    }
+    return id;
+  }
+  const mirror = opts.mirror === true;
   const timers = opts.timers || { setTimeout: (...a) => globalThis.setTimeout(...a), clearTimeout: (id) => globalThis.clearTimeout(id) };
   const requestIdle = opts.requestIdle !== undefined ? opts.requestIdle : typeof globalThis.requestIdleCallback === 'function' ? globalThis.requestIdleCallback.bind(globalThis) : null;
   const warn = opts.warn || ((m) => console.warn(`[store] ${m}`));
@@ -1528,6 +1545,7 @@ export function createStore(opts = {}) {
     if (persistTimer !== null) timers.clearTimeout(persistTimer);
     persistTimer = null;
     if (!dirty) return true;
+    if (mirror) return false; // D49: a mirror is never saved
     if (readOnlyReason !== null) return false; // dirty stays; written after allowOverwrite()/setReadOnly(false)
     clearRetry();
     const json = JSON.stringify(persisted()); // U7a: never a trial song
@@ -1591,7 +1609,7 @@ export function createStore(opts = {}) {
   }
   function schedulePersist() {
     dirty = true;
-    if (readOnlyReason !== null) return;
+    if (readOnlyReason !== null || mirror) return; // D49: a mirror is never saved
     if (persistTimer !== null) timers.clearTimeout(persistTimer);
     persistTimer = timers.setTimeout(() => {
       persistTimer = null;
@@ -2494,6 +2512,76 @@ export function createStore(opts = {}) {
       if (v.segs[0] === 'settings' && DEVICE_BLOCK_SETTINGS.includes(v.segs[1])) noteDeviceWrites(prev, state); // DS1
       changed(paths);
       if (re) emitSlotMap(sid, re.order);
+      return true;
+    },
+
+    /**
+     * Full remote (D49, REMOTE-FULL §4.3): the canonical form of a set() path, i.e. what it resolves to now:
+     * current-song aliases (`slots.1.gain`, `master.volume`, `drone.*`, `song.*`, PARAMS paths) become
+     * `songs.<id>.…`. A remote sends only canonical paths, so a write lands on the song it was made on even if the
+     * Mac switched songs meanwhile. The same rule set() applies (resolvePath); validation may still refuse the write.
+     * @param {string} path
+     * @returns {string|null} null when the path does not resolve (no current song for an alias, a reserved key)
+     */
+    canonicalPath(path) {
+      const segs = resolvePath(path);
+      return segs ? segs.join('.') : null;
+    },
+    /**
+     * Full remote (D49): run a store helper (addSong, duplicateSong, addSetlist, …) with the new ids a remote minted
+     * for it, in order, so its mirror and this store agree on them. Each id must match `<prefix>_[a-z0-9]{6,24}`, be
+     * unique and be new here; a helper that asks for an id of another kind, or for more ids than given, throws
+     * before it writes (every helper mints first). Ids left over are ignored.
+     * @template T
+     * @param {string[]} ids
+     * @param {() => T} fn
+     * @returns {T}
+     * @throws {RangeError} a bad, repeated or existing id
+     */
+    withIds(ids, fn) {
+      if (!Array.isArray(ids) || ids.length > 8) throw new RangeError('withIds: ids must be an array of up to 8');
+      const seen = new Set();
+      for (const id of ids) {
+        if (typeof id !== 'string' || !WITH_IDS_RE.test(id) || seen.has(id)) throw new RangeError('withIds: bad id');
+        if (hasOwn(state.songs, id) || hasOwn(state.setlists, id)) throw new RangeError(`withIds: ${id} exists`);
+        seen.add(id);
+      }
+      if (idQueue) throw new RangeError('withIds: nested');
+      idQueue = ids.slice();
+      try {
+        return fn();
+      } finally {
+        idQueue = null;
+      }
+    },
+    /**
+     * Full remote (D49): take another store's changes as they are, on a store created with `{mirror:true}`: raw
+     * writes of canonical paths (no validation and none of set()'s side effects, since the patch already carries
+     * their results), then one notification. `set` entries are `[path, value]`; `del` lists paths to remove.
+     * @param {Array<[string, *]>} set
+     * @param {string[]} [del]
+     * @returns {boolean} true when the state changed
+     */
+    applyMirror(set, del = []) {
+      if (!mirror) {
+        warn('applyMirror: not a mirror store');
+        return false;
+      }
+      const paths = [];
+      const one = (path, value) => {
+        const segs = typeof path === 'string' && path ? path.split('.') : null;
+        if (!segs || segs.some((sg) => !sg || isReservedKey(sg))) {
+          warn(`applyMirror: bad path "${path}"`);
+          return;
+        }
+        if (value !== undefined && deepEqual(getIn(state, segs), value)) return;
+        if (value === undefined && getIn(state, segs) === undefined) return;
+        paths.push(put(segs, value));
+      };
+      for (const e of Array.isArray(set) ? set : []) if (Array.isArray(e)) one(e[0], e[1] === undefined ? null : e[1]);
+      for (const p of Array.isArray(del) ? del : []) one(p, undefined);
+      if (!paths.length) return false;
+      changed(paths, { seed: true }); // the Mac's own meta.edited comes in its patches
       return true;
     },
 
