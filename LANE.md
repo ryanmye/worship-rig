@@ -9,25 +9,27 @@ Chrome hides the pickers (capability `outputs`). Everything on Main = bit-for-bi
 branch lane-out from origin/v2-native 58251182. Spec: native/docs/lanes/IO-2.0.md "Lane OUT".
 
 ## Checklist
-- [ ] 0. Read spec, D42, code; design (below)
-- [ ] 1. Core graph: bank unit slots, Op::OutputPair, per-pair sums/sends/fx/master, N-channel output, click pair,
+- [x] 0. Read spec, D42, code; design (below)
+- [x] 1. Core graph: bank unit slots, Op::OutputPair, per-pair sums/sends/fx/master, N-channel output, click pair,
       meter/recorder see the sum
-- [ ] 2. Core model: requested/effective pairs (patch `slots[i].output`, `drone.output`), device pairs, fan-out of fx
+- [x] 2. Core model: requested/effective pairs (patch `slots[i].output`, `drone.output`), device pairs, fan-out of fx
       commands to live banks (+ Owned clones), bank provision (replicas + resync) / deprovision (quiet), warning
-- [ ] 3. Bridge: `song {outputs}`, click `output` pair numbers, patch parse, hello minor + cap `outputs`; engine
+- [x] 3. Bridge: `song {outputs}`, click `output` pair numbers, patch parse, hello minor + cap `outputs`; engine
       channels up to 16; RIG_MAX_OUTPUT_CHANNELS 16
-- [ ] 4. ctest: default path bit-exact, sum = normal mix (1e-5), fallback + warning, click pair, bank lifecycle, CPU
-- [ ] 5. Mac host: open min(device channels, 16) (rig_apple_audio.c); Swift untouched if possible
-- [ ] 6. Contract spec + regenerate json + version bump; mock-native; bridge-engine shim
-- [ ] 7. Store (slot/drone output, settings.outputNames, click pair), controller (live edits, capability), UI
+- [~] 4. ctest: default path bit-exact, sum = normal mix (1e-5), fallback + warning, click pair, bank lifecycle, CPU
+- [x] 5. Mac host: open min(device channels, 16) (rig_apple_audio.c); Swift untouched if possible
+- [x] 6. Contract spec + regenerate json + version bump; mock-native; bridge-engine shim
+- [x] 7. Store (slot/drone output, settings.outputNames, click pair), controller (live edits, capability), UI
       (slot panel row, drone row, settings names + click pairs), tests
-- [ ] 8. Docs: CONTRACT_CHANGES "OUT" with numbers, MAC_CHECK step 4 item, fixtures byte-identical check
+- [~] 8. Docs: CONTRACT_CHANGES "OUT" with numbers, MAC_CHECK step 4 item, fixtures byte-identical check
 - [ ] 9. Gates (gates.mjs): fixtures, ctest g++/clang-20 -Werror/ASan, shell-unit, unit, native-shell, settings,
       ui-core, ui-v6, ui-v6-edit, edit-v2, migration-1x
 - [ ] 10. Final report here
 
 ## Next step
-1. core graph
+4/9. g++ rebuild (rig_engine.h comment) + rerun outputs/core2b/conformance; fixtures cmp vs base renders
+(/home/claude/scratch/out/base-renders, rig_render of 58251182); clang-20 -Werror + ASan builds; JS gates by area
+(orchestrator 2026-11-28: shell-unit, unit, settings, edit-v2, native-shell?; no UI suite for untouched views).
 
 ## Design (decided)
 - Pair index in the core: 0 = Main (ch 1–2), p = channels 2p+1..2p+2, p < kPairs = 8. Stored song value = p + 1.
@@ -46,5 +48,12 @@ branch lane-out from origin/v2-native 58251182. Spec: native/docs/lanes/IO-2.0.m
 - Click: ClickRoute aux bits 8..15 = pair (bit 0 still = not Main); `click {output: 'main'|'aux'|n}`.
 
 ## Findings / notes
+- Sum identity first failed (|diff| 0.01): a bank built at commit missed the commit's FX ramps (primaries ramp,
+  bank stepped). Fixed by provisioning banks at `prepare`: L/R max |main + out34 − normal| = 4.8e-7.
+- CPU (g++ release, loaded box): 8 saw slots + sends, Main only 27 ms per audio s; +27..29 ms per extra pair
+  (about one more FX chain each; ≈2.9 % of one core).
+- unit.core2b checked minor == 5: same fix as lane KBD (>= 5). unit.core3 tick gap failed under load (rerun quiet).
+- params_gen.inc carries contractVersion in a comment: regenerated (1.1.0).
+- No ccache on this box (orchestrator asked to use it): builds are plain.
 
 ## Open questions

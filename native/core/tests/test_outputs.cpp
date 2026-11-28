@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "doctest.h"
+#include "fx/reverb_unit.h"
 #include "helpers.h"
 
 using namespace rigtest;
@@ -265,5 +266,15 @@ TEST_SUITE("outputs") {
             << " ms => per extra pair ~" << (seven - base) / 7 * 1e3 << " ms (" << (seven - base) / 7 * 100
             << " % of one core)");
     CHECK(seven > 0);
+  }
+
+  TEST_CASE("memory: a bank's reverb copy holds one convolver state of the active space (printed)") {
+    for (double size : {0.3, 0.5, 1.0}) {
+      auto k = rig::fx::ReverbKernel::build(kSr, 7, size, 0.5);
+      rig::fx::ConvUnit u(k, kSr);
+      MESSAGE("reverb size " << size << ": IR " << k->length / kSr << " s, kernel (shared) "
+                             << k->bytes() / 1048576.0 << " MB, a bank's state " << u.bytes() / 1048576.0 << " MB");
+      CHECK(u.bytes() > 0);
+    }
   }
 }

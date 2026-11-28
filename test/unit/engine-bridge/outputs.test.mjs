@@ -14,7 +14,7 @@ test('contract: song takes outputs (minor 7), setOutputs / outputPairs are nativ
   assert.equal(song.args.outputs, '{slots?, drone?}?');
   assert.ok(song.maps.includes('setOutputs'));
   assert.ok(song.order.includes('outputs'));
-  assert.equal(click.args.output, "'main'|'aux'|int?");
+  assert.equal(click.args.output, "'main'|'aux'|1|2|3|4|5|6|7|8?");
   const by = new Map(api.methods.map((m) => [m.name, m]));
   for (const n of ['setOutputs', 'outputPairs']) assert.equal(by.get(n).nativeOnly, true, n);
   assert.deepEqual(by.get('setOutputs').bridge, { op: 'song', field: 'outputs' });
@@ -64,7 +64,8 @@ test('outputPairs: pairs = floor(channels / 2) of the device the core opened', a
   r.mock.close();
 });
 
-test('setClick: a pair number goes out as a number (3..8), 2 as "aux"; the reply says if the device has it', async () => {
+test('setClick: a pair number goes out as a number (3..8), 2 as "aux"; the reply says if the device has it',
+  async () => {
   const r = rig({ channels: 6 });
   await r.engine.start();
   await flush();

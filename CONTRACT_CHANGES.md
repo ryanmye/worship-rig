@@ -11999,3 +11999,76 @@ noise); Pianoteq reading a copied curve; a Fixed layer under a touch-following p
     note is sent), instead of "its touch curve doesn't apply" alone.
   - Measured: web engine (golden page, OfflineAudioContext) 'fixed' vs 'custom' flat 100/127: 808 Sub max|diff| 0,
     Salamander piano 7.2e-7 (its own run-to-run 4.8e-7).
+
+## OUT (D42): multiple / configurable audio outputs (native core graph/unit.h + graph.{h,cpp}, runtime/command.h, model/outputs.cpp (new) + model.{h,cpp} + patch.{h,cpp} + stats.cpp + services.h, fx/reverb* + lofi_unit.h + delay*, click/*, bridge.cpp + schema.cpp, api/engine.{h,cpp}, include/rig/rig_engine.h; native/apple rig_apple_audio.{c,h}; engine-api.spec.mjs + json; bridge-engine.js, mock-native.js; store.js, shared/click-math.js, controller.js; views/edit/output-pick.js (new), panels/slot.js + drone.js + drone.css, settings.js, styles-settings.css)
+
+Spec: native/docs/lanes/IO-2.0.md "Lane OUT", DECISIONS D42. Native only in 2.0: `git diff origin/v2-native...HEAD --
+app/js/engine` is empty, and the Chrome version never builds the pickers.
+
+**Store** (no SCHEMA bump; CLAUDE.md "Store schema")
+- `slots.<i>.output`, `drone.output` (on `song.drone`): the song's **pair number**, 2 = Out 3–4, 3 = Out 5–6, … 8 =
+  Out 15–16; absent = Main (a 1 or null is stored as absent). `store.set` refuses anything else; `normalizeSlot` /
+  `normalizeDrone` drop a bad value from a hand-edited file. Not PARAMS rows (as KBD's fields): the engine applies a
+  layer's pair at the song's commit (it travels in the patch) and the web engine's `setParam` must not see it.
+- `settings.outputNames = {[output device id]: {[pair]: name}}` ("Out 3–4: Pads to FOH"), trimmed, ≤ 40 characters,
+  ≤ 16 interfaces; `store.setOutputName(deviceId, pair, name)`. **Device-local** (DEVICE_LOCAL_SETTINGS): a name
+  belongs to an interface on this machine; never exported or taken from a file (not in DEVICE_BLOCK_SETTINGS).
+- `settings.click.output` also takes 3..8 (`shared/click-math.js` CLICK_PAIRS; 'aux' stays Out 3–4). The web
+  engine's metronome plays any value but 'aux' with the music, as before.
+
+**Engine contract** (additive: hello `minor` → **7** (6 is lane KBD's `noteSource`), capability **`outputs`**;
+`CONTRACT_VERSION` 1.0.0 → **1.1.0**; engine-api.json regenerated)
+- Patch: `slots[i].output` (pair number) is read at `prepare` and applied at that song's `commit`, so a scheduled
+  switch moves the new song's layers at the switch and the old song's tails stay where they were.
+- `song {outputs: {slots: [n|null] (index = slot), drone: n|null}}` = `engine.setOutputs(o, {when})` (native-only):
+  live edits and the drone. Reply `{pairs, channels}` of the device.
+- `click {action:'config', output: 'main'|'aux'|n}`: n = a pair number (1 = main, 2 = 'aux'); the reply is still
+  `{output: 'main'|'aux', auxAvailable}` (auxAvailable = the device has that pair).
+- `engine.outputsAvailable` / `engine.outputPairs()` → `{available, channels, pairs, deviceId}` (native-only,
+  shim-local: the hello capability and the state's `channels` / `deviceId`).
+- `get state` has `outputs: {channels, pairs, slots: [16 pair numbers], drone, banks: [pair numbers], bankMissed}`
+  **only** while a > 2-channel device is open or something asks for a pair, so the default state is unchanged.
+- `warn {code:'output'}`: "This audio output has no Out 5–6, so what is routed there plays on Main." once per change
+  of what is missing (not per layer, not per commit); a new device says it again.
+- C API: `RIG_MAX_OUTPUT_CHANNELS` 4 → **16** (additive: a larger maximum). `rig_host.audio_start` now gets
+  `channels = RIG_MAX_OUTPUT_CHANNELS` in realtime (before: the config's 2, so the Mac host never opened 3–4 for the
+  aux click from a normal start); `rig_device_info.channels` / `rig_config.output_channels` 2..16.
+
+**Native core**
+- Graph (`graph/unit.h`, `graph.cpp`): pair 0 = Main = device channels 1–2, pair p = 2p+1..2p+2, 8 pairs. Every pair
+  other than Main has an **FX bank**: copies of Reverb, Delay, Chorus, Lofi and MasterChain in new unit slots
+  `bankSlot(p, fx)` (UnitSlot::Bank0 = 105, Count 105 → 140). A strip / retiring strip / the drone carries a pair
+  (`Op::OutputPair` = 27; a MoveUnit takes it to the retiring channel, an attach into a retiring channel resets it
+  to Main); its output and its sends go to that pair's own sum and send buses, rendered through that pair's bank in
+  the same order as Main (send FX → lofi → master chain). A pair whose bank has no units plays on Main. Main's path
+  is today's code with the same add order, so with everything on Main nothing changes (below).
+- Device channels: Main on 1–2; a live bank on its pair's channels; channels with nothing are zeroed. The aux
+  click goes to its pair only (`ClickRoute` aux bits 8..15 = pair; 0 = 3–4 as before) and is added to that pair's
+  bank output. Before OUT, with more than 4 channels the aux click went to every channel ≥ 3; the Mac host never
+  opened more than 4, so nothing heard changes.
+- Meter (`out_peak`, the tick's `out`) and recorder hear **Main + every pair** (the whole mix) once a bank is live, so
+  the level meter and recordings still have a layer that left Main; without a bank they read `out` as before.
+- Model (`model/outputs.cpp`): requested pairs = the patch's `slots[i].output` + `song {outputs}`; the drone's from
+  `song {outputs}`. Effective pair = the request when the device has it, else Main (+ the warning).
+  - **Fan-out**: every command for an FX primary (params, module ops, detach) is sent again to each live bank,
+    retargeted; Owned payloads through the new `Owned::cloneForCopy()` (ConvUnit: the same shared kernel with fresh
+    state; LofiState: a copy, curves shared), cloned before the primary's is queued. An FX primary rebuilt for a
+    rate change gets fresh bank copies too.
+  - **Provision**: at `prepare` for every pair the new song uses (so the commit's FX moves reach the bank exactly as
+    the primaries), and at `song {outputs}` / a device change. A bank built while the primaries play is the factory
+    from the current patch (the reverb: `ReverbPool::buildReplica`, the active space's kernel in the same render
+    slot; never `buildUnit`, which would reset the pool's mirror), then a resync sent to that bank alone: the value
+    each primary param was last sent (`fxParamLast_`: set handlers' moves, the FX wheels, sleep / fade gains),
+    `Delay.applyAll` and `Lofi.apply`. Fading reverb units are not copied, and a chorus LFO of a bank built mid-song
+    starts at its build (a phase difference between two outputs, inaudible).
+  - **Deprovision**: a bank no slot / the drone uses is detached once it has been quiet (peak < 1e-6) for 0.5 s,
+    checked every 0.5 s (a retiring strip's tail keeps it).
+  - Click: `click {output: n}`; the metronome's 'aux' plays on the chosen pair; the pair must exist (2n channels),
+    else main + the metronome's warning naming the pair ("no outputs 5–6"). `Service::onOutputChannels` re-applies
+    it on a device change.
+- Mac host (`rig_apple_audio.c`): opens min(requested, the device's output channels, 16), at least 2 (was 2, or 4
+  for the aux click); AUHAL maps client channel i to device channel i (TN2091). iPad stays 2 (2.0.x); the null sink
+  stays 2. Not compiled here (CI mac-check).
+
+**Measurements** (Linux cloud box, 2 slow CPUs shared with another lane; native/core/tests/test_outputs.cpp,
+`unit.outputs`)

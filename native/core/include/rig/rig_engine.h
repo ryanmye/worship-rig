@@ -293,7 +293,8 @@ RIG_API rig_status rig_post(rig_engine *e, const char *json, size_t len);
  * frame reaches the output (AudioTimeStamp.mHostTime + output latency, in ns); 0 if unknown. Any `frames` up to
  * cfg.max_block_frames works: the core renders 128-frame quanta through an internal FIFO, which adds latency only
  * when `frames` is not a multiple of 128. Channels 3.. carry the output pairs (OUT: the layers, drone and click
- * routed there; before OUT: the aux click on 3-4), else silence; channels beyond the configured count are zeroed. Writes silence when the engine is asleep/not started.
+ * routed there; before OUT: the aux click on 3-4), else silence; channels beyond the configured count are zeroed.
+ * Writes silence when the engine is asleep/not started.
  * Realtime mode only (RIG_E_STATE otherwise; buffers are then zeroed). [rt]
  */
 RIG_API rig_status rig_render(rig_engine *e, float *const *out, uint32_t channels, uint32_t frames,

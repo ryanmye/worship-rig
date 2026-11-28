@@ -608,7 +608,8 @@ export function mountSettings(el, ctx) {
       const n = Math.min(8, Math.max(2, r.pairs, want));
       const opts = [];
       for (let p = 1; p <= n; p++) {
-        const label = p === 1 ? 'With the music' : pairLabel(p, r.names) + (p <= r.pairs ? '' : ' (not on this output)');
+        const label = p === 1 ? 'With the music'
+          : pairLabel(p, r.names) + (p <= r.pairs ? '' : ' (not on this output)');
         opts.push(h('option', { value: String(p), text: label }));
       }
       clickPairSel.replaceChildren(...opts);
