@@ -9,7 +9,8 @@ layer (`slots.<i>.fixedVelocity`, absent = 100). No release velocity (check + re
 IO-2.0.md "Lane TOUCH2". Gates: shell-unit, unit, settings, ui-core, ui-v6, ui-v6-edit, edit-v2, migration-1x.
 
 ## Checklist
-- [x] rebase onto origin/v2-native (19deea88)
+- [x] rebase onto origin/v2-native (19deea88), again onto 6ab8baf9 after the 6-hour outage (conflicts: appends
+      in styles-settings.css, CONTRACT_CHANGES.md, MAC_CHECK.md; N7 took item 22, so TOUCH2 is item 23)
 - [x] pure maths: shape sliders, balance, even out, library helpers, fixed (velocity-cal.js) + unit tests
 - [x] store: settings.keyboards[name].{adjust, balance, fixed}, settings.touchCurves (device-local),
       slots.<i>.fixedVelocity; migrate idempotent; exports exclude device-local
@@ -17,12 +18,14 @@ IO-2.0.md "Lane TOUCH2". Gates: shell-unit, unit, settings, ui-core, ui-v6, ui-v
 - [x] UI: editor sliders, Fixed, library, key balance strip + Even out (old layout + v6 settings)
 - [x] UI: layer Fixed value (old Edit slot panel + v6 instrument Touch)
 - [x] release velocity check recorded
-- [x] CONTRACT_CHANGES "TOUCH2 (D48)", MAC_CHECK step 4 item 22
+- [x] CONTRACT_CHANGES "TOUCH2 (D48)", MAC_CHECK step 4 item 23
 - [ ] gates
 - [ ] report
 
 ## Next step
-gates (tools/cloud/gates.mjs shell-unit,unit,settings,ui-core,ui-v6,ui-v6-edit,edit-v2,migration-1x), then report
+gates after the rebase: shell-unit, unit, settings, native-shell, ui-v6 (files both sides touched), ui-v6-edit
+(its purity check failed once on 64e0f47f; probe .probe/purity.mjs found the DOM identical: suspected load flake),
+edit-v2 (never run). ui-core and migration-1x passed on 64e0f47f (pre-rebase tree, files not touched by the rebase).
 
 ## Findings / decisions
 - Heavier/Lighter = a power bend of the output keeping 0 and 127 (64 → 64·(1 − w/100)), not an input scale: an input
