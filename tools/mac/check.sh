@@ -695,6 +695,8 @@ apple_stage() {  # apple_stage <stage> <build-core flags> <scheme> <destination>
   if run_timeout 2400 "$log" in_dir "$src/native/apple" \
       env RIG_CMAKE_GENERATOR=Ninja RIG_JOBS="$jobs" bash scripts/build-core.sh $flags; then
     step="xcodegen"
+    local xg_from
+    xg_from=$(($(wc -l < "$log") + 1))
     if run_timeout 300 "$log" in_dir "$src/native/apple" xcodegen generate --spec project.yml; then
       step="xcodebuild $scheme"
       if xcode_build "$stage" "$scheme" "$dest" "$sdk" "$log" "$@"; then
@@ -713,6 +715,15 @@ apple_stage() {  # apple_stage <stage> <build-core flags> <scheme> <destination>
     fi
   fi
   extract_errors "$log" "$errs"
+  # xcodegen's "Spec validation error: - Target ... has a missing source directory ..." matches no compiler pattern
+  # (N7's first CI run said "0 errors captured"): keep its own output from the first line that says "error" (the
+  # summary table shows the first three), else its last 20 lines
+  if [ "$step" = xcodegen ] && [ ! -s "$errs" ]; then
+    tail -n +"$xg_from" "$log" | grep -v '^[[:space:]]*$' | sed -e "s#$src/##g" -e "s#$work/##g" \
+      | awk '/[Ee]rror/ { on = 1 } on' | head -n 40 > "$errs" || true
+    [ -s "$errs" ] || tail -n +"$xg_from" "$log" | grep -v '^[[:space:]]*$' | sed -e "s#$src/##g" -e "s#$work/##g" \
+      | tail -n 20 > "$errs" || true
+  fi
   record "$stage" FAIL $((SECONDS - t0)) "failed at $step ($(wc -l < "$errs" | tr -d ' ') errors captured)" "$errs"
 }
 
