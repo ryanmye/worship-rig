@@ -24,7 +24,7 @@ Worktree /home/claude/wt-kbd, branch lane-kbd from origin/v2-native c64aa857.
 - [ ] 10. Final report here
 
 ## Next step
-9. gates: clang ctest + render cmp running (logs /home/claude/scratch/kbd/clang-*.log); then ASan, then JS gates.
+9. final tree: ASan unit.kbd/perform/sleep (+ full ASan ctest), then all JS gates on one tree; fill measurements.
 
 ## Design (decided)
 - Engine source = `from {port, keyboard, channel}`: port = the controller's input id ('kb' / 'ui' for the computer
@@ -39,6 +39,11 @@ Worktree /home/claude/wt-kbd, branch lane-kbd from origin/v2-native c64aa857.
 ## Findings / notes
 - g++ fixtures: 117/117 `cmp`-identical to the c64aa857 base build (/home/claude/scratch/kbd/cmp-gxx.txt).
 - unit.kbd 10/10 on g++ (incl. Any = legacy memcmp-identical render).
+- clang-20 -Werror: 0 warnings; ctest 94/95 (core2b checked minor == 5: fixed to >= 5); fixtures 117/117 identical.
+- g++ full ctest 94/95: unit.core3 tick gap 104 ms > 100 under load (other agents); quiet rerun passed.
+- On 594b8eb5: shell-unit, unit, native-shell, native-midi, edit-v2, ui-v6, settings PASS; ui-v6-edit 49/50 (my
+  KBD test didn't select an instrument first: fixed). Restart lost ui-core / migration-1x.
+- v2-native has moved (main repo at 9e58e73a, D48 per-layer touch): slot.js may conflict at merge.
 - The native MIDI direct path (`midi route`, midi_route.cpp) is not used by the app (no JS sends `route`).
 
 ## Open questions

@@ -15,6 +15,10 @@ export async function kbdEditTests(x) {
     async () => {
       await toEdit();
       await settled?.();
+      // an instrument's page (an earlier test may have left the drone or effects on screen)
+      const k = await ev(() => window.__rig.store.currentSong().patch.slots.findIndex(Boolean));
+      await ev((b) => window.__rig.views.edit.editState.select(b), `slot:${k}`);
+      await until(() => !!document.querySelector('[data-testid="v6e-inst"]'));
       await choose('range');
       assert.equal(await ev(() => document.querySelectorAll('[data-testid^="v6e-from-"]').length), 0, 'Chrome: none');
       try {
