@@ -99,7 +99,7 @@ char *rig_hostkit_scan_samples(const char *roots_json, const char *manifest_path
       out += ",\"manifest\":null,\"written\":false";
     }
     out.push_back('}');
-    return dup(out);
+    return dup(coreSafeJson(out));  // the shell parses it with JSONSerialization, which refuses lone surrogates too
   } catch (...) {
     return nullptr;
   }
@@ -109,6 +109,15 @@ char *rig_hostkit_user_samples_manifest_json(const char *roots_json) {
   try {
     const std::vector<std::string> r = roots(roots_json);
     return dup(userSamplesManifestJson(scanUserSamples(r), r));
+  } catch (...) {
+    return nullptr;
+  }
+}
+
+char *rig_hostkit_user_samples_info_json(const char *roots_json, const char *dir) {
+  try {
+    const std::vector<std::string> r = roots(roots_json);
+    return dup(userSamplesInfoJson(scanUserSamples(r), r, dir));
   } catch (...) {
     return nullptr;
   }

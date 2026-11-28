@@ -24,6 +24,11 @@
 //              packs written under <temp>/Samples (built from the current song by `packsProbe`, names with spaces
 //              and non-ASCII): /api/health says userPatches, controller.rescanPatchPacks takes the auto song into the
 //              library, the Song bank lists the 2 bank songs, Add to library works, no pack errors
+//   samples    (lane N2) My Samples sound: a pack with a generated WAV under <temp>/Samples (`samplesProbe`, names
+//              with spaces and non-ASCII); controller.rescanUserSamples through window.rig (the shell's scan, the
+//              manifest at RigPaths.userSamplesManifest, rig_set_paths, then reloadManifests): 1 instrument, no
+//              errors, listed as user:n2-selftest-keys, and the core decodes its sample once slot 0 uses it.
+//              "samples-note" (not required): C4 on it peaks > -100 dBFS and 3 dB over the floor before it
 //   files      (lane N3, B2) with a recording running: rig.saveText and an <a download> blob: click both write the
 //              exact bytes into <temp>/Saves (RigFiles.saveDir: no panel); a plain blob: page load is cancelled; no
 //              main-frame commit, the same URL, the recording still running ("files-recording" is required only
@@ -224,6 +229,73 @@ enum RigSelfTestScripts {
       autoInLibrary: names.includes('N1 self-test auto'), addOk: !!add.ok, addError: add.error || null,
       addedName: add.ok && after.songs[add.id] ? after.songs[add.id].name : null, ms: Date.now() - t0,
     });
+    """#
+
+    /// callAsyncJavaScript body, arguments `phase`, `timeoutMs` (lane N2). phase 'export': a My Samples pack to write
+    /// (relative path -> base64): a manifest and a generated sine WAV (no sample audio is ever committed). phase
+    /// 'check': controller.rescanUserSamples (the shell's scan, manifest and rig_set_paths, then reloadManifests), the
+    /// picker list, then slot 0 of the current song on the new sampler (the other slots at gain 0) until the core has
+    /// decoded its sample. Returns a JSON string.
+    static let samplesProbe = #"""
+    const ID = 'user:n2-selftest-keys';
+    const rig = window.__rig || {};
+    const { controller, store, engine } = rig;
+    if (!controller || !store || !engine || typeof controller.rescanUserSamples !== 'function') {
+      return JSON.stringify({ error: 'no __rig.controller / store / engine' });
+    }
+    if (phase === 'export') {
+      const rate = 48000;
+      const n = Math.round(rate * 0.8);
+      const b = new Uint8Array(44 + n * 2);
+      const v = new DataView(b.buffer);
+      const tag = (at, s) => { for (let i = 0; i < 4; i++) b[at + i] = s.charCodeAt(i); };
+      tag(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); tag(8, 'WAVE'); tag(12, 'fmt ');
+      v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true);
+      v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); tag(36, 'data');
+      v.setUint32(40, n * 2, true);
+      const w = 2 * Math.PI * 261.63 / rate;
+      for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.round(16000 * Math.sin(w * i)), true);
+      let bin = '';
+      for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+      const manifest = JSON.stringify({ instruments: [{ id: 'n2-selftest-keys', name: 'N2 self-test keys Ü',
+        ext: 'wav', layers: [{ dir: 'c 4', notes: ['C4'] }] }] });
+      return JSON.stringify({ files: {
+        'N2 Keys Ü/manifest.json': window.btoa(unescape(encodeURIComponent(manifest))),
+        'N2 Keys Ü/c 4/C4.wav': window.btoa(bin),
+      } });
+    }
+    const t0 = Date.now();
+    const deadline = t0 + timeoutMs;
+    const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+    const info = await Promise.race([controller.rescanUserSamples(), sleep(timeoutMs).then(() => null)]);
+    const list = typeof engine.listInstruments === 'function' ? engine.listInstruments() : [];
+    const entry = (list || []).find((x) => x && x.ref && x.ref.id === ID) || null;
+    const song = store.currentSong();
+    const out = {
+      rescanned: !!info, count: info ? info.count : null, reloaded: info ? info.reloaded : null,
+      errors: (info && info.errors) || [], listed: !!entry, group: entry ? entry.group : null, decoded: false,
+      failed: false,
+    };
+    if (!entry || !song) return JSON.stringify({ ...out, ms: Date.now() - t0 });
+    const base = `songs.${song.id}.patch.slots`;
+    store.set(`${base}.0.instrument`, { type: 'sampler', id: ID });
+    store.set(`${base}.0.gain`, 1);
+    store.set(`${base}.0.lowNote`, 0);
+    store.set(`${base}.0.highNote`, 127);
+    song.patch.slots.forEach((sl, i) => { if (i > 0 && sl) store.set(`${base}.${i}.gain`, 0); });
+    const cache = engine.cache;
+    const def = engine.registry && engine.registry.samplers && engine.registry.samplers.get(ID);
+    const url = def && def.layers && def.layers[0] && def.layers[0].samples[0] && def.layers[0].samples[0].url;
+    while (Date.now() < deadline) {
+      const st = controller.status || {};
+      out.decoded = !!(url && cache && cache.has(url));
+      out.failed = !!(url && cache && cache.failed && cache.failed.has(url));
+      if (!st.loading && (out.decoded || out.failed)) break;
+      await sleep(50);
+    }
+    out.slot0 = store.currentSong().patch.slots[0].instrument.id;
+    out.ms = Date.now() - t0;
+    return JSON.stringify(out);
     """#
 
     /// callAsyncJavaScript body, argument `timeoutMs`: waits for main.js's `__rig.ready` (controller.start: audio
@@ -763,7 +835,73 @@ final class RigSelfTestRunner {
                              + "\(d?["songs"] ?? "?") pack songs, \(bank) in the Song bank, auto song in library "
                              + "\(d?["autoInLibrary"] ?? "?"), Add to library \(d?["addOk"] ?? "?"), "
                              + "\(errs.count) error(s)\(first)")
-                stepFiles()
+                stepSamples()
+            }
+        }
+    }
+
+    /// Lane N2: My Samples sound. A generated WAV pack under <temp>/Samples; Rescan through window.rig (the shell's
+    /// scan, manifest and rig_set_paths), the picker lists it, the core decodes it, and a note on it sounds.
+    private func stepSamples() {
+        let t = Date()
+        guard let root = RigPaths.userSampleRoots.first else { return stepFiles() }
+        js(RigSelfTestScripts.samplesProbe, ["phase": "export", "timeoutMs": 10000]) { [self] d, err in
+            guard let files = d?["files"] as? [String: String] else {
+                let why = err ?? String(describing: d ?? [:])
+                report.check("samples", false, ms: ms(since: t), "export probe failed: \(why)")
+                return stepFiles()
+            }
+            do {
+                for (rel, b64) in files {
+                    let url = root.appendingPathComponent(rel)
+                    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                            withIntermediateDirectories: true)
+                    try (Data(base64Encoded: b64) ?? Data()).write(to: url)
+                }
+            } catch {
+                report.check("samples", false, ms: ms(since: t),
+                             "could not write the pack under \(root.path): \(error.localizedDescription)")
+                return stepFiles()
+            }
+            js(RigSelfTestScripts.samplesProbe, ["phase": "check", "timeoutMs": 15000]) { [self] d, err in
+                let probe: [String: Any] = d ?? ["error": err ?? "?"]
+                let manifest = RigPaths.userSamplesManifest
+                let written = FileManager.default.fileExists(atPath: manifest.path)
+                report.set("samples", ["root": root.path, "manifest": manifest.path, "probe": probe] as [String: Any])
+                let count = (d?["count"] as? NSNumber)?.intValue ?? -1
+                let listed = (d?["listed"] as? Bool) ?? false
+                let decoded = (d?["decoded"] as? Bool) ?? false
+                let reloaded = (d?["reloaded"] as? Bool) ?? false
+                let errs = d?["errors"] as? [Any] ?? ["?"]
+                let group = (d?["group"] as? String) ?? "?"
+                let ok: Bool = count == 1 && listed && decoded && reloaded && written && errs.isEmpty
+                report.check("samples", ok, ms: ms(since: t),
+                             "rescan: \(count) instrument(s), reloaded \(reloaded), \(errs.count) error(s); listed "
+                             + "\(listed) (group \(group)), decoded by the core \(decoded), "
+                             + "manifest written \(written)")
+                guard decoded else { return stepFiles() }
+                // the note: a baseline first (the song's drone or a tail may sound), then C4 on the new sampler
+                _ = host.nullSinkPeak(reset: true)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in
+                    let floor = host.nullSinkPeak(reset: true)
+                    let on = #"[{"v":1,"op":"play","e":"input"},{"v":1,"op":"play","e":"on","n":60,"vel":110}]"#
+                    host.post(Data(on.utf8))
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [self] in
+                        let peak = host.nullSinkPeak(reset: false)
+                        host.post(Data(#"{"v":1,"op":"play","e":"off","n":60}"#.utf8))
+                        let finite: Bool = peak.isFinite && floor.isFinite
+                        let db: Double = finite && peak > 0 ? 20 * log10(Double(peak)) : -200
+                        let floorDb: Double = finite && floor > 0 ? 20 * log10(Double(floor)) : -200
+                        let louder: Bool = finite && db > -100 && db > floorDb + 3
+                        let note: [String: Any] = ["peakDb": (db * 10).rounded() / 10,
+                                                   "floorDb": (floorDb * 10).rounded() / 10]
+                        report.set("samplesNote", note)
+                        report.check("samples-note", louder, required: false, ms: 1000,
+                                     "C4 on user:n2-selftest-keys: peak \(String(format: "%.1f", db)) dBFS over a "
+                                     + "\(String(format: "%.1f", floorDb)) dBFS floor")
+                        stepFiles()
+                    }
+                }
             }
         }
     }

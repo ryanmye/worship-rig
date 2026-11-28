@@ -58,6 +58,11 @@ Devhost::Devhost(DevhostOptions o) : o_(std::move(o)) {
     rootsJson_ += (rootsJson_.size() > 1 ? "," : "") + quote(ec ? r : abs);
   }
   rootsJson_ += "]";
+  if (!o_.userSamples.empty()) {
+    std::error_code ec;
+    manifestDir_ = (std::filesystem::temp_directory_path(ec) / ("rig-devhost-" + std::to_string(::getpid()))).string();
+    manifestPath_ = manifestDir_ + "/user-samples.json";
+  }
   ServerHooks hooks;
   hooks.http = [this](const HttpRequest &r) { return route(r); };
   hooks.message = [this](std::string &&m) {
@@ -99,6 +104,14 @@ bool Devhost::open(std::string *err) {
   cfg.event_user = this;
   cfg.on_log = &Devhost::onLog;
   cfg.log_user = this;
+  if (!manifestPath_.empty()) {
+    // lane N2, as the Mac app at launch: scan My Samples, write the merged manifest (file paths), hand it to the core
+    const std::string sum = rescanSamples();
+    if (sum.find("\"written\":true") == std::string::npos) {
+      std::fprintf(stderr, "devhost: My Samples: %s\n", sum.c_str());
+    }
+    cfg.user_manifest = manifestPath_.c_str();
+  }
   cfg.host = audio_->vtable();
   rig_status st = RIG_OK;
   engine_ = rig_create(&cfg, &st);
@@ -110,7 +123,24 @@ bool Devhost::open(std::string *err) {
   return server_->listen(o_.bind, o_.port, err);
 }
 
+std::string Devhost::rescanSamples() const {
+  std::lock_guard<std::mutex> lk(scanMu_);
+  char *sum = rig_hostkit_scan_samples(rootsJson_.c_str(), manifestPath_.c_str());
+  if (!sum) return {};
+  std::string out(sum);
+  rig_hostkit_free(sum);
+  // the core re-reads the file (and its `get instruments {reload}` after this sees it): rig_set_paths is [any]
+  if (engine_ && out.find("\"written\":true") != std::string::npos) {
+    rig_set_paths(engine_, manifestPath_.c_str(), nullptr);
+  }
+  return out;
+}
+
 void Devhost::close() {
+  if (!manifestDir_.empty()) {
+    std::error_code ec;
+    std::filesystem::remove_all(manifestDir_, ec);
+  }
   if (!engine_) return;
   audio_->shutdown();  // rig_destroy needs rig_render to have stopped (rig_engine.h)
   audio_->attach(nullptr);
@@ -171,21 +201,28 @@ HttpResponse Devhost::route(const HttpRequest &r) const {
       return json(200,
                   R"({"app":"worship-rig","kind":"user-patches","enabled":false,"patches":[],"packs":[],"errors":[]})");
     }
-    // the `user:` ids are not checked (null): the dev host has no My Samples scanner yet (lane N2)
-    char *body = rig_hostkit_user_patches_json(rootsJson_.c_str(), nullptr);
+    // server.js rescanUserPatches: `user:` refs checked against a fresh My Samples scan (lane N2)
+    char *body = rig_hostkit_user_patches_checked_json(rootsJson_.c_str());
     if (!body) return json(500, R"({"error":"out of memory"})");
     HttpResponse res = json(200, body);
     rig_hostkit_free(body);
     return res;
   }
-  if (p == "/api/user-samples" && !o_.userSamples.empty()) {  // the Settings summary (server.js shape, no scanner)
-    const std::string home = quote(std::filesystem::absolute(o_.userSamples.front()).lexically_normal().string());
-    return json(200, R"({"enabled":true,"dir":)" + home + R"(,"path":)" + home + R"(,"roots":)" + rootsJson_ +
-                         R"(,"count":0,"packs":[],"errors":[]})");
+  if (p == "/api/user-samples" && !o_.userSamples.empty()) {  // the Settings summary, server.js's shape (lane N2)
+    const std::string home = std::filesystem::absolute(o_.userSamples.front()).lexically_normal().string();
+    char *body = rig_hostkit_user_samples_info_json(rootsJson_.c_str(), home.c_str());
+    if (!body) return json(500, R"({"error":"out of memory"})");
+    HttpResponse res = json(200, body);
+    rig_hostkit_free(body);
+    return res;
   }
   if (p == "/api/user-samples/manifest.json" && !o_.userSamples.empty()) {
-    return json(200, R"({"app":"worship-rig","kind":"user-samples","instruments":[],"roots":)" + rootsJson_ +
-                         R"(,"packs":[],"errors":[]})");
+    // controller.rescanUserSamples (no window.rig here): rescan, rewrite the core's manifest, rig_set_paths; the
+    // page then sends `get instruments {reload}` (engine.reloadManifests). The body is the manifest itself.
+    if (rescanSamples().find("\"written\":true") == std::string::npos) return json(500, R"({"error":"rescan failed"})");
+    bool ok = false;
+    std::string body = readFile(manifestPath_, &ok);
+    return ok ? json(200, std::move(body)) : json(500, R"({"error":"manifest unreadable"})");
   }
   if (p.rfind("/api/user-samples", 0) == 0) return json(200, R"({"instruments":[]})");
   if (p == "/api/pads") return json(200, R"({"files":[]})");

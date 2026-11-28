@@ -99,7 +99,7 @@ bool within(const std::string &rootReal, const std::string &real) {
   return real.compare(0, pre.size(), pre) == 0;
 }
 
-// ---- fs calls with Node's error texts (FsError: fs_node.h) ------------------------------------------------------------------------------
+// ---- fs calls with Node's error texts (FsError: fs_node.h) ---------------------------------------------------
 
 FsError fsError(int e, const char *syscall, const std::string *path) {
   FsError f;

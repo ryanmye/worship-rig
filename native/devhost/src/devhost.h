@@ -27,7 +27,7 @@ struct DevhostOptions {
   bool patchMain = true;        // serve js/main.js with the engine import swapped to boot-devhost.js
   std::string logPath;          // JSON lines of every message in both directions ("" = off)
   std::uint32_t seed = 0;       // 0 = time-derived (realtime)
-  std::vector<std::string> userSamples;  // My Samples roots (--user-samples; lane N1): empty = My Samples off
+  std::vector<std::string> userSamples;  // My Samples roots (--user-samples; N1 packs, N2 sounds): empty = off
   AudioOptions audio;
 };
 
@@ -78,6 +78,12 @@ class Devhost {
   std::uint64_t t0_ = 0;
   std::string appDir_, contractPath_;
   std::string rootsJson_;  // o_.userSamples as a JSON array of absolute paths (rig_hostkit)
+  // lane N2: the merged My Samples manifest the core reads (rig_hostkit_scan_samples writes it, with file paths), in
+  // a temp folder of this process; rescans are serialised (route() runs on the server's threads)
+  std::string manifestDir_, manifestPath_;
+  mutable std::mutex scanMu_;
+  /** Rescan, rewrite the manifest, then rig_set_paths when the engine is up: the summary JSON ("" on OOM). */
+  std::string rescanSamples() const;
 };
 
 }  // namespace devhost

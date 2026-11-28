@@ -91,7 +91,8 @@ function instrument(r, ids, { noId = false } = {}) {
   if (idk < 0.85) pairs.push(['id', `"${pick(r, ids)}"`]);
   else if (idk < 0.92) pairs.push(['id', pick(r, ['5', '""', 'null', '["a","b"]', '{"x":1}', 'true'])]);
   if (r() < 0.7) pairs.push(['name', pick(r, NAMES)]);
-  if (r() < 0.9) pairs.push(['layers', r() < 0.05 ? pick(r, ['{}', 'null', '"x"']) : arr(r, int(r, 0, 4), () => layer(r))]);
+  const layers = () => (r() < 0.05 ? pick(r, ['{}', 'null', '"x"']) : arr(r, int(r, 0, 4), () => layer(r)));
+  if (r() < 0.9) pairs.push(['layers', layers()]);
   if (r() < 0.5) pairs.push(['ext', pick(r, EXTS)]);
   if (r() < 0.15) pairs.push(['format', pick(r, EXTS)]);
   if (r() < 0.5) pairs.push(['notes', notes(r)]);
@@ -137,7 +138,8 @@ function handmade(a, outside) {
     + '"60":"s/60.m4a","__proto__":"s/p.m4a","D4":"../x.m4a","E4":"/abs.m4a","F4":""}},{"files":{}}]}]}');
   // the S5 checks
   manifest(a, 'Bad Ext', '{"instruments":[{"id":"bad-ext","ext":"w/v","layers":[{"dir":"x"}]},'
-    + '{"id":"bad-notes","notes":["C4","H9"],"layers":[{"dir":"a"},{"dir":"b","notes":["C4"]},{"files":{"C4":"c.wav"}}]},'
+    + '{"id":"bad-notes","notes":["C4","H9"],"layers":[{"dir":"a"},{"dir":"b","notes":["C4"]},'
+    + '{"files":{"C4":"c.wav"}}]},'
     + '{"id":"bad-layer-ext","layers":[{"ext":"a.b"},{"dir":"ok"}]}]}');
   manifest(a, 'Dup Ids', '[{"id":"grand","layers":[{"dir":"x"}]},{"id":"dup-here","layers":[{}]},'
     + '{"id":"dup-here","layers":[{}]}]');

@@ -134,7 +134,8 @@ struct Eng {
          R"(},"gain":1}]}})");
     long token = -1;
     for (const auto &r : msgs) {
-      if (const auto p = r.find("\"token\":"); p != std::string::npos) token = std::strtol(r.c_str() + p + 8, nullptr, 10);
+      const auto p = r.find("\"token\":");
+      if (p != std::string::npos) token = std::strtol(r.c_str() + p + 8, nullptr, 10);
     }
     REQUIRE(token >= 0);
     post(R"({"v":1,"op":"commit","id":6,"token":)" + std::to_string(token) + R"(,"when":0})");
@@ -174,7 +175,8 @@ TEST_SUITE("hostkit-samples") {
     CHECK(sum.get("manifest")->str == mf);
     std::string s;
     jsonStringify(*sum.get("instruments"), s);
-    CHECK(s == R"([{"id":"grand","name":"Grand","pack":"Grand é Piano"},{"id":"bare","name":"bare","pack":"Grand é Piano"}])");
+    CHECK(s == R"([{"id":"grand","name":"Grand","pack":"Grand é Piano"},)"
+               R"({"id":"bare","name":"bare","pack":"Grand é Piano"}])");
     s.clear();
     jsonStringify(*sum.get("packs"), s);
     CHECK(s == "[{\"slug\":\"Grand \xC3\xA9 Piano\",\"dir\":" + q(pack) + ",\"count\":2}]");

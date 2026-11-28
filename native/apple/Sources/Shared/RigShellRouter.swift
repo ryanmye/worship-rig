@@ -66,14 +66,22 @@ enum RigShellScripts {
 
 /// window.rig.getInfo (Settings › About, the D11 pad check, the self-test's `shell` step): the 1.x shape (main.js
 /// 'rig:getInfo') without `electron`. The rig://app origin never changes, so port 0 and no other library (M5).
-/// padsRoot stays null until lane N4 owns the pad folder. userSamplesDir stays null on purpose: Settings › My Samples
-/// then reads the folder from /api/user-samples (lane N1), which gives the iPad's Files name, not the container path
-/// (n1-skeptic O3); userSampleRoots are RigPaths' (n0-skeptic, after the N1 merge).
+/// padsRoot stays null until lane N4 owns the pad folder. userSamplesDir (lane N2): the Mac's My Samples home, as
+/// 1.x; null on the iPad on purpose, so Settings › My Samples reads the folder from /api/user-samples, which gives
+/// the Files name, not the container path (n1-skeptic O3); userSampleRoots are RigPaths' (n0-skeptic).
 final class RigInfo: RigShellFeature {
     let methods: [String] = ["getInfo"]
 
     func handle(_ m: String, _ body: [String: Any], reply: @escaping (Any?, String?) -> Void) {
         reply(Self.info(), nil)
+    }
+
+    static var userSamplesDir: Any {
+        #if os(macOS)
+        return RigPaths.userSamplesHome.path
+        #else
+        return RigPaths.userSamplesShownName == nil ? RigPaths.userSamplesHome.path : NSNull()
+        #endif
     }
 
     static func info() -> [String: Any] {
@@ -95,7 +103,7 @@ final class RigInfo: RigShellFeature {
             "portChanged": false,
             "otherLibrary": NSNull(),
             "padsRoot": NSNull(),
-            "userSamplesDir": NSNull(),
+            "userSamplesDir": RigInfo.userSamplesDir,
             "userSampleRoots": RigPaths.userSampleRoots.map { $0.path },
             "recordingsDir": RigPaths.recordingsDir.path,
             "backupsDir": RigPaths.backupsDir.path,

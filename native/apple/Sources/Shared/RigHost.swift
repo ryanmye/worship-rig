@@ -4,11 +4,12 @@
 //   core event callback (control thread) --> pending batch --main--> window.__rigNative.receive([...])
 //   core --rig_host vtable--> RigAudio (AUHAL/RemoteIO, C render callback) and RigMIDI (CoreMIDI)
 //
-//   page JS --webkit.messageHandlers.rigShell {m}--> RigShellRouter --> RigLibrary / RigInfo / RigFiles
+//   page JS --webkit.messageHandlers.rigShell {m}--> RigShellRouter --> RigLibrary / RigInfo / RigFiles / RigSamples
 //            (window.rig, lane N0: the JS is app/js/native-shell/*.js, injected at document start by RigShellScripts)
 //
 // What this deliberately does not do yet (native/docs/lanes/NATIVE-GAPS.md lanes N1-N9): menu bar, hotkeys, the rest
-// of window.rig (backupNow / latestBackup / onMenu / getInfo / saveText exist), importer, pads, update check.
+// of window.rig (backupNow / latestBackup / onMenu / getInfo / saveText / My Samples + folders exist), importer,
+// pads, update check.
 import Foundation
 import SwiftUI
 import WebKit
@@ -24,6 +25,8 @@ final class RigHost: NSObject, ObservableObject {
     let files: RigFiles
     /// The Mac command bus and the browser remote (remote lane, D45, RigBus.swift).
     let bus: RigBus
+    /// My Samples (the launch scan, rescanUserSamples) and the folder members (lane N2, RigSamples.swift).
+    let samples: RigSamples
     /// window.rig's message handler (`rigShell`); WeakReplyHandler holds it weakly, so the host keeps it.
     private let shellRouter: RigShellRouter
     private(set) var audio: RigAudio!
@@ -57,11 +60,13 @@ final class RigHost: NSObject, ObservableObject {
         let libraryHandler = RigLibrary()
         let filesHandler = RigFiles()
         let busHandler = RigBus()
+        let samplesHandler = RigSamples()
         let router = RigShellRouter()
         router.register(libraryHandler)
         router.register(RigInfo())
         router.register(filesHandler)
         router.register(busHandler)
+        router.register(samplesHandler)
         shellRouter = router
         scheme = schemeHandler
         bridge = bridgeHandler
@@ -70,6 +75,7 @@ final class RigHost: NSObject, ObservableObject {
         files = filesHandler
         bus = busHandler
         if selfTest != nil { busHandler.persist = false } // the self-test never reads or writes the remote setting
+        samples = samplesHandler
         conf.setURLSchemeHandler(schemeHandler, forURLScheme: RigSchemeHandler.scheme)
         let ucc = WKUserContentController()
         if let hooks = selfTest {
@@ -109,12 +115,15 @@ final class RigHost: NSObject, ObservableObject {
         library.host = self
         files.host = self
         bus.host = self
+        samples.host = self
         RigPaths.ensureDirectories()
         audio = RigAudio(host: self)
         midi = RigMIDI(host: self)
         createEngine()
         lifecycle = RigLifecycle(host: self)
-        loadUI()
+        // lane N2: the core gets the My Samples manifest before the page's first `get instruments` (RigSamples waits
+        // at most launchWait, then the page loads anyway and is asked to rescan when the scan lands)
+        samples.launchScan { [weak self] in self?.loadUI() }
         bus.restore() // the remote on, if Settings › Remote left it on (D34: off by default)
     }
 

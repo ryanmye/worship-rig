@@ -80,11 +80,13 @@ function fakeWindow({ handler = true } = {}) {
 }
 
 test('the Swift file has no interpolation or escapes inside the JS (raw strings only)', () => {
-  for (const name of ['pageHook', 'bootProbe', 'importProbe', 'packsProbe', 'shellProbe', 'filesProbe']) {
+  for (const name of ['pageHook', 'bootProbe', 'importProbe', 'packsProbe', 'shellProbe', 'filesProbe',
+    'samplesProbe']) {
     const body = rawString(name);
     assert.ok(!body.includes('"""'), name);
+    const phased = name === 'packsProbe' || name === 'samplesProbe';
     const compile = () => (name === 'pageHook' ? new Function('window', body)
-      : new AsyncFunction('timeoutMs', 'marker', ...(name === 'packsProbe' ? ['phase'] : []), body));
+      : new AsyncFunction('timeoutMs', 'marker', ...(phased ? ['phase'] : []), body));
     assert.doesNotThrow(compile, name);
   }
 });
@@ -316,6 +318,63 @@ test('packsProbe (lane N1): its pack files are valid songs; Rescan, Song bank an
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+test('samplesProbe (lane N2): a valid pack with a real WAV; Rescan, the picker, slot 0 on it until decoded', async () => {
+  const store = makeStore();
+  const win = { btoa: (x) => Buffer.from(x, 'latin1').toString('base64') };
+  const fakeEngine = { listInstruments: () => [], cache: { has: () => false }, registry: { samplers: new Map() } };
+  const out = JSON.parse(await probe('samplesProbe', { phase: 'export', timeoutMs: 2000 })({
+    ...win, __rig: { store, engine: fakeEngine, controller: { rescanUserSamples() {} } },
+  }));
+  assert.deepEqual(Object.keys(out.files).sort(), ['N2 Keys \u00dc/c 4/C4.wav', 'N2 Keys \u00dc/manifest.json']);
+  const wav = Buffer.from(out.files['N2 Keys \u00dc/c 4/C4.wav'], 'base64');
+  assert.equal(wav.toString('latin1', 0, 4), 'RIFF');
+  assert.equal(wav.toString('latin1', 8, 16), 'WAVEfmt ');
+  assert.deepEqual([wav.readUInt16LE(22), wav.readUInt32LE(24), wav.readUInt16LE(34)], [1, 48000, 16]);
+  assert.equal(wav.readUInt32LE(40), wav.length - 44);
+  let peak = 0;
+  for (let i = 44; i < wav.length; i += 2) peak = Math.max(peak, Math.abs(wav.readInt16LE(i)));
+  assert.ok(peak > 15000 && peak <= 16000, `sine peak ${peak}`);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-selftest-samples-'));
+  try {
+    for (const [rel, b64] of Object.entries(out.files)) {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), Buffer.from(b64, 'base64'));
+    }
+    // the reference scanner (rig_hostkit matches it: test/unit/hostkit/samples-parity.test.mjs)
+    const { scanUserSamples } = createRequire(import.meta.url)(path.join(root, 'server.js'));
+    const scan = await scanUserSamples([dir], 'T');
+    assert.deepEqual([scan.instruments.map((i) => i.id), scan.errors], [['n2-selftest-keys'], []]);
+    assert.equal(scan.instruments[0].name, 'N2 self-test keys \u00dc');
+
+    // check: a controller whose rescan "loads" the sampler; decoding lands 120 ms after slot 0 names it
+    const ID = 'user:n2-selftest-keys';
+    const url = 'native-sample:' + ID;
+    let loadedAt = Infinity;
+    const engine = {
+      listInstruments: () => [{ ref: { type: 'sampler', id: ID }, group: 'My Samples' }],
+      cache: { has: (u) => u === url && Date.now() >= loadedAt, failed: new Set() },
+      registry: { samplers: new Map([[ID, { layers: [{ samples: [{ url, midi: 60 }] }] }]]) },
+    };
+    const controller = {
+      status: { loading: false },
+      async rescanUserSamples() { return { count: 1, reloaded: true, errors: [] }; },
+    };
+    store.subscribe(() => {
+      if (store.currentSong().patch.slots[0].instrument.id === ID && loadedAt === Infinity) loadedAt = Date.now() + 120;
+    });
+    const r = JSON.parse(await probe('samplesProbe', { phase: 'check', timeoutMs: 3000 })({
+      __rig: { store, engine, controller },
+    }));
+    assert.deepEqual([r.rescanned, r.count, r.reloaded, r.errors, r.listed, r.group, r.decoded, r.failed, r.slot0],
+      [true, 1, true, [], true, 'My Samples', true, false, ID]);
+    const song = store.currentSong();
+    assert.equal(song.patch.slots[0].gain, 1);
+    for (const [i, sl] of song.patch.slots.entries()) if (i > 0 && sl) assert.equal(sl.gain, 0, `slot ${i} muted`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test('filesProbe (lane N3): records, saves through saveText, clicks an in-page and a detached <a download>, tries a '
   + 'blob: page load, then stops the recording', async () => {

@@ -8,9 +8,11 @@
 // Patch packs (DECISIONS O-AW-PP, lane N1): the My Samples roots are RigPaths.userSampleRoots. /api/health says
 // userPatches: true and lists 'user-patches' only when a pack there has a songs/*.json (rig_hostkit_has_patches,
 // server.js hasUserPatches), so a Mac without packs makes no request; /api/user-patches is rig_hostkit's port of
-// server.js scanUserPatches, byte for byte (test/unit/hostkit/parity.test.mjs). Both run on `queue` (file I/O), never
-// on the main thread. `user:` instruments are not checked (null ids) until My Samples sound exists (lane N2).
-// The manifest stays empty: no audio is served over rig:// (the core reads files itself, N2).
+// server.js scanUserPatches, byte for byte (test/unit/hostkit/parity.test.mjs), with `user:` refs checked against a
+// fresh My Samples scan as server.js does (lane N2). My Samples (lane N2): /api/user-samples is server.js's summary
+// and /api/user-samples/manifest.json the merged list with file paths, both from rig_hostkit's scanUserSamples port
+// (samples-parity.test.mjs). Every hostkit route runs on `queue` (file I/O), never on the main thread. No audio is
+// served over rig://: the core reads the sample files itself (RigSamples hands it the manifest).
 //
 // While the app edit of native/docs/SHELL.md section 2 is not applied, `patchMain` serves js/main.js with its engine
 // import swapped for ./engine-bridge/select.js (the same one-line change the Playwright smoke applies). The needle is
@@ -64,24 +66,15 @@ final class RigSchemeHandler: NSObject, WKURLSchemeHandler {
                                   "userPatches": packs, "features": features])
             }
         case "/api/user-samples":
-            let roots = RigPaths.userSampleRoots.map { $0.path }
-            let shown = RigPaths.userSamplesShownName ?? roots.first ?? "" // Settings' "Folder: …" line
-            return json(task, ["enabled": true, "dir": shown, "path": shown, "roots": roots,
-                               "count": 0, "packs": [String](), "errors": [String]()])
+            // server.js's Settings summary from a fresh scan (lane N2); `dir` = the folder line ("Folder: …")
+            let shown = RigPaths.userSamplesShownName ?? RigPaths.userSamplesHome.path
+            return hostkit(task) { rig_hostkit_user_samples_info_json(RigPaths.userSampleRootsJSON, shown) }
         case "/api/user-samples/manifest.json":
-            return json(task, ["app": "worship-rig", "kind": "user-samples", "instruments": [String](),
-                               "roots": RigPaths.userSampleRoots.map { $0.path },
-                               "packs": [String](), "errors": [String]()])
+            // the merged list with file paths (no app/js caller in the native app: the core reads the file itself)
+            return hostkit(task) { rig_hostkit_user_samples_manifest_json(RigPaths.userSampleRootsJSON) }
         case "/api/user-patches":
-            return queue.async { [weak self] in
-                guard let body = rig_hostkit_user_patches_json(RigPaths.userSampleRootsJSON, nil) else {
-                    self?.fail(task, 500, "out of memory")
-                    return
-                }
-                defer { rig_hostkit_free(body) }
-                self?.respond(task, status: 200, type: "application/json; charset=utf-8",
-                              body: Data(bytes: body, count: strlen(body)))
-            }
+            // server.js rescanUserPatches: `user:` refs checked against a fresh My Samples scan (lane N2)
+            return hostkit(task) { rig_hostkit_user_patches_checked_json(RigPaths.userSampleRootsJSON) }
         case "/api/heartbeat", "/favicon.ico":
             return respond(task, status: 204, type: "text/plain", body: Data())
         default:
@@ -138,6 +131,20 @@ final class RigSchemeHandler: NSObject, WKURLSchemeHandler {
         guard let lo = Int(spec[0]), lo < size else { return nil }
         let hi = Int(spec[1]).map { min($0, size - 1) } ?? size - 1
         return hi >= lo ? (lo, hi) : nil
+    }
+
+    /// A rig_hostkit JSON body, made on `queue` (file I/O, never the main thread), answered on the main thread; a
+    /// NULL (allocation failure) is a 500.
+    private func hostkit(_ task: any WKURLSchemeTask, _ make: @escaping () -> UnsafeMutablePointer<CChar>?) {
+        queue.async { [weak self] in
+            guard let body = make() else {
+                self?.fail(task, 500, "out of memory")
+                return
+            }
+            defer { rig_hostkit_free(body) }
+            self?.respond(task, status: 200, type: "application/json; charset=utf-8",
+                          body: Data(bytes: body, count: strlen(body)))
+        }
     }
 
     private func json(_ task: any WKURLSchemeTask, _ obj: [String: Any]) {

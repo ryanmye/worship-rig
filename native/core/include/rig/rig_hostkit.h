@@ -56,13 +56,18 @@ RIG_HOSTKIT_API int rig_hostkit_has_patches(const char *roots_json);
  * Returns 1.x's rescanUserSamples answer plus the write's outcome:
  *   {"count":n,"instruments":[{"id","name","pack"}],"packs":[{"slug","dir","count"}],"roots":[...],"errors":[...],
  *    "manifest":"<manifest_path>"|null,"written":true|false[,"writeError":"<what>: <strerror>"]}
- * Never NULL except on allocation failure.
+ * A lone surrogate (a "\udXXX" escape in a manifest) comes back as U+FFFD here and in the file: yyjson and
+ * Foundation's JSONSerialization both refuse one. Never NULL except on allocation failure.
  */
 RIG_HOSTKIT_API char *rig_hostkit_scan_samples(const char *roots_json, const char *manifest_path);
 
 /** The body of GET /api/user-samples/manifest.json: {"app","kind":"user-samples","instruments","roots","packs":
  *  [{"slug","count"}],"errors"}, with file paths as above (no file is written). */
 RIG_HOSTKIT_API char *rig_hostkit_user_samples_manifest_json(const char *roots_json);
+
+/** The body of GET /api/user-samples (server.js handle(), the Settings summary): {"enabled":true,"dir":<dir>,"path":
+ *  <dir>,"roots","count","packs":[{"slug","count"}],"errors"}. `dir`: the folder Settings shows (NULL = null). */
+RIG_HOSTKIT_API char *rig_hostkit_user_samples_info_json(const char *roots_json, const char *dir);
 
 /** GET /api/user-patches as server.js sends it (rescanUserPatches): rig_hostkit_user_patches_json with the `user:`
  *  refs of a fresh My Samples scan of the same roots, so a pack song naming a missing sample gets its warning. */

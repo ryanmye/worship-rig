@@ -60,9 +60,9 @@ enum RigPaths {
 
     /// The My Samples roots, in priority order (server.js defaultUserSampleRoots; an earlier root wins a pack name).
     /// The self-test's temporary root first (hermetic: it writes its own packs there), then RIG_USER_SAMPLES
-    /// (':'-separated, replaces the default, as in 1.x), then the platform folder. Only patch packs are read from
-    /// them so far (/api/user-patches, lane N1); My Samples sound is lane N2. The Mac app is not sandboxed
-    /// (project.yml), so plain paths work, spaces and non-ASCII included.
+    /// (':'-separated, replaces the default, as in 1.x), then the platform folder. Patch packs (lane N1) and sample
+    /// packs (lane N2, RigSamples) are read from them. The Mac app is not sandboxed (project.yml), so plain paths
+    /// work, spaces and non-ASCII included.
     static var userSampleRoots: [URL] {
         if let r = overrideRoot { return [r.appendingPathComponent("Samples", isDirectory: true)] }
         let env = ProcessInfo.processInfo.environment["RIG_USER_SAMPLES"] ?? ""
@@ -107,5 +107,20 @@ enum RigPaths {
         }
     }
 
-    static var userSamplesManifest: URL? { nil } // later task: merged My Samples manifest (importer)
+    /// The folder "Open My Samples Folder" shows and the README goes into (server.js userSamplesHome): the first root.
+    static var userSamplesHome: URL { userSampleRoots[0] }
+
+    /// The merged My Samples manifest the core reads (lane N2): rig_hostkit_scan_samples writes it, with absolute file
+    /// paths, at launch and on every rescan; RigHost hands it over with rig_set_paths. Not in Documents on the iPad
+    /// (it is the app's own state, not something to show in Files).
+    static var userSamplesManifest: URL {
+        if let r = overrideRoot { return r.appendingPathComponent("user-samples.json") }
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        #if os(macOS)
+        return base.appendingPathComponent(supportDirName, isDirectory: true)
+            .appendingPathComponent("user-samples.json")
+        #else
+        return base.appendingPathComponent("user-samples.json")
+        #endif
+    }
 }

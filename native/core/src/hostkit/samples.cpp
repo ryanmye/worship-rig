@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cerrno>
 #include <cmath>
 #include <cstring>
@@ -433,6 +434,21 @@ std::string userSamplesSummaryJson(const SampleScan &s, const std::vector<std::s
   return out;
 }
 
+std::string userSamplesInfoJson(const SampleScan &s, const std::vector<std::string> &roots, const char *dir) {
+  const std::string d = dir ? quoted(dir) : std::string("null");
+  std::string out = "{\"enabled\":true,\"dir\":" + d + ",\"path\":" + d + ",\"roots\":";
+  stringList(roots, out);
+  out += ",\"count\":" + std::to_string(s.instruments.size()) + ",\"packs\":[";
+  for (std::size_t i = 0; i < s.packs.size(); ++i) {
+    if (i) out.push_back(',');
+    out += "{\"slug\":" + quoted(s.packs[i].slug) + ",\"count\":" + std::to_string(s.packs[i].count) + "}";
+  }
+  out += "],\"errors\":";
+  stringList(s.errors, out);
+  out.push_back('}');
+  return out;
+}
+
 std::vector<std::string> userSampleRefs(const SampleScan &s) {
   std::vector<std::string> out;
   for (const JVal &inst : s.instruments) out.push_back("user:" + inst.get("id")->str);
@@ -478,7 +494,8 @@ bool writeFileAtomic(const std::string &path, const std::string &data, std::stri
       }
     }
   }
-  const std::string tmp = path + ".tmp-" + std::to_string(::getpid());
+  static std::atomic<unsigned> seq{0};  // two writers in one process (the shell's queue, devhost's threads) never share
+  const std::string tmp = path + ".tmp-" + std::to_string(::getpid()) + "-" + std::to_string(seq++);
   const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
   if (fd < 0) return fail("open " + tmp);
   std::size_t done = 0;

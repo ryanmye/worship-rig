@@ -3,7 +3,8 @@
 // locations as /user-samples/<token>/<encodeURIComponent(slug)>/<encodeRel(rel)> URLs (for the web engine), hostkit as
 // `<pack real dir>/<rel>` file paths (for the core); the test maps each URL onto its path and compares the JSON.
 // Needs the rig-hostkit CLI: RIG_HOSTKIT_CLI=<path> (ctest `unit.hostkit-samples-parity` sets it), else the first one
-// built under native/core/build*/; skipped when there is none. Trees are generated in a temp folder (samples-corpus.mjs).
+// built under native/core/build*/; skipped when there is none. Trees are generated in a temp folder
+// (samples-corpus.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -34,7 +35,8 @@ const skip = CLI ? false : 'rig-hostkit not built (cmake --build <dir> --target 
 const run = (args) => execFileSync(CLI, args, { maxBuffer: 1 << 28 }).toString('utf8');
 
 /**
- * server.js's sample URLs → hostkit's paths: every layer `dir` and `files` value that is a /user-samples/<token>/ URL.
+ * server.js's sample URLs → hostkit's paths: every layer `dir` and `files` value that is a /user-samples/<token>/
+ * URL.
  * @param {object[]} instruments (changed in place)
  * @param {(slug:string)=>string} dirOf the pack's real folder
  */
@@ -103,9 +105,11 @@ test('the manifest file and the scan summary: route body, 1.x rescan answer, cor
     const roots = buildSampleTree(dir, 'main').map((r) => path.resolve(r));
     const srv = server.createServer({ appDir: path.join(root, 'app'), port: 0, userSamples: roots, portTries: 0 });
     let body;
+    let info;
     try {
       const { port } = await srv.listen();
       body = await (await fetch(`http://127.0.0.1:${port}/api/user-samples/manifest.json`)).json();
+      info = Buffer.from(await (await fetch(`http://127.0.0.1:${port}/api/user-samples`)).arrayBuffer()).toString();
     } finally {
       await srv.close();
     }
@@ -114,6 +118,8 @@ test('the manifest file and the scan summary: route body, 1.x rescan answer, cor
     const packDirs = new Map((await server.scanUserSamples(roots, tok)).packs);
     urlsToPaths(body.instruments, tok, (slug) => packDirs.get(slug).dir);
     sameBytes(run(['samples', JSON.stringify(roots)]), JSON.stringify(body), 'GET /api/user-samples/manifest.json');
+    // GET /api/user-samples (Settings' summary): server.js names its first root as the folder
+    sameBytes(run(['samples-info', JSON.stringify(roots), roots[0]]), info, 'GET /api/user-samples');
 
     // samples-scan: 1.x's rescanUserSamples answer (main.js 'rig:rescanUserSamples') + where the manifest went
     const out = path.join(dir, 'state dir Ü', 'user-samples.json');
@@ -128,7 +134,9 @@ test('the manifest file and the scan summary: route body, 1.x rescan answer, cor
       manifest: out,
       written: true,
     };
-    assert.equal(JSON.stringify(sum), JSON.stringify(want));
+    // lone surrogates (a name) arrive as U+FFFD in the summary too (JSONSerialization refuses them)
+    const fffd = (s) => s.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '\ufffd');
+    assert.equal(JSON.stringify(sum), JSON.stringify(want, (k, v) => (typeof v === 'string' ? fffd(v) : v)));
     // the file: the route body with lone-surrogate escapes made U+FFFD (yyjson, the core's reader, rejects them)
     const file = fs.readFileSync(out, 'utf8');
     const route = run(['samples', JSON.stringify(roots)]);

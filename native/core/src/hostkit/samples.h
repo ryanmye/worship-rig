@@ -41,13 +41,18 @@ SampleScan scanUserSamples(const std::vector<std::string> &roots);
 /** JSON.stringify({instruments, packs: [...packs], errors}) (packs as [slug, {dir, root, count}] pairs). */
 std::string sampleScanRawJson(const SampleScan &s);
 
-/** The body of GET /api/user-samples/manifest.json (server.js handle()): {app, kind, instruments, roots, packs, errors}.
+/** The body of GET /api/user-samples/manifest.json (server.js handle()):
+ *  {app, kind, instruments, roots, packs, errors}.
  *  `roots` as given (already resolved). This is also the manifest file the core reads (after coreSafeJson). */
 std::string userSamplesManifestJson(const SampleScan &s, const std::vector<std::string> &roots);
 
 /** window.rig.rescanUserSamples()'s answer in 1.x (main.js 'rig:rescanUserSamples'): {count, instruments: [{id,
  *  name: name || id, pack}], packs: [{slug, dir, count}], roots, errors}. */
 std::string userSamplesSummaryJson(const SampleScan &s, const std::vector<std::string> &roots);
+
+/** The body of GET /api/user-samples: {enabled: true, dir, path: dir, roots, count, packs: [{slug, count}], errors}
+ *  (`dir` nullptr = null). */
+std::string userSamplesInfoJson(const SampleScan &s, const std::vector<std::string> &roots, const char *dir);
 
 /** The `user:<id>` refs of a scan (server.js rescanUserPatches' userIds). */
 std::vector<std::string> userSampleRefs(const SampleScan &s);
@@ -56,7 +61,7 @@ std::vector<std::string> userSampleRefs(const SampleScan &s);
  *  them, and one would make the core drop the whole My Samples manifest. */
 std::string coreSafeJson(const std::string &json);
 
-/** Write `data` to `path` through `<path>.tmp-<pid>` and rename (the parent folder is created). false + `err`. */
+/** Write `data` to `path` through `<path>.tmp-<pid>-<n>` and rename (the parent folder is created). false + `err`. */
 bool writeFileAtomic(const std::string &path, const std::string &data, std::string *err);
 
 }  // namespace rig::hostkit
