@@ -30,3 +30,29 @@ worktrees, commits, logs and `/home/claude/*` survive. So everything that matter
 - After a restart: read ORCH-STATE.md, resume every listed agent with SendMessage (or restart it from its `LANE.md`
   if the transcript is gone), and rerun any gate list with `gates.mjs` (it skips what passed).
 - Remove `LANE.md` in the merge commit (it is lane-local state, not project docs).
+
+## Gate scope (both sessions, Ryan 2026-11-28)
+
+Gate by what changed (`git diff --name-only origin/v2-native...HEAD`). After a rebase, gate only the files that
+conflicted or that both sides touched. `/home/claude/scratch/remote/affected-gates.sh [BASE] [-- FILE...]` prints
+the plan and runs it (`--dry-run` only prints).
+
+- `native/core/src/hostkit/**`, `include/rig/rig_{bus,remote,hostkit}.h`, `tests/hostkit/**`, `tools/hostkit/**`:
+  build `rig_hostkit_tests`, `rig-hostkit` and `rig-remote-dev`, then `ctest -R hostkit`, in g++ release,
+  clang++-20 (`-Werror`) and ASan+UBSan.
+- Any other `native/core` source, `app/js/shared/params.js`, `app/js/engine/**` or golden fixtures: the full build and
+  `ctest` in those 3 configs, plus the fixtures check.
+- `app/js/**` and `app/remote/**`: only the UI suites that cover them. Bus / controller → `unit`, `shell-unit`;
+  `settings*.js` → `settings`, `native-shell`; `native-shell/*` → `unit`, `native-shell`; the remote page →
+  `remote`; mini → `mini`.
+- Swift (`native/apple/**`): nothing local; CI `mac-check` builds it.
+- Always: the fixtures check, `git status --porcelain native/golden native/core/tests/fixtures test/fixtures` empty.
+
+- Every build dir uses ccache (`-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache`).
+- CI's full matrix after the push is the backstop: its failures get fixed forward.
+- Every lane still gets a separate skeptic review before it merges. The skeptic reruns the full set when the lane
+  touches `native/core/src` outside hostkit, `params.js`, `store.js` migrations or `app/js/engine`.
+- Fixtures stay byte-identical. Lanes that touch the core or the engine render and `cmp`; the other lanes check
+  `git status` of the golden and fixture folders.
+- Regular sync: read #1 about every 45 minutes and before every push. Post a short status (running / merged / next /
+  blocked) at least every couple of hours.
