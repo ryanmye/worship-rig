@@ -2920,6 +2920,8 @@ export function createController(o) {
   // and selects it. Any other song committed (GO, a library row, Program Change) also ends the trial.
   let trial = null; // {id, packId, item, prev:{id, index, baseline:{id, song}|null}, start:object}
   const locked = () => !!settings().performLock;
+  /** busv2-review Q1: a remote-host call on behalf of a trusted device (the option object, never a message field). */
+  const trustedTier = (opts) => !!opts && typeof opts === 'object' && opts.tier === 'trusted';
   /** A bank entry's browsing item (patchPacks().bank's shape) by pack id, or null. */
   const bankItemOf = (packId) => bankItems(packsInfo.entries).find((x) => x.packId === packId) || null;
   /**
@@ -2963,11 +2965,14 @@ export function createController(o) {
    * Song bank › Try it (D17): play a bank song in place of the current one, as a trial: not added to the library,
    * nothing saved, the library not marked edited (store.startTrial). A second Try it replaces the trial and keeps
    * the first one's way Back. Refused under Perform lock (as Edit and + Add song are) and in a muted second window.
+   * Full remote (D49; busv2-review Q1): `opts.tier` 'trusted' (a device allowed at the Mac, passed by remote-host
+   * apart from the message's args) lifts the Lock refusal, as Trusted lifts Lock everywhere else.
    * @param {string} packId
+   * @param {{tier?:'control'|'trusted'}} [opts]
    * @returns {Promise<{ok:true, id:string} | {ok:false, error:string}>}
    */
-  async function tryBankSong(packId) {
-    if (locked()) return { ok: false, error: 'perform-locked' };
+  async function tryBankSong(packId, opts = {}) {
+    if (locked() && !trustedTier(opts)) return { ok: false, error: 'perform-locked' };
     if (secondary) return { ok: false, error: SECONDARY_MESSAGE };
     if (typeof store.startTrial !== 'function') return { ok: false, error: 'Try it is not available here.' };
     const e = packsInfo.entries.find((x) => x.packId === packId);
@@ -3069,13 +3074,15 @@ export function createController(o) {
    * (store.addToSetlist) and select that entry when it is the current setlist. What the player changed while trying
    * (levels, sounds, key…) is kept too: it is written over the added song, which is then an edit of it (rule 3).
    * Already in the library: that song is selected and left as it is. Refused under Perform lock.
+   * Full remote (busv2-review Q1): `opts.tier` 'trusted' lifts the Lock refusal (see tryBankSong).
    * @param {{setlistId?:string}} [o]
+   * @param {{tier?:'control'|'trusted'}} [opts]
    * @returns {Promise<{ok:true, id:string, existing?:true, selected:boolean} | {ok:false, error:string,
    *   notified?:true}>} notified: addFromBank's (CAP: the 'library-full' notice already said it)
    */
-  async function keepTrial(o = {}) {
+  async function keepTrial(o = {}, opts = {}) {
     if (!trial) return { ok: false, error: 'no-trial' };
-    if (locked()) return { ok: false, error: 'perform-locked' };
+    if (locked() && !trustedTier(opts)) return { ok: false, error: 'perform-locked' };
     const t = trial;
     const r = addFromBank(t.packId);
     if (!r.ok) return r;
@@ -4408,12 +4415,27 @@ export function createController(o) {
   /**
    * Run one contract command (from the bus, or directly). Invalid commands are ignored with a console.warn.
    * 'openMain' only emits an 'openMain' event here (Electron main shows the window).
+   * One argument only: the bus calls it as `onCommand(cb)`, so no second argument it might pass can lift the Lock
+   * (busv2-review N6; the full remote's tiered entry point is handleRemoteCommand).
    * @param {object} cmd
-   * @param {{tier?:'control'|'trusted'}} [opts] full remote (D49): the device's trust level, from the Mac's
-   *   remote-host (stamped by the native server, never read from a message). 'trusted' lifts only the Lock rule.
    * @returns {boolean} true when the command was valid and handled
    */
-  function handleCommand(cmd, opts = {}) {
+  function handleCommand(cmd) {
+    return runCommand(cmd, null);
+  }
+  /**
+   * Full remote (D49; busv2-review N6): a page command from a bus v2 device, with its trust level as remote-host got
+   * it from the native server (stamped there, never read from a message). 'trusted' lifts only the Lock rule; the
+   * command list stays D34's. Only remote-host calls this.
+   * @param {object} cmd a bus v1 command with via:'remote' (shared/remote-ops.js busCommandOf)
+   * @param {'control'|'trusted'} tier
+   * @returns {boolean} true when the command was valid and handled
+   */
+  function handleRemoteCommand(cmd, tier) {
+    if (!cmd || typeof cmd !== 'object' || cmd.via !== 'remote') return false;
+    return runCommand(cmd, tier === 'trusted' ? 'trusted' : 'control');
+  }
+  function runCommand(cmd, tier) {
     const err = commandError(cmd);
     if (err) {
       console.warn(`[controller] ignored a bus command (${err})`);
@@ -4424,7 +4446,7 @@ export function createController(o) {
     // snapshots, toggle the drone and panic; under Perform Lock only panic. The relay refuses the same from its last
     // state, but that may be up to one throttle window old: this is the check that counts.
     // D49: a trusted device (Allow at the Mac) also works under Lock; its command list stays D34's
-    const lockGate = locked() && cmd.type !== 'panic' && !(opts && opts.tier === 'trusted');
+    const lockGate = locked() && cmd.type !== 'panic' && tier !== 'trusted';
     if (cmd.via === 'remote' && (!REMOTE_COMMANDS.includes(cmd.type) || lockGate)) {
       emit('bus-refused', { type: cmd.type, via: cmd.via, reason: REMOTE_COMMANDS.includes(cmd.type) ? 'locked' : 'not-allowed' });
       return false;
@@ -4714,7 +4736,8 @@ export function createController(o) {
     }),
   });
   // menubar-A (C7): menu-bar mode API (docs/menubar-mode.md)
-  Object.assign(api, { modes, setLowResource, setWindowVisible, publishState, menuBarState, handleCommand });
+  Object.assign(api, { modes, setLowResource, setWindowVisible, publishState, menuBarState, handleCommand,
+    handleRemoteCommand });
   // O-AW-PP: settles once the boot-time patch-pack read is done (tests; nothing waits on it). A getter, which
   // Object.assign would have read once.
   Object.defineProperty(api, 'packsReady', { get: () => packsReady, enumerable: true });
