@@ -15,17 +15,26 @@ native/core/build-s2-{gcc,clang} (+ asan), deleted at the end. Probe logs: .prob
 
 ## Checklist
 - [ ] 0. Read brief docs; base g++ build + golden renders saved as the byte-identical baseline (.probe/base-golden-gcc)
-- [ ] 1. Version: native/VERSION, CMake reads it, rig_version_string, project.yml/release-native.yml/package-release
-      agree, MAC_CHECK note, tests
-- [ ] 2. LIC-F1: project.yml Licenses folder for both targets, package-release.sh check, Linux lint test, About note
+- [x] 1. Version: native/VERSION, CMake reads it, rig_version_string, project.yml/release-native.yml/package-release
+      agree, MAC_CHECK note, tests (ctest unit.version, unit native-notices, devhost e2e) — built/run in step 4
+- [x] 2. LIC-F1: project.yml Licenses folder for both targets, package-release.sh check, Linux lint test, About row
 - [ ] 3. LIC-F2: re-derived js_tanh.cpp + old-vs-new bit test (old copy in tests), run it, then drop the old copy and
       keep a pinned digest test; LICENSES.md + src/num/README.md notes
 - [ ] 4. Gates: goldens byte-identical vs base (g++, clang), ctest g++ / clang++-20 / ASan, shell-unit, unit
 - [ ] 5. Report below, tip SHA; delete build dirs
 
 ## Next step
-0.
+0. (base build running: native/core/build-s2-gcc, log .probe/base-gcc.log; then `ctest -R golden` there and copy
+   build-s2-gcc/golden-out to .probe/base-golden-gcc before rebuilding the lane tree)
 
 ## Findings / notes
+- LIC-F2 probe (/home/claude/scratch/small2/probe.cpp, logs in .probe/probe-{gcc,clang}-1.log): 400,239,884 inputs
+  (every high word 0x3c700000..0x4036ffff both signs x {low 0, low ~0, 1 random} + 2e7 random patterns + edges):
+  re-derived vs previous port 0 differ (g++ 13.3 and clang 20); glibc 2.39 ::tanh on this FMA box vs both: 0 differ.
+  fdlibm's original Horner r1: 14535 differ (fused) / 14534 (unfused); Estrin without the fusions: 46. So the
+  Estrin evaluation order is forced by the bits; the rewrite necessarily performs glibc's arithmetic.
+- Version source: native/VERSION, not package.json (1.1.0 = the Electron 1.x line, release.yml's v1 tag check) and
+  not project.yml alone (the core builds without Xcode: Linux CI, devhost, Windows later). project.yml keeps a
+  checked copy because XcodeGen can't read a file.
 
 ## Open questions
