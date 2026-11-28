@@ -625,6 +625,87 @@ void CacheServiceImpl::onMemoryPressure(int level) {
   cache_.trim(level);
 }
 
+namespace {
+/** A JS number as JSON.stringify writes it (yyjson writes an integral double as "0.0"; engine-api.json has "0"). */
+void addNum(yyjson_mut_doc *doc, yyjson_mut_val *o, const char *key, double v) {
+  if (std::isfinite(v) && std::floor(v) == v && std::fabs(v) < 9007199254740992.0)
+    yyjson_mut_obj_add_int(doc, o, key, static_cast<int64_t>(v));
+  else
+    yyjson_mut_obj_add_real(doc, o, key, v);
+}
+}  // namespace
+
+std::string CacheServiceImpl::userCatalogueJson() {
+  // Lane N2: what tools/build-engine-api.mjs writes for a factory sampler (keys sorted, as engine-api.json), from
+  // the web registry's entry for a `user:` def (instruments.js _all + sampler.js normalizeManifest params)
+  std::string out;
+  for (const std::string &id : registry_.userOrder()) {
+    const SamplerDef *d = registry_.find(id);
+    if (!d) continue;
+    int lo = 128, hi = -1, n = 0;
+    for (const Layer &L : d->layers) {
+      for (const SampleRef &s : L.samples) {
+        lo = std::min(lo, s.midi);
+        hi = std::max(hi, s.midi);
+        ++n;
+      }
+    }
+    yyjson_mut_doc *doc = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val *o = yyjson_mut_obj(doc);
+    yyjson_mut_doc_set_root(doc, o);
+    if (d->hasDecodeOpts) {
+      yyjson_mut_val *dec = yyjson_mut_obj(doc);
+      if (d->decodeOpts.hasMaxMonoLoss) addNum(doc, dec, "maxMonoLossDb", d->decodeOpts.maxMonoLossDb);
+      if (d->decodeOpts.maxSec > 0) addNum(doc, dec, "maxSec", d->decodeOpts.maxSec);
+      yyjson_mut_obj_add_val(doc, o, "decodeOpts", dec);
+    } else {
+      yyjson_mut_obj_add_null(doc, o, "decodeOpts");
+    }
+    addNum(doc, o, "gainTrimDb", d->gainTrimDb);
+    yyjson_mut_obj_add_strncpy(doc, o, "group", d->group.data(), d->group.size());
+    yyjson_mut_obj_add_bool(doc, o, "hidden", false);
+    yyjson_mut_obj_add_int(doc, o, "layers", static_cast<int64_t>(d->layers.size()));
+    yyjson_mut_obj_add_strncpy(doc, o, "name", d->name.data(), d->name.size());
+    yyjson_mut_val *params = yyjson_mut_arr(doc);
+    yyjson_mut_val *rel = yyjson_mut_arr_add_obj(doc, params);
+    yyjson_mut_obj_add_str(doc, rel, "curve", "log");
+    addNum(doc, rel, "default", d->release);
+    yyjson_mut_obj_add_str(doc, rel, "key", "release");
+    yyjson_mut_obj_add_str(doc, rel, "label", "Release (\xCF\x84)");  // τ
+    addNum(doc, rel, "max", kReleaseMax);
+    addNum(doc, rel, "min", kReleaseMin);
+    yyjson_mut_obj_add_str(doc, rel, "unit", "s");
+    yyjson_mut_val *tone = yyjson_mut_arr_add_obj(doc, params);
+    yyjson_mut_obj_add_str(doc, tone, "curve", "lin");
+    yyjson_mut_obj_add_int(doc, tone, "default", 1);
+    yyjson_mut_obj_add_str(doc, tone, "key", "tone");
+    yyjson_mut_obj_add_str(doc, tone, "label", "Tone");
+    yyjson_mut_obj_add_int(doc, tone, "max", 1);
+    yyjson_mut_obj_add_int(doc, tone, "min", 0);
+    yyjson_mut_obj_add_str(doc, tone, "unit", "lin");
+    yyjson_mut_obj_add_val(doc, o, "params", params);
+    yyjson_mut_val *range = yyjson_mut_arr(doc);
+    yyjson_mut_arr_add_int(doc, range, lo);
+    yyjson_mut_arr_add_int(doc, range, hi);
+    yyjson_mut_obj_add_val(doc, o, "range", range);
+    yyjson_mut_val *ref = yyjson_mut_obj(doc);
+    yyjson_mut_obj_add_strncpy(doc, ref, "id", d->id.data(), d->id.size());
+    yyjson_mut_obj_add_str(doc, ref, "type", "sampler");
+    yyjson_mut_obj_add_val(doc, o, "ref", ref);
+    yyjson_mut_obj_add_int(doc, o, "samples", n);
+    if (d->widthDefault != 1) addNum(doc, o, "widthDefault", d->widthDefault);
+    std::size_t len = 0;
+    char *s = yyjson_mut_write(doc, 0, &len);
+    if (s) {
+      if (!out.empty()) out.push_back(',');
+      out.append(s, len);
+      std::free(s);
+    }
+    yyjson_mut_doc_free(doc);
+  }
+  return out;
+}
+
 std::string CacheServiceImpl::statsFields() {
   JsonOut j;
   j.kv("decodedMB", round1(cache_.decodedMB()))

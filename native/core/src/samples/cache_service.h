@@ -38,6 +38,7 @@ class CacheServiceImpl final : public rig::CacheService {
   std::string estimate(const yyjson_val *patches) override;
   std::string sampleStatus(const yyjson_val *patches) override;
   bool reloadManifests() override;
+  std::string userCatalogueJson() override;
   rig::BufferCacheApi *bufferCache() override { return &cache_; }
 
   // ---- beyond the frozen interface ------------------------------------------------------------------------

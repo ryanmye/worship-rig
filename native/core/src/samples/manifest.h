@@ -75,6 +75,8 @@ class SampleRegistry {
   UserResult reloadUser(const std::string &path, const Warn &warn, std::vector<std::string> &dropped);
   const SamplerDef *find(std::string_view id) const;
   const std::map<std::string, SamplerDef, std::less<>> &all() const { return defs_; }
+  /** The `user:` ids in the order the merged manifest lists them (the web registry's Map order; lane N2). */
+  const std::vector<std::string> &userOrder() const { return userOrder_; }
   const GainTrims &gainTrims() const { return trims_; }
   std::size_t userCount() const;
   /** Number of sampler defs (the `instruments {count}` figure is the catalogue's; this is the sampler share). */
@@ -82,6 +84,7 @@ class SampleRegistry {
 
  private:
   std::map<std::string, SamplerDef, std::less<>> defs_;
+  std::vector<std::string> userOrder_;
   GainTrims trims_;
 };
 

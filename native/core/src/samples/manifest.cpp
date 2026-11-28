@@ -425,6 +425,7 @@ SampleRegistry::UserResult SampleRegistry::reloadUser(const std::string &path, c
     collect(defs_[id]);
     defs_.erase(id);
   }
+  userOrder_.clear();
   if (!doc) return UserResult::NotServed;
   NormalizeOptions no;
   no.idPrefix = "user:";
@@ -436,6 +437,7 @@ SampleRegistry::UserResult SampleRegistry::reloadUser(const std::string &path, c
     if (defs_.count(d.id)) continue;
     collect(d);
     const std::string id = d.id;
+    userOrder_.push_back(id);
     defs_.emplace(id, std::move(d));
   }
   yyjson_doc_free(doc);

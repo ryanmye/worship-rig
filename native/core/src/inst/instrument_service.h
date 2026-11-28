@@ -37,7 +37,8 @@ const CatalogueEntry *findCatalogue(std::string_view type, std::string_view id);
 class InstrumentServiceImpl final : public InstrumentService {
  public:
   explicit InstrumentServiceImpl(Model &m) : m_(m) {}
-  std::string listJson() override { return std::string(catalogueJson()); }
+  /** The catalogue, with the My Samples (`user:`) samplers after the factory samplers when any is loaded (lane N2). */
+  std::string listJson() override;
   void onCommit(const PatchSpec &patch, double when) override;
   void onRateChanged(double sampleRate) override;
 

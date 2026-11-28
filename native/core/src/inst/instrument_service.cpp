@@ -85,6 +85,56 @@ std::string_view catalogueJson() {
   return minified;
 }
 
+namespace {
+
+/** The catalogue as two comma-joined runs: the entries through the last sampler, and the rest (lane N2). */
+struct CatalogueSplit {
+  std::string head, tail;
+};
+
+CatalogueSplit splitCatalogue() {
+  CatalogueSplit out;
+  const std::string_view all = catalogueJson();
+  yyjson_doc *doc = yyjson_read(all.data(), all.size(), 0);
+  yyjson_val *arr = doc ? yyjson_doc_get_root(doc) : nullptr;
+  std::vector<std::string> items;
+  std::size_t lastSampler = 0;  // one past
+  if (arr && yyjson_is_arr(arr)) {
+    std::size_t i, n;
+    yyjson_val *v;
+    yyjson_arr_foreach(arr, i, n, v) {
+      std::size_t len = 0;
+      char *s = yyjson_val_write(v, 0, &len);
+      items.emplace_back(s ? std::string(s, len) : std::string("null"));
+      std::free(s);
+      const char *type = yyjson_get_str(yyjson_obj_get(yyjson_obj_get(v, "ref"), "type"));
+      if (type && std::string_view(type) == "sampler") lastSampler = i + 1;
+    }
+  }
+  yyjson_doc_free(doc);
+  for (std::size_t i = 0; i < items.size(); ++i) {
+    std::string &dst = i < lastSampler ? out.head : out.tail;
+    if (!dst.empty()) dst.push_back(',');
+    dst += items[i];
+  }
+  return out;
+}
+
+}  // namespace
+
+std::string InstrumentServiceImpl::listJson() {
+  auto *cache = m_.service<CacheService>();
+  const std::string user = cache ? cache->userCatalogueJson() : std::string();
+  if (user.empty()) return std::string(catalogueJson());  // unchanged without My Samples (golden, conformance)
+  static const CatalogueSplit split = splitCatalogue();
+  std::string out = "[" + split.head;
+  if (!split.head.empty()) out.push_back(',');
+  out += user;
+  if (!split.tail.empty()) out += "," + split.tail;
+  out.push_back(']');
+  return out;
+}
+
 const std::vector<CatalogueEntry> &catalogue() {
   static const std::vector<CatalogueEntry> c = parseCatalogue();
   return c;

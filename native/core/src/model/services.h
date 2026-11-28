@@ -55,6 +55,9 @@ class CacheService : public Service {
   virtual bool reloadManifests() = 0;                                              // emits load{phase:'instruments'}
   /** The cache units read from (UnitEnv::cache). */
   virtual BufferCacheApi *bufferCache() = 0;
+  /** Lane N2: the `user:` (My Samples) samplers as catalogue entries, comma-joined, in manifest order; "" = none.
+   *  `get instruments` lists them after the factory samplers, as the web engine's registry does. */
+  virtual std::string userCatalogueJson() { return {}; }
 };
 
 /** "instruments" (T11): catalogue (`get instruments`, contract 1.2 listInstruments). */
