@@ -10957,7 +10957,7 @@ for minors 2..5; engine-api.json regenerated: 71 methods)
     note-off the unchanged `noteOff`, and the sustain is the OR of the inputs' pedals through the unchanged `sustain`.
     So the sound is bit for bit today's. Test `unit.kbd` "every layer on Any": a pad + a mono organ, two keyboards
     sharing a note, two pedals, the computer keys, a second channel, rendered with `from` vs the controller's old
-    netted source-less calls: **L and R `memcmp`-identical** (2.0 s, 88 200 frames each).
+    netted source-less calls: **L and R `memcmp`-identical** (2.0 s rendered).
   - **A filter on some layer**: a source plays only the layers that accept it (`keyboard` empty or equal to the
     source's name, and `channel` 0 or equal). A layer's voice of a note is one voice with its own holders: the same
     note from a second accepting keyboard joins it (no re-strike), and only the last holder's note-off releases it,
@@ -10973,7 +10973,7 @@ for minors 2..5; engine-api.json regenerated: 71 methods)
   - Interned sources / inputs (port + channel), at most 4096; past that a call plays source-less.
   - Not covered: the native MIDI direct path (`midi route`, midi_route.cpp) still plays source-less (as Any). No JS
     sends `midi route` today; if it is turned on later, it needs to pass `NoteFrom` too.
-- `unit.kbd` (11 cases): hello / schema; Any = legacy bit-exact; two inputs to their own layers (name, channel, the
+- `unit.kbd` (10 cases): hello / schema; Any = legacy bit-exact; two inputs to their own layers (name, channel, the
   computer keys on Any only); the same note on both keyboards; the pedal on one keyboard doesn't hold the other's;
   unplug mid-note (the controller's releaseSource: note-offs, then the input's pedal up); a mono layer shared by two
   keyboards; duplicate = re-strike; flips with notes held; an input's pedal up while the sustain held; panic.
@@ -11006,3 +11006,22 @@ for minors 2..5; engine-api.json regenerated: 71 methods)
   `engine-bridge/kbd.test.mjs` (contract, `from` on the wire, `setLayerInputs`, pedal OR, mock netting).
 
 **Measurements**
+- **Fixtures**: all 117 rendered by the lane's `rig_render` are `cmp`-identical to a build of the base (c64aa857,
+  `native/core` + `native/contract` + `app/js` from `git archive`) rendering the same manifest: **117/117 with g++ 13
+  Release and 117/117 with clang++-20** (both against the g++ base). The fixtures send no `from`, so they take the
+  unchanged source-less path; the "every layer on Any" `unit.kbd` case covers the `from` path's equivalence.
+- **ctest**: g++ Release 95/95 (unit.core3's 100 ms tick-gap bound failed once at 104 ms with two other agents'
+  builds on the 2-CPU box; a quiet rerun passed). clang++-20 `-Werror`: 0 warnings, 95/95 after `unit.core2b`'s
+  hello check went from `minor == 5` to `>= 5` (as test_t00c.cpp already did). ASan + UBSan (g++ RelWithDebInfo):
+  the suites the lane touches (kbd, perform, perform_carry, perform_ports, sleep, bridge, core2b: 66 cases, 73 916
+  assertions) pass with no sanitizer report. The golden.* ctests skip in a lane worktree (native/golden/out is
+  git-ignored and not rendered here); the byte identity above stands in for them.
+- **Cost** (control thread, a note-on + note-off pair through `rig_post` incl. the JSON parse, 2 synth layers, offline
+  engine, 4000 pairs, 3 runs, the box shared with other agents' builds; scratch bench, not committed): source-less
+  47.1 µs, `from` without filters 46.9 µs, `from` with filters 51.7 µs on the quietest run (the first runs were 2–3×
+  that under load for all three). The per-source bookkeeping is within the noise unfiltered and ≈ 5 µs (≈ 10 %)
+  filtered; nearly all of a pair is the instruments' note start and the JSON.
+- **Open (Ryan)**: with a filter set anywhere in a song, a pedal holds only its own keyboard's notes, also on Any
+  layers (the spec's rule). A player with one pedal on the main keyboard who wants it to hold an Any pad played from
+  the second keyboard would need "the pedal holds Any layers from every keyboard": a one-line rule change in
+  `releaseSrc` (use the sustain as a whole for a voice on an Any layer), if he asks for it after MAC_CHECK item 18.
