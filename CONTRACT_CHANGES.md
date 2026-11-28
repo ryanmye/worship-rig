@@ -11641,6 +11641,10 @@ rest of the full remote (nothing changes on the Mac: no file outside `app/remote
   their read-only look: faders, Add, Arrange and library changes are frozen, while the song, snapshot and drone controls
   stay live (D34's set). Writes are still refused by remote-store (`not-trusted`). Trusted: `false` as before. Offline:
   the Mac's. A tier change notifies every view.
+- **Control's drone (D34)**: the v6 Drone module's ON tile writes the current song's `drone.mode`. For a control
+  device, remote-store's new `controlWrite(path, value)` hook (main.js) sends that one write as the page command
+  `droneOff` / `droneOn` instead of refusing it; the Mac's patch brings the tile's new state. Every other control
+  write is still refused.
 - **remote-store fix**: a value the store keeps as absent (an optional field at its default, e.g. a slot's `muted:
   false`) was sent as `undefined`, which JSON leaves out. The Mac then refused it and kept the old value: a strip's ON
   tile turned off on the remote and never back on at the Mac. It now goes as given, and the Mac's store drops it the

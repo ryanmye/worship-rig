@@ -950,7 +950,9 @@ Choices where the plan left one, and deviations:
   (song-bound, same path and rule as Edit › Song's notes). Edit › Song's notes field works too (trusted).
 - **Control devices (O2, §4.3)**: view-only is the views' own Lock look (the overlay shows them `performLock: true`):
   Perform, Setlist, Chart, Drone, Click, Notes read; Edit and Song bank say "Ask at the Mac for full access". Edit is
-  not shown read-only to Control (v6 Edit has no read-only state; under Lock the Mac never shows it).
+  not shown read-only to Control (v6 Edit has no read-only state; under Lock the Mac never shows it). D34 stays live:
+  Previous / Next (play bar, Device, ← →), snapshots (cmd), PANIC, and the Drone tile (its `drone.mode` write goes
+  as droneOn / droneOff, remote-store `controlWrite`).
 - **Chart on a phone**: placement `side` (a module) when the device never chose; the Stage / Sidebar switch is
   hidden there. Tablet / laptop keep the v6 default (the stage).
 - **Hidden on every remote** (§3 "no" rows the views draw): Quick › This Mac, Set lowest / highest by playing, EQ

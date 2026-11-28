@@ -380,7 +380,7 @@ try {
     });
 
   await T('Control device: view-only (the views’ Lock look, Edit and Song bank need full access, notes read-only); '
-    + 'its Next still works', async () => {
+    + 'its Next and the Drone tile (D34) still work', async () => {
     await pairPage(ctlPage, mac, origin, { trusted: false });
     await viewsUp(ctlPage);
     assert.equal(await text('rf-tier', ctlPage), 'Control');
@@ -399,6 +399,17 @@ try {
     const before = curId();
     await ctlPage.click(tid('rf-play-next'));
     await until(() => curId() !== before, 5000, 'D34 Next from Control');
+    // D34's drone on / off from the v6 Drone module's ON tile (droneOff / droneOn commands, not a song write)
+    await ctlPage.click(tid('rf-tab-more'));
+    await ctlPage.click(tid('rf-more-drone'));
+    const droneOn = () => mac.store.currentSong().drone.mode !== 'off';
+    const on0 = droneOn();
+    await ctlPage.click(tid('v6-drone-on'));
+    await until(() => droneOn() !== on0, 3000, 'the drone toggled on the Mac');
+    await until(() => ctlPage.getAttribute(tid('v6-drone-on'), 'aria-pressed').then((p) => p === String(!on0)), 3000,
+      'the tile follows the Mac');
+    await ctlPage.click(tid('v6-drone-on'));
+    await until(() => droneOn() === on0, 3000, 'and back');
   });
 
   await T('spy pass: no view read a controller or engine member the remote lacks, but the feature-detected ones',

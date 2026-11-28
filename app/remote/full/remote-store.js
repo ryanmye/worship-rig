@@ -87,6 +87,9 @@ const failValue = (name) => {
  * @param {{setTimeout:Function, clearTimeout:Function}} [o.timers]
  * @param {() => number} [o.now]
  * @param {(msg:string) => void} [o.warn]
+ * @param {(path:string, value:*) => boolean} [o.controlWrite] a control device's write that is one of D34's commands
+ *   in a view's words (the v6 Drone tile writes the song's drone.mode; for Control that is droneOn / droneOff, steps
+ *   6–7): true = sent as that command, nothing written here
  * @returns {object} a store with the real store's surface plus applySnap / applyPatch / seq / setTier / rawLocked
  */
 export function createRemoteStore(o) {
@@ -296,6 +299,7 @@ export function createRemoteStore(o) {
     if (err) return refuse(err, canonical);
     const t = tierNow();
     if (!t) return refuse('offline', canonical);
+    if (t !== 'trusted' && o.controlWrite && o.controlWrite(canonical, value)) return true;
     if (t !== 'trusted') return refuse('not-trusted', canonical);
     if (!mirror.set(canonical, value)) return false; // refused by the real validation (or no change)
     // what the store kept (clamped); a value the store keeps as absent (an optional field set to its default, e.g.

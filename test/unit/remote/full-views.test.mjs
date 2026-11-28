@@ -213,6 +213,24 @@ test('a value the store keeps as absent (a slot’s muted:false) goes to the Mac
     assert.equal(!!mac.getSong(id).patch.slots[0].muted, !!r.store.getSong(id).patch.slots[0].muted);
   });
 
+test('Control: a write named by controlWrite (the Drone tile’s drone.mode) is sent as that command, the rest refused',
+  () => {
+    const mac = createStore({ storage: memoryStorage(), ...quiet });
+    const id = mac.get().settings.currentSongId;
+    const calls = [];
+    const refused = [];
+    const store = createRemoteStore({ request: () => new Promise(() => {}), tier: () => 'control',
+      onRefuse: (e) => refused.push(e), localStorage: fakeStorage(), timers: fakeClock().timers,
+      controlWrite: (path, value) => (path.endsWith('.drone.mode') ? (calls.push(value), true) : false) });
+    store.setTier('control');
+    store.applySnap({ t: 'snap', seq: 1, lib: JSON.parse(JSON.stringify(mirrorState(mac.get()))) });
+    assert.equal(store.set(`songs.${id}.drone.mode`, 'off'), true);
+    assert.deepEqual(calls, ['off']);
+    assert.equal(store.getSong(id).drone.mode, mac.getSong(id).drone.mode, 'nothing written here: the Mac decides');
+    assert.equal(store.set(`songs.${id}.tempo`, 99), false);
+    assert.deepEqual(refused, ['not-trusted']);
+  });
+
 test('views.js spyOn: reads of missing members are recorded, functions keep their this', async () => {
   // views.js imports the v6 views (DOM at use, not at import): only its spyOn is exercised here
   const { spyOn } = await import(pathToFileURL(path.join(APP, 'remote/full/views.js')).href);

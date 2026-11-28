@@ -48,7 +48,19 @@ const engine = createRemoteEngine();
 let transport = null;
 const request = (msg) => transport.request(msg);
 const tier = () => (transport && transport.state === 'live' ? transport.tier : null);
-const store = createRemoteStore({ request, tier, onRefuse: refuse, warn: (m) => console.warn(`[remote] ${m}`) });
+/**
+ * D34 for a Control device in the views' own words (steps 6–7): the v6 Drone module's ON tile writes the current
+ * song's `drone.mode` ('off' or a source); for Control that is the page command droneOff / droneOn (a set, never a
+ * flip), which the Mac turns into the same write. Anything else stays refused.
+ */
+function controlWrite(path, value) {
+  if (path !== `songs.${store.get().settings.currentSongId}.drone.mode`) return false;
+  if (value === 'off') controller.droneOff();
+  else controller.droneOn();
+  return true;
+}
+const store = createRemoteStore({ request, tier, onRefuse: refuse, warn: (m) => console.warn(`[remote] ${m}`),
+  controlWrite });
 const controller = createRemoteController({ request, tier, store, onRefuse: refuse });
 
 function onMessage(m) {
