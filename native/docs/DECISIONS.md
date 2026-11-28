@@ -795,3 +795,20 @@ Tier 2 (remote lane, Claude's proposals; each is one line in REMOTE-FULL.md):
   panel (EQ curve and spectrum included); tablet and laptop show the full Edit.
 - Legacy CSS for iOS 15.4–17.4 parked (Ryan, 2026-11-28: "i have newest ios. first priority is my own use"): the full
   page targets iOS 17.5+; older devices get the basic page.
+
+## D50: Pedal and on-screen keys once layers are assigned to keyboards (Ryan, 2026-11-29)
+- Ryan, on the pedal rule: "can we detect separate pedals or no? if not then C". Each keyboard's sustain does arrive on
+  its own MIDI port and channel, so (mine, tier 2) a note is held by its own keyboard's pedal **if that keyboard has
+  sent a pedal message this session**. Notes from a keyboard that has never sent one are held by **any** pedal.
+  - A one-pedal rig therefore behaves as option C: the pedal holds everything.
+  - A two-pedal rig behaves as option A: each pedal holds its own keyboard's notes.
+  - Layers on Any follow the keyboard the note came from.
+- The on-screen keyboard and computer keys play every layer, so Edit can preview a layer assigned to a keyboard
+  (Ryan: "Play every layer").
+- Remote, for the remote lane: two Removes in a row close the pairing window until New code (Ryan: "Two Removes close
+  it", N3-6).
+- Deferred to release prep (Ryan: "revisit after done all the coding for 2.0"):
+  - js_tanh counted as Sun-notice-only;
+  - the two-file version bump;
+  - NOTICE.webaudio possibly crediting a few files that were only read.
+
