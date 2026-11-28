@@ -26,11 +26,10 @@ native/core/build-s2-{gcc,clang} (+ asan), deleted at the end. Probe logs: .prob
 - [ ] 5. Report below, tip SHA; delete build dirs
 
 ## Next step
-4. Done on the final tree (5779ce6f content): g++ Release ctest 93/95 (golden.touch skipped as on base: no reference
-   WAVs; unit.core3 tick-gap bound fails under load ~8, and the main checkout's own rig_tests fails the same bounds
-   at the same load); 117 golden files byte-identical to the base renders (`diff -rq`). Running: clang++-20 build +
-   ctest (log .probe/final-clang-ctest.log). Then: golden cmp clang vs base, ASan, gates shell-unit,unit
-   (+ native-shell for the About row, settings), core3 retry when quiet, report, delete build dirs.
+4. Done: g++ Release ctest (core3 passes on retry at load 2: 18.9 s), clang++-20 Release -Werror ctest 94/95
+   (golden.touch skipped as on base), golden-out of both byte-identical to the base g++ renders. Running: ASan+UBSan
+   (g++, native/core/build-s2-asan, log .probe/final-asan-ctest.log). Then gates shell-unit,unit,native-shell,settings
+   one at a time, report, delete build-s2-asan.
 
 ## Findings / notes
 - LIC-F2 probe (/home/claude/scratch/small2/probe.cpp, logs in .probe/probe-{gcc,clang}-1.log): 400,239,884 inputs
