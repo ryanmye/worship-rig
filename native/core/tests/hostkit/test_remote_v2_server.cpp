@@ -566,6 +566,8 @@ TEST_SUITE("hostkit-remote-v2-server") {
     lim.cmdPerSec = 0.001;
     lim.bigMessage = 1000;
     lim.snapBurst = 1;
+    lim.cachedBurst = 1;  // fix 8 / views review S8: a cached base has its own bucket now
+    lim.cachedPerSec = 0.001;
     V2Fixture f(true, lim);
     Ws w(f.port(), f.token());
     helloWithBase(w);
@@ -589,7 +591,7 @@ TEST_SUITE("hostkit-remote-v2-server") {
       w.send("{\"t\":\"get\",\"id\":\"b" + std::to_string(i) + "\",\"what\":\"packs\",\"p\":\"" + pad + "\"}");
     }
     CHECK(!w.waitFor("\"b2\",\"ok\":false,\"error\":\"rate-limited\"").empty());
-    // get snapshot: once per 5 s
+    // get snapshot: served from the cache, within the cached bucket (here 1)
     w.send(R"({"t":"get","id":"s1","what":"snapshot"})");
     w.send(R"({"t":"get","id":"s2","what":"snapshot"})");
     CHECK(!w.waitFor("\"s2\",\"ok\":false,\"error\":\"rate-limited\"").empty());
@@ -767,7 +769,13 @@ void makeTrusted(V2Fixture &f, Ws &w, const std::string &device) {
 
 TEST_SUITE("hostkit-remote-v2-review") {
   TEST_CASE("B2.1: a repeated hello (one socket or new ones) is no snapshot each time: the device's snap bucket") {
-    V2Fixture f(true, v2::V2Limits{}, true);
+    // fix 8 / views review S8: the page builds a snapshot only on `need` (the device's snap token, 1 per 5 s); a base
+    // from the cached snapshot costs the cheaper cached bucket (burst 3, then 1 per 2 s). The B2 guarantee: 40 hellos
+    // make the page build one snapshot, and the cache serves a bounded number of copies.
+    const v2::V2Limits L{};
+    REQUIRE(L.snapBurst == 1);
+    const int burst = static_cast<int>(L.cachedBurst);
+    V2Fixture f(true, L, true);
     const std::string tok = f.token();
     Ws w(f.port(), tok);
     helloWithBase(w);
@@ -778,6 +786,8 @@ TEST_SUITE("hostkit-remote-v2-review") {
       w.send(R"({"t":"hello","v":2})");
       if (i % 10 == 9) w.pump(5);
     }
+    w.pump(300);
+    CHECK(w.count("\"t\":\"snap\"") == 1 + burst);  // the page's, then the cached bucket's burst
     w.send(R"({"t":"get","id":"g1","what":"snapshot"})");
     CHECK(!w.waitFor("\"g1\",\"ok\":false,\"error\":\"rate-limited\"").empty());
     Ws w2(f.port(), tok);  // another socket of the same device shares the bucket
@@ -786,21 +796,21 @@ TEST_SUITE("hostkit-remote-v2-review") {
     CHECK(!w2.waitFor("\"welcome\"").empty());
     w.pump(200);
     w2.pump(100);
-    CHECK(w.count("\"t\":\"snap\"") == 1);
     CHECK(w2.count("\"t\":\"snap\"") == 0);
-    CHECK(f.pageCount("\"need\"") == 1);  // the cache answers; the page is never asked again for it
-    f.advance(5000);  // one token: one of the waiting bases goes, from the cache
+    CHECK(f.pageCount("\"need\"") == 1);  // the page built one snapshot for all of it
+    f.advance(2000);  // one cached token: one of the waiting bases goes
     w.pump(300);
     w2.pump(300);
-    CHECK(w.count("\"t\":\"snap\"") + w2.count("\"t\":\"snap\"") == 2);
-    f.advance(5000);
+    CHECK(w.count("\"t\":\"snap\"") + w2.count("\"t\":\"snap\"") == 2 + burst);
+    f.advance(2000);
     w.pump(300);
     w2.pump(300);
-    CHECK(w.count("\"t\":\"snap\"") + w2.count("\"t\":\"snap\"") == 3);  // both served, one per 5 s; then nothing
+    CHECK(w.count("\"t\":\"snap\"") + w2.count("\"t\":\"snap\"") == 3 + burst);  // both served; then nothing
     f.advance(5000);
     w.pump(200);
     w2.pump(200);
-    CHECK(w.count("\"t\":\"snap\"") + w2.count("\"t\":\"snap\"") == 3);
+    CHECK(w.count("\"t\":\"snap\"") + w2.count("\"t\":\"snap\"") == 3 + burst);
+    CHECK(f.pageCount("\"need\"") == 1);
     // a small catch-up costs nothing: a hello with `have` right after
     f.server.publishV2(R"({"t":"patch","seq":2,"set":[],"del":[]})");
     w.waitFor("\"seq\":2,\"set\"");
@@ -1273,10 +1283,12 @@ TEST_SUITE("hostkit-remote-v2-review2") {
       if (i % 10 == 9) w.pump(10);
     }
     w.pump(300);
-    CHECK(w.count("\"t\":\"ctl\"") - before == 0);  // the snap token went on the first base
+    // fix 8 / views review S8: a big catch-up costs the cached bucket (burst 3, then 1 per 2 s), not one per hello
+    const auto burst = static_cast<std::size_t>(v2::V2Limits{}.cachedBurst);
+    CHECK(w.count("\"t\":\"ctl\"") - before == burst);
     f.advance(5000);
     w.pump(300);
-    CHECK(w.count("\"t\":\"ctl\"") - before == 1);  // one deferred base, then nothing
+    CHECK(w.count("\"t\":\"ctl\"") - before == burst + 1);  // one deferred base, then nothing
     // a small ctl: the catch-up stays free
     REQUIRE(f.server.publishV2(R"({"t":"ctl","seq":1,"x":1})"));
     w.pump(100);
@@ -2121,5 +2133,85 @@ TEST_SUITE("hostkit-remote-round7") {
     for (auto &r : readers) CHECK(!r->eof);  // no healthy transfer was cut
     CHECK(Server::kReserve == 4);
     CHECK(Server::kReservePerIp == 1);
+  }
+}
+
+// ---- fix 8 (views lane): the per-address 6 count unpaired sockets only; a base from the snapshot cache costs no snap
+// token (a reload within 5 s mounts at once); the welcome carries the static build id (views review S5).
+TEST_SUITE("hostkit-remote-fix8") {
+  TEST_CASE("per-address cap: an address with an authed WebSocket can still open 6 static sockets; a 7th is refused") {
+    SmallApp a;
+    ServerTimeouts to;
+    to.sendBufferBytes = 4096;  // loopback drains like Wi-Fi: each transfer stays busy (not evictable)
+    V2Fixture f(true, relaxed(), false, a.app, to);
+    REQUIRE(f.server.fullOn());
+    Ws w(f.port(), f.token());  // the phone's full page, from 127.0.0.1
+    helloWithBase(w);
+    std::vector<std::unique_ptr<Reader>> load;
+    for (int i = 0; i < 6; ++i) {
+      load.push_back(std::make_unique<Reader>(f.port(), "127.0.0.1", "/v/b1/js/huge6.js", 256 * 1024));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+    for (auto &r : load) {
+      CHECK(!r->eof);  // all 6 served (before fix 8 the WebSocket took one of them: the 6th was refused)
+      CHECK(r->got > 64 * 1024);
+    }
+    // the 7th unpaired one from the address: all 6 are healthy transfers, so it is refused (the reserve's 503)
+    CHECK(staticNewcomer(f.port(), "127.0.0.1") == "HTTP/1.1 503 Service Unavailable");
+    w.send(R"({"t":"ping"})");
+    CHECK(!w.waitFor("\"t\":\"pong\"").empty());  // the WebSocket was never a victim
+    CHECK(w.closes.empty());
+    for (auto &r : load) CHECK(!r->eof);
+    CHECK(Server::kMaxClientsPerIpFull == 6);
+  }
+
+  TEST_CASE("S8: a reload right after the first base mounts from the cache at once; the page still builds one") {
+    V2Fixture f(true, v2::V2Limits{}, true);  // the default limits, a fake clock (nothing refills unless advanced)
+    const std::string tok = f.token();
+    {
+      Ws w(f.port(), tok);
+      helloWithBase(w);
+      REQUIRE(!f.pageWait("\"need\"").second.empty());
+      REQUIRE(f.server.publishV2(snapOf(1, 100000)));
+      REQUIRE(!w.waitFor("\"t\":\"snap\"").empty());
+    }
+    for (int k = 0; k < 2; ++k) {  // two reloads within the same instant: each gets the cached snapshot
+      Ws w(f.port(), tok);
+      helloWithBase(w);
+      CHECK(!w.waitFor("\"t\":\"snap\",\"seq\":1", 1000).empty());
+    }
+    CHECK(f.pageCount("\"need\"") == 1);
+    // with no cached snapshot (a new page) the page must build one: that waits for the device's snap token (spent on
+    // the first base, 1 per 5 s), as in B2.1
+    f.server.clearState();
+    Ws w(f.port(), tok);
+    helloWithBase(w);
+    w.pump(300);
+    CHECK(f.pageCount("\"need\"") == 1);
+    f.advance(5000);
+    w.pump(300);
+    CHECK(f.pageCount("\"need\"") == 2);
+    CHECK(v2::V2Limits{}.snapBurst == 1);
+    CHECK(v2::V2Limits{}.cachedBurst == 3);
+  }
+
+  TEST_CASE("S5: the welcome carries the static build id with a static root, and no build field without one") {
+    {
+      SmallApp a;
+      V2Fixture f(true, relaxed(), false, a.app);
+      Ws w(f.port(), f.token());
+      w.waitFor("\"ready\"");
+      w.send(R"({"t":"hello","v":2})");
+      const std::string wel = w.waitFor("\"welcome\"");
+      CHECK(wel.find(",\"build\":\"b1\"}") != std::string::npos);
+    }
+    V2Fixture f;  // v2 on, no static root (the basic page only)
+    Ws w(f.port(), f.token());
+    w.waitFor("\"ready\"");
+    w.send(R"({"t":"hello","v":2})");
+    const std::string wel = w.waitFor("\"welcome\"");
+    REQUIRE(!wel.empty());
+    CHECK(wel.find("\"build\"") == std::string::npos);
+    CHECK(wel.find("\"check\":") != std::string::npos);  // the rest unchanged (additive)
   }
 }

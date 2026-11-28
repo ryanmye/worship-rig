@@ -33,7 +33,12 @@ struct V2Limits {
   double opPerSec = 40, opBurst = 80;            // trusted op / act
   double cmdPerSec = 10, cmdBurst = 20;          // page commands (D34's)
   double panicPerSec = 5, panicBurst = 10;       // PANIC's own bucket: never rate-limited away by other traffic
-  double snapPerSec = 0.2, snapBurst = 1;        // a full base (get snapshot, any hello): 1 per 5 s per device
+  // a base the page has to build (no usable cached snapshot: the server asks it with `need`): 1 per 5 s per device
+  // (busv2-review B2.1). Fix 8 / views review S8: a base served from the cached snapshot, or a catch-up past 64 KB,
+  // costs this cheaper bucket instead (1 per 2 s, burst 3), so a reload right after the first load mounts at once
+  // and 40 hellos still make the page build one snapshot
+  double snapPerSec = 0.2, snapBurst = 1;
+  double cachedPerSec = 0.5, cachedBurst = 3;
   double anyPerSec = 120, anyBurst = 240;        // every message of one device (over it the socket closes)
   // busv2-review B2: what v1's per-IP 30/s budget bounded. A control device's messages count against that same
   // per-IP bucket (Service::allowRequest); a trusted device's against this per-address one, shared by its sockets.
@@ -141,6 +146,7 @@ struct Device {
   std::int64_t cooldownUntil = 0;  // S3: after Not now / expiry, no new request until then
   std::int64_t cooldownMs = 0;     // the next cooldown (doubles)
   Bucket any, op, cmd, panic, big, snap, get, trust, heavy;
+  Bucket cached;  // fix 8 / views review S8: bases from the cache (see V2Limits::cachedPerSec)
   bool panicOwed = false;  // round 4 N4-2: a PANIC its bucket refused: one is handed out at the end of the batch
   std::int64_t lastSeen = 0;  // round 5 N5-4: its last hello or message (trusted devices idle past trustedIdleMs drop)
   std::int64_t trustedSince = 0;  // round 6 N6-3: when Allow made it trusted (past trustedMaxMs it drops)

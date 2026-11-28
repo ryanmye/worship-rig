@@ -862,7 +862,8 @@ void Server::acceptAll() {
  * may go, so it is refused, or takes a trusted overflow slot). "Unpaired" = every socket but an authenticated
  * WebSocket or a long poll (static GETs, pairing, a WebSocket before its auth). Room is needed when the address holds
  * its 6, all 24 are taken, or the unpaired ones hold kMaxUnpairedFull (about half: authed WebSockets and pairing
- * always keep room). Who goes, from the unpaired ones (only the newcomer's own address when that is what is full):
+ * always keep room; fix 8: the address's 6 count its unpaired sockets only). Who goes, from the unpaired ones (only
+ * the newcomer's own address when that is what is full):
  *   1. an evictable one: never proved anything (v1's rule), a WebSocket past its auth grace, a kept-alive socket
  *      between responses (idle, or holding only part of its next request), or any reply stalled kStallMs (N5-5);
  *      from the address with the most unpaired sockets first (N5-3), then the oldest;
@@ -880,7 +881,9 @@ bool Server::fullVictim(const std::string &key, std::int64_t now, Client **victi
   for (const auto &c : clients_) {
     if (c->dead || c->reserve) continue;  // round 7: the reserve has its own rules (reserveAdmit)
     ++total;
-    if (c->key == key) ++perIp;
+    // fix 8 (views lane): the per-address 6 counts unpaired sockets only, so a phone's authed WebSocket (or long
+    // poll) leaves its static page load the full 6; paired sockets still count in the 24 and as paired below
+    if (c->key == key && !paired(*c)) ++perIp;
     if (!paired(*c)) {
       ++unpaired;
       ++unpairedAt[c->key];
@@ -1813,9 +1816,15 @@ bool Server::v2Base(Client &c, std::optional<std::uint64_t> have, bool deferIfLi
     if (a) {
       for (const std::string *p : *a) total += p->size();
     }
-    // busv2-review B2.1: every full base, and a catch-up past kCatchUpFree, costs a token of the device's snap bucket
-    // (1 per 5 s): a hello repeated on one socket or over new ones no longer buys a snapshot each time
-    if ((!a || total > kCatchUpFree) && !registry_.take(d->snap, L.snapPerSec, L.snapBurst)) {
+    // busv2-review B2.1, fix 8 / views review S8: a base the page must build (no cached snapshot it can be made
+    // from) costs the device's snap token (1 per 5 s), so hellos repeated on one socket or over new ones can't make
+    // the page build more; one served from the cache, or a catch-up past kCatchUpFree, costs the cheaper cached
+    // bucket (1 per 2 s, burst 3): bounded memory copies, and a reload within 5 s mounts at once
+    const bool cacheUsable = !a && feed_.snapshot() && feed_.after(feed_.snapshotSeq());
+    bool paid = true;
+    if (!a && !cacheUsable) paid = registry_.take(d->snap, L.snapPerSec, L.snapBurst);
+    else if (!a || total > kCatchUpFree) paid = registry_.take(d->cached, L.cachedPerSec, L.cachedBurst);
+    if (!paid) {
       limited = true;
     } else {
       batch.swap(outbox_);
@@ -1879,7 +1888,10 @@ void Server::v2Hello(Client &c, const v2::Message &m) {
         welcome = "{\"t\":\"welcome\",\"v\":2,\"device\":" + quote(d->id) + ",\"tier\":\"" + v2::tierName(d->tier)
                   + "\",\"name\":" + quote(d->name)
                   + ",\"seq\":" + (feed_.hasLatest() ? std::to_string(feed_.latest()) : std::string("null"))
-                  + ",\"check\":" + (waiting ? std::to_string(d->check) : std::string("null")) + "}";
+                  + ",\"check\":" + (waiting ? std::to_string(d->check) : std::string("null"))
+                  // views review S5 (additive): the static build id the page's files come from; a page whose own
+                  // build differs reloads. Absent when no static root is set (validBuild: no quoting needed)
+                  + (staticOn_ ? ",\"build\":" + quote(build_) : std::string()) + "}";
       }
     }
   }
