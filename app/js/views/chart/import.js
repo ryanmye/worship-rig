@@ -110,6 +110,13 @@ export function chartReview(ctx, songId) {
       return { canSave: false, label: 'Save chart' };
     }
     result = readImport(src, { name: fileName, format: o.format || 'auto' });
+    // full remote (remote-views-skeptic S7, Ryan 2026-11-29): a page that sets ctx.songListImport === false (the full
+    // remote: one addSong per row overruns the Mac's budget for heavy ops) says a song list is added at the Mac
+    if (result.kind === 'csv' && ctx.songListImport === false) {
+      add(h('p', { 'data-testid': 'chart-csv-mac', text: `A song list (${result.songs.length} song`
+        + `${result.songs.length === 1 ? '' : 's'}): add song lists at the Mac, in the chart import there.` }));
+      return { canSave: false, label: 'Nothing to add' };
+    }
     if (result.kind === 'csv') {
       const p = csvPlaceholders(result.songs, store.songsInOrder().map((x) => x.name));
       add(
@@ -176,6 +183,7 @@ export function chartReview(ctx, songId) {
       showError(msg);
       return { done: false, error: msg };
     }
+    if (result.kind === 'csv' && ctx.songListImport === false) return { done: false }; // as update() said
     if (result.kind === 'csv') {
       const p = csvPlaceholders(result.songs, store.songsInOrder().map((x) => x.name));
       let added = 0;

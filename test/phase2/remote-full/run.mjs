@@ -367,8 +367,8 @@ try {
         status: { ...window.__remote.controller.ctl.status, audio: 'running' } }));
     });
 
-  await T('views review S7: a CSV song list on the phone lands whole on the Mac (one addSong at a time, rate-limited '
-    + 'ones sent again), with the Mac’s progress', async () => {
+  await T('views review S7 (Ryan 2026-11-29): a CSV song list picked on the remote is not imported: the review says '
+    + 'to add song lists at the Mac; nothing reaches the Mac', async () => {
     const before = Object.keys(mac.store.get().songs).length;
     await page.click(tid('rf-tab-chart'));
     await page.evaluate(() => window.__remote.views.chart.openEdit()); // Add / Edit chart…
@@ -377,14 +377,13 @@ try {
     await page.locator(tid('v6-ce-file')).setInputFiles({ name: 'set-list.csv', mimeType: 'text/csv',
       buffer: Buffer.from(['Title,Author', ...rows].join('\n')) });
     await until(() => page.inputValue(tid('v6-ce-text')).then((t) => /Placeholder 8/.test(t)), 3000, 'read');
-    await sleep(400);
-    await page.click(tid('v6-ce-save'));
-    await until(() => Object.keys(mac.store.get().songs).length === before + 8, 20000, 'all 8 on the Mac');
-    await until(() => text('rf-toast').then((t) => /Done on the Mac: 8 of 8/.test(t)), 5000, 'the Mac’s count');
-    const names = new Set(Object.values(mac.store.get().songs).map((s) => s.name));
-    for (let i = 1; i <= 8; i++) assert.ok(names.has(`Placeholder ${i}`), `Placeholder ${i}`);
-    await until(() => page.evaluate(() => window.__remote.store.queued() === 0), 3000, 'the queue empty');
-    assert.equal(await page.evaluate(() => Object.keys(window.__remote.store.get().songs).length), before + 8);
+    await until(() => visible(page, tid('chart-csv-mac')), 3000, 'the review says so');
+    assert.match(await text('chart-csv-mac'), /add song lists at the Mac/);
+    assert.equal(await page.isDisabled(tid('v6-ce-save')), true, 'nothing to save');
+    await page.click(tid('v6-ce-cancel'));
+    await sleep(300);
+    assert.equal(Object.keys(mac.store.get().songs).length, before);
+    assert.equal(await page.evaluate(() => window.__remote.store.queued()), 0);
   });
 
   await T('views review S3: leaving the Song bank closes it; 30 visits leak no listeners or nodes', async () => {

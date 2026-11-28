@@ -981,8 +981,11 @@ Review: `native/docs/reviews/remote-views-skeptic.md` (B1–B2, S1–S8, N1–N1
   real `control` does. The foreground check pings a live socket instead of dropping it.
 - **Keys** (B2): ⌘← / ⌘→ (Ctrl elsewhere) on Perform only; nothing but PANIC while a control has the focus.
 - **Control** (S2): `CONTROL_HIDDEN` / `CONTROL_INERT` in layout.js must follow the views (the e2e checks them).
-- **Ops in order** (S7): helpers are serial and a set waits behind one; `rate-limited` is retried, not refused. A
-  batch helper (`addSongs`) would still be cheaper for long lists: it needs a remote-ops allowance (coordinator).
+- **Ops in order** (S7): helpers are serial and a set waits behind one; `rate-limited` is retried, not refused.
+  CSV song lists are hidden on the remote (Ryan, 2026-11-29: `ctx.songListImport = false`) until a batch import
+  exists; a batch helper needs a remote-ops allowance (coordinator).
+- **Ryan's decisions (2026-11-29)**: offline edit lost → the Mac's version back + "Not saved"; Control gets "ask for
+  full access", not a read-only Edit; EQ A / B hidden; notes in both places; no warning text on phones for now.
 - **Mac updated** (S5): uses `welcome.build` when the native lane adds it; until then a HEAD 404 of the page's own
   entry. MAC_CHECK: update the app with a phone on the page; it should reload once into the new build.
 - **Mac view fixes** carried here: `v6/bank/bank.js` (per-render disposers: the Song bank leaked its replaced buttons'

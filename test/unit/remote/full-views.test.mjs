@@ -331,3 +331,35 @@ test('S6 / B2 / S1: layout by the shorter side; keys never taken from a control;
   const src = fs.readFileSync(path.join(APP, 'remote/full/layout.js'), 'utf8');
   assert.match(src, /!el\.closest\('\[hidden\]'\) && el\.getClientRects\(\)\.length > 0/, 'main.js escModalOpen test');
 });
+
+test('songListImport (Ryan 2026-11-29, S7): a ctx with songListImport false refuses a CSV song list in the chart '
+  + 'review; a chart still saves; without the member the Mac’s path is unchanged', async () => {
+  const { El } = await import('./mini-dom.mjs');
+  const was = { document: globalThis.document, Node: globalThis.Node };
+  globalThis.Node = El;
+  globalThis.document = { createElement: (t) => new El(t), createTextNode: (s) => {
+    const e = new El('#text');
+    e.textContent = String(s);
+    return e;
+  } };
+  try {
+    const { chartReview } = await import(pathToFileURL(path.join(APP, 'js/views/chart/import.js')).href);
+    const mac = createStore({ storage: memoryStorage(), ...quiet });
+    const id = mac.get().settings.currentSongId;
+    const csv = 'Title,Author\nOne,A\nTwo,B\n';
+    const remoteRv = chartReview({ store: mac, songListImport: false }, id);
+    const r1 = remoteRv.update(csv, { fileName: 'list.csv' });
+    assert.equal(r1.canSave, false);
+    assert.match(remoteRv.review.textContent, /add song lists at the Mac/);
+    const n = Object.keys(mac.get().songs).length;
+    assert.equal(remoteRv.save(csv).done, false);
+    assert.equal(Object.keys(mac.get().songs).length, n, 'nothing added');
+    assert.equal(remoteRv.update('{title: X}\n[G]la', { fileName: 'x.cho' }).canSave, true, 'a chart still saves');
+    const macRv = chartReview({ store: mac }, id);
+    const r2 = macRv.update(csv, { fileName: 'list.csv' });
+    assert.equal(r2.canSave, true, 'the Mac: unchanged');
+  } finally {
+    globalThis.document = was.document;
+    globalThis.Node = was.Node;
+  }
+});

@@ -1,9 +1,10 @@
 // The full remote's views (D49; native/docs/lanes/REMOTE-FULL.md §4.2 R1, §4.5, §9 step 6): the Mac's own v6 views
 // (Perform, Edit, the sidebar modules, the chart, the Song bank), mounted unchanged over the mirror store
 // (remote-store.js), the remote controller (remote-controller.js) and the engine stub (remote-engine.js), with a
-// remote ctx shaped like main.js's. No view is forked and none needed a new seam: the one optional member a v6 view
-// reads differently here is step 2's ctx.baseline (the Mac's Revert snapshot, R5), so changed dots and Revert agree
-// on every screen (CONTRACT_CHANGES "Full remote: views and layouts (steps 6, 7)").
+// remote ctx shaped like main.js's. No view is forked. Optional members the views read differently here: step 2's
+// ctx.baseline (the Mac's Revert snapshot, R5), so changed dots and Revert agree on every screen, and
+// ctx.songListImport = false (views review S7, Ryan 2026-11-29: no CSV song lists from a remote). CONTRACT_CHANGES
+// "Full remote: views and layouts (steps 6, 7)" and "Full remote: views review fixes (remote-views-skeptic)".
 // The stylesheets the views link by a document-relative href (`./styles-v6.css`) would resolve under /full/ here,
 // which the static route never serves: this module links them first, from the build's root, with the attribute each
 // view's loader looks for (`data-v6-css`, …), so the loaders find them and add nothing (§4.12).
@@ -170,6 +171,9 @@ export async function mountViews(els, o) {
       }
     },
     baseline: o.controller.baseline,
+    // remote-views-skeptic S7, Ryan 2026-11-29: no CSV song lists from a remote until a batch import exists
+    // (views/chart/import.js chartReview reads it); a chart file or pasted chart imports as before
+    songListImport: false,
   };
 
   perform = mountPerformV6(els.perform, ctx);

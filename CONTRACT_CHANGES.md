@@ -11769,12 +11769,16 @@ the full remote. Two Mac view files changed, each a leak or a dead end fixed in 
   the header 48 px, More opens beside it, the strips' height fits. e2e at 844 × 390 and 932 × 430: phone, landscape,
   PANIC / tabs / Next in the viewport, the tab bar a column, the strips within the height (screenshots outside the
   repo: `RF_SHOTS`).
-- **S7 (CSV, queueing)**: remote-store sends helpers one at a time, in order, and a set waits while a helper is queued
-  (a CSV list's `songs.<new id>.notes` after its addSong). An op answered `rate-limited` is sent again after
-  `RETRY_MS` × its try (≤ 3 s, ≤ 40 tries) instead of being refused and rolled back; a rate-limited set is sent
-  again with its newest value. A batch of ≥ 3 heavy helpers reports the Mac's acks (`onProgress`): "Adding on the
-  Mac: n of m…", then "Done on the Mac: m of m" or "The Mac took n of m; it refused k". No remote-ops change. e2e: an
-  8-row CSV picked on the phone: all 8 songs on the Mac, the mirror equal, "Done on the Mac: 8 of 8".
+- **S7 (CSV; Ryan 2026-11-29: hide it on the remote until a batch import exists, no batch path)**: a new optional ctx
+  member, `ctx.songListImport` (`views/chart/import.js` chartReview): `false` makes the review of a CSV song list say
+  "add song lists at the Mac, in the chart import there" with nothing to save, and `save()` adds nothing. The full
+  remote's ctx sets it (views.js); the Mac's ctx lacks it, so its path is unchanged (node test both ways). A chart
+  file or a pasted chart imports from the remote as before. Kept from the first fix because it is right for every op:
+  remote-store sends helpers one at a time, in order, and a set waits while a helper is queued; an op answered
+  `rate-limited` is sent again after `RETRY_MS` × its try (≤ 3 s, ≤ 40 tries) instead of being refused and rolled
+  back (a rate-limited set again with its newest value); a batch of ≥ 3 heavy helpers reports the Mac's acks
+  (`onProgress`). No remote-ops change. e2e: an 8-row CSV picked on the phone: the review says so, Save is disabled,
+  nothing reaches the Mac.
 - **S8**: server side (native lane); the reload case allows 30 s for its base. Measured here before that fix: a
   reload's views about 4.5 s after the page.
 - **Nits**: N1 the Notes box keeps its song while focused ("Now playing: <song> · tap to switch"); N2 the not-saved
@@ -11785,5 +11789,10 @@ the full remote. Two Mac view files changed, each a leak or a dead end fixed in 
   message); N10 the play bar says "loading…" while a Next is refused. Not done: N7 (the gate map: coordinator), N8
   (⌘L / ⌘E / ⌘. reserved by browsers: needs a Mac browser; PANIC never depends on ⌘.), N9 (iOS keyboard and the fixed
   frame: needs the iPhone), N11 (gzip: server side); N3's 24 px sentence words are the v6 view's own.
-- Tests: unit 139 (full-views 14: reconnect overlay, refusal re-notify, the queue / retry / progress, layout / keys;
-  full-transport + check()); remote-full 33.
+- **Ryan's decisions (2026-11-29)**, as built: S7 above (CSV hidden on the remote, no batch path); an offline edit
+  that was lost takes the Mac's version back and shows the "Not saved" notice (round 5 S5-2, N2's wording); Control
+  devices get "Ask at the Mac for full access" rather than a read-only Edit; the EQ's A / B stays hidden on the
+  remote; notes stay in both places (the remote's Notes panel and Edit › Song); phones get no warning text for now
+  (none was built: no "raise Auto-Lock" hint, §4.12).
+- Tests: unit 140 (full-views 15: reconnect overlay, refusal re-notify, the queue / retry / progress, layout / keys,
+  songListImport; full-transport + check()); remote-full 33.
