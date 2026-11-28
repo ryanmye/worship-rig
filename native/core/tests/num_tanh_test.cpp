@@ -99,6 +99,6 @@ TEST_SUITE("num") {
     CHECK(n == 24765007);  // 3960832 high words x 2 signs x 3 + 1e6 + 15 edges
     char hex[32];
     std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(d.h));
-    CHECK(std::string(hex) == "PENDING");
+    CHECK(std::string(hex) == "912465f63785a669");  // measured on the previous port (lane small2), = re-derived
   }
 }
