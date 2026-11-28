@@ -440,14 +440,16 @@ static GETs their own per-IP budget (120/s, burst 400: the page is ~150–200 fi
   (`control` at pairing) and the address it paired from.
 - **Allow (R2):** the device sends `trust:true` → C++ marks it pending (one at a time per device, expires after 2
   min) with a 2-digit check number shown on the device and in Settings › Mac › Remote ("Ryan's iPhone asks for full
-  access. Check number 47.  Allow · Not now"). Only Swift's `rig_remote_allow(device)` raises a tier, and Swift calls
-  it only from the Settings click (`rig.remote.allow`); nothing on bus v1 or v2 maps to it, so a trusted device
-  cannot approve another. The name is only a label (self-chosen); the check number ties the request to the device in
-  someone's hand.
+  access. Check number 47.  Allow · Not now"). Only Swift's `rig_remote_allow(device, check)` raises a tier (the
+  card's number, busv2-review S2), and Swift calls it only from the Settings click (`rig.remote.allow`); nothing on
+  bus v1 or v2 maps to it, so a trusted device cannot approve another. The name is only a label (self-chosen); the
+  check number ties the request to the device in someone's hand.
 - **Never saved:** tiers live with the token in memory (D45). Quit, remote off, Forget all, Remove (one device) end
   it; "Make control" (Mac) or "Drop full access" (device) drop it to control without unpairing.
-- **Token bound to its address (R3):** an auth from another IP (another /64 for IPv6) is refused; a phone that
-  changes address pairs again (and needs Allow again). Limits replay on a shared Wi-Fi; ARP spoofing still beats it.
+- **Token bound to its address (R3):** a v2 hello from another address than the pairing's (the full address, IPv6
+  too: busv2-review S7) is refused; a phone that changes address pairs again (and needs Allow again). Limits replay
+  on a shared Wi-Fi; ARP spoofing still beats it. v2 only: the v1 paths (D34 control, refused under Lock) are not
+  bound.
 - **Cleartext:** plain HTTP on the LAN; a sniffer on the same Wi-Fi can read a token (risk 2, §8). TLS needs a
   certificate a phone trusts; a PAKE needs `crypto.subtle`, which an `http://` page lacks [U]. Not planned.
 - **Static files:** an allowlist of folders and extensions from the bundle's `app/` (§4.12); never `samples/`,
@@ -676,6 +678,44 @@ rules. Off by default: nothing calls `rig_remote_set_v2` or loads remote-host.js
   the device's out cap rises while it drains); 24 / 6 connection caps (with the static route); `ctx.baseline` in v6
   Perform and main.js (remote-host already takes `baseline`); the analyser facade move; `40-bus.js` / RigBus / main.js
   wiring (step 8). Step 2's "levels": `controller.slotLevel` already exists, nothing added.
-- Known: a Remove landing between the server's dispatch and its token sweep in the same turn closes the socket with
-  4001 without the `bye`. Some controller actions refuse under Lock on their own (`keepTrial`: 'perform-locked'), so a
-  trusted device cannot Keep a trial under Lock yet.
+- Known (fixed by busv2-review, below): a Remove landing between the server's dispatch and its token sweep in the same
+  turn closed the socket with 4001 without the `bye`; `keepTrial` / `tryBankSong` refused a trusted device under Lock.
+
+### busv2-review fixes (lane-busv2-fix, 2026-11-28)
+
+Review: B1–B2, S1–S9, N1–N9 (`/home/claude/scratch/busv2-review/REVIEW.md` on the cloud box); Ryan's answers to its
+questions applied. Interface and numbers: CONTRACT_CHANGES "busv2-review fixes (full remote)". What changed in the
+design above, and what the pages still to come must do:
+- **What a control device learns** (B1, Q2): the library (trial songs included, DL keys stripped), and in `ctl` / `ev`
+  only allowlisted fields (`remoteStatus`, `remoteEvent`: no MIDI names, clock output, paths, folders, warn text).
+  §3.4's Song bank list and previews (`get packs` / `bankSong`) are trusted-only, gated in C++ and in remote-ops;
+  the packs answer carries no scan errors or folders. A new field in `ctl` / `ev` has to be added to the allowlist on
+  purpose, and `test/unit/remote/leak.test.mjs` fails if a device-local value shows up in any frame.
+- **Trusted under Lock** (Q1): also Try it / Keep (`controller.tryBankSong(id, {tier})`, `keepTrial(o, {tier})`,
+  passed by remote-host, never from args). `handleCommand(cmd)` is the bus's again; the tiered entry point is
+  `handleRemoteCommand(cmd, tier)` (N6). MIDI Learn and toggleView stay locked for everyone.
+- **§4.9 budgets** (B2), added to R8: every full base costs the device's 1-per-5-s snap token (a hello waits for
+  it); one `need` outstanding, retried after 5 s; `get packs` / `bankSong` 2/s; `trust` 1 per 5 s; ≤ 32 messages /
+  1 MB per device waiting for the page's ack (PANIC exempt); a control device inside v1's per-IP 30/s, a trusted one
+  inside 120/s per address; Settings refreshes from registry changes ≤ 4/s. The page must give every op / act / cmd
+  / get an id (no id: not forwarded) and answer each one (remote-host does).
+- **§4.10 trust** (S1, S2, S3, S7): a trusted device's token, or one with an open socket, is never evicted by a new
+  pairing (all eight kept: 'too-many-phones'). Allow takes the check number (`rig_remote_allow(r, device, check)`)
+  and is refused within 1 s of another decision. One check number per device per session; Not now / expiry start a
+  30 s cooldown, doubling. Names drop every invisible / format character and mark stacks; "#2" is decided on a
+  skeleton (case, look-alikes, ’). Token binding (R3) is **v2 only, to the full address** (not the IPv6 /64); v1
+  paths stay unbound, as D34 (control only, refused under Lock).
+- **Settings › Remote** (not written yet; S2, N7): list every request from `info.requests` (name, address, check
+  number), not only `pending`; disable Allow / Not now for about 1 s after the list changes; pass the card's check to
+  `rig.remote.allow(device, check)`; show each device's address next to its name; render names with textContent.
+- **One close path** (S5, Q3): Remove, eviction and Forget all record a reason; the sweep sends `bye` with it and
+  closes 4001 with it. **The full page must never auto-pair (from a stored `#p=` code or otherwise) after a close or
+  bye whose reason is `removed` or `forgotten`**: that would undo the Mac's Remove while the pairing window is open.
+  After `evicted` it may offer to pair again; after `address-changed` it must pair again (O4).
+- **Tier at execution** (S6): main.js wires `createRemoteHost({tierOf: (d) => rig.remote.tier(d)})` over
+  `rig_remote_v2_tier`, so a Make control / Remove clicked while a message waits on the Swift main queue counts.
+- **Feed** (B2.7, S4, N1): remote-host must keep writing snap / patch with `t` and `seq` first (the server reads only
+  that head). Remote writes are bounded at 32 levels from the state's root (`setValueOf` / `cleanValue`), reserved
+  keys dropped. A snapshot the feed can't use as a base goes to nobody.
+- Not done: N8 (the RTA runs for a control device's `sub` too, by D49's design; "rta only while trusted, or while a
+  Mac EQ panel is open" is Ryan's call). S7 has no IPv6 test (this box has one loopback v6 address).

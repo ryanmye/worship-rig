@@ -10837,3 +10837,87 @@ bus v1 are unchanged.
   buckets apply — but not from the per-IP connection limits.
 - Numbers (Linux, g++ release): hostkit-remote-v2 10 cases / 165 assertions, hostkit-remote-v2-server 12 / 264,
   hostkit-remote-v2-e2e 1 (node), every other hostkit suite unchanged; node test/unit/remote 40 tests.
+
+## busv2-review fixes (full remote)
+
+The security review of bus v2 (2 blockers B1–B2, 9 should-fix S1–S9, 9 nits) and Ryan's decisions on its three
+questions (Q1–Q3), on lane-busv2-fix from 778cefc. Still off by default (nothing calls `rig_remote_set_v2` or loads
+remote-host.js); v1 and the basic page are unchanged except one new pairing error, which only v2 can produce.
+- **controller.js** (N6, Q1): `handleCommand(cmd)` takes one argument again (it is the bus's `onCommand` callback, so
+  nothing the bus might pass can lift the Lock). New `handleRemoteCommand(cmd, tier)` for remote-host only
+  (`via:'remote'` commands; `'trusted'` lifts only the Lock rule). `tryBankSong(packId, {tier})` and
+  `keepTrial(o, {tier})`: `tier:'trusted'` lifts their own 'perform-locked' refusal. remote-host passes the option
+  after the row's fixed args, so no message can supply it. MIDI Learn and toggleView stay locked for everyone.
+- **remote-host.js** (B1): `ctl.status` is `remoteStatus(status)`, an allowlist: audio (a state word), loading,
+  ready, recording, songId, cue {id, index}, go {id, index, waiting}, click {on, counting, available}, lowResource,
+  library {readOnly}. Gone from every device: midi (port names, ids, hint), click.midiClock / output, otherLibrary
+  (path), library.persistError / readOnlyReason, memory, instanceMessage, audioConfig, wakeLock, pedal.
+  songs / scenes / goTarget / trial / baseline / engineSlots / mac are picked by field too. `ev` only for
+  `songSelected {id}` and the actions panic, fadeOutAll {seconds}, swell {active}, click {on}, revertSong {id},
+  packSongsUpdated {ids} (`remoteEvent`); no `warn` text, no importBackup / restoreLibrary / deviceSettings /
+  toggleView. String return values of helpers and actions, `bankSong` and the snapshot's `inst` get absolute paths
+  (`/Users/`, `/Volumes/`, `~/`, `C:\`…) cut to `…` (`scrubPaths`).
+- **Song bank** (Q2): `get packs` / `get bankSong` are trusted-only, in the native gate and in `tierError`
+  (`GETS_BY_TIER`: control `snapshot` only; 'not-trusted'). The packs answer is `packsView`: {enabled, songs, packs,
+  bankSongs, problems (a count), bank: [{packId, pack, title, artist?, ccli?, originalKey?, bpm?, timeSig?, tags?,
+  inLibrary}]}; no `errors` text, `packList` dirs, `entries` or `file`. Control devices keep the whole library,
+  trial songs included (device-local keys stripped).
+- **remote-ops.js** (S4, N4, N5): `DEPTH_MAX` 32: a `set`'s path segments + its value's depth ≤ 32
+  (`setValueOf`); 'any' / 'slot' / 'song' args ≤ 28 (`ARG_DEPTH_SLACK` 4); own `__proto__` / `constructor` /
+  `prototype` keys dropped at every level (`cleanValue`, iterative). `fadeOutAll` takes 'secs?', clamped to
+  0.1..60 s. moveSong / moveSetlist / selectSong {index} were already clamped or checked by the store / controller.
+- **Dedupe** (S9): remote-host remembers only `ok` acks (REMOTE.md §2.3): a cmd refused 'locked' or an op refused
+  'not-trusted' / 'invalid' runs when retried with the same id.
+- **Tier at execution** (S6): `createRemoteHost({tierOf})` (wired to the new `rig_remote_v2_tier(r, device)`: 2
+  trusted, 1 control, 0 gone): read when a message runs; a device made control meanwhile runs as control (never
+  above the stamp); a gone one's message is dropped unanswered. In C++ the page queue holds device ids and `from` is
+  built at hand-out from the registry; Remove and Forget all purge the device's queued messages.
+- **Budgets** (B2; v1's per-IP 30/s guarantee for v2 sockets): every full base (any hello, `get snapshot`) and a
+  catch-up over 64 KB cost the device's snap token (1 per 5 s, shared by its sockets); a hello the bucket can't
+  pay waits (no patches) and gets its base from the cache when it can; `get snapshot` is answered 'rate-limited'.
+  A repeated hello keeps the socket's name. The page is asked `{"t":"need"}` once while a device waits, again only
+  after 5 s without a snapshot or for a new page (clearState); a hello no longer resets it. `get packs` /
+  `bankSong` 2/s burst 4 per device. `trust` 1 per 5 s burst 2 (over: `{"t":"trust","pending":b,…,
+  "error":"rate-limited"}`). Registry changes notify Settings at most every 250 ms (`infoMinMs`). Per device at most
+  32 messages / 1 MB handed to the page and not answered (an ack through `rig_remote_v2_reply` frees one; 10 s
+  expiry; PANIC exempt; op / act / cmd / get without a valid id are not forwarded): over, 'rate-limited'. A control
+  device's messages count against v1's per-IP bucket (30/s, burst 60, shared with its HTTP and v1 traffic); a
+  trusted device's against a per-address bucket of 120/s burst 240; over either the socket closes 1008. The Mac
+  page's work per control device is thus ≤ 10 cmd + 5 PANIC per second and one `need` per 5 s; nothing it sends
+  can queue more than 32 messages ahead of the Mac's own input.
+- **Feed** (B2.7, S4, N1): snap and patch are classified from their head only (`{"t":"snap","seq":n,` as
+  JSON.stringify writes it; t and seq first, a closing `}`), so a 4 MB snapshot is not parsed on the calling thread
+  and a deeply nested library still publishes (300 deep tested); ctl / ev / m (≤ 512 KB) are parsed whole at depth
+  512. `Feed::setSnapshot` returns false when the snapshot is no base, and `publishV2` then returns false and sends
+  it nowhere; one it takes goes to waiting devices with the ring's later patches and the ctl.
+- **Eviction** (S1): v2 messages and hellos use `tokenValid` (they refresh `lastUsed`). With v2 on, a new pairing
+  never evicts a trusted device's token or a token with an open socket or long poll; when all 8 are kept it is
+  refused: 403 `{"error":"too-many-phones"}` (the basic page explains it). `PairResult::evicted` names the dropped
+  token. With v2 off, D45's plain LRU as before.
+- **Allow** (S2): `rig_remote_allow(r, device, check)` (was `(r, device)`): refused unless `check` is the request's
+  number, and within 1 s of another Allow / Not now (`decisionGapMs`). `rig_remote_info_json` adds
+  `"requests":[{device, name, address, check, sec}]` (every pending request, earliest expiry first); `pending` (the
+  banner) gains `address`. Names: `cleanName(raw, ua, max, marks)` drops C0/C1, Cf (soft hyphen, ZWSP/ZWNJ/ZWJ,
+  LRM/RLM, bidi controls, word joiner, BOM, tags…), Zl/Zp, the other default-ignorables (CGJ, Hangul fillers,
+  variation selectors), noncharacters and private use; other spaces become one ' '; ≤ 3 combining marks per base;
+  trimmed before the 40-code-point cut and after it (N7). Uniqueness ("#2") compares `nameSkeleton` (marks dropped,
+  ASCII / Latin-1 / fullwidth case-folded, common Cyrillic and Greek look-alikes and apostrophe look-alikes mapped).
+- **Trust requests** (S3): the check number is drawn at a device's first request and kept for its session (dropping
+  or asking again never re-rolls it). Not now and expiry start a cooldown: 30 s, doubling to 8 min, reset by Allow;
+  a request in it answers `{"t":"trust","pending":false,"error":"wait","waitSec":n}`.
+- **One close path** (S5, Q3): Remove, pairing eviction and Forget all record the token's end reason under the lock
+  ("removed" | "evicted" | "forgotten"); the token sweep sends `{"t":"bye","reason":…}` to each v2 socket of it and
+  closes 4001 with the same reason in the close frame. `OutItem::Bye` and the forget loop's separate bye are gone.
+  A v2 message or hello on a token gone meanwhile gets the same (S8: `v2Hello` checks the token under the lock).
+- **Address** (S7): v2 tokens are bound to the full peer address (`c.ip`), not the IPv6 /64. Socket-count and accept
+  limits stay per /64. v1 paths (`/api/cmd`, `/api/state`, a v1 WebSocket) are not bound (D34 control only, refused
+  under Lock), as before.
+- **Also**: no state (a reloaded Mac page) counts as locked for control in the v2 gate (N2); the page gets the
+  message as the gate parsed it, re-serialized (`Message::json`, N3); `OutItem::tier` (N9). rig-remote-dev:
+  `allow <device> <check>`, `tier <device>`.
+- Numbers (Linux, g++ release): hostkit-remote-v2 15 cases / 240 assertions, hostkit-remote-v2-server 13 / 281,
+  hostkit-remote-v2-review 15 / 1088 (the reviewer's PoCs as tests, fake clock), hostkit-remote-service 19 / 530; all
+  hostkit 112 / 3107; node test/unit/remote 52 tests. The review's poc_server: 0 snapshots for 40 hellos (was 40),
+  1 `need` in 0.7 s (was 48), the busy trusted device not evicted, 1 check number in 40 rolls (was 37), 0 / 200
+  control `get packs` forwarded (was 200), 0 / 150 Removes without bye (was 6 / 150), the 119-deep snapshot
+  published; its leak / dedupe PoCs no longer reproduce.
