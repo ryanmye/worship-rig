@@ -98,6 +98,12 @@ final class RigNavigationDelegate: NSObject, WKNavigationDelegate, WKUIDelegate 
         return nil
     }
 
+    /// UI skeptic S6: a main-frame load starts (a reload, the crash reload, the first load): the bus state is the old
+    /// page's, so the remote stops showing it (RigBus.pageLoading; restored if the load fails before committing).
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        host?.bus.pageLoading()
+    }
+
     /// Lane N0 (NMA review O5): the old page is gone once a main-frame navigation commits; release what it held in
     /// the core (RigHost.pageDidCommit: panic + rec stop), whatever replaced it (a reload, the crash page, the UI).
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
@@ -119,6 +125,7 @@ final class RigNavigationDelegate: NSObject, WKNavigationDelegate, WKUIDelegate 
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         NSLog("rig: provisional navigation failed: %@", error.localizedDescription)
+        host?.bus.pageLoadFailed() // the old page stays: so does its state (UI skeptic S6)
         host?.selfTest?.pageFailed?("provisional: \(error.localizedDescription)")
     }
 

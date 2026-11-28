@@ -20,6 +20,8 @@ final class RigBus: NSObject, RigShellFeature {
     /// false in the self-test: it never reads or writes Ryan's real setting.
     var persist = true
     private var lastState: String?
+    /// The state set aside while a main-frame load is pending (pageLoading); back if that load fails (UI skeptic S6).
+    private var parkedState: String?
     private var remote: OpaquePointer? // rig_remote*, created on first use; main thread only
 
     deinit {
@@ -39,6 +41,7 @@ final class RigBus: NSObject, RigShellFeature {
             guard let json = body["json"] as? String else { return reply(["error": "expected a JSON string"], nil) }
             if let why = Self.checkState(json) { return reply(["error": why], nil) }
             lastState = json
+            parkedState = nil
             if let r = remote { Self.publish(r, json) }
             reply(["ok": true], nil)
         #if os(macOS)
@@ -58,6 +61,43 @@ final class RigBus: NSObject, RigShellFeature {
         default:
             reply(["error": "not available here"], nil)
         }
+    }
+
+    // MARK: the page's lifetime (UI skeptic S6)
+    //
+    // The bus state belongs to one page. While a page reloads, navigates or after its WebContent process died, a phone
+    // must not see "Connected" with the old song and have its commands acked and dropped (40-bus.js has no subscriber
+    // until the new controller starts): rig_remote_clear_state puts the remote back to "Waiting for the Mac" (every
+    // command but PANIC answers not-ready) until the new page publishes. Cleared when the load starts, not at commit:
+    // a didCommit may be handled after the new page's first messages (RigHost.pageDidCommit), and the new page
+    // publishes only on change.
+
+    /// A main-frame load is starting (RigNavigationDelegate didStartProvisionalNavigation).
+    func pageLoading() {
+        if let s = lastState { parkedState = s }
+        lastState = nil
+        if let r = remote { rig_remote_clear_state(r) }
+    }
+
+    /// That load failed before it replaced the page: the old page and its state are still there.
+    func pageLoadFailed() {
+        guard lastState == nil, let s = parkedState else { return }
+        parkedState = nil
+        lastState = s
+        if let r = remote { Self.publish(r, s) }
+    }
+
+    /// The load committed: the old page is gone, so its parked state never comes back (lastState may already be the
+    /// new page's: it is kept).
+    func pageCommitted() {
+        parkedState = nil
+    }
+
+    /// The old page is gone for good: its WebContent process died.
+    func pageGone() {
+        parkedState = nil
+        lastState = nil
+        if let r = remote { rig_remote_clear_state(r) }
     }
 
     // MARK: the bus
@@ -151,6 +191,18 @@ final class RigBus: NSObject, RigShellFeature {
         guard let text = infoText(), let d = text.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: d) else { return ["on": false] }
         return obj
+    }
+
+    /// Self-test (N9): the page's last state with `locked: true`, straight to the remote (not kept as lastState, so
+    /// the page's next publish is the truth again). false when there is no state or no remote.
+    func publishLockedForTest() -> Bool {
+        guard let r = remote, let s = lastState, let d = s.data(using: .utf8),
+              var obj = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return false }
+        obj["locked"] = true
+        guard let out = try? JSONSerialization.data(withJSONObject: obj) else { return false }
+        let json = String(decoding: out, as: UTF8.self)
+        if Self.checkState(json) != nil { return false }
+        return json.withCString { rig_remote_publish_state(r, $0, json.utf8.count) } == 1
     }
 
     /// Self-test: start on a given port (0 = 8450..8459) without touching the setting. Returns the port or nil.

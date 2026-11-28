@@ -142,6 +142,7 @@ final class RigHost: NSObject, ObservableObject {
         pending.removeAll()
         pumpLock.unlock()
         post(Self.releasePage)
+        bus.pageGone() // the remote shows "Waiting for the Mac" until the reloaded page publishes (UI skeptic S6)
         if loop {
             webView.loadHTMLString(RigNavigationDelegate.crashLoopHTML, baseURL: nil)
         } else {
@@ -158,6 +159,7 @@ final class RigHost: NSObject, ObservableObject {
     /// allNotesOff after `hello` (skeptic NMA F1); this is the native belt.
     func pageDidCommit() {
         post(Self.releasePage)
+        bus.pageCommitted()
     }
 
     deinit {
