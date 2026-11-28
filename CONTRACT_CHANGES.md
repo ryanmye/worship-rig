@@ -11289,3 +11289,65 @@ Corrections to "N7: menu-bar mode and Open at login (native shell)" above; Swift
   window lets go of the popover page before `menubar-off` (N11).
 - **Numbers (Linux, 2026-11-29)**: node `test/unit/native-shell` 54, `selftest-scripts` 18, `phase1/shell/menubar` 21;
   the Playwright suites in the gate run below.
+
+## Full remote: static route and page core (steps 2, 4, 5)
+
+REMOTE-FULL §9 steps 2 (rest), 4 (static route) and 5, on lane-fullpage from 531aa28. Still off by default: the
+static route needs bus v2 on as well (`rig_remote_set_v2` and the new `rig_remote_set_static`, which nothing calls
+yet: step 8), and nothing loads remote-host.js. With v2 off `/` is the basic page byte for byte (test/phase2/remote
+30/30) and the caps stay 16 / 4.
+- **v6 Perform** (`views/v6/perform.js`, R5): optional `ctx.baseline = {get() → {id, song}|null, onChange(cb) → off,
+  revert()}`: the Revert snapshot comes from it (the remote's mirror) instead of the Perform's own; changed dots,
+  "n changed" and Revert follow it (Revert calls `baseline.revert()`, which runs on the Mac). Without it the Perform
+  takes its own as before and calls `ctx.onBaselineChange()` each time it does. New on the returned object:
+  `revert()` → boolean (`v.revertSong` returns whether it reverted).
+- **main.js** (R5): `ctx.macBaseline = {get, onChange, revert}` over the mounted Perform (`savedSnapshot`, the v6
+  Perform's `onBaselineChange` and every Perform swap, `performView.revert()`; false under H-v2, which has none).
+  Step 8's wiring passes it as `createRemoteHost({baseline: ctx.macBaseline})`, so `ctl.baseline {id, rev}`, `get
+  baseline` and `act revert` are the snapshot behind the Mac's own "n changed". Not named `ctx.baseline` on purpose:
+  that one is the remote's. No new module, request or listener at flag off (ui-v6 purity unchanged).
+- **Native** (`rig_remote.h`, additive): `rig_remote_set_static(r, app_dir, build)` (before start only; 1 = taken; a
+  missing folder or a build id outside `[A-Za-z0-9._-]{1,32}` is refused; NULL / "" turns it off).
+  `Server::setStaticRoot`, `fullOn()`, `maxClients()` / `maxClientsPerIp()`, constants `kMaxClientsFull` 24,
+  `kMaxClientsPerIpFull` 6, `kStaticPerSec` 120 / `kStaticBurst` 400, `kKeepAliveMs` 5000, `kKeepAliveMax` 1000,
+  `kStreamChunk` 64 KB. `HttpRequest.http10` and `httpReason(code)` in remote_net.h (301 added).
+- **remote_static.{h,cpp}** (new, no sockets): `staticRoute(path, build)` → Detector (`/`, `/index.html`), Basic
+  (`/basic/`, `/basic/index.html`), FullIndex (`/full/`, `/full/index.html`), Redirect (`/basic`, `/full` → 301 with
+  the slash), File (`/v/<build>/<rel>`; another build's path is None → 404, never this build's bytes); `staticAllowed`
+  (segments of `[A-Za-z0-9_.-]`, none empty or starting with '.', ≤ 256 chars and 12 segments; js css woff2 svg png;
+  under js/ themes/ fonts/ assets/ icons/ remote/full/, or a root `styles*.css`; never js/engine/, js/worklets/,
+  js/engine-bridge/, js/native-shell/, js/native-mini/, samples/); `StaticFiles` (realpath of the root once, then per
+  request: the file's realpath inside it and itself allowed, so a symlink into the engine or out of the bundle is
+  refused; regular files ≤ 8 MB; `readPage` only for remote/detect.html and remote/full/index.html, ≤ 64 KB);
+  `staticHead`, `fullPageCsp(host)` (§4.10's CSP).
+- **Server** (`remote_server.cpp`), only while `fullOn()` (v2 and a root): GET / HEAD of the routes above answer
+  from the static route; everything else (the API, `/ws`, favicon, POST, OPTIONS) is v1's code path, unchanged.
+  Host (DNS rebinding) and Origin (none or `http://<Host>`) as v1, for GETs too. Static GETs spend their own
+  per-address bucket (120/s, burst 400), not v1's 30/s, and keep their socket (HTTP/1.1 keep-alive; not for HTTP/1.0
+  or `Connection: close`; ≤ 1000 per socket; closed after 5 s idle). Files stream from disk in 64 KB chunks, so no
+  file is ever whole in a client's queue (the 256 KB out cap still holds). Caps 24 total / 6 per address; an idle
+  kept-alive socket can be evicted like an unproven one, a socket mid-file cannot. Pages: the detector and the basic
+  page `no-store` with the basic page's CSP (inline script), the full index `no-cache` with `%RIG_BUILD%` replaced by
+  the build and the full page's CSP, files `public, max-age=31536000, immutable`; no Range (always 200, whole); 404
+  for anything not allowed or missing. A bundle without detect.html serves the basic page at `/`.
+- **rig-remote-dev**: `--static <app dir> [--build <id>]` (default build "dev"; with `--v2`).
+- **Pages** (`app/remote/`): `detect.html` (new, ES5, inline, 1.7 KB): `CSS.supports('color', 'light-dark(#000,
+  #fff)')` and module scripts → `location.replace('/full/' + hash)`, else `'/basic/' + hash`; links to both and a
+  noscript line. `index.html` (the D34 page) is unchanged and stays where RigBus.swift reads it; the server serves it
+  at `/basic/` (and at `/` with v2 off). `full/{index.html, main.js, transport.js, remote-store.js,
+  remote-controller.js, remote-engine.js, shell.js, remote.css}` (new; 20 modules / 433 KB with store.js and its
+  shared/ imports): see REMOTE-FULL Status "Static route and page core".
+- **Wire use** (no change to bus v2): the page sends `{auth}`, then hello after the v1 view; every op / act / cmd /
+  get has an id (`c<n>`), PANIC as `cmd panic` with an id; `get baseline` only when trusted and `ctl.baseline` moved;
+  `get snapshot` on a seq gap, an old feed, a refused helper or a refused set without `ret.value` (retried after
+  5.2 s when 'rate-limited'). D34 song and snapshot changes go as `cmd` at both tiers; the rest as `act` (trusted).
+- **Tests**: ctest `hostkit-remote-static` (5 cases) and `hostkit-remote-static-server` (8 cases: off ×3 modes, the
+  routes and headers, Host / Origin, a 600 KB file to a slow reader and keep-alive, idle close at ~5 s, the caps with
+  idle vs mid-file sockets (a 6 MB file, past the kernel's 4 MB send buffer), the static budget vs v1's, the C API);
+  node `test/unit/remote/full-{transport,store,controller,page}.test.mjs` (26 tests; the page test parses the whole
+  module graph as ES2022 and lints for APIs newer than Safari 17.5); `test/phase2/ui-v6/baseline.tests.mjs` (2, in
+  the ui-v6 suite); `test/phase2/remote-full/run.mjs` (8 Playwright cases, run-all suite `remote-full`).
+- Numbers (Linux, g++ release): hostkit-remote-static 5 cases / 155 assertions, hostkit-remote-static-server 8 / 418;
+  all hostkit 142 / 4350 (was 129 / 3777); node test/unit/remote 96 (was 70 + e2e 1); remote 30/30, remote-full 8/8,
+  ui-v6 97/97. The full page today: 20 modules, 433 KB (store.js and its shared/ imports included), detect.html
+  1.7 KB; a 600 KB file to a 4 KB receive window streams whole (the out queue stays ≤ ~128 KB).

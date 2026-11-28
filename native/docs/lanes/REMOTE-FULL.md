@@ -784,3 +784,50 @@ REVIEW-4's S4-1, S4-2, N4-1–N4-4 (CONTRACT_CHANGES "busv2-review round 4 (full
   the click). Whoever adds a sound-starting step to applySong must make it check for a PANIC since the switch began.
 - **N4-4** (no change): a PANIC whose device is gone by the time it runs (`tierOf` null) is dropped, with any
   trailing copy: right for Remove (its queue is purged anyway). Make control keeps it (PANIC passes every tier).
+
+### Static route and page core builder notes (lane-fullpage, 2026-11-29; unreviewed, part of feature full-remote)
+
+Done: §9 step 2's `ctx.baseline` (v6 Perform and main.js), step 4's static route (with the 24 / 6 caps), step 5's
+page core and the detector. Interface: CONTRACT_CHANGES "Full remote: static route and page core (steps 2, 4, 5)".
+Still off by default: the route needs `rig_remote_set_static(r, appDir, build)` next to `rig_remote_set_v2`, both
+before `rig_remote_start`; nothing calls either yet. Choices where the plan left one, and deviations:
+- **Files** (§4.12, §5): today's basic page stays at `app/remote/index.html` (RigBus.swift reads it and hands it to
+  `rig_remote_set_page`, and with v2 off it must stay the page at `/`); the detector is `app/remote/detect.html`. The
+  URLs are the plan's: with the full page on, `/` detects, `/basic/` is the basic page, `/full/` the full page. No
+  "full page" link was added to the basic page (it stays byte-identical, and a v2-off server has no `/full/`); the
+  full page links to `/basic/`.
+- **Keep-alive** (not in the plan): static GETs keep their socket, so a page load (20 modules today, ~150–200 with
+  the views) fits v1's accept budget (8 new sockets/s, burst 30, per address) and the 6-per-address cap without
+  raising either. An idle kept-alive socket can make room for a newcomer; one mid-file never does.
+- **Allowlist** (§4.10): js css woff2 svg png only (no html, json, md, txt); js/native-mini/ is refused too. Step 9
+  note: §4.5 puts the shared analyser facade in `engine-bridge/analyser-facade.js`, a folder the route never serves;
+  put it under `js/shared/` (it is pure) or allow that one file.
+- **Build id**: `/v/<build>/` must change whenever any served file does (files are immutable for a year). Step 8:
+  pass the bundle's CFBundleVersion (or version + build number), not just the marketing version. Another build's
+  path is a 404.
+- **RemoteStore** (§4.3): as planned, plus: `theme` is the remote's own (R13) though the Mac syncs it, so the remote
+  shows the Mac's theme until it picks one; the store's whole method surface is classified (READ_METHODS, HELPERS,
+  REFUSED_METHODS, `set`) and full-store.test.mjs fails on an unclassified new method (risk 3). A whole `settings`
+  patch keeps this device's own keys. A patch at or below the held seq (the Mac page reloaded and restarted its
+  feed) resyncs like a gap.
+- **RemoteController** (§4.4): D34's song and snapshot steps go as `cmd` at both tiers (heavy and serial on the Mac
+  either way); one song change in flight per device here too. `scenes.adjust` / `take` predict with `sceneHolds` /
+  `sceneFieldOf` whether the playing snapshot holds the field (the Mac decides). The ctl carries no scene tweak,
+  wheel values or runtime state yet, so `scenes.view()` shows the saved snapshot and the engine stub answers neutral
+  values: step 6 decides whether the ctl grows them (each new field through remote-host's allowlist, B1).
+- **Shell** (§4.13 "Every layout" only): header with connection, Control / Full access, "Mac locked", PANIC; pairing;
+  the song with Previous / Next; ask for / drop full access with the check number; Lock / Unlock for a trusted
+  device; "Last change from …". The layouts, the module switcher, shortcuts and the v6 views are steps 6–7.
+- **Pairing after an end** (busv2-review S5 / Q3): after `removed` / `forgotten` the page never pairs by itself; the
+  block survives a reload (localStorage) and a QR link opened again only fills the code in (a person taps Pair).
+  After `evicted` / `address-changed` the code is offered the same way; after `not-paired` (the Mac restarted) a
+  link's code pairs at once, as on the basic page.
+- **Pending UX default** (Ryan): Next while a switch is loading comes back 'rate-limited' → "loading…" for 1.5 s,
+  the press is dropped (`RATE_LIMITED` in remote-controller.js).
+- **main.js**: builds `ctx.macBaseline` but does not create remote-host (that is step 8's wiring with 40-bus.js, so
+  this lane stays out of the shell); under the H-v2 Perform (flag off) `macBaseline.revert()` answers false (R1: the
+  remote targets v6).
+- Gates (2026-11-29, lane-fullpage at ce2764e): affected-gates hostkit release / clang++-20 -Werror / ASan+UBSan
+  PASS, dev-remote tools PASS, remote 30/30, unit, shell-unit PASS, fixtures clean; ui-v6 97/97 (one rerun: the
+  flag-off purity check once saw the Settings MIDI-clock select with one more `<option>` on one side, a timing flake
+  in code this lane does not touch; it passed alone twice and in the full rerun); remote-full 8/8.
