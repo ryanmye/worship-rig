@@ -4409,9 +4409,11 @@ export function createController(o) {
    * Run one contract command (from the bus, or directly). Invalid commands are ignored with a console.warn.
    * 'openMain' only emits an 'openMain' event here (Electron main shows the window).
    * @param {object} cmd
+   * @param {{tier?:'control'|'trusted'}} [opts] full remote (D49): the device's trust level, from the Mac's
+   *   remote-host (stamped by the native server, never read from a message). 'trusted' lifts only the Lock rule.
    * @returns {boolean} true when the command was valid and handled
    */
-  function handleCommand(cmd) {
+  function handleCommand(cmd, opts = {}) {
     const err = commandError(cmd);
     if (err) {
       console.warn(`[controller] ignored a bus command (${err})`);
@@ -4421,7 +4423,9 @@ export function createController(o) {
     // remote lane (D45): the browser remote (cmd.via 'remote', set by the native relay) may only step songs and
     // snapshots, toggle the drone and panic; under Perform Lock only panic. The relay refuses the same from its last
     // state, but that may be up to one throttle window old: this is the check that counts.
-    if (cmd.via === 'remote' && (!REMOTE_COMMANDS.includes(cmd.type) || (locked() && cmd.type !== 'panic'))) {
+    // D49: a trusted device (Allow at the Mac) also works under Lock; its command list stays D34's
+    const lockGate = locked() && cmd.type !== 'panic' && !(opts && opts.tier === 'trusted');
+    if (cmd.via === 'remote' && (!REMOTE_COMMANDS.includes(cmd.type) || lockGate)) {
       emit('bus-refused', { type: cmd.type, via: cmd.via, reason: REMOTE_COMMANDS.includes(cmd.type) ? 'locked' : 'not-allowed' });
       return false;
     }
