@@ -311,12 +311,11 @@ runner's own activity (MAC_CHECK "Self-test").
 **Status item and menu.** A square `NSStatusItem` with 1.x's `build/trayTemplate{,@2x}.png` (bundled by project.yml; a
 template image, so it follows the menu bar's appearance; SF Symbol `pianokeys` if missing). Left click toggles the
 popover; right click, ⌃-click or ⌘-click shows the menu. The menu is 1.x's `trayMenuTemplate`: "Now: <name>  (<key>)"
-(or "Worship Rig is starting…" / "No song selected"), "Memory: N MB", the modes (≤ 12, the current one checked),
+(or "Worship Rig is starting…" / "No song selected"), the modes (≤ 12, the current one checked),
 Previous, Next, Panic (all notes off), Low-resource mode (checked when on), Open Worship Rig, Quit Worship Rig. It is
 rebuilt only when what it shows changes, only while the mode is on, and never while it is open (a change waits until it
-closes). Names are cut by grapheme cluster, and only C0 controls and DEL become spaces. Memory is the app process's own
-footprint (it holds the core and the samples), rounded to 5 MB; WebKit's processes cannot be read from the app, unlike
-Electron's renderers. Quit is `NSApp.terminate`: N5's quit path (the recording question, the last backup).
+closes). Names are cut by grapheme cluster, and only C0 controls and DEL become spaces. No "Memory: N MB" line (Ryan,
+2026-11-29: dropped from the native menu; the Electron tray above keeps 1.x's). Quit is `NSApp.terminate`: N5's quit path (the recording question, the last backup).
 
 **Popover.** `NSPopover`, 320×440, `.transient` (an outside click closes it, as 1.x's hide on blur; a click on the
 icon that just closed it does not reopen it, 0.3 s), under the icon; with the icon hidden (below) or the mode off

@@ -768,9 +768,9 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   - Settings › Mac › Menu bar shows Menu-bar mode, Menu-bar songs, Low-resource and Open at login (no "mini panel").
     **Keep in the menu bar** on: the Worship Rig icon appears in the menu bar (the 1.x icon, light or dark with the
     bar).
-  - **The menu**: right click (or ⌃-click) the icon: "Now: <song>  (<key>)", "Memory: N MB", the menu-bar songs with
-    the current one checked, Previous, Next, Panic (all notes off), Low-resource mode, Open Worship Rig, Quit Worship
-    Rig. Click a song: the app switches to it; Next / Previous step the songs (they wrap); Low-resource mode toggles
+  - **The menu**: right click (or ⌃-click) the icon: "Now: <song>  (<key>)" (no memory line: Ryan 2026-11-29), the
+    menu-bar songs with the current one checked, Previous, Next, Panic (all notes off), Low-resource mode, Open
+    Worship Rig, Quit Worship Rig. Click a song: the app switches to it; Next / Previous step the songs (they wrap); Low-resource mode toggles
     (the check mark follows). Open the menu again: it shows the new song. A song name with an emoji family (👨‍👩‍👧)
     shows whole.
   - With "Automatically hide and show the menu bar" on, or a full-screen app's Space in front: no "icon hidden"

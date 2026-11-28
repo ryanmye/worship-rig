@@ -1994,7 +1994,9 @@ final class RigSelfTestRunner {
         let nowLine: Bool = r.titles.first?.hasPrefix("Now: ") == true
         let menuItems: Bool = r.titles.contains("Quit Worship Rig") && r.titles.contains("Panic (all notes off)")
         let nextWorks: Bool = r.nextIndex >= 0 && cmds2.contains("nextMode")
-        let menuOK: Bool = nowLine && modeChecks.count == 1 && menuItems && nextWorks
+        // Ryan 2026-11-29: no memory line in the native status menu
+        let noMemory: Bool = !r.titles.contains { $0.hasPrefix("Memory: ") }
+        let menuOK: Bool = nowLine && noMemory && modeChecks.count == 1 && menuItems && nextWorks
         let forgedOK: Bool = forged.contains("via")
         let lcShown: Bool = Self.flag(r.powerShown, "latencyCritical")
         let menubarCount: Int = (r.powerShown["menubar"] as? NSNumber)?.intValue ?? 0

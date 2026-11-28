@@ -496,27 +496,12 @@ final class RigMenuBar: NSObject, RigShellFeature, NSPopoverDelegate, NSMenuDele
         return key.isEmpty ? n : "\(n)  (\(key))"
     }
 
-    /// RSS of the app process (phys_footprint, what Activity Monitor shows as Memory), rounded to 5 MB so the menu
-    /// rebuilds rarely. 1.x added its renderers; WebKit's own processes are not readable from here.
-    static func footprintMB() -> Int {
-        var info = task_vm_info_data_t()
-        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
-        let kr = withUnsafeMutablePointer(to: &info) { p in
-            p.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { q in
-                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), q, &count)
-            }
-        }
-        guard kr == KERN_SUCCESS else { return 0 }
-        let mb = Double(info.phys_footprint) / 1_048_576
-        return Int((mb / 5).rounded()) * 5
-    }
-
-    /// main.js trayMenuTemplate, rebuilt only when what it shows changed (the state comes up to 4×/s).
+    /// main.js trayMenuTemplate without 1.x's memory line (Ryan 2026-11-29: dropped from the native menu), rebuilt
+    /// only when what it shows changed (the state comes up to 4×/s).
     func rebuildMenu(force: Bool) {
         let s = lastState
         let cur = s?["current"] as? [String: Any]
         let modes = Array(((s?["modes"] as? [[String: Any]]) ?? []).prefix(Self.menuModesMax))
-        let memory = Self.footprintMB()
         let brief: ([String: Any]?) -> String = { m in
             guard let m else { return "-" }
             return "\(m["id"] ?? "")|\(m["name"] ?? "")|\(m["key"] ?? "")"
@@ -526,7 +511,6 @@ final class RigMenuBar: NSObject, RigShellFeature, NSPopoverDelegate, NSMenuDele
         var parts: [String] = [s == nil ? "none" : brief(cur)]
         for m in modes { parts.append(brief(m)) }
         parts.append(low ? "low" : "full")
-        parts.append(String(memory))
         let key: String = parts.joined(separator: "\n")
         if !force && key == menuKey { return }
         menuKey = key
@@ -535,7 +519,6 @@ final class RigMenuBar: NSObject, RigShellFeature, NSPopoverDelegate, NSMenuDele
         var now = "Worship Rig is starting…"
         if ready { now = cur.map { "Now: " + Self.modeLabel($0) } ?? "No song selected" }
         menu.addItem(info(now))
-        if memory > 0 { menu.addItem(info("Memory: \(memory) MB")) }
         menu.addItem(.separator())
         let curId = cur?["id"] as? String
         for m in modes {
