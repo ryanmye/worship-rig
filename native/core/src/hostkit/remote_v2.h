@@ -57,6 +57,9 @@ struct V2Limits {
   std::size_t ringBytes = 1024 * 1024;
   std::size_t snapshotMax = 4 * 1024 * 1024;     // what the page may publish
   std::size_t publishMax = 512 * 1024;           // any other page message
+  // round 5 N5-4: a trusted device not heard from (no hello, no message, no ping) for this long drops to control
+  // (0 = never). A phone left in a bag or lent out stops being Full access; asking again needs Allow again.
+  std::int64_t trustedIdleMs = 12LL * 60 * 60 * 1000;
 };
 
 // ---- messages from a device
@@ -136,6 +139,7 @@ struct Device {
   std::int64_t cooldownMs = 0;     // the next cooldown (doubles)
   Bucket any, op, cmd, panic, big, snap, get, trust, heavy;
   bool panicOwed = false;  // round 4 N4-2: a PANIC its bucket refused: one is handed out at the end of the batch
+  std::int64_t lastSeen = 0;  // round 5 N5-4: its last hello or message (trusted devices idle past trustedIdleMs drop)
   // B2.5: messages handed to the page and not answered yet: (id, bytes, when)
   struct Inflight {
     std::string id;
@@ -204,6 +208,10 @@ class Registry {
   void clear();
   /** Pending requests that expired since the last call (their devices are told; a cooldown starts, S3). */
   std::vector<std::string> expire();
+  /** Round 5 N5-4: trusted devices idle past trustedIdleMs, now control (their sockets are told). */
+  std::vector<std::string> dropIdleTrust();
+  /** Round 5 N5-4: `d` was heard from now. */
+  void seen(Device &d) { d.lastSeen = now_(); }
 
   /** Take one token of `b` (true) or refuse (false). */
   bool take(Bucket &b, double perSec, double burst);

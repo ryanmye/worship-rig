@@ -149,6 +149,12 @@ class Server {
   static constexpr int kMaxClientsPerIpFull = 6;
   int maxClients() const { return fullOn() ? kMaxClientsFull : kMaxClients; }
   int maxClientsPerIp() const { return fullOn() ? kMaxClientsPerIpFull : kMaxClientsPerIp; }
+  // round 5 B5-1 (full page on): sockets with no pairing (static GETs, pairing, a WebSocket before its auth) share at
+  // most kMaxUnpairedFull of the slots; an address past kMaxUnpairedPerIpFull of them is the first to give one up,
+  // and a reply that has not moved for kStallMs is evictable (see fullVictim)
+  static constexpr int kMaxUnpairedFull = 12;
+  static constexpr int kMaxUnpairedPerIpFull = 4;
+  static constexpr std::int64_t kStallMs = 2000;
   // §4.9 (R8): static GETs, per address, have their own budget (the page is ~150–200 files): 120/s, burst 400
   static constexpr double kStaticPerSec = 120;
   static constexpr double kStaticBurst = 400;
@@ -181,6 +187,7 @@ class Server {
     std::string from;  // server notices only
     std::string msg;
     bool panic = false;  // round 2 N2-7: handed to the page ahead of the rest
+    std::uint64_t session = 0;  // round 5 B5-2: the sending socket's session (in `from`)
   };
   void v2Hello(Client &c, const v2::Message &m);
   bool v2Admit(Client &c, Client **victim);
@@ -194,7 +201,7 @@ class Server {
   void v2SendMeter(Client &c, const std::string &json);
   void v2UpdateSubs();
   void v2Ack(Client &c, const std::string &id, const std::string &error);
-  std::string v2From(const v2::Device &d) const;
+  std::string v2From(const v2::Device &d, std::uint64_t session = 0) const;
   std::size_t v2MaxFor(v2::Tier t) const;
   void loop();
   void loopOnce();
@@ -206,6 +213,7 @@ class Server {
   void flush(Client &c);
   void serveStatic(Client &c, const HttpRequest &req, const StaticTarget &t, const std::string &host);
   bool staticBudget(const std::string &ip);
+  bool fullVictim(const std::string &key, std::int64_t now, Client **victim);
   void respond(Client &c, int code, std::string_view type, std::string_view body, std::string_view extra = {});
   void wsSend(Client &c, std::string_view text);
   void wsClose(Client &c, std::uint16_t code, std::string_view why);
@@ -252,6 +260,11 @@ class Server {
   std::int64_t regInfoAt_ = -1000000;  // busv2-review B2.4: registry changes refresh Settings at most every infoMinMs
   // busv2-review S5: why a token ended (removed / evicted / forgotten), until the sweep has told its sockets
   std::map<std::string, std::string> ended_;
+  // round 5 S5-1: why a token ended, kept for the service's life (sha1 of the token → reason, the 64 newest), so a
+  // phone that slept through a Remove is told "removed" when it comes back, not "not-paired" (server thread + mu_)
+  std::vector<std::pair<std::string, std::string>> endedLog_;
+  std::uint64_t sessionSeq_ = 0;  // round 5 B5-2 (server thread)
+  void noteEnded(const std::string &token, const std::string &reason);
   std::map<std::string, v2::Bucket> v2IpBuckets_;  // busv2-review B2.6: trusted devices' messages per address
   std::int64_t needAskedAt_ = -1000000;  // when the page was last asked for a snapshot (server thread)
   bool needOutstanding_ = false;          // B2.2: asked and not answered yet (server thread)

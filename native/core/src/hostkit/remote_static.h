@@ -44,8 +44,9 @@ bool validBuild(std::string_view build);
 StaticTarget staticRoute(std::string_view path, std::string_view build);
 
 /**
- * REMOTE-FULL §4.10: an app-relative path the route may serve as a file. Segments of [A-Za-z0-9_-] and '.', none
- * empty, none starting with '.' (no `..`, no dotfiles); ≤ 256 characters; extension js, css, woff2, svg or png; under
+ * REMOTE-FULL §4.10: an app-relative path the route may serve as a file (folders, denials and extensions matched
+ * without regard to ASCII case: round 5 S5-3). Segments of [A-Za-z0-9_-] and '.', none empty, none starting with
+ * '.' (no `..`, no dotfiles); ≤ 256 characters; extension js, css, woff2, svg or png; under
  * js/, themes/, fonts/, assets/, icons/ or remote/full/, or a root `styles*.css`; never samples/, js/engine/,
  * js/worklets/, js/engine-bridge/, js/native-shell/ or js/native-mini/ (the engine and the Mac's glue stay home).
  */
@@ -60,6 +61,13 @@ std::string_view staticMime(std::string_view rel);
  */
 std::string staticHead(int code, std::string_view type, std::uint64_t length, std::string_view cache,
                        std::string_view extra, bool keepAlive);
+
+/**
+ * Round 5 N5-1: the CSP every served file carries (an SVG opened as a document runs no script, loads nothing and is
+ * sandboxed away from the origin that holds the token; ignored for module scripts, styles and fonts).
+ */
+inline constexpr std::string_view kFileCsp =
+    "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox\r\n";
 
 /** The CSP of the full page (§4.10); `host` is the request's (allowed) Host header. */
 std::string fullPageCsp(std::string_view host);
@@ -77,9 +85,9 @@ class StaticFiles {
     std::uint64_t size = 0;
   };
   /**
-   * Open an allowed file (staticAllowed): its realpath must lie inside the root's and, relative to it, be allowed
-   * too (a symlink into js/engine/ or out of the bundle is refused); a regular file ≤ kStaticMaxFile. nullopt when
-   * any of that fails (the server answers 404 and says nothing more).
+   * Open an allowed file (staticAllowed): its realpath must lie inside the root's and, relative to it, be the
+   * request's path byte for byte (round 5 S5-3: no symlinks, no case variants on APFS); a regular file ≤
+   * kStaticMaxFile. nullopt when any of that fails (the server answers 404 and says nothing more).
    */
   std::optional<Opened> open(std::string_view rel) const;
   /** The detector or the full index (kDetectorRel / kFullIndexRel only), whole, ≤ kStaticMaxPage. */

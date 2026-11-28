@@ -307,6 +307,7 @@ Device *Registry::hello(const std::string &token, const std::string &key, const 
     d = &devices_.back();
     ++version_;
   }
+  d->lastSeen = now_();  // round 5 N5-4
   // unique among the other devices: "iPhone", "iPhone #2", …, compared on the skeleton (S2: an invisible, a Cyrillic
   // letter or a ’ is not another name)
   std::string want = name.empty() ? std::string("Browser") : name;
@@ -366,6 +367,7 @@ bool Registry::allow(std::string_view id, int check) {
   if (t - decidedAt_ < lim_.decisionGapMs) return false;        // S2: a double click on a re-rendered card
   decidedAt_ = t;
   d->tier = Tier::Trusted;
+  d->lastSeen = t;  // round 5 N5-4: the idle clock starts at Allow
   d->pendingUntil = 0;
   d->cooldownMs = 0;
   d->cooldownUntil = 0;
@@ -410,6 +412,20 @@ void Registry::clear() {
   if (devices_.empty()) return;
   devices_.clear();
   ++version_;
+}
+
+std::vector<std::string> Registry::dropIdleTrust() {
+  std::vector<std::string> out;
+  if (lim_.trustedIdleMs <= 0) return out;
+  const std::int64_t t = now_();
+  for (Device &d : devices_) {
+    if (d.tier == Tier::Trusted && t - d.lastSeen > lim_.trustedIdleMs) {
+      d.tier = Tier::Control;
+      out.push_back(d.id);
+      ++version_;
+    }
+  }
+  return out;
 }
 
 std::vector<std::string> Registry::expire() {

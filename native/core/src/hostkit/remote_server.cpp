@@ -23,6 +23,7 @@
 #include "js_text.h"
 #include "qrcodegen.hpp"
 #include "remote_net.h"
+#include "sha1.h"
 
 namespace rig::hostkit::remote {
 
@@ -185,9 +186,20 @@ struct Server::Client {
   bool keepAlive = false;  // the last response kept the socket: it may carry another request
   bool responding = false;  // a kept-alive response is still being written
   int served = 0;           // responses on this socket
+  // round 5 B5-1 / N5-5: when bytes last left this socket (a response's start counts), and when the request now in
+  // `in` began to arrive (a kept-alive socket's next request head must be whole within kFirstByteMs of that)
+  std::int64_t progressAt = 0;
+  std::int64_t reqAt = 0;
+  std::uint64_t session = 0;  // round 5 B5-2: this socket's v2 session (its first hello), in `from` for dedupe
   /** A kept-alive socket with nothing in flight: it may be evicted like an unproven one, and times out at 5 s. */
   bool idle() const { return keepAlive && !responding && fileFd < 0 && out.empty() && in.empty(); }
   bool busy() const { return fileFd >= 0 || (keepAlive && responding); }
+  /** Round 5 B5-1: between responses (idle, or only part of the next request in): evictable like an unproven one. */
+  bool between() const { return keepAlive && !responding && fileFd < 0 && out.empty(); }
+  /** Round 5 B5-1 / N5-5: a response (or a closing reply) that has not moved for `ms`: its reader stopped. */
+  bool stalled(std::int64_t now, std::int64_t ms) const {
+    return (fileFd >= 0 || !out.empty()) && now - progressAt >= ms;
+  }
   Client() = default;
   Client(const Client &) = delete;
   Client &operator=(const Client &) = delete;
@@ -355,6 +367,7 @@ void Server::stop() {
     outbox_.clear();
     v2Pending_.clear();
     ended_.clear();  // the sockets are closed above, with bye "remote-off"
+    endedLog_.clear();  // round 5 S5-1: per service: a new one knows none of the old tokens
     v2IpBuckets_.clear();
     svc_.newCode(true);
     pending_.clear();  // nothing from before the switch-off runs after a restart; no PANIC left "queued" (Q3)
@@ -405,7 +418,7 @@ void Server::newCode() {
 void Server::forgetAll() {
   {
     std::lock_guard<std::mutex> g(mu_);
-    for (const std::string &t : svc_.tokens()) ended_[t] = "forgotten";  // busv2-review S5: the sweep says why
+    for (const std::string &t : svc_.tokens()) noteEnded(t, "forgotten");  // busv2-review S5: the sweep says why
     svc_.forgetAll();
     registry_.clear();  // D49: Forget ends every trust
     purgePending("");   // S6: nothing a forgotten device sent runs after this
@@ -550,6 +563,10 @@ void Server::loopOnce() {
         std::lock_guard<std::mutex> g(mu_);
         batch.swap(outbox_);
         expired = registry_.expire();
+        // round 5 N5-4: a trusted device idle past trustedIdleMs is control again; its sockets hear it at once
+        for (const std::string &id : registry_.dropIdleTrust()) {
+          batch.push_back({OutItem::Tier, id, "{\"t\":\"tier\",\"tier\":\"control\"}", 0, v2::Tier::Control, {}});
+        }
       }
       for (const std::string &id : expired) {
         batch.push_back({OutItem::TrustEnded, id, "{\"t\":\"trust\",\"pending\":false}", 0, {}, {}});
@@ -597,8 +614,14 @@ void Server::loopOnce() {
           }
           respond(*c, 200, "application/json", view);
         }
-      } else if (c->keepAlive) {  // §4.12: between static GETs; a response or a request under way gets httpMs
-        if (t - c->since > (c->idle() ? kKeepAliveMs : to_.httpMs)) c->dead = true;
+      } else if (c->keepAlive) {  // §4.12: between static GETs
+        // round 5 B5-1: a response gets httpMs without progress; idle, kKeepAliveMs; a partial next request must be
+        // whole within kFirstByteMs of its first byte (it used to hold the socket for httpMs, unevictable)
+        if (c->busy() || !c->out.empty()) {
+          if (t - c->progressAt > to_.httpMs) c->dead = true;
+        } else if (c->in.empty() ? t - c->since > kKeepAliveMs : t - c->reqAt > kFirstByteMs) {
+          c->dead = true;
+        }
       } else if (t - c->since > to_.httpMs || (c->in.empty() && t - c->openedAt > kFirstByteMs)
                  || (c->overflow && t - c->openedAt > kGraceMs)) {  // round 4 N4-1: an overflow not upgraded yet
         c->dead = true;  // slow, or connected and silent (skeptic-2 F8)
@@ -628,7 +651,7 @@ void Server::loopOnce() {
         if (m.device.empty()) {
           v2msgs.emplace_back(m.from, msg);
         } else if (const v2::Device *d = registry_.byId(m.device)) {
-          v2msgs.emplace_back(v2From(*d), msg);
+          v2msgs.emplace_back(v2From(*d, m.session), msg);
         }
       };
       for (const PageMsg &m : v2Pending_) {
@@ -728,9 +751,14 @@ void Server::acceptAll() {
                                      [&](const auto &c) { return !c->dead && c->key == key; });
     const auto total = std::count_if(clients_.begin(), clients_.end(), [](const auto &c) { return !c->dead; });
     const bool ipFull = perIp >= maxClientsPerIp(), allFull = total >= maxClients();
-    if (ipFull || allFull) {
-      Client *victim = nullptr;
+    // round 5 B5-1: with the full page on, the room for sockets with no pairing is capped and shared fairly
+    // (fullVictim); with it off, v1's rule below exactly as before
+    Client *fullPick = nullptr;
+    const bool fullNeed = fullOn() && fullVictim(key, now, &fullPick);
+    if (fullNeed || (!fullOn() && (ipFull || allFull))) {
+      Client *victim = fullPick;
       for (auto &c : clients_) {
+        if (fullOn()) break;
         if (!unproven(c) || (ipFull && c->key != key)) continue;
         if (!victim || c->openedAt < victim->openedAt) victim = c.get();
       }
@@ -774,6 +802,60 @@ void Server::acceptAll() {
     c->since = c->openedAt = nowMs();
     clients_.push_back(std::move(c));
   }
+}
+
+/**
+ * Round 5 B5-1 (full page on): does a newcomer from `key` need room, and whom to drop for it (`*victim`, null: none
+ * may go, so it is refused, or takes a trusted overflow slot). "Unpaired" = every socket but an authenticated
+ * WebSocket or a long poll (static GETs, pairing, a WebSocket before its auth). Room is needed when the address holds
+ * its 6, all 24 are taken, or the unpaired ones hold kMaxUnpairedFull (about half: authed WebSockets and pairing
+ * always keep room). Who goes, from the unpaired ones (only the newcomer's own address when that is what is full):
+ *   1. an evictable one: never proved anything (v1's rule), a WebSocket past its auth grace, a kept-alive socket
+ *      between responses (idle, or holding only part of its next request), or any reply stalled kStallMs (N5-5);
+ *      from the address with the most unpaired sockets first (N5-3), then the oldest;
+ *   2. else, forced: the oldest of the busiest address when it holds more than kMaxUnpairedPerIpFull, or more than
+ *      one above the newcomer's address (so no set of addresses can keep a new one out).
+ */
+bool Server::fullVictim(const std::string &key, std::int64_t now, Client **victim) {
+  *victim = nullptr;
+  auto paired = [](const Client &c) { return (c.ws && c.authed) || c.polling; };
+  std::map<std::string, int> unpairedAt;
+  int perIp = 0, total = 0, unpaired = 0;
+  for (const auto &c : clients_) {
+    if (c->dead) continue;
+    ++total;
+    if (c->key == key) ++perIp;
+    if (!paired(*c)) {
+      ++unpaired;
+      ++unpairedAt[c->key];
+    }
+  }
+  const bool ipFull = perIp >= maxClientsPerIp();
+  if (!ipFull && total < maxClients() && unpaired < kMaxUnpairedFull) return false;
+  auto evictable = [&](const Client &c) {
+    if (c.closing) return c.stalled(now, kStallMs);  // a reply nobody reads (HTTP/1.0 after a file, …)
+    if (c.ws) return now - c.openedAt >= kGraceMs;   // not authed yet (paired ones never get here)
+    if (c.keepAlive) return c.between() || c.stalled(now, kStallMs);
+    return true;  // v1's unproven: nothing served yet
+  };
+  auto better = [&](const Client *a, const Client *b) {  // a before b: busiest address, then oldest
+    const int na = unpairedAt[a->key], nb = unpairedAt[b->key];
+    return na != nb ? na > nb : a->openedAt < b->openedAt;
+  };
+  const int own = unpairedAt[key];
+  Client *forced = nullptr;
+  for (auto &c : clients_) {
+    if (c->dead || c->fd < 0 || paired(*c) || (ipFull && c->key != key)) continue;
+    if (evictable(*c)) {
+      if (!*victim || better(c.get(), *victim)) *victim = c.get();
+      continue;
+    }
+    const int n = unpairedAt[c->key];
+    if (ipFull || (n <= kMaxUnpairedPerIpFull && n <= own + 1)) continue;
+    if (!forced || better(c.get(), forced)) forced = c.get();
+  }
+  if (!*victim) *victim = forced;
+  return true;
 }
 
 /**
@@ -825,6 +907,7 @@ void Server::onReadable(Client &c) {
         }
       } else {
         if (c.polling) continue;  // one request per connection: ignore anything after it
+        if (c.in.empty()) c.reqAt = nowMs();  // round 5 B5-1: the head's clock starts with its first byte
         c.in.append(buf, static_cast<std::size_t>(n));
         if (c.in.size() > kMaxIn) {
           if (c.busy()) {  // §4.12: mid-response a reply would corrupt the stream: just drop the socket
@@ -855,6 +938,7 @@ void Server::closeLater(Client &c) {
 
 void Server::respond(Client &c, int code, std::string_view type, std::string_view body, std::string_view extra) {
   c.out += httpResponse(code, type, body, extra);
+  c.progressAt = nowMs();  // round 5 N5-5: a reply nobody reads becomes evictable once stalled (fullOn only)
   closeLater(c);
   flush(c);
 }
@@ -883,6 +967,7 @@ void Server::flush(Client &c) {
     const ssize_t n = send(c.fd, c.out.data(), c.out.size(), kSendFlags);
     if (n > 0) {
       c.out.erase(0, static_cast<std::size_t>(n));
+      c.progressAt = nowMs();
       continue;
     }
     if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) break;
@@ -925,7 +1010,7 @@ void Server::onHttp(Client &c) {
   const bool staticReq = full && getLike && (st.kind != StaticKind::None || req.path.rfind("/v/", 0) == 0);
   bool allowed;
   if (staticReq) {
-    allowed = staticBudget(c.ip);
+    allowed = staticBudget(c.key);  // round 5 N5-2: per IPv4 address / IPv6 /64, as the socket caps
   } else {
     std::lock_guard<std::mutex> g(mu_);
     allowed = svc_.allowRequest(c.ip);
@@ -1006,7 +1091,7 @@ void Server::onHttp(Client &c) {
       }
       // the token is bound to the full address (R3; busv2-review S7: not the IPv6 /64, a whole LAN)
       r = svc_.pair(c.ip, stringField(body, "code"), c.ip, keep);
-      if (!r.evicted.empty()) ended_[r.evicted] = "evicted";  // S5: the sweep tells its sockets why
+      if (!r.evicted.empty()) noteEnded(r.evicted, "evicted");  // S5: the sweep tells its sockets why
     }
     if (r.status == 200) return respond(c, 200, "application/json", "{\"token\":" + quote(r.token) + "}");
     return respond(c, r.status, "application/json", "{\"error\":" + quote(r.error) + "}",
@@ -1092,7 +1177,7 @@ void Server::serveStatic(Client &c, const HttpRequest &req, const StaticTarget &
     ++c.served;
     c.keepAlive = keep;
     c.responding = keep;
-    c.since = nowMs();
+    c.since = c.progressAt = nowMs();
     if (!keep) closeLater(c);
     flush(c);
   };
@@ -1123,7 +1208,7 @@ void Server::serveStatic(Client &c, const HttpRequest &req, const StaticTarget &
     case StaticKind::File: {
       const auto o = static_.open(t.rel);
       if (!o) return notFound();
-      c.out += staticHead(200, staticMime(t.rel), o->size, "public, max-age=31536000, immutable", {}, keep);
+      c.out += staticHead(200, staticMime(t.rel), o->size, "public, max-age=31536000, immutable", kFileCsp, keep);
       if (head || o->size == 0) {
         ::close(o->fd);
       } else {
@@ -1133,7 +1218,7 @@ void Server::serveStatic(Client &c, const HttpRequest &req, const StaticTarget &
       ++c.served;
       c.keepAlive = keep;
       c.responding = keep;
-      c.since = nowMs();
+      c.since = c.progressAt = nowMs();
       if (!keep) closeAfter();
       flush(c);
       return;
@@ -1208,13 +1293,15 @@ void Server::onWs(Client &c) {
           const std::string tok = stringField(ev.payload, "auth");
           std::string view;
           bool valid;
+          std::string why;
           {
             std::lock_guard<std::mutex> g(mu_);
             valid = !tok.empty() && svc_.tokenValid(tok);
             view = svc_.viewJson();
             c.sentSeq = svc_.seq();
+            if (!valid) why = endedReason(tok, "not-paired");  // round 5 S5-1: "removed" stays "removed"
           }
-          if (!valid) return wsClose(c, kCloseNotPaired, "not-paired");
+          if (!valid) return wsClose(c, kCloseNotPaired, why);
           c.authed = true;
           c.token = tok;
           if (c.overflow) {  // round 3 N3-4
@@ -1331,8 +1418,11 @@ std::size_t Server::v2MaxFor(v2::Tier t) const {
 }
 
 /** `from` for the page: built here from the registry, never from anything the device sent (R2). */
-std::string Server::v2From(const v2::Device &d) const {
-  return "{\"device\":" + quote(d.id) + ",\"tier\":\"" + v2::tierName(d.tier) + "\",\"name\":" + quote(d.name) + "}";
+std::string Server::v2From(const v2::Device &d, std::uint64_t session) const {
+  // round 5 B5-2: `session` (the socket's hello generation, 0 = none) keys remote-host's dedupe with the id, so a
+  // reloaded page's ids can never be answered from the last page's acks
+  return "{\"device\":" + quote(d.id) + ",\"tier\":\"" + v2::tierName(d.tier) + "\",\"name\":" + quote(d.name)
+         + ",\"session\":" + std::to_string(session) + "}";
 }
 
 bool Server::publishV2(std::string_view json) {
@@ -1471,7 +1561,7 @@ bool Server::removeDevice(const std::string &device) {
     ok = !tok.empty();
     if (ok) {
       svc_.removeToken(tok);
-      ended_[tok] = "removed";  // busv2-review S5: the token sweep sends bye "removed", then closes 4001
+      noteEnded(tok, "removed");  // busv2-review S5: the token sweep sends bye "removed", then closes 4001
       purgePending(device);     // S6: nothing it sent runs after this
     }
   }
@@ -1494,7 +1584,7 @@ bool Server::removePairing(const std::string &pairingId) {
         registry_.remove(id);
         purgePending(id);
       }
-      ended_[tok] = "removed";  // S5: the sweep tells a v2 socket why; a v1 socket gets 4001 as before
+      noteEnded(tok, "removed");  // S5: the sweep tells a v2 socket why; a v1 socket gets 4001 as before
     }
   }
   if (ok) {
@@ -1516,7 +1606,24 @@ void Server::purgePending(const std::string &device) {
 /** Why `token`'s pairing ended (busv2-review S5), else `fallback`. Under mu_. */
 std::string Server::endedReason(const std::string &token, const char *fallback) const {
   const auto it = ended_.find(token);
-  return it == ended_.end() ? std::string(fallback) : it->second;
+  if (it != ended_.end()) return it->second;
+  if (!token.empty()) {  // round 5 S5-1: a token that ended while its phone slept
+    const std::string h = sha1Hex(token);
+    for (const auto &e : endedLog_) {
+      if (e.first == h) return e.second;
+    }
+  }
+  return std::string(fallback);
+}
+
+/** busv2-review S5 + round 5 S5-1: record why `token` ended, for the sweep (ended_) and for later (endedLog_). mu_. */
+void Server::noteEnded(const std::string &token, const std::string &reason) {
+  ended_[token] = reason;
+  const std::string h = sha1Hex(token);
+  endedLog_.erase(std::remove_if(endedLog_.begin(), endedLog_.end(), [&](const auto &e) { return e.first == h; }),
+                  endedLog_.end());
+  endedLog_.emplace_back(h, reason);
+  if (endedLog_.size() > 64) endedLog_.erase(endedLog_.begin());
 }
 
 /** busv2-review S5: the end of a v2 device's pairing: bye with the reason, then close 4001 with it. */
@@ -1653,6 +1760,7 @@ void Server::v2Hello(Client &c, const v2::Message &m) {
       if (d) {
         c.v2 = true;
         c.device = d->id;
+        if (!c.session) c.session = ++sessionSeq_;  // round 5 B5-2: one per socket (a repeated hello keeps it)
         c.parser.setMaxMessage(v2MaxFor(d->tier));
         const bool waiting = d->pending(nowMs());
         welcome = "{\"t\":\"welcome\",\"v\":2,\"device\":" + quote(d->id) + ",\"tier\":\"" + v2::tierName(d->tier)
@@ -1695,6 +1803,7 @@ void Server::v2Message(Client &c, const std::string &payload) {
     std::lock_guard<std::mutex> g(mu_);
     // S1: tokenValid, not hasToken: v2 traffic keeps the token recently used (pair eviction is LRU)
     v2::Device *d = svc_.tokenValid(c.token) ? registry_.byToken(c.token) : nullptr;
+    if (d) registry_.seen(*d);  // round 5 N5-4: any message (the page pings every 10 s) keeps trust alive
     const v2::V2Limits &L = v2lim_;
     const std::int64_t now = nowMs();
     // busv2-review B2.6: per address, as v1 (one IP ≤ 30 requests/s): a control device's messages count against v1's
@@ -1815,7 +1924,7 @@ void Server::v2Message(Client &c, const std::string &payload) {
         ackErr = "rate-limited";
       }
       if (forward) {  // S6: `from` at hand-out; N3: as parsed; round 3 N3-3: a PANIC as its canonical message only
-        v2Pending_.push_back({d->id, "", panic ? panicJson(m) : m.json, panic});
+        v2Pending_.push_back({d->id, "", panic ? panicJson(m) : m.json, panic, c.session});
       }
     }
   }

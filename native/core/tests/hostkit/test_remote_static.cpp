@@ -47,7 +47,7 @@ struct Tree {
     base = d;
     app = base + "/app";
     for (const char *sub : {"", "/remote", "/remote/full", "/js", "/js/views", "/js/engine", "/js/native-shell",
-                            "/samples", "/themes", "/themes/sanctuary", "/fonts", "/dir.js"}) {
+                            "/samples", "/themes", "/themes/sanctuary", "/fonts", "/dir.js", "/icons"}) {
       REQUIRE(mkdir((app + sub).c_str(), 0755) == 0);
     }
     write("remote/detect.html", "<!doctype html><script>/*detector*/</script>");
@@ -71,6 +71,7 @@ struct Tree {
     write("index.html", "the Mac's main page\n");
     write("themes/sanctuary/theme.css", "t{}\n");
     write("fonts/Rubik-var.woff2", std::string("wOF2\0\1", 6));
+    write("icons/icon.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>");
     big.reserve(600 * 1024);
     for (std::size_t i = 0; i < 600 * 1024; ++i) big += static_cast<char>('a' + (i * 7 + i / 977) % 26);
     write("js/big.js", big);
@@ -80,6 +81,8 @@ struct Tree {
     REQUIRE(symlink((base + "/outside.js").c_str(), (app + "/js/out.js").c_str()) == 0);
     REQUIRE(symlink((app + "/js/store.js").c_str(), (app + "/js/views/alias.js").c_str()) == 0);
     REQUIRE(symlink((app + "/js/engine").c_str(), (app + "/js/views/eng").c_str()) == 0);
+    // round 5 S5-3: what APFS does to a case variant, played with a symlink: JS/ resolves to js/
+    REQUIRE(symlink((app + "/js").c_str(), (app + "/JS").c_str()) == 0);
   }
   ~Tree() {
     const std::string cmd = "rm -rf '" + base + "'";
@@ -267,9 +270,17 @@ TEST_SUITE("hostkit-remote-static") {
                            "mini.css", "remote/index.html", "remote/detect.html", "remote/full/index.html",
                            "remote/basic/index.html", "fonts/OFL-Rubik.txt", "js/data.json", "package.json",
                            "js/store.js%00", "js/store%2ejs", "js\\store.js", "js/store.js?x", "js/st ore.js",
-                           "themes/README.md", "js/x.mjs", "other/a.js", "js/store.JS"}) {
+                           "themes/README.md", "js/x.mjs", "other/a.js",
+                           // round 5 S5-3: case variants of the denied folders (APFS would open them)
+                           "js/Engine/engine.js", "JS/ENGINE/x.js", "js/Native-Shell/40-bus.js",
+                           "js/WORKLETS/x.js", "js/Engine-Bridge/b.js", "js/native-MINI/m.js", "Samples/p.png",
+                           "Remote/index.html", "REMOTE/basic/x.js", "Styles.html"}) {
       CHECK_MESSAGE(!staticAllowed(no), no);
     }
+    // the allowlist itself ignores case too (the open then insists on the exact name: see the files case)
+    CHECK(staticAllowed("JS/store.js"));
+    CHECK(staticAllowed("js/store.JS"));
+    CHECK(staticMime("a.SVG") == "image/svg+xml");
     CHECK(!staticAllowed(std::string(300, 'a') + ".js"));
     CHECK(staticMime("js/a.js") == "text/javascript; charset=utf-8");
     CHECK(staticMime("a.css") == "text/css; charset=utf-8");
@@ -328,9 +339,11 @@ TEST_SUITE("hostkit-remote-static") {
     REQUIRE(o);
     CHECK(o->size == 24);
     CHECK(readFd(o->fd) == "export const store = 1;\n");
-    o = s.open("js/views/alias.js");  // an allowed symlink to an allowed file inside: followed
-    REQUIRE(o);
-    ::close(o->fd);
+    // round 5 S5-3: the opened name must be the requested one byte for byte: no symlink (even to an allowed file
+    // inside) and no case variant (on APFS JS/store.js would open js/store.js; here it does not exist at all)
+    CHECK(!s.open("js/views/alias.js"));
+    CHECK(!s.open("JS/store.js"));
+    CHECK(!s.open("js/STORE.js"));
     CHECK(!s.open("js/views/sneaky.js"));      // → js/engine/engine.js
     CHECK(!s.open("js/views/eng/engine.js"));  // a folder symlink into the engine
     CHECK(!s.open("js/out.js"));               // → outside the bundle
@@ -435,6 +448,15 @@ TEST_SUITE("hostkit-remote-static-server") {
     // GET and HEAD only: anything else is the v1 routes' (404 here)
     CHECK(status(get1(f.port(), "/v/2.1.0-b7/js/store.js", "", "POST")) == 404);
     CHECK(status(get1(f.port(), "/v/2.1.0-b7/js/store.js", "", "OPTIONS")) == 405);
+    // round 5 N5-1: files carry a CSP that sandboxes them as documents (an SVG with script runs nothing)
+    r = get1(f.port(), "/v/2.1.0-b7/icons/icon.svg");
+    CHECK(status(r) == 200);
+    CHECK(has(r, "Content-Type: image/svg+xml\r\n"));
+    CHECK(has(r, "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox\r\n"));
+    CHECK(has(get1(f.port(), "/v/2.1.0-b7/js/store.js"), "sandbox\r\n"));
+    // round 5 S5-3: a case variant resolves to another name: 404 (on APFS, JS/store.js would open js/store.js)
+    CHECK(status(get1(f.port(), "/v/2.1.0-b7/JS/store.js")) == 404);
+    CHECK(status(get1(f.port(), "/v/2.1.0-b7/js/Engine/engine.js")) == 404);
     // HEAD: the length, no body
     r = get1(f.port(), "/v/2.1.0-b7/js/store.js", "", "HEAD");
     CHECK(status(r) == 200);

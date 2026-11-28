@@ -2,6 +2,7 @@
 // welcome, the base (snapshot cache, catch-up from `have`), patches, tier and Lock gates, the trust machine end to end
 // (Allow only from the Mac), size and rate limits, Remove / Forget / stop, address binding, meters and subscriptions.
 #include <arpa/inet.h>
+#include <sys/stat.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -9,6 +10,7 @@
 
 #include <atomic>
 #include <cstdlib>
+#include <fstream>
 #include <chrono>
 #include <memory>
 #include <mutex>
@@ -232,7 +234,7 @@ struct V2Fixture {
   std::atomic<std::int64_t> clock;
   std::atomic<int> infos{0};
   Server server;
-  explicit V2Fixture(bool on = true, v2::V2Limits lim = relaxed(), bool fake = false)
+  explicit V2Fixture(bool on = true, v2::V2Limits lim = relaxed(), bool fake = false, const std::string &app = "")
       : clock(fake ? 1000000 : -1),
         server(ServerHooks{[this](const std::string &c) {
                              std::lock_guard<std::mutex> g(mu);
@@ -249,6 +251,7 @@ struct V2Fixture {
     });
     server.setV2Limits(lim);
     REQUIRE(server.setV2Enabled(on));
+    if (!app.empty()) REQUIRE(server.setStaticRoot(app, "b1"));  // round 5: the full page's static route
     StartOptions o;
     o.bind = "127.0.0.1";
     o.anyPort = true;
@@ -408,7 +411,7 @@ TEST_SUITE("hostkit-remote-v2-server") {
     // a forged from in the message changes nothing: the page sees the server's
     w.send(R"({"t":"cmd","id":"c3","cmd":"nextSong","from":{"tier":"trusted"}})");
     const auto m = f.pageWait("\"c3\"");
-    CHECK(m.first == R"({"device":"d1","tier":"control","name":"Browser"})");
+    CHECK(m.first == R"({"device":"d1","tier":"control","name":"Browser","session":1})");  // round 5 B5-2: session
     f.server.publishState(busState(true));
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     w.send(R"({"t":"cmd","id":"c4","cmd":"nextSong"})");
@@ -504,7 +507,7 @@ TEST_SUITE("hostkit-remote-v2-server") {
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     w.send(R"({"t":"op","id":"o1","op":"set","path":"songs.a.name","value":"x"})");
     const auto op = f.pageWait("\"o1\"");
-    CHECK(op.first == R"({"device":"d1","tier":"trusted","name":"Ryan's iPhone"})");
+    CHECK(op.first == R"({"device":"d1","tier":"trusted","name":"Ryan's iPhone","session":1})");
     w.send(R"({"t":"cmd","id":"o2","cmd":"nextSong"})");
     CHECK(!f.pageWait("\"o2\"").second.empty());
     // a big message is fine for a trusted device
@@ -1628,5 +1631,233 @@ TEST_SUITE("hostkit-remote-v2-review4") {
       open += h->closes.empty() ? 1 : 0;
     }
     CHECK(open == 16);  // nobody was pushed out for it
+  }
+}
+
+// ---- round 5 (REVIEW-5, static route and page core): B5-1 slot squatting by unpaired static sockets (the
+// reviewer's poc5 "B" as a test, its three modes), S5-1 the end reason kept for the service, N5-4 the trusted idle
+// limit, B5-2 the session in `from`.
+namespace {
+bool canBind(const char *ip) {
+  const int fd = socket(AF_INET, SOCK_STREAM, 0);
+  sockaddr_in s{};
+  s.sin_family = AF_INET;
+  inet_pton(AF_INET, ip, &s.sin_addr);
+  const bool ok = bind(fd, reinterpret_cast<sockaddr *>(&s), sizeof s) == 0;
+  close(fd);
+  return ok;
+}
+/** A temporary app/ with a small module and a 6 MB one (past any kernel send buffer: tcp_wmem tops at 4 MB). */
+struct SmallApp {
+  std::string base, app;
+  SmallApp() {
+    char tmpl[] = "/tmp/rig-r5-XXXXXX";
+    const char *d = mkdtemp(tmpl);
+    REQUIRE(d != nullptr);
+    base = d;
+    app = base + "/app";
+    for (const char *sub : {"", "/js", "/remote", "/remote/full"}) REQUIRE(mkdir((app + sub).c_str(), 0755) == 0);
+    std::ofstream(app + "/js/store.js") << "export const store = 1;\n";
+    std::ofstream big(app + "/js/huge6.js", std::ios::binary);
+    for (std::size_t i = 0; i < (6u << 20) / 64; ++i) big << std::string(63, 'a' + static_cast<char>(i % 26)) << '\n';
+  }
+  ~SmallApp() {
+    const std::string cmd = "rm -rf '" + base + "'";
+    [[maybe_unused]] int rc = std::system(cmd.c_str());
+  }
+};
+int dialBuf(std::uint16_t port, const char *from, int rcvbuf) {
+  const int fd = socket(AF_INET, SOCK_STREAM, 0);
+  if (rcvbuf) setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof rcvbuf);
+  sockaddr_in s{};
+  s.sin_family = AF_INET;
+  inet_pton(AF_INET, from, &s.sin_addr);
+  REQUIRE(bind(fd, reinterpret_cast<sockaddr *>(&s), sizeof s) == 0);
+  sockaddr_in a{};
+  a.sin_family = AF_INET;
+  a.sin_port = htons(port);
+  a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  REQUIRE(connect(fd, reinterpret_cast<sockaddr *>(&a), sizeof a) == 0);
+  return fd;
+}
+std::string staticGet(const std::string &path, const char *ver = "HTTP/1.1") {
+  return "GET " + path + " " + ver + "\r\nHost: 127.0.0.1:8450\r\n\r\n";
+}
+/** Read one kept-alive response (head + Content-Length). */
+std::string oneResponse(int fd, int ms = 2000) {
+  std::string out;
+  const std::int64_t end = msNow() + ms;
+  char buf[8192];
+  while (msNow() < end) {
+    const auto h = out.find("\r\n\r\n");
+    if (h != std::string::npos) {
+      const auto cl = out.find("Content-Length: ");
+      if (cl != std::string::npos && out.size() >= h + 4 + std::stoull(out.substr(cl + 16))) break;
+    }
+    pollfd p{fd, POLLIN, 0};
+    if (poll(&p, 1, 20) <= 0) continue;
+    const ssize_t n = recv(fd, buf, sizeof buf, 0);
+    if (n <= 0) break;
+    out.append(buf, static_cast<std::size_t>(n));
+  }
+  return out;
+}
+const char *kAttackers[] = {"127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.5"};
+}  // namespace
+
+TEST_SUITE("hostkit-remote-round5") {
+  TEST_CASE("B5-1: 4 addresses × 6 unpaired static sockets (partial next request / mid-file / HTTP 1.0) can't keep "
+            "out a new pairing, a v1 reconnect with PANIC or a v2 reconnect with PANIC") {
+    for (const char *ip : kAttackers) {
+      if (!canBind(ip)) {
+        MESSAGE("no " << ip << ": skipped");
+        return;
+      }
+    }
+    SmallApp a;
+    for (int mode = 0; mode < 3; ++mode) {
+      CAPTURE(mode);
+      V2Fixture f(true, relaxed(), false, a.app);
+      REQUIRE(f.server.fullOn());
+      const std::string v1tok = f.token(), v2tok = f.token();
+      std::vector<int> fds;
+      for (int i = 0; i < 24; ++i) {
+        const char *ip = kAttackers[i / 6];
+        if (mode == 0) {  // a small file with keep-alive, then one byte of the next request (poc5 mode 0)
+          const int fd = dialBuf(f.port(), ip, 0);
+          sendAll(fd, staticGet("/v/b1/js/store.js"));
+          oneResponse(fd, 500);
+          sendAll(fd, "G");
+          fds.push_back(fd);
+        } else {  // a 6 MB file into a 1 KB window, never read; mode 2 as HTTP/1.0 (closing after it)
+          const int fd = dialBuf(f.port(), ip, 1024);
+          sendAll(fd, staticGet("/v/b1/js/huge6.js", mode == 1 ? "HTTP/1.1" : "HTTP/1.0"));
+          fds.push_back(fd);
+        }
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(300));
+      // a phone pairing gets in at once (its POST is answered)
+      std::int64_t t0 = msNow();
+      const std::string tok = pairToken(f.port(), f.code());
+      CHECK(tok.size() == 32);
+      CHECK(msNow() - t0 < 1500);
+      // a basic page reconnecting (v1 WebSocket) sends PANIC: it reaches the bus
+      t0 = msNow();
+      {
+        Ws w(f.port(), v1tok);
+        CHECK(!w.waitFor("\"ready\"", 1500).empty());
+        w.send(R"({"cmd":"panic","id":"p1"})");
+        CHECK(!w.waitFor("\"id\":\"p1\",\"ok\":true", 1500).empty());
+      }
+      CHECK(msNow() - t0 < 2500);
+      // a full page reconnecting (v2) sends PANIC: it reaches the page
+      t0 = msNow();
+      {
+        Ws w(f.port(), v2tok);
+        w.waitFor("\"ready\"", 1500);
+        w.send(R"({"t":"hello","v":2,"name":"Phone"})");
+        CHECK(!w.waitFor("\"welcome\"", 1500).empty());
+        w.send(R"({"t":"cmd","id":"x1","cmd":"panic"})");
+        CHECK(!f.pageWait("\"cmd\":\"panic\"", 1500).first.empty());
+      }
+      CHECK(msNow() - t0 < 2500);
+      // fairness (N5-3): no attacker address holds more than its share of the unpaired room any more
+      for (int fd : fds) close(fd);
+    }
+  }
+
+  TEST_CASE("B5-1: a kept-alive socket's partial next request must be whole within 3 s; v2 on weakens no v1 limit") {
+    SmallApp a;
+    V2Fixture f(true, relaxed(), false, a.app);
+    const int fd = dialBuf(f.port(), "127.0.0.1", 0);
+    sendAll(fd, staticGet("/v/b1/js/store.js"));
+    CHECK(oneResponse(fd).find("200 OK") != std::string::npos);
+    sendAll(fd, "GET /v/b1/js/st");  // and nothing more
+    const std::int64_t t0 = msNow();
+    char b[64];
+    for (;;) {
+      pollfd p{fd, POLLIN, 0};
+      if (poll(&p, 1, 50) > 0 && recv(fd, b, sizeof b, 0) <= 0) break;
+      if (msNow() - t0 > 6000) break;
+    }
+    const std::int64_t took = msNow() - t0;
+    CHECK(took >= 2800);
+    CHECK(took < 4500);  // kFirstByteMs (3 s), not httpMs (15 s)
+    close(fd);
+    CHECK(Server::kMaxUnpairedFull <= Server::kMaxClients);  // never more unpaired room than v1's whole server
+    CHECK(Server::kMaxUnpairedPerIpFull <= Server::kMaxClientsPerIp);
+  }
+
+  TEST_CASE("S5-1: a token removed (or forgotten) while its phone slept is told why when it comes back") {
+    V2Fixture f;
+    const std::string t1 = f.token();
+    const std::string info = f.server.infoJson();
+    const auto bi = info.find("\"basic\":[{\"id\":\"");
+    REQUIRE(bi != std::string::npos);
+    REQUIRE(f.server.removePairing(info.substr(bi + 16, info.find('"', bi + 16) - bi - 16)));
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));  // a few sweeps (round 4 cleared it at the first)
+    {
+      Ws w(f.port(), t1);
+      for (int k = 0; k < 50 && w.closes.empty(); ++k) w.pump(20);
+      REQUIRE(!w.closes.empty());
+      CHECK(w.closes[0] == 4001);
+      CHECK(w.closeWhy[0] == "removed");
+    }
+    const std::string t2 = f.token();
+    f.server.forgetAll();
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    {
+      Ws w(f.port(), t2);
+      for (int k = 0; k < 50 && w.closes.empty(); ++k) w.pump(20);
+      REQUIRE(!w.closes.empty());
+      CHECK(w.closeWhy[0] == "forgotten");
+    }
+    {
+      Ws w(f.port(), std::string(32, 'a'));  // never paired
+      for (int k = 0; k < 50 && w.closes.empty(); ++k) w.pump(20);
+      REQUIRE(!w.closes.empty());
+      CHECK(w.closeWhy[0] == "not-paired");
+    }
+  }
+
+  TEST_CASE("N5-4: a trusted device idle past trustedIdleMs drops to control; one that keeps talking stays") {
+    v2::V2Limits lim = relaxed();
+    lim.trustedIdleMs = 600;
+    V2Fixture f(true, lim);
+    Ws w(f.port(), f.token());
+    helloWithBase(w);
+    w.send(R"({"t":"trust","want":true})");
+    REQUIRE(!w.waitFor("\"pending\":true").empty());
+    REQUIRE(f.server.allowDevice("d1", lastCheck(w)));
+    REQUIRE(!w.waitFor("\"tier\":\"trusted\"").empty());
+    for (int k = 0; k < 9; ++k) {  // 900 ms of pings every 100 ms: still trusted
+      w.send(R"({"t":"ping"})");
+      w.pump(100);
+    }
+    CHECK(f.server.deviceTier("d1") == v2::Tier::Trusted);
+    CHECK(w.count("{\"t\":\"tier\",\"tier\":\"control\"}") == 0);  // (the welcome said control, before Allow)
+    std::this_thread::sleep_for(std::chrono::milliseconds(900));  // silent
+    CHECK(!w.waitFor("{\"t\":\"tier\",\"tier\":\"control\"}", 1500).empty());
+    CHECK(f.server.deviceTier("d1") == v2::Tier::Control);
+    CHECK(v2::V2Limits{}.trustedIdleMs == 12LL * 60 * 60 * 1000);
+  }
+
+  TEST_CASE("B5-2: each v2 socket has its own session in `from`; a second socket of the same device another one") {
+    V2Fixture f;
+    const std::string tok = f.token();
+    {
+      Ws w(f.port(), tok);
+      helloWithBase(w);
+      w.send(R"({"t":"cmd","id":"c1","cmd":"nextSong"})");
+      const auto m = f.pageWait("nextSong");
+      CHECK(m.first.find("\"session\":1}") != std::string::npos);
+      w.send(R"({"t":"hello","v":2})");  // a repeated hello keeps the session
+      w.send(R"({"t":"cmd","id":"c2","cmd":"nextSnapshot"})");
+      CHECK(f.pageWait("nextSnapshot").first.find("\"session\":1}") != std::string::npos);
+    }
+    Ws w2(f.port(), tok);  // the page reloaded: a new socket
+    helloWithBase(w2);
+    w2.send(R"({"t":"cmd","id":"c1","cmd":"panic"})");
+    CHECK(f.pageWait("panic").first.find("\"session\":2}") != std::string::npos);
   }
 }

@@ -29,6 +29,15 @@ std::string_view extOf(std::string_view rel) {
 
 bool startsWith(std::string_view s, std::string_view p) { return s.substr(0, p.size()) == p; }
 
+/** Round 5 S5-3: APFS is case-insensitive, so every folder / deny / extension match ignores ASCII case. */
+std::string lower(std::string_view s) {
+  std::string o(s);
+  for (char &c : o) {
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+  }
+  return o;
+}
+
 /** realpath(3) as a string, or "" when it does not resolve. */
 std::string realOf(const std::string &p) {
   char buf[PATH_MAX];
@@ -87,19 +96,20 @@ bool staticAllowed(std::string_view rel) {
     start = end + 1;
   }
   if (staticMime(rel).empty() || segs > 12) return false;
+  const std::string lc = lower(rel);  // round 5 S5-3: js/Engine/… is js/engine/… on APFS
   for (std::string_view d : kDenied) {
-    if (startsWith(rel, d)) return false;
+    if (startsWith(lc, d)) return false;
   }
-  if (segs == 1) return startsWith(rel, "styles") && extOf(rel) == "css";  // the app's root stylesheets
-  if (startsWith(rel, "remote/")) return startsWith(rel, "remote/full/");  // not the basic page or the detector
+  if (segs == 1) return startsWith(lc, "styles") && lower(extOf(rel)) == "css";  // the app's root stylesheets
+  if (startsWith(lc, "remote/")) return startsWith(lc, "remote/full/");  // not the basic page or the detector
   for (std::string_view f : kFolders) {
-    if (startsWith(rel, f)) return true;
+    if (startsWith(lc, f)) return true;
   }
   return false;
 }
 
 std::string_view staticMime(std::string_view rel) {
-  const std::string_view e = extOf(rel);
+  const std::string e = lower(extOf(rel));
   if (e == "js") return "text/javascript; charset=utf-8";
   if (e == "css") return "text/css; charset=utf-8";
   if (e == "woff2") return "font/woff2";
@@ -151,7 +161,10 @@ std::optional<StaticFiles::Opened> StaticFiles::openReal(std::string_view rel, b
     return std::nullopt;
   }
   const std::string_view realRel = std::string_view(real).substr(root_.size() + 1);
-  if (page ? realRel != rel : !staticAllowed(realRel)) return std::nullopt;
+  // round 5 S5-3: the resolved path must be the request's, byte for byte: no case variant on a case-insensitive
+  // volume (APFS: js/Engine/x.js opens js/engine/x.js) and no symlink at all, so the allowlist is checked on the
+  // name that was actually opened
+  if (realRel != rel || !(page || staticAllowed(realRel))) return std::nullopt;
   const int fd = ::open(real.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
   if (fd < 0) return std::nullopt;
   struct stat st {};
