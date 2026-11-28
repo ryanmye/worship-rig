@@ -15,8 +15,8 @@ or a channel.
 - One conflict: `CONTRACT_CHANGES.md` (both sides appended): both kept, N2 / CI fix-forward first, then KBD.
 - Auto-merged, checked by hand: `native/docs/MAC_CHECK.md` and `test/phase2/native-shell/native-shell.pw.mjs`.
   `controller.js` and `slot.js` merged without conflicts (upstream didn't touch them since c64aa857).
-- MAC_CHECK: N2 already took step 4 item **18**, so the KBD item is now **19** (references in CONTRACT_CHANGES
-  updated). Step 4's numbering was already irregular before KBD (two 16s, 18 before 17); not touched.
+- MAC_CHECK: N2 took step 4 item **18** and N5 (second rebase) **19**, so the KBD item is now **20** (references
+  in CONTRACT_CHANGES updated). Step 4's numbering was already irregular before KBD (two 16s, 18 before 17); not touched.
 
 ## Findings
 
@@ -162,11 +162,11 @@ Options (each a small change in `releaseSrc` / `releaseEntry`, no store or UI ch
 - **C**: every pedal holds every layer (the pedal stays global; Keyboard / Channel only decide which layer a key
   plays). This is what a rig with one pedal usually wants, but two players on two keyboards would hold each other's
   notes.
-Default if Ryan doesn't answer: A (the spec). MAC_CHECK step 4 item 19 has him try exactly this.
+Default if Ryan doesn't answer: A (the spec). MAC_CHECK step 4 item 20 has him try exactly this.
 
 ## What only Ryan's two keyboards can verify
 
-MAC_CHECK step 4 item 19 (FP-10 + Keystation on All inputs): routing per layer by name; the same note on both
+MAC_CHECK step 4 item 20 (FP-10 + Keystation on All inputs): routing per layer by name; the same note on both
 keyboards on an Any layer; the pedal rule above; unplug the Keystation while holding a chord on it (the chord stops,
 one warning, the pad falls back to Any, back after re-plug, no restart); a real second MIDI channel; First mode
 fallback. Also: the device names CoreMIDI reports for both keyboards (the filter matches them exactly), and item 14
@@ -197,3 +197,12 @@ CI's golden job is the backstop.
 - `kbd-skeptic: rebase onto fc52fdd2; F1 afterRestart keeps a noteSources engine's held notes; unit.kbd-fuzz
   randomized tests; MAC_CHECK KBD item 19; LANE.md`
 - `kbd-skeptic: review report draft; LANE.md progress`, then this report.
+
+## Second rebase (after the gates above)
+
+v2-native moved 22 commits during the review (N5 menus / quit / keep-awake, full-remote bus v2 + its review). Rebased
+onto **daaacb56**. Conflicts: `native/docs/MAC_CHECK.md` (N5 took step 4 item 19; KBD is now **20**) and
+`CONTRACT_CHANGES.md` (both appended; both kept). Both sides touched `app/js/controller.js` (upstream: remote tiers,
+N5 hooks; no hunk near the note path or afterRestart), `app/js/store.js` (canonicalPath / mirror seams; no migration
+change) and `test/phase2/native-shell/native-shell.pw.mjs`; no `native/core` file outside hostkit changed upstream.
+Per Gate scope those get shell-unit, unit and native-shell again (results below).

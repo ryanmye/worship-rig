@@ -11025,7 +11025,7 @@ for minors 2..5; engine-api.json regenerated: 71 methods)
   layers (the spec's rule). A player with one pedal on the main keyboard who wants it to hold an Any pad played from
   the second keyboard would need "the pedal holds Any layers from every keyboard": a one-line rule change in
   `releaseSrc` (use the sustain as a whole for a voice on an Any layer), if he asks for it after MAC_CHECK step 4
-  item 19.
+  item 20.
 
 ## kbd-skeptic (KBD review, native/docs/reviews/kbd-skeptic.md)
 
@@ -11038,4 +11038,4 @@ for minors 2..5; engine-api.json regenerated: 71 methods)
   (5 sources, pedals per input, unplugs, fades, panics, a per-keyboard `{touch}`) render L/R `memcmp`-identical to
   the pre-KBD netted calls; filters switched at random while notes are held (12 seeds, probe layers with pedalHold,
   sustain off, mono) leave no voice without its note-off.
-- MAC_CHECK: the KBD item is step 4 item **19** (N2 took 18).
+- MAC_CHECK: the KBD item is step 4 item **20** (N2 took 18, N5 19).

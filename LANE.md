@@ -111,5 +111,6 @@ Findings so far
 - Gates so far: g++ fixtures 117/117 cmp; g++ ctest 98/99 (rt.realtime xruns under load; 3 quiet reruns pass);
   clang-20 0 warnings, fixtures 117/117, ctest 99/99. ASan running. UI suites next (gates.mjs).
 - O3 (Ryan): on-screen / computer keys only play Any layers in a filtered song (Edit audition). Pedal rule A/B/C.
+- Second rebase onto daaacb56 (N5 took MAC_CHECK 19; KBD = 20); regate shell-unit, unit, native-shell.
 - Final: g++ 98/99 (+rt.realtime quiet reruns pass), clang-20 99/99 0 warnings, ASan 98/99 0 reports (core3 load
   flake, quiet rerun pass), fixtures 117/117 cmp g++ + clang, UI gates 10/10 on c309e960. Verdict MERGE.
