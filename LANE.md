@@ -126,7 +126,7 @@ the Mac (MAC_CHECK step 4 item 21 after the rebase).
 - [x] S6. Store / UI / Chrome purity / engine untouched
 - [ ] S7. Gates (full ctest 3 configs + fixtures; JS suites)
 - [ ] S8. Report native/docs/reviews/out-skeptic.md
-- [ ] S9. After the 6 h outage: rebase onto origin 6ab8baf9 (94 commits, core touched: rig_engine.cpp,
+- [~] S9. After the 6 h outage (rebased onto 6ab8baf9; g++/clang/fixtures done; ASan + JS gates running): rebase onto origin 6ab8baf9 (94 commits, core touched: rig_engine.cpp,
       resampler_updown.cpp, num/), rerun native gates + fixtures vs new base, ASan, JS gates
 Findings (F = must fix, O = open):
 - F1 (fixed): a bank's reverb copy held only the active space; the pool brings back an idle space with Reactivate

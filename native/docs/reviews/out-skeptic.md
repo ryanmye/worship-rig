@@ -1,7 +1,8 @@
 # Lane OUT (D42) skeptic review: multiple / configurable audio outputs
 
 Reviewer: out-skeptic (2026-11-28). Branch `lane-out`, builder tip c13b4980, rebased onto origin/v2-native 0967fcbf
-(lane KBD merged). Brief: native/docs/lanes/IO-2.0.md "Lane OUT", DECISIONS D42, CONTRACT_CHANGES "OUT".
+(lane KBD merged), then, after the 6 h outage, onto **6ab8baf9** (94 commits of the full remote, incl. core
+`rig_engine.cpp`, `dsp/resampler_updown.cpp`, `num/js_tanh.cpp`); every gate below was rerun on that tree. Brief: native/docs/lanes/IO-2.0.md "Lane OUT", DECISIONS D42, CONTRACT_CHANGES "OUT".
 
 **Verdict: MERGE** with the out-skeptic commits on the branch (F1, F2, F3 and N1 below are fixed and tested). Nothing
 blocks. What is still open is either measured and small (O1, O2), a cost to know about (O3), or only Ryan's
@@ -24,6 +25,11 @@ interface can check it (§ Hardware).
 | `CONTRACT_CHANGES.md` | end of file | both, OUT after KBD; OUT's "72 methods" → 74 with KBD's |
 | `native/core/tests/test_core2b.cpp` | none: identical change (minor ≥ 5) merged cleanly | — |
 | `native/core/src/model/model.h` | auto-merged | checked by build |
+
+Second rebase (onto 6ab8baf9): `app/styles-settings.css` (the remote's Allow-request rules vs OUT's pair-name rules:
+both kept), `native/docs/MAC_CHECK.md` (N7 took item 22 and left 21 for OUT: OUT's 21 placed before N7's 22),
+`CONTRACT_CHANGES.md` (both, OUT after the remote's sections). Hello minor stays 7 (the remote changed none);
+engine-api.json `--check` up to date (74 methods).
 
 ## 2. Findings
 
@@ -75,15 +81,15 @@ interface can check it (§ Hardware).
 
 | Check | Result |
 |---|---|
-| Fixtures: lane g++ Release `rig_render` vs a **base build of origin/v2-native 0967fcbf** (`git archive`, own build dir), `cmp` | **117/117 identical** (final core sources) |
-| Fixtures: lane clang++-20 `rig_render` vs the same base | **117/117 identical** |
+| Fixtures: lane g++ Release `rig_render` vs a **base build of origin/v2-native** (`git archive`, own build dir), `cmp` | **117/117 identical**, against 0967fcbf and again against 6ab8baf9 |
+| Fixtures: lane clang++-20 `rig_render` vs the same base | **117/117 identical** (both bases) |
 | `git status --porcelain native/golden native/core/tests/fixtures test/fixtures` | empty |
 | `git diff origin/v2-native...HEAD -- app/js/engine` | empty |
 | N channels all on Main = 2 channels | builder: 8 ch memcmp; out-skeptic: **16 ch with drone + click + a second song, memcmp ch 1–2, ch 3–16 = 0** |
 | Sum = mix, layers Main / 3–4 + drone 5–6 + click 7–8 | 6e-7 after 1 s (O1 before) |
 | Device 8 → 2 channels mid-note | sum = mix before / after (4.8e-7: the bank's tail folds into Main, the strip moves), 3–4 = 0, one `output` warning, bank removed once quiet, last 0.1 s silent |
-| ctest g++ Release (-Werror) | **105/105** (13 golden skipped: no Chromium refs here; CI runs them); `unit.core3` passed in the full run |
-| ctest clang++-20 Release (-Werror) | 0 warnings, **105/105** |
+| ctest g++ Release (-Werror) | on 0967fcbf: 105/105; on 6ab8baf9: **113/114**, `unit.core3` tick gap 65.7 ms > 65.4 ms bound at load ~4 (another agent), then **3/3 PASS run alone** at load 0.4 (13 golden skipped: no Chromium refs here; CI runs them) |
+| ctest clang++-20 Release (-Werror) | 0 warnings; on 6ab8baf9 **113/114**, `unit.core3` long-gap 206 ms > 100 ms under load, **2/2 PASS alone** |
 | ctest ASan+UBSan | see §6 |
 | `outputs` + `outputs-skeptic` (g++, final) | 15/15 cases, 41437 assertions |
 | JS gates | see §6 |
