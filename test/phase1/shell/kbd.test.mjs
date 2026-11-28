@@ -233,3 +233,36 @@ test('layer filters: a song switch sends the new song\'s filters; an unchanged l
   assert.equal(engine.of('setLayerInputs').at(-1)[1][0], null);
   ctl.dispose();
 });
+
+test('kbd-skeptic F1: an audio restart keeps a noteSources engine\'s held notes (the core keeps them too)', async () => {
+  const { engine, midi, ctl } = await setup();
+  on(midi, 'a', 60, 90);
+  ped(midi, 'b', true);
+  assert.equal(await ctl.restartAudio(), true);
+  engine.clear();
+  on(midi, 'b', 60, 70); // the other keyboard: its own source, sent (the core plays or joins it)
+  off(midi, 'a', 60); // the key held through the restart still reaches the core
+  off(midi, 'b', 60);
+  ped(midi, 'b', false);
+  const fa = { port: 'a', keyboard: FP, channel: 1 };
+  const fb = { port: 'b', keyboard: KS, channel: 1 };
+  assert.deepEqual(notes(engine), [
+    ['noteOn', 60, 70, { from: fb }],
+    ['noteOff', 60, { from: fa }],
+    ['noteOff', 60, { from: fb }],
+    ['sustain', false, { from: { port: 'b', keyboard: KS } }],
+  ]);
+  ctl.dispose();
+});
+
+test('kbd-skeptic F1: the web engine still forgets held notes at a restart (its graph is new)', async () => {
+  const engine = fakeEngine();
+  const { midi, ctl } = await setup({ engine });
+  on(midi, 'a', 60, 90);
+  assert.equal(await ctl.restartAudio(), true);
+  engine.clear();
+  off(midi, 'a', 60);
+  on(midi, 'b', 60, 70);
+  assert.deepEqual(notes(engine), [['noteOn', 60, 70]]);
+  ctl.dispose();
+});

@@ -11024,4 +11024,5 @@ for minors 2..5; engine-api.json regenerated: 71 methods)
 - **Open (Ryan)**: with a filter set anywhere in a song, a pedal holds only its own keyboard's notes, also on Any
   layers (the spec's rule). A player with one pedal on the main keyboard who wants it to hold an Any pad played from
   the second keyboard would need "the pedal holds Any layers from every keyboard": a one-line rule change in
-  `releaseSrc` (use the sustain as a whole for a voice on an Any layer), if he asks for it after MAC_CHECK item 18.
+  `releaseSrc` (use the sustain as a whole for a voice on an Any layer), if he asks for it after MAC_CHECK step 4
+  item 19.

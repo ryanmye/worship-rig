@@ -691,7 +691,7 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   - With the 1.x Chrome page open (`npm run serve`), launch the app: "Worship Rig is also open in Google Chrome."
   - Release build only: `defaults write com.ryanmye.worshiprig.native RigInspectable -bool true`, relaunch: Safari ›
     Develop › this Mac lists the page.
-- [ ] 18. **Two keyboards, one layer each** (lane KBD, D42; CONTRACT_CHANGES "KBD (D42)"). FP-10 and Keystation
+- [ ] 20. **Two keyboards, one layer each** (lane KBD, D42; CONTRACT_CHANGES "KBD (D42)"). FP-10 and Keystation
   both plugged in; Settings › Keyboards & MIDI › **All inputs**. The pedal on the FP-10 only.
   - Edit › a song with piano + pad: piano › Range (new layout) or Where it plays (old) › **Played from**: Keyboard
     FP-10; pad: Keystation. Chrome on the same library shows no Played from row (and plays both from either).

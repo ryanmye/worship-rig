@@ -2586,10 +2586,16 @@ export function createController(o) {
     lastT = null;
     stuckTicks = 0;
     suspendedTicks = 0;
-    // notes died with the old graph; the pedal is re-sent so a held pedal keeps sustaining
-    heldBySrc.clear();
-    heldCount.clear();
-    kbHeld.clear();
+    // notes died with the old graph; the pedal is re-sent so a held pedal keeps sustaining. kbd-skeptic F1: a
+    // noteSources engine (the 2.0 core) keeps its notes and its per-source holders across `audio restart`
+    // (engine.cpp requestAudio / hostAudioStarted reset nothing in Perform), so the held notes stay held here too:
+    // clearing them left the core holding a source the controller had forgotten, so a later press of that note on
+    // another keyboard only joined the stale holder (silent) and the key-up never reached the core.
+    if (!srcMode) {
+      heldBySrc.clear();
+      heldCount.clear();
+      kbHeld.clear();
+    }
     swellActive = false;
     if (srcMode) for (const k of pedalSent.keys()) call('sustain', true, { from: fromPort(k) }); // KBD: per input
     else if (pedalDown) call('sustain', true);

@@ -88,3 +88,23 @@ per keyboard, unplug, channel, First mode fallback).
 - Ryan: with filters set, should the FP-10's pedal also hold Any-layer notes played from the Keystation? (now: no)
 - Merge: v2-native moved (D48 per-layer touch edits slot.js; CI golden.touch fix in flight): expect a slot.js
   rebase conflict near Where it plays.
+
+## Skeptic (kbd-skeptic, 2026-11-28)
+- [x] S0. Read RESUMABLE / SESSIONS / LANE / D42 / spec / CONTRACT_CHANGES / contract README
+- [x] S1. Rebase onto origin/v2-native fc52fdd2 (CONTRACT_CHANGES conflict: both kept; MAC_CHECK KBD item → 19)
+- [x] S2. Code read: perform.cpp per-source path, sleep, bridge, shim, mock, controller, store, UI
+- [x] S3. Own randomized tests: native/core/tests/test_kbd_fuzz.cpp (unit.kbd-fuzz): Any = legacy memcmp over 6
+      random multi-keyboard streams; filtered streams (12 seeds) leave no probe voice without note-off (mutation-checked)
+- [x] S4. F1 fix: afterRestart keeps held notes for a noteSources engine (+2 shell-unit tests)
+- [ ] S5. Gates: g++ / clang-20 / ASan ctest, fixtures cmp vs base-renders, UI suites (gates.mjs)
+- [ ] S6. Report native/docs/reviews/kbd-skeptic.md
+
+Findings so far
+- F1 (fixed): controller afterRestart cleared heldBySrc while the native core keeps its notes + noteSrc_ holders
+  across `audio restart`: stale holder → a later press of that note from another keyboard joined it silently, the
+  key-up never reached the core (stuck until re-pressed / panic). Pre-existing for the held voice; KBD made the
+  other-keyboard press silent (a divergence from today's output).
+- O1: Sleep replay of a filtered NoteOff isn't queued (releaseSrc early-returns if the queued note-on hasn't
+  replayed); unreachable today because Sleep::hold wakes and replays synchronously. Note only.
+- O2: setLayerInputs applies at the control thread now; `when` only times repedal. A cued commit with a future
+  `when` routes presses by the new song's filters a little early. Note only.
