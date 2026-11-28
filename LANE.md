@@ -118,14 +118,16 @@ the Mac (MAC_CHECK step 4 item 21 after the rebase).
 
 ## Skeptic (out-skeptic, 2026-11-28)
 - [x] S0. Rebase onto origin/v2-native (0967fcbf, KBD merged); regenerate engine-api.json with the tool
-- [ ] S1. Fixtures 117 cmp vs base build; N-channel ch 1–2 = 2-channel render
-- [ ] S2. FX fan-out / bank lifecycle / RT safety review
-- [ ] S3. Own sum render (drone + click on another pair); compressor/ceiling difference
-- [ ] S4. Fallback (device 16 → 2 mid-song), meters / recorder, aux click change
-- [ ] S5. rig_apple_audio.c vs Apple docs / TN2091
-- [ ] S6. Store / UI / Chrome purity / engine untouched
+- [x] S1. Fixtures 117 cmp vs base build; N-channel ch 1–2 = 2-channel render
+- [x] S2. FX fan-out / bank lifecycle / RT safety review
+- [x] S3. Own sum render (drone + click on another pair); compressor/ceiling difference
+- [x] S4. Fallback (device 16 → 2 mid-song), meters / recorder, aux click change
+- [x] S5. rig_apple_audio.c vs Apple docs / TN2091
+- [x] S6. Store / UI / Chrome purity / engine untouched
 - [ ] S7. Gates (full ctest 3 configs + fixtures; JS suites)
 - [ ] S8. Report native/docs/reviews/out-skeptic.md
+- [ ] S9. After the 6 h outage: rebase onto origin 6ab8baf9 (94 commits, core touched: rig_engine.cpp,
+      resampler_updown.cpp, num/), rerun native gates + fixtures vs new base, ASan, JS gates
 Findings (F = must fix, O = open):
 - F1 (fixed): a bank's reverb copy held only the active space; the pool brings back an idle space with Reactivate
   (no kernel), which the copy ignored: song A, B, then A again with a layer on Out 3-4 played B's space on 3-4
