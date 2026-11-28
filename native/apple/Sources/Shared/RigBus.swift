@@ -17,14 +17,48 @@
 //
 // Remote commands come only from rig_remote's callback, which builds them itself with `via:"remote"`: nothing a page
 // sends is ever relayed back as a command (the controller's Lock gate trusts `via` to come from here; skeptic note).
+//
+// Full remote (D49; REMOTE-FULL §4.6, §4.11, §4.15, §9 step 8), behind "Full remote (beta)" (v2Key, off by default):
+//   rig_remote (v2 on) --v2 hook--> main queue --> re-stamp `from` with rig_remote_v2_tier (never above the server's
+//       stamp; `now` = the reading) --> page __rigShell.remoteV2(from, msg) --> remote-host.js (app/js/remote-mac.js)
+//   page rig.remote.remotePublish / remoteReply --> rig_remote_v2_publish / rig_remote_v2_reply
+//   every registry change (on_info) and every Settings action --> __rigShell.remoteTiers(map) + remoteInfo(info):
+//       remote-host's tierOf reads that map (round 2 N2-5), as fresh as the last delivery
+//   com.apple.screenIsLocked / screenIsUnlocked (DistributedNotificationCenter) --> rig_remote_set_screen_locked and
+//       __rigShell.remoteScreenLocked (R12; control devices may then only PANIC)
+//   Settings › Mac › Remote: remoteAllow (device, check: busv2-review S2), remoteDeny, remoteSetControl, remoteRemove,
+//       remoteRemovePairing (round 2 S2-1). Only remoteAllow raises a tier, and only Settings calls it (R2).
+// rig_remote_set_v2 is refused while the server runs, so switching v2 restarts a running server (pairings end: the
+// phones pair again; Settings says so). The `remote` power reason stays held across that restart.
+// Main thread only, like every shell feature (the RigFiles precedent: no actor annotations; C callbacks hop to the
+// main queue).
 import Foundation
 import WebKit
 
 final class RigBus: NSObject, RigShellFeature {
-    let methods: [String] = ["busPublish", "remoteInfo", "remoteSetEnabled", "remoteNewCode", "remoteForgetAll"]
+    let methods: [String] = [
+        "busPublish", "remoteInfo", "remoteSetEnabled", "remoteNewCode", "remoteForgetAll",
+        "remoteSetFull", "remoteAllow", "remoteDeny", "remoteSetControl", "remoteRemove", "remoteRemovePairing",
+        "remotePublish", "remoteReply",
+    ]
     weak var host: RigHost?
     /// UserDefaults key for Settings › Remote's switch. Off by default (D34).
     static let enabledKey = "rig.remote.enabled.v1"
+    /// UserDefaults key for "Full remote (beta)" (D49, step 8). Off by default: the server runs bus v1 only.
+    static let v2Key = "rig.remote.v2.v1"
+    /// The Full remote setting (what the next start uses).
+    private(set) var v2On = false
+    /// The running server was started with v2 on (rig_remote_set_v2 only takes effect before a start).
+    private(set) var v2Started = false
+    /// The server is running (rig_remote_start succeeded and no stop since).
+    private(set) var running = false
+    /// The Mac's screen lock (R12), as the distributed notifications last said (unknown at launch: unlocked).
+    private(set) var screenLocked = false
+    #if os(macOS)
+    private var lockTokens: [NSObjectProtocol] = []
+    #endif
+    /// Self-test: every v2 message delivered to the page, after the re-stamp (from JSON, message JSON).
+    var onV2ForTest: ((String, String) -> Void)?
     /// false in the self-test: it never reads or writes Ryan's real setting.
     var persist = true
     /// The page's last valid state (nil while none, or while its page reloads).
@@ -55,11 +89,17 @@ final class RigBus: NSObject, RigShellFeature {
 
     deinit {
         if let r = remote { rig_remote_destroy(r) } // stops the server thread before anything here goes away
+        #if os(macOS)
+        let dnc = DistributedNotificationCenter.default()
+        for t in lockTokens { dnc.removeObserver(t) }
+        #endif
     }
 
-    /// The app launched: switch the remote on if Settings left it on.
+    /// The app launched: switch the remote on if Settings left it on (with Full remote if that was left on too).
     func restore() {
         #if os(macOS)
+        watchScreenLock()
+        if persist { v2On = UserDefaults.standard.bool(forKey: Self.v2Key) }
         if persist, UserDefaults.standard.bool(forKey: Self.enabledKey) { _ = setEnabled(true) }
         #endif
     }
@@ -90,6 +130,26 @@ final class RigBus: NSObject, RigShellFeature {
         case "remoteForgetAll":
             if let r = remote { rig_remote_forget_all(r) }
             reply(info(), nil)
+        case "remoteSetFull":
+            let on = body["on"] as? Bool ?? false
+            if let err = setV2(on) { return reply(["error": err], nil) }
+            reply(info(), nil)
+        case "remoteAllow", "remoteDeny", "remoteSetControl", "remoteRemove", "remoteRemovePairing":
+            settingsAction(m, body, reply: reply)
+        case "remotePublish":
+            guard let json = body["json"] as? String else { return reply(["error": "expected a JSON string"], nil) }
+            var ok = false
+            if let r = remote, v2Started {
+                ok = json.withCString { rig_remote_v2_publish(r, $0, json.utf8.count) } == 1
+            }
+            reply(["ok": ok], nil)
+        case "remoteReply":
+            guard let device = body["device"] as? String, let json = body["json"] as? String else {
+                return reply(["error": "expected device and json"], nil)
+            }
+            var ok = false
+            if let r = remote, v2Started { ok = Self.replyV2(r, device, json) }
+            reply(["ok": ok], nil)
         #endif
         default:
             reply(["error": "not available here"], nil)
@@ -214,11 +274,27 @@ final class RigBus: NSObject, RigShellFeature {
             completionHandler: nil)
     }
 
+    /// What Settings shows changed (the server's on_info, or a change made here): the tier map first, then the info
+    /// (with `fullRemote` and `screenLocked`), so remote-host's tierOf never lags Settings.
     private func deliverInfo() {
-        guard remote != nil, let text = infoText() else { return }
+        guard remote != nil, let text = Self.jsonText(info()) else { return }
+        pushTiers()
         host?.webView.evaluateJavaScript(
             "window.__rigShell && window.__rigShell.remoteInfo && window.__rigShell.remoteInfo(\(Self.jsString(text)))",
             completionHandler: nil)
+    }
+
+    /// deliverInfo on the next main-queue turn (after a reply that already carries the same info).
+    private func deliverInfoSoon() {
+        DispatchQueue.main.async { [weak self] in self?.deliverInfo() }
+    }
+
+    /// JSON text of a property list (nil when it isn't one).
+    static func jsonText(_ obj: Any) -> String? {
+        guard JSONSerialization.isValidJSONObject(obj), let d = try? JSONSerialization.data(withJSONObject: obj) else {
+            return nil
+        }
+        return String(decoding: d, as: UTF8.self)
     }
 
     /// A JS string literal for `s` (JSON quoting, plus U+2028 / U+2029, which old JS parsers end a line at).
@@ -243,20 +319,46 @@ final class RigBus: NSObject, RigShellFeature {
         let bus = Unmanaged<RigBus>.fromOpaque(ctx).takeUnretainedValue()
         DispatchQueue.main.async { [weak bus] in bus?.deliverInfo() }
     }
+    /// Bus v2 (D49): a gated device message (or a server notice) for remote-host. Copied before the hop: the C strings
+    /// belong to the server's thread.
+    private static let onV2: rig_remote_v2_fn = { ctx, from, msg in
+        guard let ctx = ctx, let from = from, let msg = msg else { return }
+        let f = String(cString: from)
+        let m = String(cString: msg)
+        let bus = Unmanaged<RigBus>.fromOpaque(ctx).takeUnretainedValue()
+        DispatchQueue.main.async { [weak bus] in bus?.deliverV2(f, m) }
+    }
 
-    /// Switch the server on or off; nil, or the reason it could not start.
+    /// Switch the server on or off; nil, or the reason it could not start. On with a Full remote setting other than
+    /// the running server's: stopped and started again with it (rig_remote_set_v2 is refused while running).
     @discardableResult
     func setEnabled(_ on: Bool) -> String? {
         if persist { UserDefaults.standard.set(on, forKey: Self.enabledKey) }
         if !on {
             if let r = remote { rig_remote_stop(r) }
+            running = false
+            v2Started = false
             setPowerHeld(false)
+            deliverInfoSoon()
             return nil
         }
+        #if os(macOS)
+        watchScreenLock()
+        #endif
         if remote == nil {
             remote = rig_remote_create(Self.onCommand, Self.onInfo, Unmanaged.passUnretained(self).toOpaque())
         }
         guard let r = remote else { return "out of memory" }
+        if running && v2Started != v2On {
+            rig_remote_stop(r) // every pairing ends (rig_remote.h): the phones pair again
+            running = false
+            v2Started = false
+        }
+        if !running {
+            let ctx = Unmanaged.passUnretained(self).toOpaque()
+            let wantV2: Int32 = v2On ? 1 : 0
+            if rig_remote_set_v2(r, wantV2, Self.onV2, ctx) != 1 { NSLog("rig remote: rig_remote_set_v2 refused") }
+        }
         let page = RigPaths.appDir.appendingPathComponent("remote/index.html")
         guard let html = try? Data(contentsOf: page) else { return "the remote page is missing from the app" }
         html.withUnsafeBytes { raw in
@@ -267,12 +369,138 @@ final class RigBus: NSObject, RigShellFeature {
         defer { rig_hostkit_free(err) }
         if port < 0 {
             if persist { UserDefaults.standard.set(false, forKey: Self.enabledKey) }
+            setPowerHeld(false) // a failed restart (Full remote switched) leaves nothing running
+            deliverInfoSoon()
             return err.map { String(cString: $0) } ?? "could not start"
         }
+        running = true
+        v2Started = v2On
+        rig_remote_set_screen_locked(r, screenLocked ? 1 : 0)
         if let s = lastState { Self.publish(r, s) }
         setPowerHeld(true)
+        deliverInfoSoon() // the page's remote-host starts or stops on it (remote-mac.js)
         return nil
     }
+
+    /// "Full remote (beta)": the setting, and a running server restarted with it. nil, or why it could not restart.
+    @discardableResult
+    func setV2(_ on: Bool) -> String? {
+        if persist { UserDefaults.standard.set(on, forKey: Self.v2Key) }
+        v2On = on
+        guard running else {
+            deliverInfoSoon()
+            return nil
+        }
+        return setEnabled(true)
+    }
+
+    // MARK: Full remote (D49, step 8)
+
+    /// A v2 message into the page (main thread). The tier is read again here (round 2 N2-5: the last native hop): a
+    /// device removed meanwhile is dropped (as remote-host would, round 4 N4-4), one made control meanwhile goes as
+    /// control; never above the server's stamp. `now` is the reading itself, for the page's tier map.
+    private func deliverV2(_ fromText: String, _ msg: String) {
+        guard let r = remote, v2Started else { return }
+        guard let d = fromText.data(using: .utf8),
+              var from = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return }
+        if let device = from["device"] as? String {
+            let now: Int32 = device.withCString { rig_remote_v2_tier(r, $0) }
+            if now == 0 { return }
+            let stamped: String = (from["tier"] as? String) ?? "control"
+            let trusted: Bool = now == 2 && stamped == "trusted"
+            let tier: String = trusted ? "trusted" : "control"
+            let reading: String = now == 2 ? "trusted" : "control"
+            from["tier"] = tier
+            from["now"] = reading
+        }
+        guard let fromJSON = Self.jsonText(from) else { return }
+        onV2ForTest?(fromJSON, msg)
+        let call = "window.__rigShell && window.__rigShell.remoteV2 && window.__rigShell.remoteV2("
+            + Self.jsString(fromJSON) + ", " + Self.jsString(msg) + ")"
+        host?.webView.evaluateJavaScript(call, completionHandler: nil)
+    }
+
+    private static func replyV2(_ r: OpaquePointer, _ device: String, _ json: String) -> Bool {
+        let rc: Int32 = device.withCString { dev in
+            json.withCString { rig_remote_v2_reply(r, dev, $0, json.utf8.count) }
+        }
+        return rc == 1
+    }
+
+    /// The device → tier map remote-host's tierOf reads (round 2 N2-5), from the registry as it is now.
+    func tierMap() -> [String: String] {
+        var map: [String: String] = [:]
+        guard let obj = info() as? [String: Any], let list = obj["devices"] as? [[String: Any]] else { return map }
+        for dev in list {
+            guard let id = dev["id"] as? String, let tier = dev["tier"] as? String else { continue }
+            map[id] = tier
+        }
+        return map
+    }
+
+    private func pushTiers() {
+        guard let text = Self.jsonText(tierMap()) else { return }
+        let call = "window.__rigShell && window.__rigShell.remoteTiers && window.__rigShell.remoteTiers("
+            + Self.jsString(text) + ")"
+        host?.webView.evaluateJavaScript(call, completionHandler: nil)
+    }
+
+    /// Settings › Mac › Remote's buttons (the request card, the devices and basic-page lists). The reply is the info
+    /// with `ok`: false when the server refused (a stale card, a check number that isn't the request's, a second
+    /// decision within 1 s: busv2-review S2). The tier map goes to the page before the reply.
+    private func settingsAction(_ m: String, _ body: [String: Any], reply: @escaping (Any?, String?) -> Void) {
+        let id: String = (body["device"] as? String) ?? (body["id"] as? String) ?? ""
+        guard let r = remote, !id.isEmpty else { return reply(["error": "the remote is off"], nil) }
+        var rc: Int32 = 0
+        switch m {
+        case "remoteAllow":
+            guard let n = body["check"] as? NSNumber else { return reply(["error": "expected a check number"], nil) }
+            let check = Int32(clamping: n.intValue)
+            rc = id.withCString { rig_remote_allow(r, $0, check) }
+        case "remoteDeny":
+            rc = id.withCString { rig_remote_deny(r, $0) }
+        case "remoteSetControl":
+            rc = id.withCString { rig_remote_set_control(r, $0) }
+        case "remoteRemove":
+            rc = id.withCString { rig_remote_remove(r, $0) }
+        default: // remoteRemovePairing
+            rc = id.withCString { rig_remote_remove_pairing(r, $0) }
+        }
+        pushTiers()
+        let ok: Bool = rc == 1
+        var obj: [String: Any] = (info() as? [String: Any]) ?? [:]
+        obj["ok"] = ok
+        reply(obj, nil)
+    }
+
+    /// The Mac's screen lock changed (the distributed notifications; the self-test calls this directly).
+    func screenLockChanged(_ locked: Bool) {
+        guard locked != screenLocked else { return }
+        screenLocked = locked
+        if let r = remote { rig_remote_set_screen_locked(r, locked ? 1 : 0) }
+        let arg = locked ? "true" : "false"
+        host?.webView.evaluateJavaScript(
+            "window.__rigShell && window.__rigShell.remoteScreenLocked && window.__rigShell.remoteScreenLocked(\(arg))",
+            completionHandler: nil)
+    }
+
+    #if os(macOS)
+    /// com.apple.screenIsLocked / screenIsUnlocked [U: names and delivery as REMOTE-FULL §4.11 says; MAC_CHECK item
+    /// 19 checks them]. Watched for the app's life once the remote is first switched on or restored.
+    private func watchScreenLock() {
+        guard lockTokens.isEmpty else { return }
+        let dnc = DistributedNotificationCenter.default()
+        let lockedName = Notification.Name("com.apple.screenIsLocked")
+        let unlockedName = Notification.Name("com.apple.screenIsUnlocked")
+        let t1 = dnc.addObserver(forName: lockedName, object: nil, queue: .main) { [weak self] _ in
+            self?.screenLockChanged(true)
+        }
+        let t2 = dnc.addObserver(forName: unlockedName, object: nil, queue: .main) { [weak self] _ in
+            self?.screenLockChanged(false)
+        }
+        lockTokens = [t1, t2]
+    }
+    #endif
 
     private func setPowerHeld(_ on: Bool) {
         guard on != holdsPower else { return }
@@ -286,10 +514,16 @@ final class RigBus: NSObject, RigShellFeature {
         return String(cString: p)
     }
 
-    /// rig_remote_info_json as a property list for the reply ({"on":false} before the first switch-on).
+    /// rig_remote_info_json as a property list for the reply ({"on":false} before the first switch-on), plus
+    /// `fullRemote` (the setting) and `screenLocked` (step 8).
     func info() -> Any {
-        guard let text = infoText(), let d = text.data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: d) else { return ["on": false] }
+        var obj: [String: Any] = ["on": false]
+        if let text = infoText(), let d = text.data(using: .utf8),
+           let parsed = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] {
+            obj = parsed
+        }
+        obj["fullRemote"] = v2On
+        obj["screenLocked"] = screenLocked
         return obj
     }
 
@@ -312,5 +546,13 @@ final class RigBus: NSObject, RigShellFeature {
         defer { persist = saved }
         if setEnabled(true) != nil { return nil }
         return (info() as? [String: Any])?["port"] as? Int
+    }
+
+    /// Self-test: Full remote on / off without touching the setting (restarts a running server).
+    func setV2ForTest(_ on: Bool) -> String? {
+        let saved = persist
+        persist = false
+        defer { persist = saved }
+        return setV2(on)
     }
 }
