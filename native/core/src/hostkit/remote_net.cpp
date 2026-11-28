@@ -39,6 +39,7 @@ const char *reason(int code) {
     case 101: return "Switching Protocols";
     case 200: return "OK";
     case 204: return "No Content";
+    case 301: return "Moved Permanently";
     case 400: return "Bad Request";
     case 401: return "Unauthorized";
     case 403: return "Forbidden";
@@ -148,6 +149,7 @@ HeadStatus parseHead(std::string_view buf, HttpRequest *req, std::size_t *headLe
     return ver.rfind("HTTP/", 0) == 0 ? HeadStatus::Unsupported : HeadStatus::Bad;
   }
   r.method = std::string(method);
+  r.http10 = ver == "HTTP/1.0";
   const std::size_t q = target.find('?');
   r.path = std::string(target.substr(0, q));
   if (q != std::string_view::npos) r.query = std::string(target.substr(q + 1));
@@ -204,6 +206,8 @@ std::optional<std::uint64_t> queryNumber(std::string_view query, std::string_vie
   }
   return std::nullopt;
 }
+
+const char *httpReason(int code) { return reason(code); }
 
 std::string httpResponse(int code, std::string_view contentType, std::string_view body, std::string_view extra) {
   std::string r = "HTTP/1.1 " + std::to_string(code) + " " + reason(code) + "\r\n";

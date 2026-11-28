@@ -15,7 +15,9 @@
 //        unpair <pairing id>      a "basic" pairing (round 2 S2-1, rig_remote_remove_pairing)
 //        screenlock 0|1           the Mac's screen lock
 // Usage: rig-remote-dev --page app/remote/index.html [--bind 127.0.0.1] [--port N | --any-port]
-//        [--long-poll-ms N] [--ws-auth-ms N] [--v2]
+//        [--long-poll-ms N] [--ws-auth-ms N] [--v2] [--static app [--build ID]]
+// --static (REMOTE-FULL §4.12; with --v2): the full page's static route over that app/ folder (`/` detects, `/basic/`,
+// `/full/`, `/v/<build>/…`); --build defaults to "dev".
 // --bind defaults to 127.0.0.1 (this is a test tool); pass --bind "" to listen everywhere, as the app does.
 #include <cstdio>
 #include <cstdlib>
@@ -39,7 +41,7 @@ void out(const std::string &line) {
 }  // namespace
 
 int main(int argc, char **argv) {
-  std::string pagePath, bind = "127.0.0.1";
+  std::string pagePath, bind = "127.0.0.1", staticDir, build = "dev";
   bool v2 = false;
   StartOptions opt;
   ServerTimeouts to;
@@ -53,6 +55,8 @@ int main(int argc, char **argv) {
     else if (a == "--long-poll-ms") to.longPollMs = std::stoll(next());
     else if (a == "--ws-auth-ms") to.wsAuthMs = std::stoll(next());
     else if (a == "--v2") v2 = true;
+    else if (a == "--static") staticDir = next();
+    else if (a == "--build") build = next();
     else {
       std::fprintf(stderr, "unknown option %s\n", a.c_str());
       return 2;
@@ -66,6 +70,10 @@ int main(int argc, char **argv) {
                             }},
                 Limits{}, to);
   server.setV2Enabled(v2);
+  if (!staticDir.empty() && !server.setStaticRoot(staticDir, build)) {
+    std::fprintf(stderr, "bad --static folder or --build id\n");
+    return 2;
+  }
   server.setV2Hook([](const std::string &from, const std::string &msg) {
     out("v2 {\"from\":" + from + ",\"msg\":" + msg + "}");
   });

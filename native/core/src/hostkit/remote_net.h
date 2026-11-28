@@ -25,6 +25,7 @@ struct HttpRequest {
   std::string query;   // after '?'
   std::map<std::string, std::string> headers;  // lower-case names, trimmed values
   std::size_t contentLength = 0;
+  bool http10 = false;  // REMOTE-FULL §4.12: an HTTP/1.0 request gets no keep-alive on the static route
 
   std::string header(const std::string &lowerName) const {
     auto it = headers.find(lowerName);
@@ -44,6 +45,9 @@ HeadStatus parseHead(std::string_view buf, HttpRequest *req, std::size_t *headLe
 
 /** `name=<digits>` from a query string, or nullopt. */
 std::optional<std::uint64_t> queryNumber(std::string_view query, std::string_view name);
+
+/** The status line's reason phrase ("Not Found"; "Error" for a code without one). */
+const char *httpReason(int code);
 
 /** A response: status line, the security headers every reply carries, then `extra` header lines and the body. */
 std::string httpResponse(int code, std::string_view contentType, std::string_view body, std::string_view extra = {});

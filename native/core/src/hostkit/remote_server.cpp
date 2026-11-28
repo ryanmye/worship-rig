@@ -179,6 +179,21 @@ struct Server::Client {
   // v1: a PANIC over the per-IP budget still goes, from this socket's own PANIC allowance
   v2::Bucket overIp, panicIp;
   bool overflow = false;  // round 3 N3-4: accepted past the caps for a trusted device's address (v2Admit decides)
+  // the static route (REMOTE-FULL §4.12): a file streamed in chunks; HTTP/1.1 keep-alive between static GETs
+  int fileFd = -1;
+  std::uint64_t fileLeft = 0;
+  bool keepAlive = false;  // the last response kept the socket: it may carry another request
+  bool responding = false;  // a kept-alive response is still being written
+  int served = 0;           // responses on this socket
+  /** A kept-alive socket with nothing in flight: it may be evicted like an unproven one, and times out at 5 s. */
+  bool idle() const { return keepAlive && !responding && fileFd < 0 && out.empty() && in.empty(); }
+  bool busy() const { return fileFd >= 0 || (keepAlive && responding); }
+  Client() = default;
+  Client(const Client &) = delete;
+  Client &operator=(const Client &) = delete;
+  ~Client() {
+    if (fileFd >= 0) ::close(fileFd);
+  }
 };
 
 Server::Server(ServerHooks hooks, Limits limits, ServerTimeouts timeouts, Service::NowMs now, Service::Random random)
@@ -203,6 +218,22 @@ std::int64_t Server::nowMs() const { return now_(); }
 void Server::setPage(std::string html) {
   std::lock_guard<std::mutex> g(mu_);
   page_ = std::move(html);
+}
+
+bool Server::setStaticRoot(const std::string &dir, const std::string &build) {
+  if (running_.load()) return false;
+  if (dir.empty()) {
+    static_.setRoot({});
+    staticOn_ = false;
+    return true;
+  }
+  if (!validBuild(build) || !static_.setRoot(dir)) {
+    staticOn_ = false;
+    return false;
+  }
+  build_ = build;
+  staticOn_ = true;
+  return true;
 }
 
 bool Server::start(const StartOptions &opt, std::string *err) {
@@ -492,6 +523,11 @@ void Server::loopOnce() {
       if (c.dead) continue;
       if (fds[i].revents & (POLLIN | POLLHUP | POLLERR)) onReadable(c);
       if (!c.dead && !c.out.empty() && (fds[i].revents & POLLOUT)) flush(c);
+      // §4.12: a kept-alive socket whose next request came while the last response was still going out
+      if (!c.dead && !c.closing && !c.ws && !c.polling && c.keepAlive && !c.busy() && c.out.empty()
+          && !c.in.empty()) {
+        onHttp(c);
+      }
     }
     // forgotten pairings: close their WebSockets and drop their long polls
     const std::uint64_t epoch = forgetEpoch_.load();
@@ -561,6 +597,8 @@ void Server::loopOnce() {
           }
           respond(*c, 200, "application/json", view);
         }
+      } else if (c->keepAlive) {  // §4.12: between static GETs; a response or a request under way gets httpMs
+        if (t - c->since > (c->idle() ? kKeepAliveMs : to_.httpMs)) c->dead = true;
       } else if (t - c->since > to_.httpMs || (c->in.empty() && t - c->openedAt > kFirstByteMs)
                  || (c->overflow && t - c->openedAt > kGraceMs)) {  // round 4 N4-1: an overflow not upgraded yet
         c->dead = true;  // slow, or connected and silent (skeptic-2 F8)
@@ -628,7 +666,7 @@ void Server::loopOnce() {
     if (infoChanged) notifyInfo();
     // reap
     for (auto &c : clients_) {
-      if (c->closing && c->out.empty()) c->dead = true;
+      if (c->closing && c->out.empty() && c->fileFd < 0) c->dead = true;
       if (c->dead && c->fd >= 0) close(c->fd);
     }
     clients_.erase(std::remove_if(clients_.begin(), clients_.end(), [](const auto &c) { return c->dead; }),
@@ -681,12 +719,15 @@ void Server::acceptAll() {
     auto unproven = [&](const auto &c) {
       if (!live(c) || c->polling) return false;
       if (c->ws) return !c->authed && now - c->openedAt >= kGraceMs;
+      // REMOTE-FULL §4.12: a kept-alive static socket makes room only while idle (never mid-file: a module would
+      // fail to load); without keep-alive (v1, every reply closes) as before
+      if (c->keepAlive) return c->idle();
       return true;
     };
     const auto perIp = std::count_if(clients_.begin(), clients_.end(),
                                      [&](const auto &c) { return !c->dead && c->key == key; });
     const auto total = std::count_if(clients_.begin(), clients_.end(), [](const auto &c) { return !c->dead; });
-    const bool ipFull = perIp >= kMaxClientsPerIp, allFull = total >= kMaxClients;
+    const bool ipFull = perIp >= maxClientsPerIp(), allFull = total >= maxClients();
     if (ipFull || allFull) {
       Client *victim = nullptr;
       for (auto &c : clients_) {
@@ -750,7 +791,7 @@ bool Server::v2Admit(Client &c, Client **out) {
   };
   const auto perIp = std::count_if(clients_.begin(), clients_.end(),
                                    [&](const auto &o) { return !o->dead && !o->closing && o->key == c.key; });
-  const bool ipFull = perIp > kMaxClientsPerIp;
+  const bool ipFull = perIp > maxClientsPerIp();
   Client *victim = nullptr;
   for (auto &o : clients_) {
     if (o.get() == &c || o->dead || o->closing || o->overflow || !o->authed || trusted(*o)) continue;
@@ -786,6 +827,10 @@ void Server::onReadable(Client &c) {
         if (c.polling) continue;  // one request per connection: ignore anything after it
         c.in.append(buf, static_cast<std::size_t>(n));
         if (c.in.size() > kMaxIn) {
+          if (c.busy()) {  // §4.12: mid-response a reply would corrupt the stream: just drop the socket
+            c.dead = true;
+            return;
+          }
           respond(c, 413, "text/plain", "too large");
           return;
         }
@@ -799,7 +844,7 @@ void Server::onReadable(Client &c) {
     break;
   }
   if (c.ws) onWs(c);
-  else if (!c.closing && !c.polling) onHttp(c);
+  else if (!c.closing && !c.polling && !c.busy()) onHttp(c);
 }
 
 void Server::closeLater(Client &c) {
@@ -815,7 +860,26 @@ void Server::respond(Client &c, int code, std::string_view type, std::string_vie
 }
 
 void Server::flush(Client &c) {
-  while (!c.out.empty()) {
+  for (;;) {
+    // §4.12, §6 "streaming past 256 KB": a static file goes out a chunk at a time, never whole in `out`
+    if (c.fileFd >= 0 && c.out.size() < kStreamChunk) {
+      const std::size_t want = static_cast<std::size_t>(std::min<std::uint64_t>(c.fileLeft, kStreamChunk));
+      const std::size_t at = c.out.size();
+      c.out.resize(at + want);
+      const ssize_t r = want ? ::read(c.fileFd, c.out.data() + at, want) : 0;
+      if (want && r <= 0) {  // the file shrank or failed under us: the response can't be finished honestly
+        c.out.resize(at);
+        c.dead = true;
+        return;
+      }
+      c.out.resize(at + static_cast<std::size_t>(r));
+      c.fileLeft -= static_cast<std::uint64_t>(r);
+      if (c.fileLeft == 0) {
+        ::close(c.fileFd);
+        c.fileFd = -1;
+      }
+    }
+    if (c.out.empty()) break;
     const ssize_t n = send(c.fd, c.out.data(), c.out.size(), kSendFlags);
     if (n > 0) {
       c.out.erase(0, static_cast<std::size_t>(n));
@@ -824,6 +888,10 @@ void Server::flush(Client &c) {
     if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) break;
     c.dead = true;
     return;
+  }
+  if (c.responding && c.out.empty() && c.fileFd < 0) {  // §4.12: a kept-alive response is done: idle from now
+    c.responding = false;
+    c.since = nowMs();
   }
   // bus v2: a held meter message goes once the queue is short again; a snapshot's raised cap ends once it drained
   if (!c.pendingM.empty() && c.out.size() <= kMeterQueue && !c.closing) {
@@ -846,9 +914,19 @@ void Server::onHttp(Client &c) {
   }
   if (c.in.size() < headLen + req.contentLength) return;  // the body is still coming
   const std::string body = c.in.substr(headLen, req.contentLength);
-  c.in.clear();
+  c.in.erase(0, headLen + req.contentLength);  // §4.12: a kept-alive socket may already hold the next request
+  // REMOTE-FULL §4.12 (step 4): with the full page on, `/`, `/basic/`, `/full/` and `/v/<build>/…` are the static
+  // route, on their own per-address budget (§4.9: 120/s, burst 400); everything else, and everything with it off,
+  // exactly as before
+  StaticTarget st;
+  const bool full = fullOn();
+  const bool getLike = req.method == "GET" || req.method == "HEAD";
+  if (full && getLike) st = staticRoute(req.path, build_);
+  const bool staticReq = full && getLike && (st.kind != StaticKind::None || req.path.rfind("/v/", 0) == 0);
   bool allowed;
-  {
+  if (staticReq) {
+    allowed = staticBudget(c.ip);
+  } else {
     std::lock_guard<std::mutex> g(mu_);
     allowed = svc_.allowRequest(c.ip);
   }
@@ -861,6 +939,10 @@ void Server::onHttp(Client &c) {
   const std::string &p = req.path;
   // round 4 N4-1: an overflow connection (past the caps, for a trusted device's reconnect) is only for its WebSocket
   if (c.overflow && p != "/ws") return respond(c, 503, "text/plain", "full", "Retry-After: 2\r\n");
+  if (staticReq) {
+    if (!originOk) return respond(c, 403, "text/plain", "origin not allowed");  // v1's rule, for GETs too
+    return serveStatic(c, req, st, host);
+  }
 
   if ((req.method == "GET" || req.method == "HEAD") && (p == "/" || p == "/index.html")) {
     std::string page;
@@ -962,6 +1044,103 @@ void Server::onHttp(Client &c) {
   }
   if (req.method == "OPTIONS") return respond(c, 405, "text/plain", "no");  // no CORS: other sites get nothing
   return respond(c, 404, "text/plain", "not found");
+}
+
+/** §4.9: static GETs per address, 120/s burst 400 (at most 256 addresses kept, the stalest dropped). */
+bool Server::staticBudget(const std::string &ip) {
+  const std::int64_t t = nowMs();
+  auto it = staticBuckets_.find(ip);
+  if (it == staticBuckets_.end()) {
+    if (staticBuckets_.size() >= 256) {
+      const auto stalest = [](const auto &a, const auto &b) { return a.second.second < b.second.second; };
+      staticBuckets_.erase(std::min_element(staticBuckets_.begin(), staticBuckets_.end(), stalest));
+    }
+    it = staticBuckets_.emplace(ip, std::make_pair(kStaticBurst, t)).first;
+  }
+  double &tokens = it->second.first;
+  tokens = std::min(kStaticBurst, tokens + static_cast<double>(t - it->second.second) / 1000.0 * kStaticPerSec);
+  it->second.second = t;
+  if (tokens < 1) return false;
+  tokens -= 1;
+  return true;
+}
+
+/**
+ * REMOTE-FULL §4.12 (step 4): one static GET / HEAD. Pages are no-store (the detector, the basic page) or no-cache
+ * (the full index, whose build names every file); files under /v/<build>/ are immutable for a year. HTTP/1.1
+ * keep-alive unless the client asks to close (a page load is ~150–200 files over a few sockets); a file streams
+ * from disk in kStreamChunk pieces. No Range: always the whole file (200).
+ */
+void Server::serveStatic(Client &c, const HttpRequest &req, const StaticTarget &t, const std::string &host) {
+  std::string conn = req.header("connection");
+  for (char &ch : conn) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  const bool keep = !req.http10 && conn.find("close") == std::string::npos && c.served + 1 < kKeepAliveMax;
+  const bool head = req.method == "HEAD";
+  // the basic page's CSP (v1), for the detector too: one file, inline script and style only
+  const std::string inlineCsp = "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; "
+                                "style-src 'unsafe-inline'; img-src data:; connect-src 'self' ws://" + host +
+                                "; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n";
+  // a file sent without keep-alive (HTTP/1.0, Connection: close) may take as long as any request, not closeLater's 5 s
+  auto closeAfter = [&] {
+    closeLater(c);
+    c.closeBy = nowMs() + to_.httpMs;
+  };
+  auto reply = [&](int code, std::string_view type, std::string_view cache, std::string_view extra,
+                   const std::string &body) {
+    c.out += staticHead(code, type, body.size(), cache, extra, keep);
+    if (!head) c.out += body;
+    ++c.served;
+    c.keepAlive = keep;
+    c.responding = keep;
+    c.since = nowMs();
+    if (!keep) closeLater(c);
+    flush(c);
+  };
+  auto notFound = [&] { reply(404, "text/plain; charset=utf-8", "no-store", {}, "not found"); };
+  switch (t.kind) {
+    case StaticKind::Redirect:
+      return reply(301, "text/plain; charset=utf-8", "no-store", "Location: " + t.rel + "\r\n", std::string());
+    case StaticKind::Detector:
+    case StaticKind::Basic: {
+      std::optional<std::string> page;
+      if (t.kind == StaticKind::Detector) page = static_.readPage(kDetectorRel);
+      if (!page) {  // `/basic/`, or a bundle without the detector: the basic page, so `/` keeps working
+        std::lock_guard<std::mutex> g(mu_);
+        page = page_;
+      }
+      if (page->empty()) return reply(503, "text/plain; charset=utf-8", "no-store", {}, "page not set");
+      return reply(200, "text/html; charset=utf-8", "no-store", inlineCsp, *page);
+    }
+    case StaticKind::FullIndex: {
+      std::optional<std::string> page = static_.readPage(kFullIndexRel);
+      if (!page) return notFound();
+      for (std::size_t at = page->find(kBuildMark); at != std::string::npos; at = page->find(kBuildMark, at)) {
+        page->replace(at, kBuildMark.size(), build_);
+        at += build_.size();
+      }
+      return reply(200, "text/html; charset=utf-8", "no-cache", fullPageCsp(host), *page);
+    }
+    case StaticKind::File: {
+      const auto o = static_.open(t.rel);
+      if (!o) return notFound();
+      c.out += staticHead(200, staticMime(t.rel), o->size, "public, max-age=31536000, immutable", {}, keep);
+      if (head || o->size == 0) {
+        ::close(o->fd);
+      } else {
+        c.fileFd = o->fd;
+        c.fileLeft = o->size;
+      }
+      ++c.served;
+      c.keepAlive = keep;
+      c.responding = keep;
+      c.since = nowMs();
+      if (!keep) closeAfter();
+      flush(c);
+      return;
+    }
+    case StaticKind::None:
+      return notFound();  // a /v/ path of another build, or one the allowlist refuses
+  }
 }
 
 void Server::wsSend(Client &c, std::string_view text) {

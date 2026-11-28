@@ -16,7 +16,9 @@
 #include <thread>
 #include <vector>
 
+#include "remote_net.h"
 #include "remote_service.h"
+#include "remote_static.h"
 #include "remote_v2.h"
 
 namespace rig::hostkit::remote {
@@ -82,6 +84,16 @@ class Server {
   bool setV2Hook(V2Hook hook);
   bool v2Enabled() const { return v2On_.load(); }
   /**
+   * The full page's static route (REMOTE-FULL §4.12, §9 step 4): the bundle's app/ folder and the build id its files
+   * are cached under (`/v/<build>/…`). Takes effect only with v2 on as well ("full page on"): then `/` is the browser
+   * detector, `/basic/` the page setPage holds, `/full/` the full page, the caps are 24 / 6 and static GETs have
+   * their own per-address budget. With v2 off, or no root, `/` is the basic page exactly as before. Before start()
+   * only; false when running, the folder is no folder or the build id is not validBuild. An empty dir turns it off.
+   */
+  bool setStaticRoot(const std::string &dir, const std::string &build);
+  /** The static route is on (v2 and a root): what the caps and `/` follow. */
+  bool fullOn() const { return v2On_.load() && staticOn_; }
+  /**
    * From the main page: snap (cached as the base for new devices), patch (ring), ctl, ev (to every synced device),
    * m (to devices with a meter subscription; dropped for one with more than 32 KB queued, the newest kept). false
    * when malformed, too big or v2 is off.
@@ -131,6 +143,20 @@ class Server {
   /** Connection limits (tests read them). */
   static constexpr int kMaxClients = 16;
   static constexpr int kMaxClientsPerIp = 4;  // per IPv4 address / per IPv6 /64
+  // REMOTE-FULL §4.9: with the static route on (fullOn), a page load opens several sockets (a browser keeps up to 6
+  // per host), so the caps are 24 / 6
+  static constexpr int kMaxClientsFull = 24;
+  static constexpr int kMaxClientsPerIpFull = 6;
+  int maxClients() const { return fullOn() ? kMaxClientsFull : kMaxClients; }
+  int maxClientsPerIp() const { return fullOn() ? kMaxClientsPerIpFull : kMaxClientsPerIp; }
+  // §4.9 (R8): static GETs, per address, have their own budget (the page is ~150–200 files): 120/s, burst 400
+  static constexpr double kStaticPerSec = 120;
+  static constexpr double kStaticBurst = 400;
+  // §4.12: static GETs keep their socket (HTTP/1.1 keep-alive) for this long idle and at most this many requests
+  static constexpr std::int64_t kKeepAliveMs = 5000;
+  static constexpr int kKeepAliveMax = 1000;
+  // a streamed file is read in chunks of this size (no file is held in memory whole, §6 "streaming past 256 KB")
+  static constexpr std::size_t kStreamChunk = 64 * 1024;
   static constexpr std::int64_t kFirstByteMs = 3000;  // a new connection must start its request this soon
   static constexpr std::int64_t kGraceMs = 1500;     // an upgraded WebSocket's time to authenticate (G1)
   // round 3 N3-4: sockets past the caps while a trusted device's address reconnects (REMOTE-FULL: 24 / 6 caps come
@@ -178,6 +204,8 @@ class Server {
   void onHttp(Client &c);
   void onWs(Client &c);
   void flush(Client &c);
+  void serveStatic(Client &c, const HttpRequest &req, const StaticTarget &t, const std::string &host);
+  bool staticBudget(const std::string &ip);
   void respond(Client &c, int code, std::string_view type, std::string_view body, std::string_view extra = {});
   void wsSend(Client &c, std::string_view text);
   void wsClose(Client &c, std::uint16_t code, std::string_view why);
@@ -231,6 +259,11 @@ class Server {
   std::atomic<bool> headWarned_{false};   // round 2 N2-6: the page was told once that a snap / patch was refused
   v2::Sub subsSent_;                     // the union last sent to the page (server thread)
   std::atomic<bool> subsResend_{false};  // a new page (clearState): send the union again even if unchanged
+  // the static route (set before start only; read by the server thread)
+  StaticFiles static_;
+  std::string build_;
+  bool staticOn_ = false;
+  std::map<std::string, std::pair<double, std::int64_t>> staticBuckets_;  // address → (tokens, last), server thread
   std::atomic<std::uint64_t> forgetEpoch_{0};
   std::uint64_t seenForgetEpoch_ = 0;
 };

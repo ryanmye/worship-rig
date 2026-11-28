@@ -100,6 +100,18 @@ RIG_HOSTKIT_API int rig_remote_remove_pairing(rig_remote *r, const char *pairing
 /** The Mac's screen lock (R12): control devices may then only PANIC, as under Perform Lock. */
 RIG_HOSTKIT_API void rig_remote_set_screen_locked(rig_remote *r, int locked);
 /**
+ * The full page's static route (REMOTE-FULL §4.12, §9 step 4): `app_dir` is the bundle's app/ folder (its realpath is
+ * the containment root), `build` the id its files are cached under (`/v/<build>/…`, 1–32 of [A-Za-z0-9._-]: the app
+ * version, or the bundle's build number). It takes effect only with v2 on as well: then `/` is a tiny browser detector
+ * (app/remote/detect.html: iOS 17.5+ / current browsers go to `/full/`, the rest to `/basic/`), `/basic/` the page
+ * rig_remote_set_page holds, `/full/` app/remote/full/index.html, `/v/<build>/…` an allowlisted file (js/ but not
+ * the engine or the native glue, themes/, fonts/, assets/, icons/, remote/full/, root styles*.css); the connection caps
+ * are 24 total / 6 per address and static GETs have their own budget (120/s, burst 400). With v2 off, or app_dir
+ * NULL / "", `/` is the basic page exactly as before. Only before rig_remote_start: 1 = taken, 0 = running, no folder
+ * or a bad build id (the route is then off).
+ */
+RIG_HOSTKIT_API int rig_remote_set_static(rig_remote *r, const char *app_dir, const char *build);
+/**
  * A device's tier now: 2 = trusted, 1 = control, 0 = gone (removed, forgotten, unknown). remote-host reads it when a
  * device's message runs, so a Make control / Remove clicked after the message was queued still counts (busv2-review
  * S6). Any thread.

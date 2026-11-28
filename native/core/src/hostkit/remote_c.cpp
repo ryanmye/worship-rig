@@ -49,6 +49,14 @@ extern "C" void rig_remote_set_page(rig_remote *r, const char *html, size_t len)
   }
 }
 
+extern "C" int rig_remote_set_static(rig_remote *r, const char *app_dir, const char *build) {
+  try {
+    return r && r->server.setStaticRoot(app_dir ? app_dir : "", build ? build : "") ? 1 : 0;
+  } catch (...) {
+    return 0;
+  }
+}
+
 extern "C" int rig_remote_start(rig_remote *r, int port, char **error) {
   if (error) *error = nullptr;
   if (!r || port < 0 || port > 65535) {
