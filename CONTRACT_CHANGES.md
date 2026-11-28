@@ -11127,3 +11127,39 @@ by default; v1 and the basic page unchanged except a v1 PANIC over the per-IP bu
   subs reaches the page (was closed 1008), every look-alike folds and the Tibetan stack keeps 3 marks, act panic
   reaches the page past a full cap (was 0), 32 ops at the page after 10 s unanswered (was 64); its scrub PoC: all ten
   record() spellings come back `{"ok":true}`. cost.mjs: 58 ms for 80 heavy ops; the heavy bucket allows 2/s.
+
+## busv2-review round 3 (full remote)
+
+The third review (REVIEW-3: 0 blockers, S3-1–S3-3, N3-1–N3-8; verdict: fit to build the page and Settings on once
+S3-1 is fixed), on lane-busv2-fix3 from cf5622f. Still off by default; the basic page is unchanged.
+- **PANIC at every tier** (S3-1): `remote_v2.cpp gate()` returns "go on" for `Message::isPanic()` before any tier
+  or Lock rule, and `tierError` lets `{t:'act', fn:'panic'}` (args absent, null or `[]`) through at every tier and
+  Lock. A control device's `act panic` now reaches the page under Perform Lock, the screen lock and no state.
+  `act panic` with arguments is an ordinary act (trusted only).
+- **PANIC first and last** (S3-2): at hand-out the page still gets PANICs first; then the batch in order; then, if
+  any device message was queued before the last PANIC, `{"t":"cmd","cmd":"panic"}` (no id: never answered from
+  dedupe) right after the last of them. One write of droneOn, startClick, panic reaches the page as panic,
+  droneOn, startClick, panic.
+- **Canonical PANIC** (N3-3): the page gets `{"t":"cmd","id":…,"cmd":"panic"}` or `{"t":"act","id":…,"fn":"panic",
+  "args":[]}` (id only when sent), not the message as sent.
+- **Cost** (S3-3): `heavyOp` / `HEAVY_OPS` gain selectSong, cueSong, go, nextSong, prevSong, cueNext, cuePrev,
+  restartAudio, record (2/s, burst 4 per device). remote-host: `BUDGET` is now per device 100 ms/s (burst 200),
+  trusted pool 200 ms/s (burst 400), control pool 50 ms/s (burst 100); `SERIAL_ACTIONS` (the song changes plus
+  restartAudio, record, tryBankSong, keepTrial, backFromTrial) are one in flight per device until the promise
+  settles; `LAG_TICK_MS` 100 / `LAG_MAX_MS` 50: while remote messages arrive a tick measures timer lateness, and
+  non-PANIC remote work is refused 'rate-limited' while it is over 50 ms.
+- **v1 PANIC allowance** (N3-1): only for a payload with `"cmd":"panic"` and no `"t"`. **PANIC lane** (N3-2): only
+  for PANICs the gate passes (all of them, with S3-1).
+- **Connections** (N3-4): `Server::kOverflow` 2: with the caps full, a socket from a trusted device's bound address
+  is accepted as overflow; authenticated as that trusted device it stays and the oldest authed socket of a
+  non-trusted token closes 1013 "full"; otherwise it closes 1013 (unauthenticated after 1.5 s too).
+  `Registry::trustedAt(address)`.
+- **Name tables** (N3-5): the generator exits non-zero unless Unicode 15.1.0 and Python 3.13;
+  `test/unit/remote/name-tables.test.mjs` compares the committed table with its output (skipped without
+  python3 3.13).
+- **ctl** (N3-7, N3-8): `ctl.trial` drops `pack` and `packId`; `ctl.baseline.rev` moves on `baseline.onChange` or a
+  new id (no serializing of the song for the ctl); `get baseline` serializes it.
+- N3-6 (a lockout by eight connected v2 devices that re-pair after each Remove): documented in REMOTE-FULL, not
+  built.
+- Numbers (Linux, g++ release): hostkit-remote-v2-review3 6 cases / 272 assertions; all hostkit 126 / 3635; node
+  test/unit/remote 66 (+ e2e 1).

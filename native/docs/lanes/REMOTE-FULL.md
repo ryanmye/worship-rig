@@ -739,3 +739,30 @@ wiring still to come must do:
   heavy helpers 2/s per device; remote-host refuses work past 100 ms/s per device and 200 ms/s in all; a stalled
   page gets at most 32 unanswered messages per device. The page should back off on 'rate-limited'.
 - remote-host writes snap / patch heads itself (`feedFrame`); keep it that way (N2-6).
+
+### busv2-review round 3 (lane-busv2-fix3, 2026-11-29)
+
+REVIEW-3's S3-1–S3-3 and N3-1–N3-8 (CONTRACT_CHANGES "busv2-review round 3 (full remote)"). The reviewer's verdict:
+the core is fit to build the page and Settings on (§9 steps 5–8), with S3-1 settled first. It is:
+- **PANIC** (S3-1): `cmd panic` and `act panic` (no args) are PANIC at every tier and under every Lock, in the C++
+  gate and in `tierError`, so RemoteController may map `controller.panic()` to either. The page gets a canonical
+  PANIC (N3-3). A PANIC still goes to the page ahead of what was queued with it, and is handed out once more (no id)
+  after the last of those messages (S3-2), so a drone / click / GO sent just before it can't start again after it.
+  The controller's PANIC keeps a drone the song itself asks for, as on the Mac.
+- **Cost** (S3-3): song-changing actions are in the heavy bucket (2/s) and one is in flight per device at a time;
+  remote-host's time budget has a pool per tier (trusted 200 ms/s, control 50 ms/s) and a lag governor (non-PANIC
+  remote work waits while the Mac page's timers run > 50 ms late). The page must expect 'rate-limited' on any
+  non-PANIC message and retry later, not at once.
+- **Connections** (N3-4): when the 16 total / 4 per address caps are full, a trusted device's address gets an
+  overflow socket, and an authenticated trusted device takes the slot of the oldest non-trusted authed socket
+  (closed 1013 "full"; that phone reconnects later). The plan's 24 / 6 caps (§4.9) come with the static route,
+  which a page load needs; until then the caps stay 16 / 4.
+- **Still open, by design** (N3-6): eight paired v2 devices that keep a socket open (or are trusted) still fill
+  every pairing slot ('too-many-phones'). They are listed and Removable, but while the pairing window is open the
+  code holder can pair again after each Remove. Options for Ryan: a Remove closes the pairing window until New
+  code; or two Removes in a row do. Not built.
+- **Trial on control** (N3-7): `ctl.trial` carries no pack folder names (`pack`, `packId`). A trusted page that
+  wants to mark the trial's item in the Song bank matches by title, or asks for it (`get packs` has `packId`s).
+  Pack slugs still live in the library's own records (`meta.packSongs`), which Control mirrors (Q2).
+- **Name tables** (N3-5): `gen_name_tables.py` pins Unicode 15.1.0 / Python 3.13 and refuses anything else;
+  `test/unit/remote/name-tables.test.mjs` checks the committed table is its output.
