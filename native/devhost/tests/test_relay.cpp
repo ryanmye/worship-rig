@@ -117,6 +117,82 @@ TEST_SUITE("devhost-relay") {
     CHECK(dht::httpGet(h2.port(), "/api/user-patches").find(R"("enabled":false,"patches":[])") != std::string::npos);
   }
 
+  TEST_CASE("--user-samples sounds (lane N2): launch scan, the core lists user: samplers, a rescan adds a pack") {
+    const fs::path dir = fs::temp_directory_path() / ("rig devhost samples \xC3\x9C-" + std::to_string(::getpid()));
+    fs::remove_all(dir);
+    auto wav = [](const fs::path &f) {  // a generated 16-bit mono sine (no sample audio is ever committed)
+      fs::create_directories(f.parent_path());
+      std::ofstream o(f, std::ios::binary);
+      const std::uint32_t n = 24000;
+      auto u32 = [&](std::uint32_t v) { o.write(reinterpret_cast<const char *>(&v), 4); };
+      auto u16 = [&](std::uint16_t v) { o.write(reinterpret_cast<const char *>(&v), 2); };
+      o << "RIFF";
+      u32(36 + n * 2);
+      o << "WAVEfmt ";
+      u32(16);
+      u16(1);
+      u16(1);
+      u32(48000);
+      u32(96000);
+      u16(2);
+      u16(16);
+      o << "data";
+      u32(n * 2);
+      for (std::uint32_t i = 0; i < n; ++i) u16(static_cast<std::uint16_t>(i % 100 < 50 ? 12000 : -12000));
+    };
+    wav(dir / "Keys \xC3\x84" / "k" / "C4.wav");
+    std::ofstream(dir / "Keys \xC3\x84" / "manifest.json")
+        << R"([{"id":"dh-keys","name":"DH Keys","ext":"wav","layers":[{"dir":"k","notes":["C4"]}]}])";
+    fs::create_directories(dir / "Keys \xC3\x84" / "songs");
+    std::ofstream(dir / "Keys \xC3\x84" / "songs" / "s.json")
+        << R"({"kind":"song","schema":2,"song":{"name":"S","patch":{"slots":[{"instrument":{"type":"sampler",)"
+           R"("id":"user:dh-keys"}},{"instrument":{"type":"sampler","id":"user:gone"}}]}}})";
+    devhost::DevhostOptions o;
+    o.port = 0;
+    o.repoDir = DEVHOST_REPO_DIR;
+    o.recordingsDir.clear();
+    o.audio.backend = "null";
+    o.userSamples = {dir.string()};
+    std::string manifestDir;
+    {
+      devhost::Devhost h(o);
+      std::string err;
+      REQUIRE_MESSAGE(h.open(&err), err);
+      Running run(h);
+      const auto port = h.port();
+      dht::WsClient a;
+      REQUIRE(a.open(port));
+      a.text(R"({"v":1,"op":"hello","protocol":1,"app":"test","id":1})");
+      CHECK_FALSE(a.until("\"re\":1").empty());
+      a.text(R"({"v":1,"op":"get","what":"instruments","id":2})");
+      std::string r = a.until("\"re\":2");
+      CHECK(r.find(R"("ref":{"id":"user:dh-keys","type":"sampler"})") != std::string::npos);  // the launch scan
+      CHECK(r.find(R"("group":"My Samples")") != std::string::npos);
+      r = dht::httpGet(port, "/api/user-samples");
+      CHECK(r.find("\"count\":1,\"packs\":[{\"slug\":\"Keys \xC3\x84\",\"count\":1}],\"errors\":[]") !=
+            std::string::npos);
+      // server.js: a pack song naming a `user:` id no pack has gets a warning
+      r = dht::httpGet(port, "/api/user-patches");
+      CHECK(r.find(R"(uses \"user:gone\", which no My Samples pack has)") != std::string::npos);
+      CHECK(r.find(R"(uses \"user:dh-keys\")") == std::string::npos);
+      // a second pack, then what controller.rescanUserSamples does here: the manifest route, `get instruments reload`
+      wav(dir / "Late" / "c" / "C4.wav");
+      std::ofstream(dir / "Late" / "manifest.json")
+          << R"([{"id":"late","ext":"wav","layers":[{"dir":"c","notes":[60]}]}])";
+      r = dht::httpGet(port, "/api/user-samples/manifest.json");
+      CHECK(r.rfind("HTTP/1.1 200", 0) == 0);
+      const std::string late = "\"dir\":\"" + (dir / "Late" / "c").string() + "\"";
+      CHECK(r.find(late) != std::string::npos);  // file paths, not URLs
+      a.text(R"({"v":1,"op":"get","what":"instruments","reload":true,"id":3})");
+      r = a.until("\"re\":3");
+      CHECK(r.find(R"("ref":{"id":"user:late","type":"sampler"})") != std::string::npos);
+      manifestDir = (fs::temp_directory_path() / ("rig-devhost-" + std::to_string(::getpid()))).string();
+      CHECK(fs::exists(fs::path(manifestDir) / "user-samples.json"));
+    }
+    CHECK_FALSE(fs::exists(manifestDir));  // close() removes its manifest folder
+    fs::remove_all(dir);
+  }
+
   TEST_CASE("WebSocket: hello, audio start, ticks, a take recorded, replaced page cleaned up") {
     const fs::path dir = fs::temp_directory_path() / ("devhost-relay-" + std::to_string(::getpid()));
     fs::remove_all(dir);
