@@ -175,8 +175,8 @@ Known and accepted (UI skeptic nits, 2026-11-28):
 - N6: `RigBus` callbacks take an unretained reference; if RigBus were released during a callback, its deinit would run
   on the server thread and `rig_remote_destroy` would join itself. Unreachable: RigBus lives as long as RigHost (the
   app). Revisit (a WeakBox the C side holds) if RigBus ever gets a shorter life.
-- N7: `busPublish` validates every state even with the remote off (and on the iPad). Cheap (a few µs per publish, at
-  most 4/s); N7's popover will consume it.
+- N7: `busPublish` validates every state even with the remote off (and on the iPad). Cheap (one JSON parse per
+  publish, at most 4/s); N7's popover will consume it.
 - N8: if no port of 8450–8459 is free at launch, `restore()` switches the setting off without telling the user.
   Rare; Settings shows the remote off and switching it on shows the error.
 - Also from that review, not done: "Code 123456" read as a number by VoiceOver, and a line in `REMOTE_HINT` that
