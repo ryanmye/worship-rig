@@ -81,15 +81,22 @@ RIG_HOSTKIT_API int rig_remote_v2_publish(rig_remote *r, const char *json, size_
 RIG_HOSTKIT_API int rig_remote_v2_reply(rig_remote *r, const char *device, const char *json, size_t len);
 /**
  * Settings › Remote. allow: a pending request becomes trusted (R2: only this raises a tier; call it only from the
- * Allow click), with the check number shown on that card: a mismatch (a stale or swapped card) is refused, and so is a
+ * Allow click), with the check number for that request: a mismatch (a stale or swapped card) is refused, and so is a
  * second decision within 1 s (a double click on a card that re-rendered; busv2-review S2). Settings lists every
- * request ("requests" in the info JSON, each with its address) and renders names with textContent. deny: "Not now"
+ * request ("requests" in the info JSON, each with its address) and renders names with textContent. `check` is
+ * whatever Settings got from the person: today the card's number; if Settings asks them to type or pick the number
+ * the phone shows (round 2 N2-4, Ryan's call), it passes what they entered, unchanged. deny: "Not now"
  * (the device may ask again after a cooldown); set_control: "Make control"; remove: unpair one device. 1 = done.
  */
 RIG_HOSTKIT_API int rig_remote_allow(rig_remote *r, const char *device, int check);
 RIG_HOSTKIT_API int rig_remote_deny(rig_remote *r, const char *device);
 RIG_HOSTKIT_API int rig_remote_set_control(rig_remote *r, const char *device);
 RIG_HOSTKIT_API int rig_remote_remove(rig_remote *r, const char *device);
+/**
+ * Round 2 S2-1: end a pairing by the id in info's "basic" list ([{"id":"p3","address","usedSec"}]: phones on the
+ * basic page, which are no device). Settings lists them ("basic page · 192.168.1.20") with Remove. 1 = done.
+ */
+RIG_HOSTKIT_API int rig_remote_remove_pairing(rig_remote *r, const char *pairing_id);
 /** The Mac's screen lock (R12): control devices may then only PANIC, as under Perform Lock. */
 RIG_HOSTKIT_API void rig_remote_set_screen_locked(rig_remote *r, int locked);
 /**

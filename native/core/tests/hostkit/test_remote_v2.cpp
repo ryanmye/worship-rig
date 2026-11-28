@@ -323,7 +323,9 @@ TEST_SUITE("hostkit-remote-v2") {
     r.answered(*d, "a");
     CHECK_FALSE(r.admit(*d, "e", 90));  // bytes: 20 + 90 > 100
     CHECK(r.admit(*d, "e", 80));
-    c.t += lim.inflightMs;  // nothing answered for 10 s: no longer counted
+    c.t += lim.inflightMs;  // 10 s: c, d, e still count (round 2 N2-8: nothing after them was answered)
+    CHECK_FALSE(r.admit(*d, "f", 10));
+    r.answered(*d, "e");  // the page answered a later one: c and d are lost, no longer counted
     CHECK(r.admit(*d, "f", 100));
     r.dropInflight(*d);
     CHECK(d->inflight.empty());

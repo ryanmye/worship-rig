@@ -38,14 +38,17 @@ struct V2Limits {
   // busv2-review B2: what v1's per-IP 30/s budget bounded. A control device's messages count against that same
   // per-IP bucket (Service::allowRequest); a trusted device's against this per-address one, shared by its sockets.
   double trustedIpPerSec = 120, trustedIpBurst = 240;
-  double getPerSec = 2, getBurst = 4;            // get packs / bankSong (trusted only): each one is page work
+  double getPerSec = 2, getBurst = 4;            // get packs / bankSong / baseline (trusted only): page work
+  // round 2 N2-7: helpers / actions whose cost grows with the library (heavyOp): a trusted device's own bucket
+  double heavyPerSec = 2, heavyBurst = 4;
   double trustPerSec = 0.2, trustBurst = 2;      // trust messages (S3: no re-asking at will)
   std::int64_t trustCooldownMs = 30000;          // after Not now or expiry: no new request this long (S3), doubling
   std::int64_t trustCooldownMaxMs = 480000;
   std::int64_t decisionGapMs = 1000;             // S2: after an Allow / Not now, no other Allow this soon
   std::size_t inflightMax = 32;                  // B2.5: forwarded to the page, not answered yet, per device
   std::size_t inflightBytes = 1024 * 1024;
-  std::int64_t inflightMs = 10000;               // an unanswered message stops counting after this
+  std::int64_t inflightMs = 10000;               // an unanswered message stops counting after this, once the page
+                                                 // has answered a later one (round 2 N2-8)
   std::int64_t infoMinMs = 250;                  // B2.4: registry changes refresh Settings at most this often
   std::int64_t trustPendingMs = 120000;          // an Allow request waits this long
   std::size_t nameMax = 40;                      // code points
@@ -66,6 +69,8 @@ struct Message {
   std::string t;            // the type as sent
   std::string id;           // "" when absent or not a valid id ([A-Za-z0-9_-]{1,32})
   std::string cmd;          // cmd: the page command
+  std::string fn;           // op: the helper ("set", "addSong"…); act: the action (round 2 S2-2, N2-7)
+  bool panicAct = false;    // act panic with no arguments: PANIC, exactly as cmd panic (round 2 S2-2)
   std::string what;         // get
   bool want = false;        // trust
   std::optional<std::uint64_t> have;  // hello
@@ -74,16 +79,25 @@ struct Message {
   std::uint32_t slots = 0;  // bit i = slot i
   bool out = false, rta = false;
   bool subOk = false;
+  /** PANIC, however it is sent (cmd panic, act panic): its own bucket, never the in-flight cap or per-IP ceiling. */
+  bool isPanic() const { return (kind == Kind::Cmd && cmd == "panic") || (kind == Kind::Act && panicAct); }
 };
+
+/**
+ * busv2-review round 2 N2-7: an op / act whose cost on the Mac grows with the library (a whole song copied, written
+ * or dropped, a pack song read): the heavy bucket (heavyPerSec). Mirrors remote-ops.js HEAVY_OPS (a node test reads
+ * this table).
+ */
+bool heavyOp(const Message &m);
 
 /** Parse one device message (a JSON object with a string `t`, nested at most 64 deep). Kind::Bad otherwise. */
 Message parseMessage(std::string_view payload);
 
 /**
  * The tier / Lock gate (REMOTE-FULL §4.7, R12): nullopt = go on, else the ack error. A control device may send
- * hello, cmd, get snapshot, trust, sub and pings; op / act and the Song bank gets (packs, bankSong: busv2-review B1)
- * answer 'not-trusted'. Under Perform Lock or the screen lock a control device's cmd is refused ('locked') but
- * panic. A trusted device passes both. An unknown type is 'invalid'.
+ * hello, cmd, get snapshot, trust, sub and pings; op / act and the trusted gets (packs, bankSong: busv2-review B1;
+ * baseline: round 2 S2-3) answer 'not-trusted'. Under Perform Lock or the screen lock a control device's cmd is
+ * refused ('locked') but panic. A trusted device passes both. An unknown type is 'invalid'.
  */
 std::optional<std::string> gate(Tier tier, const Message &m, bool locked);
 
@@ -119,15 +133,18 @@ struct Device {
   std::int64_t pendingUntil = 0;  // an Allow request waits until then (0 = none)
   std::int64_t cooldownUntil = 0;  // S3: after Not now / expiry, no new request until then
   std::int64_t cooldownMs = 0;     // the next cooldown (doubles)
-  Bucket any, op, cmd, panic, big, snap, get, trust;
+  Bucket any, op, cmd, panic, big, snap, get, trust, heavy;
   // B2.5: messages handed to the page and not answered yet: (id, bytes, when)
   struct Inflight {
     std::string id;
     std::size_t bytes = 0;
     std::int64_t at = 0;
+    std::uint64_t n = 0;  // order handed out
   };
   std::deque<Inflight> inflight;
   std::size_t inflightBytes = 0;
+  std::uint64_t inflightNext = 1;      // the next entry's n
+  std::uint64_t answeredUpTo = 0;      // round 2 N2-8: the latest entry (by n) the page answered
   bool pending(std::int64_t now) const { return pendingUntil > now; }
 };
 
@@ -185,13 +202,17 @@ class Registry {
 
   /**
    * busv2-review B2.5: one more message for the page from `d` (id may be ""), unless inflightMax messages or
-   * inflightBytes are already waiting for an answer (entries older than inflightMs no longer count). false = refuse.
+   * inflightBytes are already waiting for an answer. An entry older than inflightMs stops counting only when the page
+   * has answered one handed out after it (round 2 N2-8: a page that answers nothing keeps the cap, so a stalled page
+   * never gets more than inflightMax of a device's messages). false = refuse.
    */
   bool admit(Device &d, const std::string &id, std::size_t bytes);
   /** The page answered `id` (its ack went out through replyV2). */
   void answered(Device &d, std::string_view id);
   /** Forget what `d` has in flight (its messages were purged: Make control, Remove; S6). */
   void dropInflight(Device &d);
+  /** A new page (clearState): nothing the old one was given will be answered. */
+  void dropAllInflight();
 
   /** The earliest-expiring pending request (the Mac banner). */
   std::optional<Pending> pending() const;

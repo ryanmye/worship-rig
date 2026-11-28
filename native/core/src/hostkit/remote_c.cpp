@@ -163,6 +163,10 @@ extern "C" int rig_remote_allow(rig_remote *r, const char *device, int check) {
   return deviceCall(r, device, [r, check](const std::string &d) { return r->server.allowDevice(d, check); });
 }
 
+extern "C" int rig_remote_remove_pairing(rig_remote *r, const char *pairing_id) {
+  return deviceCall(r, pairing_id, [r](const std::string &p) { return r->server.removePairing(p); });
+}
+
 extern "C" int rig_remote_v2_tier(rig_remote *r, const char *device) {
   if (!r || !device) return 0;
   try {

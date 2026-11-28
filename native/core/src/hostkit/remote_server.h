@@ -101,6 +101,11 @@ class Server {
   bool setDeviceControl(const std::string &device);
   /** Remove one device: its pairing ends ("bye" removed, close 4001 "removed"). */
   bool removeDevice(const std::string &device);
+  /**
+   * Round 2 S2-1: end a pairing by its id from info's "basic" list (a phone on the basic page, which never said
+   * hello and so is no device): its sockets close 4001. Works for a device's pairing too.
+   */
+  bool removePairing(const std::string &pairingId);
   /** The Mac's screen lock (R12): blocks control devices like Perform Lock. */
   void setScreenLocked(bool on);
   /** Bus v2 limits (tests shrink some). Call before start(). */
@@ -110,8 +115,9 @@ class Server {
   /**
    * Settings: {"on","port","addresses":[{"name","ip"}],"url","pairUrl","code","paired","pausedSec","pairingSec",
    * "qr":{…}}. pairingSec: seconds left to pair a phone (0 = closed: press New code). With v2 on also "v2":true,
-   * "devices", "pending" (the earliest request: the banner) and "requests" (every pending request with its address,
-   * earliest expiry first: busv2-review S2).
+   * "devices", "pending" (the earliest request: the banner), "requests" (every pending request with its address,
+   * earliest expiry first: busv2-review S2) and "basic" (round 2 S2-1: pairings that are no device, i.e. phones on
+   * the basic page: [{"id","address","usedSec"}], for Settings' Remove through removePairing).
    */
   std::string infoJson();
 
@@ -145,6 +151,7 @@ class Server {
     std::string device;
     std::string from;  // server notices only
     std::string msg;
+    bool panic = false;  // round 2 N2-7: handed to the page ahead of the rest
   };
   void v2Hello(Client &c, const v2::Message &m);
   void v2Message(Client &c, const std::string &payload);
@@ -217,6 +224,7 @@ class Server {
   std::int64_t needAskedAt_ = -1000000;  // when the page was last asked for a snapshot (server thread)
   bool needOutstanding_ = false;          // B2.2: asked and not answered yet (server thread)
   std::atomic<bool> needReset_{false};    // a new page (clearState): the old question is void
+  std::atomic<bool> headWarned_{false};   // round 2 N2-6: the page was told once that a snap / patch was refused
   v2::Sub subsSent_;                     // the union last sent to the page (server thread)
   std::atomic<bool> subsResend_{false};  // a new page (clearState): send the union again even if unchanged
   std::atomic<std::uint64_t> forgetEpoch_{0};

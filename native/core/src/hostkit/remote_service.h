@@ -98,6 +98,14 @@ class Service {
   void forgetAll();
   /** Bus v2 (busv2-review S5): every paired token (the server records why each one ends). */
   std::vector<std::string> tokens() const;
+  /** Round 2 S2-1: a pairing as Settings may show it: an id ("p1"…, never the token), the address, last use. */
+  struct TokenInfo {
+    std::string id, token, address;
+    std::int64_t lastUsed = 0;
+  };
+  std::vector<TokenInfo> tokenInfos() const;
+  /** Round 2 S2-1: end the pairing with this id (Settings › Remote › Remove, a basic-page phone): its token or "". */
+  std::string removeTokenById(std::string_view id);
   /** Bus v2 (D49): end one pairing (Settings › Remote › Remove). false when the token is unknown. */
   bool removeToken(std::string_view token);
   /** Bus v2 (D49 R3): the address key `token` was paired from ("" when unknown). */
@@ -105,6 +113,7 @@ class Service {
   /** Bus v2: the last state's Lock (`locked`). */
   bool locked() const { return locked_; }
   std::size_t pairedCount() const { return tokens_.size(); }
+  const Limits &limits() const { return lim_; }
   /** Changes when the code, the paired count or the pause changes (the host refreshes Settings). */
   std::uint64_t infoVersion() const { return infoVersion_; }
 
@@ -149,6 +158,7 @@ class Service {
   };
   struct Token {
     std::string value;
+    std::string id;       // round 2 S2-1: "p1", "p2", … (Settings' handle; the token itself never leaves C++)
     std::string bindKey;  // bus v2 (D49 R3): where it was paired from
     std::int64_t lastUsed = 0;
     Bucket bucket;
@@ -176,6 +186,7 @@ class Service {
   std::int64_t pairingUntil_ = 0;
   std::int64_t pausedUntil_ = 0;
   std::vector<Token> tokens_;
+  std::uint64_t nextTokenId_ = 1;
   std::map<std::string, IpEntry> ips_;
   std::uint64_t infoVersion_ = 1;
 

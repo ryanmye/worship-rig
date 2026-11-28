@@ -12,6 +12,7 @@
 //        v2reply <device> <json>  to one device                      or a server notice (from.device null)
 //        allow <device> <check> | deny | control | remove <device>   Settings › Remote (busv2-review S2)
 //        tier <device>            prints "tier <device> control|trusted|gone" (rig_remote_v2_tier, S6)
+//        unpair <pairing id>      a "basic" pairing (round 2 S2-1, rig_remote_remove_pairing)
 //        screenlock 0|1           the Mac's screen lock
 // Usage: rig-remote-dev --page app/remote/index.html [--bind 127.0.0.1] [--port N | --any-port]
 //        [--long-poll-ms N] [--ws-auth-ms N] [--v2]
@@ -109,6 +110,8 @@ int main(int argc, char **argv) {
       const auto sp = rest.find(' ');
       const int check = sp == std::string::npos ? -1 : std::atoi(rest.c_str() + sp + 1);
       if (!server.allowDevice(rest.substr(0, sp), check)) out("error allow refused");
+    } else if (line.rfind("unpair ", 0) == 0) {
+      if (!server.removePairing(line.substr(7))) out("error unpair refused");
     } else if (line.rfind("tier ", 0) == 0) {
       const auto t = server.deviceTier(line.substr(5));
       out("tier " + line.substr(5) + " " + (t ? v2::tierName(*t) : "gone"));

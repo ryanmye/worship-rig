@@ -159,14 +159,26 @@ Message parseMessage(std::string_view payload) {
       m.subOk = false;
     }
     if (m.subOk) m.kind = Kind::Sub;
-  } else if (m.t == "op") {
-    m.kind = Kind::Op;
-  } else if (m.t == "act") {
-    m.kind = Kind::Act;
+  } else if (m.t == "op" || m.t == "act") {
+    m.kind = m.t == "op" ? Kind::Op : Kind::Act;
+    const JVal *f = o.get(m.t == "op" ? "op" : "fn");
+    if (f && f->type == JVal::Str && f->str.size() <= 32) m.fn = f->str;
+    if (m.kind == Kind::Act && m.fn == "panic") {  // S2-2: the same PANIC as cmd panic, when it has no arguments
+      const JVal *a = o.get("args");
+      m.panicAct = !a || a->type == JVal::Null || (a->type == JVal::Arr && a->arr.empty());
+    }
   } else if (m.t == "ping") {
     m.kind = Kind::Ping;
   }
   return m;
+}
+
+bool heavyOp(const Message &m) {
+  static const char *const kHeavy[] = {"addSong",     "duplicateSong", "deleteSong",  "resetToFactory",
+                                       "addSetlist",  "deleteSetlist", "setChart",    "addFromBank",
+                                       "tryBankSong", "keepTrial",     "backFromTrial"};
+  if (m.kind != Kind::Op && m.kind != Kind::Act) return false;
+  return std::any_of(std::begin(kHeavy), std::end(kHeavy), [&](const char *h) { return m.fn == h; });
 }
 
 std::optional<std::string> gate(Tier tier, const Message &m, bool locked) {
@@ -180,9 +192,10 @@ std::optional<std::string> gate(Tier tier, const Message &m, bool locked) {
     case Kind::Cmd:
       if (tier != Tier::Trusted && locked && m.cmd != "panic") return std::string("locked");
       return std::nullopt;
-    case Kind::Get:  // busv2-review B1 / Q2: the Song bank list and previews are trusted-only (REMOTE-FULL §3.4)
+    case Kind::Get:  // busv2-review B1 / Q2: the Song bank list and previews are trusted-only (REMOTE-FULL §3.4);
+                     // round 2 S2-3: so is the Revert baseline song
       if (m.what == "snapshot") return std::nullopt;
-      if (m.what != "packs" && m.what != "bankSong") return std::string("invalid");
+      if (m.what != "packs" && m.what != "bankSong" && m.what != "baseline") return std::string("invalid");
       if (tier != Tier::Trusted) return std::string("not-trusted");
       return std::nullopt;
     default:
@@ -401,12 +414,13 @@ std::vector<std::string> Registry::expire() {
 
 bool Registry::admit(Device &d, const std::string &id, std::size_t bytes) {
   const std::int64_t t = now_();
-  while (!d.inflight.empty() && d.inflight.front().at <= t - lim_.inflightMs) {
+  while (!d.inflight.empty() && d.inflight.front().at <= t - lim_.inflightMs
+         && d.inflight.front().n < d.answeredUpTo) {  // N2-8: lost only if the page answered a later one
     d.inflightBytes -= d.inflight.front().bytes;
     d.inflight.pop_front();
   }
   if (d.inflight.size() >= lim_.inflightMax || d.inflightBytes + bytes > lim_.inflightBytes) return false;
-  d.inflight.push_back({id, bytes, t});
+  d.inflight.push_back({id, bytes, t, d.inflightNext++});
   d.inflightBytes += bytes;
   return true;
 }
@@ -415,6 +429,7 @@ void Registry::answered(Device &d, std::string_view id) {
   if (id.empty()) return;
   for (auto it = d.inflight.begin(); it != d.inflight.end(); ++it) {
     if (it->id == id) {
+      d.answeredUpTo = std::max(d.answeredUpTo, it->n);
       d.inflightBytes -= it->bytes;
       d.inflight.erase(it);
       return;
@@ -425,6 +440,10 @@ void Registry::answered(Device &d, std::string_view id) {
 void Registry::dropInflight(Device &d) {
   d.inflight.clear();
   d.inflightBytes = 0;
+}
+
+void Registry::dropAllInflight() {
+  for (Device &d : devices_) dropInflight(d);
 }
 
 bool Registry::take(Bucket &b, double perSec, double burst) {

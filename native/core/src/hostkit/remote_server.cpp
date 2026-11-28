@@ -154,6 +154,9 @@ struct Server::Client {
   // busv2-review B2.1: a base the device's snap bucket can't pay for yet: retried each turn until it can
   bool deferBase = false;
   std::optional<std::uint64_t> deferHave;
+  // round 2 N2-1: v2: messages over the per-address budget are refused, up to this much more, then the socket closes;
+  // v1: a PANIC over the per-IP budget still goes, from this socket's own PANIC allowance
+  v2::Bucket overIp, panicIp;
 };
 
 Server::Server(ServerHooks hooks, Limits limits, ServerTimeouts timeouts, Service::NowMs now, Service::Random random)
@@ -330,6 +333,8 @@ void Server::clearState() {
     std::lock_guard<std::mutex> g(mu_);
     svc_.clearState();
     feed_.clear();  // bus v2: the next page starts its own seq; nothing of this one's is a base any more
+    registry_.dropAllInflight();  // round 2 N2-8: the new page will answer nothing the old one was given
+    headWarned_ = false;
   }
   subsResend_ = true;  // …and the next page's remote-host must learn which meters remotes read
   needReset_ = true;   // B2.2: the old page will never answer its `need`: the new one is asked at once
@@ -407,6 +412,15 @@ std::string Server::infoJson() {
     j += all.empty() ? std::string("null") : card(all.front());
     j += ",\"requests\":[";  // busv2-review S2: Settings lists every request (with its address), not one card
     for (std::size_t i = 0; i < all.size(); ++i) j += (i ? "," : "") + card(all[i]);
+    j += "],\"basic\":[";  // round 2 S2-1: pairings that never said hello (the basic page): listed, Removable
+    bool first = true;
+    const std::int64_t now = nowMs();
+    for (const Service::TokenInfo &t : svc_.tokenInfos()) {
+      if (registry_.byToken(t.token)) continue;
+      j += std::string(first ? "" : ",") + "{\"id\":" + quote(t.id) + ",\"address\":" + quote(t.address)
+           + ",\"usedSec\":" + std::to_string(std::max<std::int64_t>(0, now - t.lastUsed) / 1000) + "}";
+      first = false;
+    }
     j += "]";
   }
   if (!url.empty()) {
@@ -502,7 +516,7 @@ void Server::loopOnce() {
         needAskedAt_ = t;
         needOutstanding_ = true;
         std::lock_guard<std::mutex> g(mu_);
-        v2Pending_.push_back({"", "{\"device\":null}", "{\"t\":\"need\",\"what\":\"snapshot\"}"});
+        v2Pending_.push_back({"", "{\"device\":null}", "{\"t\":\"need\",\"what\":\"snapshot\"}", false});
       }
     }
     for (auto &c : clients_) {
@@ -537,11 +551,15 @@ void Server::loopOnce() {
       cmds.swap(pending_);
       // busv2-review S6: `from` is stamped now, from the registry, under the same lock as Make control / Remove: a
       // device message queued before one of those goes out with the tier it has now (or not at all: removed)
-      for (PageMsg &m : v2Pending_) {
-        if (m.device.empty()) {
-          v2msgs.emplace_back(std::move(m.from), std::move(m.msg));
-        } else if (const v2::Device *d = registry_.byId(m.device)) {
-          v2msgs.emplace_back(v2From(*d), std::move(m.msg));
+      // round 2 N2-7: PANIC goes to the page ahead of everything queued with it
+      for (int pass = 0; pass < 2; ++pass) {
+        for (PageMsg &m : v2Pending_) {
+          if (m.panic != (pass == 0)) continue;
+          if (m.device.empty()) {
+            v2msgs.emplace_back(std::move(m.from), std::move(m.msg));
+          } else if (const v2::Device *d = registry_.byId(m.device)) {
+            v2msgs.emplace_back(v2From(*d), std::move(m.msg));
+          }
         }
       }
       v2Pending_.clear();
@@ -780,12 +798,14 @@ void Server::onHttp(Client &c) {
   }
   if (p == "/api/pair") {
     PairResult r;
-    // busv2-review S1 (v2 on only; off, D45's plain LRU): a new pairing never evicts a trusted device or a token with
-    // an open socket. clients_ is this thread's.
+    // busv2-review S1 (v2 on only; off, D45's plain LRU): a new pairing never evicts a trusted device or a v2 device
+    // with an open socket. Round 2 S2-1: only those: a basic-page token (no hello, so no device Settings could list
+    // or Remove) stays LRU-evictable, socket or not, so code holders can't fill every slot and lock pairing out.
+    // clients_ is this thread's.
     std::vector<std::string> live;
     if (v2On_.load()) {
       for (const auto &o : clients_) {
-        if (!o->dead && !o->closing && ((o->ws && o->authed) || o->polling)) live.push_back(o->token);
+        if (!o->dead && !o->closing && o->v2) live.push_back(o->token);
       }
     }
     {
@@ -885,6 +905,11 @@ void Server::onWs(Client &c) {
         {
           std::lock_guard<std::mutex> g(mu_);
           allowed = svc_.allowRequest(c.ip);
+          // round 2 N2-1: an authed phone's PANIC is not lost to its own per-IP budget: over it, PANIC still goes
+          // from the socket's own allowance (5/s, burst 10; the Service coalesces queued PANICs anyway)
+          if (!allowed && c.authed && ev.payload.size() <= 1024 && stringField(ev.payload, "cmd") == "panic") {
+            allowed = registry_.take(c.panicIp, 5, 10);
+          }
         }
         if (!allowed) return wsClose(c, 1008, "rate-limited");
         if (c.authed && v2On_.load() && ev.payload.find("\"t\"") != std::string::npos) {
@@ -1017,7 +1042,17 @@ std::string Server::v2From(const v2::Device &d) const {
 bool Server::publishV2(std::string_view json) {
   if (!v2On_.load() || !running_.load()) return false;
   const v2::Feed::Published p = feed_.classify(json);  // reads only the limits, which never change while running
-  if (p.type == v2::Feed::Type::Bad) return false;
+  if (p.type == v2::Feed::Type::Bad) {
+    // round 2 N2-6: a snap / patch whose head is not `{"t":…,"seq":n,` is refused; tell the page once (its console)
+    const std::string_view head = json.substr(0, 64);
+    const bool feedType = head.find("\"snap\"") != std::string_view::npos
+                          || head.find("\"patch\"") != std::string_view::npos;
+    if (feedType && !headWarned_.exchange(true)) {
+      std::lock_guard<std::mutex> g(mu_);
+      v2Pending_.push_back({"", "{\"device\":null}", "{\"t\":\"refused\",\"what\":\"publish\"}", false});
+    }
+    return false;
+  }
   OutItem it;
   it.json = std::string(json);
   it.seq = p.seq;
@@ -1151,6 +1186,28 @@ bool Server::removeDevice(const std::string &device) {
   return ok;
 }
 
+bool Server::removePairing(const std::string &pairingId) {
+  bool ok;
+  {
+    std::lock_guard<std::mutex> g(mu_);
+    const std::string tok = svc_.removeTokenById(pairingId);
+    ok = !tok.empty();
+    if (ok) {
+      if (const v2::Device *d = registry_.byToken(tok)) {  // it said hello meanwhile: the device goes too
+        const std::string id = d->id;
+        registry_.remove(id);
+        purgePending(id);
+      }
+      ended_[tok] = "removed";  // S5: the sweep tells a v2 socket why; a v1 socket gets 4001 as before
+    }
+  }
+  if (ok) {
+    wake();
+    notifyInfo();
+  }
+  return ok;
+}
+
 /** Drop queued page messages of `device` ("" = of every device). Under mu_. */
 void Server::purgePending(const std::string &device) {
   v2Pending_.erase(std::remove_if(v2Pending_.begin(), v2Pending_.end(),
@@ -1236,7 +1293,7 @@ bool Server::v2Base(Client &c, std::optional<std::uint64_t> have, bool deferIfLi
     const v2::V2Limits &L = v2lim_;
     std::optional<std::vector<const std::string *>> a;
     if (have) a = feed_.after(*have);
-    std::size_t total = 0;
+    std::size_t total = feed_.ctl().size();  // round 2 S2-3: the ctl goes with a catch-up too, so it counts
     if (a) {
       for (const std::string *p : *a) total += p->size();
     }
@@ -1360,18 +1417,24 @@ void Server::v2Message(Client &c, const std::string &payload) {
     };
     // N2: no state yet (a reloaded page) counts as locked for control: the Lock is unknown
     const bool locked = svc_.locked() || screenLocked_ || !svc_.hasState();
+    const bool panic = m.isPanic();  // cmd panic, or (round 2 S2-2) act panic: the same PANIC
     if (!d) {
       verdict = Unpaired;
       byeWhy = endedReason(c.token, "not-paired");
-    } else if (!ipAllowed() || !registry_.take(d->any, L.anyPerSec, L.anyBurst)) {
+    } else if (!registry_.take(d->any, L.anyPerSec, L.anyBurst)) {
       verdict = Flood;
+    } else if (!panic && !ipAllowed()) {
+      // round 2 N2-1: over the per-address budget a message is refused, not the socket closed, so the device's own
+      // traffic (a page sends `sub` as it reads) can never take its PANIC with it; PANIC skips this ceiling. Past
+      // twice the budget it closes (the overflow bucket), as v1 does at once.
+      if (registry_.take(c.overIp, svc_.limits().reqRatePerSec, svc_.limits().reqBurst)) ackErr = "rate-limited";
+      else verdict = Flood;
     } else if (payload.size() > L.bigMessage && !registry_.take(d->big, L.bigPerSec, L.bigBurst)) {
       ackErr = "rate-limited";
     } else if (auto gerr = v2::gate(d->tier, m, locked)) {
       ackErr = *gerr;
     } else {
       bool forward = false;
-      const bool panic = m.kind == v2::Kind::Cmd && m.cmd == "panic";
       switch (m.kind) {
         case v2::Kind::Ping:
           sends.push_back("{\"t\":\"pong\"}");
@@ -1422,8 +1485,16 @@ void Server::v2Message(Client &c, const std::string &payload) {
         }
         case v2::Kind::Op:
         case v2::Kind::Act:
-          if (registry_.take(d->op, L.opPerSec, L.opBurst)) forward = true;
-          else ackErr = "rate-limited";
+          if (panic) {  // S2-2: act panic is PANIC: its own bucket, never the op bucket or the in-flight cap
+            if (registry_.take(d->panic, L.panicPerSec, L.panicBurst)) forward = true;
+            else ackErr = "rate-limited";
+          } else if (!registry_.take(d->op, L.opPerSec, L.opBurst)) {
+            ackErr = "rate-limited";
+          } else if (v2::heavyOp(m) && !registry_.take(d->heavy, L.heavyPerSec, L.heavyBurst)) {
+            ackErr = "rate-limited";  // N2-7: library-sized work, 2/s
+          } else {
+            forward = true;
+          }
           break;
         default:
           ackErr = "invalid";
@@ -1435,7 +1506,7 @@ void Server::v2Message(Client &c, const std::string &payload) {
         forward = false;  // B2.5: the page has not answered enough of this device's messages yet
         ackErr = "rate-limited";
       }
-      if (forward) v2Pending_.push_back({d->id, "", m.json});  // S6: `from` at hand-out; N3: what the gate read
+      if (forward) v2Pending_.push_back({d->id, "", m.json, panic});  // S6: `from` at hand-out; N3: as parsed
     }
   }
   if (verdict == Unpaired) return v2Bye(c, byeWhy);
@@ -1460,7 +1531,7 @@ void Server::v2UpdateSubs() {
   if (u == subsSent_ && !(resend && u.any())) return;
   subsSent_ = u;
   std::lock_guard<std::mutex> g(mu_);
-  v2Pending_.push_back({"", "{\"device\":null}", v2::subsJson(u)});
+  v2Pending_.push_back({"", "{\"device\":null}", v2::subsJson(u), false});
 }
 
 // ---- addresses and QR

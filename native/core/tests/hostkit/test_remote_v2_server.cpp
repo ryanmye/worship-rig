@@ -857,7 +857,7 @@ TEST_SUITE("hostkit-remote-v2-review") {
     CHECK(!f.pageWait("\"o12\"").second.empty());
     w.send(R"({"t":"op","id":"o13","op":"set","path":"songs.a.name","value":1})");
     CHECK(!w.waitFor("\"o13\",\"ok\":false,\"error\":\"rate-limited\"").empty());
-    f.advance(lim.inflightMs);  // a page that never answers: the entries stop counting
+    f.advance(lim.inflightMs);  // o0..o2 were handed out before o3, which was answered: lost, no longer counted
     w.send(R"({"t":"op","id":"o14","op":"set","path":"songs.a.name","value":1})");
     CHECK(!f.pageWait("\"o14\"").second.empty());
     // an op without an id: nothing could answer it, so it never reaches the page
@@ -870,7 +870,8 @@ TEST_SUITE("hostkit-remote-v2-review") {
     V2Fixture f(true, v2::V2Limits{}, true);
     Ws w(f.port(), f.token());
     liveDevice(f, w);
-    for (int i = 0; i < 80; ++i) {
+    // round 2 N2-1: past the budget messages are refused; past twice the budget the socket closes
+    for (int i = 0; i < 150; ++i) {
       w.send(R"({"t":"ping"})");
       if (i % 20 == 19) w.pump(5);
     }
@@ -1108,5 +1109,223 @@ TEST_SUITE("hostkit-remote-v2-review") {
     CHECK(!w.waitFor("\"c2\",\"ok\":false,\"error\":\"locked\"").empty());
     w.send(R"({"t":"cmd","id":"c3","cmd":"panic"})");
     CHECK(!f.pageWait("\"c3\"").second.empty());
+  }
+}
+
+// ---- busv2-review round 2 (REVIEW-2.md; PoCs in /home/claude/scratch/busv2-review/round2/poc2.cpp)
+
+namespace {
+bool canDial(std::uint16_t port, const char *from) {
+  const int fd = dial(port, from);
+  if (fd < 0) return false;
+  close(fd);
+  return true;
+}
+std::string pairBody(V2Fixture &f) {
+  const std::string body = "{\"code\":\"" + f.code() + "\"}";
+  return "POST /api/pair HTTP/1.1\r\nHost: 127.0.0.1:8450\r\nContent-Type: application/json\r\nContent-Length: "
+         + std::to_string(body.size()) + "\r\n\r\n" + body;
+}
+}  // namespace
+
+TEST_SUITE("hostkit-remote-v2-review2") {
+  TEST_CASE("S2-1: basic-page tokens never lock pairing out; Settings lists them and Removes them") {
+    V2Fixture f(true, v2::V2Limits{}, true);
+    if (!canDial(f.port(), "127.0.0.2") || !canDial(f.port(), "127.0.0.3")) {
+      MESSAGE("no 127.0.0.2 / 127.0.0.3 here: skipped");
+      return;
+    }
+    std::vector<std::unique_ptr<Ws>> held;
+    const char *ips[] = {"127.0.0.2", "127.0.0.3"};
+    for (int i = 0; i < 8; ++i) {  // 8 pairings holding v1 WebSockets, no hello (4 sockets per address)
+      f.advance(1000);
+      const char *ip = ips[i / 4];
+      held.push_back(std::make_unique<Ws>(f.port(), f.token(ip), ip));
+      REQUIRE(!held.back()->waitFor("\"ready\"").empty());
+    }
+    const std::string info = f.server.infoJson();
+    CHECK(info.find("\"devices\":[]") != std::string::npos);
+    const auto b = info.find("\"basic\":[");
+    REQUIRE(b != std::string::npos);
+    CHECK(info.find("{\"id\":\"p1\",\"address\":\"127.0.0.2\"", b) != std::string::npos);
+    CHECK(info.find("{\"id\":\"p8\",\"address\":\"127.0.0.3\"", b) != std::string::npos);
+    // Ryan's phone pairs: the least recently used basic token goes (D45), its socket closes 4001
+    f.advance(1000);
+    const std::string r = httpOnce(f.port(), pairBody(f));
+    CHECK(r.find("{\"token\":\"") != std::string::npos);
+    held[0]->pump(300);
+    REQUIRE(!held[0]->closes.empty());
+    CHECK(held[0]->closes[0] == 4001);
+    // Settings › Remote › Remove on a basic pairing
+    CHECK(f.server.removePairing("p2"));
+    CHECK_FALSE(f.server.removePairing("p2"));
+    held[1]->pump(300);
+    REQUIRE(!held[1]->closes.empty());
+    CHECK(held[1]->closes[0] == 4001);
+    CHECK(f.server.infoJson().find("{\"id\":\"p2\"") == std::string::npos);
+    // a basic pairing that says hello becomes a listed device and leaves "basic"
+    f.advance(5000);
+    held[2]->send(R"({"t":"hello","v":2,"name":"Band phone"})");
+    REQUIRE(!held[2]->waitFor("\"welcome\"").empty());
+    const std::string after = f.server.infoJson();
+    CHECK(after.find("\"name\":\"Band phone\"") != std::string::npos);
+    CHECK(after.find("{\"id\":\"p3\"") == std::string::npos);
+  }
+
+  TEST_CASE("S2-2 / N2-7: act panic is PANIC: past a full in-flight cap and the op bucket, ahead of queued ops") {
+    v2::V2Limits lim;
+    lim.inflightMax = 4;
+    lim.opBurst = 6;
+    lim.opPerSec = 1;
+    V2Fixture f(true, lim, true);
+    Ws w(f.port(), f.token());
+    liveDevice(f, w);
+    makeTrusted(f, w, "d1");
+    for (int i = 0; i < 6; ++i) {
+      w.send("{\"t\":\"op\",\"id\":\"o" + std::to_string(i) + "\",\"op\":\"set\",\"path\":\"songs.a.n\",\"value\":1}");
+    }
+    CHECK(!w.waitFor("\"o5\",\"ok\":false,\"error\":\"rate-limited\"").empty());  // the cap is full; so is the bucket
+    CHECK(f.pageCount("\"op\":\"set\"") == 4);
+    w.send(R"({"t":"act","id":"ap","fn":"panic","args":[]})");
+    w.send(R"({"t":"act","fn":"panic"})");  // no id: PANIC goes anyway
+    w.send(R"({"t":"cmd","id":"cp","cmd":"panic"})");
+    CHECK(!f.pageWait("\"ap\"").second.empty());
+    CHECK(!f.pageWait("\"cp\"").second.empty());
+    CHECK(f.pageCount("\"fn\":\"panic\"") == 2);
+    w.send(R"({"t":"act","id":"ap2","fn":"panic","args":[1]})");  // with arguments it is an ordinary act
+    CHECK(!w.waitFor("\"ap2\",\"ok\":false,\"error\":\"rate-limited\"").empty());
+    // a PANIC sent behind queued ops reaches the page first (one write, one server turn)
+    REQUIRE(f.server.replyV2("d1", R"({"t":"ack","id":"o0","ok":true})"));
+    REQUIRE(f.server.replyV2("d1", R"({"t":"ack","id":"o1","ok":true})"));
+    f.advance(4000);  // the op bucket: 4 more
+    std::string burst = frame(R"({"t":"op","id":"q1","op":"set","path":"songs.a.n","value":1})")
+                        + frame(R"({"t":"op","id":"q2","op":"set","path":"songs.a.n","value":1})")
+                        + frame(R"({"t":"cmd","id":"cq","cmd":"panic"})");
+    sendAll(w.fd, burst);
+    std::size_t at = 0;
+    REQUIRE(!f.pageWait("\"cq\"", 2000, &at).second.empty());
+    std::lock_guard<std::mutex> g(f.mu);
+    std::size_t iq = 0, ic = 0;
+    for (std::size_t i = 0; i < f.page.size(); ++i) {
+      if (f.page[i].second.find("\"q1\"") != std::string::npos) iq = i;
+      if (f.page[i].second.find("\"cq\"") != std::string::npos) ic = i;
+    }
+    REQUIRE(iq > 0);
+    CHECK(ic < iq);
+  }
+
+  TEST_CASE("S2-3: a free catch-up counts the ctl: hellos with have=latest don't re-send a big ctl each time") {
+    V2Fixture f(true, v2::V2Limits{}, true);
+    Ws w(f.port(), f.token());
+    liveDevice(f, w);
+    REQUIRE(f.server.publishV2("{\"t\":\"ctl\",\"seq\":1,\"big\":\"" + std::string(200000, 'c') + "\"}"));
+    REQUIRE(!w.waitFor("\"t\":\"ctl\"").empty());
+    const std::size_t before = w.count("\"t\":\"ctl\"");
+    for (int i = 0; i < 50; ++i) {
+      w.send(R"({"t":"hello","v":2,"have":1})");
+      if (i % 10 == 9) w.pump(10);
+    }
+    w.pump(300);
+    CHECK(w.count("\"t\":\"ctl\"") - before == 0);  // the snap token went on the first base
+    f.advance(5000);
+    w.pump(300);
+    CHECK(w.count("\"t\":\"ctl\"") - before == 1);  // one deferred base, then nothing
+    // a small ctl: the catch-up stays free
+    REQUIRE(f.server.publishV2(R"({"t":"ctl","seq":1,"x":1})"));
+    w.pump(100);
+    const std::size_t small = w.count("\"t\":\"ctl\"");
+    w.send(R"({"t":"hello","v":2,"have":1})");
+    w.pump(300);
+    CHECK(w.count("\"t\":\"ctl\"") == small + 1);
+    // the baseline song is a trusted get (remote-host serves it), not in the ctl
+    w.send(R"({"t":"get","id":"b1","what":"baseline"})");
+    CHECK(!w.waitFor("\"b1\",\"ok\":false,\"error\":\"not-trusted\"").empty());
+  }
+
+  TEST_CASE("N2-1: PANIC is never lost to the phone's own per-IP budget (v2 and v1)") {
+    V2Fixture f(true, v2::V2Limits{}, true);
+    Ws w(f.port(), f.token());
+    liveDevice(f, w);
+    for (int i = 0; i < 70; ++i) {
+      w.send(std::string(R"({"t":"sub","meters":{"out":)") + (i % 2 ? "true" : "false") + "}}");
+      if (i % 10 == 9) w.pump(5);
+    }
+    w.send(R"({"t":"cmd","id":"p1","cmd":"panic"})");
+    CHECK(!f.pageWait("\"p1\"").second.empty());
+    w.pump(200);
+    CHECK(w.closes.empty());
+    // v1: the budget spent on HTTP (a polling page), then PANIC on the WebSocket still goes; anything else closes
+    V2Fixture g(true, v2::V2Limits{}, true);
+    Ws v(g.port(), g.token());
+    REQUIRE(!v.waitFor("\"ready\"").empty());
+    for (int i = 0; i < 60; ++i) httpOnce(g.port(), "GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.1:8450\r\n\r\n");
+    v.send(R"({"cmd":"panic","id":"v1"})");
+    CHECK(!v.waitFor("\"id\":\"v1\",\"ok\":true").empty());
+    {
+      std::lock_guard<std::mutex> lk(g.mu);
+      CHECK(std::any_of(g.busCommands.begin(), g.busCommands.end(),
+                        [](const std::string &c) { return c.find("\"panic\"") != std::string::npos; }));
+    }
+    v.send(R"({"cmd":"nextSong","id":"v2"})");
+    v.pump(300);
+    REQUIRE(!v.closes.empty());
+    CHECK(v.closes[0] == 1008);
+  }
+
+  TEST_CASE("N2-7: library-sized ops have their own bucket (4, then 2/s); small ones are not held back by it") {
+    V2Fixture f(true, relaxed(), true);
+    Ws w(f.port(), f.token());
+    liveDevice(f, w);
+    makeTrusted(f, w, "d1");
+    for (int i = 0; i < 10; ++i) {
+      w.send("{\"t\":\"op\",\"id\":\"h" + std::to_string(i) + "\",\"op\":\"duplicateSong\",\"args\":[\"a\"]}");
+    }
+    CHECK(!w.waitFor("\"h9\",\"ok\":false,\"error\":\"rate-limited\"").empty());
+    CHECK(f.pageCount("duplicateSong") == 4);
+    w.send(R"({"t":"act","id":"k1","fn":"keepTrial","args":[]})");
+    CHECK(!w.waitFor("\"k1\",\"ok\":false,\"error\":\"rate-limited\"").empty());
+    w.send(R"({"t":"op","id":"s1","op":"set","path":"songs.a.name","value":"x"})");
+    CHECK(!f.pageWait("\"s1\"").second.empty());
+    f.advance(1000);
+    for (int i = 10; i < 14; ++i) {
+      w.send("{\"t\":\"op\",\"id\":\"h" + std::to_string(i) + "\",\"op\":\"addSong\",\"args\":[null,{}]}");
+    }
+    CHECK(!w.waitFor("\"h13\",\"ok\":false,\"error\":\"rate-limited\"").empty());
+    CHECK(f.pageCount("\"addSong\"") == 2);
+  }
+
+  TEST_CASE("N2-8: a page that answers nothing never gets more than the cap, across expiries; a new page resets") {
+    V2Fixture f(true, relaxed(), true);
+    Ws w(f.port(), f.token());
+    liveDevice(f, w);
+    makeTrusted(f, w, "d1");
+    auto ops = [&](int from, int to) {
+      for (int i = from; i < to; ++i) {
+        w.send("{\"t\":\"op\",\"id\":\"o" + std::to_string(i)
+               + "\",\"op\":\"set\",\"path\":\"songs.a.n\",\"value\":1}");
+        if (i % 10 == 9) w.pump(5);
+      }
+      w.pump(200);
+    };
+    ops(0, 40);
+    CHECK(f.pageCount("\"op\":\"set\"") == 32);
+    f.advance(10001);
+    ops(40, 80);
+    f.advance(10001);
+    ops(80, 120);
+    CHECK(f.pageCount("\"op\":\"set\"") == 32);
+    f.server.clearState();  // a new page will answer nothing the old one was given
+    f.server.publishState(busState(false));
+    ops(120, 130);
+    CHECK(f.pageCount("\"op\":\"set\"") == 42);
+  }
+
+  TEST_CASE("N2-6: a snap / patch without its head is refused, and the page is told once") {
+    V2Fixture f;
+    CHECK_FALSE(f.server.publishV2(R"({"seq":1,"t":"snap","lib":{}})"));
+    CHECK_FALSE(f.server.publishV2(R"({"seq":2,"t":"patch","set":[]})"));
+    CHECK(!f.pageWait("\"t\":\"refused\"").second.empty());
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    CHECK(f.pageCount("\"refused\"") == 1);
   }
 }

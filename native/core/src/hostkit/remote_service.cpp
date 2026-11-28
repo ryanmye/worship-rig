@@ -233,6 +233,7 @@ PairResult Service::pair(const std::string &ip, std::string_view code, const std
   }
   Token tok;
   tok.value = randomToken();
+  tok.id = "p" + std::to_string(nextTokenId_++);
   tok.bindKey = bindKey.empty() ? ip : bindKey;
   tok.lastUsed = t;
   tok.bucket.tokens = lim_.cmdBurst;
@@ -270,6 +271,21 @@ std::vector<std::string> Service::tokens() const {
   std::vector<std::string> out;
   for (const Token &t : tokens_) out.push_back(t.value);
   return out;
+}
+
+std::vector<Service::TokenInfo> Service::tokenInfos() const {
+  std::vector<TokenInfo> out;
+  for (const Token &t : tokens_) out.push_back({t.id, t.value, t.bindKey, t.lastUsed});
+  return out;
+}
+
+std::string Service::removeTokenById(std::string_view id) {
+  const auto it = std::find_if(tokens_.begin(), tokens_.end(), [&](const Token &t) { return t.id == id; });
+  if (it == tokens_.end()) return {};
+  std::string tok = it->value;
+  tokens_.erase(it);
+  ++infoVersion_;
+  return tok;
 }
 
 bool Service::removeToken(std::string_view token) {
