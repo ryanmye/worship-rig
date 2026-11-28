@@ -215,6 +215,26 @@ TEST_SUITE("outputs-skeptic") {
     CHECK(dr <= 1e-5);
   }
 
+  TEST_CASE("N1: a bank a prepared song needs is not removed before its commit (unused + quiet meanwhile)") {
+    Eng e(4);
+    std::vector<std::vector<float>> o;
+    e.start();
+    e.song(patch2("", "2"));
+    notes(e, 0.05, 0.3);
+    e.render(static_cast<std::size_t>(std::lround(1.0 * kSr / 128)) * 128, o);
+    e.song(patch2("", ""));  // Out 3-4 unused: its removal check is armed
+    const std::string r = e.call(R"({"v":1,"op":"prepare","id":3,"patch":)" + patch2("", "2") + "}");
+    e.render(static_cast<std::size_t>(std::lround(15.0 * kSr / 128)) * 128, o);  // quiet for long
+    CHECK(contains(e.call(R"({"v":1,"op":"get","what":"state","id":9})"), R"("banks":[2])"));
+    const std::size_t p = r.find("\"token\":");
+    REQUIRE(p != std::string::npos);
+    e.call(R"({"v":1,"op":"commit","id":4,"token":)" + std::to_string(std::strtol(r.c_str() + p + 8, nullptr, 10)) +
+           "}");
+    e.song(patch2("", ""));  // and once nothing wants it, it goes
+    e.render(static_cast<std::size_t>(std::lround(15.0 * kSr / 128)) * 128, o);
+    CHECK(contains(e.call(R"({"v":1,"op":"get","what":"state","id":9})"), R"("banks":[])"));
+  }
+
   TEST_CASE("F2: a reused layer moved to Out 3-4 by the next song leaves its held note ringing out on Main") {
     Eng e(4);
     std::vector<std::vector<float>> o;

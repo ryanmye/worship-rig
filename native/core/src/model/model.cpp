@@ -315,7 +315,10 @@ std::uint32_t Model::prepare(PatchSpec &&patch) {
   // INTERFACE-CHANGE(OUT) D42: the FX bank of every pair the new song uses exists before its commit, so the commit's
   // FX moves (return gains, delay, lofi, master) reach the bank exactly as they reach the primaries
   for (int i = 0; i < kMaxSlots; ++i)
-    if (const unsigned p = effectivePair(patch.slots[i].output)) provisionBank(p, -1.0);
+    if (const unsigned p = effectivePair(patch.slots[i].output)) {
+      preparedWant_[p] = true;  // out-skeptic N1: until a commit, the bank's removal check keeps it
+      provisionBank(p, -1.0);
+    }
   return sg_->prepare(std::move(patch), nextToken_++);  // T13: model/song.cpp
 }
 
@@ -323,6 +326,7 @@ bool Model::commit(std::uint32_t token, double when) {
   const std::string oldBend = sg_->routing().bendMode;  // T14
   if (!sg_->commit(token, when)) return false;  // T13: model/song.cpp (stats, global units, services' onCommit)
   perf_->afterCommit(oldBend, when);            // T14: neutral bend, FX wheels, drone songChanged, pedal swell
+  for (bool &w : preparedWant_) w = false;      // out-skeptic N1: the committed song's routing decides now
   applyOutputs(when);  // INTERFACE-CHANGE(OUT) D42: the new strips' output pairs (+ their FX banks) at `when`
   sink_.setSlotCount(static_cast<std::uint32_t>(active_.slotCount));  // W3A T00c O2: rig_meters (was the bridge's)
   return true;

@@ -187,7 +187,8 @@ void Model::scheduleBankCheck(unsigned pair) {
   sink_.at(now() + 0.5, [this, pair, gen](double) {
     bankCheckArmed_[pair] = false;
     if (!bankOn_[pair] || gen != bankGen_[pair]) return;
-    bool used = effectivePair(dronePair_) == pair;
+    // out-skeptic N1: a prepared song that plays there keeps it (else its commit would build it again, mid-ramp)
+    bool used = effectivePair(dronePair_) == pair || preparedWant_[pair];
     for (int i = 0; i < kMaxSlots && !used; ++i) used = effectivePair(active_.slots[i].output) == pair;
     if (used) return;
     // quiet = 0.5 s below 1e-6 (the tails have rung out; a retiring strip still sounding keeps it on)

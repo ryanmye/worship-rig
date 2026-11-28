@@ -295,6 +295,7 @@ class Model {
   unsigned bankOnly_ = 0;
   std::uint64_t bankGen_[kOutputPairs] = {};
   bool bankCheckArmed_[kOutputPairs] = {};
+  bool preparedWant_[kOutputPairs] = {};  // out-skeptic N1: pairs a prepared (not yet committed) song plays on
   std::string outWarned_;
   std::map<std::uint32_t, double> fxParamLast_;  // FX primaries' params: the value last sent (paramTarget key)
   std::uint32_t bankMissed_ = 0;  // owned FX payloads a bank could not copy (Owned::cloneForCopy null)
