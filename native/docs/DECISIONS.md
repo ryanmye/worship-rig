@@ -733,3 +733,65 @@ Answers to the U1 builder's questions (UI6-U1 review O1/O2):
 - It copies the SL88, MainStage's Velocity Processor, PianoTuner and Kawai VPC / VelPro.
 - It is controller-side, with no engine change. It runs after lane KBD.
 
+
+## D49: The full remote is a web page served by the Mac, with two trust levels (Ryan, 2026-11-28; tier 1, answered)
+- **The native iPhone app is dropped** "at least until we decide to register on app store". The remote is a web page
+  the Mac serves, for phones and laptops ("we could use this even on a laptop"); one app if it is ever native. It
+  takes D30's slot and D40's priority (browser remote > iPhone remote); the D34 basic page stays for old phones.
+- **Connections:** Wi-Fi first; the Mac's hotspot and USB later.
+- **Scope:** "probably everything, maybe even including instrument sliders and ability to edit instruments",
+  "basically everything the app has that is convenient to edit remotely", with a "selection menu to jump around to
+  control different things", and "write notes and import charts". No sound processing on the remote.
+- **Edits are live, with Revert:** one shared per-song Revert (Perform's Revert snapshot), no per-device revert; the
+  Mac shows "Edited from <device>". (Issue #1, Ryan's (b); "undo the last edit from this device" can come later.)
+- **Two trust levels.** Code pairing = control: D34's set (song and snapshot Previous / Next, drone on / off, PANIC);
+  Lock blocks all but PANIC. An extra step where someone at the Mac clicks Allow in Settings › Remote = trusted: edit
+  and control, also while the Mac is locked (Perform Lock and the screen lock).
+- **Trust is per service and never saved:** it ends on quit, remote off, Forget or Remove, and can be dropped back to
+  control in the middle of a service.
+- **The Mac is kept awake** (a power assertion) while the remote is on.
+- **Meters, level 1:** a meter + spectrum feed: per-slot and master levels for the Mixer and the EQ's live spectrum
+  behind the eq-keyboard curve, ≤ 15 Hz, quantised, a few KB/s, only while a module that shows it is open; control
+  and trusted devices may both read it.
+- **No audio streaming** to the remote (Ryan: "we don't need 2").
+- Accepted defaults (Ryan, 2026-11-28, accepted defaults: "looks good" on the plan):
+  - O1: control is exactly D34's set (no pick-a-song, Cue / Go, snapshot chip, Fade out or master). It could widen
+    later.
+  - O2: control devices read the whole library read-only (charts, notes, setlists).
+  - O3: the full page needs iOS / iPadOS 17.5+ (Safari 17.5, `light-dark()`); older browsers get `/basic/`.
+  - O4: a device whose Wi-Fi address changes pairs again (and needs Allow again).
+- Plan: `native/docs/lanes/REMOTE-FULL.md`. Effort ≈ 22 agent-days [E] for the remote, plus N5 and N7, which the
+  remote session also owns (orchestrator's split on #1); N5's keep-awake and N7's popover share the remote's bus hub.
+
+Tier 2 (remote lane, Claude's proposals; each is one line in REMOTE-FULL.md):
+- R1 (remote lane, tier 2, Claude's proposal): the remote mounts the v6 views only (2.0's UI, D22), not H-v2.
+- R2 (remote lane, tier 2, Claude's proposal): Allow shows a 2-digit check number on the device and in Settings; only
+  Swift's `rig_remote_allow` raises a tier, from that click; no bus message can.
+- R3 (remote lane, tier 2, Claude's proposal; O4 accepted by Ryan): a token is bound to the address it paired from
+  (IPv6: its /64).
+- R4 (remote lane, tier 2, Claude's proposal; O2 accepted by Ryan): every paired device gets a read-only mirror of
+  the library.
+- R5 (remote lane, tier 2, Claude's proposal): v6 Perform takes `ctx.baseline`, so the Mac's Revert snapshot is the
+  one every screen shows and Revert runs on the Mac.
+- R6 (remote lane, tier 2, Claude's proposal): "Edited from <device>" is a toast at most once per device per song per
+  30 s, plus a line under Revert until Revert or a song change.
+- R7 (remote lane, tier 2, Claude's proposal, shaping Ryan's level 1): the feed copies the bridge's meter path: the
+  remote's engine facade has `analyserL/R` / `slotLevel` like `BridgeEngine`'s, a read subscribes, 2 s unread drops
+  it; Uint8 levels in 0.5 dB steps, a 96-band log spectrum; ≈ 1–3 KB/s per device; dropped, never queued, under
+  back-pressure.
+- R8 (remote lane, tier 2, Claude's proposal): limits: control 4 KB messages and 10 cmd/s; trusted 256 KB and 40 ops/s;
+  PANIC its own bucket; snapshots ≤ ~3 MB down.
+- R9 (remote lane, tier 2, Claude's proposal): Mac-only: every DEVICE_LOCAL_SETTINGS key, audio / MIDI / keyboards /
+  touch calibration / MIDI Learn, folders, library import and restore, backups, the Mac category, Settings › Remote.
+- R10 (remote lane, tier 2, Claude's proposal; O3 accepted by Ryan): `/` detects the browser: Safari 17.5+
+  (light-dark) gets `/full/`, older gets `/basic/`; no flattened-CSS build for now.
+- R11 (remote lane, tier 2, Claude's proposal): the phone's module switcher is CSS over the mounted v6 views (no
+  forked views); PANIC sits in a fixed header on every module.
+- R12 (remote lane, tier 2, Claude's proposal): control devices are blocked by the Mac's screen lock like Perform Lock
+  (only PANIC); trusted bypasses both.
+- R13 (remote lane, tier 2, Claude's proposal): theme, light mode, colour-blind colours, chart prefs, module order and
+  the Perform / Edit switch are the remote device's own and never write the Mac's settings.
+- R14 (remote lane, tier 2): phone Edit shows a friendly subset of each panel with "More…" opening the full real
+  panel (EQ curve and spectrum included); tablet and laptop show the full Edit.
+- Legacy CSS for iOS 15.4–17.4 parked (Ryan, 2026-11-28: "i have newest ios. first priority is my own use"): the full
+  page targets iOS 17.5+; older devices get the basic page.

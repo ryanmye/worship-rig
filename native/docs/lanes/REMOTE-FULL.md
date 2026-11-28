@@ -1,0 +1,651 @@
+# Lane REMOTE-FULL: the full web remote, trust levels, keep-awake (D49; takes D30's iPhone-app slot)
+
+Owner: the remote session (issue #1), which also owns N5 (menus, lifecycle, keep-awake) and N7 (menu-bar popover,
+login item) per the orchestrator's split on #1 (comment 7238046736). This is the plan; status blocks go at the end.
+Decisions made here are logged in DECISIONS.md as "(remote lane)" lines under D49.
+Marks: **[C]** checked in this tree (v2-native at 5141761, origin at 9e58e73a for DECISIONS); **[U]** from memory or
+inferred, not checked; **[E]** my estimate. File paths are repo-relative.
+
+## 1. Goal
+
+1. **One remote, a web page served by the Mac**, for phones, tablets and laptops. It runs the app's real views
+   (`app/js/views/v6/**`) against a mirror of the Mac's library and controller. No engine and no sound on the remote.
+2. **Everything convenient to edit remotely**: Perform, snapshots, drone, click, setlists, songs, every instrument
+   slider and the instrument picker, effects, master, Easy Transpose, notes, charts (view, write, import), the Song
+   bank. A module switcher jumps between them. What only makes sense at the Mac (audio device, MIDI, keyboards and
+   touch calibration, folders, backups, the remote's own settings) stays Mac-only (§3).
+3. **Two trust levels.** Code pairing = control (D34's set; Lock blocks all but PANIC). Allow at the Mac = trusted
+   (edit and control, also while the Mac is locked). Trust lives for one service and is never saved.
+4. **Live edits with one shared Revert**; the Mac says "Edited from <device>". Meters and the EQ's spectrum show
+   live (level 1); no audio is ever streamed to the remote.
+5. **The Mac stays awake while the remote is on**, sharing N5's power code; N7's popover joins the same bus hub.
+6. The D34 basic page stays, at `/basic`, for old phones.
+
+## 2. Ryan's decisions (2026-11-28; recorded as D49)
+
+- Native iPhone app dropped "at least until we decide to register on app store". The remote is a web page served by
+  the Mac, for phones and laptops ("we could use this even on a laptop"). One app if it is ever native.
+- Connections: Wi-Fi first; Mac hotspot and USB later.
+- Scope: "probably everything, maybe even including instrument sliders and ability to edit instruments", "basically
+  everything the app has that is convenient to edit remotely"; a "selection menu to jump around to control different
+  things"; "write notes and import charts". No sound processing on the remote.
+- Edits are live, with Revert: one shared per-song Revert (Perform's Revert snapshot), no per-device revert; the Mac
+  shows "Edited from <device>".
+- Trust: code pairing = control (D34 set; Lock blocks all but PANIC). Someone at the Mac clicks Allow in Settings ›
+  Remote = trusted: edit and control even when the Mac is locked (Perform Lock and the screen lock). Trust is per
+  service and never saved: it ends on quit, remote off, Forget or Remove, and can be dropped back to control.
+- The Mac is kept awake (power assertion) while the remote is on.
+- Level 1 meters: a **meter + spectrum feed** (per-slot and master levels for the Mixer, the EQ's live spectrum behind
+  the eq-keyboard curve) at a light rate, only while a module that shows it is open (§4.5).
+- **No audio streaming** to the remote ("we don't need 2").
+- Accepted defaults (Ryan, 2026-11-28, accepted defaults: "looks good"):
+  - O1: control is exactly D34's set: no pick-a-song, Cue / Go, snapshot chip tap, Fade out or master for code-paired
+    devices. (It could widen later.)
+  - O2: control devices read the whole library read-only (charts, notes, setlists).
+  - O3: the full page needs iOS / iPadOS 17.5+ (Safari 17.5); older browsers get `/basic/`.
+  - O4: a device whose Wi-Fi address changes pairs again (and needs Allow again).
+
+### 2.1 Not in scope
+
+- Legacy CSS for iOS 15.4–17.4 (a generated flat stylesheet so older phones get the full page): **parked**. Ryan
+  (2026-11-28): "i have newest ios. first priority is my own use". Older phones keep the basic page; revisit if team
+  devices on iOS 15–17 need the full remote (≈ 1–2 agent-days [E], plus a CI staleness check).
+
+- Audio streaming of any kind to the remote (Ryan: "we don't need 2"); the remote never plays sound.
+- On-screen notes, the virtual wheel, bend and expression from the remote (§3.1, §3.2).
+- Library import / restore, backups, MIDI Learn, keyboards and touch calibration from the remote (§3.9).
+- A native iPhone app (D49); H-v2 views on the remote (R1); TLS on the LAN (§4.10).
+
+## 3. Inventory: every user-facing control, and what the remote gets
+
+Column "remote": **control** = any paired device (D34's set; under Lock only PANIC); **trusted** = after Allow (also
+under Lock); **no** = Mac only; **local** = the remote keeps its own copy and never writes the Mac's; **read** = shown
+to every paired device, read-only (D49, O2). Views: the remote mounts v6 only (R1); the H-v2 files
+are cited where they hold the same control. **DL** = in `DEVICE_LOCAL_SETTINGS` (`app/js/store.js:93` [C]): a remote
+never writes any DL key, at any tier.
+
+DL keys [C]: `outputDeviceId padFolder midiInputId midiInputName menuBarMode lowResource audioSleepSec hotkeys
+updateCheck click midiClockOut keyboards dynamicRange polyphony bufferFrames voiceLimit droneFreeze chartView uiV6
+escPanics cvd`. Also never forwarded: nav settings (`currentSongId setlistIndex currentSetlistId setlistGap`, only
+through controller actions) and `settings.view` (local: the remote's own Perform/Edit switch, `store.js` VIEWS [C]).
+
+### 3.1 Perform stage
+Files: `views/v6/perform.js`, `songbar.js`, `snapshots.js`, `strips-row.js`, `strip.js`, `keyboard.js`, `bottom.js`,
+`range-guard.js`, `arrange.js`, `start.js`; H-v2 `views/perform.js`, `components/*`.
+
+| feature | remote | why | notes |
+|---|---|---|---|
+| Song name, key, tempo, loading state | read | needed to perform | `controller.songState` mirrored (§4.4) |
+| Previous / Next song | control | D34 | ←/→ on a laptop |
+| Pick a song (setlist row), Cue, Go, clear cue | trusted | changes what plays; not D34 | O1 (may widen later) |
+| Song menu: rename, duplicate, add to set | trusted | library edit | `v6/song-menu.js` |
+| Song menu: export song | trusted | read-only | downloads JSON on the device |
+| Play-in / transpose / Sing it in / Sing back | trusted | song edit | |
+| Space chip (reverb preset, `applySpace`) | trusted | song edit | |
+| Snapshot Previous / Next | control | D34 | `scenes.prev/next` |
+| Snapshot chip tap (go n / own levels) | trusted | not D34 | O1 |
+| Snapshot Save new / Update / rename / remove | trusted | song edit | Mac D24.1 keeps them live under Lock |
+| Strip on/off (mute), fader, scene live move | trusted | song edit / live mix | 20 Hz per path (§4.3) |
+| Strip level meter, Mixer, output meter | read | feedback; control and trusted | meter feed ≤ 15 Hz (§4.5) |
+| Strip ⋯: duplicate, earlier/later, remove, drag | trusted | slot order (D23.2) | store `insertSlot/moveSlot` |
+| Arrange mode | trusted | slot order | `v6/arrange.js` |
+| Range bars (lowNote/highNote drag) | trusted | song edit, heard live (D24.2) | range-guard's 50 ms rule |
+| On-screen keyboard notes | no | no sound processing on the remote | Wi-Fi jitter; a dropped link = stuck notes |
+| Revert (· n changed) | trusted | shared per-song Revert | runs on the Mac (§4.8) |
+| Fade out | trusted | not D34 | O1 |
+| PANIC | control | D34; always, under Lock too | own bucket, never rate-limited away |
+| Lock on / off | trusted | trusted already bypasses Lock | control cannot touch it |
+| Learn mode on Perform | no | needs the Mac's MIDI hardware | `v6/learn-mode.js`; controller refuses under Lock |
+| Empty library: new song / Song bank | trusted | | `v6/start.js`; Restore = no |
+| Banners (audio stalled, not saving, 2nd window) | read | say when the Mac is in trouble | one header strip |
+
+### 3.2 Left panel (Quick sheet + wheel)
+Files: `views/v6/left.js`, `components/quickSheet.js`.
+
+| feature | remote | why | notes |
+|---|---|---|---|
+| This song: tempo, Tap, swell time, snapshot save | trusted | song edit | Tap timed on the device, BPM sent |
+| This Mac: Touch (velocitySens), pedal reversed | no | the player's keyboard at the Mac | |
+| Restart audio ("If something's wrong") | trusted | recovery from a stall, from FOH | `controller.restartAudio` |
+| Theme | local | the device's own look | never writes `settings.theme` |
+| Wheel readout | read | | `engine.wheelValues` via ctl feed |
+| Virtual wheel, bend, expression | no | a continuous input stream over Wi-Fi | `controller.perform.*` refused |
+| Swell | trusted | a timed action, not a stream | `controller.swell` |
+
+### 3.3 Right sidebar modules
+Files: `views/v6/sidebar/{sidebar,modules,drone,setlist,notes,metronome}.js`, `views/v6/chart/*.js`.
+
+| feature | remote | why | notes |
+|---|---|---|---|
+| Drone on / off | control | D34 | `droneToggle` with `on` (S4) |
+| Drone key / follow, level, bright, move, source | trusted | song edit | |
+| Setlist: list | read | | |
+| Setlist: pick / cue / add / reorder / remove | trusted | | |
+| Notes: read | read | | |
+| Notes: write | trusted | "write notes" | coalesced 300 ms, whole-string LWW |
+| Click on/off, BPM ±, Tap, count-in | trusted | | `controller.toggleClick`, song tempo |
+| Chart: view (follows key) | read | | |
+| Chart: edit text | trusted | | `v6/chart/edit.js` |
+| Module order, open/collapsed, chart placement | local | per device (localStorage) | `SIDEBAR_KEY`, chart prefs [C] |
+
+### 3.4 Song bank and Try it
+Files: `views/v6/bank/{bank,banner,model}.js`; controller `addFromBank`, `tryBankSong`, `backFromTrial`,
+`keepTrial`, `trial`, `patchPacks`, `bankSong`.
+
+| feature | remote | why | notes |
+|---|---|---|---|
+| Browse, search, filter, details | trusted | | pack list fetched on demand (`get packs`) |
+| Try it / Back / Keep | trusted | replaces the sound on the Mac (D17) | trial songs (`trial:`) mirrored |
+| Add to library / setlist | trusted | | |
+| Rescan packs | no | Mac folders | `controller.rescanPatchPacks` |
+
+### 3.5 Edit: one instrument
+Files: `views/v6/edit/{edit,instrument,chooser,catpanel,bottom}.js`; H-v2 `views/edit/panels/slot.js`,
+`edit/shell.js`, `components/eq-keyboard.js`.
+
+| feature | remote | why | notes |
+|---|---|---|---|
+| Change instrument (picker by category) | trusted | "edit instruments" | list = Mac's `listInstruments` |
+| Sound: instrument params (smart sliders) | trusted | | `slots.<i>.params.<key>` |
+| Level, pan, width, mono, transpose, octave | trusted | | PARAMS rows |
+| Range: low / high note fields | trusted | | |
+| Range: Set lowest / highest from a played key | no | needs a key at the Mac [U how it reads] | |
+| Tone EQ: 8 bands, shelves Brightness / Warmth | trusted | | curve computed locally (`eq-math.js`) |
+| EQ live spectrum (behind the curve) | read | control and trusted | spectrum feed, master RTA (§4.5) |
+| EQ A/B, key audition | no | need sound on the remote / a key | A/B falls back to store compare [C] |
+| EQ copy as text | no | `navigator.clipboard` needs a secure context [U] | hidden on the remote |
+| Touch (Response, `slots.<i>.touch.*`) | trusted | song data, not DL | |
+| Sustain, release, pedal hold | trusted | | |
+| Space & Echo sends, chorus | trusted | | |
+| Pitch bend on/off, voices (Advanced) | trusted | | |
+| Add / remove instrument (Slots n, + Add) | trusted | | `store.addSlot/removeSlot` |
+| Undo (after an instrument change) | trusted | view-local undo through `set` | |
+| Show wiring (H-v2) | read | | not in v6 [U] |
+
+### 3.6 Edit: Drone, Effects, Master, Song
+Files: `views/v6/edit/{drone,effects,master}.js`; H-v2 `views/edit/panels/{drone,effects,master,song,
+song-header}.js`.
+
+| feature | remote | why | notes |
+|---|---|---|---|
+| Drone: Synth / My Pads, level, brightness, movement, width, key fade, minor pad | trusted | | |
+| Drone: choose the My Pads folder | no | Mac folder (`padFolder` DL) | |
+| Effects: Space (size, darkness, pre-delay, level) | trusted | | |
+| Effects: Echo (time, sync, repeats, ping-pong, tone, level) | trusted | | |
+| Effects: Chorus; Tape & finish (lofi rows) | trusted | | |
+| Master volume | trusted | not D34 | O1 (also the top-bar fader) |
+| Master Tone EQ, Glue, Tape | trusted | | `fx.eq.*`, `fx.comp.amount` |
+| Wheels & pedal: targets, pedal curve, bend range, swell time, sustain swells drone | trusted | song data | |
+| Song: name, Easy Transpose (key, minor, octave), tempo, Tap, time signature | trusted | | |
+| Song: click count-in / after, scenes list | trusted | | |
+
+### 3.7 Library, setlists, charts
+Files: `views/edit/panels/setlist.js`, `views/v6/sidebar/setlist.js`, `views/chart/{import,logic,index}.js`,
+`views/v6/chart/*.js`.
+
+| feature | remote | why | notes |
+|---|---|---|---|
+| New / duplicate / delete / reset-to-factory song | trusted | | delete asks on the device |
+| New / delete / rename / reorder setlist; set current | trusted | | |
+| Add / remove / reorder songs in a setlist | trusted | | |
+| Import chart, file or paste (ChordPro, plain) | trusted | "import charts" | parsed on the device; only `setChart` |
+| WorshipTools CSV song list → placeholder songs | trusted | | ≤ 1 MB file read on the device |
+| PDF charts | no | the app has no PDF import anywhere [C] | BACKLOG if wanted |
+| Export library / song | trusted | read-only | from the mirror, downloaded on the device |
+| Import library file (merge or replace), restore, previous libraries, backups | no | destructive; Mac files | R9 |
+
+### 3.8 App shell (main.js top bar)
+
+| feature | remote | why | notes |
+|---|---|---|---|
+| Perform / Edit switch (`settings.view`) | local | per device | never forwarded |
+| Master fader | trusted | | O1 |
+| Record / stop, time | trusted | the file lands on the Mac | `controller.record`, state in ctl |
+| Settings, toasts, shortcuts | local | | §4.13 |
+
+### 3.9 Settings (views/settings.js SETTINGS_CATEGORIES, views/v6/settings.js V6_CATEGORIES)
+
+| category › row | key | remote | why |
+|---|---|---|---|
+| Sound › Output | outputDeviceId (DL) | no | the Mac's audio device |
+| Sound › Latency | latency | no | the Mac's audio device (library field) |
+| Sound › Audio engine restart | action | trusted | recovery |
+| Sound › Voices per sound / Buffer / Total voice limit | polyphony, bufferFrames, voiceLimit (DL) | no | Mac CPU |
+| Sound › Freeze drone to save CPU | droneFreeze (DL) | no | Mac CPU |
+| Sound › Mono output | monoOutput | trusted | FOH may ask for mono |
+| Sound › Click output / Record the click | click (DL) | no | Mac outputs |
+| Keyboards & MIDI › Input | midiInputId/Name (DL) | no | Mac MIDI |
+| Keyboards & MIDI › Touch, Sustain pedal, Test my pedal | velocitySens, pedalInvert | no | the keys at the Mac |
+| Keyboards & MIDI › keyboards, calibration (TOUCH/TOUCH2) | keyboards, dynamicRange (DL) | no | per MIDI device |
+| Keyboards & MIDI › Song / Program buttons, channel | programChange* | no | Mac MIDI hardware |
+| Keyboards & MIDI › Clock out | midiClockOut (DL) | no | Mac MIDI |
+| Keyboards & MIDI › Play notes (computer keyboard) | computerKeyboard | no | the Mac's keyboard |
+| Keyboards & MIDI › Esc always panics | escPanics (DL) | local | the laptop remote's own Esc rule |
+| MIDI Learn (list, Learn, Forget) | midiLearn | read list; no | Learn needs the knob at the Mac |
+| Sounds & Samples › Open Song bank | — | trusted | §3.4 |
+| Sounds & Samples › My Samples, GarageBand import, My Pads folder | padFolder (DL), files | no | Mac files |
+| Sounds & Samples › Chord charts on/off | chartView (DL) | local | remote's own toggle |
+| Perform layout (v6): modules, snapshot fold, chips per sound | localStorage [U chips] | local | per device |
+| Look › Theme, Light, Colour-blind | theme, cvd (DL) | local | the device's own look |
+| Look › Try the new layout | uiV6 (DL) | no | the remote is v6 only (R1) |
+| Library & Backup › Export | — | trusted | download on the device |
+| Library & Backup › Import / restore / backups / previous | — | no | R9 |
+| Mac › Menu-bar mode and songs, Low-resource, Open at login, Mini panel | menuBarMode… (DL) | no | this Mac |
+| Mac › Global shortcuts, Updates | hotkeys, updateCheck (DL) | no | |
+| Mac › Remote (switch, code, devices, Allow) | shell (UserDefaults) | no, ever | the remote never configures itself |
+| About, Diagnostics | — | read | Mac version from ctl, plus the remote's build |
+
+## 4. Architecture
+
+### 4.1 Shape
+
+```
+remote page (/full/)                                    Mac main page (app/js/main.js)
+ v6 views ── store.set / helpers ─▶ RemoteStore ─┐        remote-host.js ── validate (remote-ops.js table, tier)
+          ── controller.*        ─▶ RemoteCtl   ─┤ ws      │                ├─▶ store.set / store helpers (ids given)
+          ◀─ subscribe(paths) ── mirror store ◀─┤ bus v2  │                ├─▶ controller actions / perform revert
+ RemoteEngine stub (reads ctl/inst/meters)       │        ◀─ store.subscribe(paths) → patches, ctl, meters
+                                                 ▼                         ▲ rig.onRemote / rig.remotePublish
+                              rig_remote (C++, hostkit): auth, tier stamp, tier gates, Lock gate, limits, static
+                              files, snapshot cache + patch ring ◀──▶ RigBus.swift (hub; also N7 popover, status item)
+```
+
+- The Mac page is the authority. The remote never validates for the Mac; it validates only to fail fast locally.
+- C++ treats v2 payloads as opaque JSON (size, type, tier and Lock gates only). The page does the semantic checks.
+- Bus v1 (`shared/bus.js`, the basic page, the menu-bar popover) is unchanged. v2 is a second channel next to it.
+
+### 4.2 Which views (R1)
+
+The remote mounts **only the v6 views** (`mountPerformV6`, `mountEditV6`, the v6 sidebar modules, `views/v6/chart`,
+the v6 bank, Settings with the v6 restyle). 2.0 ships the v6 UI (D22) and the remote ships after it (2.0.x, D40), and
+v6's modules are already the "selection menu". If U9 keeps H-v2 as the Mac default for longer, the remote still runs
+v6 (it reads the same store and controller). Cost of also supporting H-v2: about +3 agent-days [E]; not planned.
+
+### 4.3 RemoteStore (`app/remote/full/remote-store.js`)
+
+- **It is the real `createStore`** (`store.js`) over `memoryStorage()`, `seed:false`, no persistence and no backups,
+  so every read the views use (`get`, `getSong`, `currentSong`, `currentSetlist`, `navIds`, `neighbors`,
+  `songsInOrder`, `packSongs`, `exportJSON`, …) is exactly the Mac's code. Snapshot in: write the JSON to the memory
+  storage and `reload()` (exists, `store.js:2412` [C]: migrate, diff, notify).
+- **Patches in:** a new store method `applyMirror(list)` (only on a store created with `{mirror:true}`): raw `put`s of
+  canonical paths, one `changed()`; no validation side effects (slot lineage, scene realign, D23 `onSlotMap`), because
+  the Mac's patches already carry their results. `store.update()` is not used: it clones the whole state
+  (`store.js:2494` [C]), too slow at 2 MB for 20 patches/s on a phone.
+- **Writes out:** `set(path, v)` is wrapped:
+  1. Canonicalise first with a new `store.canonicalPath(path)` (today's private `resolvePath`, `store.js:1733` [C]).
+     Views write aliases (`slots.1.gain`, `master.volume`, `drone.*`, `song.*`) that resolve against the current song
+     at the time of the write; resolved on the Mac they could land on another song if the Mac switched meanwhile. So
+     the remote sends only `songs.<id>.…` / `setlists.…` / `settings.<k>` paths, and the Mac refuses aliases from a
+     remote.
+  2. Refuse locally what the table refuses (tier, DL, nav, view), with a toast ("Ask at the Mac for full access").
+  3. Apply optimistically on the mirror (the real validated `set`), queue `{op:'set', path, value}`.
+  4. Coalesce per path: sliders ≤ 20 sends/s plus the final value; text fields (notes, names) 300 ms trailing.
+- **Store helpers** used by the views (`addSong addSetlist addSlot insertSlot removeSlot moveSlot duplicateSong
+  deleteSong resetToFactory addToSetlist removeFromSetlist moveSong moveSetlist setCurrentSetlist deleteSetlist
+  setChart setClick` [C, grep of views]) are forwarded by name with JSON args, from an allowlist. Several return a new
+  id synchronously and the views use it (`edit/panels/setlist.js:224`, `v6/perform.js:147,160`,
+  `chart/import.js:183` [C]). So the remote mints the id (the store's `idGen` is injectable, `store.js:1084` [C]), runs
+  the helper on the mirror with it, and sends `ids:[…]`; the Mac runs the same helper with those ids through a scoped
+  `store.withIds(ids, fn)` (new; refuses an id that exists or does not match `<prefix>_[a-z0-9]{6,24}`).
+- **Rebase:** pending ops stay applied on top of incoming patches until their ack (`cause`). On a refusal the
+  remote drops the op and re-reads the touched paths from the next patch or a `get`. A seq gap → full resync.
+- `setMidiLearn`, `setKeyboard`, `importJSON`, `applyDeviceSettings`, `topUpPacks`, `seedFactory` are refused on the
+  remote (Mac-only rows, §3).
+- **Lock overlay (trusted):** the views gate edits on `settings.performLock` (33 reads in views [C]). For a trusted
+  device the mirror shows `performLock:false` to the views, and the remote's header shows the Mac's real Lock (amber
+  "Mac locked") with its own Lock / Unlock button that writes the real setting. For a control device the mirror is
+  `setReadOnly(true, 'remote-control')` and every control but D34's is disabled.
+
+### 4.4 RemoteController (`app/remote/full/remote-controller.js`)
+
+An `EventTarget` with the controller's public surface (`controller.js:4478-4656` [C]); views touch about 70 members
+[C, grep]. One table, `shared/remote-ops.js` (pure), shared by the remote and the Mac host, says per member:
+
+- **Forwarded actions** (sent as `act`, the tier per row): `selectSong nextSong prevSong cueSong clearCue go cueNext
+  cuePrev panic fadeOutAll transposeUp transposeDown transposeBy swell toggleClick startClick stopClick record
+  restartAudio addFromBank tryBankSong backFromTrial keepTrial`, `scenes.go/next/prev/save/remove/adjust/take`, and
+  `revert` (§4.8).
+- **Mirrored getters** (from the `ctl` feed or a `get`): `status songState songReady goTarget trial patchPacks
+  bankSong engineSlots scenes.state kbOctave packsReady lastBackupAt`.
+- **Computed locally:** `scenes.view(song)` (`shared/scenes.js` `applyScene/mergeScene` on the mirrored scene state).
+- **Events** (`on`, `onStatus`, `onActivity`, `addEventListener`): `songSelected song status action warn wheel`,
+  re-emitted from `ev`.
+- **Refused / inert** (`null`, `[]` or `{error:'mac-only'}`): `learn learnCapture cancelLearn clearLearn captureTouch
+  midiOutputs clickOutputs reloadPads attachPads rescanUserSamples rescanPatchPacks backupNow importLatestBackup
+  applyDeviceSettings listPreviousLibraries restorePreviousLibrary perform.*`.
+
+A spy test (the `boot-mock.js` `__bridgeSeen` pattern, `engine-bridge/boot-mock.js` [C]) drives every view on the
+remote and fails on any member the table lacks, so a controller addition from another lane shows up at once.
+
+### 4.5 RemoteEngine stub and how views degrade
+
+Views read the engine directly in a few places [C]: `listInstruments` (11), `analyserL/R` (meter, eq-keyboard),
+`getRuntimeState` (3), `getEqResponse`, `getSlotPlayRange`, `wheelValues`, `getParam`, `ctx`, `drone.cfg.mode`,
+`eqAudition`, `reloadManifests`, `slotLevel` (via `controller.slotLevel`). The stub:
+- `listInstruments()`: the Mac's list from the snapshot (`inst`), re-sent when the Mac's engine says it changed
+  (`ready` / `instruments`, the cache rule in `views/edit/CONTRACT.md` [C]).
+- `getRuntimeState()`, `wheelValues()`, `drone.cfg`: from `ctl`.
+- `getEqResponse`, `getSlotPlayRange`, `eqAudition`, `auditionNote`, `slotAnalysers`: absent. eq-keyboard
+  feature-detects them and computes the curve and greyed zones from the store [C, eq-keyboard.js header].
+- **Meter + spectrum feed (D49, level 1).** It copies the native bridge's meter path, so the views need no change:
+  - **On the remote**, `RemoteEngine` exposes `analyserL/R`, `slotLevel(i)` and a `ctx` facade shaped like
+    `BridgeEngine`'s `AnalyserFacade` / `ContextFacade` (`engine-bridge/bridge-engine.js:49-100,1292-1415` [C]):
+    `getFloatTimeDomainData` writes the latest peak at index 0 (meter.js takes the max, `components/meter.js:31,53`
+    [C]); `getFloatFrequencyData` fills 1024 bins in dB; `fftSize` 2048, `frequencyBinCount` 1024, `context.sampleRate`
+    the Mac's. eq-keyboard then draws its live spectrum from `engine.analyserL/R` as on the native Mac, where
+    `slotAnalysers` does not exist either, so the spectrum is the master's on both (`eq-keyboard.js:828-842` [C]).
+    Facade class shared by moving `AnalyserFacade` to `engine-bridge/analyser-facade.js` (export only).
+  - **Subscriptions by reading**, as the bridge does (SHELL.md "meter subscription (30 Hz on read, 4 Hz after 2 s
+    idle)" [C]): the first read of a slot / the output / the spectrum sends `{"t":"sub","meters":{"slots":[0,1],
+    "out":true,"rta":true}}`; nothing read for 2 s drops it. A closed Mixer or EQ panel therefore costs nothing.
+  - **On the Mac**, remote-host reads what any remote subscribed to (the union, from a C++ `subs` event) on a 66 ms
+    timer (≤ 15 Hz; timers, not rAF): `controller.slotLevel(i)`, `engine.analyserL/R.getFloatTimeDomainData` and,
+    only with `rta`, `getFloatFrequencyData`. On the native engine those reads keep the bridge's own `tick` meters
+    and RTA (contract `config.meters`, `tick.rta` base64 1024 × 2, ENGINE_CONTRACT.md §6 [C]) subscribed, the same
+    cost as the Mac's own EQ panel being open. Low-resource or asleep: no feed (the bridge answers 0 there).
+  - **Wire format** (pure, `shared/meter-feed.js`, unit-tested): `{"t":"m","o":[L,R],"s":[[pk,rms],…],"f":"<b64>"}`.
+    Levels are Uint8 in 0.5 dB steps down from 0 dBFS (the tick's RTA scale). The spectrum is cut to 96 log bands
+    (20 Hz–20 kHz), max of L and R, 1 byte each; the facade expands it back to 1024 bins (each bin takes its band).
+    Size: ≈ 60 bytes without spectrum, ≈ 200 with [E]; at 15 Hz ≈ 1 KB/s or ≈ 3 KB/s per device [E].
+  - **Delivery:** C++ forwards `m` only to the devices subscribed to it, and drops an `m` for a client with more than
+    32 KB queued (the newest replaces it), so meters never delay patches or acks.
+  - **Who:** control and trusted alike (meters are read-only, like O2's library).
+
+### 4.6 Mac side: `app/js/remote-host.js`
+
+Loaded by main.js only when `rig.remote` exists (native Mac). It:
+- receives `{from:{device, tier, name}, msg}` from `rig.onRemote(cb)` (new in `native-shell/40-bus.js`); the tier is
+  stamped by C++, never read from the message;
+- checks each op against `shared/remote-ops.js` (tier, DL, nav, aliases, helper allowlist, arg shapes, ids), then runs
+  `store.set` (which still validates against PARAMS) / `store.withIds(…)` / the controller action, and replies
+  `{t:'ack', id, ok, error?, ret?}`;
+- runs every action under Lock for trusted devices (the controller's `via:'remote'` gate, `controller.js:4351` [C],
+  learns a tier: `via:'remote'` + `tier:'trusted'` passes; bus.js `REMOTE_VIA` stays `['remote']`);
+- turns `store.subscribe(state, paths)` into patches (`[path, value]` from the state, deletions listed), coalesced per
+  microtask and at most every 50 ms, tagged with `seq`, `by` (device id or `mac`) and `cause` (op id);
+- publishes `ctl` on change (≤ 10/s): controller status, `songState` of the setlist window, scene state (id, n,
+  tweak), cue/go, trial, click on and tempo, recording and elapsed, `engineSlots`, wheel values, Lock, screen lock,
+  audio state, the Revert baseline (§4.8), Mac app version;
+- builds the snapshot on request (`JSON.stringify` of the state, `inst`, `ctl`), cached per seq;
+- tracks "Edited from" (§4.8);
+- reads the meters and spectrum that remotes subscribed to and sends `m` (§4.5).
+Timers only, no rAF (rAF stops in a hidden window).
+
+### 4.7 Bus v2 messages (WebSocket text frames, JSON objects only)
+
+```
+remote → Mac
+{"t":"hello","v":2,"have":812,"name":"Ryan's iPhone"}                         after {"auth":token}
+{"t":"op","id":"c41","op":"set","path":"songs.song_x.patch.slots.1.gain","value":0.71}
+{"t":"op","id":"c42","op":"addSong","args":[null,{"name":"New Song"}],"ids":["song_mf3k2a01x9z"]}
+{"t":"act","id":"c43","fn":"scenes.next","args":[]}
+{"t":"cmd","id":"c44","cmd":"panic"}                                           D34 set, as the basic page
+{"t":"get","id":"c45","what":"snapshot"|"packs"|"bankSong","arg":"…"}
+{"t":"trust","want":true|false}                                                ask for / drop full access
+{"t":"sub","meters":{"slots":[0,1],"out":true,"rta":true}}    sent by reading (§4.5)
+Mac → remote
+{"t":"welcome","device":"d3","tier":"control"|"trusted","seq":812,"check":null|47}
+{"t":"snap","seq":812,"lib":{…},"inst":[…],"ctl":{…}}
+{"t":"patch","seq":813,"by":"d3","cause":"c41","set":[["songs.song_x.patch.slots.1.gain",0.71]],"del":[]}
+{"t":"ctl","seq":813,…} {"t":"ev","type":"action"|"warn"|"songSelected",…}
+{"t":"m","o":[L,R],"s":[[pk,rms],…],"f":"<96 bands, b64>"}                        ≤ 15 Hz, subscribers only
+{"t":"ack","id":"c41","ok":false,"error":"not-trusted"|"locked"|"invalid"|"mac-only"|"rate-limited"|"too-large"}
+{"t":"tier","tier":"control"} {"t":"bye","reason":"removed"|"remote-off"|"forgotten"}
+```
+
+- C++ gates by tier before the page sees anything: a control token may send `hello cmd get trust sub` only; `op`
+  and `act` get `not-trusted` at once. Under Lock or screen lock a control token's `cmd` is refused but `panic`.
+- C++ keeps the last snapshot (built by the page when a client needs it) and a ring of the last 256 patches (≤ 1 MB);
+  `hello.have` within the ring gets only the missing patches.
+- The page never sees a token; RigBus builds `from` itself (as remote commands today, `RigBus.swift` header [C]).
+
+### 4.8 Conflicts, Revert, "Edited from"
+
+- **Last write wins**, in the order the Mac's store applies them. No locking, no merge. Two hands on the same fader
+  fight; the patch stream settles both screens within one patch window. Notes and names are whole strings (a
+  simultaneous edit keeps the later one).
+- **Revert is the Mac's Perform Revert snapshot.** Today it is view-local: `perform.js:1112-1131`, v6
+  `perform.js:84-91,183` [C] (main.js reads it as `ctx.getBaseline()`). `controller.revertSong()` (`controller.js:702`
+  [C]) is a second, controller-side snapshot; the remote uses Perform's (Ryan: "the Perform Revert snapshot").
+  Change (R5): v6 Perform takes an optional `ctx.baseline = {get(), onChange(cb), revert()}`. On the Mac main.js wires
+  it to the mounted Perform's snapshot and `revertSong`; remote-host publishes `{id, song}` of it in `ctl` when it
+  changes and runs `act revert` with it. On the remote the v6 Perform uses the mirrored baseline instead of taking its
+  own, so the changed dots and "n changed" agree on every screen.
+- **"Edited from <device>" (R6):** remote-host remembers the last remote writer per song. The Mac shows a toast at most
+  once per device per song per 30 s ("Edited from Ryan's iPhone") and a small line under Revert ("last change from
+  Ryan's iPhone") until Revert or a song change. Remote screens show the same line for edits from other devices.
+
+### 4.9 Sizes and limits
+
+| what | today [C] | full remote |
+|---|---|---|
+| request head / POST body | 8 KB / 1 KB (`remote_net.h`) | unchanged; the page uses WS |
+| WS message upstream | 4 KB (`kMaxWsMessage`) | control 4 KB; trusted 256 KB (a 64 K-char chart ≤ ~200 KB [E]) |
+| WS downstream | state view only | snapshot ≤ ~3 MB (`LIBRARY_RESTORE_MAX_CHARS` 2.5 M + inst + ctl), 64 KB frames |
+| per-client out queue | 256 KB (`kMaxOut`) | shared refcounted chunks; 4 MB cap while a snapshot is queued |
+| connections | 16 total, 4 per IP | 24 total, 6 per IP (a page load opens several) |
+| library | `LIBRARY_MAX_CHARS` 2 000 000 | the same; patches are per path |
+| chart | `CHART_MAX_CHARS` 65 536; file `IMPORT_FILE_MAX_BYTES` 1 MB | read and parsed on the device; only `setChart` |
+
+Rate limits (R8): control as today (10 cmd/s, burst 20); trusted ops 40/s, burst 80 (the 20 Hz coalescing keeps one
+slider at 20); messages over 16 KB: 2 per 10 s; `get snapshot`: 1 per 5 s per token; PANIC its own bucket (5/s);
+static GETs their own per-IP budget (120/s, burst 400: the page is ~150–200 files [E]).
+
+### 4.10 Security and trust
+
+- Everything in REMOTE.md §2.4 stays: off by default, LAN peers only, Host / Origin checks, header token not
+  cookie, JSON-only bodies, no CORS, pairing window, brute-force backoff.
+- **Device registry (C++):** at pairing the page sends a name (≤ 40 code points, control characters removed; default
+  from the user agent: iPhone, iPad, Android, Mac, Windows; "#2" if taken). Each token gets a device id, a name, a tier
+  (`control` at pairing) and the address it paired from.
+- **Allow (R2):** the device sends `trust:true` → C++ marks it pending (one at a time per device, expires after 2
+  min) with a 2-digit check number shown on the device and in Settings › Mac › Remote ("Ryan's iPhone asks for full
+  access. Check number 47.  Allow · Not now"). Only Swift's `rig_remote_allow(device)` raises a tier, and Swift calls
+  it only from the Settings click (`rig.remote.allow`); nothing on bus v1 or v2 maps to it, so a trusted device
+  cannot approve another. The name is only a label (self-chosen); the check number ties the request to the device in
+  someone's hand.
+- **Never saved:** tiers live with the token in memory (D45). Quit, remote off, Forget all, Remove (one device) end
+  it; "Make control" (Mac) or "Drop full access" (device) drop it to control without unpairing.
+- **Token bound to its address (R3):** an auth from another IP (another /64 for IPv6) is refused; a phone that
+  changes address pairs again (and needs Allow again). Limits replay on a shared Wi-Fi; ARP spoofing still beats it.
+- **Cleartext:** plain HTTP on the LAN; a sniffer on the same Wi-Fi can read a token (risk 2, §8). TLS needs a
+  certificate a phone trusts; a PAKE needs `crypto.subtle`, which an `http://` page lacks [U]. Not planned.
+- **Static files:** an allowlist of folders and extensions from the bundle's `app/` (§4.12); never `samples/`,
+  `js/engine/`, `js/worklets/`, `js/engine-bridge/`, `js/native-shell/`; realpath containment; GET/HEAD only.
+- **CSP for /full/:** `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self';
+  img-src 'self' data: blob:; connect-src 'self' ws://<Host>; base-uri 'none'; form-action 'none';
+  frame-ancestors 'none'` (the views set inline styles [U count]).
+
+### 4.11 Lock and screen lock
+
+- Control: under Perform Lock (`state.locked`, D45) or the Mac's screen lock only PANIC passes, in C++ and again in
+  the page. Screen lock comes from Swift (`com.apple.screenIsLocked` / `screenIsUnlocked` distributed notifications
+  [U names and reliability]) as `screenLocked` in the v1 state (optional field, still v1) and in `ctl`.
+- Trusted: both are bypassed; the Mac's own screen stays locked (the remote does not unlock the Mac unless a trusted
+  device toggles Perform Lock).
+- Allow under Lock: Settings is disabled while Lock is on (`main.js:825` [C]); a pending request shows a Mac banner
+  "Ryan's iPhone asks for full access: unlock, then Settings › Mac › Remote". Allow stays in Settings (Ryan).
+
+### 4.12 Pages, files and the browser floor
+
+- `/` keeps the QR URL working: a tiny ES5 detector checks `CSS.supports('color', 'light-dark(#000, #fff)')` and
+  module support, then `location.replace('/full/' + hash)` or `'/basic/' + hash`. A link on each page switches.
+- `/basic/` = today's `app/remote/index.html` (D34), unchanged apart from its URL.
+- `/full/` = `app/remote/full/index.html` + modules; the views come from `/js/…`, CSS and themes from the app root,
+  fonts from `/fonts/` (344 KB), themes 384 KB; the non-engine JS is 133 files, 3.4 MB on disk for all of `app/js`
+  [C], `controller.js` alone 221 KB [C] (loaded for `KEY_MAP` by `v6/bottom.js:8` [C]; harmless, it imports no engine).
+  Cache: `index.html` no-cache; everything else under `/v/<build>/…` with `max-age=31536000, immutable`.
+- **The real floor: Safari / iOS / iPadOS 17.5.** `light-dark()` (352 uses in themes, incl. the default Sanctuary;
+  below 17.5 the colour tokens fall to initial and the UI is unreadable: WEBKIT_AUDIT §3 [C]) and CSS nesting (17.2,
+  every theme [C]). JS needs only Safari 15.4 (`.at()`, top-level await; no `structuredClone`, `Object.hasOwn`,
+  `findLast` in the non-engine code [C]). Sanctuary's lamp gradient uses `oklch(from …)` (`sanctuary-v2/theme.css:294`
+  [C]), Safari 18 [U]: below 18 the lamps lose their gradient only. Chrome / Edge 123+, Firefox 120+ [U versions].
+- Against Ryan's phones: his iPhone 14 runs iOS 17.5 and later [U it is updated], so the full page works; laptops with
+  a current Safari, Chrome or Firefox work. iOS 17 needs an iPhone XS / XR or newer [U]; older phones get `/basic/`.
+- Fallback (not planned): a build step that flattens `light-dark()` per mode and un-nests the themes would bring the
+  floor to about iOS 16.2 (color-mix) [E 1.5 d]. Proposed instead: the detector plus `/basic/` (R10).
+- Non-secure context (`http://192.168…`): no Screen Wake Lock (the phone may dim), no `navigator.clipboard`, no
+  `crypto.subtle` [U]. The remote hides EQ copy and tells the player to raise Auto-Lock if the phone sleeps.
+
+### 4.13 Layouts
+
+- **Phone (< 700 px): module switcher.** Bottom tabs: Play (song bar, snapshots, strips) · Setlist · Chart · Edit ·
+  More (Drone, Click, Notes, Song bank, Record, Settings, Device). Built as CSS over the mounted v6 Perform / Edit
+  (`[data-module]` shows one region at a time), so no view is forked (R11); if a region cannot stand alone in CSS,
+  v6/perform.js exports its view context (`v`) so the remote can mount that piece by itself (+1 d [E]).
+- **Phone Edit (remote lane, tier 2): a friendly subset per panel, then "More…".** Each Edit panel first shows its
+  everyday controls; "More…" opens the full real panel (the whole v6 category list, the EQ curve and spectrum, every
+  row). Instrument: the sentence, Change instrument, level, the smart Sound sliders, Brightness / Warmth, Space / Echo
+  sends, low / high note. Drone: on / off, key, level, source. Effects: the Space and Echo presets and levels. Master:
+  volume, tone. Song: key, tempo, notes. Built as a `data-depth="friendly"` attribute and a per-panel list of row
+  selectors in `remote.css` (no forked panels); a test fails if a listed selector stops matching. Tablet and laptop
+  show the full Edit.
+- **Every layout:** a fixed header with PANIC (large, never scrolled away, never in the tab bar), the trust badge
+  (Control grey / Full access brass), "Mac locked" in amber, the connection state, and "Edited from …" lines.
+- **Tablet (700–1100 px):** v6's iPad-portrait CSS (`styles-v6-ipad.css`).
+- **Laptop (≥ 1100 px):** the v6 layout as on the Mac (stage + right sidebar module + Perform/Edit) plus a slim left
+  rail of modules; the sidebar is the second pane (Chart by default).
+- **Laptop shortcuts (local):** ⌘. / Ctrl+. PANIC; Esc closes what is open, then panics (D24.7; `escPanics` local);
+  ← / → songs; [ / ] snapshots; ⌘E Perform / Edit; 1–9 modules; ⌘L Lock (trusted). Never note keys (`KEY_MAP`).
+
+### 4.14 Keep-awake and throttling (shared with N5)
+
+- N5 builds `RigPower.swift` (NATIVE-GAPS N5 [C]) with refcounted reasons: `display` (N5's keep-awake for playing,
+  `keepsAwake` true in `__rigShellConfig`, today false in `RigHost.swift:169` [C]) and `remote` (this lane): while
+  the remote is on, `ProcessInfo.beginActivity([.idleSystemSleepDisabled, .userInitiated])` or an
+  `IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep, "Worship Rig remote")` [U which one N5
+  picks]. Display sleep and screen lock still happen; that is why trusted works through them. A closed lid on
+  battery sleeps anyway [U].
+- N5's `WKPreferences.inactiveSchedulingPolicy = .none` (macOS 14+) keeps the hidden page's timers running [U that
+  it covers screen lock]. remote-host uses timers only.
+
+### 4.15 Mac UI changes
+
+- **Settings › Mac › Remote** (`views/settings-remote.js`): On; one address + QR (`/`, detects); code + New code;
+  **Devices**: name · address · Control / Full access · [Make control] [Remove]; a pending request card with the check
+  number, [Allow] [Not now]; Forget all devices; the hint text says what each level can do.
+- `40-bus.js` `rig.remote` gains `allow(device)`, `deny(device)`, `setTier(device, 'control')`, `remove(device)`,
+  `onRemote(cb)`, `remotePublish(json)`, `remoteReply(device, json)`; `info()` gains `devices[]`, `pending`.
+- Main window: "Edited from" toast and Revert line (§4.8); the pending-request banner under Lock (§4.11).
+
+### 4.16 N7 and the bus hub
+
+`RigBus.swift` becomes the one hub: the main page publishes v1 state and v2 patches once; RigBus fans v1 out to the
+remote (basic page), the status-item menu and N7's popover (a second WKWebView on `mini.html`, a plain v1
+subscriber, `docs/menubar-mode.md` contract unchanged), and v2 to the remote's full pages. The popover's commands
+come in as local (not `via:'remote'`). N7 plugs into the hub after step 8 below; the popover needs no v2.
+
+## 5. Files
+
+New: `app/remote/full/{index.html, main.js, remote-store.js, remote-controller.js, remote-engine.js, transport.js,
+shell.js, remote.css}`; `app/remote/index.html` (detector; today's page moves to `app/remote/basic/index.html`);
+`app/js/remote-host.js`; `app/js/shared/remote-ops.js`; `app/js/shared/meter-feed.js`;
+`app/js/engine-bridge/analyser-facade.js` (moved out of bridge-engine.js); `native/core/src/hostkit/remote_v2.{h,cpp}`
+(framing, device registry, trust machine, tier gates, snapshot cache, patch ring), `remote_static.{h,cpp}`;
+`native/core/tests/hostkit/test_remote_v2.cpp`, `test_remote_static.cpp`; `test/phase2/remote-full/*`;
+`test/unit/remote/*.test.mjs`; `native/apple/Sources/Shared/RigPower.swift` (with N5).
+
+Edited: `app/js/store.js` (`canonicalPath`, `{mirror}` + `applyMirror`, `withIds`), `app/js/controller.js` (tiered `via`
+gate), `app/js/main.js` (load remote-host, `ctx.baseline`), `app/js/views/v6/perform.js` (`ctx.baseline`;
+`views/perform.js` only if R1 changes), `app/js/engine-bridge/bridge-engine.js` (imports the moved facade),
+`views/settings-remote.js`, `views/settings.js` (a `remote` profile hiding Mac-only rows), `native-shell/40-bus.js`,
+`shared/bus.js` (optional `screenLocked`), `native/core/include/rig/rig_remote.h`, `remote_server.cpp`,
+`remote_service.{h,cpp}`, `remote_net.h` (limits per tier), `remote_c.cpp`, `tools/hostkit/remote_dev.cpp`,
+`CMakeLists.txt`, `RigBus.swift`, `RigHost.swift`, `RigSelfTest.swift`, `test/run-all.mjs`, `docs/menubar-mode.md`,
+`CONTRACT_CHANGES.md`, `DECISIONS.md`, REMOTE.md (pointer to this file).
+
+Not touched: `app/js/engine/**`, native audio host/mixer (orchestrator's OUT/KBD), the controller's MIDI note path.
+
+## 6. Tests
+
+- **ctest** (g++, clang++-20 `-Werror`, ASan+UBSan): v2 framing and sizes per tier; the trust machine (pair → control →
+  pending → allow / deny / expire → trusted → drop / remove / forget / stop), check numbers, address binding, tier
+  gates, Lock + screen-lock gates, rate buckets, snapshot cache and patch ring replay, static route (allowlist,
+  `..`, symlinks, dotfiles, HEAD, range none, streaming past 256 KB), fuzz-style truncated frames; `sub` topics: `m`
+  reaches only subscribers, an `m` over 32 KB of queue replaces the queued one and never delays a patch.
+- **node:test:** `remote-ops.js` table (every DL key refused at every tier, nav keys, aliases refused, helper args);
+  `remote-host.js` against a real store and a fake controller (ops, ids, acks, patches, coalescing, Edited from,
+  baseline); RemoteStore (snapshot via reload, applyMirror, optimistic + rebase, refusal rollback, seq gap resync);
+  `store.canonicalPath` equals `resolvePath` on a corpus; `meter-feed.js` (dB ↔ Uint8 round trip within 0.5 dB, 1024
+  bins → 96 bands → 1024 keeps every band's max, silence = −120); the facade (subscribe on first read, drop after
+  2 s, peak at index 0, `frequencyBinCount` 1024).
+- **Playwright, fake Mac:** the real app in Chromium (web engine or `?engine=bridge-mock`) with a node shim that plays
+  RigBus over `rig-remote-dev` v2, and one to three remote pages (phone 390×844, laptop 1440×900; Chromium, plus WebKit
+  if `npx playwright install webkit` works in CI [U]). Cases: QR → detector → full; pair → control (only D34 works,
+  others disabled); Allow with the check number → trusted; slider on the remote → Mac store and Mac strip; Mac edit →
+  remote; changed dots agree; Revert from the remote restores both; Lock: control → PANIC only, trusted works; drop
+  trust; Remove; reconnect with `have` (patch replay) and after the ring (snapshot); two remotes on one fader (LWW
+  settles); chart import from a file on the remote; notes typing; Song bank Try it / Keep; record start / stop; meters:
+  a note held on the fake Mac (web engine, real analysers) moves the remote's strip meter and output meter above −60 dB,
+  and the remote's EQ draws spectrum columns; no `m` while no meter or EQ is shown; ≤ 5 KB/s per device with strips +
+  spectrum over 10 s; low-resource sends none; phone Edit: friendly rows, "More…" opens the full panel; the spy test (no
+  undefined controller / engine member); zero console errors and no 404s.
+- `/basic/`: the existing `test/phase2/remote` suite and its ES5 checks, at the new URL.
+- Gates: fixtures byte-identical; `unit`, `ui-v6`, `ui-v6-edit`, `settings`, `mini`, `shell-unit` through
+  `node tools/cloud/gates.mjs`; v6 flag-off purity unchanged.
+- CI `mac-check`: Swift compiles; self-test `remote` step extended (start, static `/full/index.html` and one module,
+  pair, trust via `rig_remote_allow`, one op reaches the page and a patch comes back, Lock refuses control, the power
+  reason is held while on: `pmset -g assertions` lists it).
+
+## 7. Only a Mac can verify
+
+- The firewall / Local Network prompts with the larger server; the page load time on a real iPhone over Wi-Fi.
+- Ryan's iPhone (iOS ≥ 17.5) and a laptop browser: pair, Allow, edit every module once, Lock, screen lock with the
+  remote trusted, drop trust, Remove, quit (all pairings gone).
+- The Mac's window hidden, in menu-bar mode, and the screen locked for 15 min: edits still apply within ~100 ms [E].
+- The Mac stays awake with the remote on and the display asleep; it sleeps normally once the remote is off.
+- Later: Mac hotspot (Internet Sharing, `bridge100`, 192.168.2.x [U]) and USB (iPhone tethering 172.20.10.x [U]);
+  the LAN filter already accepts RFC 1918 and link-local.
+
+## 8. Risks
+
+1. **(Biggest) The executor is JS inside the Mac's WKWebView.** Hidden, occluded, menu-bar or screen-locked, WebKit
+   may throttle timers, which would make remote edits lag or bunch and break "trusted works while the Mac is locked".
+   `inactiveSchedulingPolicy = .none` is the expected fix [U for screen lock]. Measure it in the first mac-check cycle
+   (step 1), before the views work.
+2. **Trusted over cleartext Wi-Fi.** A sniffed token on a shared network is full control, Lock included. Mitigated by
+   LAN-only, address binding, per-service trust, the check number and Remove; not solved without TLS.
+3. **Contract drift.** RemoteController / RemoteEngine shadow ~70 controller members and a dozen engine reads;
+   TOUCH2, KBD and OUT add more. The spy test and the shared table catch gaps, but each lane must keep the table.
+4. **Mirror divergence.** Helpers with side effects (D23 scene realign, slot lineage) run optimistically on the
+   mirror; the Mac's patches are the truth and a seq gap forces a resync, but a subtle mismatch could flicker.
+5. **Page weight.** ~150–200 module requests over HTTP/1.1 on a phone; the first load may take 1–3 s [E].
+6. **U9 timing.** If the Mac keeps H-v2 long after the remote ships, the two look different (R1).
+7. **The phone dims** (no Wake Lock over `http://`) [U].
+8. **LWW on text**: two people typing in the same notes lose one side.
+9. **Meter cost on the Mac.** An open remote EQ keeps the native RTA on (2 KB per tick at 30 Hz inside the Mac);
+   same as the Mac's own EQ open, but now possibly all service long. Mitigated by the 2 s idle drop [E: small].
+
+## 9. Order (rough agent-days [E]; steps 3, 4, 5 and 8 can run as parallel agents after step 2)
+
+1. Plan, D49, intro on #1; N5's `RigPower` + `inactiveSchedulingPolicy` first, with a mac-check probe of a hidden /
+   screen-locked page's timer cadence (risk 1). [0.25 + 0.5 inside N5's 1.5 d]
+2. Seams: `store.canonicalPath`, `{mirror}` + `applyMirror`, `withIds`; controller tiered gate and `levels`;
+   `ctx.baseline` in v6 Perform and main.js; node tests. [1.5]
+3. `shared/remote-ops.js` + `remote-host.js` + node tests. [2]
+4. C++: v2 framing, device registry, trust machine, `rig_remote_allow/deny/set_tier/remove`, tier and Lock gates,
+   limits, snapshot cache + patch ring, streaming out, static route; `rig-remote-dev` v2; ctest + sanitizers. [3.5]
+5. Remote page core: transport (WS, reconnect, `have`), RemoteStore, RemoteController, RemoteEngine, detector,
+   `/basic/` move. [2.5]
+6. Views on the remote: v6 Perform / Edit / sidebar / chart (view, edit, import) / bank / notes; Lock overlay;
+   Settings `remote` profile; spy pass. [3]
+7. Layouts: phone module switcher, phone Edit friendly subset + More…, tablet, laptop rail; header (PANIC, trust,
+   Lock, Edited from); shortcuts. [2]
+8. Mac: RigBus as the hub (v1 + v2 fan-out), Allow / Make control / Remove, screen-lock notifications, the `remote`
+   power reason, self-test steps; `settings-remote.js` devices + request card; Edited-from toast / Revert line;
+   Lock banner. [2]
+9. Meter + spectrum feed: `meter-feed.js`, the moved analyser facade, remote-host's reader, `sub` topics and
+   the drop rule in C++, tests. [1.5]
+10. Playwright fake-Mac suite, WebKit project, gates. [2]
+11. Two skeptic reviews + fixes. [1.5]
+12. N7 on the hub: popover WKWebView on `mini.html` as a v1 subscriber, status item, login item (N7's own 3 d,
+    NATIVE-GAPS); after step 8.
+13. Later: Mac hotspot / USB checks, Bonjour name. [1]
+
+Total for the full remote: about 22 agent-days [E] (steps 1–11 and 13), plus N5 (1.5) and N7 (3). With three
+parallel agents after step 2, about 9–11 calendar agent-days [E].
+
+## 10. Questions for Ryan
+
+None open. O1–O4 were answered by Ryan's "looks good" (accepted defaults, §2). O1 (control = D34's set) could widen
+later if a band member needs more than D34 without full access.
