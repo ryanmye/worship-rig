@@ -198,9 +198,11 @@ rig_apple_audio *rig_apple_audio_open(rig_engine *engine, const rig_apple_audio_
   uint32_t dev_ch = device_out_channels(dev);
   /* Lane OUT (D42): as many channels as the device has, up to what the core asks (RIG_MAX_OUTPUT_CHANNELS = 16), so
    * output pairs 3-4, 5-6, ... reach the interface. Our client format is N non-interleaved channels on the AUHAL
-   * input scope of element 0; with no kAudioOutputUnitProperty_ChannelMap set, AUHAL feeds client channel i to device
-   * channel i across all of the device's output streams and leaves channels beyond N silent (Apple TN2091, "Device
-   * input using the HAL Output Audio Unit", output section; AudioUnitProperties.h kAudioOutputUnitProperty_ChannelMap).
+   * input scope of element 0; no kAudioOutputUnitProperty_ChannelMap is set. Apple TN2091 says AUHAL "flattens audio
+   * data streams of a device into a single de-interleaved stream" and that the default map is channel i -> i (its
+   * Table 5); its examples are input-only. That device channels beyond N stay silent is what the 2-channel client
+   * did on 4+ channel interfaces before (not stated in TN2091; out-skeptic). Unverified on hardware with N > 4, a
+   * multi-stream device or a device whose preferred stereo pair is not 1-2: MAC_CHECK step 4 item 21.
    * Before OUT this was 2, or 4 for the aux click. */
   uint32_t ch = req->channels < dev_ch ? req->channels : dev_ch;
   if (ch > RIG_MAX_OUTPUT_CHANNELS) ch = RIG_MAX_OUTPUT_CHANNELS;
