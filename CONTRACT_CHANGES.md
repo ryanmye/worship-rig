@@ -11466,3 +11466,51 @@ after the rebase onto 0c3989c (steps 2, 4, 5). Swift still unbuilt until CI mac-
   gates.mjs native-shell 37/37, settings 119/119, unit 943, shell-unit PASS; `test/phase2/remote` 30/30;
   `test/phase2/remote-full` 8/8; fixtures clean. Logs: /home/claude/scratch/remote/gates-1468dfe-*.log,
   rmac-1468dfe-{native-shell,settings,unit,shell-unit}.log, rmac-fix-remote-suite.log, rmac-fix-remote-full.log.
+
+## Full remote: round-5 review fixes (static route and page core)
+
+REVIEW-5 (2 blockers B5-1–B5-2, 3 should-fix S5-1–S5-3, 5 nits N5-1–N5-5), on lane-fullpage-fix from a3e6a20.
+Still off by default (the route needs `rig_remote_set_v2` + `rig_remote_set_static`, which nothing calls yet); v1
+and the basic page are unchanged (`/` with v2 off byte for byte, test/phase2/remote 30/30). `remote_service.cpp` is
+not touched.
+- **B5-1 / N5-3 / N5-5** (`remote_server.cpp`, full page on only; `fullVictim`): "unpaired" = every socket but an
+  authenticated WebSocket or a long poll. A kept-alive socket between responses is evictable also while it holds
+  part of its next request, and that request's head must be whole within `kFirstByteMs` (3 s) of its first byte
+  (it used to hold an unevictable slot for 15 s). Any reply that has not moved for `kStallMs` (2 s) is evictable: a
+  mid-file reader or an HTTP/1.0 close-after-file that stopped reading. Unpaired sockets share at most
+  `kMaxUnpairedFull` 12 of the 24 slots, so authenticated WebSockets and pairing always have room. When room is
+  needed, the victim is an evictable unpaired socket from the address holding the most unpaired ones, oldest first;
+  else, forced, the oldest of the busiest address when it holds more than `kMaxUnpairedPerIpFull` (4), or more than
+  one above the newcomer's address. `Client::progressAt` (last bytes out), `reqAt` (first byte of the request in).
+  With the full page off, v1's eviction rule runs exactly as before. The per-address 4 is a soft cap: a browser
+  opens up to 6 sockets for a page load, and Chromium does not retry a request on a fresh socket that was closed, so
+  a hard 4 would fail module loads; sockets past 4 are admitted only while nobody else needs the room, and they are
+  the first to go when someone does.
+- **N5-2**: the static budget (120/s, burst 400) is keyed like the caps: per IPv4 address, per IPv6 /64.
+- **B5-2**: `from` gains `"session":n` (the socket's hello generation, from 1; a repeated hello keeps it).
+  remote-host keys dedupe by (device, session, id) and never answers PANIC (`cmd panic`, arg-less `act panic`) from
+  dedupe. The page numbers requests `c<8 base-36 chars per load>-<n>` (`transport.js` `loadPrefix`), so a reloaded
+  page never reuses ids. A `from` without `session` (an older native build) keys per device as before.
+- **S5-1**: why a token ended (`removed` / `forgotten` / `evicted`) is kept for the service's life (`endedLog_`:
+  sha1 of the token → reason, the 64 newest; cleared by stop). A dead token's WebSocket auth closes 4001 with that
+  reason instead of `not-paired`, so a phone asleep through a Remove is told `removed` and its page blocks
+  auto-pairing. Page: `armQrCode(transport, code)` (transport.js, used by main.js) disarms the link's code on the
+  first welcome as well as on the first unpaired state.
+- **S5-2**: an edit (set or helper) or a resync answered `offline` / `timeout` sets `store.needsBase`, resyncs when
+  the socket is live, and is reported `not-saved` ("Not saved: the Mac did not get that change…"). The next hello
+  then carries `have: null`, so it gets a whole base; `applySnap` clears the flag.
+- **S5-3** (`remote_static.cpp`): folders, the deny list and extensions match without regard to ASCII case, and the
+  opened file's realpath must equal the request's path byte for byte. That refuses every case variant (APFS) and
+  every symlink, including one to an allowed file. MAC_CHECK step 4 has an "APFS" sub-step to confirm on the Mac.
+- **N5-1**: every served file carries `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline';
+  sandbox` (`kFileCsp`). It takes effect when a file is opened as a document, as with SVG; module scripts, styles
+  and fonts ignore it.
+- **N5-4**: `V2Limits.trustedIdleMs` (default 12 h; 0 = never). A trusted device not heard from for that long (no
+  hello, message or ping; the full page pings every 10 s while open) drops to control, and its sockets get
+  `{"t":"tier","tier":"control"}`. `Device::lastSeen`, `Registry::seen`, `Registry::dropIdleTrust`. The clock
+  starts at Allow.
+- Numbers (Linux, g++ release): hostkit-remote-round5 5 cases (B5-1's three attack modes from 4 addresses: a new
+  pairing answered < 1.5 s, a v1 WebSocket reconnect with PANIC and a v2 reconnect with PANIC < 2.5 s each; the
+  partial head closed at 3 s; S5-1 `removed` / `forgotten` / `not-paired`; N5-4; B5-2 sessions). The reviewer's
+  poc5 on this tree: every mode answers a newcomer at once (was 14.8 s), case variants 404, the removed token's
+  close says `removed`. Node: test/unit/remote 101 (round5.test.mjs 6); remote-full 9/9.

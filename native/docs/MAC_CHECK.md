@@ -727,6 +727,13 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     - **Edited from**: move a fader on the trusted phone: one "Edited from <phone>" toast (not again within 30 s for
       that song), and "Last change from <phone>" over Revert. Hold Revert on the Mac, or change songs: the line goes.
     - Quit with a trusted phone, relaunch: the phone has to pair (and be allowed) again: trust is never saved (D49).
+  - **Full remote, static route on APFS** (round 5 S5-3; once step 8 calls `rig_remote_set_static`): with the remote
+    on, from a laptop on the same Wi-Fi, for each PATH run
+    `curl -s -o /dev/null -w '%{http_code}\n' http://<Mac>:<port>/v/<build>/PATH`: `js/store.js` (200), then
+    `JS/store.js`, `js/STORE.js`, `js/Engine/audio.js`, `js/engine/audio.js`, `js/Native-Shell/40-bus.js` and
+    `js/Engine-Bridge/bridge-engine.js` (all 404). Look for: every case variant is 404 (APFS is case-insensitive; the
+    server refuses whatever `realpath` resolves to another name), and `curl -sI …/v/<build>/icons/icon.svg` shows
+    `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox` (N5-1).
   - With the 1.x Chrome page open (`npm run serve`), launch the app: "Worship Rig is also open in Google Chrome."
   - Release build only: `defaults write com.ryanmye.worshiprig.native RigInspectable -bool true`, relaunch: Safari ›
     Develop › this Mac lists the page.

@@ -887,3 +887,25 @@ CONTRACT_CHANGES "Full remote: Mac wiring review fixes (remote-mac-skeptic)".
 - **§4.10 note** (N9): `rig.remote.allow` is callable by any script in the Mac's main page, so an HTML-injection
   sink there would be a trust escalation. Keep the Mac page free of them (names, addresses and numbers go in with
   textContent / setAttribute / CSS `attr()` only, as today).
+
+### Round-5 review fixes (lane-fullpage-fix, 2026-11-29)
+
+REVIEW-5's B5-1–B5-2, S5-1–S5-3 and N5-1–N5-5 (CONTRACT_CHANGES "Full remote: round-5 review fixes (static route and
+page core)"). What later steps must keep:
+- **Room for pairing** (B5-1): with the full page on, sockets with no pairing share at most 12 of the 24 slots and are
+  evicted fairly (busiest address first); stalled replies (2 s) and partial heads (3 s) never hold a slot. The
+  per-address 4 is soft (a browser page load opens 6; Chromium doesn't retry a closed fresh socket).
+- **Dedupe** (B5-2): the native `from.session` must reach remote-host. Step 8: when RigBus re-stamps `from` with
+  `rig_remote_v2_tier`, it keeps the C++ `from`'s `session` field (else dedupe falls back to per device, and only the
+  page's per-load id prefix keeps reloads apart). PANIC is never answered from dedupe.
+- **Ends** (S5-1): the server remembers why a token ended for the whole service; the page's QR code is disarmed by
+  its first welcome (`armQrCode`).
+- **Lost edits** (S5-2): `store.needsBase` → the next hello asks for a whole base; steps 6–7 can show "not saved" on
+  the field itself (today a toast).
+- **Static files** (S5-3, N5-1): served only under their exact on-disk name (no symlinks, no case variants);
+  MAC_CHECK step 4 "Full remote, static route on APFS" confirms it on the Mac. Files carry a sandboxing CSP.
+- **Trusted idle** (N5-4): a trusted device silent for 12 h (`V2Limits.trustedIdleMs`) is control again; Settings
+  (step 8) may show "last seen".
+- Not done: N5-2 has no IPv6 test (this box has one v6 loopback address); the reviewer's PoC 2 / 3 in
+  `round5/client.test.mjs` replay the old main.js logic / drive the store without a base, so they still print the
+  old outcome by design. Their fixed counterparts are `test/unit/remote/round5.test.mjs`.
