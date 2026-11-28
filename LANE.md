@@ -9,22 +9,22 @@ unchanged; Chrome hides the pickers (engine capability `noteSource`). Spec: nati
 Worktree /home/claude/wt-kbd, branch lane-kbd from origin/v2-native c64aa857.
 
 ## Checklist
-- [ ] 0. Read spec, D42, code; design (below)
-- [ ] 1. Native core: Perform per-source note path + layer filters; Model + bridge (`play {from}`, `song {inputs}`),
+- [x] 0. Read spec, D42, code; design (below)
+- [x] 1. Native core: Perform per-source note path + layer filters; Model + bridge (`play {from}`, `song {inputs}`),
       hello minor 6 + cap `noteSource`; Sleep queue carries the source
-- [ ] 2. Native ctest: routing tests (two inputs, same note twice, pedal per keyboard, unplug, Any = legacy bit-exact)
-- [ ] 3. Contract: engine-api.spec.mjs (play.from, song.inputs, setLayerInputs), regenerate json, CONTRACT_VERSION bump
-- [ ] 4. Bridge shim (bridge-engine.js noteOn/noteOff/sustain `from`, setLayerInputs, `noteSources` getter), mock-native
-- [ ] 5. Store: slots.<i>.keyboard / channel validation (normalizeSlot + validatePatch), tests
-- [ ] 6. Controller: per-source note path when the engine has noteSources; effective layer inputs (fallback + warning)
-- [ ] 7. UI: Edit slot panel (old layout + v6) Keyboard + Channel pickers, hidden without the capability; tests
-- [ ] 8. CONTRACT_CHANGES section with numbers; MAC_CHECK step 4 items
+- [x] 2. Native ctest: routing tests (two inputs, same note twice, pedal per keyboard, unplug, Any = legacy bit-exact)
+- [x] 3. Contract: engine-api.spec.mjs (play.from, song.inputs, setLayerInputs), regenerate json, CONTRACT_VERSION bump
+- [x] 4. Bridge shim (bridge-engine.js noteOn/noteOff/sustain `from`, setLayerInputs, `noteSources` getter), mock-native
+- [x] 5. Store: slots.<i>.keyboard / channel validation (normalizeSlot + validatePatch), tests
+- [x] 6. Controller: per-source note path when the engine has noteSources; effective layer inputs (fallback + warning)
+- [x] 7. UI: Edit slot panel (old layout + v6) Keyboard + Channel pickers, hidden without the capability; tests
+- [~] 8. CONTRACT_CHANGES section (draft in; numbers to add); MAC_CHECK step 4 item 18 (done)
 - [ ] 9. Gates: fixtures byte-identical (base vs lane render, g++ + clang), ctest g++ / clang++-20 -Werror / ASan,
       shell-unit, unit, native-midi, native-shell, settings, ui-core, ui-v6, ui-v6-edit, edit-v2, migration-1x
 - [ ] 10. Final report here
 
 ## Next step
-1.
+9. gates: clang ctest + render cmp running (logs /home/claude/scratch/kbd/clang-*.log); then ASan, then JS gates.
 
 ## Design (decided)
 - Engine source = `from {port, keyboard, channel}`: port = the controller's input id ('kb' / 'ui' for the computer
@@ -37,6 +37,8 @@ Worktree /home/claude/wt-kbd, branch lane-kbd from origin/v2-native c64aa857.
   holders (a slot voice lives while any accepting source holds it); pedal holds only its own port's notes.
 
 ## Findings / notes
+- g++ fixtures: 117/117 `cmp`-identical to the c64aa857 base build (/home/claude/scratch/kbd/cmp-gxx.txt).
+- unit.kbd 10/10 on g++ (incl. Any = legacy memcmp-identical render).
 - The native MIDI direct path (`midi route`, midi_route.cpp) is not used by the app (no JS sends `route`).
 
 ## Open questions

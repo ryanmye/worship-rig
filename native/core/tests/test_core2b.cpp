@@ -113,10 +113,13 @@ TEST_SUITE("core2b") {
     CHECK(contains(e.model().perform().wheelValuesJson(), "\"swelling\":false"));
   }
 
-  TEST_CASE("hello: minor 5 with the getParam capability") {
+  TEST_CASE("hello: minor 5 (or later) with the getParam capability") {
     Eng e(false);
     const std::string h = e.call(R"({"v":1,"op":"hello","protocol":1,"id":12})");
-    CHECK(contains(h, "\"minor\":5"));
+    // KBD (D42) bumped it to 6: a later additive bump must not break this check (as test_t00c.cpp)
+    const std::size_t mi = h.find("\"minor\":");
+    REQUIRE(mi != std::string::npos);
+    CHECK(std::strtol(h.c_str() + mi + 8, nullptr, 10) >= 5);
     CHECK(contains(h, "\"getParam\""));
   }
 

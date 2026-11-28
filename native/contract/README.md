@@ -21,8 +21,8 @@ fire-and-forget), `{v:1, ev, ...}` native → JS. Engine time `t` = frames rende
 is engine time (absent = next block).
 
 JS → native ops: `hello`, `audio` (start/restart/output/sleep/wake), `prepare`, `commit`, `cache`
-(preload/estimate/retainReverb), `set` (params, batchable), `song` (transpose/routing/tempo/timeSig/key), `drone`
-(key/files/config), `play` (on/off/pedal/wheel/bend/swell/panic/fade/input), `click`, `config`
+(preload/estimate/retainReverb), `set` (params, batchable), `song` (transpose/routing/tempo/timeSig/key/inputs), `drone`
+(key/files/config), `play` (on/off/pedal/wheel/bend/swell/panic/fade/input; on/off/pedal take an optional `from` source, KBD D42), `click`, `config`
 (mono/lowResource/eqAudition/meters/midiClock/polyphony/voiceLimit/droneFreeze/dynamicRange), `get`
 (instruments/stats/devices/sampleStatus/state/param), `midi`
 (listen/route/send), `rec`.
