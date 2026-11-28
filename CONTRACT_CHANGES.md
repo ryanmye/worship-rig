@@ -11796,3 +11796,34 @@ the full remote. Two Mac view files changed, each a leak or a dead end fixed in 
   (none was built: no "raise Auto-Lock" hint, §4.12).
 - Tests: unit 140 (full-views 15: reconnect overlay, refusal re-notify, the queue / retry / progress, layout / keys,
   songListImport; full-transport + check()); remote-full 33.
+
+## Full remote: fix 8 (per-address cap, snapshot budget, welcome build)
+
+Asked for by the views lane and the views review (`native/docs/reviews/remote-views-skeptic.md` S5, S8). Native
+hostkit only; no page change.
+
+- **Per-address cap** (`Server::fullVictim`, full page on): the 6 per address now count that address's unpaired
+  sockets only (static GETs, pairing, a WebSocket before its auth). An authed WebSocket or a long poll still counts in
+  the 24 and as paired for the unpaired room (12), the reserve and the fairness rules. A phone with the full page open
+  gets all 6 sockets for a page load. Paired sockets stay bounded by the tokens (8 × 2) and the 24. v2 off: v1's
+  16 / 4 unchanged.
+- **Snapshot budget** (`Server::v2Base`, S8): the device's snap token (1 per 5 s, burst 1) is now spent only when the
+  page must build a snapshot (`need`: nothing cached that the base can be made from). A base served from the cached
+  snapshot (hello or `get snapshot`), or a catch-up over `kCatchUpFree` (64 KB), takes the new per-device `cached`
+  bucket instead (`V2Limits::cachedPerSec` 0.5, `cachedBurst` 3). That bucket bounds the copies of a snapshot of up to
+  ~3 MB a device can queue: about 1.5 MB/s, not the message bucket's 120/s. The burst of 2 first asked for is not
+  needed, so `snapBurst` stays 1: a reload within 5 s mounts from the cache and never waits for the snap token. The B2
+  guarantee holds: 40 hellos make the page build one snapshot (one `need`), and get 1 + 3 cached copies, then 1 per
+  2 s. The round-1 B2.1 test now counts those, and S2-3's free catch-up is bounded by the cached burst. The page still
+  builds only on `need` (one outstanding, retried after 5 s).
+- **`welcome.build`** (S5, additive): `{"t":"welcome",…,"check":…,"build":"<id>"}`, the build id from
+  `rig_remote_set_static`. It is omitted when no static root is set. A full page whose own build differs reloads.
+  REMOTE-FULL §4.7 and §4.9 are updated.
+- **Measured** (fake Mac `rig-remote-dev --v2 --static`, Chromium, phone viewport, `page.reload()` right after the first
+  base, until `store.seq` is set; 3 reloads): before (6ab8baf) 5134, 5098, 5118 ms (each waited for the snap token).
+  After: 124, 93, 84 ms.
+- Tests (`test_remote_v2_server.cpp`, suite `hostkit-remote-fix8`): an address with an authed WebSocket opens 6 healthy
+  static transfers, all served, and a 7th is refused 503 while the WebSocket stays up. Two reloads at the same instant
+  (fake clock) each get the cached snapshot at once, with one `need`; with nothing cached the snap token rules again.
+  The welcome has `"build":"b1"` with a static root and no `build` without one. With the old rules the first two
+  tests fail (checked).

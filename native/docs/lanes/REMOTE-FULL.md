@@ -384,7 +384,7 @@ remote → Mac
 {"t":"trust","want":true|false}                                                ask for / drop full access
 {"t":"sub","meters":{"slots":[0,1],"out":true,"rta":true}}    sent by reading (§4.5)
 Mac → remote
-{"t":"welcome","device":"d3","tier":"control"|"trusted","seq":812,"check":null|47}
+{"t":"welcome","device":"d3","tier":"control"|"trusted","seq":812,"check":null|47,"build":"<id>"}
 {"t":"snap","seq":812,"lib":{…},"inst":[…],"ctl":{…}}
 {"t":"patch","seq":813,"by":"d3","cause":"c41","set":[["songs.song_x.patch.slots.1.gain",0.71]],"del":[]}
 {"t":"ctl","seq":813,…} {"t":"ev","type":"action"|"warn"|"songSelected",…}
@@ -398,6 +398,9 @@ Mac → remote
 - C++ keeps the last snapshot (built by the page when a client needs it) and a ring of the last 256 patches (≤ 1 MB);
   `hello.have` within the ring gets only the missing patches.
 - The page never sees a token; RigBus builds `from` itself (as remote commands today, `RigBus.swift` header [C]).
+- `welcome.build` (fix 8, views review S5; additive): the static build id the full page's files are served under
+  (`rig_remote_set_static`, the `/v/<build>/` prefix). It is absent when no static root is set (the basic page
+  only). A full page whose own build differs reloads, so a phone left open across a Mac update gets the new files.
 
 ### 4.8 Conflicts, Revert, "Edited from"
 
@@ -423,13 +426,15 @@ Mac → remote
 | WS message upstream | 4 KB (`kMaxWsMessage`) | control 4 KB; trusted 256 KB (a 64 K-char chart ≤ ~200 KB [E]) |
 | WS downstream | state view only | snapshot ≤ ~3 MB (`LIBRARY_RESTORE_MAX_CHARS` 2.5 M + inst + ctl), 64 KB frames |
 | per-client out queue | 256 KB (`kMaxOut`) | shared refcounted chunks; 4 MB cap while a snapshot is queued |
-| connections | 16 total, 4 per IP | 24 total, 6 per IP (a page load opens several) |
+| connections | 16 total, 4 per IP | 24 total, 6 unpaired per IP (a page load opens several; fix 8: not the WS) |
 | library | `LIBRARY_MAX_CHARS` 2 000 000 | the same; patches are per path |
 | chart | `CHART_MAX_CHARS` 65 536; file `IMPORT_FILE_MAX_BYTES` 1 MB | read and parsed on the device; only `setChart` |
 
 Rate limits (R8): control as today (10 cmd/s, burst 20); trusted ops 40/s, burst 80 (the 20 Hz coalescing keeps one
-slider at 20); messages over 16 KB: 2 per 10 s; `get snapshot`: 1 per 5 s per token; PANIC its own bucket (5/s);
-static GETs their own per-IP budget (120/s, burst 400: the page is ~150–200 files [E]).
+slider at 20); messages over 16 KB: 2 per 10 s; a base the page must build (`need`, nothing cached): 1 per 5 s per
+token; one from the cached snapshot (hello or `get snapshot`) or a catch-up over 64 KB: 1 per 2 s, burst 3 (fix 8,
+S8); PANIC its own bucket (5/s); static GETs their own per-IP budget (120/s, burst 400: the page is ~150–200 files
+[E]).
 
 ### 4.10 Security and trust
 
