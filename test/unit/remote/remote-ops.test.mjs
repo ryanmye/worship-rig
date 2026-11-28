@@ -168,3 +168,18 @@ test('round 2 N2-7: HEAVY_OPS is the native server\'s heavyOp table, and every n
   for (const n of HEAVY_OPS) assert.ok(HELPERS[n] || ACTIONS[n], n);
   assert.ok(GETS_BY_TIER.trusted.includes('baseline') && !GETS_BY_TIER.control.includes('baseline'));
 });
+
+test('round 3 S3-1: tierError passes PANIC at every tier and Lock, both forms; other acts stay trusted', () => {
+  for (const tier of TIERS) {
+    for (const locked of [false, true]) {
+      assert.equal(tierError(tier, { t: 'cmd', cmd: 'panic' }, { locked }), null);
+      assert.equal(tierError(tier, { t: 'act', fn: 'panic' }, { locked }), null);
+      assert.equal(tierError(tier, { t: 'act', fn: 'panic', args: [] }, { locked }), null);
+      assert.equal(tierError(tier, { t: 'act', fn: 'panic', args: null }, { locked }), null);
+    }
+  }
+  assert.equal(tierError('control', { t: 'act', fn: 'panic', args: [{}] }), 'not-trusted');
+  assert.equal(tierError('control', { t: 'act', fn: 'panic', args: {} }), 'not-trusted');
+  assert.equal(tierError('control', { t: 'act', fn: 'go' }, { locked: true }), 'not-trusted');
+  assert.equal(tierError('control', { t: 'cmd', cmd: 'nextSong' }, { locked: true }), 'locked');
+});

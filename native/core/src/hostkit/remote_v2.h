@@ -85,8 +85,8 @@ struct Message {
 
 /**
  * busv2-review round 2 N2-7: an op / act whose cost on the Mac grows with the library (a whole song copied, written
- * or dropped, a pack song read), and (round 3 S3-3) one that changes the song or restarts audio: the heavy bucket. Mirrors remote-ops.js HEAVY_OPS (a node test reads
- * this table).
+ * or dropped, a pack song read), and (round 3 S3-3) one that changes the song or restarts audio: the heavy bucket.
+ * Mirrors remote-ops.js HEAVY_OPS (a node test reads this table).
  */
 bool heavyOp(const Message &m);
 

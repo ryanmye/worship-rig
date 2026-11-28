@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createStore, memoryStorage, DEVICE_LOCAL_SETTINGS } from '../../../app/js/store.js';
 import {
-  createRemoteHost, mirrorState, PATCH_MIN_MS, METER_MS, EDITED_TOAST_MS, BUDGET, feedFrame,
+  createRemoteHost, mirrorState, PATCH_MIN_MS, METER_MS, EDITED_TOAST_MS, BUDGET, feedFrame, LAG_TICK_MS, LAG_MAX_MS,
 } from '../../../app/js/remote-host.js';
 import { ACTIONS, PAGE_COMMANDS } from '../../../app/js/shared/remote-ops.js';
 import { decodeMeters } from '../../../app/js/shared/meter-feed.js';
@@ -375,7 +375,9 @@ test('ctl: on change, at most every 100 ms; carries lock, screen lock, baseline,
   base = { id: 'b2', song: { name: 'Base 2' } };
   onChange();
   ck.advance(100);
-  assert.deepEqual(out.filter((m) => m.t === 'ctl').at(-1).baseline, { id: 'b2', rev: 2 });
+  const b2 = out.filter((m) => m.t === 'ctl').at(-1).baseline;
+  assert.equal(b2.id, 'b2');
+  assert.ok(b2.rev > 1, 'rev moves (round 3 N3-8: on onChange and on a new id)');
   assert.ok(out.filter((m) => m.t === 'ctl').every((m) => !m.baseline || !('song' in m.baseline)));
   await host.receive(trusted, { t: 'op', id: 'e1', op: 'set', path: `songs.${id}.name`, value: 'From phone' });
   ck.advance(100);
@@ -636,7 +638,7 @@ test('round 2 N2-5: createRemoteHost needs tierOf', () => {
     /tierOf is required/);
 });
 
-test('round 2 N2-7: a main-thread budget per device (100 ms/s) and in all (200 ms/s); PANIC is never refused',
+test('round 2 N2-7: a main-thread budget per device (100 ms/s) and for trusted in all (200 ms/s); PANIC passes',
   async () => {
     const { host, controller, ck, trusted } = setup({
       controller: (store, clk) => {
@@ -668,8 +670,8 @@ test('round 2 N2-7: a main-thread budget per device (100 ms/s) and in all (200 m
     const d2 = { ...trusted, device: 'd2' };
     assert.deepEqual(await run(d2, 3, 'b'), ['ok', 'ok', 'rate-limited']);
     assert.equal(ran(), 5);
-    // the invariant over the run: remote work ≤ the total's burst + its rate × the time passed (+ the op in budget)
-    assert.ok(ran() * 100 <= BUDGET.totalBurstMs + (BUDGET.totalMsPerSec * ran() * 100) / 1000 + 100);
+    // the invariant over the run: remote work ≤ the trusted pool's burst + its rate × the time passed (+ one op)
+    assert.ok(ran() * 100 <= BUDGET.trustedBurstMs + (BUDGET.trustedMsPerSec * ran() * 100) / 1000 + 100);
     // a second later both run again
     ck.skip(1000);
     assert.equal((await act(trusted, 'a9')).ok, true);
@@ -692,3 +694,152 @@ test('round 2 N2-6: snapshots and patches are written with their head first', as
   assert.deepEqual(JSON.parse(feedFrame({ t: 'patch', seq: 3 })), { t: 'patch', seq: 3 });
   host.dispose();
 });
+
+test('round 3 S3-3: control devices have their own pool (50 ms/s): band phones pressing Next can\'t starve trusted',
+  async () => {
+    const { host, controller, trusted } = setup({
+      controller: (store, clk) => {
+        const c = fakeController(store);
+        c.handleRemoteCommand = (cmd, tier) => { // a song step with the Mac's re-render: 12 ms each
+          c.calls.push(['handleRemoteCommand', cmd, tier]);
+          clk.skip(12);
+          return true;
+        };
+        c.transposeBy = (n) => {
+          c.calls.push(['transposeBy', n]);
+          clk.skip(2);
+          return true;
+        };
+        return c;
+      },
+    });
+    // 8 control phones, 10 Next each, in one go
+    let refused = 0;
+    for (let d = 0; d < 8; d++) {
+      for (let i = 0; i < 10; i++) {
+        const a = await host.receive({ device: `c${d}`, tier: 'control', name: 'x' },
+          { t: 'cmd', id: `n${d}-${i}`, cmd: 'nextSong' });
+        if (a.error === 'rate-limited') refused += 1;
+      }
+    }
+    const ran = controller.calls.filter((c) => c[0] === 'handleRemoteCommand').length;
+    assert.ok(ran * 12 <= BUDGET.controlBurstMs + 12 + 12, `control spent ${ran * 12} ms`);
+    assert.ok(refused > 0);
+    // Ryan's trusted phone is not touched by any of it
+    for (let i = 0; i < 20; i++) {
+      assert.equal((await host.receive(trusted, { t: 'act', id: `f${i}`, fn: 'transposeBy', args: [1] })).ok, true,
+        `trusted edit ${i}`);
+    }
+    // and control PANIC still runs
+    assert.equal((await host.receive({ device: 'c0', tier: 'control' }, { t: 'act', id: 'p', fn: 'panic' })).ok,
+      true);
+  });
+
+test('round 3 S3-3: one song-changing action in flight per device, until its promise settles', async () => {
+  let release;
+  const { host, trusted } = setup({
+    controller: (store) => {
+      const c = fakeController(store);
+      c.selectSong = () => new Promise((r) => {
+        release = r;
+      });
+      return c;
+    },
+  });
+  const first = host.receive(trusted, { t: 'act', id: 's1', fn: 'selectSong', args: ['a'] });
+  await tick();
+  assert.equal((await host.receive(trusted, { t: 'act', id: 's2', fn: 'go' })).error, 'rate-limited');
+  assert.equal((await host.receive({ ...trusted, device: 'd9' }, { t: 'act', id: 's3', fn: 'go' })).ok, true,
+    'another device is not held back');
+  assert.equal((await host.receive(trusted, { t: 'act', id: 's4', fn: 'transposeUp' })).ok, true, 'nor other acts');
+  assert.equal((await host.receive(trusted, { t: 'act', id: 's5', fn: 'panic' })).ok, true);
+  release(true);
+  assert.equal((await first).ok, true);
+  assert.equal((await host.receive(trusted, { t: 'act', id: 's6', fn: 'go' })).ok, true);
+});
+
+test('round 3 S3-3: while the Mac page lags (a tick > 50 ms late), non-PANIC remote work is refused', async () => {
+  const { host, ck, trusted } = setup();
+  assert.equal((await host.receive(trusted, { t: 'act', id: 'a1', fn: 'go' })).ok, true); // starts the governor
+  ck.skip(LAG_TICK_MS + LAG_MAX_MS + 30); // the page was busy: the next tick runs late
+  ck.advance(0);
+  assert.equal((await host.receive(trusted, { t: 'act', id: 'a2', fn: 'go' })).error, 'rate-limited');
+  assert.equal((await host.receive(trusted, { t: 'cmd', id: 'a3', cmd: 'panic' })).ok, true);
+  ck.advance(LAG_TICK_MS); // on time again
+  assert.equal((await host.receive(trusted, { t: 'act', id: 'a4', fn: 'go' })).ok, true);
+});
+
+test('round 3 S3-1: a control device\'s act panic runs, under Lock and the screen lock too', async () => {
+  let screen = false;
+  const { store, host, control, controller } = setup({ screenLocked: () => screen });
+  for (const [lock, scr] of [[false, false], [true, false], [false, true], [true, true]]) {
+    store.set('settings.performLock', lock);
+    screen = scr;
+    const n = controller.calls.filter((c) => c[0] === 'panic').length;
+    assert.equal((await host.receive(control, { t: 'act', id: `p${lock}${scr}`, fn: 'panic', args: [] })).ok, true);
+    assert.equal(controller.calls.filter((c) => c[0] === 'panic').length, n + 1);
+    assert.equal((await host.receive(control, { t: 'act', id: `g${lock}${scr}`, fn: 'go' })).error, 'not-trusted');
+    assert.equal((await host.receive(control, { t: 'act', id: `q${lock}${scr}`, fn: 'panic', args: [1] })).error,
+      'not-trusted', 'with args it is an ordinary act');
+  }
+});
+
+test('round 3 N3-7 / N3-8: no pack names in ctl.trial; the baseline song is serialized only for get baseline',
+  async () => {
+    let reads = 0;
+    const song = { name: 'Base' };
+    const watched = new Proxy(song, { get: (o, k) => (k === 'toJSON' ? undefined : (reads++, o[k])) });
+    const baseline = { get: () => ({ id: 'b1', song: watched }), onChange: () => () => {}, revert: () => true };
+    const { host, trusted } = setup({
+      baseline,
+      controller: (store) => {
+        const c = fakeController(store);
+        c.trial = () => ({ id: 'trial:1', packId: 'gb-private:a.json', pack: 'gb-private', title: 'A', key: 'C',
+          bpm: 70, playing: true, prev: null });
+        return c;
+      },
+    });
+    const c0 = host.flush();
+    assert.deepEqual(c0.trial, { id: 'trial:1', title: 'A', artist: null, key: 'C', bpm: 70, playing: true,
+      prev: null });
+    assert.ok(!JSON.stringify(c0).includes('gb-private'));
+    for (let i = 0; i < 5; i++) host.flush();
+    assert.equal(reads, 0, 'the ctl never reads the song');
+    const g = await host.receive(trusted, { t: 'get', id: 'gb', what: 'baseline' });
+    assert.deepEqual(g.ret.song, { name: 'Base' });
+    assert.ok(reads > 0);
+  });
+
+test('round 3 S3-2: in the server\'s order (PANIC, the queue, PANIC again) a click started just before is off',
+  async () => {
+    const run = async (msgs) => {
+      const store = makeStore();
+      const midi = new MidiInput({ nav: null, warn: () => {} });
+      midi.access = {};
+      const engine = fakeEngine();
+      let running = false; // the engine's metronome
+      engine.clickStart = () => (running = true);
+      engine.clickStop = () => !(running = false);
+      engine.clickState = () => ({ running });
+      const ctl = createController({ store, engine, midi, recorder: null, doc: fakeDoc(), nav: null,
+        win: new EventTarget(), rig: null, timers: fakeTimers(), now: () => 0 });
+      await ctl.start();
+      store.set(`songs.${store.currentSong().id}.tempo`, 90);
+      for (let i = 0; i < 6; i++) await tick();
+      const host = createRemoteHost({ store, controller: ctl, publish: () => {}, reply: () => {},
+        tierOf: () => 'trusted' });
+      for (const m of msgs) {
+        await host.receive({ device: 'd1', tier: 'trusted', name: 'x' }, m);
+        for (let i = 0; i < 6; i++) await tick();
+      }
+      const on = running;
+      host.dispose();
+      ctl.dispose();
+      return on;
+    };
+    const panic = { t: 'cmd', id: 'c3', cmd: 'panic' };
+    const click = { t: 'act', id: 'c2', fn: 'startClick', args: [] };
+    const drone = { t: 'cmd', id: 'c1', cmd: 'droneOn' };
+    assert.equal(await run([panic, drone, click]), true, 'PANIC first alone: the click starts after it');
+    assert.equal(await run([panic, drone, click, { t: 'cmd', cmd: 'panic' }]), false, 'PANIC again: it is off');
+  });

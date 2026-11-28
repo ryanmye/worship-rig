@@ -232,7 +232,9 @@ export const HELPERS = Object.freeze({
  * as remote_v2.cpp heavyOp (test/unit/remote/remote-ops.test.mjs compares them).
  */
 export const HEAVY_OPS = Object.freeze(['addSong', 'duplicateSong', 'deleteSong', 'resetToFactory', 'addSetlist',
-  'deleteSetlist', 'setChart', 'addFromBank', 'tryBankSong', 'keepTrial', 'backFromTrial']);
+  'deleteSetlist', 'setChart', 'addFromBank', 'tryBankSong', 'keepTrial', 'backFromTrial',
+  // round 3 S3-3: song changes and audio restarts (their async part escapes remote-host's per-call timer)
+  'selectSong', 'cueSong', 'go', 'nextSong', 'prevSong', 'cueNext', 'cuePrev', 'restartAudio', 'record']);
 
 /** Helpers a remote must never run (Mac-only); the page's RemoteStore answers 'mac-only' for these. */
 export const MAC_ONLY_HELPERS = Object.freeze(['setMidiLearn', 'setKeyboard', 'importJSON', 'applyDeviceSettings',
@@ -368,11 +370,15 @@ export const TIER_TYPES = Object.freeze({
  * @param {string} tier
  * @param {{t:string, cmd?:string}} msg
  * @param {{locked?:boolean}} [mac]
- * A control device's `get` of a trusted-only item is 'not-trusted' (busv2-review B1).
+ * A control device's `get` of a trusted-only item is 'not-trusted' (busv2-review B1). PANIC (`cmd panic`, or `act
+ * panic` with no args) passes at every tier, under every Lock (round 3 S3-1).
  * @returns {null|'not-trusted'|'locked'|'invalid'}
  */
 export function tierError(tier, msg, mac = {}) {
   if (!TIERS.includes(tier) || !isObj(msg) || typeof msg.t !== 'string') return 'invalid';
+  // round 3 S3-1: PANIC, cmd or act (no args), passes at every tier and under every Lock
+  if (msg.t === 'act' && msg.fn === 'panic' && (msg.args === undefined || msg.args === null
+    || (Array.isArray(msg.args) && !msg.args.length))) return null;
   if (!TIER_TYPES[tier].includes(msg.t)) {
     return TIER_TYPES.trusted.includes(msg.t) ? 'not-trusted' : 'invalid';
   }

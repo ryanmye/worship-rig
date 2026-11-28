@@ -29,10 +29,29 @@ export const RET_MAX_CHARS = 65536;
 export const BASELINE_MAX_CHARS = 400000;
 /**
  * busv2-review round 2 N2-7: main-thread time remote messages may take on the Mac, so the Mac's own input (MIDI,
- * PANIC from the keys or pedal) keeps ≥ 80 % of it: per device 100 ms per second (burst 200), all devices together
- * 200 ms per second (burst 400). A message over budget is answered 'rate-limited' before it runs; PANIC never is.
+ * PANIC from the keys or pedal) keeps ≥ 75 % of it: per device 100 ms per second (burst 200); round 3 S3-3: per
+ * tier, trusted devices together 200 ms/s (burst 400) and control devices together 50 ms/s (burst 100), so band
+ * phones pressing Next can't use up the share of a trusted editor. A message over budget is answered 'rate-limited'
+ * before it runs; PANIC never is.
  */
-export const BUDGET = Object.freeze({ deviceMsPerSec: 100, deviceBurstMs: 200, totalMsPerSec: 200, totalBurstMs: 400 });
+export const BUDGET = Object.freeze({
+  deviceMsPerSec: 100, deviceBurstMs: 200,
+  trustedMsPerSec: 200, trustedBurstMs: 400,
+  controlMsPerSec: 50, controlBurstMs: 100,
+});
+/**
+ * Round 3 S3-3: while remote messages come in, a timer every LAG_TICK_MS measures how late it runs; more than
+ * LAG_MAX_MS late means the Mac's page is behind (whatever the per-message accounting missed), and non-PANIC remote
+ * work is refused until a tick is on time again.
+ */
+export const LAG_TICK_MS = 100;
+export const LAG_MAX_MS = 50;
+/**
+ * Round 3 S3-3: actions whose work goes on after they return (a song load and switch, an audio restart, a recording):
+ * one at a time per device, until its promise settles.
+ */
+export const SERIAL_ACTIONS = Object.freeze(['selectSong', 'cueSong', 'go', 'nextSong', 'prevSong', 'cueNext',
+  'cuePrev', 'restartAudio', 'record', 'tryBankSong', 'keepTrial', 'backFromTrial']);
 const ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -107,12 +126,13 @@ export function remoteStatus(s) {
 /** busv2-review B1: controller.songState → {state, load, cued, going}. */
 const songStateView = (v) => (isObj(v) ? { state: word(v.state), load: word(v.load), cued: !!v.cued,
   going: !!v.going } : null);
-/** busv2-review B1: controller.trial() → the banner's fields (the pack is the library's own packId record). */
+/** busv2-review B1: controller.trial() → the banner's fields. */
 function trialView(t) {
   if (!isObj(t) || !str(t.id)) return null;
+  // round 3 N3-7: no pack / packId (My Samples folder names) in the ctl every device gets
   return {
-    id: t.id, packId: str(t.packId, 200), title: str(t.title, 200), artist: str(t.artist, 200),
-    pack: str(t.pack, 200), key: str(t.key, 16), bpm: num(t.bpm), playing: !!t.playing,
+    id: t.id, title: str(t.title, 200), artist: str(t.artist, 200),
+    key: str(t.key, 16), bpm: num(t.bpm), playing: !!t.playing,
     prev: isObj(t.prev) && str(t.prev.id) ? { id: t.prev.id, name: str(t.prev.name, 200) } : null,
   };
 }
@@ -236,7 +256,11 @@ export function createRemoteHost(o) {
   if (typeof o.tierOf !== 'function') throw new TypeError('createRemoteHost: tierOf is required (busv2-review N2-5)');
   const now = o.now || (() => Date.now());
   const timers = o.timers || {
-    setTimeout: (...a) => globalThis.setTimeout(...a),
+    setTimeout: (...a) => {
+      const t = globalThis.setTimeout(...a);
+      t?.unref?.(); // node (tests): a host's timers never keep the process alive
+      return t;
+    },
     clearTimeout: (t) => globalThis.clearTimeout(t),
   };
   const screenLocked = o.screenLocked || (() => false);
@@ -369,19 +393,17 @@ export function createRemoteHost(o) {
     };
   }
   // round 2 S2-3: the Revert baseline goes out as {id, rev}; its song (up to ~200 KB) only to a trusted `get
-  // baseline`, never in the ctl every device gets up to 10 times a second. rev changes with the song.
-  let baseKey = null;
+  // baseline`, never in the ctl every device gets up to 10 times a second. Round 3 N3-8: rev moves when the baseline
+  // says it changed (onChange) or its id changes, so the song is serialized only when `get baseline` asks.
+  let baseId = null;
   let baseRev = 0;
+  const bumpBaseline = () => {
+    baseRev += 1;
+  };
   function baselineView(b) {
     if (!b || !str(b.id)) return null;
-    let k;
-    try {
-      k = `${b.id}\u0000${JSON.stringify(b.song)}`;
-    } catch {
-      k = `${b.id}\u0000?`;
-    }
-    if (k !== baseKey) {
-      baseKey = k;
+    if (b.id !== baseId) {
+      baseId = b.id;
       baseRev += 1;
     }
     return { id: b.id, rev: baseRev };
@@ -410,7 +432,10 @@ export function createRemoteHost(o) {
     cleanups.push(() => controller.removeEventListener?.(type, fn));
   }
   if (o.baseline && typeof o.baseline.onChange === 'function') {
-    const off = o.baseline.onChange(() => scheduleCtl());
+    const off = o.baseline.onChange(() => {
+      bumpBaseline();
+      scheduleCtl();
+    });
     if (typeof off === 'function') cleanups.push(off);
   }
 
@@ -444,7 +469,33 @@ export function createRemoteHost(o) {
 
   // ---- main-thread budget (round 2 N2-7): token buckets of milliseconds, per device and for all devices together
   const budgets = new Map(); // device → {ms, at}
-  const total = { ms: BUDGET.totalBurstMs, at: now() };
+  const pools = {
+    trusted: { ms: BUDGET.trustedBurstMs, at: now(), perSec: BUDGET.trustedMsPerSec, burst: BUDGET.trustedBurstMs },
+    control: { ms: BUDGET.controlBurstMs, at: now(), perSec: BUDGET.controlMsPerSec, burst: BUDGET.controlBurstMs },
+  };
+  const poolOf = (tier) => refillPool(tier === 'trusted' ? pools.trusted : pools.control);
+  const refillPool = (p) => refill(p, p.perSec, p.burst);
+  const serial = new Set(); // round 3 S3-3: devices with a SERIAL_ACTIONS promise not settled yet
+  // round 3 S3-3: the lag governor, running while remote messages arrive
+  let lagTimer = null;
+  let lagDue = 0;
+  let lagging = false;
+  let lastRemoteAt = -Infinity;
+  function lagTick() {
+    lagTimer = null;
+    if (disposed) return;
+    lagging = now() - lagDue > LAG_MAX_MS;
+    if (now() - lastRemoteAt > 2000 && !lagging) return; // nothing remote for a while: stop measuring
+    lagDue = now() + LAG_TICK_MS;
+    lagTimer = timers.setTimeout(lagTick, LAG_TICK_MS);
+  }
+  function noteRemote() {
+    lastRemoteAt = now();
+    if (lagTimer === null && !disposed) {
+      lagDue = now() + LAG_TICK_MS;
+      lagTimer = timers.setTimeout(lagTick, LAG_TICK_MS);
+    }
+  }
   let refusedWarned = false;
   function refill(b, perSec, burst) {
     const t = now();
@@ -461,12 +512,11 @@ export function createRemoteHost(o) {
     }
     return refill(b, BUDGET.deviceMsPerSec, BUDGET.deviceBurstMs);
   }
-  const budgetLeft = (device) => deviceBudget(device).ms > 0
-    && refill(total, BUDGET.totalMsPerSec, BUDGET.totalBurstMs).ms > 0;
-  function spend(device, ms) {
+  const budgetLeft = (device, tier) => !lagging && deviceBudget(device).ms > 0 && poolOf(tier).ms > 0;
+  function spend(device, tier, ms) {
     const d = Math.max(0, Number.isFinite(ms) ? ms : 0);
     deviceBudget(device).ms -= d;
-    refill(total, BUDGET.totalMsPerSec, BUDGET.totalBurstMs).ms -= d;
+    poolOf(tier).ms -= d;
   }
 
   // ---- dedupe: a retried id is answered from its first result, not run again
@@ -700,11 +750,15 @@ export function createRemoteHost(o) {
       return again;
     }
     // N2-7: over its main-thread budget a device's message is refused before it runs
-    if (!panic && !budgetLeft(device)) return answer(ack(id, false, { error: 'rate-limited' }));
+    noteRemote();
+    if (!panic && !budgetLeft(device, tier)) return answer(ack(id, false, { error: 'rate-limited' }));
+    // S3-3: one song change (or other long action) at a time per device: its async work escapes the timer
+    const serialAct = msg.t === 'act' && SERIAL_ACTIONS.includes(msg.fn);
+    if (serialAct && serial.has(device)) return answer(ack(id, false, { error: 'rate-limited' }));
     const t0 = now();
     if (msg.t === 'get') {
       const g = answer(ack(id, ...okArgs(runGet(msg))));
-      spend(device, now() - t0);
+      spend(device, tier, now() - t0);
       return g;
     }
     // op / act / cmd: the changes they make go out tagged with this device, before the ack
@@ -729,19 +783,22 @@ export function createRemoteHost(o) {
     store.flush?.(); // deliver this op's notifications now, while attributing
     attributing = null;
     flushPatches({ by: device, cause: id });
-    if (!panic) spend(device, now() - t0);
+    if (!panic) spend(device, tier, now() - t0);
+    if (later && serialAct) serial.add(device);
     if (later) {
       const retKind = msg.t === 'act' && hasOwn(ACTIONS, msg.fn) ? ACTIONS[msg.fn].ret : undefined;
       try {
         r = { ok: true, ret: shapeReturn(retKind, jsonRet(await later)) };
       } catch {
         r = { ok: false, error: 'failed' };
+      } finally {
+        if (serialAct) serial.delete(device);
       }
       if (disposed) return null;
       const t1 = now();
       store.flush?.();
       flushPatches(); // what the action did meanwhile: the Mac's (other edits may have mixed in)
-      if (!panic) spend(device, now() - t1);
+      if (!panic) spend(device, tier, now() - t1);
     }
     return answer(ack(id, ...okArgs(r)));
   }
@@ -771,8 +828,8 @@ export function createRemoteHost(o) {
     },
     dispose() {
       disposed = true;
-      for (const t of [patchTimer, ctlTimer, meterTimer]) if (t !== null) timers.clearTimeout(t);
-      patchTimer = ctlTimer = meterTimer = null;
+      for (const t of [patchTimer, ctlTimer, meterTimer, lagTimer]) if (t !== null) timers.clearTimeout(t);
+      patchTimer = ctlTimer = meterTimer = lagTimer = null;
       for (const c of cleanups.splice(0)) {
         try {
           c();
