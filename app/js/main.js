@@ -386,6 +386,32 @@ const ctx = {
     }
   },
 };
+// REMOTE-FULL §4.8 (R5; §9 step 2): the Mac's Revert snapshot as remote-host takes it (createRemoteHost({baseline:
+// ctx.macBaseline}), wired with the rest of the native remote in step 8): the mounted Perform's savedSnapshot, a change
+// whenever the v6 Perform takes a new one (ctx.onBaselineChange) or Perform is swapped, and that Perform's Revert. So
+// ctl.baseline {id, rev} is exactly the snapshot behind the Mac's own "n changed". Not ctx.baseline: that one is the
+// remote's (a v6 Perform given it uses it instead of its own).
+const baselineSubs = new Set();
+ctx.onBaselineChange = () => {
+  for (const cb of [...baselineSubs]) {
+    try {
+      cb();
+    } catch (err) {
+      console.warn('[ui] baseline listener failed', err);
+    }
+  }
+};
+ctx.macBaseline = {
+  get() {
+    const s = ctx.getBaseline();
+    return s && typeof s.id === 'string' ? { id: s.id, song: s } : null;
+  },
+  onChange(cb) {
+    baselineSubs.add(cb);
+    return () => baselineSubs.delete(cb);
+  },
+  revert: () => (typeof performView?.revert === 'function' ? performView.revert() : false),
+};
 
 // ------------------------------------------------------------------------------------------ top bar
 const viewSwitch = segmented({
@@ -1246,6 +1272,7 @@ function swapPerform(mount, isV6) {
   } finally {
     delete ctx.carrySnapshot;
   }
+  ctx.onBaselineChange(); // R5: another Perform holds the snapshot now
   applyChartView();
 }
 // UI v6 U5a: Edit follows the switch too (views/v6/edit/edit.js mountEditV6 ⇄ views/edit/shell.js mountEdit). The

@@ -40,6 +40,7 @@ import { leftTests } from './left.tests.mjs';
 import { moveTests } from './move.tests.mjs';
 import { dialogTests } from './dialogs.tests.mjs';
 import { snapTests } from './snap.tests.mjs';
+import { baselineTests } from './baseline.tests.mjs';
 import { polish2Tests } from './polish2.tests.mjs';
 import { cvdTests } from './cvd.tests.mjs';
 import { cvd2Tests } from './cvd2.tests.mjs';
@@ -1437,6 +1438,9 @@ try {
 
   // ---------------------------------------------------------------- D26.1 U-SNAP views (snap.tests.mjs)
   await snapTests({ T, page, ev, until, tid, song, settled, assert });
+
+  // ---------------------------------------------------------------- REMOTE-FULL R5 (baseline.tests.mjs)
+  await baselineTests({ T, page, ev, until, settled, song, assert });
 
   // ---------------------------------------------------------------- polish batch 2 (polish2.tests.mjs)
   await polish2Tests({ T, page, ev, until, tid, settled, setSlots, assert, armPanics });

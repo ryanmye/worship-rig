@@ -64,7 +64,8 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 /**
  * Mount the v6 Perform into `root` (main.js's #view-perform).
  * @param {HTMLElement} root
- * @param {{store, controller, engine, midi, toast, openSettings, setView, quickButton?}} ctx
+ * @param {{store, controller, engine, midi, toast, openSettings, setView, quickButton?, baseline?,
+ *   onBaselineChange?}} ctx  baseline / onBaselineChange: REMOTE-FULL §4.8 (R5), see extBase below
  * @returns {{el:HTMLElement, readonly savedSnapshot:object|null, readonly changedPaths:string[], toggleQuick():void,
  *            openQuick(opts?:object, from?:HTMLElement):void, closeQuick():void, readonly quickOpen:boolean,
  *            chartMounts:object, left:object,
@@ -83,8 +84,33 @@ export function mountPerformV6(root, ctx) {
   const range = rangeGuard({ store, view: 'perform', kb: () => bottom.kb });
   d.add(() => range.destroy());
   let snap = null; // {id, song, json}: the Revert snapshot, as perform.js
+  // REMOTE-FULL §4.8 (R5): ctx.baseline = {get() → {id, song}|null, onChange(cb) → off, revert()}: the Revert
+  // snapshot comes from outside (the remote's mirror of the Mac's), so every screen counts changes against the same
+  // song and Revert runs on the Mac. Without it (the Mac) this Perform takes its own and says so through
+  // ctx.onBaselineChange, which main.js turns into the baseline remote-host advertises (ctl.baseline {id, rev}).
+  const extBase = ctx.baseline && typeof ctx.baseline.get === 'function' ? ctx.baseline : null;
+  const readBaseline = () => {
+    let b = null;
+    try {
+      b = extBase.get();
+    } catch {
+      b = null;
+    }
+    const song = b && typeof b.id === 'string' && b.song && typeof b.song === 'object' ? b.song : null;
+    if (!song) snap = null;
+    else if (!snap || snap.song !== song || snap.id !== b.id) snap = { id: b.id, song, json: savedJSON(song) };
+  };
+  const noteBaseline = () => {
+    try {
+      ctx.onBaselineChange?.();
+    } catch (err) {
+      console.warn('[v6] onBaselineChange failed', err);
+    }
+  };
   const takeSnapshot = (song) => {
+    if (extBase) return readBaseline();
     snap = song ? { id: song.id, song, json: savedJSON(song) } : null;
+    noteBaseline();
   };
   // skeptic UI6-small F4 (UI6-U1 review O4): a Perform swapped in by the v6 switch (main.js swapPerform) keeps the
   // one it replaces' Revert snapshot, so a flip from Settings never makes unsaved changes the new baseline
@@ -180,16 +206,27 @@ export function mountPerformV6(root, ctx) {
       if (store.removeSlot(shownId, i)) toast(`Removed ${nm}.`, 'ok', { ms: 2500 });
       else toast(`Could not remove ${nm}.`, 'error');
     },
+    /** @returns {boolean} reverted (REMOTE-FULL §4.8: remote-host's `act revert` acks it) */
     revertSong() {
-      if (!snap || !shownId || snap.id !== shownId) return;
+      if (!snap || !shownId || snap.id !== shownId) return false;
+      if (extBase) { // R5: Revert runs on the Mac, against its snapshot; its patches bring the result back
+        try {
+          extBase.revert?.();
+        } catch (err) {
+          console.warn('[v6] baseline revert failed', err);
+          return false;
+        }
+        return true;
+      }
       const s = snap.song;
       const cur = store.getSong(shownId);
-      if (!cur) return;
+      if (!cur) return false;
       for (const k of SAVED_FIELDS) {
         if (JSON.stringify(cur[k]) !== JSON.stringify(s[k])) store.set(`songs.${shownId}.${k}`, s[k]);
       }
       if (controller.scenes?.state().n !== null) controller.scenes?.go(null);
       toast(`“${s.name}” is back to how it was when you selected it.`, 'ok', { ms: 3000 });
+      return true;
     },
     setFaded: (on) => setFaded(on),
     /** A range bar's end moved (keyboard.js): range-guard.js setRange (the write rule, D24.2, UI6-U2 review O3). */
@@ -364,8 +401,13 @@ export function mountPerformV6(root, ctx) {
     if (st.view !== 'perform') row.cancelDrags();
     shownId = newId;
     const locked = !!st.performLock;
-    if (!song) snap = null;
-    else if (!snap || (st.view === 'perform' && lastView === 'edit')) takeSnapshot(song);
+    if (extBase) readBaseline(); // R5: the mirrored baseline, whatever this screen's view did
+    else if (!song) {
+      if (snap) {
+        snap = null;
+        noteBaseline();
+      }
+    } else if (!snap || (st.view === 'perform' && lastView === 'edit')) takeSnapshot(song);
     lastView = st.view;
     if (st.view !== 'perform') quick.close();
     const base = song && snap && snap.id === song.id ? snap.song : null;
@@ -627,6 +669,14 @@ export function mountPerformV6(root, ctx) {
     if (e.detail?.cc === 64) queueMicrotask(readRuntime);
   });
 
+  if (extBase && typeof extBase.onChange === 'function') { // R5: the Mac took a new snapshot (or Revert ran there)
+    const off = extBase.onChange(() => {
+      readBaseline();
+      render(store.get());
+    });
+    if (typeof off === 'function') d.add(off);
+  }
+
   render(store.get());
   start.setMidi(!!status.midi?.connected);
   renderLetters();
@@ -637,6 +687,11 @@ export function mountPerformV6(root, ctx) {
     get savedSnapshot() {
       return snap ? snap.song : null;
     },
+    /**
+     * REMOTE-FULL §4.8 (R5): Revert to the snapshot (main.js's macBaseline.revert, remote-host's `act revert`).
+     * @returns {boolean} reverted
+     */
+    revert: () => v.revertSong(),
     get changedPaths() {
       const song = store.currentSong();
       return song && snap && snap.id === song.id ? [...changedPaths(song, snap.song, V6_DIFF_WATCH)] : [];
