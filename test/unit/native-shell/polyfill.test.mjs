@@ -150,7 +150,7 @@ test('Swift side: the router loads this folder with this separator; every call()
   const called = [...js.matchAll(/shell\.call\('([A-Za-z]+)'/g)].map((m) => m[1]);
   assert.deepEqual([...new Set(called)].sort(), ['backupNow', 'busPublish', 'getInfo', 'latestBackup', 'openDoc',
     'openFolder', 'openUserSamplesFolder', 'remoteForgetAll', 'remoteInfo', 'remoteNewCode', 'remoteSetEnabled',
-    'rescanUserSamples', 'revealFile', 'saveFile', 'userSamplesDir']); // + remote lane (D45) 40-bus.js, N2 40-samples.js
+    'rescanUserSamples', 'revealFile', 'saveFile', 'userSamplesDir']); // + remote lane (D45) 40-bus.js, N2 50-samples.js
   const swift = fs.readdirSync(SWIFT_DIR).filter((f) => f.endsWith('.swift'))
     .map((f) => fs.readFileSync(path.join(SWIFT_DIR, f), 'utf8')).join('\n');
   const declared = [...swift.matchAll(/let methods(?:: \[String\])? = \[([^\]]*)\]/g)]

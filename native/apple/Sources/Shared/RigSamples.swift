@@ -1,5 +1,5 @@
 // My Samples sound in the native app, and the app's folders (lane N2, NATIVE-GAPS §2 "N2"). UNBUILT on Linux
-// (compiled only by CI mac-check). The JS is app/js/native-shell/40-samples.js
+// (compiled only by CI mac-check). The JS is app/js/native-shell/50-samples.js
 // (test/unit/native-shell/samples.test.mjs);
 // the scanner is rig_hostkit's port of server.js scanUserSamples (test/unit/hostkit/samples-parity.test.mjs, ctest
 // hostkit-samples / hostkit-core); Chrome + rig-devhost runs the same scanner and core on Linux
@@ -186,7 +186,7 @@ final class RigSamples: RigShellFeature {
         NSWorkspace.shared.activateFileViewerSelecting([target])
         return ["ok": true]
         #else
-        return ["error": "not available"] // 40-samples.js defines revealFile on the Mac only
+        return ["error": "not available"] // 50-samples.js defines revealFile on the Mac only
         #endif
     }
 

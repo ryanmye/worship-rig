@@ -1,4 +1,4 @@
-// Native shell, document-start script 40: My Samples and the app's folders (lane N2; Swift: RigSamples, a
+// Native shell, document-start script 50: My Samples and the app's folders (lane N2; Swift: RigSamples, a
 // RigShellFeature). The 1.x members of the same names (preload.js / main.js), so Settings and the controller need no
 // change: they already call each one only when it exists.
 //   rig.userSamplesDir()          → {path, exists, roots}                   the My Samples home and every scan root

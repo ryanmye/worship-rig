@@ -112,7 +112,7 @@ recordTap, reloadManifests, sleepBlockers, volumeCC (need MIDI, pads, recorder, 
 - choosePadFolder, listPads.
 - backupNow, latestBackup, importLatestBackup menu id.
 - getInfo (done, lane N0: `RigInfo`).
-- (done, lane N2) My Samples sound and the folders: `native-shell/40-samples.js` → `RigSamples`: userSamplesDir,
+- (done, lane N2) My Samples sound and the folders: `native-shell/50-samples.js` → `RigSamples`: userSamplesDir,
   rescanUserSamples (rig_hostkit scan → `RigPaths.userSamplesManifest` with file paths → `rig_set_paths`; the
   controller then sends `get instruments {reload}`), openUserSamplesFolder (+ README.txt), openFolder, revealFile
   (Mac, S6), openDoc. The launch scan runs before the first page load (cap 3 s). The menu items (Rig › Open My Samples

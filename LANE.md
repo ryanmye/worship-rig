@@ -87,3 +87,17 @@ None: built and reported (below). Next is the skeptic.
 
 ### Tip
 See `git log -1` on lane-n2 (this commit).
+
+## Skeptic (n2-skeptic, 2026-11-28)
+- [x] S1. rebased onto origin/v2-native 5141761 (conflicts: CMakeLists test list, rig-hostkit main.cpp includes/usage,
+      RigHost.swift bus+samples members, polyfill method list, native-shell.pw.mjs fake shell, CONTRACT_CHANGES: both
+      kept); pre-rebase tip kept as branch lane-n2-prerebase-95262ac
+- [x] S2. 40-samples.js → 50-samples.js (the remote lane's 40-bus.js holds 40)
+- [ ] S3. parity review + added cases
+- [ ] S4. core list change review
+- [ ] S5. safety review (paths, revealFile, openDoc, README)
+- [ ] S6. Swift review
+- [ ] S7. gates
+- [ ] S8. report native/docs/reviews/n2-skeptic.md
+
+### Findings

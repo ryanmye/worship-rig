@@ -1,4 +1,4 @@
-// Lane N2: app/js/native-shell/40-samples.js in a vm the way RigShellScripts injects it, over a fake rigShell: the
+// Lane N2: app/js/native-shell/50-samples.js in a vm the way RigShellScripts injects it, over a fake rigShell: the
 // My Samples and folder members (1.x names, so Settings / the controller use them unchanged), their call shapes,
 // the Mac-only revealFile, and the Swift side's README.txt text and method list.
 import { test } from 'node:test';

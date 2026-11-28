@@ -10573,7 +10573,7 @@ read, so packs made by 1.x or the CLI did not play in 2.0, and bank songs with `
   (`SampleRegistry::userOrder`); `InstrumentServiceImpl::listJson` puts them after the last factory sampler, as the
   web registry's `_all()` does. With no user def the reply is `catalogueJson()` byte for byte (golden and conformance
   untouched). Only `get instruments` changed; no op, field or event.
-- **window.rig** (native only, `app/js/native-shell/40-samples.js` → Swift `RigSamples`, a RigShellFeature), 1.x's
+- **window.rig** (native only, `app/js/native-shell/50-samples.js` → Swift `RigSamples`, a RigShellFeature), 1.x's
   names and shapes so Settings and the controller use them unchanged: `userSamplesDir()` → `{path, exists, roots}`;
   `rescanUserSamples()` → `{count, instruments, packs, roots, errors}` | `{error}` (scan, write
   `RigPaths.userSamplesManifest`, `rig_set_paths`; the controller then sends `engine.reloadManifests()`);
