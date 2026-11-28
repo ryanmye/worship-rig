@@ -10538,3 +10538,60 @@ IO-2.0.md "Lane TOUCH". `git diff a28f0b3 -- app/js/engine` is empty.
     toast. The 2-toast stack could push "Device settings used" out before the poll saw it.
   - Test: a silent note under the pedal, on re-strike, as a duplicate note-on and across two keyboards sends no
     engine call; a sounding note whose curve turns silent while held still gets its note-off.
+
+## N2: My Samples sound in the native Mac / iPad app (rig_hostkit samples scanner, core list, window.rig folders)
+
+NATIVE-GAPS §2 "N2", rows 1a (manifest, `/api/user-samples`, rescan, Open folder) and 1b (openFolder, revealFile,
+openDoc); §3 Q5 answered. Why: the native core never got a My Samples manifest (`rig_config.user_manifest` NULL,
+`RigPaths.userSamplesManifest` nil) and server.js's manifest holds `/user-samples/<token>/…` URLs the core cannot
+read, so packs made by 1.x or the CLI did not play in 2.0, and bank songs with `user:` slots were silent.
+
+- **rig_hostkit, My Samples scanner** (`src/hostkit/samples.{h,cpp}`): a port of server.js `scanUserSamples` and
+  `rewriteUserInstrument` (safeRel, safeExt / safeNotes S5, within, earlier roots win a pack name and an id, links
+  out of a root reported, 500 packs, 4 MiB manifests, the three manifest forms), JS object semantics through
+  js_json (spread / assignment key order, array-index keys first, `files.__proto__ = "x"` dropped as the prototype
+  setter does, `String(id)` in messages), every message server.js's (Node's fs and V8's SyntaxError texts). Sample
+  locations are absolute file paths (`<pack real dir>/<rel>`) where server.js writes URLs. N1's Node fs / path
+  helpers moved from patches.cpp to `fs_node.{h,cpp}` unchanged (fsReaddir gained an optional `scandir` error).
+  New C API (rig_hostkit.h):
+  - `rig_hostkit_scan_samples(roots_json, manifest_path)`: scans; with a path, writes the core's manifest there
+    (temp file + rename, folder created); returns 1.x's rescan answer `{count, instruments:[{id, name, pack}], packs:
+    [{slug, dir, count}], roots, errors}` plus `manifest`, `written`, `writeError?`;
+  - `rig_hostkit_user_samples_manifest_json(roots)`: the `/api/user-samples/manifest.json` body (paths);
+  - `rig_hostkit_user_samples_info_json(roots, dir)`: the `/api/user-samples` body (Settings' summary);
+  - `rig_hostkit_user_patches_checked_json(roots)`: `/api/user-patches` with `user:` refs checked against a fresh
+    sample scan (server.js rescanUserPatches; N1's routes passed NULL ids).
+  Divergences kept (samples.h): a rel with a lone-surrogate escape is unsafe (skipped; server.js's encodeURIComponent
+  throws and fails the whole scan); JSON nested deeper than 256 levels reads as null below that; a FIFO manifest
+  reads as empty. Lone surrogates in names reach the core's file and the scan summary as U+FFFD (yyjson and
+  JSONSerialization both refuse them; one would have cost the core the whole manifest); route bodies keep the escape.
+- **Core: `get instruments` lists the My Samples samplers.** It returned the static catalogue (engine-api.json)
+  only, so a `user:` sampler played but was in no picker and Settings counted 0. `CacheService::userCatalogueJson`
+  (new virtual, default "") writes each loaded `user:` def as tools/build-engine-api.mjs writes a factory sampler
+  (sorted keys: `decodeOpts`, `gainTrimDb`, `group`, `hidden`, `layers`, `name`, `params` release / tone,
+  `range`, `ref`, `samples`, `widthDefault` when not 1; integral numbers as integers), in manifest order
+  (`SampleRegistry::userOrder`); `InstrumentServiceImpl::listJson` puts them after the last factory sampler, as the
+  web registry's `_all()` does. With no user def the reply is `catalogueJson()` byte for byte (golden and conformance
+  untouched). Only `get instruments` changed; no op, field or event.
+- **window.rig** (native only, `app/js/native-shell/40-samples.js` → Swift `RigSamples`, a RigShellFeature), 1.x's
+  names and shapes so Settings and the controller use them unchanged: `userSamplesDir()` → `{path, exists, roots}`;
+  `rescanUserSamples()` → `{count, instruments, packs, roots, errors}` | `{error}` (scan, write
+  `RigPaths.userSamplesManifest`, `rig_set_paths`; the controller then sends `engine.reloadManifests()`);
+  `openUserSamplesFolder()` → `{ok, path}` (creates the folder; README.txt, 1.x's text adapted, only when it is new);
+  `openFolder(kind)` (recordings | backups | userSamples; `pads` → `{error:'no folder'}` until N4; other kinds =
+  recordings, as 1.x); `revealFile(path)` (Mac only; S6: inside Recordings or Backups, `{error:'not allowed'}` /
+  `'not found'`); `openDoc(name)` (`^[a-z0-9-]{1,64}$`; Mac: the bundled `docs/<name>.md` via a temp copy, as
+  main.js; iPad and `readme`: GitHub). iPad: Files at the folder through `shareddocuments://` [U]; no revealFile.
+- **Shell** (Swift, unbuilt here): `RigPaths.userSamplesHome` (first root) and `userSamplesManifest` (Mac
+  `~/Library/Application Support/Worship Rig Native/user-samples.json`, iPad Application Support, self-test
+  `<temp>/user-samples.json`). `RigHost` loads the page only after `RigSamples.launchScan` (scan on a serial utility
+  queue, `rig_set_paths` on the main thread), capped at 3 s: a later scan still lands and asks the page to rescan
+  (`__rigShell.menu('rescanUserSamples')`). `RigSchemeHandler`: `/api/user-samples`, `/api/user-samples/manifest.json`
+  and `/api/user-patches` from hostkit on its queue. `getInfo().userSamplesDir` = the home folder on the Mac (1.x);
+  null on the iPad (Settings then reads `/api/user-samples`: the Files name, n1-skeptic O3). Self-test step
+  `samples` (+ `samples-note`, not required): MAC_CHECK "Self-test".
+- **rig-devhost `--user-samples`** does what the shell does: the launch scan writes `<tmp>/rig-devhost-<pid>/
+  user-samples.json` (removed at exit) = `rig_config.user_manifest`; `/api/user-samples/manifest.json` (the
+  controller's request without window.rig) rescans, rewrites, `rig_set_paths` and answers the manifest;
+  `/api/user-samples` and `/api/user-patches` as above.
+- Not built: the iPad extra folder by bookmark (tier 2 [E]); Rig menu items Open My Samples Folder / Rescan (N5).
