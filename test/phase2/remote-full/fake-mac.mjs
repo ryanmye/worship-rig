@@ -148,7 +148,7 @@ export async function startMac(bin, o = {}) {
   store.subscribe(pubState);
   pubState();
   return {
-    port, store, ctl, host, send, errors, actions,
+    port, store, ctl, host, send, errors, actions, engine,
     get baseline() {
       return base;
     },

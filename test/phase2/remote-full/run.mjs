@@ -361,6 +361,22 @@ try {
       await until(() => text('v6-revert', laptop).then((t) => /nothing changed/.test(t)), 3000, 'and on the remote');
     });
 
+  await T('banners (§3.1): the Mac’s stalled sound and its not-saving library show under the header; Restart audio '
+    + '(trusted) reaches the Mac', async () => {
+    const said = (on) => page.evaluate((on) => window.__remote.controller.onCtl({
+      ...window.__remote.controller.ctl, status: { ...window.__remote.controller.ctl.status, audio: on ? 'stalled'
+        : 'running', library: { readOnly: false } } }), on);
+    await said(true); // the ctl as remote-host sends it when the Mac's audio stalls (the fake engine never does)
+    await until(() => visible(page, tid('rf-banner')), 2000, 'the banner');
+    assert.match(await text('rf-banner-text'), /sound has stopped/);
+    const restarts = () => mac.engine.calls.filter((c) => c[0] === 'restart').length;
+    const n = restarts();
+    await page.click(tid('rf-banner-restart'));
+    await until(() => restarts() > n, 3000, 'the Mac’s engine restarted');
+    await said(false);
+    await until(async () => !(await visible(page, tid('rf-banner'))), 2000, 'gone');
+  });
+
   await T('Lock overlay: the Mac locked shows “Mac locked”; a trusted device’s views stay live and its edits land',
     async () => {
       await page.click(tid('rf-lock-btn')); // the header's Lock: the Mac's real Lock

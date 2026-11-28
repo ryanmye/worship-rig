@@ -110,6 +110,12 @@ export function mountShell(root, ctx) {
   code.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') pairNow();
   });
+  // §3.1 "Banners: read, one header strip": the Mac in trouble (its sound stalled, its library not saving), from the
+  // ctl's allowlisted status (busv2-review B1: no Mac message text); Restart audio for a trusted device (§3.2)
+  const bannerText = h('span.rf-banner-t', { 'data-testid': 'rf-banner-text' });
+  const bannerBtn = h('button.rf-btn.rf-banner-b', { type: 'button', 'data-testid': 'rf-banner-restart',
+    text: 'Restart audio', onclick: () => controller.restartAudio() });
+  const banner = h('div.rf-banner', { 'data-testid': 'rf-banner', role: 'alert', hidden: true }, bannerText, bannerBtn);
   const waitCard = h('section.rf-card.rf-waitcard', { 'data-testid': 'rf-wait', hidden: true },
     h('p.rf-meta', { text: 'Waiting for the Mac…' }));
 
@@ -148,7 +154,7 @@ export function mountShell(root, ctx) {
   const views = h('div.views.rf-views', { id: 'views', 'data-testid': 'rf-views', hidden: true }, perform, editEl);
   const panels = h('div.rf-panels', { 'data-testid': 'rf-panels' }, mainCard);
   const toastEl = h('p.rf-toast', { 'data-testid': 'rf-toast', role: 'status', 'aria-live': 'polite' });
-  const body = h('main.rf-body', {}, pairCard, waitCard, playbar, views, panels);
+  const body = h('main.rf-body', {}, banner, pairCard, waitCard, playbar, views, panels);
   const el = h('div.rf', { 'data-testid': 'rf' }, header, body, toastEl);
   root.replaceChildren(el);
 
@@ -227,6 +233,12 @@ export function mountShell(root, ctx) {
     lockBtn.setAttribute('aria-pressed', String(store.rawLocked()));
     lockBtn2.hidden = lockBtn.hidden;
     lockBtn2.textContent = lockText;
+    const stalled = !!(live && ss && (ss.audio === 'stalled' || ss.audio === 'restarting'));
+    const notSaving = !!(live && ss && ss.library && ss.library.readOnly);
+    banner.hidden = !(stalled || notSaving);
+    bannerText.textContent = stalled ? (ss.audio === 'restarting' ? 'The Mac’s sound is restarting…'
+      : 'The Mac’s sound has stopped.') : notSaving ? 'The Mac is not saving changes right now.' : '';
+    bannerBtn.hidden = !(stalled && ss.audio === 'stalled' && tier === 'trusted');
     const ed = c && c.edited;
     const other = !!(ed && ed.device && ed.device !== transport.device && ed.name);
     edited.hidden = !other;

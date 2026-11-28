@@ -93,6 +93,11 @@ body {
 .rf-foot { margin: 16px 0 0; font-size: 14px; }
 .rf-foot a { color: var(--rf-dim); }
 .rf-pair, .rf-waitcard { position: relative; z-index: 5; }
+.rf-banner { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 12px; z-index: 25;
+  background: color-mix(in srgb, var(--rf-panic) 22%, var(--rf-card)); border-bottom: 1px solid var(--rf-panic);
+  font-weight: 600; }
+.rf-banner[hidden], .rf-banner-b[hidden] { display: none; }
+.rf-banner-t { flex: 1; }
 .rf-set { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; padding: 8px 0;
   border-bottom: 1px solid var(--rf-line); }
 .rf-set-h { grid-column: 1 / -1; color: var(--rf-dim); font-size: 13px; }

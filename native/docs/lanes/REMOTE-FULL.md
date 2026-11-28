@@ -933,6 +933,7 @@ no view, no `app/js/**` module, no C++ / Swift; the files are `app/remote/full/{
 view-css}.js`, the core's `shell.js` / `main.js` / `boot.js` (round 6's, plus the warm-up) / `remote-store.js` /
 `remote.css` / `index.html`, and the tests.
 Done against §3:
+- §3.1's banners: one strip under the header (the Mac's sound stalled or restarting, its library not saving).
 - §3.1 Perform, §3.2 Quick sheet + wheel, §3.3 sidebar modules, §3.4 Song bank, §3.5–3.6 Edit (down to EQ bands),
   §3.7 charts (view, write, import a file through the chart editor's own path) and notes: the real v6 views over the
   mirror (R1), no seam added (step 2's `ctx.baseline` was enough). §3.8: Record and the header (PANIC, Lock, trust).

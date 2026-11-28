@@ -11661,6 +11661,9 @@ rest of the full remote (nothing changes on the Mac: no file outside `app/remote
   - Header on every layout: connection, Control / Full access (a tap opens Device), "Mac locked" / "Mac screen locked",
     "Edited from <device>" (ctl.edited, not this device's own), Lock / Unlock (trusted; the Mac's real Lock) and PANIC.
     The v6 bottom row's own Lock and PANIC are hidden on the remote: the header has them.
+  - Under the header, §3.1's banner strip, from the ctl's allowlisted status (no Mac message text): the Mac's sound
+    stalled / restarting (with Restart audio for a trusted device), or its library not saving
+    (`status.library.readOnly`).
   - Phone Edit's friendly subset: `FRIENDLY_HIDDEN` hides Tone EQ, Touch, Sustain and Advanced (instrument), My Pads and
     Behaviour (drone), Chorus and Sends (effects), Tape, Glue and Wheels (master). "More…" shows the whole panel. A
     category the subset hides that was open gives way to the first shown one after a rig-tab switch; Sound's "More tone
@@ -11686,12 +11689,12 @@ rest of the full remote (nothing changes on the Mac: no file outside `app/remote
   `CONTROLLER_DETECTED`). Learn mode never starts (only Settings enters it, and that is Mac-only). The KBD lane's
   "Played from" builds nothing here (no source routing). Meters and the EQ spectrum stay blank until step 9 (no
   `analyserL/R`, `slotLevel` null).
-- Tests: `test/unit/remote/full-views.test.mjs` (9). `test/phase2/remote-full/run.mjs` now has 24 cases (fake Mac in
+- Tests: `test/unit/remote/full-views.test.mjs` (10). `test/phase2/remote-full/run.mjs` now has 25 cases (fake Mac in
   `fake-mac.mjs`, real instrument list) on a phone 390 × 844, a laptop 1440 × 900 and a Control phone: module switcher,
   Perform (play bar Next, a strip's ON tile), Edit down to an EQ band's dB (phone, More…), the friendly and Mac-only
   lists matching the real views, a chart file imported on the phone (`setChart`), notes typed, laptop rail and
   shortcuts, Chord charts off / on and panel ✕, "Edited from", Revert held on the remote, the Lock overlay, Control
-  view-only, the spy pass, a views load failing once (one reload), round 6's boot reload (now unrouting after its two
-  failures, so the reloaded page has its HTTP cache), zero console errors and no HTTP ≥ 400 on every page. Every edit is
-  checked on the Mac's store. The suite has a WebKit project when Playwright has WebKit (not on the cloud box). Its
-  run-all timeout is now 10 min.
+  view-only and its Drone tile (D34), the banner strip and its Restart audio, the spy pass, a views load failing once
+  (one reload), round 6's boot reload (now unrouting after its two failures, so the reloaded page has its HTTP cache),
+  zero console errors and no HTTP ≥ 400 on every page. Every edit is checked on the Mac's store. The suite has a
+  WebKit project when Playwright has WebKit (not on the cloud box). Its run-all timeout is now 10 min.
