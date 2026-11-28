@@ -11429,3 +11429,40 @@ Files: new `app/js/remote-mac.js`, `test/unit/remote/{remote-mac,settings-remote
   native-shell 37/37 (+1 test, 7 steps), settings 119/119, unit 913 pass, shell-unit PASS; `test/phase2/remote` 30/30;
   fixtures clean. Logs: /home/claude/scratch/remote/gates-9aa9d3a-ui.log, rmac-9aa9d3a-{native-shell,settings,unit,
   shell-unit}.log, rmac-remote-suite.log.
+
+## Full remote: Mac wiring review fixes (remote-mac-skeptic)
+
+Review `native/docs/reviews/remote-mac-skeptic.md` (MERGE-AFTER-FIXES: B1, S1, S2, N1–N10), then the rest of step 8
+after the rebase onto 0c3989c (steps 2, 4, 5). Swift still unbuilt until CI mac-check.
+- **Correction** to "Full remote: Mac wiring (step 8)": its numbers line's "node `test/unit/remote` 86" is
+  `node --test test/unit/remote/*.test.mjs` (Node 22 takes no directory there).
+- **B1, v1 paths under the screen lock** (hostkit): `Service::setScreenLocked(bool)` / `screenLocked()`; while set,
+  every v1 command but PANIC (`/api/cmd`, the v1 WebSocket) answers `{"ok":false,"error":"locked"}` and the view says
+  `"locked":true` (redrawn from the last state, seq + 1). `Server::setScreenLocked` feeds it `on && v2On_` (and wakes
+  the loop, so basic pages get the view at once); `setV2Enabled` re-feeds it. With v2 off: D34 exactly.
+  `Service::locked()` stays Perform Lock only. Two small hunks in `remote_server.cpp` (those two functions).
+- **S1**: selector observers on DistributedNotificationCenter with `suspensionBehavior: .deliverImmediately`
+  (`@objc` `screenDidLock` / `screenDidUnlock`), no block observer. **S2**: `RigBus.sessionScreenLocked()` reads
+  `CGSessionCopyCurrentDictionary()["CGSSessionScreenIsLocked"]` [U key] at the first watch (`sessionReading`);
+  no dictionary = locked until `NSApplication.didBecomeActiveNotification` or an unlock.
+- **N1** `remote-mac.js` `isPanicMessage(msg)`: a full load queue drops the newest non-PANIC for a PANIC (order
+  kept). **N2** Make trusted focuses the card (`tabindex="-1"`) and starts the 1 s lock. **N3** the lock signature
+  is the request cards (device, check, name, address), the device rows (id, tier, name, address, pending) and the
+  basic rows. **N5** `lateBaseline(read)` (exported): remote-host's `baseline` reads main.js's `ctx.macBaseline` on
+  each use. **N6** `REVERT_SELECTOR` = `revert-song`, `v6-revert`; the line is hidden while Revert is held.
+  **N7** a failed restart after switching Full remote keeps `rig.remote.enabled.v1` and says why. **N8** the
+  self-test socket's `maximumMessageSize` is 8 MB. Skipped: **N4** (infos carry no registry version; the tier map is
+  fail-safe either way: min of the stamp, RigBus's reading and the map), **N9** (no sink to fix; a note in REMOTE-FULL
+  Status), **N10** done in MAC_CHECK item 19.
+- **Rest of step 8**: `rig_remote_set_static(r, RigPaths.appDir, RigBus.staticBuild)` before each start, beside
+  `rig_remote_set_v2` (`staticBuild` = CFBundleVersion when it is a valid build id, else the short version, else
+  "dev"); remote-host's baseline is `ctx.macBaseline`. Self-test: `remote-v2-static` (`/` the detector, `/full/` with
+  `/v/<build>/`, `/v/<build>/remote/full/remote.css` 200, `/` the basic page again with v2 off) and
+  `remote-session-lock` (not required); `v2js` / `waitFrame` take a labeled `done:`.
+- **Numbers (Linux, 2026-11-29, tree 1468dfe)**: hostkit ctest 21/21 with g++ release, clang++-20 and ASan+UBSan
+  (new: a Service case and a server case for B1); `node --test test/unit/remote/*.test.mjs` 116 (with
+  step 5's full-* files; ours +5 incl. `screenlock-v1.test.mjs` from the reviewer's PoC, which now gets
+  `{"id":"k1","ok":false,"error":"locked"}`);
+  gates.mjs native-shell 37/37, settings 119/119, unit 943, shell-unit PASS; `test/phase2/remote` 30/30;
+  `test/phase2/remote-full` 8/8; fixtures clean. Logs: /home/claude/scratch/remote/gates-1468dfe-*.log,
+  rmac-1468dfe-{native-shell,settings,unit,shell-unit}.log, rmac-fix-remote-suite.log, rmac-fix-remote-full.log.
