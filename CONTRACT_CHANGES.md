@@ -12103,3 +12103,29 @@ app/js/engine` is empty, and the Chrome version never builds the pickers.
   default channel map), multi-stream interfaces, a hot-plug between interfaces with different channel counts, and
   the CPU on the Mac (MAC_CHECK step 4 item 21).
 
+
+## out-skeptic (OUT review, native/docs/reviews/out-skeptic.md)
+- **F1, `ReverbUnit::installIdle` + `ReverbPool::buildReplica`**: an output pair's reverb copy now holds every space
+  the pool holds (the active one started, the idle / fading ones parked silent in their render slots), not only the
+  active one. The pool brings an idle space back with `Reactivate` (no kernel in the command); a copy without that
+  slot ignored it and went on playing the old space on its pair. Repro (song A size 0.3, B size 0.9, A again with a
+  layer on Out 3–4): max |Main + Out 3–4 − normal| 0.017 → 7e-7. Memory: a bank's reverb state is now the size of
+  the primary's (one convolver state per space the pool keeps, 3.7 / 5.8 / 8.7 MB at size 0.3 / 0.5 / 1.0; at most
+  4 spaces); the pool's memory trim (`Release`) reaches the copies through the fan-out.
+- **F2, song.cpp reuse**: a layer is reused across a song switch only on the same effective output pair. A reused
+  strip changed pair at the commit with its ringing note; now it retires on its old pair like a different
+  instrument. Everything on Main: always equal (fixtures unchanged).
+- **F3, `UnitSpec.settled` + `DynamicsCompressor::settle`**: a bank copy made while its primary has run >= 1 s builds
+  its master chain's two compressors released (detector and gain 1), as the running primary is after silence. A
+  fresh Chromium kernel starts at detector 0 (fully compressing) and releases over ~0.25 s, so a bank built
+  mid-session (every prepare after the first) ducked its first notes by up to ~20 %: sum error 0.0037 at a 0.018
+  peak → 7e-7. A copy made with its primary (first song, rate change) still starts fresh like it.
+- **N1, `Model::preparedWant_`**: a pair a prepared (not yet committed) song plays on keeps its bank through the
+  removal check; it was removed if quiet and rebuilt at the commit, mid-ramp.
+- Tests: `tests/test_outputs_skeptic.cpp` (suite `outputs-skeptic`, 7 cases): 16 channels with the drone and the
+  click all on Main = the 2-channel render (memcmp); layers on Main / 3–4 + drone on 5–6 + click on 7–8 summed =
+  the mix (after the first second: 6e-7; the drone's bank, built after the commit, is within 0.3 % before, review
+  O1); F1, F3, N1, F2; the device losing Out 3–4 mid-note (8 → 2 channels): sum = the mix before and after (4.8e-7),
+  one warning, the bank goes once quiet, nothing stuck.
+- `rig_apple_audio.c`: the comment now quotes what TN2091 states (streams flattened, default map i → i) and what it
+  does not (channels beyond the client's staying silent).
