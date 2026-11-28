@@ -11039,3 +11039,24 @@ for minors 2..5; engine-api.json regenerated: 71 methods)
   the pre-KBD netted calls; filters switched at random while notes are held (12 seeds, probe layers with pedalHold,
   sustain off, mono) leave no voice without its note-off.
 - MAC_CHECK: the KBD item is step 4 item **20** (N2 took 18, N5 19).
+
+## small2: licence notices in the native app (LIC-F1), the engine's version (native/VERSION), js_tanh (LIC-F2)
+
+- **Licence notices** (lic-skeptic Q4): the Mac and iPad apps carry a `Licenses` folder (Mac `Contents/Resources/
+  Licenses`, iPad bundle root) with `LICENSE`, `LICENSES.md` and every licence text the "Third-party code" table names
+  for shipped code, at their repo paths (12 files today; doctest, acorn and miniaudio are not shipped).
+  `native/apple/scripts/stage-licenses.sh` reads the table (`--list`, `<dir>`, `--check <dir>`); `build-core.sh`
+  stages `native/apple/build/Licenses`; `project.yml` copies it into both targets as a folder reference;
+  `package-release.sh` and release-native.yml's iPad job fail unless every file is in the built app byte for byte.
+  New files so every shipped row names one: `native/core/src/num/LICENSE.fdlibm` (js_tanh's Sun notice) and
+  `native/core/third_party/dr_libs/LICENSE` (the dual licence at the end of both headers, verbatim).
+- **getInfo** (native shell, `RigInfo`): new `licenses: [String]`, the folder's files (relative, sorted; [] if
+  absent). Settings › About in the native app adds a `Licenses` row when it is non-empty. Electron / Chrome: no change.
+- **Engine version**: `rig_version_string()` = `worship-rig-core <native/VERSION> (<git short sha>)`, today
+  `worship-rig-core 2.0.0 (…)`, was `worship-rig-core 0.1.0-skeleton (…)`. It is the hello reply's `engine` field and
+  the self-test's / rig-probe's `core`. `native/VERSION` is the one 2.x version; CMake reads it (`project(rig_core
+  VERSION …)`, `RIG_VERSION` define) and stops at configure if `project.yml` `MARKETING_VERSION` differs;
+  release-native.yml's Version step and `package-release.sh` check native/VERSION = MARKETING_VERSION = tag = bundle.
+  Nothing parses the string (the JS only shows it; tests matched the `worship-rig-core` prefix).
+- **js_tanh.cpp** rewritten from fdlibm (LIC-F2), output bits unchanged: 0 of 4.0e8 inputs differ from the previous
+  port (g++ 13, clang 20); `tests/num_tanh_test.cpp` pins a digest. Details in `native/core/src/num/README.md`.
