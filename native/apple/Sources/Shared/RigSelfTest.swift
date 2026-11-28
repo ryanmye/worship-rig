@@ -1142,8 +1142,9 @@ final class RigSelfTestRunner {
             && (snapOff["displayAssertion"] as? Bool) == true
         let remoteOK: Bool = port != nil && remoteCountOn == 1 && (snapOn["systemAssertion"] as? Bool) == true
             && remoteCountOff == 0 && (snapOff["systemAssertion"] as? Bool) == false
-        report.set("power", ["before": snap0, "on": snapOn, "off": snapOff, "osBefore": os0, "osOn": osOn,
-                             "osOff": osOff, "port": port ?? -1])
+        let powerInfo: [String: Any] = ["before": snap0, "on": snapOn, "off": snapOff, "osBefore": os0, "osOn": osOn,
+                                        "osOff": osOff, "port": port ?? -1]
+        report.set("power", powerInfo)
         var detail = "display held \(displayOK), remote held only while on \(remoteOK) (port \(port ?? -1), "
         detail += "count on \(remoteCountOn) / off \(remoteCountOff)), inactiveSchedulingPolicy .none \(policyOK)"
         report.check("power", displayOK && remoteOK && policyOK, detail)
@@ -1180,7 +1181,8 @@ final class RigSelfTestRunner {
                     let seen = r?["seen"] as? [String] ?? []
                     let reached: Bool = seen == ["panic"]
                     let toCore: Bool = panicsOut > panics0
-                    report.set("menu", ["flags": flags, "seen": seen, "bound": bound])
+                    let menuInfo: [String: Any] = ["flags": flags, "seen": seen, "bound": bound]
+                    report.set("menu", menuInfo)
                     var detail = "menuOwnsShortcuts \(owns), keepsAwake \(awake), quit hooks \(hooks), "
                     detail += "table \(tableOK) (\(bound.count) bound), Rig › Panic reached onMenu \(reached) "
                     detail += "(seen \(seen)), page sent play panic \(toCore)"
@@ -1227,8 +1229,9 @@ final class RigSelfTestRunner {
                             let cancelOK: Bool = !cancel.proceed && cancel.asked && cancel.recording && kept
                             let quitOK: Bool = quit.proceed && quit.asked && quit.stopped == true && stoppedNow
                                 && size > 44
-                            report.set("quit", ["cancel": cancel.dict, "quit": quit.dict, "wavs": wavs,
-                                                "wavBytes": size])
+                            let quitInfo: [String: Any] = ["cancel": cancel.dict, "quit": quit.dict, "wavs": wavs,
+                                                           "wavBytes": size]
+                            report.set("quit", quitInfo)
                             let stoppedWord: String = quit.stopped.map { $0 ? "true" : "false" } ?? "no answer"
                             let backupWord: String = backupOK ? backup : "missing"
                             var detail = "Cancel: stays \(!cancel.proceed), asked \(cancel.asked), still recording "
@@ -1264,8 +1267,9 @@ final class RigSelfTestRunner {
                                 let ticks = (hidden?["ticks"] as? NSNumber)?.intValue ?? 0
                                 let spanMs = ((hidden?["t"] as? NSNumber)?.doubleValue ?? since) - since
                                 let expected = max(1, Int(spanMs / 100))
-                                report.set("window", ["hidden": hidden ?? [:], "shown": shown ?? [:],
-                                                      "swiftVisibleWhileHidden": swiftHidden])
+                                let windowInfo: [String: Any] = ["hidden": hidden ?? [:], "shown": shown ?? [:],
+                                                                 "swiftVisibleWhileHidden": swiftHidden]
+                                report.set("window", windowInfo)
                                 var detail = "ordered out: rig:window-visible false \(wentHidden) (Swift "
                                 detail += "visible \(swiftHidden), document \(hidden?["visibility"] ?? "?")); "
                                 detail += "ordered in: true \(cameBack)"

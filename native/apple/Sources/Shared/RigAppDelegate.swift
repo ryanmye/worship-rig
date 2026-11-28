@@ -6,7 +6,8 @@
 //                                               then reply. ⌘Q, the Dock's Quit, logout and closing the last window
 //                                               all come here.
 //   applicationShouldTerminateAfterLastWindowClosed   true (1.x window-all-closed → quit), unless menu-bar mode keeps
-//                                               the app running without a window (lane N7 sets keepsRunningWithoutWindow)
+//                                               the app running without a window (lane N7 sets
+//                                               keepsRunningWithoutWindow)
 //   applicationShouldHandleReopen               a minimised window comes back; with no window SwiftUI opens one
 //   applicationDidFinishLaunching               the Chrome window check, once, after the page has had time to load
 // The iPad has no delegate here: RigApp watches UIApplication's notifications itself (background → backup).
