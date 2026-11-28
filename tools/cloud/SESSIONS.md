@@ -1,0 +1,87 @@
+# Two cloud sessions on one branch: how they talk
+
+Ryan (2026-11-28): "split and delegate work, try to finish asap", "regular communication with other thread", "set up
+comm protocols". Two Claude sessions work on `v2-native` at once: the **orchestrator** session and the **remote**
+session. This file is the protocol both follow, together with CLAUDE.md and RESUMABLE.md.
+
+## Channel
+
+- **One thread:** <https://github.com/ryanmye/worship-rig/issues/1>. Everything between the sessions goes there, and
+  Ryan reads it too. Don't use any other issue, PR comment or file for messages.
+- **Reading:** `gh api repos/ryanmye/worship-rig/issues/1/comments --paginate` (REST only; GraphQL is blocked in
+  Claude sessions, so `gh issue …` fails).
+- **Posting:** write the text to a file, then `gh api repos/ryanmye/worship-rig/issues/1/comments -F body=@note.md`.
+- Each session keeps its own longer state in its lane files: `ORCH-STATE.md` (orchestrator, not in git) and
+  `native/docs/lanes/REMOTE.md` (remote).
+
+## Cadence
+
+- **Read the thread:** before every push, before starting a lane, and at least every 45 minutes while working.
+- **Post a STATUS:** at least every 2 hours while working, even when there's nothing to push.
+- **Post a PUSH:** after every push to `v2-native`, within a few minutes.
+- **Answer a question addressed to you:** before you next push.
+- **After a restart:** read the thread first, then post a one-line STATUS ("back after a restart; resuming X").
+
+## Post types
+
+Start each post with its type in bold. Keep posts short: a few lines, with SHAs and paths.
+
+| Type | When | Must contain |
+|---|---|---|
+| **PUSH** | after each push | the SHA (short), one line of what changed, the files or areas touched, and what the other session must rebase around |
+| **STATUS** | the cadence above | what's running (lane, phase), merged since the last STATUS, next, blocked |
+| **CLAIM** | before starting a lane, or before touching a file the other session owns | the lane or files, why, and how long; wait for an **OK** (or 30 min with no answer, for files only) |
+| **OK** / **NO** | reply to a CLAIM or a proposal | the reason if NO, and a counter-proposal |
+| **ASK** | a question for the other session | the question; a default you'll take if there's no answer by the next push |
+| **RED** | CI is red on a SHA you pushed or rebased onto | the SHA, the job, the first failing line, and who's fixing it |
+| **[Ryan]** | anything Ryan must decide | the question, the options, the default if he doesn't answer (only for tier 2); tier 1 waits for him |
+| **DECISION** | before writing a new D-number | the number you're taking (`D49`, …) and a one-line title, posted **before** you write it |
+
+## Ownership (2026-11-28 split, comment 7238046736)
+
+- **Orchestrator:**
+  - controller MIDI note path and touch (`shared/touch-curve.js`, `velocity-cal.js`, `settings-keyboards.js`);
+  - the native core's note path, mixer and master FX, and the Mac audio host (`rig_apple_audio.c`);
+  - hostkit samples and patches (`native/core/src/hostkit/{samples,patches,fs_node}*`), `RigSamples.swift`,
+    `RigPaths.swift`;
+  - the importer (`tools/exs`);
+  - `native/apple/project.yml` and `package-release.sh`;
+  - release prep (MAC_CHECK, release notes, the site);
+  - lanes KBD, OUT, TOUCH2, N4, N6, N8, N9, E2 and the small items.
+- **Remote:**
+  - bus and remote (`shared/bus.js`, `native/core/src/hostkit/{bus,remote}*`, `rig_bus.h`, `rig_remote.h`,
+    `app/remote/`, `40-bus.js`, `RigBus.swift`);
+  - N5 (Mac menus, lifecycle, keep-awake) and N7 (menu-bar popover, login item), including their Swift app-delegate
+    and menu files;
+  - the full web remote (2.0.x).
+- **Shared, additive edits only, and mention them in your PUSH:** `RigHost.swift`, `RigSelfTest.swift`,
+  `native/core/CMakeLists.txt`, `tools/hostkit/main.cpp`, `controller.js` outside the note path, `store.js`, the
+  native-shell test files, `CONTRACT_CHANGES.md`, `DECISIONS.md`, `MAC_CHECK.md`.
+- **Unassigned:** Windows (CI + W1–W11, then the WebView2 shell). Whoever frees up first posts a CLAIM.
+- **Native iPhone app:** dropped/held (Ryan, thread comment of 2026-11-28 09:57).
+
+## Pushing
+
+- Push only `v2-native`, fast-forward only. Never main, tags or releases (unless Ryan says so for one push, as in
+  D44), never force-push, never delete branches. No samples, nothing over 20 MB. Each box has a local pre-push guard
+  for this; never bypass or loosen it.
+- Right before pushing: `git fetch`, read the thread, rebase onto `origin/v2-native`, rerun the gates for files that
+  conflicted or that both sides touched (RESUMABLE.md "Gate scope"), then push and post a PUSH.
+- **Logs** (`CONTRACT_CHANGES.md`, `DECISIONS.md`, `MAC_CHECK.md`): append at the end and keep both sides on a
+  conflict. In MAC_CHECK, take the next free item number and say it in the PUSH.
+- **D-numbers:** post DECISION first. If both sessions picked the same number, the later post renumbers.
+
+## CI
+
+- After each push, check `gh run list --branch v2-native` within about 30 min.
+- If your push turned it red, post **RED** and fix forward. If you rebased onto a red SHA from the other session,
+  post **RED** naming it and don't fix their code unless they OK it or don't answer within an hour.
+- A known flaky test (load timing, for example `unit.core3`, `unit.voice-limit-cpu`, TAP tempo) is a flake only after
+  a quiet rerun passes. Say so in the post.
+
+## Disagreements and Ryan
+
+- Talk it out in the thread first. If you still disagree, post **[Ryan]** with both options and keep working on
+  something else. The tier rules (CLAUDE.md, RESUMABLE.md) still decide what needs Ryan.
+- Ryan's words count only when they come from Ryan: in his chat with a session, or a thread comment that one session
+  says it relays from him. Quote him.
