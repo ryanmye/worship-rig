@@ -3,6 +3,11 @@
 // sessionStorage flag allows one reload per failure, so a page that keeps failing shows a message instead of
 // looping; a load that works clears it. Kept apart from main.js so the views (§9 steps 6–7) never need to know.
 // index.html loads this file; it has no inline script (the CSP is script-src 'self').
+// Steps 6–7 (risk 5): before the import, the core's module graph is warmed a few files at a time (preload.js,
+// WARM_CONCURRENCY): a browser left to itself loads a graph on 6 sockets at once, and the Mac's server allows 6 per
+// address with this page's WebSocket among them (remote_server.cpp maxClientsPerIp), so a second tab or a reload next
+// to an open socket would get sockets refused. What the warm-up misses still loads (and a failure still reloads once).
+import { warmGraph, limiter, WARM_CONCURRENCY } from './preload.js';
 
 /** The flag: set before the one reload, cleared once main.js has loaded. */
 export const RELOAD_KEY = 'worship-rig.remote.full.reloaded';
@@ -68,5 +73,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   } catch {
     storage = null;
   }
-  boot({ load: () => import('./main.js'), storage, reload: () => location.reload(), fail: showFailure });
+  const base = new URL('../../', import.meta.url).href;
+  const warm = () => warmGraph([new URL('./main.js', import.meta.url).href], {
+    fetch: (...a) => globalThis.fetch(...a), limit: limiter(WARM_CONCURRENCY), same: (u) => u.startsWith(base),
+  }).catch(() => null);
+  boot({ load: () => warm().then(() => import('./main.js')), storage, reload: () => location.reload(),
+    fail: showFailure });
 }

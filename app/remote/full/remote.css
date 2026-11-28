@@ -6,8 +6,8 @@
      (the stage, one sidebar module, Edit, the Song bank) or one of the remote's panels;
    - tablet (700–1099 px): header · rail | the v6 layout (its own iPad CSS);
    - laptop (≥ 1100 px): header · rail | the v6 layout as on the Mac.
-   Phone Edit's friendly subset is the FRIENDLY ROWS block at the end (test/phase2/remote-full checks each selector
-   still matches). */
+   Phone Edit's friendly subset and the views' Mac-only controls are hidden by one list each in layout.js
+   (FRIENDLY_HIDDEN, MAC_ONLY_HIDDEN, drawn into a <style>; test/phase2/remote-full checks every selector matches). */
 :root {
   --rf-bg: var(--bg, #0b0d10);
   --rf-card: var(--panel, #15181d);
@@ -98,6 +98,10 @@ body {
 .rf-sel, .rf-in { min-height: 40px; border-radius: 8px; border: 1px solid var(--rf-line); background: var(--rf-bg);
   color: var(--rf-text); padding: 0 10px; font: inherit; max-width: 60vw; }
 .rf-in { user-select: text; -webkit-user-select: text; }
+.rf-notes { width: 100%; min-height: 40vh; resize: vertical; margin-top: 8px; padding: 12px; border-radius: 10px;
+  border: 1px solid var(--rf-line); background: var(--rf-bg); color: var(--rf-text); font: 17px/1.45 inherit;
+  user-select: text; -webkit-user-select: text; }
+.rf-notes[readonly] { opacity: 0.85; }
 .rf-rec.on { border-color: var(--rf-panic); color: var(--rf-panic); font-weight: 700; }
 .rf-rec-time { font: 600 22px/1 ui-monospace, Menlo, monospace; }
 .rf-toast {
@@ -160,6 +164,8 @@ body {
 .rf[data-layout="phone"] {
   grid-template: "head" auto "body" 1fr "tabs" auto / 1fr;
   & .rf-tabs { display: flex; }
+  /* a remote panel covers the stage: the views behind it are out of reach (and of screen readers) */
+  &[data-place="panel"] .rf-views { visibility: hidden; }
   &[data-place="play"][data-paired="true"] .rf-playbar { display: flex; }
   & .rf-header { gap: 8px; padding-left: 10px; }
   & .rf-panic { min-width: 92px; }
@@ -174,7 +180,9 @@ body {
   &[data-place="play"] .v6-board > :is(.v6-left, .v6-side),
   &[data-place="play"] .v6-bottom .v6-keys { display: none; }
   /* a sidebar module (Setlist, Chart, Drone, Click, Notes): that module alone, full width */
-  &[data-place="side"] .v6-perform > :not(.v6-board),
+  /* (the stage's rows by name: dialogs and popovers the views put on the stage, the chart editor, Save snapshot,
+     a song menu, stay reachable) */
+  &[data-place="side"] .v6-perform > :is(.v6-songbar, .v6-snaps, .v6-trybar, .v6-learnbar, .v6-bottom),
   &[data-place="side"] .v6-board > :not(.v6-side) { display: none; }
   &[data-place="side"] .v6-perform { padding: 0; }
   &[data-place="side"] .v6-board { height: 100%; }
@@ -186,10 +194,22 @@ body {
   &[data-place="side"] .v6-side :is(.v6-sb-tabs, .v6-sb-grip),
   &[data-place="side"] .v6-side .v6-sb-h > button { display: none; }
   /* the Song bank over the strips: it alone */
-  &[data-place="bank"] .v6-perform > :not(.v6-board),
+  &[data-place="bank"] .v6-perform > :is(.v6-songbar, .v6-snaps, .v6-learnbar, .v6-bottom),
   &[data-place="bank"] .v6-board > :not(.v6-bank) { display: none; }
   &[data-place="bank"] .v6-board { height: 100%; position: relative; }
   &[data-place="bank"] .v6-bank { position: absolute; inset: 0; --bank-left: 0px; }
+  /* Edit: the v6 Edit is a full-height grid (every row min-height 0, the pane takes what is left); on a phone it is
+     one scrolling column instead (the view scrolls: .view-edit overflow auto), with Revert / Fade out pinned below */
+  & .v6.v6-edit.ev2 { height: auto; min-height: 100%; padding: 8px 8px 0; }
+  & .v6.v6-edit :is(.v6e-body, .v6e-main, .v6e-panel, .v6e-host, .v6e-inst, .v6e-ncols, .v6e-ccont, .v6e-pane) {
+    flex: none; min-height: auto; height: auto; max-height: none; overflow: visible; }
+  & .v6.v6-edit .v6e-ncols { grid-template-rows: auto auto; }
+  & .v6.v6-edit .v6e-cnav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  & .v6.v6-edit .v6e-cn { flex: none; }
+  & .v6.v6-edit .v6-bottom { position: sticky; bottom: 0; z-index: 6; background: var(--rf-bg); padding: 6px 0 8px;
+    margin-top: 6px; }
+  & .v6.v6-edit .v6-bottom .v6-keys { display: none; }
+  & .rf-depth { bottom: calc(var(--rf-tabs) + 20px + env(safe-area-inset-bottom)); }
 }
 
 /* ================================================================== tablet and laptop: a rail of modules */
@@ -201,7 +221,3 @@ body {
     box-shadow: 12px 0 40px #0007; }
   & .v6.v6-perform { min-width: 0; }
 }
-
-/* ================================================================== FRIENDLY ROWS (phone Edit, §4.13 tier 2)
-   [data-depth="friendly"]: each Edit panel's everyday controls first; "More…" (layout.js) shows the whole panel.
-   Filled in from the real panels' DOM below. */

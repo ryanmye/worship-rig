@@ -297,7 +297,11 @@ export function createRemoteStore(o) {
     if (!t) return refuse('offline', canonical);
     if (t !== 'trusted') return refuse('not-trusted', canonical);
     if (!mirror.set(canonical, value)) return false; // refused by the real validation (or no change)
-    queueSet(canonical, clone(getIn(mirror.get(), segs))); // what the store kept (clamped)
+    // what the store kept (clamped); a value the store keeps as absent (an optional field set to its default, e.g.
+    // a slot's `muted: false`) goes as given, and the Mac's store drops it the same way (steps 6–7: it used to go as
+    // undefined, which JSON leaves out, and the Mac kept the old value)
+    const kept = getIn(mirror.get(), segs);
+    queueSet(canonical, kept === undefined ? clone(value) : clone(kept));
     return true;
   }
   function helper(name, args) {
@@ -438,6 +442,8 @@ export function createRemoteStore(o) {
     rawLocked: () => !!mirror.get().settings.performLock,
     /** Edits sent and not answered yet, by path (tests, the shell's "saving…"). */
     inflight: () => [...inflight.keys()],
+    /** Is an edit to `path` waiting here to be sent (coalescing: text 300 ms, sliders 50 ms)? */
+    pending: (path) => !!(out.get(path) || {}).unsent,
     mirror,
   });
   Object.defineProperty(api, 'seq', { get: () => seq, enumerable: true });

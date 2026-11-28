@@ -1,9 +1,9 @@
 // Full remote page (REMOTE-FULL §4.10, §4.12, O3; §9 steps 4–5): the browser floor and the static route's rules,
-// checked on the files. The whole module graph of app/remote/full/boot.js (→ main.js) parses as ES2022 modules (a
-// subset of what Safari / iOS 17.5 parses) and uses none of the APIs that came after Safari 17.5; no module of it lives where
-// the static route never serves (the engine, worklets, the native bridge and glue, samples); the index has nothing
-// inline (its CSP is script-src 'self') and names only files that exist; the detector is ES5 (it must run on any
-// phone to send it to the right page).
+// checked on the files. The whole module graph of app/remote/full/boot.js (main.js, then the v6 views) parses as
+// ES2022 modules (a subset of what Safari / iOS 17.5 parses) and uses none of the APIs that came after Safari 17.5;
+// no module of it lives where the static route never serves (the engine, worklets, the native bridge and glue,
+// samples); the index has nothing inline (its CSP is script-src 'self') and names only files that exist; the detector
+// is ES5 (it must run on any phone to send it to the right page).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -64,12 +64,14 @@ const NEWER_APIS = [
 const DENIED = ['js/engine/', 'js/worklets/', 'js/engine-bridge/', 'js/native-shell/', 'js/native-mini/', 'samples/'];
 
 test('the full page’s module graph: ES2022 modules, nothing past Safari 17.5, nothing the route refuses', () => {
-  const g = graph(path.join(APP, 'remote/full/boot.js')); // round 6 S6-1: boot.js imports main.js
-  assert.ok(g.size >= 15, `${g.size} modules`); // the core plus store.js and its shared/ modules
+  // boot.js (index.html's one script) → main.js → … → views.js (a literal dynamic import) → the v6 views (steps 6–7)
+  const g = graph(path.join(APP, 'remote/full/boot.js'));
+  assert.ok(g.size >= 100, `${g.size} modules`); // the core, store.js and its shared/ modules, the v6 views
   const files = [...g.keys()].map(rel);
   for (const f of ['remote/full/boot.js', 'remote/full/main.js', 'remote/full/transport.js',
-    'remote/full/remote-store.js', 'remote/full/remote-controller.js',
-    'remote/full/remote-engine.js', 'remote/full/shell.js', 'js/store.js', 'js/shared/remote-ops.js']) {
+    'remote/full/remote-store.js', 'remote/full/remote-controller.js', 'remote/full/remote-engine.js', 'remote/full/shell.js', 'js/store.js',
+    'js/shared/remote-ops.js', 'remote/full/views.js', 'js/views/v6/perform.js', 'js/views/v6/edit/edit.js',
+    'js/views/v6/chart/chart.js', 'js/views/components/eq-keyboard.js']) {
     assert.ok(files.includes(f), f);
   }
   for (const [file, src] of g) {

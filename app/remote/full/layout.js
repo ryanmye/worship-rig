@@ -1,7 +1,7 @@
 // The full remote's layouts (D49; native/docs/lanes/REMOTE-FULL.md §4.13, §9 step 7): the module switcher (Ryan: "a
 // selection menu to jump around to control different things") over the mounted v6 views. No view is forked (R11):
 // a module is a place in the mounted views (the v6 Perform's stage, one of its sidebar modules, the v6 Edit, the Song
-// bank browser) or one of the remote's own panels (Device, Record, Settings), and remote.css shows one region at a
+// bank browser) or one of the remote's own panels (Notes, Record, Settings, Device), and remote.css shows one region at a
 // time on a phone from `data-module` on the root.
 // - Phone (< 700 px): a bottom tab bar Play · Setlist · Chart · Edit · More; More lists the rest.
 // - Tablet (700–1099 px) and laptop (≥ 1100 px): the v6 layout as on the Mac (iPad CSS on a tablet), plus a slim
@@ -22,13 +22,47 @@ export const MODULES = Object.freeze([
   { id: 'edit', label: 'Edit', icon: '✎', view: 'edit', tab: true, trusted: true },
   { id: 'drone', label: 'Drone', icon: '◎', side: 'drone' },
   { id: 'click', label: 'Click', icon: '♩', side: 'metronome' },
-  { id: 'notes', label: 'Notes', icon: '✐', side: 'notes' },
+  { id: 'notes', label: 'Notes', icon: '✐', panel: 'notes' },
   { id: 'bank', label: 'Song bank', icon: '⊞', bank: true, trusted: true },
   { id: 'record', label: 'Record', icon: '●', panel: 'record' },
   { id: 'settings', label: 'Settings', icon: '⚙︎', panel: 'settings' },
   { id: 'device', label: 'Device', icon: 'ⓘ', panel: 'device' },
 ]);
 const byId = new Map(MODULES.map((m) => [m.id, m]));
+
+/**
+ * Phone Edit's friendly subset (§4.13, tier 2): the categories a phone's Edit leaves for "More…", per panel. What
+ * stays: Instrument: the sentence, Change instrument, Sound (smart sliders, Brightness / Warmth), Range (low / high
+ * note), Space & Echo sends, and the strip's level on Perform; Drone: Sound (on / off, key, level, Synth / My Pads);
+ * Effects: Space, Echo; Master: Volume, Tone EQ; Song: its header (key, tempo, notes). One list, drawn into a
+ * stylesheet below; test/phase2/remote-full checks every selector still matches the real panels.
+ */
+export const FRIENDLY_HIDDEN = Object.freeze([
+  '[data-testid="v6e-cat-eq"]', '[data-testid="v6e-cat-touch"]', '[data-testid="v6e-cat-sustain"]',
+  '[data-testid="v6e-cat-adv"]', '[data-testid="v6e-drone-cat-pads"]', '[data-testid="v6e-drone-cat-behave"]',
+  '[data-testid="v6e-effects-cat-chorus"]', '[data-testid="v6e-effects-cat-sends"]',
+  '[data-testid="v6e-master-cat-tape"]', '[data-testid="v6e-master-cat-glue"]', '[data-testid="v6e-master-cat-wheels"]',
+]);
+/**
+ * Controls of the views that are Mac-only (§3) and hidden on every remote layout: Quick › This Mac (Touch, Sustain
+ * pedal: the keys at the Mac), Range's Set lowest / highest by playing (a key at the Mac), the EQ's A / B (it would
+ * flip the Mac's EQ to compare by ear: no sound here) and Copy as text (no clipboard over http://, §4.12), the drone's
+ * My Pads folder (a Mac folder, padFolder is device-local), and the computer-key letters on the keyboards (the Mac's
+ * keys play notes; the remote's never do).
+ */
+export const MAC_ONLY_HIDDEN = Object.freeze([
+  '.qs-sec[aria-label="This Mac"]', '.v6e-arms', '.v6e-armhint', '.eqk-ab', '.eqk-copy',
+  '[data-testid="v6-drone-pads"]', '[data-testid="v6e-drone-folder"]', '.pkey-letter',
+]);
+/** Phone-only: the chart's Stage / Sidebar switch (a phone shows the chart as its own module, never on the stage). */
+export const PHONE_HIDDEN = Object.freeze(['[data-testid="v6-chart-place"]']);
+/** The stylesheet for both lists (inline <style>: the CSP has style-src 'unsafe-inline'). */
+export function hiddenCss() {
+  return `.rf[data-layout="phone"][data-depth="friendly"] .v6-edit :is(${FRIENDLY_HIDDEN.join(', ')}) `
+    + '{ display: none !important; }\n'
+    + `.rf :is(${MAC_ONLY_HIDDEN.join(', ')}) { display: none !important; }\n`
+    + `.rf[data-layout="phone"] :is(${PHONE_HIDDEN.join(', ')}) { display: none !important; }\n`;
+}
 export const MODULE_KEY = 'worship-rig.remote.full.module';
 /** §4.13 breakpoints. */
 export const PHONE_MAX = 699;
@@ -98,6 +132,9 @@ export function mountLayout(o) {
   // phone Edit: the friendly subset first, "More…" for the whole panel (§4.13)
   const depthBtn = h('button.rf-btn.rf-depth', { type: 'button', 'data-testid': 'rf-edit-more',
     onclick: () => setDepth(depth === 'friendly' ? 'full' : 'friendly') });
+  const hideStyle = h('style', { 'data-rf-hidden': '' });
+  hideStyle.textContent = hiddenCss();
+  document.head.append(hideStyle);
   root.append(rail, tabs, sheet, depthBtn);
   let sheetOpen = false;
 
@@ -111,6 +148,11 @@ export function mountLayout(o) {
     root.dataset.depth = depth;
     depthBtn.textContent = depth === 'friendly' ? 'More…' : 'Fewer';
     depthBtn.setAttribute('aria-pressed', String(depth === 'full'));
+    // a category the friendly subset hides was open: the panel's first one instead
+    const on = root.querySelector('.v6-edit .v6e-cn.on');
+    if (on && on.getClientRects().length === 0) {
+      [...root.querySelectorAll('.v6-edit .v6e-cn')].find((b) => b.getClientRects().length > 0)?.click();
+    }
   }
   setDepth('friendly');
 
@@ -179,6 +221,21 @@ export function mountLayout(o) {
   root.addEventListener('rf-module', onModule);
   offs.push(() => root.removeEventListener('rf-module', onModule));
   offs.push(shell.onRender(() => render()));
+  // friendly Edit, after the view's own click handler ran: another rig tab can open on a category the subset hides
+  // (each panel remembers its own): its first shown one instead; anything else that opened one (Sound's "More tone
+  // shaping: Tone EQ ▸") asked for it: the whole panel
+  const onClick = (e) => {
+    if (layout !== 'phone' || depth !== 'friendly' || module !== 'edit') return;
+    if (!e.target.closest?.('.v6-edit')) return;
+    const tab = !!e.target.closest('.v6e-rtabs, .v6e-rig');
+    setTimeout(() => {
+      const on = root.querySelector('.v6-edit .v6e-cn.on');
+      if (!on || on.getClientRects().length > 0) return;
+      setDepth(tab ? 'friendly' : 'full');
+    }, 0);
+  };
+  root.addEventListener('click', onClick);
+  offs.push(() => root.removeEventListener('click', onClick));
 
   // ---- laptop shortcuts (local; never note keys)
   // D24.7 as main.js escPanicKey: Esc panics on Perform, never while typing or over a modal dialog, never in Edit.
@@ -270,6 +327,7 @@ export function mountLayout(o) {
     destroy() {
       for (const off of offs.splice(0)) off();
       rail.remove();
+      hideStyle.remove();
       tabs.remove();
       sheet.remove();
       depthBtn.remove();

@@ -1,7 +1,11 @@
-// The full remote's own panels (D49; REMOTE-FULL §3.8, §3.9, §9 steps 6–7): Record and Settings, beside the Device
-// panel shell.js draws. These are rows only a remote has, or Mac rows the remote gets per §3.9, so they are the
+// The full remote's own panels (D49; REMOTE-FULL §3.3, §3.8, §3.9, §9 steps 6–7): Notes, Record and Settings, beside
+// the Device panel shell.js draws. These are rows only a remote has, or Mac rows the remote gets per §3.9, so they are the
 // remote's own small cards rather than the Mac's Settings view (views/settings.js reaches the Mac's audio devices,
 // MIDI, folders, backups, /api/health and the native shell nearly everywhere; §3.9 leaves a remote ten rows of it):
+// - Notes (§3.3 "write notes", trusted; read for every device, O2): the current song's notes in a text box. The v6
+//   sidebar's Notes module only reads them (the Mac writes them in Edit › Song), and Ryan wants to write notes from a
+//   phone or a laptop. Song-bound: what is typed goes to the song it was typed for (`songs.<id>.notes`, never the
+//   `song.notes` alias), 300 ms after the last key, whole-string last-writer-wins (remote-store.js, §4.8).
 // - Record (§3.8, trusted): start / stop on the Mac (the file lands there), the time counted here from the Mac's
 //   `recording` state.
 // - Settings (§3.9): Look (Theme, Colour-blind colours: this device's), Perform (Chord charts on / off, Esc always
@@ -34,6 +38,47 @@ export function mountPanels(o) {
     shell.toast(`Ask at the Mac for full access to ${what}.`, 'info');
     return false;
   };
+
+  // ---- Notes
+  const notesFor = h('h2', { 'data-testid': 'rf-notes-song' });
+  const notesArea = h('textarea.rf-notes', { 'data-testid': 'rf-notes-text', rows: '12', maxlength: '10000',
+    'aria-label': 'Song notes', placeholder: 'Notes for this song (shown in Perform)' });
+  const notesState = h('p.rf-hint', { 'data-testid': 'rf-notes-state', role: 'status' });
+  let notesId = null; // the song the box shows (and writes)
+  let notesTyping = false;
+  notesArea.addEventListener('focus', () => {
+    notesTyping = true;
+  });
+  notesArea.addEventListener('blur', () => {
+    notesTyping = false;
+    store.flushOut?.(); // the last keys now, not 300 ms later
+    render();
+  });
+  notesArea.addEventListener('input', () => {
+    if (!notesId) return;
+    if (!trusted()) {
+      notesArea.value = store.getSong(notesId)?.notes || '';
+      needTrust('write notes');
+      return;
+    }
+    store.set(`songs.${notesId}.notes`, notesArea.value);
+    notesState.textContent = 'Saving…';
+    watchSave();
+  });
+  // "Saving…" until the Mac acked (remote-store inflight); an ack moves nothing in the store, so it is polled
+  let saveTimer = null;
+  function watchSave() {
+    if (saveTimer !== null) return;
+    saveTimer = setInterval(() => {
+      const path = `songs.${notesId}.notes`;
+      if (notesId && (store.inflight().includes(path) || store.pending(path))) return;
+      clearInterval(saveTimer);
+      saveTimer = null;
+      renderNotes();
+    }, 250);
+  }
+  const notes = h('section.rf-card.rf-panel', { 'data-panel': 'notes', 'data-testid': 'rf-panel-notes' },
+    notesFor, notesArea, notesState);
 
   // ---- Record
   let recAt = null; // when this device saw the recording start (ms)
@@ -118,7 +163,7 @@ export function mountPanels(o) {
     return true;
   }
 
-  shell.els.panels.append(record, settings);
+  shell.els.panels.append(notes, record, settings);
   const all = () => [...shell.els.panels.querySelectorAll('.rf-panel')];
   let shown = null;
   function show(id) {
@@ -127,7 +172,28 @@ export function mountPanels(o) {
     render();
   }
 
+  function renderNotes() {
+    const cur = store.currentSong();
+    const id = cur ? cur.id : null;
+    if (id !== notesId) { // another song: the last keys went to the one they were typed for (song-bound)
+      store.flushOut?.();
+      notesId = id;
+      notesTyping = notesTyping && document.activeElement === notesArea;
+      notesArea.value = cur ? cur.notes || '' : '';
+    } else if (!notesTyping && cur && notesArea.value !== (cur.notes || '')) {
+      notesArea.value = cur.notes || ''; // another device or the Mac wrote them
+    }
+    notesFor.textContent = cur ? `Notes · ${cur.name}` : 'Notes';
+    notesArea.readOnly = !trusted();
+    notesArea.disabled = !cur;
+    const path = `songs.${notesId}.notes`;
+    const waiting = notesId && (store.inflight().includes(path) || store.pending(path));
+    if (!trusted()) notesState.textContent = 'Read-only: ask at the Mac for full access to write notes.';
+    else if (!waiting && notesState.textContent === 'Saving…') notesState.textContent = 'Saved on the Mac.';
+  }
+
   function render() {
+    renderNotes();
     const st = store.get().settings;
     const rec = !!controller.status.recording;
     if (rec && recAt === null) recAt = Date.now();
@@ -165,7 +231,9 @@ export function mountPanels(o) {
     },
     destroy() {
       if (recTimer !== null) clearInterval(recTimer);
+      if (saveTimer !== null) clearInterval(saveTimer);
       for (const off of offs.splice(0)) off();
+      notes.remove();
       record.remove();
       settings.remove();
     },

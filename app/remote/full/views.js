@@ -1,10 +1,9 @@
 // The full remote's views (D49; native/docs/lanes/REMOTE-FULL.md §4.2 R1, §4.5, §9 step 6): the Mac's own v6 views
 // (Perform, Edit, the sidebar modules, the chart, the Song bank), mounted unchanged over the mirror store
 // (remote-store.js), the remote controller (remote-controller.js) and the engine stub (remote-engine.js), with a
-// remote ctx shaped like main.js's. No view is forked; where a view needs the remote's answer it reads an optional
-// ctx member (CONTRACT_CHANGES "Full remote: views and layouts (steps 6, 7)"):
-//   - ctx.baseline: the Mac's Revert snapshot (R5, step 2), so changed dots and Revert agree on every screen;
-//   - ctx.remote: {tier(), trusted()} for the few places a view says something only the Mac can do.
+// remote ctx shaped like main.js's. No view is forked and none needed a new seam: the one optional member a v6 view
+// reads differently here is step 2's ctx.baseline (the Mac's Revert snapshot, R5), so changed dots and Revert agree
+// on every screen (CONTRACT_CHANGES "Full remote: views and layouts (steps 6, 7)").
 // The stylesheets the views link by a document-relative href (`./styles-v6.css`) would resolve under /full/ here,
 // which the static route never serves: this module links them first, from the build's root, with the attribute each
 // view's loader looks for (`data-v6-css`, …), so the loaders find them and add nothing (§4.12).
@@ -165,7 +164,6 @@ export async function mountViews(els, o) {
       }
     },
     baseline: o.controller.baseline,
-    remote: Object.freeze({ tier: () => o.tier(), trusted }),
   };
 
   perform = mountPerformV6(els.perform, ctx);
