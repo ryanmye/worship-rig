@@ -37,42 +37,36 @@ std::optional<std::uint64_t> wholeNumber(const JVal *v) {
 struct Range {
   std::uint32_t lo, hi;
 };
+struct Fold {
+  std::uint32_t lo, hi, to;
+};
+// busv2-review round 2 N2-3: kDropped, kMarks and kFold come from the Unicode Character Database, generated (they were
+// hand lists that missed U+2800, Tibetan / Lao marks, mathematical letters…)
+#include "remote_v2_names.inc"
+
+/** `cp` in one of the sorted, non-overlapping ranges `r` (binary search). */
+template <typename R, std::size_t N>
+const R *findRange(const R (&r)[N], std::uint32_t cp) {
+  const R *it = std::upper_bound(std::begin(r), std::end(r), cp, [](std::uint32_t c, const R &x) { return c < x.lo; });
+  if (it == std::begin(r)) return nullptr;
+  --it;
+  return cp <= it->hi ? it : nullptr;
+}
 template <std::size_t N>
 bool inRanges(const Range (&r)[N], std::uint32_t cp) {
-  for (const Range &x : r) {
-    if (cp >= x.lo && cp <= x.hi) return true;
-  }
-  return false;
+  return findRange(r, cp) != nullptr;
 }
 
-/**
- * busv2-review S2: code points a name never keeps. C0 / C1 controls; format characters (Cf: soft hyphen, Arabic /
- * Syriac marks, ZWSP / ZWNJ / ZWJ, LRM / RLM, bidi embeddings / overrides / isolates, word joiner and the invisible
- * operators, BOM, interlinear annotation, tags); line / paragraph separators (Zl, Zp); the other default-ignorables
- * (combining grapheme joiner, Hangul fillers, Mongolian selectors, variation selectors); surrogates, noncharacters and
- * private use (no glyph a person can check).
- */
-const Range kDropped[] = {
-    {0x0000, 0x001F}, {0x007F, 0x009F}, {0x00AD, 0x00AD}, {0x034F, 0x034F}, {0x0600, 0x0605}, {0x061C, 0x061C},
-    {0x06DD, 0x06DD}, {0x070F, 0x070F}, {0x0890, 0x0891}, {0x08E2, 0x08E2}, {0x115F, 0x1160}, {0x17B4, 0x17B5},
-    {0x180B, 0x180F}, {0x200B, 0x200F}, {0x2028, 0x202E}, {0x2060, 0x206F}, {0x3164, 0x3164}, {0xD800, 0xDFFF},
-    {0xE000, 0xF8FF}, {0xFDD0, 0xFDEF}, {0xFE00, 0xFE0F}, {0xFEFF, 0xFEFF}, {0xFFA0, 0xFFA0}, {0xFFF0, 0xFFFB},
-    {0xFFFE, 0xFFFF}, {0x110BD, 0x110BD}, {0x110CD, 0x110CD}, {0x13430, 0x1343F}, {0x1BCA0, 0x1BCA3},
-    {0x1D173, 0x1D17A}, {0xE0000, 0xE0FFF}, {0xF0000, 0x10FFFF},
-};
 /** Spaces other than ' ' (Zs): made ' ', so two names can't differ by the kind of space. */
 const Range kSpaces[] = {{0x00A0, 0x00A0}, {0x1680, 0x1680}, {0x2000, 0x200A}, {0x202F, 0x202F}, {0x205F, 0x205F},
                          {0x3000, 0x3000}};
-/** Combining marks (Mn / Me) a stack is drawn with: the generic blocks, Cyrillic, Hebrew, Arabic, Thai. */
-const Range kMarks[] = {
-    {0x0300, 0x036F}, {0x0483, 0x0489}, {0x0591, 0x05BD}, {0x05BF, 0x05BF}, {0x05C1, 0x05C2}, {0x05C4, 0x05C5},
-    {0x05C7, 0x05C7}, {0x0610, 0x061A}, {0x064B, 0x065F}, {0x0670, 0x0670}, {0x06D6, 0x06DC}, {0x06DF, 0x06E4},
-    {0x06E7, 0x06E8}, {0x06EA, 0x06ED}, {0x0E31, 0x0E31}, {0x0E34, 0x0E3A}, {0x0E47, 0x0E4E}, {0x1AB0, 0x1AFF},
-    {0x1DC0, 0x1DFF}, {0x20D0, 0x20FF}, {0xFE20, 0xFE2F},
-};
 
+/**
+ * busv2-review S2: code points a name never keeps: controls, format characters, line / paragraph separators, private
+ * use, surrogates, the other default-ignorables and U+2800 (kDropped), and the noncharacters.
+ */
 bool dropped(std::uint32_t cp) {
-  return inRanges(kDropped, cp) || (cp & 0xFFFE) == 0xFFFE;  // and every plane's U+xxFFFE / U+xxFFFF
+  return inRanges(kDropped, cp) || (cp & 0xFFFE) == 0xFFFE || (cp >= 0xFDD0 && cp <= 0xFDEF);
 }
 bool isMark(std::uint32_t cp) { return inRanges(kMarks, cp); }
 
@@ -91,6 +85,11 @@ std::uint32_t lookAlike(std::uint32_t cp) {
       {0x03A5, 'y'}, {0x03A7, 'x'}, {0x2018, '\''}, {0x2019, '\''}, {0x201B, '\''}, {0x02BC, '\''},
       {0x2032, '\''}, {0x0060, '\''}, {0x00B4, '\''}, {0xFF07, '\''}, {0x0131, 'i'}, {0x2010, '-'},
       {0x2011, '-'}, {0x2012, '-'}, {0x2013, '-'}, {0x2014, '-'}, {0x2212, '-'},
+      // round 2 N2-3: Armenian letters drawn as Latin ones, and more apostrophes
+      {0x0570, 'h'}, {0x0578, 'n'}, {0x057C, 'n'}, {0x0585, 'o'}, {0x0555, 'o'}, {0x057D, 'u'}, {0x054D, 'u'},
+      {0x0581, 'g'}, {0x0566, 'q'}, {0x0575, 'j'}, {0x0574, 'u'}, {0x0548, 'n'}, {0x0561, 'w'},
+      {0x055A, '\''}, {0x055B, '\''}, {0x055D, '\''}, {0x02B9, '\''}, {0x02BB, '\''}, {0x02BD, '\''},
+      {0x02C8, '\''}, {0x05F3, '\''}, {0x0374, '\''}, {0x1FBF, '\''}, {0x1FBD, '\''},
   };
   for (const Map &m : kMap) {
     if (m.from == cp) return m.to;
@@ -231,6 +230,7 @@ std::string nameSkeleton(std::string_view cleaned) {
     std::uint32_t cp = nextCodePoint(cleaned, i);
     if (isMark(cp) || dropped(cp)) continue;
     if (cp >= 0xFF01 && cp <= 0xFF5E) cp -= 0xFEE0;  // fullwidth ASCII
+    if (const Fold *f = findRange(kFold, cp)) cp = f->to + (cp - f->lo);  // N2-3: NFKC to one ASCII letter / digit
     cp = lookAlike(cp);
     if (cp >= 'A' && cp <= 'Z') cp += 0x20;
     else if (cp >= 0xC0 && cp <= 0xDE && cp != 0xD7) cp += 0x20;  // Latin-1 capitals

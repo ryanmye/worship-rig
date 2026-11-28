@@ -117,6 +117,28 @@ TEST_SUITE("hostkit-remote-v2") {
     CHECK(cleanName(std::string(39, 'n') + " x", "") == std::string(39, 'n'));  // trimmed after the cut too
   }
 
+  TEST_CASE("busv2-review round 2 N2-3: the reviewer's look-alikes fold; Unicode-wide marks are capped") {
+    const char *names[] = {
+        "Ryan's iPhone\xE2\xA0\x80",  // + U+2800 BRAILLE PATTERN BLANK (dropped)
+        "Ryan's iP\xD5\xB0one",        // U+0570 ARMENIAN SMALL HO
+        "Rya\xD5\xB8's iPhone",        // U+0578 ARMENIAN SMALL VO
+        "Ryan\xD5\x9As iPhone",        // U+055A ARMENIAN APOSTROPHE
+        "Ryan's iPh\xD6\x85ne",        // U+0585 ARMENIAN SMALL OH
+        "Ryan\xCA\xB9s iPhone",        // U+02B9 MODIFIER LETTER PRIME
+        "Ryan's \xE2\x85\xB0Phone",   // U+2170 SMALL ROMAN NUMERAL ONE
+        "\xF0\x9D\x90\x91yan's iPhone",  // U+1D411 MATHEMATICAL BOLD CAPITAL R
+        "Ryan's i\xE2\x93\x85hone",   // U+24C5 CIRCLED LATIN CAPITAL P
+    };
+    const std::string want = nameSkeleton(cleanName("Ryan's iPhone", ""));
+    for (const char *n : names) CHECK_MESSAGE(nameSkeleton(cleanName(n, "")) == want, n);
+    CHECK(cleanName("Ryan's iPhone\xE2\xA0\x80", "") == "Ryan's iPhone");
+    std::string tibetan = "R", lao = "\xE0\xBA\x81";  // R, then U+0E81 LAO KO
+    for (int i = 0; i < 39; ++i) tibetan += "\xE0\xBE\xB2";  // U+0FB2 TIBETAN SUBJOINED LETTER RA
+    for (int i = 0; i < 39; ++i) lao += "\xE0\xBB\x88";     // U+0EC8 LAO TONE MAI EK
+    CHECK(cleanName(tibetan, "") == "R\xE0\xBE\xB2\xE0\xBE\xB2\xE0\xBE\xB2");
+    CHECK(cleanName(lao, "") == "\xE0\xBA\x81\xE0\xBB\x88\xE0\xBB\x88\xE0\xBB\x88");
+  }
+
   TEST_CASE("busv2-review S2: nameSkeleton folds case, look-alikes and apostrophes; names unique on it") {
     CHECK(nameSkeleton("Ryan's iPhone") == "ryan's iphone");
     CHECK(nameSkeleton("RYAN\xE2\x80\x99S IPHONE") == "ryan's iphone");      // U+2019
