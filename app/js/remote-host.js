@@ -11,7 +11,7 @@
 // changes; a remote op's own changes go out at once, before its ack, so the remote never drops its optimistic value
 // before the Mac's arrives (§4.3 rebase).
 import {
-  setPathError, HELPERS, MAC_ONLY_HELPERS, ACTIONS, checkArgs, busCommandOf, tierError, GETS,
+  setPathError, setValueOf, HELPERS, MAC_ONLY_HELPERS, ACTIONS, checkArgs, busCommandOf, tierError, GETS,
 } from './shared/remote-ops.js';
 import { encodeMeters, cleanSub } from './shared/meter-feed.js';
 import { DEVICE_LOCAL_SETTINGS } from './store.js';
@@ -27,6 +27,8 @@ export const RET_MAX_CHARS = 65536;
 const ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+/** busv2-review Q1: actions that refuse under Lock on their own; remote-host passes them the device's tier. */
+const TIERED_ACTIONS = Object.freeze(['tryBankSong', 'keepTrial']);
 
 /**
  * Settings a remote never sees (R13: they are each device's own) and never writes: the mirror leaves them out, so a
@@ -58,6 +60,120 @@ function jsonRet(v) {
   }
 }
 
+// ---- busv2-review B1: what a remote may learn besides the library. ctl and ev are broadcast to every device, the
+// control tier included, so each field is picked by name (never `jsonRet(status)` or an event's whole detail): no MIDI
+// port names, MIDI clock output, file paths, folder names, memory figures or Mac messages.
+const str = (v, max = 96) => (typeof v === 'string' && v.length <= max ? v : null);
+const int = (v) => (Number.isInteger(v) ? v : null);
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const word = (v) => (typeof v === 'string' && /^[a-z][a-z-]{0,23}$/.test(v) ? v : null);
+const entry = (e) => (isObj(e) && str(e.id) ? { id: e.id, index: int(e.index) } : null);
+
+/**
+ * busv2-review B1: the controller status as remotes see it. An allowlist: audio, loading, ready, recording, songId,
+ * cue, go, click {on, counting, available}, lowResource, library {readOnly}. Everything else (midi, otherLibrary,
+ * memory, instanceMessage, the click's MIDI clock, library.persistError…) is the Mac's own.
+ * @param {*} s controller status
+ * @returns {object|null}
+ */
+export function remoteStatus(s) {
+  if (!isObj(s)) return null;
+  const c = isObj(s.click) ? s.click : {};
+  const go = entry(s.go);
+  if (go) go.waiting = !!(s.go && s.go.waiting);
+  return {
+    audio: word(s.audio),
+    loading: !!s.loading,
+    ready: !!s.ready,
+    recording: !!s.recording,
+    songId: str(s.songId),
+    cue: entry(s.cue),
+    go,
+    click: { on: !!c.on, counting: !!c.counting, available: !!c.available },
+    lowResource: !!s.lowResource,
+    library: { readOnly: !!(isObj(s.library) && s.library.readOnly) },
+  };
+}
+
+/** busv2-review B1: controller.songState → {state, load, cued, going}. */
+const songStateView = (v) => (isObj(v) ? { state: word(v.state), load: word(v.load), cued: !!v.cued,
+  going: !!v.going } : null);
+/** busv2-review B1: controller.trial() → the banner's fields (the pack is the library's own packId record). */
+function trialView(t) {
+  if (!isObj(t) || !str(t.id)) return null;
+  return {
+    id: t.id, packId: str(t.packId, 200), title: str(t.title, 200), artist: str(t.artist, 200),
+    pack: str(t.pack, 200), key: str(t.key, 16), bpm: num(t.bpm), playing: !!t.playing,
+    prev: isObj(t.prev) && str(t.prev.id) ? { id: t.prev.id, name: str(t.prev.name, 200) } : null,
+  };
+}
+
+/**
+ * busv2-review B1: the controller events remotes get, each with the detail fields it may carry. warn (free text
+ * that quotes paths and MIDI device names) and the Mac's own actions (importBackup, restoreLibrary,
+ * deviceSettings, toggleView…) are not sent.
+ */
+const ACTION_DETAIL = Object.freeze({
+  panic: () => ({}),
+  fadeOutAll: (d) => ({ seconds: num(d.seconds) }),
+  swell: (d) => ({ active: !!d.active }),
+  click: (d) => ({ on: !!d.on }),
+  revertSong: (d) => ({ id: str(d.id) }),
+  packSongsUpdated: (d) => ({ ids: Array.isArray(d.ids) ? d.ids.filter((x) => str(x)).slice(0, 2000) : [] }),
+});
+/** ev for a controller event, or null when remotes don't get it (busv2-review B1). */
+export function remoteEvent(type, detail) {
+  const d = isObj(detail) ? detail : {};
+  if (type === 'songSelected') return { t: 'ev', type, detail: { id: str(d.id) } };
+  if (type === 'action' && typeof d.type === 'string' && hasOwn(ACTION_DETAIL, d.type)) {
+    return { t: 'ev', type, detail: { type: d.type, ...ACTION_DETAIL[d.type](d) } };
+  }
+  return null;
+}
+
+/** busv2-review B1 / Q2: a Song bank item (controller.patchPacks().bank[i]) by field. */
+function bankItemView(b) {
+  if (!isObj(b) || !str(b.packId, 200)) return null;
+  const o = { packId: b.packId, pack: str(b.pack, 200), title: str(b.title, 200) };
+  for (const k of ['artist', 'ccli', 'originalKey', 'timeSig']) if (str(b[k], 200)) o[k] = b[k];
+  if (num(b.bpm) !== null) o.bpm = b.bpm;
+  if (Array.isArray(b.tags)) o.tags = b.tags.filter((x) => str(x, 64)).slice(0, 32);
+  o.inLibrary = str(b.inLibrary);
+  return o;
+}
+/**
+ * busv2-review B1 / Q2: `get packs` (trusted only). Counts and the bank items; the scan's problems only as a count
+ * (their text quotes absolute paths), no pack folders.
+ * @param {*} p controller.patchPacks()
+ * @returns {object|null}
+ */
+export function packsView(p) {
+  if (!isObj(p)) return null;
+  return {
+    enabled: !!p.enabled, songs: int(p.songs) ?? 0, packs: int(p.packs) ?? 0, bankSongs: int(p.bankSongs) ?? 0,
+    problems: Array.isArray(p.errors) ? p.errors.length : 0,
+    bank: Array.isArray(p.bank) ? p.bank.map(bankItemView).filter(Boolean) : [],
+  };
+}
+
+/** An absolute file path (macOS, Linux, Windows, home-relative), up to where the sentence goes on. */
+const PATH_START = String.raw`(?:~/|/(?:Users|Volumes|home|private|var|tmp|Library|Applications|System)/|[A-Za-z]:\\)`;
+const PATH_RE = new RegExp(String.raw`(^|[\s("'=:])${PATH_START}[^"')\n;]*?(?=[)"'\n;]| \(|[.,:] |\.$|$)`, 'g');
+/**
+ * busv2-review B1: a helper's or action's return value with path-like text cut out (error strings such as a pack
+ * problem may quote one). Applied after jsonRet, so it only meets JSON.
+ */
+function scrubPaths(v) {
+  if (typeof v === 'string') return v.replace(PATH_RE, '$1…');
+  if (Array.isArray(v)) return v.map(scrubPaths);
+  if (isObj(v)) {
+    const o = {};
+    for (const k of Object.keys(v)) o[k] = scrubPaths(v[k]);
+    return o;
+  }
+  return v;
+}
+
 /**
  * The state a remote mirrors: everything but HIDDEN_SETTINGS.
  * @param {object} state
@@ -79,6 +195,9 @@ export function mirrorState(state) {
  * @param {{get:() => (object|null), onChange:(cb:Function) => Function, revert:() => *}} [o.baseline] Perform's Revert
  *   snapshot (§4.8, R5); absent until main.js wires ctx.baseline
  * @param {() => boolean} [o.screenLocked] the Mac's screen lock (R12), from the shell
+ * @param {(device:string) => ('control'|'trusted'|null)} [o.tierOf] the device's tier now (rig_remote_v2_tier), read
+ *   when its message runs: a Make control / Remove at the Mac after the message was queued still counts (busv2-review
+ *   S6). null = the device is gone (the message is dropped). Never raises a message above its stamped tier.
  * @param {(e:{device:string, name:string, songId:string}) => void} [o.onEdited] "Edited from" toast (R6)
  * @param {string} [o.macVersion]
  * @param {() => number} [o.now]
@@ -200,22 +319,25 @@ export function createRemoteHost(o) {
     const at = Math.max(0, ids.indexOf(cur));
     const songs = {};
     for (let j = Math.max(0, at - 4); j < Math.min(ids.length, at + 5); j++) {
-      songs[`${ids[j]}@${j}`] = safe(() => controller.songState(ids[j], j));
+      songs[`${ids[j]}@${j}`] = songStateView(safe(() => controller.songState(ids[j], j)));
     }
+    const sc = safe(() => controller.scenes.state());
+    const gt = safe(() => controller.goTarget());
     const b = o.baseline ? safe(() => o.baseline.get()) : null;
     const ed = cur ? lastEditor.get(cur) : null;
+    // busv2-review B1: every field by name (this goes to control devices too)
     return {
-      status: jsonRet(status),
+      status: remoteStatus(status),
       songs,
-      scenes: jsonRet(safe(() => controller.scenes.state())),
-      goTarget: jsonRet(safe(() => controller.goTarget())),
-      trial: jsonRet(safe(() => controller.trial())),
-      engineSlots: safe(() => controller.engineSlots()),
+      scenes: isObj(sc) ? { id: str(sc.id), n: int(sc.n), count: int(sc.count) ?? 0 } : null,
+      goTarget: isObj(gt) && str(gt.id) ? { id: gt.id, index: int(gt.index), cued: !!gt.cued } : null,
+      trial: trialView(safe(() => controller.trial())),
+      engineSlots: int(safe(() => controller.engineSlots())),
       locked: !!st.settings.performLock,
       screenLocked: !!safe(screenLocked, false),
-      baseline: b && b.id ? { id: b.id, song: jsonRet(b.song) } : null,
+      baseline: b && str(b.id) ? { id: b.id, song: jsonRet(b.song) } : null,
       edited: ed ? { songId: cur, device: ed.device, name: ed.name } : null,
-      mac: o.macVersion || null,
+      mac: str(o.macVersion, 40),
     };
   }
   function flushCtl(force = false) {
@@ -246,14 +368,15 @@ export function createRemoteHost(o) {
     if (typeof off === 'function') cleanups.push(off);
   }
 
-  // ---- events (R6 toasts on remotes, warnings)
-  for (const type of ['songSelected', 'action', 'warn']) {
+  // ---- events (R6 toasts on remotes). busv2-review B1: allowlisted types and fields only (remoteEvent); no warn text
+  for (const type of ['songSelected', 'action']) {
     const fn = (e) => {
       if (type === 'songSelected' && lastEditor.size) { // R6: the line lasts until a song change
         lastEditor.clear();
         scheduleCtl();
       }
-      publish(JSON.stringify({ t: 'ev', type, detail: jsonRet(e && e.detail) }));
+      const ev = remoteEvent(type, e && e.detail);
+      if (ev) publish(JSON.stringify(ev));
     };
     controller.addEventListener?.(type, fn);
     cleanups.push(() => controller.removeEventListener?.(type, fn));
@@ -267,7 +390,9 @@ export function createRemoteHost(o) {
     const inst = jsonRet(list);
     const c = ctlState();
     lastCtl = c;
-    return { t: 'snap', seq, lib: mirrorState(store.get()), inst: inst || [], ctl: { t: 'ctl', seq, ...c } };
+    // busv2-review B1: an instrument list entry has no path field today; scrubbed anyway (My Samples are Mac files)
+    const snap = { t: 'snap', seq, lib: mirrorState(store.get()), inst: scrubPaths(inst || []) };
+    return { ...snap, ctl: { t: 'ctl', seq, ...c } };
   }
 
   // ---- dedupe: a retried id is answered from its first result, not run again
@@ -351,10 +476,13 @@ export function createRemoteHost(o) {
     // the Mac's own resolution must agree: no alias reaches set() from a remote (§4.3)
     if (store.canonicalPath(msg.path) !== msg.path) return { ok: false, error: 'invalid' };
     if (!hasOwn(msg, 'value')) return { ok: false, error: 'invalid' };
+    // busv2-review S4 / N4: bounded depth, no reserved keys at any level
+    const v = setValueOf(msg.path, msg.value);
+    if (!v.ok) return { ok: false, error: 'invalid' };
     const segs = msg.path.split('.');
     const before = getIn(store.get(), segs);
-    if (same(before, msg.value)) return { ok: true };
-    if (store.set(msg.path, msg.value)) return { ok: true };
+    if (same(before, v.value)) return { ok: true };
+    if (store.set(msg.path, v.value)) return { ok: true };
     return { ok: false, error: 'invalid', ret: { value: jsonRet(getIn(store.get(), segs)) } };
   }
   function runHelper(msg) {
@@ -373,10 +501,14 @@ export function createRemoteHost(o) {
     } catch (err) {
       return { ok: false, error: err instanceof RangeError ? 'invalid' : 'failed' };
     }
-    return { ok: true, ret: jsonRet(ret) };
+    return { ok: true, ret: scrubPaths(jsonRet(ret)) };
   }
-  /** Check an `act` and return the call to make (its synchronous part runs while this device is attributed). */
-  function prepareAction(msg) {
+  /**
+   * Check an `act` and return the call to make (its synchronous part runs while this device is attributed).
+   * busv2-review Q1: TIERED_ACTIONS get the device's tier as an extra parameter after their args (the row's arg count
+   * is fixed, so a message can never supply it).
+   */
+  function prepareAction(msg, tier) {
     const name = msg.fn;
     if (typeof name !== 'string' || !hasOwn(ACTIONS, name)) return { ok: false, error: 'invalid' };
     const a = checkArgs(ACTIONS[name], msg.args);
@@ -389,6 +521,11 @@ export function createRemoteHost(o) {
       const s = controller.scenes && controller.scenes[name.slice(7)];
       if (typeof s !== 'function') return { ok: false, error: 'failed' };
       fn = () => s(...a.args);
+    } else if (TIERED_ACTIONS.includes(name)) {
+      if (typeof controller[name] !== 'function') return { ok: false, error: 'failed' };
+      const args = a.args.slice();
+      while (args.length < ACTIONS[name].args.length) args.push(undefined);
+      fn = () => controller[name](...args, { tier });
     } else {
       if (typeof controller[name] !== 'function') return { ok: false, error: 'failed' };
       fn = () => controller[name](...a.args);
@@ -404,16 +541,19 @@ export function createRemoteHost(o) {
   function runCmd(msg, tier) {
     const cmd = busCommandOf(msg.cmd);
     if (!cmd) return { ok: false, error: 'invalid' };
-    const ran = controller.handleCommand(cmd, { tier });
+    // busv2-review N6: the tiered entry point, never handleCommand (the bus's callback)
+    if (typeof controller.handleRemoteCommand !== 'function') return { ok: false, error: 'failed' };
+    const ran = controller.handleRemoteCommand(cmd, tier);
     if (ran) return { ok: true };
     return { ok: false, error: macLocked() && cmd.type !== 'panic' ? 'locked' : 'failed' };
   }
   function runGet(msg) {
     if (!GETS.includes(msg.what)) return { ok: false, error: 'invalid' };
-    if (msg.what === 'packs') return { ok: true, ret: jsonRet(safe(() => controller.patchPacks())) };
+    // trusted only (tierError); busv2-review B1 / Q2: no scan errors, folders or files in the answer
+    if (msg.what === 'packs') return { ok: true, ret: packsView(safe(() => controller.patchPacks())) };
     if (msg.what === 'bankSong') {
       if (typeof msg.arg !== 'string' || msg.arg.length > 200) return { ok: false, error: 'invalid' };
-      return { ok: true, ret: jsonRet(safe(() => controller.bankSong(msg.arg))) };
+      return { ok: true, ret: scrubPaths(jsonRet(safe(() => controller.bankSong(msg.arg)))) };
     }
     return null; // snapshot: published, not acked
   }
@@ -444,12 +584,18 @@ export function createRemoteHost(o) {
     }
     const device = String(from.device);
     const name = typeof from.name === 'string' ? from.name : device;
-    const tier = from.tier;
+    let tier = from.tier;
+    if (typeof o.tierOf === 'function') { // busv2-review S6: the tier now, never above the stamp
+      const nowTier = safe(() => o.tierOf(device));
+      if (nowTier !== 'control' && nowTier !== 'trusted') return null; // removed / forgotten meanwhile
+      if (nowTier === 'control' && tier === 'trusted') tier = 'control';
+    }
     const gate = tierError(tier, msg, { locked: macLocked() });
     const id = typeof msg.id === 'string' && ID_RE.test(msg.id) ? msg.id : null;
     const answer = (a) => {
       if (id) {
-        remember(device, id, a);
+        // busv2-review S9: only what ran is remembered (REMOTE.md §2.3): a refusal retried later is a new try
+        if (a.ok) remember(device, id, a);
         reply(device, JSON.stringify(a));
       }
       return a;
@@ -476,11 +622,11 @@ export function createRemoteHost(o) {
       if (msg.t === 'op') r = msg.op === 'set' ? runSet(msg) : runHelper(msg);
       else if (msg.t === 'cmd') r = runCmd(msg, tier);
       else if (msg.t === 'act') {
-        const x = prepareAction(msg);
+        const x = prepareAction(msg, tier);
         if (x.call) {
           const v = x.call();
           if (v && typeof v.then === 'function') later = v;
-          else r = { ok: true, ret: jsonRet(v) };
+          else r = { ok: true, ret: scrubPaths(jsonRet(v)) };
         } else r = x;
       } else r = { ok: false, error: 'invalid' };
     } catch {
@@ -491,7 +637,7 @@ export function createRemoteHost(o) {
     flushPatches({ by: device, cause: id });
     if (later) {
       try {
-        r = { ok: true, ret: jsonRet(await later) };
+        r = { ok: true, ret: scrubPaths(jsonRet(await later)) };
       } catch {
         r = { ok: false, error: 'failed' };
       }

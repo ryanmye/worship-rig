@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   TIERS, setPathError, HELPERS, MAC_ONLY_HELPERS, ACTIONS, checkArgs, busCommandOf, PAGE_COMMANDS, tierError,
-  NAV_SETTINGS, SETTINGS_WRITABLE, TIER_TYPES,
+  NAV_SETTINGS, SETTINGS_WRITABLE, TIER_TYPES, cleanValue, setValueOf, DEPTH_MAX, GETS_BY_TIER,
 } from '../../../app/js/shared/remote-ops.js';
 import { DEVICE_LOCAL_SETTINGS, DEFAULT_SETTINGS, createStore, memoryStorage } from '../../../app/js/store.js';
 import { commandError } from '../../../app/js/shared/bus.js';
@@ -86,16 +86,49 @@ test('page commands map to D34 bus commands with via remote', () => {
 
 test('tierError: control sends hello/cmd/get/trust/sub only; Lock refuses its cmd but panic; trusted passes', () => {
   assert.deepEqual([...TIERS], ['control', 'trusted']);
-  for (const t of TIER_TYPES.control) assert.equal(tierError('control', { t, cmd: 'nextSong' }), null, t);
+  for (const t of TIER_TYPES.control) {
+    assert.equal(tierError('control', { t, cmd: 'nextSong', what: 'snapshot' }), null, t);
+  }
   assert.equal(tierError('control', { t: 'op' }), 'not-trusted');
   assert.equal(tierError('control', { t: 'act' }), 'not-trusted');
   assert.equal(tierError('control', { t: 'nope' }), 'invalid');
   assert.equal(tierError('control', { t: 'cmd', cmd: 'nextSong' }, { locked: true }), 'locked');
   assert.equal(tierError('control', { t: 'cmd', cmd: 'panic' }, { locked: true }), null);
-  assert.equal(tierError('control', { t: 'get' }, { locked: true }), null, 'reading is never locked (O2)');
+  assert.equal(tierError('control', { t: 'get', what: 'snapshot' }, { locked: true }), null,
+    'reading is never locked (O2)');
+  // busv2-review B1 / Q2: the Song bank is trusted-only
+  assert.equal(tierError('control', { t: 'get', what: 'packs' }), 'not-trusted');
+  assert.equal(tierError('control', { t: 'get', what: 'bankSong' }), 'not-trusted');
+  assert.equal(tierError('trusted', { t: 'get', what: 'packs' }, { locked: true }), null);
+  assert.equal(tierError('control', { t: 'get', what: 'library' }), 'invalid');
   assert.equal(tierError('trusted', { t: 'cmd', cmd: 'nextSong' }, { locked: true }), null);
   assert.equal(tierError('trusted', { t: 'op' }, { locked: true }), null);
   assert.equal(tierError('admin', { t: 'op' }), 'invalid');
   assert.equal(tierError('trusted', null), 'invalid');
   assert.equal(tierError('trusted', { t: 'allow' }), 'invalid', 'no message raises a tier');
+});
+
+test('cleanValue / setValueOf (busv2-review S4 / N4): depth counted from the root, reserved keys dropped', () => {
+  const deep = (n) => {
+    let v = 0;
+    for (let i = 0; i < n; i++) v = [v];
+    return v;
+  };
+  assert.deepEqual(cleanValue(5, 0), { ok: true, value: 5, depth: 0 });
+  assert.equal(cleanValue(deep(3), 3).ok, true);
+  assert.equal(cleanValue(deep(4), 3).ok, false);
+  assert.equal(cleanValue(deep(100000), 32).ok, false, 'iterative: no stack overflow');
+  const p = 'songs.a.b';
+  assert.equal(setValueOf(p, deep(DEPTH_MAX - 3)).ok, true);
+  assert.equal(setValueOf(p, deep(DEPTH_MAX - 2)).ok, false);
+  assert.equal(setValueOf(Array.from({ length: DEPTH_MAX + 1 }, () => 's').join('.'), 1).ok, false);
+  const v = JSON.parse('{"a":[{"__proto__":{"x":1},"b":2}],"constructor":1,"prototype":2}');
+  const c = setValueOf(p, v);
+  assert.equal(c.ok, true);
+  assert.equal(JSON.stringify(c.value), '{"a":[{"b":2}]}');
+  assert.equal(Object.getPrototypeOf(c.value.a[0]), Object.prototype);
+  assert.equal(checkArgs(ACTIONS['scenes.adjust'], ['k', deep(40)]).ok, false);
+  assert.deepEqual(checkArgs(ACTIONS.fadeOutAll, [-5]).args, [0.1]);
+  assert.deepEqual(checkArgs(ACTIONS.fadeOutAll, []).args, []);
+  assert.deepEqual([...GETS_BY_TIER.control], ['snapshot']);
 });

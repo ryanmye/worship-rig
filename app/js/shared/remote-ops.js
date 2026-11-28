@@ -52,6 +52,16 @@ export const SETTINGS_WRITABLE = Object.freeze(['monoOutput', 'performLock']);
 /** Longest `set` path and id the table accepts (canonical paths are short; song ids are ≤ ~40). */
 export const PATH_MAX = 240;
 export const ID_MAX = 96;
+/**
+ * busv2-review S4: how deep a remote write may reach, counted from the state's root: a `set`'s path segments plus
+ * its value's nesting. A real song is ≤ ~10 deep; unbounded, one op could store a value nested past the native
+ * server's parser and no device would get a base again (the store keeps unknown nested fields). Helper and action
+ * arguments land at least `songs.<id>.<field>` deep, so they get DEPTH_MAX - ARG_DEPTH_SLACK.
+ */
+export const DEPTH_MAX = 32;
+export const ARG_DEPTH_SLACK = 4;
+/** busv2-review N5: fadeOutAll's seconds from a remote, clamped to this range. */
+export const FADE_SECONDS = Object.freeze({ min: 0.1, max: 60 });
 const SEG_RE = /^[A-Za-z0-9_:-]+$/;
 const RESERVED = new Set(['__proto__', 'constructor', 'prototype']);
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -76,12 +86,66 @@ export function setPathError(path) {
   return 'invalid';
 }
 
+/**
+ * busv2-review S4 / N4: a remote's JSON value made safe to hand the store: own `__proto__` / `constructor` /
+ * `prototype` keys are dropped at every level (JSON.parse makes them plain data keys, and an Object.assign copy of
+ * such an object takes a swapped prototype), and nesting deeper than `maxDepth` is refused. A scalar is depth 0; an
+ * object or array is 1 + its deepest member. Iterative, so a hostile depth can't overflow the stack.
+ * @param {*} v
+ * @param {number} maxDepth
+ * @returns {{ok:true, value:*, depth:number}|{ok:false}}
+ */
+export function cleanValue(v, maxDepth) {
+  if (v === null || typeof v !== 'object') {
+    return typeof v === 'function' || typeof v === 'symbol' || typeof v === 'bigint' ? { ok: false }
+      : { ok: true, value: v, depth: 0 };
+  }
+  if (!(maxDepth >= 1)) return { ok: false };
+  const root = Array.isArray(v) ? [] : {};
+  const stack = [[v, root, 1]];
+  let deepest = 1;
+  while (stack.length) {
+    const [src, dst, d] = stack.pop();
+    if (d > deepest) deepest = d;
+    const keys = Array.isArray(src) ? src.keys() : Object.keys(src);
+    for (const k of keys) {
+      if (!Array.isArray(src) && RESERVED.has(k)) continue;
+      const x = src[k];
+      if (typeof x === 'function' || typeof x === 'symbol' || typeof x === 'bigint') return { ok: false };
+      if (x === null || typeof x !== 'object') {
+        dst[k] = x;
+        continue;
+      }
+      if (d + 1 > maxDepth) return { ok: false };
+      const c = Array.isArray(x) ? [] : {};
+      dst[k] = c;
+      stack.push([x, c, d + 1]);
+    }
+  }
+  return { ok: true, value: root, depth: deepest };
+}
+
+/**
+ * busv2-review S4 / N4: a `set`'s value as the Mac may write it at `path` (already passed setPathError): path
+ * segments + the value's depth ≤ DEPTH_MAX, reserved keys dropped (cleanValue).
+ * @param {string} path
+ * @param {*} value
+ * @returns {{ok:true, value:*}|{ok:false}}
+ */
+export function setValueOf(path, value) {
+  const segs = typeof path === 'string' ? path.split('.').length : Infinity;
+  if (segs > DEPTH_MAX) return { ok: false };
+  const c = cleanValue(value, DEPTH_MAX - segs);
+  return c.ok ? { ok: true, value: c.value } : { ok: false };
+}
+
 // ---- argument shapes (JSON values only; checked before the helper / action runs)
 
 /**
  * One argument check. Kinds: 'id' (string id), 'id?' (id or null), 'int', 'int?', 'num?', 'bool?', 'str' (≤ 200
  * chars), 'any' (any JSON value), 'slot?' (object or null), 'song?' (object or null), 'ids' (array of ids, ≤ 2000),
- * {opts: {key: kind}} (an options object: absent / null = {}; unknown keys refused).
+ * 'secs?' (seconds, clamped to FADE_SECONDS: busv2-review N5), {opts: {key: kind}} (an options object: absent / null
+ * = {}; unknown keys refused). 'any', 'slot' and 'song' values go through cleanValue (S4 / N4).
  * @returns {{ok:true, value:*}|{ok:false}}
  */
 function checkArg(kind, v) {
@@ -109,15 +173,24 @@ function checkArg(kind, v) {
       return Number.isInteger(v) && Math.abs(v) <= 100000 ? ok(v) : bad;
     case 'num':
       return typeof v === 'number' && Number.isFinite(v) ? ok(v) : bad;
+    case 'secs':
+      return typeof v === 'number' && Number.isFinite(v)
+        ? ok(Math.min(FADE_SECONDS.max, Math.max(FADE_SECONDS.min, v))) : bad;
     case 'bool':
       return typeof v === 'boolean' ? ok(v) : bad;
     case 'str':
       return typeof v === 'string' && v.length <= 200 ? ok(v) : bad;
-    case 'any':
-      return v === undefined ? ok(null) : ok(v);
+    case 'any': {
+      if (v === undefined) return ok(null);
+      const c = cleanValue(v, DEPTH_MAX - ARG_DEPTH_SLACK);
+      return c.ok ? ok(c.value) : bad;
+    }
     case 'slot':
-    case 'song':
-      return isObj(v) ? ok(v) : bad;
+    case 'song': {
+      if (!isObj(v)) return bad;
+      const c = cleanValue(v, DEPTH_MAX - ARG_DEPTH_SLACK);
+      return c.ok ? ok(c.value) : bad;
+    }
     case 'ids':
       return Array.isArray(v) && v.length <= 2000 && v.every((x) => checkArg('id', x).ok) ? ok(v) : bad;
     default:
@@ -171,7 +244,7 @@ export const ACTIONS = Object.freeze({
   cueNext: { args: [] },
   cuePrev: { args: [] },
   panic: { args: [] },
-  fadeOutAll: { args: ['num?'] },
+  fadeOutAll: { args: ['secs?'] }, // busv2-review N5: 0.1..60 s, not any finite number
   transposeUp: { args: [] },
   transposeDown: { args: [] },
   transposeBy: { args: ['int'] },
@@ -218,8 +291,16 @@ export function checkArgs(row, args) {
   return { ok: true, args: out };
 }
 
-/** What a `get` may ask for (both tiers: O2 read-only library). */
-export const GETS = Object.freeze(['snapshot', 'packs', 'bankSong']);
+/**
+ * What a `get` may ask for, per tier. A control device reads the library through its snapshot (O2); the Song bank
+ * list and its previews are trusted-only (REMOTE-FULL §3.4; busv2-review B1 / Q2), as in the native gate.
+ */
+export const GETS_BY_TIER = Object.freeze({
+  control: Object.freeze(['snapshot']),
+  trusted: Object.freeze(['snapshot', 'packs', 'bankSong']),
+});
+/** Every `get` there is (the trusted list). */
+export const GETS = GETS_BY_TIER.trusted;
 
 /** Message types per tier (the native server checks the same first, REMOTE-FULL §4.7). */
 export const TIER_TYPES = Object.freeze({
@@ -233,6 +314,7 @@ export const TIER_TYPES = Object.freeze({
  * @param {string} tier
  * @param {{t:string, cmd?:string}} msg
  * @param {{locked?:boolean}} [mac]
+ * A control device's `get` of a trusted-only item is 'not-trusted' (busv2-review B1).
  * @returns {null|'not-trusted'|'locked'|'invalid'}
  */
 export function tierError(tier, msg, mac = {}) {
@@ -241,5 +323,8 @@ export function tierError(tier, msg, mac = {}) {
     return TIER_TYPES.trusted.includes(msg.t) ? 'not-trusted' : 'invalid';
   }
   if (tier === 'control' && msg.t === 'cmd' && mac.locked && msg.cmd !== 'panic') return 'locked';
+  if (msg.t === 'get' && !GETS_BY_TIER[tier].includes(msg.what)) {
+    return GETS.includes(msg.what) ? 'not-trusted' : 'invalid';
+  }
   return null;
 }

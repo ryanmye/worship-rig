@@ -50,13 +50,16 @@ function fakeController(store) {
   });
   c.scenes = { state: () => ({ id: null, n: null, count: 0 }) };
   for (const n of ['go', 'next', 'prev', 'save', 'remove', 'adjust', 'take']) c.scenes[n] = rec(`scenes.${n}`, true);
-  c.handleCommand = rec('handleCommand', (cmd, o) => !store.get().settings.performLock || cmd.type === 'panic'
-    || (o && o.tier === 'trusted'));
+  c.handleRemoteCommand = rec('handleRemoteCommand', (cmd, tier) => !store.get().settings.performLock
+    || cmd.type === 'panic' || tier === 'trusted');
   c.songState = (id) => ({ id, playing: id === store.get().settings.currentSongId });
   c.goTarget = () => null;
   c.trial = () => null;
   c.engineSlots = () => 4;
-  c.patchPacks = () => ({ ready: true, entries: [{ packId: 'p1' }] });
+  c.patchPacks = () => ({ enabled: true, songs: 1, packs: 1, bankSongs: 1, entries: [{ packId: 'p1' }],
+    bank: [{ packId: 'p1', pack: 'mine', title: 'One', file: 'one.json', inLibrary: null }],
+    packList: [{ slug: 'mine', dir: '/Users/ryan/Music/Worship Rig/Samples/mine' }],
+    errors: ['/Users/ryan/Music/Worship Rig/Samples/x: a link outside My Samples'] });
   c.bankSong = (id) => ({ packId: id });
   c.slotLevel = (i) => ({ peak: 0.5 / (i + 1), rms: 0.25 });
   c.onStatus = (cb) => {
@@ -78,6 +81,7 @@ function setup(o = {}) {
     store, controller, engine: o.engine || null, now: ck.now, timers: ck.timers,
     publish: (j) => out.push(JSON.parse(j)), reply: (d, j) => replies.push([d, JSON.parse(j)]),
     onEdited: (e) => edited.push(e), baseline: o.baseline, screenLocked: o.screenLocked, macVersion: '2.0.0-test',
+    tierOf: o.tierOf,
   });
   const trusted = { device: 'd1', tier: 'trusted', name: "Ryan's iPhone" };
   const control = { device: 'd2', tier: 'control', name: 'iPad' };
@@ -144,8 +148,8 @@ test('control devices: op / act refused (not-trusted); cmd works; under Lock onl
   assert.equal((await host.receive(control, { t: 'act', id: 'c2', fn: 'nextSong' })).error, 'not-trusted');
   assert.equal(store.get(), before);
   assert.equal((await host.receive(control, { t: 'cmd', id: 'c3', cmd: 'nextSong' })).ok, true);
-  assert.deepEqual(controller.calls.at(-1), ['handleCommand', { v: 1, type: 'nextSong', via: 'remote' },
-    { tier: 'control' }]);
+  assert.deepEqual(controller.calls.at(-1), ['handleRemoteCommand', { v: 1, type: 'nextSong', via: 'remote' },
+    'control']);
   assert.equal((await host.receive(control, { t: 'cmd', id: 'c3b', cmd: 'master' })).error, 'invalid');
   store.set('settings.performLock', true);
   assert.equal((await host.receive(control, { t: 'cmd', id: 'c4', cmd: 'nextSong' })).error, 'locked');
@@ -163,7 +167,7 @@ test('the screen lock blocks control like Perform Lock; trusted passes both', as
   const { host, control, trusted, controller } = setup({ screenLocked: () => locked });
   assert.equal((await host.receive(control, { t: 'cmd', id: 'c1', cmd: 'nextSong' })).error, 'locked');
   assert.equal((await host.receive(trusted, { t: 'cmd', id: 'c2', cmd: 'nextSong' })).ok, true);
-  assert.deepEqual(controller.calls.at(-1)[2], { tier: 'trusted' });
+  assert.deepEqual(controller.calls.at(-1)[2], 'trusted');
   locked = false;
   assert.equal((await host.receive(control, { t: 'cmd', id: 'c3', cmd: 'nextSong' })).ok, true);
 });
@@ -200,6 +204,21 @@ test('helpers: ids from the remote; the return value in the ack; bad args / ids 
   const sl = await host.receive(trusted, { t: 'op', id: 'c10', op: 'addSetlist', args: ['Sunday', []],
     ids: ['set_abc12345'] });
   assert.equal(sl.ret, 'set_abc12345');
+});
+
+test('dedupe: a refusal is not remembered (busv2-review S9): retried after unlock / Allow, it runs', async () => {
+  const { store, host, trusted, control, controller } = setup();
+  store.set('settings.performLock', true);
+  assert.equal((await host.receive(control, { t: 'cmd', id: 'r1', cmd: 'nextSong' })).error, 'locked');
+  store.set('settings.performLock', false);
+  assert.equal((await host.receive(control, { t: 'cmd', id: 'r1', cmd: 'nextSong' })).ok, true);
+  assert.equal(controller.calls.filter((c) => c[0] === 'handleRemoteCommand').length, 1);
+  assert.equal((await host.receive(control, { t: 'act', id: 'r2', fn: 'go' })).error, 'not-trusted');
+  assert.equal((await host.receive({ ...control, tier: 'trusted' }, { t: 'act', id: 'r2', fn: 'go' })).ok, true);
+  assert.equal(controller.calls.filter((c) => c[0] === 'go').length, 1);
+  // a refused op (bad args) retried with good ones runs too
+  assert.equal((await host.receive(trusted, { t: 'act', id: 'r3', fn: 'transposeBy', args: ['x'] })).ok, false);
+  assert.equal((await host.receive(trusted, { t: 'act', id: 'r3', fn: 'transposeBy', args: [1] })).ok, true);
 });
 
 test('dedupe: a retried id is answered from the first result, not run again (per device)', async () => {
@@ -305,14 +324,20 @@ test('snapshot: on request (get snapshot / server need), with seq, inst and ctl;
   assert.equal(out.filter((m) => m.t === 'snap').length, 2);
 });
 
-test('get packs / bankSong answer in the ack; unknown what is invalid', async () => {
-  const { host, control } = setup();
-  assert.deepEqual((await host.receive(control, { t: 'get', id: 'g1', what: 'packs' })).ret,
-    { ready: true, entries: [{ packId: 'p1' }] });
-  assert.deepEqual((await host.receive(control, { t: 'get', id: 'g2', what: 'bankSong', arg: 'p1' })).ret,
-    { packId: 'p1' });
-  assert.equal((await host.receive(control, { t: 'get', id: 'g3', what: 'library' })).error, 'invalid');
-});
+test('get packs / bankSong: trusted only (busv2-review B1 / Q2), answered from an allowlist; unknown is invalid',
+  async () => {
+    const { host, control, trusted } = setup();
+    assert.equal((await host.receive(control, { t: 'get', id: 'g0', what: 'packs' })).error, 'not-trusted');
+    assert.equal((await host.receive(control, { t: 'get', id: 'g0b', what: 'bankSong', arg: 'p1' })).error,
+      'not-trusted');
+    const p = (await host.receive(trusted, { t: 'get', id: 'g1', what: 'packs' })).ret;
+    assert.deepEqual(p, { enabled: true, songs: 1, packs: 1, bankSongs: 1, problems: 1,
+      bank: [{ packId: 'p1', pack: 'mine', title: 'One', inLibrary: null }] });
+    assert.deepEqual((await host.receive(trusted, { t: 'get', id: 'g2', what: 'bankSong', arg: 'p1' })).ret,
+      { packId: 'p1' });
+    assert.equal((await host.receive(trusted, { t: 'get', id: 'g3', what: 'library' })).error, 'invalid');
+    assert.equal((await host.receive(control, { t: 'get', id: 'g4', what: 'library' })).error, 'invalid');
+  });
 
 test('ctl: on change, at most every 100 ms; carries lock, screen lock, baseline, edited, version', async () => {
   let onChange = null;
@@ -324,7 +349,9 @@ test('ctl: on change, at most every 100 ms; carries lock, screen lock, baseline,
   assert.equal(c0.locked, false);
   assert.equal(c0.mac, '2.0.0-test');
   assert.deepEqual(c0.baseline, { id: 'b1', song: { name: 'Base' } });
-  assert.deepEqual(c0.status, { audio: 'running' });
+  assert.deepEqual(c0.status, { audio: 'running', loading: false, ready: false, recording: false, songId: null,
+    cue: null, go: null, click: { on: false, counting: false, available: false }, lowResource: false,
+    library: { readOnly: false } });
   assert.equal(c0.engineSlots, 4);
   store.set('settings.performLock', true);
   await tick();
@@ -373,10 +400,17 @@ test('Edited from: a toast at most once per device per song per 30 s; the line c
     assert.equal(edited.length, n);
   });
 
-test('events are forwarded as ev', async () => {
+test('events: allowlisted types and fields go out as ev; no warn text, no Mac-only action (B1)', async () => {
   const { controller, out } = setup();
+  const evs = () => out.filter((m) => m.t === 'ev');
   controller.dispatchEvent(new CustomEvent('warn', { detail: { message: 'Audio stalled' } }));
-  assert.deepEqual(out.at(-1), { t: 'ev', type: 'warn', detail: { message: 'Audio stalled' } });
+  controller.dispatchEvent(new CustomEvent('action', { detail: { type: 'importBackup', path: '/Users/r/x.json' } }));
+  controller.dispatchEvent(new CustomEvent('action', { detail: { type: 'deviceSettings', applied: ['midi'] } }));
+  assert.equal(evs().length, 0);
+  controller.dispatchEvent(new CustomEvent('action', { detail: { type: 'fadeOutAll', seconds: 6, extra: 'x' } }));
+  controller.dispatchEvent(new CustomEvent('songSelected', { detail: { id: 'a', songSnapshot: { big: 1 } } }));
+  assert.deepEqual(evs(), [{ t: 'ev', type: 'action', detail: { type: 'fadeOutAll', seconds: 6 } },
+    { t: 'ev', type: 'songSelected', detail: { id: 'a' } }]);
 });
 
 test('meters: the subs union starts a 66 ms reader; nothing subscribed, nothing read; low-resource sends none',
@@ -473,3 +507,111 @@ test('real controller: every ACTIONS name exists; trusted cmd passes Lock, contr
   host.dispose();
   ctl.dispose();
 });
+
+test('real controller: a cmd refused under Lock and retried with the same id after unlock runs (busv2-review S9)',
+  async () => {
+    const store = makeStore();
+    const midi = new MidiInput({ nav: null, warn: () => {} });
+    midi.access = {};
+    const ctl = createController({ store, engine: fakeEngine(), midi, recorder: null, doc: fakeDoc(), nav: null,
+      win: new EventTarget(), rig: null, timers: fakeTimers(), now: () => 0 });
+    await ctl.start();
+    await tick();
+    const host = createRemoteHost({ store, controller: ctl, publish: () => {}, reply: () => {} });
+    const settle = async () => {
+      for (let i = 0; i < 4; i++) await tick();
+    };
+    store.set('settings.performLock', true);
+    await settle();
+    const a = await host.receive({ device: 'd1', tier: 'control' }, { t: 'cmd', id: 'r1', cmd: 'nextSong' });
+    assert.equal(a.error, 'locked');
+    store.set('settings.performLock', false);
+    await settle();
+    const before = store.currentSong().id;
+    const b = await host.receive({ device: 'd1', tier: 'control' }, { t: 'cmd', id: 'r1', cmd: 'nextSong' });
+    await settle();
+    assert.equal(b.ok, true);
+    assert.notEqual(store.currentSong().id, before, 'the retry ran');
+    host.dispose();
+    ctl.dispose();
+  });
+
+test('depth and reserved keys (busv2-review S4 / N4): a deep set or helper value is invalid; __proto__ keys dropped',
+  async () => {
+    const { store, host, trusted, id } = setup();
+    const deep = (n) => {
+      let v = 1;
+      for (let i = 0; i < n; i++) v = { a: v };
+      return v;
+    };
+    const segs = Array.from({ length: 60 }, () => 'a').join('.');
+    const before = JSON.stringify(store.get());
+    const r1 = await host.receive(trusted, { t: 'op', id: 'd1', op: 'set', path: `songs.${id}.x.${segs}`,
+      value: deep(55) });
+    assert.deepEqual([r1.ok, r1.error], [false, 'invalid']);
+    const r2 = await host.receive(trusted, { t: 'op', id: 'd2', op: 'set', path: `songs.${id}.x`, value: deep(40) });
+    assert.equal(r2.error, 'invalid');
+    const r3 = await host.receive(trusted, { t: 'op', id: 'd3', op: 'setChart', args: [id, deep(40)] });
+    assert.equal(r3.error, 'invalid');
+    const r4 = await host.receive(trusted, { t: 'op', id: 'd4', op: 'addSong', args: [{ name: 'Deep', x: deep(40) },
+      {}], ids: ['song_deep0000001'] });
+    assert.equal(r4.error, 'invalid');
+    assert.equal(JSON.stringify(store.get()), before, 'nothing written');
+    // within the bound: written
+    const ok = await host.receive(trusted, { t: 'op', id: 'd5', op: 'set', path: `songs.${id}.x`, value: deep(20) });
+    assert.equal(ok.ok, true);
+    // own __proto__ / constructor keys are dropped at every level (JSON.parse makes them data keys)
+    const v = JSON.parse('{"ok":1,"__proto__":{"polluted":true},"n":{"constructor":{"prototype":{"p":1}},"k":2}}');
+    const r5 = await host.receive(trusted, { t: 'op', id: 'd6', op: 'set', path: `songs.${id}.y`, value: v });
+    assert.equal(r5.ok, true);
+    const y = store.get().songs[id].y;
+    assert.deepEqual(JSON.parse(JSON.stringify(y)), { ok: 1, n: { k: 2 } });
+    assert.equal(Object.getPrototypeOf(y), Object.prototype);
+    assert.equal({}.polluted, undefined);
+  });
+
+test('fadeOutAll seconds from a remote are clamped to 0.1..60 (busv2-review N5)', async () => {
+  const { host, trusted, controller } = setup();
+  for (const [i, [sent, got]] of [[-1, 0.1], [1e300, 60], [4, 4]].entries()) {
+    await host.receive(trusted, { t: 'act', id: `f${i}`, fn: 'fadeOutAll', args: [sent] });
+    assert.deepEqual(controller.calls.at(-1), ['fadeOutAll', got]);
+  }
+  assert.equal((await host.receive(trusted, { t: 'act', id: 'fx', fn: 'fadeOutAll', args: ['6'] })).error, 'invalid');
+});
+
+test('tryBankSong / keepTrial get the device tier as their own parameter, never from args (busv2-review Q1)',
+  async () => {
+    const { host, trusted, controller } = setup();
+    await host.receive(trusted, { t: 'act', id: 't1', fn: 'tryBankSong', args: ['gb:a.json'] });
+    assert.deepEqual(controller.calls.at(-1), ['tryBankSong', 'gb:a.json', { tier: 'trusted' }]);
+    await host.receive(trusted, { t: 'act', id: 't2', fn: 'keepTrial', args: [] });
+    assert.deepEqual(controller.calls.at(-1), ['keepTrial', {}, { tier: 'trusted' }]);
+    await host.receive(trusted, { t: 'act', id: 't3', fn: 'keepTrial', args: [{ setlistId: 'set_a' }] });
+    assert.deepEqual(controller.calls.at(-1), ['keepTrial', { setlistId: 'set_a' }, { tier: 'trusted' }]);
+    const n = controller.calls.length;
+    assert.equal((await host.receive(trusted, { t: 'act', id: 't4', fn: 'tryBankSong',
+      args: ['gb:a.json', { tier: 'trusted' }] })).error, 'invalid', 'an extra arg is refused');
+    assert.equal((await host.receive(trusted, { t: 'act', id: 't5', fn: 'keepTrial',
+      args: [{ tier: 'trusted' }] })).error, 'invalid', 'an unknown option is refused');
+    assert.equal(controller.calls.length, n);
+  });
+
+test('tierOf: the tier when the message runs wins over the stamp, never above it; a gone device is dropped (S6)',
+  async () => {
+    const tiers = { d1: 'trusted' };
+    const { store, controller, host, id } = setup({ tierOf: (d) => tiers[d] ?? null });
+    const trusted = { device: 'd1', tier: 'trusted', name: 'x' };
+    assert.equal((await host.receive(trusted, { t: 'act', id: 'a1', fn: 'go' })).ok, true);
+    tiers.d1 = 'control'; // Make control at the Mac while the next message sat in a queue
+    assert.equal((await host.receive(trusted, { t: 'act', id: 'a2', fn: 'go' })).error, 'not-trusted');
+    const before = store.get().songs[id].name;
+    assert.equal((await host.receive(trusted, { t: 'op', id: 'a3', op: 'set', path: `songs.${id}.name`,
+      value: 'late' })).error, 'not-trusted');
+    assert.equal(store.get().songs[id].name, before);
+    tiers.d1 = 'trusted';
+    assert.equal((await host.receive({ ...trusted, tier: 'control' }, { t: 'act', id: 'a4', fn: 'go' })).error,
+      'not-trusted', 'never raised above the stamp');
+    delete tiers.d1; // removed
+    assert.equal(await host.receive(trusted, { t: 'act', id: 'a5', fn: 'go' }), null);
+    assert.equal(controller.calls.filter((c) => c[0] === 'go').length, 1);
+  });
