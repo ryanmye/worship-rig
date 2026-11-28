@@ -54,6 +54,8 @@ branch lane-out from origin/v2-native 58251182. Spec: native/docs/lanes/IO-2.0.m
   (about one more FX chain each; ≈2.9 % of one core).
 - unit.core2b checked minor == 5: same fix as lane KBD (>= 5). unit.core3 tick gap failed under load (rerun quiet).
 - params_gen.inc carries contractVersion in a comment: regenerated (1.1.0).
+- Fixtures: lane `rig_render` vs 58251182's, `cmp`: g++ release 117/117 identical, clang++-20 117/117 identical
+  (vs the g++ base renders). clang++-20 -Werror build: 0 warnings; clang ctest 98/98.
 - No ccache on this box (orchestrator asked to use it): builds are plain.
 
 ## Open questions

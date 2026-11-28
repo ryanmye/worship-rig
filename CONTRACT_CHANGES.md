@@ -12074,7 +12074,7 @@ app/js/engine` is empty, and the Chrome version never builds the pickers.
 **Measurements** (Linux cloud box, 2 slow CPUs shared with another lane; native/core/tests/test_outputs.cpp,
 `unit.outputs`)
 - **Everything on Main = today**: the 117 golden fixtures rendered by this lane's `rig_render` are `cmp`-identical
-  to 58251182's (g++ release: 117/117; clang++-20: see LANE.md). `unit.outputs`: an 8-channel engine renders
+  to 58251182's (g++ release 117/117; clang++-20 117/117). `unit.outputs`: an 8-channel engine renders
   channels 1–2 `memcmp`-identical to a 2-channel one (1.5 s, two test voices with reverb / delay / chorus sends, a
   slot with an explicit `output: 1`), channels 3–8 exactly 0, no bank, no warning; `get state` has no `outputs`.
 - **Outputs summed = the normal mix**: slot 1 on Out 3–4, slot 0 on Main, both sending to reverb / delay / chorus,
