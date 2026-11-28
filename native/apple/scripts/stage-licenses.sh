@@ -8,10 +8,10 @@
 #   bash native/apple/scripts/stage-licenses.sh <dir>          (re)create <dir> with those files at their repo paths
 #   bash native/apple/scripts/stage-licenses.sh --check <dir>  exit 1 unless each is in <dir>, byte-identical
 #
-# The table is the single list: a new shipped row must name its licence file in backticks in the last column, or
-# this script fails. build-core.sh stages native/apple/build/Licenses, which project.yml copies into both apps
-# (Resources/Licenses on the Mac, Licenses/ in the iPad bundle); package-release.sh checks the built app with
-# --check. Exit 0 = ok, 1 = a file is missing / differs / the table names none, 2 = usage. Runs under bash 3.2.
+# The table is the single list: a new shipped row must name its licence file(s) in backticks in the last column (every
+# backticked path there is shipped), or this script fails. build-core.sh stages native/apple/build/Licenses, which
+# project.yml copies into both apps (Resources/Licenses on the Mac, Licenses/ in the iPad bundle); package-release.sh
+# checks the built app with --check. Exit 0 = ok, 1 = a file is missing / differs / the table names none, 2 = usage. Runs under bash 3.2.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../../.." && pwd -P)"
@@ -26,11 +26,20 @@ list() {
     /^## / { insec = ($0 == "## Third-party code"); next }
     !insec || !/^\|/ { next }
     {
-      n = split($0, c, "|")
-      if (c[2] ~ /^ *Code *$/ || c[2] ~ /^ *-+ *$/) next
+      # small2-skeptic: the closing pipe is optional in Markdown, and the last cell may name several files
+      line = $0
+      sub(/\r$/, "", line)
+      n = split(line, c, "|")
+      last = (c[n] ~ /^ *$/) ? c[n - 1] : c[n]
+      if (c[2] ~ /^ *Code *$/ || c[2] ~ /^ *:?-+:? *$/) next
       if (c[2] ~ /not shipped/) next
-      if (match(c[n - 1], /`[^`]+`/)) print substr(c[n - 1], RSTART + 1, RLENGTH - 2)
-      else { print "stage-licenses: a shipped row names no licence file: " $0 > "/dev/stderr"; bad = 1 }
+      found = 0
+      while (match(last, /`[^`]+`/)) {
+        print substr(last, RSTART + 1, RLENGTH - 2)
+        last = substr(last, RSTART + RLENGTH)
+        found = 1
+      }
+      if (!found) { print "stage-licenses: a shipped row names no licence file: " $0 > "/dev/stderr"; bad = 1 }
       rows++
     }
     END {

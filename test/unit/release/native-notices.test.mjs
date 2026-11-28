@@ -32,9 +32,10 @@ function tableRows() {
   assert.ok(sec, 'LICENSES.md has a "## Third-party code" section');
   const rows = sec.split('\n').filter((l) => l.startsWith('|')).slice(2);
   return rows.map((l) => {
-    const c = l.split('|').map((x) => x.trim());
-    const m = /`([^`]+)`/.exec(c[c.length - 2]);
-    return { code: c[1], file: m ? m[1] : null, shipped: !/not shipped/.test(c[1]) };
+    const c = l.replace(/\r$/, '').split('|').map((x) => x.trim());
+    const last = c[c.length - 1] === '' ? c[c.length - 2] : c[c.length - 1]; // the closing pipe is optional
+    const files = [...last.matchAll(/`([^`]+)`/g)].map((m) => m[1]); // small2-skeptic: every backticked path
+    return { code: c[1], files, shipped: !/not shipped/.test(c[1]) };
   });
 }
 
@@ -45,8 +46,8 @@ test('stage-licenses --list: LICENSE, LICENSES.md and every shipped row of the t
   const rows = tableRows();
   assert.ok(rows.length >= 10, `${rows.length} rows`);
   const shipped = rows.filter((x) => x.shipped);
-  for (const x of shipped) assert.ok(x.file, `shipped row names a licence file: ${x.code}`);
-  assert.deepEqual(list, ['LICENSE', 'LICENSES.md', ...shipped.map((x) => x.file)]);
+  for (const x of shipped) assert.ok(x.files.length, `shipped row names a licence file: ${x.code}`);
+  assert.deepEqual(list, ['LICENSE', 'LICENSES.md', ...shipped.flatMap((x) => x.files)]);
   for (const p of list) assert.ok(existsSync(join(ROOT, p)), p);
   // the brief's examples, both ways
   for (const p of ['native/core/third_party/chromium/LICENSE', 'native/core/src/num/llvm_libc/LICENSE.TXT',
@@ -91,6 +92,41 @@ test('stage-licenses: stage, --check passes; a missing, changed or stale file fa
   assert.ok(existsSync(join(foreign, 'keep.txt')), 'a folder it did not make is never deleted');
   assert.equal(stage().status, 2);
   assert.equal(stage('--check').status, 2);
+});
+
+test('stage-licenses: the table parser takes rows the other session may add (small2-skeptic)', (t) => {
+  // a scratch checkout: the script finds the repo root from its own path
+  const tmp = mkdtempSync(join(tmpdir(), 'rig-lic-parse-'));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  mkdirSync(join(tmp, 'native/apple/scripts'), { recursive: true });
+  writeFileSync(join(tmp, 'native/apple/scripts/stage-licenses.sh'), read('native/apple/scripts/stage-licenses.sh'));
+  for (const f of ['LICENSE', 'a/LICENSE', 'b/LICENSE', 'b/NOTICE', 'c/LICENSE']) {
+    mkdirSync(join(tmp, dirname(f)), { recursive: true });
+    writeFileSync(join(tmp, f), f);
+  }
+  const md = (rows) => ['# x', '', '## Third-party code', '', 'Text.', '', '| Code | Where | Licence | Licence text |',
+    '|:---|---|---|---:|', ...rows, '', '## Next', '', '| Code | x | y | `nope/LICENSE` |', ''].join('\n');
+  const list = () => spawnSync('bash', [join(tmp, 'native/apple/scripts/stage-licenses.sh'), '--list'],
+    { encoding: 'utf8' });
+  writeFileSync(join(tmp, 'LICENSES.md'), md([
+    '| A | `a/` | MIT | `a/LICENSE` |',
+    '| B, two notices, CRLF | `b/` | BSD | `b/LICENSE` and `b/NOTICE` |\r',
+    '| C, no closing pipe | `c/` | MIT | `c/LICENSE`',
+    '| D (tests only, not shipped) | `d/` | MIT | `d/LICENSE` |',
+  ]));
+  let r = list();
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.stdout.trim().split('\n'), ['LICENSE', 'LICENSES.md', 'a/LICENSE', 'b/LICENSE', 'b/NOTICE',
+    'c/LICENSE']);
+  // a shipped row without a file, or naming a file that is not there, fails loudly
+  writeFileSync(join(tmp, 'LICENSES.md'), md(['| E | `e/` | MIT | in the file |']));
+  r = list();
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /a shipped row names no licence file: \| E /);
+  writeFileSync(join(tmp, 'LICENSES.md'), md(['| F | `f/` | MIT | `f/LICENSE` |']));
+  r = list();
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /names f\/LICENSE, which is not in the checkout/);
 });
 
 test('project.yml: both apps copy build/Licenses as a folder resource; build-core.sh stages it first', { skip: noYaml },
