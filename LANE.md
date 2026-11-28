@@ -28,7 +28,7 @@ branch lane-out from origin/v2-native 58251182. Spec: native/docs/lanes/IO-2.0.m
 - [x] 10. Final report (below)
 
 ## Next step
-Done: hand back. (Orchestrator: remove LANE.md at merge.)
+Done: hand back. Tip SHA in the hand-back message. (Orchestrator: remove LANE.md at merge.)
 
 ## Design (decided)
 - Pair index in the core: 0 = Main (ch 1–2), p = channels 2p+1..2p+2, p < kPairs = 8. Stored song value = p + 1.
@@ -88,7 +88,11 @@ Done: hand back. (Orchestrator: remove LANE.md at merge.)
   (size 0.3 / 0.5 / 1.0; kernel shared).
 - ctest: clang++-20 -Werror 0 warnings, 98/98. ASan+UBSan: every test passes except `unit.core3`'s realtime
   tick-gap bound (1815 ms > 250 ms, load average > 5 with other agents; a timing bound, not a sanitizer report; the
-  g++ run hit the same bound under load earlier). g++ final: see below.
+  g++ run hit the same bound under load earlier). g++ release, final tree: 84/85; `unit.core3` again a
+  control-loop tick-gap bound (59 ms > 50 ms) at load average 3–5 (other agents); run alone 5 times: 2 PASS, 3 FAIL
+  at 50.6 / 57.7 / 76.1 ms against 50 ms. A timing bound (KBD saw the same), not routing: with no output request
+  the core's extra work is a 35-pointer scan per quantum. Golden ctests are skipped here (no Chromium references);
+  CI's matrix runs them (v2-native's known golden.touch dyn-peak-r3 failure is the orchestrator's).
 - JS gates on tree 125984e9fdac (clean): shell-unit, unit, settings (120/120 incl. the OUT bridge test), edit-v2
   (incl. the slot OUT test), native-shell, migration-1x: all PASS.
 
