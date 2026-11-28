@@ -4,7 +4,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createStore, memoryStorage, DEVICE_LOCAL_SETTINGS } from '../../../app/js/store.js';
-import { createRemoteHost, mirrorState, PATCH_MIN_MS, METER_MS, EDITED_TOAST_MS } from '../../../app/js/remote-host.js';
+import {
+  createRemoteHost, mirrorState, PATCH_MIN_MS, METER_MS, EDITED_TOAST_MS, BUDGET, feedFrame,
+} from '../../../app/js/remote-host.js';
 import { ACTIONS, PAGE_COMMANDS } from '../../../app/js/shared/remote-ops.js';
 import { decodeMeters } from '../../../app/js/shared/meter-feed.js';
 import { createController } from '../../../app/js/controller.js';
@@ -33,6 +35,10 @@ function clock() {
       t = end;
     },
     pending: () => q.size,
+    /** Move the time without running timers (work that takes main-thread time). */
+    skip(ms) {
+      t += ms;
+    },
   };
 }
 
@@ -72,8 +78,8 @@ function fakeController(store) {
 function setup(o = {}) {
   const store = createStore({ storage: memoryStorage(), requestIdle: null, warn: () => {}, autoFlush: false,
     debounceMs: 0 });
-  const controller = o.controller ? o.controller(store) : fakeController(store);
   const ck = clock();
+  const controller = o.controller ? o.controller(store, ck) : fakeController(store);
   const out = [];
   const replies = [];
   const edited = [];
@@ -81,7 +87,7 @@ function setup(o = {}) {
     store, controller, engine: o.engine || null, now: ck.now, timers: ck.timers,
     publish: (j) => out.push(JSON.parse(j)), reply: (d, j) => replies.push([d, JSON.parse(j)]),
     onEdited: (e) => edited.push(e), baseline: o.baseline, screenLocked: o.screenLocked, macVersion: '2.0.0-test',
-    tierOf: o.tierOf,
+    tierOf: o.tierOf || (() => 'trusted'), // the stamp decides (tierOf never raises it); round 2 N2-5: required
   });
   const trusted = { device: 'd1', tier: 'trusted', name: "Ryan's iPhone" };
   const control = { device: 'd2', tier: 'control', name: 'iPad' };
@@ -348,7 +354,12 @@ test('ctl: on change, at most every 100 ms; carries lock, screen lock, baseline,
   assert.equal(c0.t, 'ctl');
   assert.equal(c0.locked, false);
   assert.equal(c0.mac, '2.0.0-test');
-  assert.deepEqual(c0.baseline, { id: 'b1', song: { name: 'Base' } });
+  // round 2 S2-3: the ctl names the baseline; its song is a trusted `get baseline`
+  assert.deepEqual(c0.baseline, { id: 'b1', rev: 1 });
+  assert.deepEqual((await host.receive(trusted, { t: 'get', id: 'gb', what: 'baseline' })).ret,
+    { id: 'b1', rev: 1, song: { name: 'Base' } });
+  assert.equal((await host.receive({ device: 'd2', tier: 'control' }, { t: 'get', id: 'gb2', what: 'baseline' }))
+    .error, 'not-trusted');
   assert.deepEqual(c0.status, { audio: 'running', loading: false, ready: false, recording: false, songId: null,
     cue: null, go: null, click: { on: false, counting: false, available: false }, lowResource: false,
     library: { readOnly: false } });
@@ -364,7 +375,8 @@ test('ctl: on change, at most every 100 ms; carries lock, screen lock, baseline,
   base = { id: 'b2', song: { name: 'Base 2' } };
   onChange();
   ck.advance(100);
-  assert.equal(out.filter((m) => m.t === 'ctl').at(-1).baseline.id, 'b2');
+  assert.deepEqual(out.filter((m) => m.t === 'ctl').at(-1).baseline, { id: 'b2', rev: 2 });
+  assert.ok(out.filter((m) => m.t === 'ctl').every((m) => !m.baseline || !('song' in m.baseline)));
   await host.receive(trusted, { t: 'op', id: 'e1', op: 'set', path: `songs.${id}.name`, value: 'From phone' });
   ck.advance(100);
   assert.deepEqual(out.filter((m) => m.t === 'ctl').at(-1).edited, { songId: id, device: 'd1', name: "Ryan's iPhone" });
@@ -494,7 +506,8 @@ test('real controller: every ACTIONS name exists; trusted cmd passes Lock, contr
     assert.equal(typeof fn, 'function', name);
   }
   const out = [];
-  const host = createRemoteHost({ store, controller: ctl, publish: (j) => out.push(j), reply: () => {} });
+  const host = createRemoteHost({ store, controller: ctl, publish: (j) => out.push(j), reply: () => {},
+    tierOf: () => 'trusted' });
   store.set('settings.performLock', true);
   for (let i = 0; i < 6; i++) await tick();
   const before = store.currentSong().id;
@@ -517,7 +530,8 @@ test('real controller: a cmd refused under Lock and retried with the same id aft
       win: new EventTarget(), rig: null, timers: fakeTimers(), now: () => 0 });
     await ctl.start();
     await tick();
-    const host = createRemoteHost({ store, controller: ctl, publish: () => {}, reply: () => {} });
+    const host = createRemoteHost({ store, controller: ctl, publish: () => {}, reply: () => {},
+      tierOf: () => 'trusted' });
     const settle = async () => {
       for (let i = 0; i < 4; i++) await tick();
     };
@@ -615,3 +629,66 @@ test('tierOf: the tier when the message runs wins over the stamp, never above it
     assert.equal(await host.receive(trusted, { t: 'act', id: 'a5', fn: 'go' }), null);
     assert.equal(controller.calls.filter((c) => c[0] === 'go').length, 1);
   });
+
+test('round 2 N2-5: createRemoteHost needs tierOf', () => {
+  const store = createStore({ storage: memoryStorage(), requestIdle: null, warn: () => {}, autoFlush: false });
+  assert.throws(() => createRemoteHost({ store, controller: new EventTarget(), publish: () => {}, reply: () => {} }),
+    /tierOf is required/);
+});
+
+test('round 2 N2-7: a main-thread budget per device (100 ms/s) and in all (200 ms/s); PANIC is never refused',
+  async () => {
+    const { host, controller, ck, trusted } = setup({
+      controller: (store, clk) => {
+        const c = fakeController(store);
+        c.transposeUp = () => { // each one takes 100 ms of main thread
+          c.calls.push(['transposeUp']);
+          clk.skip(100);
+          return true;
+        };
+        return c;
+      },
+    });
+    const act = (from, id) => host.receive(from, { t: 'act', id, fn: 'transposeUp' });
+    const ran = () => controller.calls.filter((c) => c[0] === 'transposeUp').length;
+    const run = async (from, n, tag) => {
+      const r = [];
+      for (let i = 0; i < n; i++) r.push((await act(from, `${tag}${i}`)).error || 'ok');
+      return r;
+    };
+    // d1: its 200 ms burst (+10 ms refilled per op): 3 run, then refused
+    assert.deepEqual(await run(trusted, 5, 'a'), ['ok', 'ok', 'ok', 'rate-limited', 'rate-limited']);
+    // PANIC still runs (act and cmd, with or without an id), over budget
+    assert.equal((await host.receive(trusted, { t: 'act', id: 'p1', fn: 'panic' })).ok, true);
+    assert.equal((await host.receive(trusted, { t: 'cmd', id: 'p2', cmd: 'panic' })).ok, true);
+    assert.equal((await host.receive(trusted, { t: 'act', fn: 'panic' })).ok, true);
+    assert.equal(controller.calls.filter((c) => c[0] === 'panic').length, 2);
+    assert.equal(controller.calls.filter((c) => c[0] === 'handleRemoteCommand').length, 1);
+    // d2 has budget of its own left after 2, but the total (400 ms burst, 200 ms/s) has run out
+    const d2 = { ...trusted, device: 'd2' };
+    assert.deepEqual(await run(d2, 3, 'b'), ['ok', 'ok', 'rate-limited']);
+    assert.equal(ran(), 5);
+    // the invariant over the run: remote work ≤ the total's burst + its rate × the time passed (+ the op in budget)
+    assert.ok(ran() * 100 <= BUDGET.totalBurstMs + (BUDGET.totalMsPerSec * ran() * 100) / 1000 + 100);
+    // a second later both run again
+    ck.skip(1000);
+    assert.equal((await act(trusted, 'a9')).ok, true);
+    assert.equal((await act(d2, 'b9')).ok, true);
+  });
+
+test('round 2 N2-6: snapshots and patches are written with their head first', async () => {
+  const pub = [];
+  const store = createStore({ storage: memoryStorage(), requestIdle: null, warn: () => {}, autoFlush: false,
+    debounceMs: 0 });
+  const host = createRemoteHost({ store, controller: fakeController(store), publish: (j) => pub.push(j),
+    reply: () => {}, tierOf: () => 'trusted' });
+  await host.receive({ device: null }, { t: 'need', what: 'snapshot' });
+  store.set(`songs.${store.get().settings.currentSongId}.name`, 'Head');
+  host.flush();
+  const snap = pub.find((j) => j.includes('"lib"'));
+  const patch = pub.find((j) => j.startsWith('{"t":"patch"'));
+  assert.match(snap, /^\{"t":"snap","seq":\d+,"lib":/);
+  assert.match(patch, /^\{"t":"patch","seq":\d+,"by":"mac"/);
+  assert.deepEqual(JSON.parse(feedFrame({ t: 'patch', seq: 3 })), { t: 'patch', seq: 3 });
+  host.dispose();
+});

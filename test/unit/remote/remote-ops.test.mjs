@@ -3,8 +3,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   TIERS, setPathError, HELPERS, MAC_ONLY_HELPERS, ACTIONS, checkArgs, busCommandOf, PAGE_COMMANDS, tierError,
-  NAV_SETTINGS, SETTINGS_WRITABLE, TIER_TYPES, cleanValue, setValueOf, DEPTH_MAX, GETS_BY_TIER,
+  NAV_SETTINGS, SETTINGS_WRITABLE, TIER_TYPES, cleanValue, setValueOf, DEPTH_MAX, GETS_BY_TIER, shapeReturn,
+  HEAVY_OPS,
 } from '../../../app/js/shared/remote-ops.js';
+import { readFileSync } from 'node:fs';
 import { DEVICE_LOCAL_SETTINGS, DEFAULT_SETTINGS, createStore, memoryStorage } from '../../../app/js/store.js';
 import { commandError } from '../../../app/js/shared/bus.js';
 
@@ -131,4 +133,38 @@ test('cleanValue / setValueOf (busv2-review S4 / N4): depth counted from the roo
   assert.deepEqual(checkArgs(ACTIONS.fadeOutAll, [-5]).args, [0.1]);
   assert.deepEqual(checkArgs(ACTIONS.fadeOutAll, []).args, []);
   assert.deepEqual([...GETS_BY_TIER.control], ['snapshot']);
+});
+
+test('round 2 N2-2: shapeReturn keeps fixed shapes and drops free text', () => {
+  const path = '/Users/ryan/Music/x.wav';
+  assert.equal(shapeReturn('none', { path }), null);
+  assert.equal(shapeReturn('id', 'song_abc123'), 'song_abc123');
+  assert.equal(shapeReturn('id', path), null);
+  assert.equal(shapeReturn('bool', 1), true);
+  assert.equal(shapeReturn('int', 2.5), null);
+  assert.equal(shapeReturn(undefined, path), null, 'scalar: a string must be id-like');
+  assert.equal(shapeReturn(undefined, { path }), null, 'scalar: no objects');
+  assert.equal(shapeReturn(undefined, 'trial:3'), 'trial:3');
+  assert.deepEqual(shapeReturn('record', { ok: true, path, filename: 'x.wav', note: `Saved to ${path}` }),
+    { ok: true });
+  assert.deepEqual(shapeReturn('record', { ok: false, cancelled: true }), { ok: false, cancelled: true });
+  assert.deepEqual(shapeReturn('result', { ok: true, id: 'song_x1', existing: true, extra: path }),
+    { ok: true, id: 'song_x1', existing: true });
+  assert.deepEqual(shapeReturn('result', { ok: false, error: `${path}: unreadable` }), { ok: false, error: 'failed' });
+  assert.deepEqual(shapeReturn('result', { ok: false, error: 'no-trial' }), { ok: false, error: 'no-trial' });
+  for (const [name, row] of [...Object.entries(HELPERS), ...Object.entries(ACTIONS)]) {
+    assert.ok(row.ret === undefined || ['none', 'bool', 'int', 'id', 'scalar', 'result', 'record'].includes(row.ret),
+      name);
+  }
+  assert.equal(ACTIONS.record.ret, 'record');
+});
+
+test('round 2 N2-7: HEAVY_OPS is the native server\'s heavyOp table, and every name is a helper or action', () => {
+  const src = readFileSync(new URL('../../../native/core/src/hostkit/remote_v2.cpp', import.meta.url), 'utf8');
+  const m = /kHeavy\[\] = \{([^}]*)\}/.exec(src);
+  assert.ok(m, 'kHeavy in remote_v2.cpp');
+  const native = [...m[1].matchAll(/"([A-Za-z.]+)"/g)].map((x) => x[1]).sort();
+  assert.deepEqual(native, [...HEAVY_OPS].sort());
+  for (const n of HEAVY_OPS) assert.ok(HELPERS[n] || ACTIONS[n], n);
+  assert.ok(GETS_BY_TIER.trusted.includes('baseline') && !GETS_BY_TIER.control.includes('baseline'));
 });

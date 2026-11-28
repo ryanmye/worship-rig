@@ -60,6 +60,8 @@ async function startMac() {
     store, controller: ctl,
     publish: (json) => send(`v2pub ${json}`),
     reply: (device, json) => send(`v2reply ${device} ${json}`),
+    // round 2 N2-5 (required): the Mac reads rig_remote_v2_tier; here the server's stamp at hand-out decides
+    tierOf: () => 'trusted',
   });
   let info = null;
   const errors = [];

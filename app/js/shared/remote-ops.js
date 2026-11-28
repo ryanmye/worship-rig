@@ -206,23 +206,33 @@ function checkArg(kind, v) {
  * rows) and setClick (it writes settings.click, a DEVICE_LOCAL_SETTINGS key).
  */
 export const HELPERS = Object.freeze({
-  addSong: { args: ['song?', { opts: { name: 'str', setlistId: 'id?', index: 'int', select: 'bool' } }], ids: 1 },
-  duplicateSong: { args: ['id'], ids: 1 },
-  deleteSong: { args: ['id'] },
-  resetToFactory: { args: ['id'] },
-  addSetlist: { args: ['str', 'ids', { opts: { select: 'bool' } }], ids: 1 },
-  deleteSetlist: { args: ['id'] },
-  addSlot: { args: ['id', 'slot?'] },
-  insertSlot: { args: ['id', 'int', 'slot?', { opts: { scenesFrom: 'int?' } }] },
-  removeSlot: { args: ['id', 'int'] },
-  moveSlot: { args: ['id', 'int', 'int'] },
-  addToSetlist: { args: ['id', 'id', 'int?'] },
-  removeFromSetlist: { args: ['id', 'int'] },
-  moveSong: { args: ['id', 'int', 'int'] },
-  moveSetlist: { args: ['int', 'int'] },
-  setCurrentSetlist: { args: ['id?'] },
-  setChart: { args: ['id', 'any'] },
+  addSong: {
+    args: ['song?', { opts: { name: 'str', setlistId: 'id?', index: 'int', select: 'bool' } }], ids: 1, ret: 'id',
+  },
+  duplicateSong: { args: ['id'], ids: 1, ret: 'id' },
+  deleteSong: { args: ['id'], ret: 'bool' },
+  resetToFactory: { args: ['id'], ret: 'bool' },
+  addSetlist: { args: ['str', 'ids', { opts: { select: 'bool' } }], ids: 1, ret: 'id' },
+  deleteSetlist: { args: ['id'], ret: 'bool' },
+  addSlot: { args: ['id', 'slot?'], ret: 'scalar' },
+  insertSlot: { args: ['id', 'int', 'slot?', { opts: { scenesFrom: 'int?' } }], ret: 'int' },
+  removeSlot: { args: ['id', 'int'], ret: 'bool' },
+  moveSlot: { args: ['id', 'int', 'int'], ret: 'bool' },
+  addToSetlist: { args: ['id', 'id', 'int?'], ret: 'bool' },
+  removeFromSetlist: { args: ['id', 'int'], ret: 'bool' },
+  moveSong: { args: ['id', 'int', 'int'], ret: 'bool' },
+  moveSetlist: { args: ['int', 'int'], ret: 'scalar' },
+  setCurrentSetlist: { args: ['id?'], ret: 'scalar' },
+  setChart: { args: ['id', 'any'], ret: 'scalar' },
 });
+
+/**
+ * busv2-review round 2 N2-7: helpers and actions whose cost on the Mac grows with the library (a whole song copied,
+ * written or dropped; a pack song read). The native server gives them their own bucket (2/s, burst 4): the same list
+ * as remote_v2.cpp heavyOp (test/unit/remote/remote-ops.test.mjs compares them).
+ */
+export const HEAVY_OPS = Object.freeze(['addSong', 'duplicateSong', 'deleteSong', 'resetToFactory', 'addSetlist',
+  'deleteSetlist', 'setChart', 'addFromBank', 'tryBankSong', 'keepTrial', 'backFromTrial']);
 
 /** Helpers a remote must never run (Mac-only); the page's RemoteStore answers 'mac-only' for these. */
 export const MAC_ONLY_HELPERS = Object.freeze(['setMidiLearn', 'setKeyboard', 'importJSON', 'applyDeviceSettings',
@@ -232,7 +242,8 @@ export const MAC_ONLY_HELPERS = Object.freeze(['setMidiLearn', 'setKeyboard', 'i
 /**
  * Controller actions a trusted remote may run (REMOTE-FULL §4.4), by name (`scenes.*` are the scenes object's).
  * Engine-timing options (`when`) and restart options are never forwarded: the shapes leave them out.
- * `revert` is the Mac's Perform Revert (§4.8), run through remote-host's baseline.
+ * `revert` is the Mac's Perform Revert (§4.8), run through remote-host's baseline. `ret` (here and in HELPERS) is the
+ * shape of what the ack carries back (shapeReturn; 'scalar' when absent): busv2-review round 2 N2-2.
  */
 export const ACTIONS = Object.freeze({
   selectSong: { args: ['id', { opts: { index: 'int' } }] },
@@ -243,8 +254,8 @@ export const ACTIONS = Object.freeze({
   go: { args: [] },
   cueNext: { args: [] },
   cuePrev: { args: [] },
-  panic: { args: [] },
-  fadeOutAll: { args: ['secs?'] }, // busv2-review N5: 0.1..60 s, not any finite number
+  panic: { args: [], ret: 'none' },
+  fadeOutAll: { args: ['secs?'], ret: 'none' }, // busv2-review N5: 0.1..60 s, not any finite number
   transposeUp: { args: [] },
   transposeDown: { args: [] },
   transposeBy: { args: ['int'] },
@@ -252,12 +263,12 @@ export const ACTIONS = Object.freeze({
   toggleClick: { args: [] },
   startClick: { args: [] },
   stopClick: { args: [] },
-  record: { args: [] },
+  record: { args: [], ret: 'record' },
   restartAudio: { args: [] },
-  addFromBank: { args: ['str', { opts: { select: 'bool' } }] },
-  tryBankSong: { args: ['str'] },
-  backFromTrial: { args: [] },
-  keepTrial: { args: [{ opts: { setlistId: 'id?' } }] },
+  addFromBank: { args: ['str', { opts: { select: 'bool' } }], ret: 'result' },
+  tryBankSong: { args: ['str'], ret: 'result' },
+  backFromTrial: { args: [], ret: 'result' },
+  keepTrial: { args: [{ opts: { setlistId: 'id?' } }], ret: 'result' },
   'scenes.go': { args: ['int?'] },
   'scenes.next': { args: [] },
   'scenes.prev': { args: [] },
@@ -267,6 +278,49 @@ export const ACTIONS = Object.freeze({
   'scenes.take': { args: ['str', 'any'] },
   revert: { args: [] },
 });
+
+const RET_ID_RE = /^[A-Za-z0-9_:#.-]{1,96}$/;
+const CODE_RE = /^[a-z][a-z0-9-]{0,40}$/;
+const retScalar = (v) => {
+  if (typeof v === 'boolean' || v === null) return v;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  return typeof v === 'string' && RET_ID_RE.test(v) ? v : null;
+};
+const retCode = (e) => (typeof e === 'string' && CODE_RE.test(e) ? e : 'failed');
+/**
+ * busv2-review round 2 N2-2: a helper's or action's return value as a remote may get it, by the row's `ret` kind.
+ * Fixed shapes, no free text (a recording's path, a pack problem quoting a folder): 'none' → null; 'bool'; 'int';
+ * 'id' (an id-like string); 'scalar' (boolean, number, null or an id-like string; anything else null); 'result'
+ * ({ok, id?, existing?, selected?, empty?, notified?, error?}); 'record' ({ok, recording?, cancelled?, error?}).
+ * An error that is not a code ('perform-locked', 'no-trial') becomes 'failed'.
+ * @param {string} kind
+ * @param {*} v
+ * @returns {*}
+ */
+export function shapeReturn(kind, v) {
+  switch (kind) {
+    case 'none':
+      return null;
+    case 'bool':
+      return typeof v === 'boolean' ? v : v === undefined || v === null ? null : !!v;
+    case 'int':
+      return Number.isInteger(v) ? v : null;
+    case 'id':
+      return typeof v === 'string' && RET_ID_RE.test(v) ? v : null;
+    case 'result':
+    case 'record': {
+      if (!isObj(v)) return retScalar(v === undefined ? null : v);
+      const out = { ok: kind === 'record' ? v.ok !== false && !v.error : !!v.ok };
+      const flags = kind === 'record' ? ['recording', 'cancelled'] : ['existing', 'selected', 'empty', 'notified'];
+      if (kind === 'result' && typeof v.id === 'string' && RET_ID_RE.test(v.id)) out.id = v.id;
+      for (const k of flags) if (typeof v[k] === 'boolean') out[k] = v[k];
+      if (v.error !== undefined && v.error !== null) out.error = retCode(v.error);
+      return out;
+    }
+    default:
+      return retScalar(v === undefined ? null : v);
+  }
+}
 
 /**
  * Check an argument list against a HELPERS / ACTIONS row. Missing trailing arguments are fine (each kind says what
@@ -297,7 +351,7 @@ export function checkArgs(row, args) {
  */
 export const GETS_BY_TIER = Object.freeze({
   control: Object.freeze(['snapshot']),
-  trusted: Object.freeze(['snapshot', 'packs', 'bankSong']),
+  trusted: Object.freeze(['snapshot', 'packs', 'bankSong', 'baseline']), // round 2 S2-3: the Revert song
 });
 /** Every `get` there is (the trusted list). */
 export const GETS = GETS_BY_TIER.trusted;

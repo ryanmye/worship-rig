@@ -12,6 +12,7 @@
 // before the Mac's arrives (§4.3 rebase).
 import {
   setPathError, setValueOf, HELPERS, MAC_ONLY_HELPERS, ACTIONS, checkArgs, busCommandOf, tierError, GETS,
+  shapeReturn,
 } from './shared/remote-ops.js';
 import { encodeMeters, cleanSub } from './shared/meter-feed.js';
 import { DEVICE_LOCAL_SETTINGS } from './store.js';
@@ -24,6 +25,14 @@ export const DEDUPE_PER_DEVICE = 128;
 export const EDITED_TOAST_MS = 30000;
 /** A return value bigger than this (JSON) is acked as null: acks stay small. */
 export const RET_MAX_CHARS = 65536;
+/** round 2 S2-3: `get baseline` may carry a whole song (a 64 K-character chart, notes, the patch). */
+export const BASELINE_MAX_CHARS = 400000;
+/**
+ * busv2-review round 2 N2-7: main-thread time remote messages may take on the Mac, so the Mac's own input (MIDI,
+ * PANIC from the keys or pedal) keeps ≥ 80 % of it: per device 100 ms per second (burst 200), all devices together
+ * 200 ms per second (burst 400). A message over budget is answered 'rate-limited' before it runs; PANIC never is.
+ */
+export const BUDGET = Object.freeze({ deviceMsPerSec: 100, deviceBurstMs: 200, totalMsPerSec: 200, totalBurstMs: 400 });
 const ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -49,11 +58,11 @@ function getIn(obj, segs) {
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
 /** A JSON-safe copy of a return value (functions, cycles and big values become null). */
-function jsonRet(v) {
+function jsonRet(v, max = RET_MAX_CHARS) {
   if (v === undefined) return null;
   try {
     const s = JSON.stringify(v);
-    if (s === undefined || s.length > RET_MAX_CHARS) return null;
+    if (s === undefined || s.length > max) return null;
     return JSON.parse(s);
   } catch {
     return null;
@@ -156,12 +165,17 @@ export function packsView(p) {
   };
 }
 
-/** An absolute file path (macOS, Linux, Windows, home-relative), up to where the sentence goes on. */
-const PATH_START = String.raw`(?:~/|/(?:Users|Volumes|home|private|var|tmp|Library|Applications|System)/|[A-Za-z]:\\)`;
-const PATH_RE = new RegExp(String.raw`(^|[\s("'=:])${PATH_START}[^"')\n;]*?(?=[)"'\n;]| \(|[.,:] |\.$|$)`, 'g');
 /**
- * busv2-review B1: a helper's or action's return value with path-like text cut out (error strings such as a pack
- * problem may quote one). Applied after jsonRet, so it only meets JSON.
+ * An absolute file path (macOS, Linux, Windows, UNC, file: URLs, %-encoded; any case: APFS is case-insensitive), up
+ * to where the sentence goes on.
+ */
+const PATH_START = String.raw`(?:file:/+)?(?:~/|/(?:users|volumes|home|private|var|tmp|library|applications|system|`
+  + String.raw`network|opt|mnt|media|srv)/|[a-z]:\\|\\\\[^\\\s]+\\|%2f(?:users|volumes|home)%2f)`;
+const PATH_RE = new RegExp(String.raw`(^|[\s("'=:\[])${PATH_START}[^"')\]\n;]*?(?=[)"'\]\n;]| \(|[.,:] |\.$|$)`, 'gi');
+/**
+ * busv2-review B1: library-like data from the Mac (the snapshot's instrument list, a `get bankSong` preview) with
+ * path-like text cut out, as a last line. A helper's or action's return goes through shapeReturn instead (round 2
+ * N2-2: fixed shapes, no free text). Applied after jsonRet, so it only meets JSON.
  */
 function scrubPaths(v) {
   if (typeof v === 'string') return v.replace(PATH_RE, '$1…');
@@ -172,6 +186,18 @@ function scrubPaths(v) {
     return o;
   }
   return v;
+}
+
+/**
+ * busv2-review round 2 N2-6: a snap / patch as the native server reads it: `{"t":…,"seq":n,` first, written here
+ * (not left to JSON.stringify's key order), then the rest of the message.
+ * @param {{t:string, seq:number}} msg
+ * @returns {string}
+ */
+export function feedFrame(msg) {
+  const { t, seq, ...rest } = msg;
+  const body = JSON.stringify(rest);
+  return `{"t":${JSON.stringify(t)},"seq":${Number(seq)}${body === '{}' ? '}' : `,${body.slice(1)}`}`;
 }
 
 /**
@@ -195,9 +221,10 @@ export function mirrorState(state) {
  * @param {{get:() => (object|null), onChange:(cb:Function) => Function, revert:() => *}} [o.baseline] Perform's Revert
  *   snapshot (§4.8, R5); absent until main.js wires ctx.baseline
  * @param {() => boolean} [o.screenLocked] the Mac's screen lock (R12), from the shell
- * @param {(device:string) => ('control'|'trusted'|null)} [o.tierOf] the device's tier now (rig_remote_v2_tier), read
+ * @param {(device:string) => ('control'|'trusted'|null)} o.tierOf the device's tier now (rig_remote_v2_tier), read
  *   when its message runs: a Make control / Remove at the Mac after the message was queued still counts (busv2-review
  *   S6). null = the device is gone (the message is dropped). Never raises a message above its stamped tier.
+ *   Required (round 2 N2-5): createRemoteHost throws without it, so the wiring can't forget it.
  * @param {(e:{device:string, name:string, songId:string}) => void} [o.onEdited] "Edited from" toast (R6)
  * @param {string} [o.macVersion]
  * @param {() => number} [o.now]
@@ -206,6 +233,7 @@ export function mirrorState(state) {
  */
 export function createRemoteHost(o) {
   const { store, controller, engine = null, publish, reply } = o;
+  if (typeof o.tierOf !== 'function') throw new TypeError('createRemoteHost: tierOf is required (busv2-review N2-5)');
   const now = o.now || (() => Date.now());
   const timers = o.timers || {
     setTimeout: (...a) => globalThis.setTimeout(...a),
@@ -245,7 +273,7 @@ export function createRemoteHost(o) {
     seq += 1;
     lastPatchAt = now();
     const msg = { t: 'patch', seq, by: tag.by, cause: tag.cause, set, del };
-    publish(JSON.stringify(msg));
+    publish(feedFrame(msg));
     return msg;
   }
   function schedulePatches() {
@@ -335,10 +363,28 @@ export function createRemoteHost(o) {
       engineSlots: int(safe(() => controller.engineSlots())),
       locked: !!st.settings.performLock,
       screenLocked: !!safe(screenLocked, false),
-      baseline: b && str(b.id) ? { id: b.id, song: jsonRet(b.song) } : null,
+      baseline: baselineView(b),
       edited: ed ? { songId: cur, device: ed.device, name: ed.name } : null,
       mac: str(o.macVersion, 40),
     };
+  }
+  // round 2 S2-3: the Revert baseline goes out as {id, rev}; its song (up to ~200 KB) only to a trusted `get
+  // baseline`, never in the ctl every device gets up to 10 times a second. rev changes with the song.
+  let baseKey = null;
+  let baseRev = 0;
+  function baselineView(b) {
+    if (!b || !str(b.id)) return null;
+    let k;
+    try {
+      k = `${b.id}\u0000${JSON.stringify(b.song)}`;
+    } catch {
+      k = `${b.id}\u0000?`;
+    }
+    if (k !== baseKey) {
+      baseKey = k;
+      baseRev += 1;
+    }
+    return { id: b.id, rev: baseRev };
   }
   function flushCtl(force = false) {
     if (ctlTimer !== null) timers.clearTimeout(ctlTimer);
@@ -391,8 +437,36 @@ export function createRemoteHost(o) {
     const c = ctlState();
     lastCtl = c;
     // busv2-review B1: an instrument list entry has no path field today; scrubbed anyway (My Samples are Mac files)
+    // instruments are the Mac's list (library-like data), path-scrubbed as a last line; returns use shapeReturn
     const snap = { t: 'snap', seq, lib: mirrorState(store.get()), inst: scrubPaths(inst || []) };
     return { ...snap, ctl: { t: 'ctl', seq, ...c } };
+  }
+
+  // ---- main-thread budget (round 2 N2-7): token buckets of milliseconds, per device and for all devices together
+  const budgets = new Map(); // device → {ms, at}
+  const total = { ms: BUDGET.totalBurstMs, at: now() };
+  let refusedWarned = false;
+  function refill(b, perSec, burst) {
+    const t = now();
+    b.ms = Math.min(burst, b.ms + ((t - b.at) / 1000) * perSec);
+    b.at = t;
+    return b;
+  }
+  function deviceBudget(device) {
+    let b = budgets.get(device);
+    if (!b) {
+      b = { ms: BUDGET.deviceBurstMs, at: now() };
+      budgets.set(device, b);
+      if (budgets.size > 64) budgets.delete(budgets.keys().next().value);
+    }
+    return refill(b, BUDGET.deviceMsPerSec, BUDGET.deviceBurstMs);
+  }
+  const budgetLeft = (device) => deviceBudget(device).ms > 0
+    && refill(total, BUDGET.totalMsPerSec, BUDGET.totalBurstMs).ms > 0;
+  function spend(device, ms) {
+    const d = Math.max(0, Number.isFinite(ms) ? ms : 0);
+    deviceBudget(device).ms -= d;
+    refill(total, BUDGET.totalMsPerSec, BUDGET.totalBurstMs).ms -= d;
   }
 
   // ---- dedupe: a retried id is answered from its first result, not run again
@@ -501,7 +575,7 @@ export function createRemoteHost(o) {
     } catch (err) {
       return { ok: false, error: err instanceof RangeError ? 'invalid' : 'failed' };
     }
-    return { ok: true, ret: scrubPaths(jsonRet(ret)) };
+    return { ok: true, ret: shapeReturn(row.ret, jsonRet(ret)) }; // round 2 N2-2: a fixed shape, no free text
   }
   /**
    * Check an `act` and return the call to make (its synchronous part runs while this device is attributed).
@@ -531,6 +605,7 @@ export function createRemoteHost(o) {
       fn = () => controller[name](...a.args);
     }
     return {
+      ret: ACTIONS[name].ret, // round 2 N2-2: the shape the ack carries back
       call: () => {
         const ret = fn();
         if (name === 'revert') clearEditor(store.get().settings.currentSongId);
@@ -554,6 +629,11 @@ export function createRemoteHost(o) {
     if (msg.what === 'bankSong') {
       if (typeof msg.arg !== 'string' || msg.arg.length > 200) return { ok: false, error: 'invalid' };
       return { ok: true, ret: scrubPaths(jsonRet(safe(() => controller.bankSong(msg.arg)))) };
+    }
+    if (msg.what === 'baseline') { // round 2 S2-3: trusted only (tierError); the song the ctl's {id, rev} names
+      const b = o.baseline ? safe(() => o.baseline.get()) : null;
+      const v = baselineView(b);
+      return { ok: true, ret: v ? { ...v, song: jsonRet(b.song, BASELINE_MAX_CHARS) } : null };
     }
     return null; // snapshot: published, not acked
   }
@@ -579,17 +659,24 @@ export function createRemoteHost(o) {
     if (!isObj(msg) || !isObj(from)) return null;
     if (from.device === null || from.device === undefined) { // the server itself
       if (msg.t === 'subs') setSubs(msg.meters);
-      else if (msg.t === 'need' && msg.what === 'snapshot') publish(JSON.stringify(snapshot()));
+      else if (msg.t === 'need' && msg.what === 'snapshot') publish(feedFrame(snapshot()));
+      else if (msg.t === 'refused' && !refusedWarned) { // round 2 N2-6: the server refused a snap / patch
+        refusedWarned = true;
+        console.warn('[remote-host] the remote server refused a published snapshot or patch (its head)');
+      }
       return null;
     }
     const device = String(from.device);
     const name = typeof from.name === 'string' ? from.name : device;
     let tier = from.tier;
-    if (typeof o.tierOf === 'function') { // busv2-review S6: the tier now, never above the stamp
+    { // busv2-review S6: the tier now, never above the stamp
       const nowTier = safe(() => o.tierOf(device));
       if (nowTier !== 'control' && nowTier !== 'trusted') return null; // removed / forgotten meanwhile
       if (nowTier === 'control' && tier === 'trusted') tier = 'control';
     }
+    // S2-2: act panic is PANIC, as cmd panic: no id needed, never over budget
+    const panic = (msg.t === 'cmd' && msg.cmd === 'panic') || (msg.t === 'act' && msg.fn === 'panic'
+      && (msg.args === undefined || msg.args === null || (Array.isArray(msg.args) && !msg.args.length)));
     const gate = tierError(tier, msg, { locked: macLocked() });
     const id = typeof msg.id === 'string' && ID_RE.test(msg.id) ? msg.id : null;
     const answer = (a) => {
@@ -603,16 +690,23 @@ export function createRemoteHost(o) {
     if (gate) return answer(ack(id, false, { error: gate }));
     if (msg.t === 'sub' || msg.t === 'hello' || msg.t === 'trust') return null; // the server's own
     if (msg.t === 'get' && msg.what === 'snapshot') {
-      publish(JSON.stringify(snapshot()));
+      publish(feedFrame(snapshot()));
       return null;
     }
-    if (!id) return null; // op / act / cmd / get need an id to be answered
-    const again = seenAck(device, id);
+    if (!id && !panic) return null; // op / act / cmd / get need an id to be answered (PANIC runs anyway)
+    const again = id ? seenAck(device, id) : null;
     if (again) {
       reply(device, JSON.stringify(again));
       return again;
     }
-    if (msg.t === 'get') return answer(ack(id, ...okArgs(runGet(msg))));
+    // N2-7: over its main-thread budget a device's message is refused before it runs
+    if (!panic && !budgetLeft(device)) return answer(ack(id, false, { error: 'rate-limited' }));
+    const t0 = now();
+    if (msg.t === 'get') {
+      const g = answer(ack(id, ...okArgs(runGet(msg))));
+      spend(device, now() - t0);
+      return g;
+    }
     // op / act / cmd: the changes they make go out tagged with this device, before the ack
     flushPatches();
     attributing = { device, name, by: device, cause: id };
@@ -626,7 +720,7 @@ export function createRemoteHost(o) {
         if (x.call) {
           const v = x.call();
           if (v && typeof v.then === 'function') later = v;
-          else r = { ok: true, ret: scrubPaths(jsonRet(v)) };
+          else r = { ok: true, ret: shapeReturn(x.ret, jsonRet(v)) };
         } else r = x;
       } else r = { ok: false, error: 'invalid' };
     } catch {
@@ -635,15 +729,19 @@ export function createRemoteHost(o) {
     store.flush?.(); // deliver this op's notifications now, while attributing
     attributing = null;
     flushPatches({ by: device, cause: id });
+    if (!panic) spend(device, now() - t0);
     if (later) {
+      const retKind = msg.t === 'act' && hasOwn(ACTIONS, msg.fn) ? ACTIONS[msg.fn].ret : undefined;
       try {
-        r = { ok: true, ret: scrubPaths(jsonRet(await later)) };
+        r = { ok: true, ret: shapeReturn(retKind, jsonRet(await later)) };
       } catch {
         r = { ok: false, error: 'failed' };
       }
       if (disposed) return null;
+      const t1 = now();
       store.flush?.();
       flushPatches(); // what the action did meanwhile: the Mac's (other edits may have mixed in)
+      if (!panic) spend(device, now() - t1);
     }
     return answer(ack(id, ...okArgs(r)));
   }

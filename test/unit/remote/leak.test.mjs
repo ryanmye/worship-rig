@@ -43,7 +43,7 @@ async function macWithSecrets() {
   await settle();
   const frames = [];
   const host = createRemoteHost({ store, controller: ctl, publish: (j) => frames.push(j),
-    reply: (_d, j) => frames.push(j) });
+    reply: (_d, j) => frames.push(j), tierOf: () => 'trusted' });
   // the Mac's MIDI layer reports its keyboards; the clock goes to a named output (a DEVICE_LOCAL_SETTINGS key)
   midi.dispatchEvent(new CustomEvent('devices', { detail: { available: true, activeName: KAWAI,
     inputs: [{ id: 'in-1', name: KAWAI, selected: true }, { id: 'in-2', name: NANO }] } }));
@@ -124,13 +124,25 @@ test('the allowlists themselves: status, events and the packs answer keep only r
   for (const f of [JSON.stringify(s), JSON.stringify(p)]) assert.deepEqual(leaks(f), [], f);
 });
 
-test('an action or helper that answers with a Mac path gets it cut out of its ret (scrubbed)', async () => {
+test('round 2 N2-2: action and helper returns have fixed shapes: a path or free text never comes back', async () => {
   const { store, ctl, host, frames } = await macWithSecrets();
+  const T = { device: 'd1', tier: 'trusted', name: 'x' };
   ctl.addFromBank = () => ({ ok: false, error: `${HOME}/Music/Worship Rig/Samples/gb/songs/a.json: unreadable` });
-  const r = await host.receive({ device: 'd1', tier: 'trusted', name: 'x' },
-    { t: 'act', id: 'a1', fn: 'addFromBank', args: ['gb:a.json'] });
-  assert.equal(r.ok, true);
-  assert.deepEqual(r.ret, { ok: false, error: '…: unreadable' });
+  let r = await host.receive(T, { t: 'act', id: 'a1', fn: 'addFromBank', args: ['gb:a.json'] });
+  assert.deepEqual(r.ret, { ok: false, error: 'failed' });
+  // the reviewer's record() spellings (scrub.test.mjs): none survives, whatever the path looks like
+  for (const [i, p] of [`${HOME}/Music/x.wav`, 'file:///Users/ryan/x.wav', '[/users/ryan/x.wav]',
+    '/Network/Servers/nas/x.wav', 'Saved to /Users/ryan/a, b/c.wav', '%2FUsers%2Fryan%2Fx.wav',
+    '\\\\NAS\\share\\x.wav'].entries()) {
+    ctl.record = async () => ({ ok: true, sink: 'native', filename: 'x.wav', path: p, note: `Saved to ${p}` });
+    r = await host.receive(T, { t: 'act', id: `r${i}`, fn: 'record' });
+    assert.deepEqual(r.ret, { ok: true });
+  }
+  ctl.record = async () => ({ ok: false, error: 'busy (recording)' });
+  assert.deepEqual((await host.receive(T, { t: 'act', id: 'r9', fn: 'record' })).ret, { ok: false, error: 'failed' });
+  ctl.keepTrial = async () => ({ ok: false, error: 'perform-locked' });
+  assert.deepEqual((await host.receive(T, { t: 'act', id: 'k1', fn: 'keepTrial' })).ret,
+    { ok: false, error: 'perform-locked' }, 'an error code passes');
   for (const f of frames) assert.deepEqual(leaks(f), [], f.slice(0, 300));
   host.dispose();
   ctl.dispose();
