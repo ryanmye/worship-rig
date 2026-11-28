@@ -370,6 +370,12 @@ final class RigBus: NSObject, RigShellFeature {
             let ctx = Unmanaged.passUnretained(self).toOpaque()
             let wantV2: Int32 = v2On ? 1 : 0
             if rig_remote_set_v2(r, wantV2, Self.onV2, ctx) != 1 { NSLog("rig remote: rig_remote_set_v2 refused") }
+            // REMOTE-FULL §4.12 (step 4): the full page's static route over the bundle's app/ folder, its files under
+            // /v/<build>/ (immutable for a year: CFBundleVersion, so a new build is a new URL). Inert with v2 off.
+            let appDir: String = RigPaths.appDir.path
+            let build: String = Self.staticBuild
+            let staticOK: Int32 = appDir.withCString { dir in build.withCString { rig_remote_set_static(r, dir, $0) } }
+            if staticOK != 1 { NSLog("rig remote: rig_remote_set_static refused (%@, build %@)", appDir, build) }
         }
         let page = RigPaths.appDir.appendingPathComponent("remote/index.html")
         guard let html = try? Data(contentsOf: page) else { return "the remote page is missing from the app" }
@@ -395,6 +401,28 @@ final class RigBus: NSObject, RigShellFeature {
         setPowerHeld(true)
         deliverInfoSoon() // the page's remote-host starts or stops on it (remote-mac.js)
         return nil
+    }
+
+    /// The id the static route caches the full page's files under (`/v/<build>/…`): the bundle's CFBundleVersion
+    /// when it is 1–32 of [A-Za-z0-9._-] not starting with '.', else the short version, else "dev"
+    /// (rig_remote_set_static's rule).
+    static var staticBuild: String {
+        let info: [String: Any] = Bundle.main.infoDictionary ?? [:]
+        let version: String = (info["CFBundleVersion"] as? String) ?? ""
+        let short: String = (info["CFBundleShortVersionString"] as? String) ?? ""
+        let candidates: [String] = [version, short]
+        for c in candidates where isBuildId(c) { return c }
+        return "dev"
+    }
+
+    static func isBuildId(_ s: String) -> Bool {
+        guard !s.isEmpty, s.utf8.count <= 32, !s.hasPrefix(".") else { return false }
+        for b in s.utf8 {
+            let alnum: Bool = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+            let mark: Bool = b == 46 || b == 95 || b == 45 // . _ -
+            if !alnum && !mark { return false }
+        }
+        return true
     }
 
     /// "Full remote (beta)": the setting, and a running server restarted with it. nil, or why it could not restart.

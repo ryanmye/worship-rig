@@ -534,6 +534,10 @@ test('full remote (step 8): Full remote switch, request card, devices, a v2 op e
             && m.cause === 'c1'));
           assert.deepEqual(patch.set, [[path, 0.37]]);
           assert.equal(patch.by, 'd2');
+          // step 8: remote-host's Revert snapshot is main.js's ctx.macBaseline: the ctl names the current song
+          await a.ev(() => window.__rig.remoteMac.host.flush());
+          await a.until((i) => window.__shell.published.map((j) => JSON.parse(j))
+            .some((m) => m.t === 'ctl' && m.baseline && m.baseline.id === i), id);
           await a.until(() => [...document.querySelectorAll('.toast')].some((x) => x.textContent.includes(
             'Edited from iPad')));
           await a.until(() => [...document.querySelectorAll('[data-testid="revert-song"], [data-testid="v6-revert"]')]

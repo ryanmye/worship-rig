@@ -846,6 +846,14 @@ final class RigSelfTestV2Run {
         lockParts.append("\(name) \(good)")
         if !good { lockOK = false }
     }
+
+    var staticParts: [String] = []
+    var staticOK = true
+
+    func staticNote(_ name: String, _ good: Bool) {
+        staticParts.append("\(name) \(good)")
+        if !good { staticOK = false }
+    }
 }
 
 /// The steps, chained with callbacks on the main thread. Deliberately no async/await or @MainActor here: RigHost
@@ -1475,31 +1483,54 @@ final class RigSelfTestRunner {
         v2js("host", want: true, done: { [self] h in
             run.note("page remote-host", (h["host"] as? Bool) == true && (h["members"] as? Bool) == true)
             let call = remoteCall("http://127.0.0.1:\(port)")
-            call("/api/pair", "{\"code\":\"\(code)\"}", nil) { [self] st, body in
-                let tok = RigSelfTestSocket.object(body)["token"] as? String ?? ""
-                run.note("paired", st == 200 && tok.count == 32)
-                guard let url = URL(string: "ws://127.0.0.1:\(port)/ws"), !tok.isEmpty else {
-                    return finishRemoteV2(run)
+            remoteV2Static(run, call) { [self] in remoteV2Pair(run, call, code) }
+        })
+    }
+
+    /// The static route with v2 on (REMOTE-FULL §4.12, step 4): `/` is the detector (not the basic page), `/full/`
+    /// the full page with its build put in, and one `/v/<build>/…` file comes back 200.
+    private func remoteV2Static(_ run: RigSelfTestV2Run, _ call: @escaping RemoteCall, _ next: @escaping () -> Void) {
+        let build: String = RigBus.staticBuild
+        call("/", nil, nil) { st1, root in
+            let detector: Bool = st1 == 200 && root.contains("/full/") && !root.contains("Worship Rig Remote")
+            run.staticNote("/ is the detector", detector)
+            call("/full/", nil, nil) { st2, full in
+                run.staticNote("/full/ with /v/\(build)/", st2 == 200 && full.contains("/v/\(build)/"))
+                call("/v/\(build)/remote/full/remote.css", nil, nil) { st3, _ in
+                    run.staticNote("/v/\(build)/remote/full/remote.css \(st3)", st3 == 200)
+                    next()
                 }
-                run.token = tok
-                let ws = RigSelfTestSocket(url: url, origin: "http://127.0.0.1:\(port)")
-                run.ws = ws
-                ws.send("{\"auth\":\"\(tok)\"}")
-                waitFrame(ws, ["{"], done: { [self] first in
-                    run.note("authed", first != nil)
-                    ws.send("{\"t\":\"hello\",\"v\":2,\"name\":\"Self-test phone\"}")
-                    waitFrame(ws, ["\"t\":\"welcome\""], done: { [self] welcome in
-                        let w = RigSelfTestSocket.object(welcome)
-                        run.device = w["device"] as? String ?? ""
-                        run.note("welcome control", !run.device.isEmpty && (w["tier"] as? String) == "control")
-                        waitFrame(ws, ["\"t\":\"snap\""], done: { [self] snap in
-                            run.note("snap from the page", snap != nil)
-                            remoteV2Trust(run, ws)
-                        })
+            }
+        }
+    }
+
+    /// Pair over HTTP, then the fake phone's WebSocket: auth, hello → welcome, a snap the page built.
+    private func remoteV2Pair(_ run: RigSelfTestV2Run, _ call: @escaping RemoteCall, _ code: String) {
+        let port = run.port
+        call("/api/pair", "{\"code\":\"\(code)\"}", nil) { [self] st, body in
+            let tok = RigSelfTestSocket.object(body)["token"] as? String ?? ""
+            run.note("paired", st == 200 && tok.count == 32)
+            guard let url = URL(string: "ws://127.0.0.1:\(port)/ws"), !tok.isEmpty else {
+                return finishRemoteV2(run)
+            }
+            run.token = tok
+            let ws = RigSelfTestSocket(url: url, origin: "http://127.0.0.1:\(port)")
+            run.ws = ws
+            ws.send("{\"auth\":\"\(tok)\"}")
+            waitFrame(ws, ["{"], done: { [self] first in
+                run.note("authed", first != nil)
+                ws.send("{\"t\":\"hello\",\"v\":2,\"name\":\"Self-test phone\"}")
+                waitFrame(ws, ["\"t\":\"welcome\""], done: { [self] welcome in
+                    let w = RigSelfTestSocket.object(welcome)
+                    run.device = w["device"] as? String ?? ""
+                    run.note("welcome control", !run.device.isEmpty && (w["tier"] as? String) == "control")
+                    waitFrame(ws, ["\"t\":\"snap\""], done: { [self] snap in
+                        run.note("snap from the page", snap != nil)
+                        remoteV2Trust(run, ws)
                     })
                 })
-            }
-        })
+            })
+        }
     }
 
     /// trust → pending with a check number (in info.requests too); a wrong number refused, the right one through
@@ -1608,7 +1639,13 @@ final class RigSelfTestRunner {
                 v2js("host", want: false, done: { [self] h in
                     run.note("page remote-host gone", (h["host"] as? Bool) == false)
                     run.powerCounts.append(RigPower.shared.count(.remote))
-                    finishRemoteV2(run)
+                    let now: [String: Any] = (host.bus.info() as? [String: Any]) ?? [:]
+                    let port: Int = (now["port"] as? Int) ?? run.port
+                    let call = remoteCall("http://127.0.0.1:\(port)")
+                    call("/", nil, nil) { [self] st, page in
+                        run.staticNote("v2 off: / is the basic page", st == 200 && page.contains("Worship Rig Remote"))
+                        finishRemoteV2(run)
+                    }
                 })
             })
         })
@@ -1623,6 +1660,8 @@ final class RigSelfTestRunner {
         report.check("remote-v2", started && run.ok, ms: ms(since: run.t),
                      "port \(run.port), device \(run.device), check \(run.check): " + run.parts.joined(separator: ", "))
         report.check("remote-v2-lock", !run.lockParts.isEmpty && run.lockOK, run.lockParts.joined(separator: ", "))
+        report.check("remote-v2-static", run.staticParts.count == 4 && run.staticOK,
+                     "build \(RigBus.staticBuild): " + run.staticParts.joined(separator: ", "))
         // held through both v2 restarts, released with the remote (counts: on, after bye, after v2 off, after off)
         let held: Bool = run.powerCounts.count == 4 && run.powerCounts.dropLast().allSatisfy { $0 == 1 }
         let released: Bool = run.powerCounts.last == 0

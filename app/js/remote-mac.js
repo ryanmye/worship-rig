@@ -46,8 +46,8 @@ export function isPanicMessage(msg) {
 }
 
 /**
- * remote-mac-skeptic N5: Perform's Revert snapshot read late. main.js may wire ctx.baseline after remote-host
- * started (the wt-fullpage lane), so remote-host gets this stand-in: every get() reads ctx.baseline again, a new one is
+ * remote-mac-skeptic N5: Perform's Revert snapshot read late (main.js's ctx.macBaseline; Perform can be swapped
+ * meanwhile), so remote-host gets this stand-in: every get() reads it again, a new one is
  * subscribed to (its onChange reaches remote-host's), and revert() throws while there is none (acked 'failed').
  * @param {() => (object|null)} read
  * @returns {{get:Function, onChange:Function, revert:Function, dispose:Function}}
@@ -136,7 +136,8 @@ export function requestBanner(info, locked) {
  * @param {(msg:string, kind?:string, opts?:object) => void} [o.toast]
  * @param {(id:string, b:object|null) => void} [o.setBanner] main.js's banner strip
  * @param {() => void} [o.openRemoteSettings] Settings › Mac › Remote
- * @param {() => (object|null)} [o.baseline] ctx.baseline (R5) once main.js has it: read when remote-host starts
+ * @param {() => (object|null)} [o.baseline] main.js's ctx.macBaseline (R5): Perform's Revert snapshot, read on each
+ *   use through lateBaseline
  * @param {() => (number|null)} [o.changedCount] paths Perform marks changed against its Revert snapshot (0 = none)
  * @param {string} [o.macVersion]
  * @param {() => Promise<object>} [o.loadHost] import('./remote-host.js') (tests pass their own)

@@ -1610,7 +1610,8 @@ mirrorShellSettings({ store, rig });
 
 // Full remote (D49, REMOTE-FULL §4.6 / §4.15, step 8): the Mac side, in the native Mac app only (rig.remote.onRemote,
 // native-shell/40-bus.js); Chrome, Electron and the iPad never request remote-mac.js. It loads remote-host.js only
-// while Settings › Mac › Remote's "Full remote (beta)" is on. ctx.baseline (R5) is read when remote-host starts.
+// while Settings › Mac › Remote's "Full remote (beta)" is on. Its Revert snapshot is ctx.macBaseline (R5, above; not
+// ctx.baseline, which is the remote page's), read again on each use (remote-mac.js lateBaseline).
 let remoteMac = null;
 if (nativeShell && typeof rig?.remote?.onRemote === 'function') {
   const changedCount = () => {
@@ -1625,7 +1626,7 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function') {
     remoteMac = m.startRemoteMac({
       store, controller, engine, rig, toast, setBanner, changedCount,
       openRemoteSettings: () => openSettings({ section: 'remote' }),
-      baseline: () => ctx.baseline ?? null,
+      baseline: () => ctx.macBaseline ?? null,
       macVersion: typeof i?.version === 'string' ? i.version : undefined,
     });
   }).catch((err) => console.warn('[remote] the full remote could not start', err));
