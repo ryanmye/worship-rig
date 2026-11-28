@@ -766,3 +766,21 @@ the core is fit to build the page and Settings on (§9 steps 5–8), with S3-1 s
   Pack slugs still live in the library's own records (`meta.packSongs`), which Control mirrors (Q2).
 - **Name tables** (N3-5): `gen_name_tables.py` pins Unicode 15.1.0 / Python 3.13 and refuses anything else;
   `test/unit/remote/name-tables.test.mjs` checks the committed table is its output.
+
+### busv2-review round 4 (lane-busv2-fix4, 2026-11-29)
+
+REVIEW-4's S4-1, S4-2, N4-1–N4-4 (CONTRACT_CHANGES "busv2-review round 4 (full remote)").
+- **Song changes in cmd form** (S4-1): the D34 `cmd nextSong` / `prevSong` of a v2 device take the heavy bucket
+  (4, then 2/s, shared with the act forms), are held per device until the switch settles, and cost 40 ms of the
+  budget. A person tapping Next on the full page gets every press while the songs are warm; a second Next while a
+  switch is still loading is refused 'rate-limited' (the page should show it and let them press again). The v1
+  basic page is not v2 and keeps D45's 10/s per phone (the Service's bucket), so its Next is unchanged.
+- **Governor** (S4-2): it measures how long a task waits on the Mac page's main thread (a MessageChannel round
+  trip), not how late a timer runs, so a hidden or screen-locked page whose timers are throttled doesn't refuse a
+  trusted device (D49). Control is refused past 25 ms, trusted past 50. The real cost of a song switch on the Mac
+  (v6 Perform re-render, applySong) is unmeasured: MAC_CHECK step 4 item 19 has "trusted under screen lock".
+- **N4-3** (no change): an async action queued before a PANIC (an `act go` / `selectSong` waiting on prepare) ends
+  after both PANICs. Harmless today (PANIC keeps a drone the song asks for, and only startClick / toggleClick start
+  the click). Whoever adds a sound-starting step to applySong must make it check for a PANIC since the switch began.
+- **N4-4** (no change): a PANIC whose device is gone by the time it runs (`tierOf` null) is dropped, with any
+  trailing copy: right for Remove (its queue is purged anyway). Make control keeps it (PANIC passes every tier).

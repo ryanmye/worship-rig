@@ -691,6 +691,11 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     Leave the app open 15 minutes with no input (Energy settings shorter than that): the display does not sleep.
   - Minimise the window for a minute while a song plays: the sound is unaffected; restored, the meters move again
     (rig:window-visible). With the remote on, phone commands keep working while minimised and with the screen locked.
+  - **Full remote, trusted under screen lock** (busv2-review round 4 S4-2; only once the full page is wired, §9 step
+    8 of REMOTE-FULL; manual: it needs the real screen lock): pair a phone on the full page, Allow it at the Mac
+    (Settings › Mac › Remote), lock the Mac's screen (⌃⌘Q) and leave it locked 15 minutes. Then from the phone move a
+    fader and rename a song. Look for: both apply (the phone shows no "busy" / rate-limited), and on unlock the Mac
+    shows the change and an "Edited from" toast. A control phone's Next / PANIC work too; its edits stay refused.
   - With the 1.x Chrome page open (`npm run serve`), launch the app: "Worship Rig is also open in Google Chrome."
   - Release build only: `defaults write com.ryanmye.worshiprig.native RigInspectable -bool true`, relaunch: Safari ›
     Develop › this Mac lists the page.

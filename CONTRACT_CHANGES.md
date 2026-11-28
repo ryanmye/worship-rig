@@ -11166,3 +11166,25 @@ S3-1 is fixed), on lane-busv2-fix3 from cf5622f. Still off by default; the basic
   built.
 - Numbers (Linux, g++ release): hostkit-remote-v2-review3 6 cases / 272 assertions; all hostkit 126 / 3635; node
   test/unit/remote 67 (+ e2e 1).
+
+## busv2-review round 4 (full remote)
+
+The focused fourth review (REVIEW-4: 0 blockers, S4-1, S4-2, N4-1–N4-4), on lane-busv2-fix4 from 7615839. Still off
+by default; the v1 basic page is unchanged (30/30 browser suite).
+- **cmd song changes** (S4-1): `heavyOp` counts `cmd nextSong` / `prevSong` (both tiers; the bucket the act forms
+  use: 4, then 2/s per device); `nextSnapshot` / `prevSnapshot` stay on the cmd bucket. remote-host: `SERIAL_CMDS`
+  `['nextSong', 'prevSong']` are charged `SERIAL_MIN_MS` (40 ms) and held per device until the switch settles,
+  through the new **`controller.switchPromise()`** (the GO waiting or the switch loading, else null; additive).
+  A message charged at least `SERIAL_MIN_MS` needs that much budget left; `BUDGET.controlBurstMs` 100 → 50.
+- **Governor** (S4-2): busy time through a MessageChannel post (`createRemoteHost({probe})` for tests), every 100 ms
+  while remote messages arrive and on a message when the reading is older; `LAG_CONTROL_MS` 25 for control,
+  `LAG_MAX_MS` 50 for trusted, `LAG_FRESH_MS` 250 (an older reading counts as none). Timer lateness no longer counts.
+- **Overflow connections** (N4-1): anything but the `/ws` upgrade on an overflow connection is answered 503
+  (Retry-After: 2); one not upgraded within 1.5 s is dropped.
+- **Refused PANIC** (N4-2): a PANIC refused by its bucket sets `Device::panicOwed`; the hand-out adds one canonical
+  PANIC (no id) after everything handed out that turn, at most one per device per turn.
+- N4-3, N4-4: documented in REMOTE-FULL. MAC_CHECK step 4 item 19 gains "full remote, trusted under screen lock".
+- Numbers (Linux, g++ release): hostkit-remote-v2-review4 3 cases; all hostkit 129 / 3777; node test/unit/remote
+  70 (+ e2e 1). The reviewer's poc4: `cmd nextSong` 4 of 10 at the page (was 10 of 10). governor.test.mjs (real
+  timers, NCTL=3, WORK_MS=40): trusted fader ops ok 59, refused 1 (was 20 of 43); timers 1 s late and idle: 25 / 25
+  ok (was 6). The fake-clock test of the same case refuses none.
