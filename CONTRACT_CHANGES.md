@@ -11373,3 +11373,59 @@ yet: step 8), and nothing loads remote-host.js. With v2 off `/` is the basic pag
   required check(s) failed" with one in `failed`). It is no longer counted.
 - **Numbers (Linux, 2026-11-29)**: node `selftest-scripts` 19 (+1: pubwatch / pubs / flush), `test/unit/native-shell`
   54. The Swift is checked by the next mac-check run.
+
+## Full remote: Mac wiring (step 8)
+
+REMOTE-FULL §9 step 8 (lane-remote-mac, from 531aa28; unreviewed). Off by default: Settings › Mac › Remote › **Full
+remote (beta)** (UserDefaults `rig.remote.v2.v1`) and the remote's own switch; with Full remote off nothing loads
+remote-host.js and the server runs bus v1 only, as before. Swift unbuilt until CI mac-check.
+
+Files: new `app/js/remote-mac.js`, `test/unit/remote/{remote-mac,settings-remote}.test.mjs`,
+`test/unit/remote/mini-dom.mjs`; edited `native/apple/Sources/Shared/RigBus.swift`, `RigSelfTest.swift`,
+`app/js/native-shell/40-bus.js`, `app/js/views/settings-remote.js`, `app/js/remote-host.js` (`clearEditor`),
+`app/js/main.js` (the hook), `app/styles.css`, `app/styles-settings.css`, the native-shell unit / Playwright tests and
+`test/unit/selftest/selftest-scripts.test.mjs`.
+- **Shell methods** (RigBus, macOS): `remoteSetFull {on}` (the setting; a running server is stopped and started again
+  with `rig_remote_set_v2`, which is refused while running: pairings end; the `remote` power reason stays held),
+  `remoteAllow {device, check}`, `remoteDeny`, `remoteSetControl`, `remoteRemove {device}`, `remoteRemovePairing
+  {id}` (each answers the info plus `ok`: the server's 1 / 0), `remotePublish {json}`, `remoteReply {device, json}`
+  (answer `{ok}`). Every info (replies and pushes) gains `fullRemote` (the setting) and `screenLocked`.
+- **Shell → page**: `__rigShell.remoteV2(fromJson, msgJson)` (the v2 hook, on the main queue: `from.tier` re-stamped
+  with `rig_remote_v2_tier`, never above the server's stamp, the message dropped when the device is gone; `from.now`
+  = the reading), `__rigShell.remoteTiers(mapJson)` (before every info push and after every Settings action),
+  `__rigShell.remoteScreenLocked(bool)` (DistributedNotificationCenter `com.apple.screenIsLocked` /
+  `screenIsUnlocked`, also sent to `rig_remote_set_screen_locked`, and applied again at each start).
+- **`rig.remote`** (40-bus.js) gains `setFullRemote(on)`, `allow(device, check)` (a number, else `{error}` without a
+  call), `deny`, `setControl`, `setTier(device, 'control')` (anything else `{error}`: only Allow raises a tier, R2),
+  `remove`, `removePairing(id)`, `onRemote(cb(from, msgJson))`, `remotePublish(json)`, `remoteReply(device, json)`,
+  `tier(device)` ('trusted' | 'control' | null, synchronous: the map from pushes, every info's `devices` and each
+  delivery's `now`), `screenLocked()`, `onScreenLocked(cb)`.
+- **`app/js/remote-mac.js`** `startRemoteMac({store, controller, engine, rig, toast, setBanner, openRemoteSettings,
+  baseline, changedCount, macVersion})`: remote-host while `info.on && info.v2` (dynamic import; ≤ 64 messages queued
+  while it loads; disposed when either goes); `requestBanner(info, locked)`; `REVERT_SELECTOR`, `EDITED_ATTR`
+  (`data-edited-from`, drawn by styles.css `.hold-btn[data-edited-from]::after` over the Revert button). main.js
+  starts it only when `rig.remote.onRemote` exists and exposes it as `__rig.remoteMac`.
+- **remote-host**: `host.clearEditor(songId)`; the controller's `action revertSong` ends the "last change" line too.
+- **settings-remote.js** exports `ALLOW_VARIANT` ('confirm', the default; 'pick'), `DECISION_LOCK_MS` (1000),
+  `FULL_REMOTE_HINT`, `requestCards`, `deviceRows`, `basicRows`, `pickChoices`, `tierLabel`, `usedAgo`; `mountRemote`
+  takes `allowVariant`, `now`, `random`, `timers` for tests. Test ids: `setting-remote-full`, `remote-full`,
+  `remote-requests` / `remote-request` (`data-device`) / `remote-req-check` / `remote-req-allow` / `remote-req-deny` /
+  `remote-req-pick` (`data-n`), `remote-devices` / `remote-device` (`data-device`, `data-tier`) /
+  `remote-device-meta` / `-trust` / `-control` / `-remove`, `remote-basic` / `remote-basic-row` (`data-pairing`) /
+  `remote-basic-remove`; banner `banner-remote-request` (+ `banner-remote-request-open`).
+- **Self-test**: `remote-v2`, `remote-v2-lock`, `remote-v2-power` (MAC_CHECK "Self-test"), probe
+  `RigSelfTestScripts.remoteV2Probe`, the fake phone `RigSelfTestSocket`. Between `remote` and `power`; about 1–2 s
+  when it passes [E], ≤ ~30 s of polls if every wait times out.
+- **Swift risk areas for review** (nothing compiled): `rig_remote_v2_fn` as a static closure (no captures; mirrors
+  `onCommand`); `rig_remote_set_v2(r, Int32, Self.onV2, ctx)` always passed the hook (inert while v2 is off);
+  `DistributedNotificationCenter.default().addObserver(forName:object:queue:using:)` with `[weak self]` (Swift 5.9
+  mode, as RigApp's observers); nested `withCString` in `replyV2`; `URLSessionWebSocketTask.receive` /
+  `send(.string)` / `cancel(with:reason:)` and `@unknown default` over its `Message` (macOS 10.15+); the self-test's
+  nested `[self]` closures (RigSelfTestRunner is a final class, main thread only, no actor annotations: the RigFiles
+  precedent); `r["tier"] is NSNull` on a callAsyncJavaScript result. ATS for `ws://127.0.0.1` [U] (the v1 step's
+  `http://127.0.0.1` already passes, if it does).
+- **Numbers (Linux, 2026-11-29, tree 9aa9d3a)**: node `test/unit/remote` 86 (+16: remote-mac 8, settings-remote 8,
+  remote-host's Edited-from case extended), `test/unit/native-shell` 57 (+3), `selftest-scripts` 19 (+1); gates.mjs
+  native-shell 37/37 (+1 test, 7 steps), settings 119/119, unit 913 pass, shell-unit PASS; `test/phase2/remote` 30/30;
+  fixtures clean. Logs: /home/claude/scratch/remote/gates-9aa9d3a-ui.log, rmac-9aa9d3a-{native-shell,settings,unit,
+  shell-unit}.log, rmac-remote-suite.log.
