@@ -11951,7 +11951,8 @@ spread is the shared box, not the curve size, after the halving search); next to
 (TOUCH). `compileKeyboard` for a Heavier-shaped curve ≈ 76 µs, once per settings change.
 
 **UI** (Settings › Keyboards & MIDI › Your keyboards › Touch…; the same nodes in the old layout and the v6
-Settings): Fixed (toggle + number, refused input marked `aria-invalid`), Shape (four sliders with words, Reset
+Settings): Fixed (toggle + number, refused input marked `aria-invalid`; it replaces the Fixed preset button, so the
+presets are Linear / Light / Heavy; a saved flat curve still reads as the Fixed preset), Shape (four sliders with words, Reset
 shape), Saved curves (list with "(playing)", Use, Copy as text, Delete; Name + Save this curve / Save the pasted
 text), Key balance for MIDI keyboards (`components/key-balance.js`: Black keys slider; the 88-key strip A0..C8 with a
 bar up / down per key, roving focus: ← → pick, ↑ ↓ ±1, Shift ±5, Home / End; playing a key picks it; the picked key's

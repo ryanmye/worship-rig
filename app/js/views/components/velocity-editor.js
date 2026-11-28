@@ -127,7 +127,10 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
   const origin = h('small.st-hint.st-cal-origin');
   const table = h('div.st-cal-table', { role: 'table', 'aria-label': `Points of the curve for ${label}` });
   const addBtn = h('button.ed-btn.st-cal-add', { type: 'button', on: { click: () => addPoint() } }, 'Add point');
-  const presetBtns = Object.keys(CAL_PRESETS).map((k) => h('button.ed-btn.st-cal-preset', {
+  // TOUCH2 (D48): the Fixed preset's button gave way to the Fixed control with its own value (a saved flat curve
+  // still reads as the Fixed preset)
+  const presetKeys = Object.keys(CAL_PRESETS).filter((k) => k !== 'fixed');
+  const presetBtns = presetKeys.map((k) => h('button.ed-btn.st-cal-preset', {
     type: 'button', dataset: { preset: k }, 'aria-pressed': 'false',
     on: { click: () => commit(copyOf(CAL_PRESETS[k])) },
   }, CAL_PRESET_LABELS[k]));
@@ -452,7 +455,6 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
     libUse.disabled = !lib.length || playing?.name === libPick;
     libCopy.disabled = !lib.length;
     libDel.disabled = !lib.length;
-    libSave.disabled = libAdd.disabled = lib.length >= LIBRARY_MAX && !lib.some((it) => it.name === libName.value);
   }
   libSel.addEventListener('change', () => {
     libPick = libSel.value;
@@ -784,8 +786,8 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
         stopCapture = controller.captureTouch((n) => {
           if (n.device !== name) return;
           last = { raw: n.velocity, note: Number.isInteger(n.note) ? n.note : null };
-          if (fit) onFitNote(n.velocity);
-          if (balance) balance.onNote(n);
+          if (fit) onFitNote(n.velocity); // one assistant at a time hears the notes
+          else if (balance) balance.onNote(n);
           drawLive();
           drawHist();
         });
