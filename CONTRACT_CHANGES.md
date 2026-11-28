@@ -11570,3 +11570,30 @@ default. With v2 off, v1 and the basic page are unchanged.
 
   The round-5 B5-1 test now pairs after the 1 s grace: a mid-file reader that moves nothing is evictable from then
   on. All remote suites: 151 cases / 4603 assertions. node test/unit/remote: 124; remote-full: 10/10.
+
+## Full remote: control-plane reserve (round-6 follow-up)
+
+This closes the round-6 trade-off without raising the 16 KB/s floor. It is on lane-fullpage-fix7 from 4a81051 and
+applies only with the full page on; with v2 off, v1 is unchanged.
+- **Server** (`remote_server.cpp`):
+  - `Server::kReserve` = 4 of the 24 slots never hold unpaired static GETs. Normal sockets get 20
+    (`fullVictim` counts `maxClients() - kReserve` and ignores reserve sockets).
+  - A newcomer enters the reserve (`reserveAdmit`) when normal room is full and nothing may go. The limits are 4 in
+    all, `kReservePerIp` = 1 per address, and the server's 24.
+  - Its head must be whole within `kFirstByteMs` (3 s). Only a pairing POST, a `/ws` upgrade or a v1 `/api/*` call
+    (long polls included) is served. Anything else, a static GET included, gets `503 Retry-After: 2`.
+  - An authed WebSocket or a long poll leaves the reserve and counts as paired. An unauthed WebSocket there gets
+    the 1.5 s auth grace and then closes 1013.
+  - A full reserve, or an address that already holds its one reserve socket, gives up its oldest reserve socket
+    that has not sent a whole head yet (the address's own first). Idle or half-sent connections churn out at the
+    next newcomer and can't hold the reserve; one already being served is never cut.
+  - `Client::reserve` and `Client::headSeen` track this.
+- **Tests**: hostkit-remote-round7. Setup: a 4 KB SO_SNDBUF; 12 healthy static readers at ~256 KB/s from 3
+  addresses; reserve squatters from 4 addresses re-opening a half head every 50 ms. Results:
+  - a pairing from a fresh address succeeds in < 2 s;
+  - the band phone's v1 and v2 reconnects with PANIC each succeed in < 2.5 s;
+  - a static newcomer gets 503 or no room;
+  - no reader is cut;
+  - with the reserve disabled, the pairing fails.
+
+  The round-6 S6-1 case and the caps case now see the reserve: a pairing gets in, and a static GET gets 503.
