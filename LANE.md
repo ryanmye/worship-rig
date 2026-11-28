@@ -22,25 +22,68 @@ Worktree /home/claude/wt-n2, branch lane-n2 from origin/v2-native 9f844af. Build
 - [x] 9. Playwright on Chrome + devhost: count, Rescan live, picker "My Samples", a note sounds, bank song with user:
 - [x] 10. native-shell Playwright: Open folder / Rescan through the shell
 - [x] 11. docs: CONTRACT_CHANGES "N2", MAC_CHECK step 4/5 + self-test, garageband-import.md, release notes, NATIVE-GAPS
-- [ ] 12. gates (fixtures, ctest gcc / clang-20 -Werror / ASan, shell-unit, unit, native-shell, settings, ui-core,
+- [x] 12. gates (fixtures, ctest gcc / clang-20 -Werror / ASan, shell-unit, unit, native-shell, settings, ui-core,
       migration-1x, devhost tests)
-- [ ] 13. report below, tip SHA
+- [x] 13. report below, tip SHA
 
 ## Next step
-12. gates: native via `.probe/native-gates.sh` (GATES="clang gcc asan"; log .probe/gates-native.log; marks
-    .probe/gate-<name>.done = the SHA it passed on), then `node tools/cloud/gates.mjs shell-unit,unit,native-shell,
-    settings,ui-core,migration-1x` and the devhost Playwright files with RIG_DEVHOST=native/core/build-n2-dh/rig-devhost.
+None: built and reported (below). Next is the skeptic.
 
-## Findings / decisions so far
-- F-core (NATIVE-GAPS Q5, answered): the core's `get instruments` was the static catalogue only, so `user:` samplers
-  played but never reached the picker. Fixed in the core (CacheService::userCatalogueJson, InstrumentServiceImpl::
-  listJson): user entries after the last factory sampler, manifest order, catalogue shape. Unchanged without My Samples.
-- hostkit parity is byte for byte (URL -> path) on main / caps / edge trees and the three routes; divergences in
-  samples.h (lone surrogate in a rel: skipped vs server.js URIError; depth > 256 -> null; FIFO manifest).
-- Lone surrogates: yyjson (core) and JSONSerialization refuse them, so the manifest file and the scan summary carry
-  U+FFFD; route bodies keep the escape (WebKit's JSON.parse accepts it).
-- Launch: RigSamples scans before the first page load (cap 3 s; a late scan asks the page to rescan via menu id).
-- getInfo.userSamplesDir: Mac = home path (1.x); iPad null (Settings reads /api/user-samples: Files name, n1-skeptic O3).
-- iPad extra folder by bookmark (tier 2 [E]): not built; noted for later.
+## Report (builder, 2026-11-28)
 
-## Open questions
+### What was built
+- **hostkit My Samples scanner** (`native/core/src/hostkit/samples.{h,cpp}`, N1's Node fs / path helpers moved to
+  `fs_node.{h,cpp}` unchanged): server.js `scanUserSamples` + `rewriteUserInstrument` with every cap, message and
+  order, writing absolute file paths instead of `/user-samples/<token>/…` URLs. C API: `rig_hostkit_scan_samples`
+  (writes the core's manifest atomically, returns 1.x's rescan answer + write outcome),
+  `_user_samples_manifest_json`, `_user_samples_info_json` (`/api/user-samples`), `_user_patches_checked_json`
+  (`user:` refs checked against the sample scan, as server.js). CLI commands for the parity test.
+- **Core** (the one engine-side change; app/js/engine untouched, goldens identical): `get instruments` now lists
+  loaded `user:` samplers after the factory samplers (catalogue entry shape, manifest order). Without My Samples the
+  reply is byte-identical. Without this, user samplers played but never reached the picker (NATIVE-GAPS Q5).
+- **window.rig** `app/js/native-shell/40-samples.js` + Swift `RigSamples.swift`: userSamplesDir, rescanUserSamples,
+  openUserSamplesFolder (+ README.txt), openFolder, revealFile (Mac, S6), openDoc. RigHost waits for the launch scan
+  before the first page load (cap 3 s, late scan → page rescan). RigPaths.userSamplesHome / userSamplesManifest.
+  RigSchemeHandler routes from hostkit. getInfo.userSamplesDir on the Mac.
+- **rig-devhost --user-samples**: the same launch scan / manifest / rig_set_paths, the routes, relay test.
+- **Self-test step `samples`** (+ `samples-note`, not required), probe unit-tested.
+- Docs: CONTRACT_CHANGES "N2", MAC_CHECK step 4 item 17 + step 5 + self-test table, release notes (new section,
+  Known gaps), garageband-import.md "In the Mac app", patch-packs.md, NATIVE-GAPS N2 status, SHELL.md, devhost README.
+
+### Test evidence (this box)
+- ctest g++ Release 91/91, clang++-20 Release -Werror 91/91 (golden compares live against the reference WAVs,
+  linked from the main checkout); 112 golden renders byte-identical across g++ / clang / ASan.
+- ctest g++ ASan+UBSan 90/91: `unit.core3` wall-clock tick-gap bounds only (load 3.6–7.9 from another agent); the
+  base's own ASan build (main checkout build-int-asan) fails the same bounds at the same load; Release passes.
+- hostkit: parity identical on main (88 inst / 146 packs / 409 errors), caps (500 packs, 4 MiB) and edge trees, the
+  three routes and the rescan answer; ctest hostkit-samples / hostkit-core (offline core round trip under a path with
+  spaces + non-ASCII, generated WAV, live rescan).
+- devhost_tests 22/22; Playwright on rig-devhost: samples-devhost (launch list, pickers, Settings count, live
+  Rescan, notes peak 0.22–0.24 over floor, bank song with user: slot), songbank-devhost, devhost, native-midi-devhost:
+  5/5 pass.
+- gates.mjs tree 43455d5a783f (clean): shell-unit, unit (773 pass / 0 fail / 15 skip), native-shell (25), settings,
+  migration-1x PASS first run; ui-core FAIL first run at load ~7 (TAP tempo timing → the next test saw "97 BPM"),
+  PASS on rerun (340 s) at lower load.
+- `git diff origin/v2-native...HEAD -- app/js/engine native/golden` empty. No sample audio committed (all generated).
+- Swift: tree-sitter 0 ERROR nodes in all 14 Shared/*.swift.
+
+### Decisions
+- Core list change made here (not deferred): without it the acceptance ("picker shows My Samples") cannot hold.
+- Lone surrogates → U+FFFD in the core's file and in the summary (yyjson and JSONSerialization refuse them); kept
+  as escapes in route bodies. A rel with one is skipped (server.js throws URIError for the whole scan).
+- Launch scan gates the first page load (≤ 3 s) instead of racing it.
+- getInfo.userSamplesDir: Mac = the home folder (1.x); iPad null (Files name via /api/user-samples, n1-skeptic O3).
+- openDoc('readme') and the iPad open GitHub (README.md is not bundled; iPad has no .md app).
+- Not built: iPad extra folder by bookmark (tier 2 [E]: needs a picker UI + security-scoped bookmark lifecycle;
+  a later lane); Rig menu items (N5's).
+
+### Only a Mac / iPad can verify
+- Everything Swift compiles (CI mac-check): RigSamples, RigSchemeHandler routes, RigHost launch gate, RigPaths,
+  RigInfo, self-test `samples` / `samples-note`.
+- m4a packs (afconvert) decode through `rig_apple_decode_file` (Linux decodes WAV / MP3 only); level and attack vs 1.x.
+- Real 1.x / CLI packs play with no re-import; Finder opens (Open folder, Open backups folder, Show on the
+  recording toast); openDoc opens the guide in the .md app; launch time with many packs.
+- iPad: packs in Files › Samples play; `shareddocuments://` opens Files at the folder [U]; relaunch keeps them.
+
+### Tip
+See `git log -1` on lane-n2 (this commit).
