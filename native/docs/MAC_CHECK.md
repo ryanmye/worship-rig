@@ -800,6 +800,24 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     whether the window flashed up first. With the mode off it starts with its window. Switch Open at login off: the
     item is gone from Login Items.
   - Turn Keep in the menu bar off: the icon goes, the window stays; closing it now quits the app (N5).
+- [ ] 23. **A fuller custom touch on the FP-10** (lane TOUCH2, D48; CONTRACT_CHANGES "TOUCH2 (D48)"). Settings ›
+  Keyboards & MIDI › Your keyboards › FP-10 › **Touch…** (item 17's curve, or a pasted community curve, in place).
+  - **Shape**: Lighter ↔ Heavier at ±25 %: a medium note gets clearly louder / softer, the hardest notes still reach
+    full. Squeeze 30 %: soft and loud come closer (worship pads under a piano). Spread: the opposite. **Silent
+    below** about 10: the lightest grazes of a key make no sound (no ghost notes). **Loudest** 110: fff chords stop
+    driving the master as hard. **Reset shape** brings the points back as they were. Say which of the four you
+    would keep and where.
+  - **Key balance**: pick a key that sounds hotter than its neighbours (play it: the strip marks it), lower it a few
+    steps, play the run again. **Even out…**: play every key once at one medium strength (as evenly as you can,
+    the whole keyboard), Done, look at the dashed bars (FP-10 keys are said to be even: if the suggestion is mostly
+    ±1–2, that's noise from the playing, so press Discard), Keep / Undo. **Black keys** ±: do the black keys feel
+    heavier than the white on the FP-10?
+  - **Saved curves**: Save this curve as "FP-10 light", turn Key Touch on the FP-10 to Heavy and make a second one,
+    switch between them with Use; Copy as text and paste it into Pianoteq (if you have it): it reads it as is.
+  - **Fixed**: on at 100, every note the same; off: the curve comes back. Edit › an organ or pad layer › Response
+    (old) / Touch (new layout) › **Fixed** › **Plays at** 70: that layer stays at one level while the piano follows
+    your touch. A song saved before this build with a Fixed layer sounds as it did (100).
+  - Nothing set (a fresh keyboard): plays exactly as with item 17.
 
 ### Step 5: iPad install (Ryan; needs his Apple ID)
 

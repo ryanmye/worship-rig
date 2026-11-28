@@ -148,7 +148,15 @@ export function calAt(c, vel) {
   if (v <= xs[0]) return ys[0];
   if (v >= xs[n - 1]) return ys[n - 1];
   let i = 1;
-  while (xs[i] < v) i++;
+  if (n > CAL_MAX_POINTS) {
+    // TOUCH2: a shaped curve (up to SHAPED_MAX_POINTS): the same first i with xs[i] >= v, by halving
+    let hi = n - 1;
+    while (i < hi) {
+      const m = (i + hi) >> 1;
+      if (xs[m] < v) i = m + 1;
+      else hi = m;
+    }
+  } else while (xs[i] < v) i++;
   const x0 = xs[i - 1];
   return ys[i - 1] + ((ys[i] - ys[i - 1]) * (v - x0)) / (xs[i] - x0);
 }

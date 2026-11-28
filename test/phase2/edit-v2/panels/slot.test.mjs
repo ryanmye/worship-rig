@@ -1296,6 +1296,62 @@ test('slot: KBD (D42) Played from — none in Chrome; with noteSources Keyboard 
   }
 });
 
+// TOUCH2 (D48): Response › Fixed shows "Plays at" (views/edit/layer-input.js layerFixed) and nothing else does; it
+// writes slots.0.fixedVelocity (100 = absent); the real web engine plays the layer flat at that value through the
+// controller's 'custom' curve (min = max = value / 127) while the store keeps 'fixed'; the keyboard's curve has no say
+test('slot: TOUCH2 (D48) Fixed › Plays at — only while Fixed; the engine plays it at its own value', async () => {
+  const t = await page();
+  await fresh(t, 'factory:sunday-pad-piano', 'slot:0');
+  const resp = bindSel(t, 'slots.0.velocityCurve');
+  const sel = '[data-testid="fixed-velocity-0"]';
+  const spark = `${t.host} .ev2-slot-spark`;
+  assert.equal(await t.ev(() => document.querySelectorAll('#view-edit .layer-fixed').length), 0, 'none unless Fixed');
+  await t.click(`${resp} button[data-value="fixed"]`);
+  await t.untilEngine('slots.0.velocityCurve', 'fixed');
+  await t.until((x) => !!document.querySelector(x), sel);
+  // right under the Response choices, at 100
+  assert.ok(await t.ev(() => document.querySelector('#view-edit .layer-fixed').previousElementSibling
+    ?.classList.contains('segmented') || document.querySelector('#view-edit .layer-fixed').parentElement
+    .classList.contains('ev2-slot-respctl')));
+  assert.match(await t.page.textContent(`${t.host} .layer-fixed`), /Plays at.*100 of 127/s);
+  // the keyboard's own curve does not reach a Fixed layer
+  await t.ev(() => window.__rig.store.setKeyboard('@computer', { velocity: { in: [0, 127], out: [0, 30] } }));
+  await t.ev((x) => {
+    const inp = document.querySelector(x);
+    inp.value = String(Math.round(((70 - 1) / 126) * Number(inp.max)));
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+  }, sel);
+  await t.until(() => window.__rig.store.currentSong().patch.slots[0].fixedVelocity === 70);
+  assert.equal(await t.ev(() => window.__rig.store.currentSong().patch.slots[0].velocityCurve), 'fixed');
+  await t.untilEngine('slots.0.velocityCurve', 'custom');
+  const lvl = () => t.ev(() => {
+    const e = window.__rig.engine;
+    const sc = e.slots[0];
+    const k = e._slotTouch(sc, sc.cfg);
+    return [1, 64, 127].map((v) => k.lo + k.span * v);
+  });
+  await t.until(() => {
+    const e = window.__rig.engine;
+    return Math.abs((e.getParam('slots.0.touch.min') ?? 0) - 70 / 127) < 1e-12;
+  });
+  assert.deepEqual(await lvl(), [70 / 127, 70 / 127, 70 / 127], 'every velocity plays 70/127');
+  assert.equal(await t.page.getAttribute(spark, 'data-curve'), 'fixed');
+  assert.match(await t.page.textContent(`${t.host} details[data-sec="slot0-adv"] .ev2-sec-sum`), /Fixed touch \(70\)/);
+  await t.screenshot('slot-touch2-fixed');
+  // double click = 100: absent in the store, the engine's own 'fixed' (100/127) again
+  await t.page.dblclick(sel);
+  await t.until(() => !('fixedVelocity' in window.__rig.store.currentSong().patch.slots[0]));
+  await t.untilEngine('slots.0.velocityCurve', 'fixed');
+  assert.deepEqual(await lvl(), [100 / 127, 100 / 127, 100 / 127]);
+  // leaving Fixed removes the row
+  await t.click(`${resp} button[data-value="normal"]`);
+  await t.untilEngine('slots.0.velocityCurve', 'normal');
+  await t.until((x) => !document.querySelector(x), sel);
+  await t.ev(() => window.__rig.store.setKeyboard('@computer', null));
+  t.assertNoConsoleErrors();
+});
+
 test('slot: full view at 1024×700 and 1440×900 — fits, no overflow; focus on mount and on update', async () => {
   await shared?.close(); // one page at a time on the shared box
   shared = null;

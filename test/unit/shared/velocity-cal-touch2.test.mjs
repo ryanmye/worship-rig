@@ -77,12 +77,15 @@ test('shape sliders keep every curve monotone (exhaustive corners + 400 random s
   const settings = [];
   for (const w of [-25, 0, 25]) {
     for (const s of [-50, 0, 50]) {
-      for (const c of [0, 1, 30, 64]) for (const m of [1, 64, 127]) settings.push({ heavier: w, spread: s, silentBelow: c, loudest: m });
+      for (const c of [0, 1, 30, 64]) {
+        for (const m of [1, 64, 127]) settings.push({ heavier: w, spread: s, silentBelow: c, loudest: m });
+      }
     }
   }
   for (let i = 0; i < 400; i++) {
     settings.push({ heavier: Math.round(rnd() * 50 - 25), spread: Math.round(rnd() * 100 - 50),
-      silentBelow: rnd() < 0.5 ? 0 : Math.round(rnd() * 64), loudest: rnd() < 0.5 ? 127 : 1 + Math.round(rnd() * 126) });
+      silentBelow: rnd() < 0.5 ? 0 : Math.round(rnd() * 64),
+      loudest: rnd() < 0.5 ? 127 : 1 + Math.round(rnd() * 126) });
   }
   for (const [k, c] of Object.entries(CURVES)) {
     for (const adj of settings) {
@@ -149,7 +152,8 @@ test('key balance: stored offsets, ±20, clamped to 1..127, never silent by itse
   }
   assert.deepEqual([21, 22, 23, 24, 25, 108].map(C.isBlackKey), [false, true, false, false, true, false]);
   // with a curve: balance first, then the curve (a cut-off still silences a balanced-down note)
-  const k = C.compileKeyboard({ velocity: C.CAL_PRESETS.linear, adjust: { silentBelow: 10 }, balance: { keys: { 60: -5 } } });
+  const k = C.compileKeyboard({ velocity: C.CAL_PRESETS.linear, adjust: { silentBelow: 10 },
+    balance: { keys: { 60: -5 } } });
   assert.equal(C.calVelocity(k.cal, C.balanceVelocity(k.bal, 60, 12)), 0, '12 − 5 = 7 is under the cut-off');
   assert.equal(C.calVelocity(k.cal, C.balanceVelocity(k.bal, 61, 12)), 12);
 });
@@ -198,7 +202,8 @@ test('Even out on synthetic uneven boards: offsets toward the median, clipped at
 });
 
 test('Fixed and the compiled keyboard', () => {
-  assert.deepEqual([1, 100, 127, 0, 128, 64.5, '9', null].map(C.validFixed), [1, 100, 127, null, null, null, null, null]);
+  assert.deepEqual([1, 100, 127, 0, 128, 64.5, '9', null].map(C.validFixed),
+    [1, 100, 127, null, null, null, null, null]);
   assert.equal(C.compileKeyboard({}), null);
   assert.equal(C.compileKeyboard({ remember: true, touch: { shape: 2 } }), null, 'touch stays the controller’s');
   const k = C.compileKeyboard({ fixed: 77, velocity: FP10, balance: { black: 3 } });
@@ -232,4 +237,20 @@ test('curve library: names, valid curves, unique, capped, idempotent; export tex
   const t = C.curveText(lib[0]);
   assert.ok(C.parseVelocity(t.text).ok);
   assert.equal(C.curveText({ velocity: 'junk' }), null);
+});
+
+test('calAt on a shaped curve (> 12 points, searched by halving) = the linear walk, at every 0.01 step', () => {
+  const walk = (c, v) => {
+    if (v <= c.xs[0]) return c.ys[0];
+    if (v >= c.xs[c.n - 1]) return c.ys[c.n - 1];
+    let i = 1;
+    while (c.xs[i] < v) i++;
+    return c.ys[i - 1] + ((c.ys[i] - c.ys[i - 1]) * (v - c.xs[i - 1])) / (c.xs[i] - c.xs[i - 1]);
+  };
+  for (const c of Object.values(CURVES)) {
+    const adjust = { heavier: 17, spread: -20, silentBelow: 9, loudest: 115 };
+    const k = C.compileKeyboard({ velocity: c, adjust }).cal;
+    assert.ok(k.n > C.CAL_MAX_POINTS);
+    for (let v = -1; v <= 128; v += 0.01) assert.equal(C.calAt(k, v), walk(k, v), `${v}`);
+  }
 });

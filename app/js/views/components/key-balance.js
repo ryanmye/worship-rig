@@ -84,8 +84,8 @@ export function keyBalance({ name, label, store, toast = () => {}, say = () => {
   const el = h('div.st-kbal', { role: 'group', 'aria-label': `Key balance for ${label}`,
     dataset: { testid: 'key-balance' } },
   h('strong.st-cal-h', { text: 'Key balance' }),
-  h('small.st-hint', { text: 'For keys that come in louder or softer than their neighbours: an offset in velocity steps, '
-    + 'added to what the key sends before the curve. It follows the keys you press, not transposed notes.' }),
+  h('small.st-hint', { text: 'For keys that come in louder or softer than their neighbours: an offset in velocity '
+    + 'steps, added to what the key sends before the curve. It follows the keys you press, not transposed notes.' }),
   h('label.st-cal-adjrow', {}, h('span.st-cal-adjname', { text: 'Black keys' }), black, blackOut),
   strip,
   h('div.st-kbal-sel', {}, selName, selIn, selOut, selClear),
@@ -195,8 +195,9 @@ export function keyBalance({ name, label, store, toast = () => {}, say = () => {
       return;
     }
     const changed = Object.keys(r.keys).length;
-    const clip = r.clipped.length ? ` ${r.clipped.map(keyName).join(', ')} ${r.clipped.length === 1 ? 'needs' : 'need'} `
-      + `more than ${BALANCE_MAX} (set to ${BALANCE_MAX}).` : '';
+    const needs = r.clipped.length === 1 ? 'needs' : 'need';
+    const clip = r.clipped.length ? ` ${r.clipped.map(keyName).join(', ')} ${needs} more than ${BALANCE_MAX} (set to `
+      + `${BALANCE_MAX}).` : '';
     const keep = h('button.ed-btn.st-kbal-keep', { type: 'button', on: { click: () => {
       const b = saved();
       const k = { ...(b.keys || {}) };

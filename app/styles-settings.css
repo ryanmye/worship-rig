@@ -408,10 +408,12 @@
   border-top: 1px solid var(--line, #2d333d); padding-top: 8px; }
 .st-kbal { grid-column: 1 / -1; }
 .st-cal-h { font-size: 14px; }
-.st-cal-adjrow { display: grid; grid-template-columns: 130px minmax(0, 1fr) 150px; gap: 8px;
-  align-items: center; font-size: 13px; }
-.st-cal-adjrow input { width: 100%; min-width: 0; accent-color: var(--accent, #ffc94d); }
-.st-cal-adjval { font-variant-numeric: tabular-nums; color: var(--muted, #a3acb8); font-size: 12.5px; }
+.st-cal-adjrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; align-items: center;
+  font-size: 13px; }
+.st-cal-adjrow input { grid-column: 1 / -1; width: 100%; min-width: 0; accent-color: var(--accent, #ffc94d); }
+.st-cal-adjname { grid-row: 1; grid-column: 1; }
+.st-cal-adjval { grid-row: 1; grid-column: 2; text-align: right; font-variant-numeric: tabular-nums;
+  color: var(--muted, #a3acb8); font-size: 12.5px; }
 .st-cal-shape[data-set="true"] .st-cal-h::after { content: " · shaped"; color: var(--muted, #a3acb8);
   font-weight: 500; }
 .st-cal-fixedrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
@@ -444,7 +446,5 @@
 .st-kbal-evenbox { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .st-kbal .ed-btn { min-height: 30px; padding: 0 10px; font-size: 13px; }
 @media (max-width: 720px) {
-  .st-cal-adjrow { grid-template-columns: 100px minmax(0, 1fr); }
-  .st-cal-adjrow .st-cal-adjval { grid-column: 2; }
   .st-kbal-sel { grid-template-columns: 80px minmax(0, 1fr) 36px; }
 }

@@ -91,7 +91,7 @@ test('shape sliders: one shaped curve before the engine, live; reset = the saved
   ctl.dispose();
 });
 
-test('key balance: by the physical MIDI note, on the raw velocity before the curve; clamped; per keyboard', async () => {
+test('key balance: by the physical MIDI note, on the raw velocity before the curve; clamped; per board', async () => {
   const store = makeStore();
   store.set('settings.midiInputId', 'all');
   store.setKeyboard(FP10, { balance: { black: -4, keys: { 60: 10, 61: 2, 62: -20 } } });
@@ -153,7 +153,7 @@ test('key balance also on the per-source path (KBD noteSources engine), and neve
   ctl.dispose();
 });
 
-test('a keyboard’s Fixed value: every note plays it (curve and balance kept underneath), computer keys too', async () => {
+test('a keyboard’s Fixed value: every note plays it (curve and balance kept), computer keys too', async () => {
   const store = makeStore();
   store.set('settings.midiInputId', 'all');
   store.setKeyboard(FP10, { velocity: CURVE, balance: { black: 5 }, fixed: 77 });
@@ -178,7 +178,7 @@ test('a keyboard’s Fixed value: every note plays it (curve and balance kept un
   ctl.dispose();
 });
 
-test('a layer’s Fixed value: sent as the flat custom curve; absent / 100 = the engines’ own fixed, unchanged', async () => {
+test('a layer’s Fixed value: sent as the flat custom curve; absent / 100 = the engines’ own fixed', async () => {
   const store = makeStore();
   store.setKeyboard(COMPUTER_KEYBOARD, { velocity: { in: [0, 127], out: [0, 40] } }); // the keyboard curve
   const { engine, ctl } = await setup([], store);
@@ -246,7 +246,8 @@ test('store: new fields validated (refused on set, dropped on load), migrate() i
   assert.equal(store.setKeyboard(FP10, { adjust: 3 }), false);
   assert.equal(store.setKeyboard(FP10, { balance: 'x' }), false);
   assert.equal('keyboards' in store.get().settings, false, 'nothing written');
-  assert.equal(store.setKeyboard(FP10, { adjust: { heavier: 99, spread: -10.4 }, balance: { keys: { 60: -30 } } }), true);
+  assert.equal(store.setKeyboard(FP10, { adjust: { heavier: 99, spread: -10.4 }, balance: { keys: { 60: -30 } } }),
+    true);
   assert.deepEqual(store.get().settings.keyboards[FP10], { adjust: { heavier: 25, spread: -10 },
     balance: { keys: { 60: -20 } } });
   const n = normalizeKeyboards({ a: { adjust: 'x', balance: { black: 0 }, fixed: 300, remember: true },
@@ -255,8 +256,8 @@ test('store: new fields validated (refused on set, dropped on load), migrate() i
   // the curve library: device-local, set whole, normalised
   assert.ok(DEVICE_LOCAL_SETTINGS.includes('touchCurves'));
   assert.equal(store.set('settings.touchCurves', 'x'), false);
-  assert.equal(store.set('settings.touchCurves', [{ name: ' FP-10 soft ', velocity: CURVE }, { name: '', velocity: CURVE }]),
-    true);
+  assert.equal(store.set('settings.touchCurves', [{ name: ' FP-10 soft ', velocity: CURVE },
+    { name: '', velocity: CURVE }]), true);
   assert.deepEqual(store.get().settings.touchCurves, [{ name: 'FP-10 soft', velocity: CURVE }]);
   assert.equal(store.set('settings.touchCurves', []), true);
   assert.equal('touchCurves' in store.get().settings, false, 'empty = absent');

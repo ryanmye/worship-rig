@@ -51,7 +51,8 @@ const ADJUST_UI = Object.freeze({
     word: (v) => (v ? `${v < 0 ? 'Squeeze' : 'Spread'} ${Math.abs(v)} %` : 'As the curve') },
   silentBelow: { label: 'Silent below', ends: ['off', '64'], step: 1,
     word: (v) => (v ? `keys under ${v} are silent` : 'Off') },
-  loudest: { label: 'Loudest', ends: ['1', '127'], step: 1, word: (v) => (v < VEL_MAX ? `at most ${v}` : 'Full (127)') },
+  loudest: { label: 'Loudest', ends: ['1', '127'], step: 1,
+    word: (v) => (v < VEL_MAX ? `at most ${v}` : 'Full (127)') },
 });
 /** What each assistant step asks for (the step's median plays CAL_TARGETS[step]). */
 export const STEP_TEXT = Object.freeze({
@@ -189,7 +190,8 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
   const libAdd = h('button.ed-btn.st-cal-libadd', { type: 'button', on: { click: () => saveLibrary(true) } },
     'Save the pasted text');
   const libNote = h('small.st-hint.st-cal-libnote', { 'aria-live': 'polite' });
-  const libBox = h('div.st-cal-lib', { role: 'group', 'aria-label': 'Saved curves', dataset: { testid: 'cal-library' } },
+  const libBox = h('div.st-cal-lib', { role: 'group', 'aria-label': 'Saved curves',
+    dataset: { testid: 'cal-library' } },
     h('strong.st-cal-h', { text: 'Saved curves' }),
     h('small.st-hint', { text: 'Kept on this device for any keyboard. Copy as text gives Pianoteq’s format.' }),
     h('div.st-cal-row', {}, libSel, libUse, libCopy, libDel),

@@ -11860,3 +11860,119 @@ hostkit only; no page change.
     straight back from the filled-in code. The 403 that the closed-window e2e step caused would also have broken that
     suite's zero-console-error case. ctest: "two Removes in a row close the pairing window until New code; one does
     not; a pairing between resets". S5-1 and N6-1 need no New code any more.
+
+## TOUCH2 (D48): a fuller custom touch (shared/velocity-cal.js, store.js, controller.js, views/components/velocity-editor.js + key-balance.js (new), views/settings-keyboards.js, views/settings.js, views/edit/layer-input.js, edit/panels/slot.{js,css}, v6/edit/instrument.js, styles-settings.css, styles-v6-edit.css)
+
+Ryan, 2026-11-28: "add a custom touch but make it more comprehensive. look at how other apps do this", then "add".
+Spec: native/docs/lanes/IO-2.0.md "Lane TOUCH2", DECISIONS D48. Everything is applied in the controller before the
+engine: `git diff origin/v2-native...HEAD -- app/js/engine` is empty, no native code, no PARAMS row, no contract
+change; the golden / fixture folders are untouched (the renders see nothing new). Works the same in Chrome and native.
+
+**1. Shape sliders over the points** (`settings.keyboards[<name>].adjust`, every field optional, defaults absent)
+- `heavier` −25..25 % (SL88 "±25 % relative to the current curve"): a power bend of the output, 127 · (y / 127)^g
+  with g chosen so a note that played 64 plays 64 · (1 − heavier / 100) (Heavier 25: 48; Lighter 25: 80); 0 and 127
+  stay put. Decision: not an input scale (velocity × 1.25), which would cut the top on Heavier (the FP-10 complaint
+  was "hard notes don't get louder"). `spread` −50..50 % (MainStage Velocity Processor Compress / Expand): y → 64 +
+  (y − 64) · (1 + spread / 100), kept in 1..127 for a sounding note. `silentBelow` 0..64 (PianoTuner's cut-off): key
+  velocities under it are silent. `loudest` 1..127 (PianoTuner's maximum): a cap.
+- `adjustCurve(points, adjust)` makes **one shaped curve** from the saved points (the raw velocity is never curved
+  twice): the points, the exact corners where the squeeze / spread meets 1 or 127 and where the cap starts, a point
+  0.01 after each place the curve leaves 0 (a squeeze lifts the softest sounding note at once), a 4-step grid only
+  under a Heavier / Lighter bend, the cut-off as (cut − 1, 0), (cut, …). At most `SHAPED_MAX_POINTS` 64 (35 with a
+  bend, 3–8 without), compiled without the 12-point limit of a saved curve; `calAt` halves its search past 12 points
+  (unit test: equal to the linear walk at every 0.01 step). With nothing set it returns the saved curve itself, so a
+  TOUCH curve plays exactly as before (unit test over every velocity, 6 curves × 5 "unset" spellings).
+- Monotone by construction (each slider is a never-falling map of the output, or of the input for the cut-off); unit
+  test: 6 curves × 508 settings (every corner + 400 random) at every 0.25 step, plus: a note that sounded never turns
+  silent unless the cut-off (or a 0 already in the points) says so, and nothing passes the cap.
+- Stored next to the points: Reset shape removes `adjust` and the points play again. Settings writes `{velocity,
+  touch: null, adjust}` (a slider on a keyboard on the standard touch saves the shown points with it). The graph
+  draws the shaped curve and the saved points dashed under it (`.st-cal-baseline`, `--muted`) while a slider moves
+  (preview on `input`, saved on `change`).
+- Export: a shaped curve may have more points than Pianoteq text read back here (12), so `simplifyCurve` drops the
+  inner point that moves the curve least until 12 are left (monotone stays monotone); the error is reported. Unit
+  test, 1200 random shapes: the cut-off survives, worst error < 3 velocity steps; a curve that fits is unchanged.
+
+**2. Key balance** (`settings.keyboards[<name>].balance` = `{black?, keys?: {<MIDI note>: n}}`, ±20 velocity steps,
+zero offsets absent)
+- Decision: velocity steps, not %: what the player sees on the readout and what VPC / VelPro show. A key's offset is
+  its own plus the black-key offset (`compileBalance` → an Int8Array(128) per configuration change).
+- Applied in `keyboardNoteOn` to the raw velocity by the MIDI note as the keyboard sends it (`d.note`, before Rig's
+  transpose / octave, which the engine applies later), then the shaped curve, the older `{touch}` or the Touch
+  setting. The result is kept in 1..127: an offset never silences a note by itself; the curve's cut-off (or its own
+  0) still applies to the balanced velocity, which is the player's own rule for soft notes. Also on the KBD
+  per-source path. Not on the computer / on-screen keys (no physical keys; a hand-edited entry is ignored).
+- Even out (`evenOut`, Kawai VPC / VelPro): each played key's median (a key played more than once), the keyboard's
+  median of those, offset = round(median − key − black offset), within ±20 (keys needing more are listed). Only the
+  keys played get a suggestion; Keep merges them (Undo restores the balance before), Discard drops them. At least
+  8 keys. Unit test on a synthetic board (a soft octave −9, black keys +6, a stuck key +30, ±1 noise): every key but
+  the stuck one lands within 1 of the median, with and without a black offset; a key struck three times counts its
+  median; an even board gets nothing.
+- `controller.captureTouch` listeners now also get `note` (the played MIDI note; additive field).
+
+**3. Curve library** (`settings.touchCurves` = `[{name, velocity, adjust?}]`, at most 24, names ≤ 40 characters,
+unique case-blind; `normalizeLibrary` drops a bad entry, never repairs; set whole with `store.set`; empty = absent)
+- In `DEVICE_LOCAL_SETTINGS` (like the keyboards' own curves): never in an export, kept by a replace-import, kept in
+  the local library and its backup rotation. Not in `DEVICE_BLOCK_SETTINGS`: 1.1.1 has no library, so a device block
+  never brings one (as for polyphony).
+- Per keyboard only (no per-layer library, Ryan: "realistically the only difference an instrument would need is a
+  flat curve"). Use copies the curve's points and shape onto the keyboard (and turns its Fixed off); the summary and
+  the list name the saved curve a keyboard plays (same points and shape, so no stale link). Save this curve (points
+  + shape), Save the pasted text (Pianoteq's format, through `parseVelocity`), Copy as text (`curveText`: the shaped
+  curve in ≤ 12 points), Delete.
+
+**4. Fixed**
+- Per keyboard: `settings.keyboards[<name>].fixed` 1..127 (else refused / dropped). Every note from that keyboard
+  plays at it, linear at the engine; the points, shape and balance stay saved underneath (turning Fixed off gives
+  them back). Back to standard clears velocity, touch, adjust and fixed (not the balance: it has Clear all).
+- Per layer: `slots.<i>.fixedVelocity` 1..127, read while `velocityCurve` is 'fixed'; **absent = 100** (100 is stored
+  as absent), so every saved song plays as it did. Validated in `validatePatch` / `normalizeSlot` like KBD's fields
+  (`validLayerFixed`); travels with the song (exports, snapshots). Not a PARAMS row: it would reach the frozen web
+  engine's `setParam` and the native param table. Instead the controller sends a Fixed layer with a value as
+  `velocityCurve 'custom'` + `touch {shape 1, min = max = value / 127, top 127}` (`engineSlot`, used by `enginePatch`
+  and `applyParamDiff`): both engines' `touchAt` give lo + 0 · x = value / 127 for every note, whatever curve the
+  keyboard sends, as 'fixed' gives 100/127. Fixed at 100 / absent goes out unchanged ('fixed'; `enginePatch` returns
+  the stored patch itself when no slot needs it). Back to 100: 'fixed' again and the slot's own touch rows back to
+  their PARAMS defaults. The store keeps 'fixed'.
+- A keyboard's cut-off still keeps a Fixed layer quiet (no note is sent at all): a press the keyboard calls silent is
+  no note (TOUCH's rule, unchanged).
+- UI: "Plays at" (`layer-input.js layerFixed`, a wordSlider 1..127, double click = 100) under Edit › slot › Response
+  (old layout) and v6 Edit › Touch, built only while the layer is Fixed (a song without a Fixed layer has the DOM it
+  had); the sparkline draws it; the v6 Touch summary says "Fixed · 70" and its changed dot counts `fixedVelocity`.
+
+**5. Release velocity: left out.** No Rig instrument uses note-off velocity: `engine/audio.js` `noteOff(note, {when})`
+and the instruments' `noteOff(voice, when)` (voice.js, sampler.js) take none, nor do the native `Perform::noteOff /
+noteOffFrom / noteOffSrc` and `midi_route` `noteOff(note, when)`. midi.js puts the 0x80 velocity on its 'noteoff'
+event and the controller ignores it.
+
+**Measurements** (node, the box shared with a running browser suite, best of 5 × 2 M notes): balance + shaped curve
+per note-on ≈ 0.12–0.22 µs for the 7-point FP-10 curve, 8-point shaped, 35-point Heavier-shaped and + balance (the
+spread is the shared box, not the curve size, after the halving search); next to ≈ 6 µs for a stubbed engine note-on
+(TOUCH). `compileKeyboard` for a Heavier-shaped curve ≈ 76 µs, once per settings change.
+
+**UI** (Settings › Keyboards & MIDI › Your keyboards › Touch…; the same nodes in the old layout and the v6
+Settings): Fixed (toggle + number, refused input marked `aria-invalid`), Shape (four sliders with words, Reset
+shape), Saved curves (list with "(playing)", Use, Copy as text, Delete; Name + Save this curve / Save the pasted
+text), Key balance for MIDI keyboards (`components/key-balance.js`: Black keys slider; the 88-key strip A0..C8 with a
+bar up / down per key, roving focus: ← → pick, ↑ ↓ ±1, Shift ±5, Home / End; playing a key picks it; the picked key's
+slider and Clear key; Even out… / Done / Keep / Discard / Undo; Clear all). The readout shows the balance: "Last note:
+76 (B3 −6 → 70) → plays 58". Theme tokens only; the strip's states differ by shape too (the picked key a `--text`
+ring, the suggestion dashed outlines, a heard key a dot), checked in both colour-blind modes and on Daylight Day.
+The row summary: "Fixed 45", "Own curve · “Heavy stage”", "· shaped", "· key balance".
+
+**Tests**: unit `velocity-cal-touch2.test.mjs` (9: identity when unset, each slider's numbers, monotone over 3048
+curve × setting pairs, export simplification, balance clamps / black keys / never silent by itself, Even out on a
+synthetic uneven board, Fixed and compileKeyboard, the library's validation, the halving search); shell-unit
+`touch2.test.mjs` (8: nothing set = today's calls and the stored patch prepared as is, shaped curves live + reset,
+balance by the physical key under a transposed slot, the per-source path and none on the computer keys, a keyboard's
+Fixed incl. the computer keys and refusals, a layer's Fixed as setParam diffs and back, in a prepared patch on a
+song switch, the store: refused / dropped / clamped, `touchCurves` device-local and set whole, `fixedVelocity`
+travels with the song, `validDeviceSetting`, migrate idempotent); settings `touch2.mjs` in the app, fixture and v6
+runs (Shape / Fixed / Saved curves on the on-screen keys with the engine calls, Key balance + Even out → Keep → Undo
+on a test MIDI port, v6: colour-blind rg / by and Daylight Day); ui-v6-edit `touch2.tests.mjs` (Plays at only while
+Fixed, the write, the engine's flat curve, the summary and changed dot, back to 100); ui-v6 / ui-v6-edit purity
+lists allow the one new module (`components/key-balance.js`; the editor stays hidden and excluded as for TOUCH).
+
+**Needs Ryan's FP-10** (MAC_CHECK step 4 item 23; N7 took 22, OUT 21): how the four sliders feel and which he keeps;
+whether the FP-10's keys need balancing at all (Even out with real playing: a ±1–2 suggestion is the playing's own
+noise); Pianoteq reading a copied curve; a Fixed layer under a touch-following piano.
