@@ -210,9 +210,13 @@ Known and accepted (UI skeptic nits, 2026-11-28):
   compact layout, names cut to 2 lines), S1–S9, N1 (PANIC outside the per-token bucket, retried on 429), N2, N4, N5,
   N9 (self-test: Lock refuses, the port is closed after stop), N10. New: close code 4002, `rig_remote_clear_state`
   (CONTRACT_CHANGES "Remote lane: UI skeptic fixes"). Regression tests in `test/phase2/remote` for each.
+- **Round 2 (re-review R1–R11):** done: taps by finger identifier (R1), the document never scrolls (R2), PANIC
+  tolerates a slide (R3), liveness by unanswered ping (R4), RigBus navigation identity (R5), retry window vs
+  dedupe checked (R6), the server coalesces PANICs within 200 ms (R7), R8–R11.
 - **Accepted:** N3, N6, N7, N8 (above).
 - **Mac-verify:** Swift (RigBus page hooks, the self-test's new checks) compiles only in CI `mac-check`; on a phone,
-  the arrows draw as text (U+FE0E) and PANIC stays pinned when Safari's bars show and hide.
+  the arrows draw as text (U+FE0E), the page itself never scrolls (Safari's bars stay put; only the controls scroll
+  on an iPhone 4 or in landscape), and the first press on PANIC's lower edge registers.
 
 ### Status 2026-11-28 (remote session)
 

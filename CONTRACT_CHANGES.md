@@ -10682,3 +10682,14 @@ What changed (review: the UI skeptic's B1, S1–S9, N1, N2, N4, N5, N9, N10):
   green again on the WebSocket ~6 s after it ends (was stuck polling); PANIC after a 24-tap burst arrives < 800 ms
   over WebSocket and HTTP (was 1,521 ms). hostkit-* 61 cases / 1,264 assertions (+3 cases), test/phase2/remote
   23/23 (+12 tests).
+- Round 2 (the skeptic's re-review R1–R11): the server relays **at most one PANIC per 200 ms** (`Limits::
+  panicCoalesceMs`); a PANIC inside that window, from any phone, is acked `{ok:true}` and remembered for dedupe but not
+  posted to the page again (R7: PANIC skips the bucket, so only the per-IP limit bounded it). The page: taps follow
+  one finger by `identifier` (a resting thumb blocked every tap, PANIC included: R1); PANIC fires on any lift within
+  20 px of it, however far it slid (R3); the control screen is a fixed box whose controls scroll inside it above the
+  PANIC bar, so the document never scrolls and iOS Safari never shrinks its bars (R2); a socket is dead only when a
+  ping goes 10 s unanswered, and a timer gap > 3 s pings first (R4: a 30 s or 60 s gap reopened a live socket);
+  `WS_ACK_MS + CMD_TRIES × (CMD_MS + CMD_RETRY_MS)` = 27.6 s, checked in the suite against `dedupeMs` (R6). RigBus
+  restores a parked state only on the failure of the navigation that parked it (R5). Numbers: hostkit-* 62 cases;
+  test/phase2/remote 28/28; the skeptic's n1 (thumb + PANIC, 14 px slide) now `["panic"]`, n2 (20/30/60 s gaps)
+  1 WebSocket open each, n4: the document is exactly the viewport at all 6 sizes.
