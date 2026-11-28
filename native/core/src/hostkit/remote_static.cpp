@@ -1,6 +1,7 @@
 // The full remote's static route (D49; REMOTE-FULL §4.10, §4.12). See remote_static.h.
 #include "remote_static.h"
 
+#include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -36,6 +37,34 @@ std::string lower(std::string_view s) {
     if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
   }
   return o;
+}
+
+/**
+ * Round 5 S5-3: every segment of `rel` is spelled exactly so in its folder's listing (readdir, byte for byte). On a
+ * case-insensitive volume (APFS) `JS/store.js` resolves to js/store.js; whether realpath(3) reports the on-disk case
+ * there is not something to rely on, the listing is.
+ */
+bool exactOnDisk(const std::string &root, std::string_view rel) {
+  std::string dir = root;
+  std::size_t start = 0;
+  for (;;) {
+    const std::size_t end = rel.find('/', start);
+    const std::string seg(rel.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start));
+    DIR *d = ::opendir(dir.c_str());
+    if (!d) return false;
+    bool found = false;
+    while (const dirent *e = ::readdir(d)) {
+      if (seg == e->d_name) {
+        found = true;
+        break;
+      }
+    }
+    ::closedir(d);
+    if (!found) return false;
+    if (end == std::string_view::npos) return true;
+    dir += "/" + seg;
+    start = end + 1;
+  }
 }
 
 /** realpath(3) as a string, or "" when it does not resolve. */
@@ -164,7 +193,7 @@ std::optional<StaticFiles::Opened> StaticFiles::openReal(std::string_view rel, b
   // round 5 S5-3: the resolved path must be the request's, byte for byte: no case variant on a case-insensitive
   // volume (APFS: js/Engine/x.js opens js/engine/x.js) and no symlink at all, so the allowlist is checked on the
   // name that was actually opened
-  if (realRel != rel || !(page || staticAllowed(realRel))) return std::nullopt;
+  if (realRel != rel || !(page || staticAllowed(realRel)) || !exactOnDisk(root_, rel)) return std::nullopt;
   const int fd = ::open(real.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
   if (fd < 0) return std::nullopt;
   struct stat st {};

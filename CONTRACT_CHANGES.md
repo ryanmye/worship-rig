@@ -11500,8 +11500,11 @@ not touched.
   the socket is live, and is reported `not-saved` ("Not saved: the Mac did not get that change…"). The next hello
   then carries `have: null`, so it gets a whole base; `applySnap` clears the flag.
 - **S5-3** (`remote_static.cpp`): folders, the deny list and extensions match without regard to ASCII case, and the
-  opened file's realpath must equal the request's path byte for byte. That refuses every case variant (APFS) and
-  every symlink, including one to an allowed file. MAC_CHECK step 4 has an "APFS" sub-step to confirm on the Mac.
+  opened file's realpath must equal the request's path byte for byte. That refuses every symlink, including one to
+  an allowed file. Each segment must also appear spelled exactly so in its folder's listing (`exactOnDisk`,
+  readdir), so a case variant is refused on APFS whatever case `realpath(3)` reports there. On a case-insensitive
+  volume (the Mac CI's /tmp) the ctest's `JS/` case runs against the real folding. MAC_CHECK step 4 has an "APFS"
+  sub-step to confirm on the Mac.
 - **N5-1**: every served file carries `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline';
   sandbox` (`kFileCsp`). It takes effect when a file is opened as a document, as with SVG; module scripts, styles
   and fonts ignore it.

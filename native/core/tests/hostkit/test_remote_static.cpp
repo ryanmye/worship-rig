@@ -40,6 +40,7 @@ std::int64_t msNow() {
 struct Tree {
   std::string base, app;
   std::string big;  // the bytes of app/js/big.js
+  bool caseInsensitive = false;  // the volume folds case (macOS APFS default)
   Tree() {
     char tmpl[] = "/tmp/rig-static-XXXXXX";
     const char *d = mkdtemp(tmpl);
@@ -81,8 +82,10 @@ struct Tree {
     REQUIRE(symlink((base + "/outside.js").c_str(), (app + "/js/out.js").c_str()) == 0);
     REQUIRE(symlink((app + "/js/store.js").c_str(), (app + "/js/views/alias.js").c_str()) == 0);
     REQUIRE(symlink((app + "/js/engine").c_str(), (app + "/js/views/eng").c_str()) == 0);
-    // round 5 S5-3: what APFS does to a case variant, played with a symlink: JS/ resolves to js/
-    REQUIRE(symlink((app + "/js").c_str(), (app + "/JS").c_str()) == 0);
+    // round 5 S5-3: what APFS does to a case variant, played with a symlink: JS/ resolves to js/. On a
+    // case-insensitive volume (the Mac's /tmp) JS already is js/ and the symlink can't be made: the same test then
+    // runs against the real thing
+    if (symlink((app + "/js").c_str(), (app + "/JS").c_str()) != 0) caseInsensitive = true;
   }
   ~Tree() {
     const std::string cmd = "rm -rf '" + base + "'";
