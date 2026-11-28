@@ -9,7 +9,7 @@ import os from 'node:os';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { createStore, memoryStorage, SCHEMA } from '../../../app/js/store.js';
-import { loadShell, loadMini } from '../native-shell/fake-shell.mjs';
+import { loadShell, loadMini, plain } from '../native-shell/fake-shell.mjs';
 import { createRelay } from '../../../app/js/shared/bus-relay.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -489,6 +489,34 @@ test('menubarProbe (lane N7): the page members, the bus-command log (one listene
     assert.equal(tk.visibility, 'visible');
     const bare = JSON.parse(await probe('menubarProbe', { phase: 'listen', since: 0 })({}));
     assert.equal(bare.listening, false);
+  });
+
+test('menubarProbe (N7 CI follow-up): pubwatch logs rig.busPublish on the page clock (one wrapper), flush pumps once',
+  async () => {
+    const got = [];
+    const { win } = loadShell({ handlers: { busPublish: (b) => (got.push(b.json), { ok: true, seq: got.length }) } });
+    let pumps = 0;
+    win.__rigShell.busPump = () => (pumps++, true);
+    win.__rig = { controller: new EventTarget() };
+    const run = (args) => probe('menubarProbe', { since: 0, ...args })(win).then(JSON.parse);
+    assert.deepEqual(await run({ phase: 'pubwatch' }), { phase: 'pubwatch', watching: true });
+    await run({ phase: 'pubwatch' }); // trailing() watches once per step; a second call: a new list, one wrapper
+    const t0 = Date.now();
+    const reply = await win.rig.busPublish(JSON.stringify({ v: 1, master: 0.21 }));
+    assert.deepEqual(plain(reply), { ok: true, seq: 1 }, 'the shell still gets the call and answers it');
+    await win.rig.busPublish('{"v":1,"master":0.22}');
+    await win.rig.busPublish('not json');
+    assert.equal(got.length, 3);
+    const pubs = (await run({ phase: 'pubs', since: t0 })).pubs;
+    assert.deepEqual(pubs.map((p) => p.master), [0.21, 0.22, null]);
+    assert.ok(pubs.every((p) => p.t >= t0));
+    assert.deepEqual((await run({ phase: 'pubs', since: Date.now() + 1000 })).pubs, []);
+    const fl = await run({ phase: 'flush' });
+    assert.equal(fl.flushed, true);
+    assert.ok(fl.t >= t0);
+    assert.equal(pumps, 1);
+    const bare = JSON.parse(await probe('menubarProbe', { phase: 'flush', since: 0 })({}));
+    assert.equal(bare.flushed, false);
   });
 
 test('miniProbe (lane N7): the popover page waits for a state, selects through its bus, a forged via is refused',

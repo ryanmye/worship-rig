@@ -108,8 +108,11 @@ final class RigMenuBar: NSObject, RigShellFeature, NSPopoverDelegate, NSMenuDele
     private var pumpsDue = 0
     /// A state change arrived while the status menu was open: rebuilt when it closes (n7-skeptic N5).
     private var menuDirty = false
-    /// Self-test only: false stops the pump, the negative control of `menubar-hidden`.
-    var pumpEnabled = true
+    /// Self-test only: false stops the pump, the negative control of `menubar-hidden`: pump() posts nothing and the
+    /// popover's 250 ms timer is stopped (N7 CI follow-up: the control needs a page that nothing here flushes).
+    var pumpEnabled = true {
+        didSet { if pumpEnabled != oldValue { updatePumpTimer() } }
+    }
     private var dockRegular: Bool?
     private var windowAttached = false
     private var startHiddenDone = false
@@ -371,7 +374,7 @@ final class RigMenuBar: NSObject, RigShellFeature, NSPopoverDelegate, NSMenuDele
     /// The 250 ms pump runs while the popover is open, in .common mode. Not for the status menu: it is not rebuilt
     /// while open (N5); a click on it pumps through pumpSoon.
     private func updatePumpTimer() {
-        let want = miniShown
+        let want: Bool = miniShown && pumpEnabled
         if want && pumpTimer == nil {
             pump()
             let t = Timer(timeInterval: Self.pumpEvery, repeats: true) { [weak self] _ in self?.pump() }

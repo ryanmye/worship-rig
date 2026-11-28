@@ -475,6 +475,11 @@ Total [E]: N1 2.0 + N0 1.5 + N10 1.0 + N2 2.0 + N3 1.5 + N5 1.5 + N4 1.5 + N8 1.
   or the menu is open or a command's pumps are due (n7-skeptic N8). The menu's
   memory line is the app process only. Also `getLoginItem` (Settings reads `openAtLogin`) and Rig › Show Worship Rig /
   Open menu-bar panel. Swift unbuilt until CI mac-check.
+- **CI follow-ups (2026-11-28):** first compile at a09c7b2 (mac-check had not built Swift since 19deea8; the export
+  missed `build/trayTemplate*.png`): both targets compile and link; every N7 self-test step passed except
+  `menubar-hidden`'s negative control (pump off 176 ms, must be over 200), whose fixed 350 ms wait was not quiet. The
+  control now flushes, waits for 300 ms without a publish, and measures A's send to B's on the page's clock, where
+  bus.js's rule puts B at A + 250 ms at the earliest (CONTRACT_CHANGES "N7 CI follow-ups").
 
 ### MIDI clock out
 

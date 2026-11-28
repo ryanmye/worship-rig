@@ -467,9 +467,11 @@ enum RigSelfTestScripts {
     """#
 
     /// callAsyncJavaScript body (lane N7, the main page), arguments `phase` ('listen' | 'read' | 'timer' |
-    /// 'ticks') and `since` (epoch ms). 'listen' records every bus command the controller ran (its 'bus-command'
-    /// event, with the page's Date.now()); 'read' returns those since `since` and the controller's view; 'timer' starts
-    /// a 100 ms page timer, 'ticks' counts its ticks since `since` and stops it. Returns a JSON string.
+    /// 'ticks' | 'pubwatch' | 'flush' | 'pubs') and `since` (epoch ms). 'listen' records every bus command the
+    /// controller ran (its 'bus-command' event, with the page's Date.now()); 'read' returns those since `since` and the
+    /// controller's view; 'timer' starts a 100 ms page timer, 'ticks' counts its ticks since `since` and stops it;
+    /// 'pubwatch' logs every rig.busPublish (page time, master), 'pubs' returns those since `since`; 'flush' runs
+    /// __rigShell.busPump once. Returns a JSON string.
     static let menubarProbe = #"""
     const out = { phase };
     try {
@@ -507,6 +509,30 @@ enum RigSelfTestScripts {
         out.ticks = (window.__n7Ticks || []).filter((t) => t >= since).length;
         out.t = Date.now();
         out.visibility = document.visibilityState;
+      } else if (phase === 'pubwatch') {
+        // every rig.busPublish (bus.js's sends) on the page's clock, with its master (N7 CI follow-up: the
+        // trailing measure is A's send to B's, not Swift's arrival times); one wrapper, a new list each time
+        window.__n7Pubs = [];
+        if (r && typeof r.busPublish === 'function' && !window.__n7PubWrapped) {
+          window.__n7PubWrapped = true;
+          const orig = r.busPublish;
+          r.busPublish = function (json) {
+            let master = null;
+            try {
+              const v = JSON.parse(typeof json === 'string' ? json : JSON.stringify(json)).master;
+              master = typeof v === 'number' ? v : null;
+            } catch (e) { /* the shell answers a bad state itself */ }
+            window.__n7Pubs.push({ t: Date.now(), master });
+            return orig.apply(this, arguments);
+          };
+        }
+        out.watching = !!window.__n7PubWrapped;
+      } else if (phase === 'flush') {
+        // one explicit pump, also with RigMenuBar.pumpEnabled false: no bus.js timer or held state after it
+        out.flushed = !!(s && typeof s.busPump === 'function' && s.busPump());
+        out.t = Date.now();
+      } else if (phase === 'pubs') {
+        out.pubs = (window.__n7Pubs || []).filter((x) => x.t >= since);
       }
     } catch (err) {
       out.probeError = String((err && err.message) || err);
@@ -1424,9 +1450,14 @@ final class RigSelfTestRunner {
     static let hiddenSendsClosed = 20
     static let hiddenSendsOrderedOut = 10
     static let hiddenSpacing: TimeInterval = 0.15
-    /// The trailing-state deadline: under bus.js's own hold of a state that follows another within 250 ms (about
-    /// 220 ms here), so only the shell's pump can meet it (n7-skeptic S3 b).
+    /// The trailing-state deadline, from A's send to B's on the page's clock: under bus.js's own hold of a state that
+    /// follows another within 250 ms (B goes out at A's send + 250 ms at the earliest), so only the shell's pump can
+    /// meet it (n7-skeptic S3 b).
     static let trailingDeadlineMs: Double = 200
+    /// Before A: no publish for this long (after an explicit flush), so A is a leading send (N7 CI follow-up).
+    static let trailingQuietMs: Double = 300
+    /// A trailing run whose quiet or A's send does not come is tried again, this many times in all.
+    static let trailingAttempts = 3
     private var miniWindow: NSWindow?
     private var miniLoaded: URL?
     private weak var miniWeak: WKWebView?
@@ -1622,8 +1653,8 @@ final class RigSelfTestRunner {
     /// so what holds is the app's own (RigPower: display, and `menubar` while the popover is shown).
     /// - commands: master values, each one distinct, 150 ms apart from this process's clock; an arrival at the
     ///   controller and an answer (a published state carrying that value) are matched by value, after a warm-up;
-    /// - the trailing state: A then B 30 ms apart (bus.js holds B ~220 ms): with the pump off (negative control) B
-    ///   must take longer than the deadline, with it on arrive within it.
+    /// - the trailing state: A, then B 30 ms after A's publish (bus.js holds B until A's send + 250 ms): with the
+    ///   pump off (negative control) B must take longer than the deadline, with it on arrive within it (trailing()).
     /// What only Ryan's Mac shows (a real SwiftUI close, hours hidden, the screen locked) is MAC_CHECK item 22's.
     private func stepMenuBarHidden() {
         guard let w = window else { return stepLoginItem() }
@@ -1719,30 +1750,86 @@ final class RigSelfTestRunner {
         }
     }
 
-    /// The trailing state, pump off (the negative control) then on. Each: 350 ms quiet (so A goes out at once),
-    /// A, 30 ms, B, then the time until RigBus holds B. Calls back with (off ms, on ms); -1 = never (1.5 s).
-    private func trailing(_ done: @escaping (Double, Double) -> Void) {
+    /// The trailing state, pump off (the negative control) then on (N7 CI follow-up, a09c7b2: the old control waited
+    /// a fixed 350 ms that was not quiet, so bus.js's window had opened before A and B came 176 ms after its send).
+    /// Each run: the pump set (off: RigMenuBar posts nothing and its 250 ms timer stops), one explicit flush (no
+    /// bus.js timer or held state left), a real quiet period (no publish for trailingQuietMs), A, then B 30 ms after
+    /// A's publish was seen here (so bus.js's window is A's own). The measure is B's send minus A's on the page's
+    /// clock (rig.busPublish, menubarProbe 'pubwatch'): bus.js cannot send B before A's send + 250 ms (timers only
+    /// fire late), so the control holds by bus.js's rule, not by a margin of this machine's timing. Calls back with
+    /// each run's info: "ms" (-1: B never came in 1.5 s; -2: no run got its quiet and A's send), "attempts",
+    /// "aLagMs" (A's send after the command), "why" (a failed attempt's reason).
+    private func trailing(_ done: @escaping ([String: Any], [String: Any]) -> Void) {
         let bar = host.menuBar
-        func one(_ a: Double, _ b: Double, pump: Bool, _ next: @escaping (Double) -> Void) {
-            bar.pumpEnabled = pump
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [self] in
-                self.sendMaster(a)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [self] in
-                    let tb: Date = Date()
-                    self.sendMaster(b)
-                    let needle = "\"master\":\(b)"
-                    self.poll(1.5, every: 0.005, { [self] in self.host.bus.lastState?.contains(needle) == true }) {
-                        [self] got in
-                        next(got ? self.ms(since: tb) : -1)
+        js(RigSelfTestScripts.menubarProbe, ["phase": "pubwatch", "since": 0]) { [self] _, _ in
+            trailingRun(base: 21, pump: false, attempt: 1) { [self] off in
+                trailingRun(base: 23, pump: true, attempt: 1) { on in
+                    bar.pumpEnabled = true
+                    done(off, on)
+                }
+            }
+        }
+    }
+
+    /// One trailing run (trailing()). Values in hundredths: A = base + 4 × (attempt − 1), B = A + 1 (off 21/22,
+    /// 25/26, 29/30; on 23/24, 27/28, 31/32: none equal to another's or to hiddenRun's).
+    private func trailingRun(base: Int, pump: Bool, attempt: Int, _ done: @escaping ([String: Any]) -> Void) {
+        let hundredths: Int = base + 4 * (attempt - 1)
+        let a: Double = Double(hundredths) / 100
+        let b: Double = Double(hundredths + 1) / 100
+        let retry: (String) -> Void = { [self] why in
+            if attempt < Self.trailingAttempts {
+                return trailingRun(base: base, pump: pump, attempt: attempt + 1, done)
+            }
+            done(["ms": -2.0, "attempts": attempt, "why": why])
+        }
+        host.menuBar.pumpEnabled = pump
+        js(RigSelfTestScripts.menubarProbe, ["phase": "flush", "since": 0]) { [self] fl, _ in
+            let flushedAt: Double = (fl?["t"] as? NSNumber)?.doubleValue ?? Self.nowMs()
+            let quiet: () -> Bool = { [self] in
+                let lastPub: Double = published.last?.0 ?? 0
+                let since: Double = Self.nowMs() - max(lastPub, flushedAt)
+                return since >= Self.trailingQuietMs
+            }
+            poll(3, every: 0.01, quiet) { [self] gotQuiet in
+                guard gotQuiet else { return retry("no \(Int(Self.trailingQuietMs)) ms without a publish in 3 s") }
+                let aSent: Double = Self.nowMs()
+                sendMaster(a)
+                let needleA = "\"master\":\(a)"
+                let seenA: () -> Bool = { [self] in published.contains { $0.0 >= aSent && $0.1.contains(needleA) } }
+                poll(1, every: 0.002, seenA) { [self] gotA in
+                    guard gotA else { return retry("A's publish not seen in 1 s") }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [self] in
+                        let bSent: Double = Self.nowMs()
+                        sendMaster(b)
+                        let needleB = "\"master\":\(b)"
+                        let seenB: () -> Bool = { [self] in
+                            published.contains { $0.0 >= bSent && $0.1.contains(needleB) }
+                        }
+                        poll(1.5, every: 0.005, seenB) { [self] gotB in
+                            trailingRead(a: a, b: b, aSent: aSent, gotB: gotB, attempt: attempt, retry, done)
+                        }
                     }
                 }
             }
         }
-        one(0.31, 0.32, pump: false) { off in
-            one(0.33, 0.34, pump: true) { on in
-                bar.pumpEnabled = true
-                done(off, on)
+    }
+
+    /// The page's own send times of A and B (menubarProbe 'pubs'), as trailingRun's result.
+    private func trailingRead(a: Double, b: Double, aSent: Double, gotB: Bool, attempt: Int,
+                              _ retry: @escaping (String) -> Void, _ done: @escaping ([String: Any]) -> Void) {
+        js(RigSelfTestScripts.menubarProbe, ["phase": "pubs", "since": aSent - 50]) { pb, _ in
+            let pubs: [[String: Any]] = pb?["pubs"] as? [[String: Any]] ?? []
+            let time: (Double) -> Double? = { v in
+                let hit: [String: Any]? = pubs.first { ($0["master"] as? NSNumber)?.doubleValue == v }
+                return (hit?["t"] as? NSNumber)?.doubleValue
             }
+            guard let tA = time(a) else { return retry("A's send not in the page's rig.busPublish log") }
+            let lag: Double = (max(0, tA - aSent) * 10).rounded() / 10
+            guard gotB else { return done(["ms": -1.0, "attempts": attempt, "aLagMs": lag]) }
+            guard let tB = time(b) else { return retry("B seen here but not in the page's rig.busPublish log") }
+            let ms: Double = ((tB - tA) * 10).rounded() / 10
+            done(["ms": ms, "attempts": attempt, "aLagMs": lag])
         }
     }
 
@@ -1759,8 +1846,8 @@ final class RigSelfTestRunner {
         return (s[i] * 10).rounded() / 10
     }
 
-    private func finishHidden(_ closed: [String: Any], _ ordered: [String: Any], _ off: Double, _ on: Double,
-                              _ power: [String: Any]) {
+    private func finishHidden(_ closed: [String: Any], _ ordered: [String: Any], _ offRun: [String: Any],
+                              _ onRun: [String: Any], _ power: [String: Any]) {
         host.bus.onPublishForTest = nil
         // the runner's own activity back for the rest of the run
         activity = ProcessInfo.processInfo.beginActivity(
@@ -1768,7 +1855,11 @@ final class RigSelfTestRunner {
         host.menuBar.miniBecameVisible(false)
         if let m0 = masterBefore { sendMaster(m0) } // the song as it was
         let deadline: Double = Self.trailingDeadlineMs
-        let trailingInfo: [String: Any] = ["pumpOffMs": off, "pumpOnMs": on, "deadlineMs": deadline]
+        let off: Double = (offRun["ms"] as? Double) ?? -2
+        let on: Double = (onRun["ms"] as? Double) ?? -2
+        let trailingInfo: [String: Any] = ["pumpOffMs": off, "pumpOnMs": on, "deadlineMs": deadline,
+                                           "quietMs": Self.trailingQuietMs, "clock": "page (rig.busPublish)",
+                                           "pumpOff": offRun, "pumpOn": onRun]
         let info: [String: Any] = ["closed": closed, "orderedOut": ordered, "trailing": trailingInfo,
                                    "runnerLatencyCritical": false, "power": power]
         report.set("menubarHidden", info)
@@ -1777,14 +1868,23 @@ final class RigSelfTestRunner {
         let answered: Int = (closed["answered"] as? Int) ?? 0
         let allArrived: Bool = n == Self.hiddenSendsClosed && arrived == n
         let pumpOn: Bool = on >= 0 && on <= deadline
-        let control: Bool = off < 0 || off > deadline // without the pump, B waits for bus.js's own timer
+        // without the pump bus.js sends B at A's send + 250 ms at the earliest, or never (-1); -2: no valid run
+        let offNever: Bool = off == -1
+        let control: Bool = offNever || off > deadline
+        let offAttempts: Int = (offRun["attempts"] as? Int) ?? 0
+        let onAttempts: Int = (onRun["attempts"] as? Int) ?? 0
+        let offText: String = offNever ? "never (1.5 s)" : off == -2 ? "no valid run" : "\(off) ms"
+        let onText: String = on == -1 ? "never (1.5 s)" : on == -2 ? "no valid run" : "\(on) ms"
         let oN: Int = (ordered["sends"] as? Int) ?? 0
         let oArrived: Int = (ordered["arrived"] as? Int) ?? 0
         let d1: String = "window closed: \(arrived)/\(n) commands reached the controller (matched by value), "
             + "\(answered)/\(n) answered with their value; "
-        let d2: String = "trailing state with the pump \(Int(on)) ms (deadline \(Int(deadline))), without "
-            + "\(Int(off)) ms (must be over it); ordered out: \(oArrived)/\(oN) arrived"
-        report.check("menubar-hidden", allArrived && pumpOn && control, d1 + d2)
+        let tries: String = "attempts on \(onAttempts), off \(offAttempts)"
+        let d2: String = "trailing state, A's send to B's on the page's clock: with the pump \(onText) "
+            + "(deadline \(Int(deadline))), without \(offText) (must be over it; \(tries)); "
+            + "ordered out: \(oArrived)/\(oN) arrived"
+        let trailingOk: Bool = pumpOn && control
+        report.check("menubar-hidden", allArrived && trailingOk, d1 + d2)
         let cmd: [String: Double] = closed["commandMs"] as? [String: Double] ?? [:]
         let ans: [String: Double] = closed["answerMs"] as? [String: Double] ?? [:]
         let cmdP95: Double = cmd["p95"] ?? -1

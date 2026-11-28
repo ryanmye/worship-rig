@@ -11351,3 +11351,25 @@ yet: step 8), and nothing loads remote-host.js. With v2 off `/` is the basic pag
   all hostkit 142 / 4350 (was 129 / 3777); node test/unit/remote 96 (was 70 + e2e 1); remote 30/30, remote-full 8/8,
   ui-v6 97/97. The full page today: 20 modules, 433 KB (store.js and its shared/ imports included), detect.html
   1.7 KB; a 600 KB file to a 4 KB receive window streams whole (the out queue stays ≤ ~128 KB).
+
+## N7 CI follow-ups
+
+- **mac-check export** (d8c56f0): `tools/mac/check.sh` exports `build/trayTemplate.png` and `@2x`, which N7's
+  `project.yml` bundles from `../../build`. Without them xcodegen failed spec validation and apple-mac / apple-sim
+  died at xcodegen (df965c3, "0 errors captured"). When xcodegen fails, its own error lines are kept now (a09c7b2).
+  First compile at a09c7b2: WorshipRig-macOS 95 s, WorshipRig-iPad 77 s, 0 errors, 1 warning each.
+- **`menubar-hidden` negative control** (`RigSelfTest.trailing`): at a09c7b2 the pump-off run took 176 ms (must be over
+  200; pump on: 31 ms). The fixed 350 ms wait before A was not quiet. Inferred from bus.js's rule, not observed: a send
+  about 44 ms before A held A, and B went out at that send + 250 ms. The page can also publish on its own (the state
+  carries `memoryMB`, for one). Each run now: the pump set (`RigMenuBar.pumpEnabled` false also stops the popover's 250 ms timer), one
+  explicit `busPump` (no bus.js timer or held state left), 300 ms without a publish, A, then B 30 ms after A's publish
+  is seen. The measure is A's send to B's on the page's clock (menubarProbe `pubwatch` / `pubs` wrap `rig.busPublish`),
+  not Swift's arrival times from B's send. bus.js's rule (a send inside 250 ms of the last one waits for that send + 250
+  ms; timers only fire late) puts B at A + 250 ms at the earliest, so `off > 200 ms` (or never) holds by construction,
+  and the relative fallback (`off − on ≥ 100 ms`) is not needed. A run without its quiet (3 s) or A's send (1 s) is
+  tried again, 3 attempts in all; `menubarHidden.trailing` has each run's ms, attempts and A's lag. The deadline stays
+  200 ms.
+- **check.sh selftest count**: the closing `selftest: FAIL in N s` line was counted as a failed check (a09c7b2: "2
+  required check(s) failed" with one in `failed`). It is no longer counted.
+- **Numbers (Linux, 2026-11-29)**: node `selftest-scripts` 19 (+1: pubwatch / pubs / flush), `test/unit/native-shell`
+  54. The Swift is checked by the next mac-check run.
