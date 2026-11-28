@@ -97,9 +97,8 @@ See `git log -1` on lane-n2 (this commit).
 - [x] S4. core list change review (samples-shape.test.mjs vs the web registry: identical)
 - [x] S5. safety review (paths, revealFile, openDoc, README)
 - [x] S6. Swift review
-- [ ] S7. gates (done on tree 1e4c959: ctest gcc/clang/ASan 96/96, devhost, gates.mjs 6/6; second rebase onto
-      9e58e73: gcc ctest 97/97 done; NEXT: devhost rebuild + devhost Playwright + gates.mjs on the final tree)
-- [ ] S8. report native/docs/reviews/n2-skeptic.md (drafted; GATES_TABLE / TIP_LINE to fill), delete build-n2-asan
+- [x] S7. gates (tree A 1e4c959 and tree B 3e3d2b3; see the report)
+- [x] S8. report native/docs/reviews/n2-skeptic.md; build-n2-asan deleted
 
 ### Findings
 - F1 (merge) 40-samples.js renamed 50-samples.js (remote lane's 40-bus.js). Fixed.

@@ -284,7 +284,27 @@ it. One cost: Settings' render and the controller each trigger a full rescan, as
 
 ## 7. Gates (this box: 2 CPUs, another lane's heavy gates running; one suite at a time)
 
-GATES_TABLE
+Two trees: **A** = 1e4c959 (after the first rebase and every code fix), **B** = 3e3d2b3 (A rebased onto 9e58e73,
+TOUCH; N2's code identical to A, docs only). The build dirs are the lane's (`build-n2-{gcc,clang,asan,dh}`), brought
+up to date incrementally.
+
+| gate | result |
+| --- | --- |
+| ctest g++ Release | A: 96/96. B: 97/97 (TOUCH's new `golden.touch` reports **Skipped**: its references `dyn-range-*` are not rendered in the main checkout's `native/golden/out` on this box, TOUCH's not N2's) |
+| ctest clang++-20 Release (`-Werror` via RigWarnings) | A: 96/96, 0 warnings in the build log |
+| ctest g++ ASan + UBSan (RelWithDebInfo) | A: **96/96**, `unit.core3` included (the builder's tick-gap failure did not recur at load ~2) |
+| goldens | A: the 112 renders of g++, clang++-20 and ASan byte-identical (cmp, 0 differ). Oracle / fixtures: `git diff origin/v2-native...HEAD -- app/js/engine native/golden native/contract` empty; `build-engine-api.mjs --check` up to date |
+| C API abuse under ASan | roots `not json`, `[`, `{}`, `[1,null,…]`, `null`, `["/"]`, `["/proc"]`, a 6000-char path, `"a\u0000b"`, `"\ud800"`, a relative root, 60000-deep `[`, through `samples`, `samples-raw`, `samples-info`, `user-patches-checked`, and `samples-scan` with manifest paths ok / a directory / unwritable / new nested non-ASCII / empty: 0 crashes, 0 sanitizer reports, 0 leaks; a directory target gives `written:false, writeError:"rename …: Is a directory"` and leaves no temp file |
+| parity (node, fixed CLI) | samples main / caps / edge + routes + rescan answer: 5/5; N1 patch parity + bus parity: 10/10 |
+| hostkit doctest | 64 cases / 1407 assertions (round trip now under `#1 50%`) |
+| devhost (build-n2-dh) | A and B: devhost_tests 22/22, ctest 5/5 |
+| devhost Playwright (`RIG_DEVHOST`) | A and B: samples-devhost, **samples-shape** (new), songbank-devhost, engine-bridge/devhost (2), native-midi-devhost: all pass, 0 console errors, 0 HTTP >= 400 |
+| gates.mjs, tree A (clean) | shell-unit PASS 36 s; unit PASS 112 s (781 pass / 0 fail / 16 skip); native-shell PASS 19 s (26/26); settings PASS 166 s (118/118); migration-1x PASS 159 s; ui-core PASS 471 s (96/96) |
+| gates.mjs, tree B (clean, 3e3d2b3bd304) | shell-unit PASS 42 s; unit PASS 142 s (790 / 0 / 16); native-shell PASS 21 s; settings PASS 214 s (119/119); migration-1x PASS 146 s; ui-core **FAIL** first run at load 10-12 (another lane's gates): TAP "got 97" BPM and the knock-on L-31 "97 BPM" width, the same load-timing failure the builder saw; **PASS** on rerun (407 s, 96/96, load ~4) |
+| Swift | tree-sitter-swift 0.7.4: 15 files, 0 ERROR / MISSING nodes (compiled only by CI mac-check) |
+
+Not re-run on tree B: clang and ASan (B changes no N2 code; TOUCH's core files are TOUCH's, already on
+v2-native). build-n2-asan deleted afterwards (disk).
 
 ## Open questions
 
@@ -318,4 +338,5 @@ GATES_TABLE
 
 ## Tip
 
-TIP_LINE
+See the final commit on `lane-n2` (this report). Rebased on origin/v2-native 9e58e73; 0 commits behind at the time of
+writing. Not pushed.
