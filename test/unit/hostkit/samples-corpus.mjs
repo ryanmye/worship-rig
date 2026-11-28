@@ -223,6 +223,20 @@ export function buildSampleTree(dir, variant = 'main') {
       manifest(a, 'Locked', '[{"id":"locked","layers":[{}]}]');
       fs.chmodSync(path.join(a, 'Locked', 'manifest.json'), 0o000);
     }
+    // n2-skeptic F4: a link with a UTF-8 name to a non-UTF-8 folder inside the root, and a root that is a link to a
+    // non-UTF-8 folder: Node's realpath decodes (U+FFFD), so the stat fails and both are skipped, silently
+    const badName = Buffer.concat([Buffer.from('bad2-'), Buffer.from([0xff]), Buffer.from('x')]);
+    fs.mkdirSync(Buffer.concat([Buffer.from(a + '/'), badName]));
+    fs.writeFileSync(Buffer.concat([Buffer.from(a + '/'), badName, Buffer.from('/manifest.json')]),
+      '[{"id":"via-bad","layers":[{}]}]');
+    fs.symlinkSync(badName, path.join(a, 'good link to bad'));
+    const badRoot = Buffer.concat([Buffer.from(path.join(dir, 'R')), Buffer.from([0xfe])]);
+    fs.mkdirSync(Buffer.concat([badRoot, Buffer.from('/P')]), { recursive: true });
+    fs.writeFileSync(Buffer.concat([badRoot, Buffer.from('/P/manifest.json')]), '[{"id":"in-bad-root","layers":[{}]}]');
+    fs.symlinkSync(badRoot, path.join(dir, 'bad root link'));
+    roots.push(path.join(dir, 'bad root link'));
+    // URL-special characters in a pack name and in rels: server.js percent-encodes them, the core gets them as is
+    manifest(a, 'Hash #2 50% ?q', '[{"id":"hash","layers":[{"dir":"p%20q#x?y"},{"files":{"C4":"a%41/b#c.wav"}}]}]');
     fs.mkdirSync(path.join(b, 'Grand Piano'), { recursive: true });  // no manifest here: not a duplicate
     manifest(b, 'Files Pack', '[{"id":"files2","layers":[{}]}]');     // a duplicate of a registered pack
   }

@@ -122,7 +122,10 @@ bool fsRealpath(const std::string &p, std::string *out, FsError *err) {
     if (err) *err = fsError(errno, "realpath", &p);
     return false;
   }
-  *out = r;
+  // fsp.realpath(p) answers a string decoded as UTF-8 (invalid bytes -> U+FFFD), like readdir's names: a link to a
+  // folder whose name is not UTF-8 then fails its stat as in Node (skipped), instead of putting raw bytes into the
+  // JSON (n2-skeptic F4: the shell's JSONSerialization and the core's yyjson would refuse the whole answer / manifest)
+  *out = decodeUtf8(r);
   std::free(r);
   return true;
 }
