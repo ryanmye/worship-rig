@@ -449,7 +449,7 @@ export const BRIDGE = {
         'allNotesOff', 'fadeOutAll', 'noteInput'] },
     { op: 'click', args: { action: "'start'|'stop'|'config'", countIn: 'int?', quietAfter: 'bool?', level: '0..1?',
       record: 'bool?',
-      output: "'main'|'aux'|1..8?", when: 'engine s?' },
+      output: "'main'|'aux'|int?", when: 'engine s?' },  // OUT: int = a pair number 1..8
         reply: 'start {t0, downbeat}|null; stop {wasRunning}; config {output, auxAvailable}',
       maps: ['clickStart', 'clickStop', 'setClick'] },
     // polyphony: T00c / DECISIONS D1 (voices per slot, default 64; echoed by get state)

@@ -1045,6 +1045,60 @@ test('slot: Advanced — pan/transpose/voices/bend/pedal, width/EQ by hasParam, 
   }
 });
 
+test('slot: OUT (D42) Output — none in Chrome; with output pairs it writes slots.<i>.output, names, not-here note',
+  async () => {
+    const t = await page();
+    await fresh(t, 'factory:sunday-pad-piano', 'slot:0');
+    const row = `${t.host} [data-testid="ev2-slot-out-0"]`;
+    try {
+      // the web engine (Chrome): no row at all, so the DOM is as before OUT
+      assert.equal(await t.ev(() => document.querySelectorAll('#view-edit .ev2-out').length), 0);
+      assert.equal(await t.ev(() => window.__rig.controller.outputRouting().available), false);
+      // an engine with output pairs (the 2.0 core on a 4-channel interface): the controller hears it on the next
+      // engine statechange and the row appears under the strip
+      await t.ev(() => {
+        const e = window.__rig.engine;
+        e.outputsAvailable = true;
+        e.outputPairs = () => ({ available: true, channels: 4, pairs: 2, deviceId: 'test-uid' });
+        e.__outs = [];
+        e.setOutputs = (o) => e.__outs.push(o);
+        e.dispatchEvent(new CustomEvent('statechange', { detail: {} }));
+      });
+      await t.until((sel) => !!document.querySelector(sel), row, 8000);
+      assert.ok(await t.ev((sel) => document.querySelector(sel).previousElementSibling
+        ?.classList.contains('ev2-slot-osb'), row));
+      const opts = () => t.ev((sel) => [...document.querySelector(`${sel} select`).options].map((o) => o.textContent),
+        row);
+      assert.deepEqual(await opts(), ['Main', 'Out 3–4', 'Out 5–6 (not on this output)',
+        'Out 7–8 (not on this output)']);
+      const id = (await t.song()).id;
+      await t.page.selectOption(`${row} select`, '2');
+      await t.until((x) => window.__rig.store.getSong(x).patch.slots[0].output === 2, id);
+      await t.until(() => window.__rig.engine.__outs.some((o) => o.slots[0] === 2));
+      assert.match(await t.page.textContent(`${row} .ev2-out-note`), /plays on Out 3–4, with its own effects/);
+      // the interface's name for the pair (Settings) shows in the picker
+      await t.ev(() => window.__rig.store.setOutputName('test-uid', 2, 'Pads to FOH'));
+      await t.until((sel) => [...document.querySelector(`${sel} select`).options]
+        .some((o) => o.textContent === 'Out 3–4: Pads to FOH'), row);
+      // a pair this interface lacks: kept, and said
+      await t.page.selectOption(`${row} select`, '3');
+      await t.until((sel) => document.querySelector(sel).classList.contains('warn'), row);
+      assert.match(await t.page.textContent(`${row} .ev2-out-note`), /no Out 5–6: this sound plays on Main/);
+      await t.page.selectOption(`${row} select`, '1');
+      await t.until((x) => !('output' in window.__rig.store.getSong(x).patch.slots[0]), id);
+      await t.screenshot('slot-output');
+      t.assertNoConsoleErrors();
+    } finally {
+      await t.ev(() => {
+        const e = window.__rig.engine;
+        delete e.outputsAvailable;
+        delete e.outputPairs;
+        delete e.setOutputs;
+        e.dispatchEvent(new CustomEvent('statechange', { detail: {} }));
+      });
+    }
+  });
+
 test('slot: Advanced › Sustain — Release (pedal up) + Pedal hold under the EQ, sentence, store → engine', async () => {
   const t = await page();
   {

@@ -311,6 +311,10 @@ bool Model::setLowResource(bool on) {
 
 std::uint32_t Model::prepare(PatchSpec &&patch) {
   ++stats_.prepares;
+  // INTERFACE-CHANGE(OUT) D42: the FX bank of every pair the new song uses exists before its commit, so the commit's
+  // FX moves (return gains, delay, lofi, master) reach the bank exactly as they reach the primaries
+  for (int i = 0; i < kMaxSlots; ++i)
+    if (const unsigned p = effectivePair(patch.slots[i].output)) provisionBank(p, -1.0);
   return sg_->prepare(std::move(patch), nextToken_++);  // T13: model/song.cpp
 }
 

@@ -6696,7 +6696,7 @@
           "quietAfter": "bool?",
           "level": "0..1?",
           "record": "bool?",
-          "output": "'main'|'aux'|1..8?",
+          "output": "'main'|'aux'|int?",
           "when": "engine s?"
         },
         "reply": "start {t0, downbeat}|null; stop {wasRunning}; config {output, auxAvailable}",

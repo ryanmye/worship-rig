@@ -76,11 +76,12 @@ std::size_t count(const std::string &s, const char *needle) {
 
 /** Two test-voice slots (sine low, saw high) with reverb / delay / chorus sends; `out1` = slot 1's `output` field
  *  ("" = absent). Quiet levels keep the master compressors and the clipper in their linear range. */
+std::string gSends = R"("sends":{"reverb":0.5,"delay":0.4,"chorus":0.3},)";
 std::string patch(const std::string &out0, const std::string &out1) {
   const auto slot = [](const char *id, int lo, int hi, const std::string &out) {
     return std::string(R"({"instrument":{"type":"test","id":")") + id + R"("},"gain":0.12,"pan":0.3,"lowNote":)" +
            std::to_string(lo) + R"(,"highNote":)" + std::to_string(hi) +
-           R"(,"sends":{"reverb":0.5,"delay":0.4,"chorus":0.3},)" +
+           "," + gSends +
            R"("params":{"attack":0.01,"decay":0.1,"sustain":0.7,"release":0.2})" +
            (out.empty() ? "" : R"(,"output":)" + out) + "}";
   };

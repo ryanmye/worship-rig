@@ -763,6 +763,23 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   - Settings › Keyboards & MIDI back on **First**: Rig says it listens to one keyboard and the layer set to the
     other plays from any keyboard (the song is never silent).
   - A song with every layer on Any sounds and holds exactly as before (2.0 without KBD).
+- [ ] 21. **Multiple outputs on your audio interface** (lane OUT, D42; CONTRACT_CHANGES "OUT"). Needs an interface
+  with 4 or more outputs, with something listening to 3–4 (headphones on a monitor out, or a second pair of speakers /
+  a mixer). Settings › Audio › Output = the interface.
+  - Settings › Audio shows **Output names** with one row per extra pair (Out 3–4, Out 5–6, … as many as the
+    interface has). Name Out 3–4 "Pads to FOH"; the Edit pickers then say "Out 3–4: Pads to FOH".
+  - Edit › a pad layer › **Output** = Out 3–4. Hold a chord: the pad comes out of 3–4 only, with its reverb and echo
+    (its tail rings on 3–4 after you let go); the other layers stay on 1–2 with theirs. Rig's own level meter still
+    moves with the pad (it shows the whole mix).
+  - Switch to a song where that layer is on Main while the pad still rings: the old pad's tail stays on 3–4, the new
+    song plays on 1–2. Back again: the pad goes to 3–4 at the switch.
+  - Edit › Drone › **Output** = Out 3–4: the drone moves there with its own reverb.
+  - Settings › Click › Click output: the list shows every pair; pick Out 3–4 (and Out 5–6 if you have it): the click
+    plays there only.
+  - Unplug the interface (or pick the built-in output): everything plays on the Mac's speakers, with one message
+    "This audio output has no Out 3–4…". Plug it back in and pick it: the layer is on 3–4 again.
+  - Activity Monitor: CPU with a layer on 3–4 vs everything on Main (the extra pair costs about one more set of
+    effects; the CONTRACT_CHANGES "OUT" numbers are from the Linux box).
 - [ ] 22. **Menu-bar mode and Open at login** (lane N7; docs/menubar-mode.md "Native side: as built"; CONTRACT_CHANGES
   "N7"). Item 21 is lane OUT's.
   - Settings › Mac › Menu bar shows Menu-bar mode, Menu-bar songs, Low-resource and Open at login (no "mini panel").
