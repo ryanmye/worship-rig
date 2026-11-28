@@ -19,15 +19,17 @@ Worktree /home/claude/wt-n2, branch lane-n2 from origin/v2-native 9f844af. Build
 - [x] 6. JS 40-samples.js + unit tests (fake shell)
 - [x] 7. Swift: RigSamples.swift, RigPaths, RigSchemeHandler, RigHost (launch scan before loadUI), RigInfo; tree-sitter
 - [x] 8. self-test step `samples` (RigSelfTest.swift + its JS probe tested in test/unit/selftest)
-- [ ] 9. Playwright on Chrome + devhost: count, Rescan live, picker "My Samples", a note sounds, bank song with user:
-- [ ] 10. native-shell Playwright: Open folder / Rescan through the shell
-- [ ] 11. docs: CONTRACT_CHANGES "N2", MAC_CHECK step 4/5 + self-test, garageband-import.md, release notes, NATIVE-GAPS
+- [x] 9. Playwright on Chrome + devhost: count, Rescan live, picker "My Samples", a note sounds, bank song with user:
+- [x] 10. native-shell Playwright: Open folder / Rescan through the shell
+- [x] 11. docs: CONTRACT_CHANGES "N2", MAC_CHECK step 4/5 + self-test, garageband-import.md, release notes, NATIVE-GAPS
 - [ ] 12. gates (fixtures, ctest gcc / clang-20 -Werror / ASan, shell-unit, unit, native-shell, settings, ui-core,
       migration-1x, devhost tests)
 - [ ] 13. report below, tip SHA
 
 ## Next step
-9. samples-devhost Playwright (build dir native/core/build-n2-dh has rig-devhost; RIG_DEVHOST=<that>/rig-devhost)
+12. gates: native via `.probe/native-gates.sh` (GATES="clang gcc asan"; log .probe/gates-native.log; marks
+    .probe/gate-<name>.done = the SHA it passed on), then `node tools/cloud/gates.mjs shell-unit,unit,native-shell,
+    settings,ui-core,migration-1x` and the devhost Playwright files with RIG_DEVHOST=native/core/build-n2-dh/rig-devhost.
 
 ## Findings / decisions so far
 - F-core (NATIVE-GAPS Q5, answered): the core's `get instruments` was the static catalogue only, so `user:` samplers
