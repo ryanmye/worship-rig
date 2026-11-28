@@ -11188,3 +11188,68 @@ by default; the v1 basic page is unchanged (30/30 browser suite).
   70 (+ e2e 1). The reviewer's poc4: `cmd nextSong` 4 of 10 at the page (was 10 of 10). governor.test.mjs (real
   timers, NCTL=3, WORK_MS=40): trusted fader ops ok 59, refused 1 (was 20 of 43); timers 1 s late and idle: 25 / 25
   ok (was 6). The fake-clock test of the same case refuses none.
+
+## N7: menu-bar mode and Open at login (native shell)
+
+NATIVE-GAPS §N7 (rows 1c reopen / visibility, 1d menu-bar, bus relay, login item); docs/menubar-mode.md contract v1
+unchanged, its "Native side: as built" section is the reference. Swift unbuilt until CI mac-check.
+
+Files: new `native/apple/Sources/Shared/RigMenuBar.swift`, `RigLoginItem.swift`, `app/js/native-shell/90-menubar.js`,
+`app/js/native-mini/00-mini.js`, `app/js/shared/bus-relay.js`, `test/phase2/mini/fixtures/bus-messages.json`,
+`test/unit/native-shell/menubar.test.mjs`; edited `RigBus.swift`, `RigPower.swift`, `RigApp.swift`,
+`RigAppDelegate.swift`, `RigMenus.swift`, `RigHost.swift`, `RigShellRouter.swift`, `RigSelfTest.swift`,
+`native/apple/project.yml`, `app/js/controller.js` (one branch of `publishState`), tests.
+
+- **`window.rig` (Mac main page only)**: `setMenuBarMode(on)`, `getMenuBarState()`, `setLoginItem(on)`,
+  `onMenuBarState(cb)` (1.x shapes) and new `getLoginItem()` → `{openAtLogin, status}`. `getMenuBarState()` adds
+  `loginItemStatus`; its `trayBounds` is in AppKit coordinates. Non-booleans → `{error:'expected a boolean'}` in JS.
+  Settings › Mac › Menu bar now shows its rows in the native Mac app (the N0 gate: they appear because
+  `rig.setMenuBarMode` exists); the iPad has none of these members.
+- **`__rigShell`** (Swift → page): `menuBarState(text)` on both pages; `busPump()` on the main page;
+  `miniState(json, seq)` and `lastSeq` (diagnostics) in the popover.
+- **`rig.busPublish` reply**: `{ok:true, seq}` (was `{ok:true}`; 1.x answered `{ok, seq}`).
+- **RigBus** (the one hub, REMOTE-FULL §4.16): `seq` counts publishes that differ from the last state; those go to
+  `onLocalState` (status menu, popover). The remote still gets every publish (its Lock self-test relies on that).
+  `localCommand(json)`: `rig_bus_check_command` (4 KB, bus.js's rules), a command carrying `via` refused ("via is set
+  by the relay only"), `openMain` to the shell, the rest to `__rigShell.bus` (the remote's path). JS model:
+  `shared/bus-relay.js` (`checkBusState` / `checkBusCommand` = cap 65536 / 4096 UTF-16 units, JSON, depth 16, bus.js;
+  `createRelay`; `createSeqFilter`).
+- **controller `publishState({immediate: true})`** with an unchanged state now calls `bus.flush()` (sends a held
+  trailing state; nothing when none is held). Before, an unchanged state returned without flushing, so a held
+  trailing send waited on bus.js's timer. The shell's pump calls it that way; for `hello` (which also passes
+  `immediate`) nothing changes: bus.js has already sent the last state and dropped the held one before the
+  controller runs.
+- **Hidden-page throttling (finding 9; CI: 6 of 20 ticks of a 100 ms page timer in 2 s, window ordered out)**:
+  commands go in by evaluateJavaScript; the shell pumps (`busPump`) 50 ms and 300 ms after every local command and
+  every 250 ms while the popover or the status menu is open (`.common` run-loop mode); RigPower reason `menubar` (held
+  while the mode is on) begins the activity with `[.userInitiated, .latencyCritical]` instead of `[.userInitiated]`;
+  `snapshot()` gains `menubar` and `latencyCritical`.
+- **Popover**: NSPopover 320×440, `.transient`, a second WKWebView on `rig://app/mini.html` (main view's data store and
+  scheme handler, `inactiveSchedulingPolicy .none`, its own content controller: only `app/js/native-mini/*.js` and a
+  `rigShell` router for `miniCommand`, `miniLastState`, `getMenuBarState`, `miniClose`; no core handler). Pushes only
+  while shown; the newest on show. `popoverShown` / `popoverHidden` menu ids. Reopen guard 0.3 s after a close.
+- **Status item**: 1.x's template icon (`build/trayTemplate{,@2x}.png`, now bundled by project.yml), the 1.x menu
+  (≤ 12 modes), rebuilt only on a visible change; memory = the app process's phys_footprint rounded to 5 MB.
+- **Window and Dock**: close in menu-bar mode = SwiftUI close + keep running (`keepsRunningWithoutWindow`), a library
+  backup, activation policy `.accessory` while the window is closed; `showMain` (Open Worship Rig, openMain, Dock
+  click, second launch, Rig › Show Worship Rig) restores `.regular` and opens / restores the window. Window ids as 1.x
+  (`windowShown` / `windowHidden` while on, forced on `setMenuBarMode(true)`; `windowFollowDocument` on off;
+  `rig:window-visible` re-sent, forced, on every `setMenuBarMode`: new `RigApp.resendVisible()`).
+  `RigApp.mainWindowClosed()` (new) decides the Dock.
+- **Rig menu**: Show Worship Rig, Open menu-bar panel (1.x ids `showWorshipRig` / `openMenuBarPanel`, macOnly).
+- **Login item**: `SMAppService.mainApp` register / unregister; `requiresApproval` → System Settings › Login Items opens
+  and the call answers an error. Start hidden: `keyAELaunchedAsLogInItem` on the open event, or `--hidden`, with the
+  mode on: the first window is closed once per launch. Mode kept in UserDefaults `rig.menuBarMode.v1`.
+- **Tray hidden (L-30)**: `trayIsHidden(frame, screens)` (none / empty / no screen / not at the screen's top / at its
+  left edge, or `isVisible` false); checks at 0.5 s and 3 s, on screen change, activation and state changes; 1 s hold.
+- **Self-test** (no status item, Dock, login-item or setting writes: `managesApp` / `persist` false): `menubar`,
+  `menubar-tray` (7 frames), `menubar-hidden` (20 commands at 100 ms with the window ordered out: all must arrive and
+  be answered; a trailing state through the pump within 3 s), `menubar-latency` (not required: command p95 ≤ 250 ms,
+  round trip p95 ≤ 300 ms, trailing ≤ 400 ms), `login-item` (not required, read only), `menubar-off`. Adds about
+  5-6 s to the run [E] (budget unchanged, 60 s). The first CI run gives the real latencies (`menubarHidden`).
+- **Numbers (Linux, 2026-11-29)**: `test/unit/native-shell` 53 tests (menubar.test.mjs 9: 14 state and 19 command
+  fixtures through the relay model, the popover script's seq order against `createSeqFilter`, end to end bus.js mini
+  → polyfill → relay → 40-bus.js → bus.js main); `test/unit/selftest/selftest-scripts.test.mjs` 18 (the two new
+  probes); `test/phase1/shell/menubar.test.mjs` 21 (the flush on `immediate`); `test/phase2/native-shell` PASS
+  (Settings › Mac › Menu bar through the shell; a shell without the members keeps the N0 gate); `test/phase2/mini`
+  14/14 + mini-theme 14/14 on the BroadcastChannel path, unchanged; settings PASS. No latency was measured on Linux.
