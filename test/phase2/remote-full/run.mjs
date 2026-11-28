@@ -314,6 +314,21 @@ try {
     await until(() => mac.actions.filter((a) => a === 'panic').length > n, 3000, '⌘. = PANIC on the Mac');
   });
 
+  await T('laptop Settings: Chord charts off takes the chart away and on brings it back (this device’s); a panel’s ✕ '
+    + 'goes back to the stage', async () => {
+    await laptop.click(tid('rf-rail-settings'));
+    await until(() => visible(laptop, tid('rf-panel-settings')), 2000, 'Settings');
+    const mods = () => laptop.evaluate(() => window.__remote.views.perform.sidebar.modules);
+    assert.ok((await mods()).includes('chart'));
+    await laptop.click(tid('rf-set-charts'));
+    await until(async () => !(await mods()).includes('chart'), 3000, 'the chart module gone');
+    assert.equal(mac.store.get().settings.chartView, undefined, 'never sent: the Mac keeps its own');
+    await laptop.click(tid('rf-set-charts'));
+    await until(async () => (await mods()).includes('chart'), 3000, 'back');
+    await laptop.click(tid('rf-panel-close')); // ⌘E twice above left the stage on Play
+    await until(() => laptop.getAttribute(tid('rf'), 'data-module').then((m) => m === 'play'), 2000, 'the stage');
+  });
+
   await T('Edited from: an edit from the laptop shows “Edited from …” on the phone, not on the laptop', async () => {
     const id = curId();
     await laptop.click(tid('rf-rail-notes'));
@@ -437,14 +452,15 @@ try {
     await until(async () => !(await page.isVisible(tid('rf-lock'))), 3000, 'unlocked');
   });
 
-  await T('round 5 B5-2: after a reload (the same device, a new socket and new ids) PANIC runs on the Mac', async () => {
-    const n = mac.actions.filter((a) => a === 'panic').length;
-    await page.click(tid('rf-next')); // an id from the first load…
-    await page.reload();
-    await until(() => text('rf-tier').then((t) => t === 'Control'), 6000, 'back');
-    await page.click(tid('rf-panic')); // …and the reloaded page's first ids
-    await until(() => mac.actions.filter((a) => a === 'panic').length > n, 3000, 'PANIC on the Mac');
-  });
+  await T('round 5 B5-2: after a reload (the same device, a new socket and new ids) PANIC runs on the Mac',
+    async () => {
+      const n = mac.actions.filter((a) => a === 'panic').length;
+      await page.click(tid('rf-next')); // an id from the first load…
+      await page.reload();
+      await until(() => text('rf-tier').then((t) => t === 'Control'), 6000, 'back');
+      await page.click(tid('rf-panic')); // …and the reloaded page's first ids
+      await until(() => mac.actions.filter((a) => a === 'panic').length > n, 3000, 'PANIC on the Mac');
+    });
 
   await T('/basic/ is the D34 page; `/` with the full page on is the detector', async () => {
     const basic = await (await fetch(`${origin}/basic/`)).text();

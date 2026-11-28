@@ -12,7 +12,8 @@
 /** Requests in flight at once: 3 + the WebSocket stays inside the server's 6 per address with room to spare. */
 export const WARM_CONCURRENCY = 3;
 
-const JS_IMPORT_RE = /^\s*(?:import|export)\b[^;]*?\bfrom\s*['"](\.{1,2}\/[^'"]+)['"]|^\s*import\s*['"](\.{1,2}\/[^'"]+)['"]/gm;
+const JS_IMPORT_RE = new RegExp(String.raw`^\s*(?:import|export)\b[^;]*?\bfrom\s*['"](\.{1,2}\/[^'"]+)['"]`
+  + String.raw`|^\s*import\s*['"](\.{1,2}\/[^'"]+)['"]`, 'gm');
 const CSS_IMPORT_RE = /@import\s+url\(\s*['"]?([^'")]+)['"]?\s*\)/g;
 
 /**

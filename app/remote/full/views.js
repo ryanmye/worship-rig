@@ -171,13 +171,26 @@ export async function mountViews(els, o) {
   // a phone shows the chart as a module of its own (layout.js), i.e. in the sidebar: the v6 default (the stage,
   // UI6-U7b decision a) would put it where Play is. Only while this device never chose (a choice is kept).
   if (o.phone && !readStoredPrefs().placement) writeStoredPrefs({ placement: 'side' });
-  if (store.get().settings.chartView !== false) {
+  // Chord charts on / off is this device's (chartView is device-local, R13): the chart follows it at once, as main.js
+  // applyChartView does on the Mac (the remote mounts the chart itself rather than through the Mac's lazy stub)
+  let chartOn = null;
+  function applyChart(st) {
+    const on = st.settings.chartView !== false;
+    if (on === chartOn) return;
+    chartOn = on;
+    if (!on) {
+      chart?.destroy();
+      chart = null;
+      return;
+    }
     try {
       chart = mountChartV6(ctx, perform.chartMounts);
     } catch (err) {
       console.warn('[remote] the chart did not mount', err);
     }
   }
+  applyChart(store.get());
+  const offChart = store.subscribe((st) => applyChart(st));
   applyView(store.get().settings.view === 'edit' && trusted() ? 'edit' : 'perform');
 
   return {
@@ -198,6 +211,7 @@ export async function mountViews(els, o) {
       if (!trusted() && store.get().settings.view === 'edit') setView('perform');
     },
     destroy() {
+      offChart();
       chart?.destroy();
       edit?.destroy?.();
       perform?.destroy();

@@ -13,7 +13,8 @@
 // set puts the Mac's value back (ack.ret.value), a refused helper asks for a fresh snapshot. A seq gap asks for one.
 // Lock overlay (§4.3): for a trusted device the views see performLock:false (trusted works under Lock, D49); the
 // header shows the Mac's real Lock (rawLocked()). A control device's views see performLock:true (their read-only
-// look), its mirror is read-only (setReadOnly) and every write is refused with 'not-trusted'. Pure (no DOM): node tests drive it with a fake link.
+// look), its mirror is read-only (setReadOnly) and every write is refused with 'not-trusted'. Pure (no DOM): node
+// tests drive it with a fake link.
 import { createStore, memoryStorage, STORAGE_KEY, DEVICE_LOCAL_SETTINGS, isTrialId } from '../../js/store.js';
 import { setPathError, HELPERS, MAC_ONLY_HELPERS, NAV_SETTINGS, checkArgs } from '../../js/shared/remote-ops.js';
 

@@ -1,6 +1,6 @@
 // The full remote's own panels (D49; REMOTE-FULL §3.3, §3.8, §3.9, §9 steps 6–7): Notes, Record and Settings, beside
-// the Device panel shell.js draws. These are rows only a remote has, or Mac rows the remote gets per §3.9, so they are the
-// remote's own small cards rather than the Mac's Settings view (views/settings.js reaches the Mac's audio devices,
+// the Device panel shell.js draws. These are rows only a remote has, or Mac rows the remote gets per §3.9, so they are
+// the remote's own small cards rather than the Mac's Settings view (views/settings.js reaches the Mac's audio devices,
 // MIDI, folders, backups, /api/health and the native shell nearly everywhere; §3.9 leaves a remote ten rows of it):
 // - Notes (§3.3 "write notes", trusted; read for every device, O2): the current song's notes in a text box. The v6
 //   sidebar's Notes module only reads them (the Mac writes them in Edit › Song), and Ryan wants to write notes from a
@@ -188,7 +188,9 @@ export function mountPanels(o) {
     notesArea.disabled = !cur;
     const path = `songs.${notesId}.notes`;
     const waiting = notesId && (store.inflight().includes(path) || store.pending(path));
-    if (!trusted()) notesState.textContent = 'Read-only: ask at the Mac for full access to write notes.';
+    const readOnly = 'Read-only: ask at the Mac for full access to write notes.';
+    if (!trusted()) notesState.textContent = readOnly;
+    else if (notesState.textContent === readOnly) notesState.textContent = '';
     else if (!waiting && notesState.textContent === 'Saving…') notesState.textContent = 'Saved on the Mac.';
   }
 

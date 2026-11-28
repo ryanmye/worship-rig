@@ -1,8 +1,8 @@
 // The full remote's layouts (D49; native/docs/lanes/REMOTE-FULL.md §4.13, §9 step 7): the module switcher (Ryan: "a
 // selection menu to jump around to control different things") over the mounted v6 views. No view is forked (R11):
 // a module is a place in the mounted views (the v6 Perform's stage, one of its sidebar modules, the v6 Edit, the Song
-// bank browser) or one of the remote's own panels (Notes, Record, Settings, Device), and remote.css shows one region at a
-// time on a phone from `data-module` on the root.
+// bank browser) or one of the remote's own panels (Notes, Record, Settings, Device), and remote.css shows one region
+// at a time on a phone from `data-module` on the root.
 // - Phone (< 700 px): a bottom tab bar Play · Setlist · Chart · Edit · More; More lists the rest.
 // - Tablet (700–1099 px) and laptop (≥ 1100 px): the v6 layout as on the Mac (iPad CSS on a tablet), plus a slim
 //   left rail of every module; a sidebar module opens in the v6 sidebar.
@@ -132,6 +132,11 @@ export function mountLayout(o) {
   // phone Edit: the friendly subset first, "More…" for the whole panel (§4.13)
   const depthBtn = h('button.rf-btn.rf-depth', { type: 'button', 'data-testid': 'rf-edit-more',
     onclick: () => setDepth(depth === 'friendly' ? 'full' : 'friendly') });
+  // tablet / laptop: a remote panel is a card over the stage; Close goes back to the module before it
+  let lastStage = 'play';
+  const closeBtn = h('button.rf-btn.rf-panel-close', { type: 'button', 'data-testid': 'rf-panel-close',
+    'aria-label': 'Close', text: '✕', onclick: () => select(lastStage) });
+  shell.els.panels.prepend(closeBtn);
   const hideStyle = h('style', { 'data-rf-hidden': '' });
   hideStyle.textContent = hiddenCss();
   document.head.append(hideStyle);
@@ -181,6 +186,7 @@ export function mountLayout(o) {
       if (m.bank && !views.openBank({})) return false;
     }
     if (m.panel) o.panels.show(m.panel);
+    else lastStage = id;
     module = id;
     try {
       win.localStorage.setItem(MODULE_KEY, id);
@@ -307,6 +313,15 @@ export function mountLayout(o) {
     attach(v) {
       views = v;
       if (!select(module)) select('play');
+      // the Song bank closed itself (its ✕, Esc, Try it): Play again rather than an empty stage
+      const board = v.perform?.el?.querySelector('.v6-board');
+      if (board && typeof MutationObserver === 'function') {
+        const mo = new MutationObserver(() => {
+          if (module === 'bank' && !board.classList.contains('bank-open')) select('play');
+        });
+        mo.observe(board, { attributes: true, attributeFilter: ['class'] });
+        offs.push(() => mo.disconnect());
+      }
     },
     /** Perform / Edit switched inside the views (a strip's ⋯ › Edit, Edit's Perform button): follow it. */
     onView(name) {
@@ -331,6 +346,7 @@ export function mountLayout(o) {
       tabs.remove();
       sheet.remove();
       depthBtn.remove();
+      closeBtn.remove();
     },
   };
 }

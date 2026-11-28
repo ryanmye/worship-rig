@@ -1,6 +1,7 @@
 /* The full remote's page (D49; REMOTE-FULL §4.13). Loaded after the Mac's styles.css and the v6 sheets (views.js links
    them before this one), so these rules win ties. Colours are the theme's tokens (the remote follows its own theme,
-   theme.js), with Classic's values as fallbacks. light-dark() and nesting are the page's floor anyway (O3: Safari 17.5).
+   theme.js), with Classic's values as fallbacks. light-dark() and nesting are the page's floor anyway (O3: Safari
+   17.5).
    Layouts (layout.js sets .rf[data-layout] and [data-module] / [data-place]):
    - phone (< 700 px): header · one module · bottom tab bar; a module is a region of the mounted v6 views
      (the stage, one sidebar module, Edit, the Song bank) or one of the remote's panels;
@@ -86,7 +87,8 @@ body {
   letter-spacing: 0.2em; border-radius: 10px; border: 1px solid var(--rf-line); background: var(--rf-bg);
   color: var(--rf-text); user-select: text; -webkit-user-select: text;
 }
-.rf-hint, .rf-pair-note, .rf-check, .rf-edited, .rf-tiertext { margin: 10px 0 0; color: var(--rf-dim); min-height: 1.2em; }
+.rf-hint, .rf-pair-note, .rf-check, .rf-edited, .rf-tiertext { margin: 10px 0 0; color: var(--rf-dim);
+  min-height: 1.2em; }
 .rf-check { color: var(--rf-brass); font-weight: 600; }
 .rf-foot { margin: 16px 0 0; font-size: 14px; }
 .rf-foot a { color: var(--rf-dim); }
@@ -132,8 +134,8 @@ body {
 .rf .v6.v6-perform > .v6-start { display: none !important; }
 
 /* ---- module switcher: tab bar (phone), More sheet, rail (tablet, laptop) */
-.rf-tabs { grid-area: tabs; display: none; z-index: 60; background: var(--rf-card); border-top: 1px solid var(--rf-line);
-  padding: 0 4px env(safe-area-inset-bottom); }
+.rf-tabs { grid-area: tabs; display: none; z-index: 60; background: var(--rf-card);
+  border-top: 1px solid var(--rf-line); padding: 0 4px env(safe-area-inset-bottom); }
 .rf-tab, .rf-rail-b, .rf-more-item {
   border: 0; background: transparent; color: var(--rf-dim); font: inherit; cursor: pointer; touch-action: manipulation;
 }
@@ -153,12 +155,14 @@ body {
 .rf-more-item:active { background: var(--rf-bg); }
 .rf-rail { grid-area: rail; display: none; flex-direction: column; gap: 2px; padding: 8px 4px; overflow-y: auto;
   width: var(--rf-rail); background: var(--rf-card); border-right: 1px solid var(--rf-line); z-index: 30; }
-.rf-rail-b { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px; border-radius: 10px;
-  font-size: 11px; }
+.rf-rail-b { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px;
+  border-radius: 10px; font-size: 11px; }
 .rf-rail-b:hover { background: var(--rf-bg); }
-.rf-depth { position: fixed; z-index: 55; right: 12px; bottom: calc(var(--rf-tabs) + 12px + env(safe-area-inset-bottom));
-  min-height: 40px; box-shadow: 0 6px 18px #0008; }
+.rf-depth { position: fixed; z-index: 55; right: 12px;
+  bottom: calc(var(--rf-tabs) + 12px + env(safe-area-inset-bottom)); min-height: 40px; box-shadow: 0 6px 18px #0008; }
 .rf-depth[hidden] { display: none; }
+.rf-panel-close { display: none; position: sticky; top: 10px; float: right; z-index: 2; min-width: 44px;
+  margin: 10px 0 0 8px; }
 
 /* ================================================================== phone (< 700 px) */
 .rf[data-layout="phone"] {
@@ -219,5 +223,6 @@ body {
   /* the remote's panels: a card beside the rail, over the stage */
   & .rf-panels { inset: 0 auto 0 0; width: min(560px, 100%); border-right: 1px solid var(--rf-line);
     box-shadow: 12px 0 40px #0007; }
+  & .rf-panel-close { display: block; }
   & .v6.v6-perform { min-width: 0; }
 }
