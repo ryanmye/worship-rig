@@ -13,6 +13,8 @@ TEST_SUITE("version") {
     REQUIRE(f.good());
     std::string v;
     std::getline(f, v);
+    // CMake strips the line too (string(STRIP)): a CRLF checkout on Windows must not fail here
+    while (!v.empty() && (v.back() == '\r' || v.back() == ' ' || v.back() == '\t')) v.pop_back();
     REQUIRE(!v.empty());
     const std::string s = rig_version_string();
     const std::string head = "worship-rig-core " + v + " (";

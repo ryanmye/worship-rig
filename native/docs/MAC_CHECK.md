@@ -505,8 +505,8 @@ Prepared on lane-n10 (UNVERIFIED until it runs on GitHub; actionlint + shellchec
   `workflow_dispatch` can't be filtered by tag. A branch dispatch is still a dry run. A 2.x tag, by any event, builds
   and publishes no Electron app.
 - `release-native.yml` (the native app) runs on a `v2.*` tag push, on a `v2-native` push that changes the release
-  files (`release-native.yml`, `package-release.sh`, `tools/release/`), and on `workflow_dispatch` (inputs `publish`,
-  `latest`, both off by default). Jobs:
+  files (`release-native.yml`, `package-release.sh`, `stage-licenses.sh`, `native/VERSION`, `tools/release/`), and
+  on `workflow_dispatch` (inputs `publish`, `latest`, both off by default). Jobs:
   - `mac` (macos-15): `brew install xcodegen ninja`; `native/VERSION` must equal `project.yml` `MARKETING_VERSION`,
     and on a tag the tag (minus `v` and any `-pre`) must equal both (lane small2); step 2's `package-release.sh
     --clean`, which also fails unless `Resources/Licenses` holds LICENSE, LICENSES.md and every shipped third-party
