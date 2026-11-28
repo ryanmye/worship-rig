@@ -11146,8 +11146,11 @@ S3-1 is fixed), on lane-busv2-fix3 from cf5622f. Still off by default; the basic
   restartAudio, record (2/s, burst 4 per device). remote-host: `BUDGET` is now per device 100 ms/s (burst 200),
   trusted pool 200 ms/s (burst 400), control pool 50 ms/s (burst 100); `SERIAL_ACTIONS` (the song changes plus
   restartAudio, record, tryBankSong, keepTrial, backFromTrial) are one in flight per device until the promise
-  settles; `LAG_TICK_MS` 100 / `LAG_MAX_MS` 50: while remote messages arrive a tick measures timer lateness, and
-  non-PANIC remote work is refused 'rate-limited' while it is over 50 ms.
+  settles, and each costs at least `SERIAL_MIN_MS` 40 of the budget (its work between awaits can't be timed);
+  `LAG_TICK_MS` 100 / `LAG_MAX_MS` 50: while remote messages arrive a tick measures timer lateness, and non-PANIC
+  remote work is refused 'rate-limited' while it is over 50 ms. The reviewer's PoCs: with a 12 ms re-render, 8
+  control phones at 10 Next/s leave a trusted device's fader edits 100 / 100 ok (was 52 refused); 40 sequential
+  selectSong with 20 ms of async work: 8 run in a simulated second (was 40).
 - **v1 PANIC allowance** (N3-1): only for a payload with `"cmd":"panic"` and no `"t"`. **PANIC lane** (N3-2): only
   for PANICs the gate passes (all of them, with S3-1).
 - **Connections** (N3-4): `Server::kOverflow` 2: with the caps full, a socket from a trusted device's bound address
@@ -11162,4 +11165,4 @@ S3-1 is fixed), on lane-busv2-fix3 from cf5622f. Still off by default; the basic
 - N3-6 (a lockout by eight connected v2 devices that re-pair after each Remove): documented in REMOTE-FULL, not
   built.
 - Numbers (Linux, g++ release): hostkit-remote-v2-review3 6 cases / 272 assertions; all hostkit 126 / 3635; node
-  test/unit/remote 66 (+ e2e 1).
+  test/unit/remote 67 (+ e2e 1).
