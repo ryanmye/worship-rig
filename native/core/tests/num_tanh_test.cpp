@@ -3,8 +3,9 @@
 // tests/num_math_test.cpp's Chromium vectors depend on them. This pins a digest of rig::js::tanh over a fixed input
 // set (every 16th high word of the non-trivial domain, both signs, plus random bit patterns), measured on the
 // previous port: before it was deleted, a transient case here found 0 of 384,239,887 inputs (every high word)
-// different between the two files (lane small2, LANE.md). Any change to a single output bit changes the digest. Runs
-// on every ctest platform (Linux g++ / clang, macOS arm64 in CI), so it also checks the explicit-fma port's bits there.
+// different between the two files (src/num/README.md, CONTRACT_CHANGES "small2"). Any change to a single output bit
+// changes the digest. Runs on every ctest platform (Linux g++ / clang, macOS arm64 in CI), so it also checks the
+// explicit-fma port's bits there.
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
