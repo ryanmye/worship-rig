@@ -1,0 +1,307 @@
+// Bus v2's pure pieces (D49; REMOTE-FULL §4.7, §4.9, §4.10): message parsing and the tier / Lock gate, names, the
+// device registry and trust machine (fake clock and RNG), rate buckets, the feed (snapshot cache + patch ring).
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "doctest.h"
+#include "remote_v2.h"
+
+using namespace rig::hostkit::remote::v2;
+
+namespace {
+
+struct Clock {
+  std::int64_t t = 1000000;
+  std::uint8_t r = 0;
+  Registry::NowMs now() {
+    return [this] { return t; };
+  }
+  Registry::Random rnd() {
+    return [this](std::uint8_t *p, std::size_t n) {
+      for (std::size_t i = 0; i < n; ++i) p[i] = r++;
+    };
+  }
+};
+
+}  // namespace
+
+TEST_SUITE("hostkit-remote-v2") {
+  TEST_CASE("parseMessage: kinds, ids, fields; malformed is Bad") {
+    Message m = parseMessage(R"({"t":"hello","v":2,"have":812,"name":"Ryan's iPhone"})");
+    CHECK(m.kind == Kind::Hello);
+    REQUIRE(m.have.has_value());
+    CHECK(*m.have == 812);
+    CHECK(m.name == "Ryan's iPhone");
+    CHECK(parseMessage(R"({"t":"hello"})").kind == Kind::Hello);
+    CHECK(!parseMessage(R"({"t":"hello","have":null})").have.has_value());
+    CHECK(parseMessage(R"({"t":"hello","have":-1})").kind == Kind::Bad);
+    CHECK(parseMessage(R"({"t":"hello","have":1.5})").kind == Kind::Bad);
+    m = parseMessage(R"({"t":"cmd","id":"c44","cmd":"panic"})");
+    CHECK(m.kind == Kind::Cmd);
+    CHECK(m.id == "c44");
+    CHECK(m.cmd == "panic");
+    CHECK(parseMessage(R"({"t":"cmd","id":"bad id","cmd":"panic"})").id.empty());
+    CHECK(parseMessage(R"({"t":"cmd","cmd":3})").kind == Kind::Bad);
+    CHECK(parseMessage(R"({"t":"get","id":"g","what":"snapshot"})").what == "snapshot");
+    m = parseMessage(R"({"t":"trust","want":true})");
+    CHECK(m.kind == Kind::Trust);
+    CHECK(m.want);
+    CHECK(parseMessage(R"({"t":"trust","want":1})").kind == Kind::Bad);
+    m = parseMessage(R"({"t":"sub","meters":{"slots":[0,3,3],"out":true,"rta":false}})");
+    CHECK(m.kind == Kind::Sub);
+    CHECK(m.slots == 0b1001u);
+    CHECK(m.out);
+    CHECK(!m.rta);
+    CHECK(parseMessage(R"({"t":"sub","meters":null})").kind == Kind::Sub);
+    CHECK(parseMessage(R"({"t":"sub","meters":{"slots":[16]}})").kind == Kind::Bad);
+    CHECK(parseMessage(R"({"t":"sub","meters":{"slots":"x"}})").kind == Kind::Bad);
+    CHECK(parseMessage(R"({"t":"sub","meters":[]})").kind == Kind::Bad);
+    CHECK(parseMessage(R"({"t":"op","id":"c41","op":"set","path":"songs.x.name","value":"y"})").kind == Kind::Op);
+    CHECK(parseMessage(R"({"t":"act","id":"c43","fn":"scenes.next","args":[]})").kind == Kind::Act);
+    CHECK(parseMessage(R"({"t":"ping"})").kind == Kind::Ping);
+    for (const char *bad : {"", "null", "[]", "{}", R"({"t":3})", R"({"t":"allow","device":"d1"})", "{\"t\":\"op\"",
+                            R"({"t":"tier","tier":"trusted"})"}) {
+      CHECK_MESSAGE(parseMessage(bad).kind == Kind::Bad, bad);
+    }
+    std::string deep = "{\"t\":\"op\",\"v\":";
+    for (int i = 0; i < 70; ++i) deep += "[";
+    for (int i = 0; i < 70; ++i) deep += "]";
+    CHECK(parseMessage(deep + "}").kind == Kind::Bad);
+  }
+
+  TEST_CASE("gate: control may not op / act; under Lock only PANIC; trusted passes both") {
+    auto g = [](Tier t, const char *json, bool locked) {
+      auto r = gate(t, parseMessage(json), locked);
+      return r ? *r : std::string("ok");
+    };
+    CHECK(g(Tier::Control, R"({"t":"op","op":"set"})", false) == "not-trusted");
+    CHECK(g(Tier::Control, R"({"t":"act","fn":"go"})", false) == "not-trusted");
+    CHECK(g(Tier::Control, R"({"t":"cmd","cmd":"nextSong"})", false) == "ok");
+    CHECK(g(Tier::Control, R"({"t":"cmd","cmd":"nextSong"})", true) == "locked");
+    CHECK(g(Tier::Control, R"({"t":"cmd","cmd":"panic"})", true) == "ok");
+    CHECK(g(Tier::Control, R"({"t":"get","what":"snapshot"})", true) == "ok");
+    CHECK(g(Tier::Control, R"({"t":"trust","want":true})", true) == "ok");
+    CHECK(g(Tier::Control, R"({"t":"sub","meters":{"out":true}})", true) == "ok");
+    CHECK(g(Tier::Trusted, R"({"t":"op","op":"set"})", true) == "ok");
+    CHECK(g(Tier::Trusted, R"({"t":"cmd","cmd":"nextSong"})", true) == "ok");
+    CHECK(g(Tier::Trusted, R"({"t":"nope"})", false) == "invalid");
+  }
+
+  TEST_CASE("cleanName: control / bidi characters dropped, cut, trimmed, default from the User-Agent") {
+    CHECK(cleanName("Ryan's iPhone", "") == "Ryan's iPhone");
+    CHECK(cleanName("  a\x01\x1b[31mb\x7f  ", "") == "a[31mb");
+    CHECK(cleanName("x\xE2\x80\xAEgnp.exe", "") == "xgnp.exe");  // U+202E RIGHT-TO-LEFT OVERRIDE
+    CHECK(cleanName(std::string(100, 'n'), "") == std::string(40, 'n'));
+    CHECK(cleanName("\xF0\x9F\x8E\xB9 Keys", "") == "\xF0\x9F\x8E\xB9 Keys");
+    CHECK(cleanName("", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X)") == "iPhone");
+    CHECK(cleanName("", "Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X)") == "iPad");
+    CHECK(cleanName("   ", "Mozilla/5.0 (Linux; Android 14)") == "Android");
+    CHECK(cleanName("", "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5)") == "Mac");
+    CHECK(cleanName("", "Mozilla/5.0 (Windows NT 10.0)") == "Windows");
+    CHECK(cleanName("", "") == "Browser");
+    CHECK(cleanName("\xff\xfe", "") == "\xEF\xBF\xBD\xEF\xBF\xBD");  // invalid bytes → U+FFFD, kept
+  }
+
+  TEST_CASE("registry: hello registers, binds the pairing address, unique names") {
+    Clock c;
+    Registry r(V2Limits{}, c.now(), c.rnd());
+    std::string err;
+    Device *a = r.hello("tokA", "192.168.1.5", "192.168.1.5", "iPhone", &err);
+    REQUIRE(a);
+    CHECK(a->id == "d1");
+    CHECK(a->tier == Tier::Control);
+    Device *b = r.hello("tokB", "192.168.1.6", "", "iPhone", &err);
+    REQUIRE(b);
+    CHECK(b->id == "d2");
+    CHECK(b->name == "iPhone #2");
+    CHECK(b->bindKey == "192.168.1.6");
+    // the same token from another address: refused (pair again, O4)
+    CHECK(r.hello("tokA", "192.168.1.9", "192.168.1.5", "iPhone", &err) == nullptr);
+    CHECK(err == "address-changed");
+    // a first hello from somewhere else than the pairing
+    err.clear();
+    CHECK(r.hello("tokC", "10.0.0.2", "10.0.0.1", "Laptop", &err) == nullptr);
+    CHECK(err == "address-changed");
+    // a renamed hello keeps the id
+    Device *a2 = r.hello("tokA", "192.168.1.5", "192.168.1.5", "Ryan's iPhone", &err);
+    REQUIRE(a2);
+    CHECK(a2->id == "d1");
+    CHECK(a2->name == "Ryan's iPhone");
+    CHECK(r.size() == 2);
+    CHECK(r.byId("d2")->token == "tokB");
+    CHECK(r.byToken("tokA")->id == "d1");
+  }
+
+  TEST_CASE("trust machine: request → pending with a check number → allow → trusted; expiry, deny, drop, remove") {
+    Clock c;
+    V2Limits lim;
+    Registry r(lim, c.now(), c.rnd());
+    std::string err;
+    Device *d = r.hello("tokA", "192.168.1.5", "192.168.1.5", "iPhone", &err);
+    REQUIRE(d);
+    CHECK_FALSE(r.allow("d1"));  // nothing pending: Allow does nothing
+    const auto v0 = r.version();
+    const int check = r.requestTrust(*d);
+    CHECK(check >= 10);
+    CHECK(check <= 99);
+    CHECK(r.version() != v0);
+    CHECK(r.requestTrust(*d) == check);  // one request at a time: the same number
+    auto p = r.pending();
+    REQUIRE(p);
+    CHECK(p->device == "d1");
+    CHECK(p->check == check);
+    CHECK(p->msLeft == lim.trustPendingMs);
+    CHECK(r.devicesJson().find("\"check\":" + std::to_string(check)) != std::string::npos);
+    CHECK(d->tier == Tier::Control);
+    CHECK_FALSE(r.allow("d2"));
+    CHECK(r.allow("d1"));
+    CHECK(d->tier == Tier::Trusted);
+    CHECK(!r.pending());
+    CHECK(r.requestTrust(*d) == 0);  // already trusted
+    CHECK(r.devicesJson().find("\"tier\":\"trusted\"") != std::string::npos);
+    // drop to control (the device, or "Make control")
+    CHECK(r.setControl("d1"));
+    CHECK(d->tier == Tier::Control);
+    CHECK_FALSE(r.setControl("d1"));
+    // expiry: Allow after 2 min does nothing
+    const int c2 = r.requestTrust(*d);
+    CHECK(c2 >= 10);
+    c.t += lim.trustPendingMs;
+    CHECK(!r.pending());
+    CHECK_FALSE(r.allow("d1"));
+    const auto gone = r.expire();
+    REQUIRE(gone.size() == 1);
+    CHECK(gone[0] == "d1");
+    CHECK(r.expire().empty());
+    // deny
+    r.requestTrust(*d);
+    CHECK(r.deny("d1"));
+    CHECK_FALSE(r.allow("d1"));
+    CHECK(d->tier == Tier::Control);
+    // the device drops a pending request
+    r.requestTrust(*d);
+    r.dropTrust(*d);
+    CHECK(!r.pending());
+    // remove
+    r.requestTrust(*d);
+    r.allow("d1");
+    CHECK(r.remove("d1") == "tokA");
+    CHECK(r.remove("d1").empty());
+    CHECK(r.size() == 0);
+    // a new pairing of the same phone starts at control
+    Device *n = r.hello("tokA2", "192.168.1.5", "192.168.1.5", "iPhone", &err);
+    REQUIRE(n);
+    CHECK(n->tier == Tier::Control);
+    CHECK(n->id == "d2");
+  }
+
+  TEST_CASE("registry prune and clear end trust with the token") {
+    Clock c;
+    Registry r(V2Limits{}, c.now(), c.rnd());
+    std::string err;
+    Device *a = r.hello("tokA", "192.168.1.5", "", "A", &err);
+    r.hello("tokB", "192.168.1.6", "", "B", &err);
+    r.requestTrust(*a);
+    r.allow("d1");
+    r.prune([](const std::string &t) { return t == "tokB"; });
+    CHECK(r.size() == 1);
+    CHECK(r.byToken("tokA") == nullptr);
+    r.clear();
+    CHECK(r.size() == 0);
+  }
+
+  TEST_CASE("buckets: burst then rate") {
+    Clock c;
+    Registry r(V2Limits{}, c.now(), c.rnd());
+    Bucket b;
+    int n = 0;
+    while (r.take(b, 10, 20)) ++n;
+    CHECK(n == 20);
+    c.t += 100;
+    CHECK(r.take(b, 10, 20));
+    CHECK_FALSE(r.take(b, 10, 20));
+    Bucket snap;
+    CHECK(r.take(snap, 0.2, 1));
+    CHECK_FALSE(r.take(snap, 0.2, 1));
+    c.t += 5000;
+    CHECK(r.take(snap, 0.2, 1));
+  }
+
+  TEST_CASE("feed: classify page messages") {
+    Feed f;
+    auto t = [&](const std::string &j) { return f.classify(j).type; };
+    CHECK(t(R"({"t":"snap","seq":5,"lib":{}})") == Feed::Type::Snap);
+    CHECK(t(R"({"t":"patch","seq":6,"set":[],"del":[]})") == Feed::Type::Patch);
+    CHECK(f.classify(R"({"t":"patch","seq":6})").seq == 6);
+    CHECK(t(R"({"t":"patch","set":[]})") == Feed::Type::Bad);
+    CHECK(t(R"({"t":"patch","seq":-1})") == Feed::Type::Bad);
+    CHECK(t(R"({"t":"ctl","seq":6})") == Feed::Type::Ctl);
+    CHECK(t(R"({"t":"ev","type":"warn"})") == Feed::Type::Ev);
+    CHECK(t(R"({"t":"m","o":[1,2]})") == Feed::Type::Meter);
+    CHECK(t(R"({"t":"m","x":")" + std::string(5000, 'a') + "\"}") == Feed::Type::Bad);
+    CHECK(t(R"({"t":"ack","id":"x","ok":true})") == Feed::Type::Bad);
+    CHECK(t("[1]") == Feed::Type::Bad);
+    CHECK(t(R"({"t":"ev","x":")" + std::string(600 * 1024, 'a') + "\"}") == Feed::Type::Bad);
+  }
+
+  TEST_CASE("feed: patch ring catch-up, gaps, the snapshot base") {
+    V2Limits lim;
+    lim.ringPatches = 4;
+    lim.ringBytes = 1000;
+    Feed f(lim);
+    CHECK(!f.after(0));
+    CHECK(f.snapshot() == nullptr);
+    f.setSnapshot(10, "S10");
+    REQUIRE(f.snapshot());
+    CHECK(f.latest() == 10);
+    CHECK(f.after(10)->empty());
+    for (std::uint64_t s = 11; s <= 13; ++s) f.addPatch(s, "P" + std::to_string(s));
+    auto a = f.after(11);
+    REQUIRE(a);
+    REQUIRE(a->size() == 2);
+    CHECK(*(*a)[0] == "P12");
+    CHECK(*(*a)[1] == "P13");
+    CHECK(f.after(10)->size() == 3);
+    CHECK(!f.after(9));   // before the ring: needs the snapshot
+    CHECK(!f.after(14));  // ahead (an old page's seq): needs the snapshot
+    CHECK(f.snapshot());  // still a base: patches 11..13 are all here
+    f.addPatch(14, "P14");
+    f.addPatch(15, "P15");  // ring holds 12..15: 11 (after the snapshot) is gone
+    CHECK(f.snapshot() == nullptr);
+    CHECK(f.after(11)->size() == 4);
+    CHECK(!f.after(10));
+    // a reloaded page: seq starts over → the ring starts over
+    f.addPatch(1, "Q1");
+    CHECK(f.latest() == 1);
+    CHECK(f.ringSize() == 1);
+    CHECK(!f.after(15));
+    CHECK(f.after(0)->size() == 1);
+    // a snapshot older than the ring's start is no base
+    f.addPatch(2, "Q2");
+    f.addPatch(3, "Q3");
+    f.addPatch(4, "Q4");
+    f.addPatch(5, "Q5");  // ring 2..5
+    f.setSnapshot(0, "S0");
+    CHECK(f.snapshot() == nullptr);
+    f.setSnapshot(3, "S3");
+    REQUIRE(f.snapshot());
+    CHECK(f.snapshotSeq() == 3);
+    // bytes bound the ring too
+    f.addPatch(6, std::string(999, 'x'));
+    CHECK(f.ringBytes() <= 1000);
+    CHECK(f.ringSize() == 1);
+    f.clear();
+    CHECK(!f.hasLatest());
+    CHECK(f.snapshot() == nullptr);
+    CHECK(f.ctl().empty());
+  }
+
+  TEST_CASE("subsJson") {
+    Sub s;
+    CHECK(subsJson(s) == R"({"t":"subs","meters":{"slots":[],"out":false,"rta":false}})");
+    s.slots = 0b101;
+    s.rta = true;
+    CHECK(subsJson(s) == R"({"t":"subs","meters":{"slots":[0,2],"out":false,"rta":true}})");
+  }
+}
