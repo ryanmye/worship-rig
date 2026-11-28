@@ -81,10 +81,10 @@ function fakeWindow({ handler = true } = {}) {
 
 test('the Swift file has no interpolation or escapes inside the JS (raw strings only)', () => {
   for (const name of ['pageHook', 'bootProbe', 'importProbe', 'packsProbe', 'shellProbe', 'filesProbe',
-    'samplesProbe']) {
+    'samplesProbe', 'appProbe']) {
     const body = rawString(name);
     assert.ok(!body.includes('"""'), name);
-    const phased = name === 'packsProbe' || name === 'samplesProbe';
+    const phased = name === 'packsProbe' || name === 'samplesProbe' || name === 'appProbe';
     const compile = () => (name === 'pageHook' ? new Function('window', body)
       : new AsyncFunction('timeoutMs', 'marker', ...(phased ? ['phase'] : []), body));
     assert.doesNotThrow(compile, name);
@@ -423,4 +423,41 @@ test('filesProbe (lane N3): records, saves through saveText, clicks an in-page a
   for (const n of ['N3 self-test \\u{e9}.json', 'N3 click.json', 'N3 download.json']) {
     assert.ok(swift.includes(`appendingPathComponent("${n}")`), n);
   }
+});
+
+test('appProbe (lane N5): flags and the menu listener, record / recording, the visibility watch and timer',
+  async () => {
+  const { win } = loadShell({
+    config: { platform: 'macos', menuOwnsShortcuts: true, keepsAwake: true },
+    pre: (w) => {
+      const et = new EventTarget();
+      w.addEventListener = et.addEventListener.bind(et);
+      w.dispatchEvent = et.dispatchEvent.bind(et);
+      w.CustomEvent = CustomEvent;
+    },
+  });
+  let rec = false;
+  win.__rig = { controller: { record: async () => { rec = !rec; } } };
+  Object.assign(win.__rigShell, { recording: () => rec, library: () => null, stopRecording: () => null });
+  const run = (args) => probe('appProbe', args)(win).then(JSON.parse);
+  const flags = await run({ phase: 'flags' });
+  assert.deepEqual(flags, { phase: 'flags', menuOwnsShortcuts: true, keepsAwake: true, quitQuery: true,
+    quitStop: true, windowVisible: true, stopRecording: true, listening: true });
+  win.__rigShell.menu('panic');
+  assert.deepEqual((await run({ phase: 'menu' })).seen, ['panic']);
+  assert.deepEqual(await run({ phase: 'record', timeoutMs: 500 }), { phase: 'record', recording: true });
+  assert.deepEqual(await run({ phase: 'record', timeoutMs: 500 }), { phase: 'record', recording: true },
+    'already recording: not toggled off');
+  assert.deepEqual(await run({ phase: 'recording' }), { phase: 'recording', recording: true });
+  const watch = await run({ phase: 'watch' });
+  assert.equal(watch.visibility, 'visible');
+  win.__rigShell.windowVisible(false);
+  await new Promise((r) => setTimeout(r, 350));
+  const read = await run({ phase: 'read', since: watch.t });
+  assert.deepEqual(read.events.map((e) => e.visible), [false]);
+  assert.ok(read.ticks >= 2 && read.ticks <= 4, `ticks ${read.ticks}`);
+  assert.deepEqual(await run({ phase: 'stop' }), { phase: 'stop', stopped: true });
+  const none = JSON.parse(await probe('appProbe', { phase: 'flags' })({}));
+  assert.equal(none.listening, false);
+  assert.equal(none.menuOwnsShortcuts, null);
 });

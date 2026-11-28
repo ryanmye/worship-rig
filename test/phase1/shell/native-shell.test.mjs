@@ -136,7 +136,8 @@ test('Chrome unchanged: no window.rig, no __rigShell from the controller', async
 test('native (lane N5): ⌘E ⌘R ⌘⇧F are left to the menu too once rig.menuOwnsShortcuts; ⌘←/⌘→ stay the page’s',
   async () => {
     const on = await setup({ rig: nativeRig({ platform: 'macos', menuOwnsShortcuts: true }) });
-    for (const k of [{ key: 'e', code: 'KeyE' }, { key: 'r', code: 'KeyR' }, { key: 'F', code: 'KeyF', shiftKey: true }]) {
+    const keys = [{ key: 'e', code: 'KeyE' }, { key: 'r', code: 'KeyR' }, { key: 'F', code: 'KeyF', shiftKey: true }];
+    for (const k of keys) {
       const ev = key(on.doc, 'keydown', { ...k, metaKey: true });
       assert.equal(ev.defaultPrevented, false, `⌘${k.key} left to the native menu`);
     }

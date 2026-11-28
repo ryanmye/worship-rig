@@ -37,6 +37,18 @@
 //              /api/state ready (the controller's state reached rig_remote), a PANIC from the "phone" reaching the
 //              page's rig.onBusCommand with via:"remote"; a Lock state refuses droneOff; stopped again, and the port
 //              is closed (a request gets no answer). The setting's UserDefaults key is untouched
+//   power      (lane N5) RigPower: the `display` reason is held from launch, the `remote` one only while the remote
+//              runs (started and stopped again here), the IOPM assertions exist exactly then, and the web view's
+//              inactiveSchedulingPolicy is .none. "power-os" (not required): the same names in the OS's own list
+//              (IOPMCopyAssertionsByProcess, what `pmset -g assertions` prints)
+//   menu       (lane N5) window.rig says menuOwnsShortcuts and keepsAwake; the quit hook is in __rigShell; the menu
+//              table binds ⌘. ⌘⇧F ⌘E ⌘R ⌘,; RigMenus.perform("panic") (what Rig › Panic runs) reaches the page's onMenu
+//              and the core gets the page's `play panic`. The SwiftUI menu bar itself is not built here (no app scene)
+//   quit       (lane N5) RigApp.prepareQuit with a recording running: answered Cancel, the app would stay and the take
+//              keeps going; answered "Stop Recording and Quit", the page stops it (the WAV is in <temp>/Recordings) and
+//              the last library backup is written. Nothing quits. Required only when the recording started
+//   window     (lane N5, not required) the window ordered out: the page hears rig:window-visible false and its 100 ms
+//              timer keeps ticking ("window-timers", inactiveSchedulingPolicy .none); ordered in again: true
 //   midi       (not required) the CoreMIDI client was created
 //   webcontent the WebContent process did not terminate
 //   console    zero console.error / uncaught errors / unhandled rejections / resource or CSP errors on the page
@@ -381,6 +393,59 @@ enum RigSelfTestScripts {
     return JSON.stringify(out);
     """#
 
+    /// callAsyncJavaScript body (lane N5), argument `phase` ('flags' | 'menu' | 'record' | 'recording' | 'watch' |
+    /// 'read' | 'stop'), plus `timeoutMs` for 'record' and `since` for 'read'. Returns a JSON string.
+    static let appProbe = #"""
+    const out = { phase };
+    try {
+      const r = window.rig || null;
+      const s = window.__rigShell || null;
+      const recording = () => !!(s && typeof s.recording === 'function' && s.recording());
+      if (phase === 'flags') {
+        out.menuOwnsShortcuts = r ? r.menuOwnsShortcuts : null;
+        out.keepsAwake = r ? r.keepsAwake : null;
+        out.quitQuery = !!(s && typeof s.quitQuery === 'function');
+        out.quitStop = !!(s && typeof s.quitStop === 'function');
+        out.windowVisible = !!(s && typeof s.windowVisible === 'function');
+        out.stopRecording = !!(s && typeof s.stopRecording === 'function');
+        window.__n5Menu = [];
+        out.listening = !!(r && typeof r.onMenu === 'function' && r.onMenu((id) => window.__n5Menu.push(id)));
+      } else if (phase === 'menu') {
+        out.seen = window.__n5Menu || [];
+      } else if (phase === 'record') {
+        const c = window.__rig && window.__rig.controller;
+        if (!recording() && c && typeof c.record === 'function') {
+          try { await c.record(); } catch (e) { out.recError = String((e && e.message) || e); }
+        }
+        const end = Date.now() + timeoutMs;
+        while (!recording() && Date.now() < end) await new Promise((res) => setTimeout(res, 50));
+        out.recording = recording();
+      } else if (phase === 'recording') {
+        out.recording = recording();
+      } else if (phase === 'watch') {
+        window.__n5Vis = [];
+        window.__n5Ticks = [];
+        window.addEventListener('rig:window-visible', (e) => {
+          window.__n5Vis.push({ visible: e.detail ? e.detail.visible : null, t: Date.now() });
+        });
+        window.__n5Timer = setInterval(() => window.__n5Ticks.push(Date.now()), 100);
+        out.visibility = document.visibilityState;
+        out.t = Date.now();
+      } else if (phase === 'read') {
+        out.events = window.__n5Vis || [];
+        out.ticks = (window.__n5Ticks || []).filter((t) => t >= since).length;
+        out.visibility = document.visibilityState;
+        out.t = Date.now();
+      } else if (phase === 'stop') {
+        clearInterval(window.__n5Timer);
+        out.stopped = true;
+      }
+    } catch (err) {
+      out.probeError = String((err && err.message) || err);
+    }
+    return JSON.stringify(out);
+    """#
+
     /// callAsyncJavaScript body, arguments `marker` and `timeoutMs`: waits until a song named `marker` is in the
     /// library (the migration probe's import landed). Returns a JSON string.
     static let importProbe = #"""
@@ -516,6 +581,7 @@ final class RigSelfTestRunner {
     private var commits = 0 // main-frame commits (lane N3)
     private var lastCommitURL: URL?
     private var patchRequests = 0 // rig://app/api/user-patches responses (lane N1: none while there is no pack)
+    private var panicsOut = 0 // `play panic` messages the page posted (lane N5: the menu's Panic reached the core)
     private let env = ProcessInfo.processInfo.environment
 
     private func ms(since t: Date) -> Double { Date().timeIntervalSince(t) * 1000 }
@@ -592,6 +658,9 @@ final class RigSelfTestRunner {
     private func sawOutgoing(_ body: Any) {
         let list = (body as? [Any]) ?? [body]
         for m in list {
+            if let d = m as? [String: Any], (d["op"] as? String) == "play", (d["e"] as? String) == "panic" {
+                panicsOut += 1
+            }
             guard let d = m as? [String: Any], (d["op"] as? String) == "hello" else { continue }
             if let id = (d["id"] as? NSNumber)?.intValue { helloIds.insert(id) }
             if helloSentAt == nil { helloSentAt = report.elapsed * 1000 }
@@ -967,7 +1036,7 @@ final class RigSelfTestRunner {
             let ready: Bool = (d?["listening"] as? Bool) == true && (d?["remote"] as? Bool) == true
             guard ready, let port = host.bus.startForTest() else {
                 report.check("remote", false, "not ready: probe \(d ?? [:]) \(err ?? ""), or rig_remote did not start")
-                return stepEnd()
+                return stepPower()
             }
             let info = host.bus.info() as? [String: Any] ?? [:]
             let code = info["code"] as? String ?? ""
@@ -1038,7 +1107,7 @@ final class RigSelfTestRunner {
                 var detail = detail0
                 detail += ", Lock refuses \(lockOK) (\(lockDetail)), stopped \(off), port closed \(closed)"
                 report.check("remote", firstOK && lockOK && off && closed, ms: ms(since: t), detail)
-                stepEnd()
+                stepPower()
             }
         }
         func attempt(_ n: Int) {
@@ -1050,6 +1119,167 @@ final class RigSelfTestRunner {
             }
         }
         attempt(1)
+    }
+
+    // MARK: lane N5: power, menu, quit, window
+
+    /// RigPower's reasons and the IOPM assertions: `display` since launch, `remote` exactly while the remote runs.
+    private func stepPower() {
+        let power = RigPower.shared
+        let os0 = RigPower.osAssertionNames()
+        let snap0 = power.snapshot()
+        let port = host.bus.startForTest()
+        let snapOn = power.snapshot()
+        let osOn = RigPower.osAssertionNames()
+        let remoteCountOn = power.count(.remote)
+        host.bus.setEnabled(false)
+        let snapOff = power.snapshot()
+        let osOff = RigPower.osAssertionNames()
+        let remoteCountOff = power.count(.remote)
+        let policy = host.webView.configuration.preferences.inactiveSchedulingPolicy
+        let policyOK: Bool = policy == WKPreferences.InactiveSchedulingPolicy.none
+        let displayOK: Bool = power.count(.display) >= 1 && (snap0["displayAssertion"] as? Bool) == true
+            && (snapOff["displayAssertion"] as? Bool) == true
+        let remoteOK: Bool = port != nil && remoteCountOn == 1 && (snapOn["systemAssertion"] as? Bool) == true
+            && remoteCountOff == 0 && (snapOff["systemAssertion"] as? Bool) == false
+        report.set("power", ["before": snap0, "on": snapOn, "off": snapOff, "osBefore": os0, "osOn": osOn,
+                             "osOff": osOff, "port": port ?? -1])
+        var detail = "display held \(displayOK), remote held only while on \(remoteOK) (port \(port ?? -1), "
+        detail += "count on \(remoteCountOn) / off \(remoteCountOff)), inactiveSchedulingPolicy .none \(policyOK)"
+        report.check("power", displayOK && remoteOK && policyOK, detail)
+        let osDisplay: Bool = os0.contains(RigPower.displayName) && osOff.contains(RigPower.displayName)
+        let osRemote: Bool = osOn.contains(RigPower.remoteName) && !osOff.contains(RigPower.remoteName)
+        report.check("power-os", osDisplay && osRemote, required: false,
+                     "IOPMCopyAssertionsByProcess: before \(os0), remote on \(osOn), off \(osOff)")
+        stepMenu()
+    }
+
+    /// The page's N5 flags and the menu path: RigMenus.perform("panic") → __rigShell.menu → controller → core.
+    private func stepMenu() {
+        let t = Date()
+        js(RigSelfTestScripts.appProbe, ["phase": "flags"]) { [self] d, err in
+            let flags: [String: Any] = d ?? ["error": err ?? "?"]
+            let owns: Bool = (d?["menuOwnsShortcuts"] as? Bool) == true
+            let awake: Bool = (d?["keepsAwake"] as? Bool) == true
+            let hooks: Bool = (d?["quitQuery"] as? Bool) == true && (d?["quitStop"] as? Bool) == true
+                && (d?["windowVisible"] as? Bool) == true && (d?["stopRecording"] as? Bool) == true
+            let listening: Bool = (d?["listening"] as? Bool) == true
+            // the compiled table: the five 1.x shortcuts are bound on the Mac, ⌘←/⌘→ are not
+            let want: [String: String] = ["panic": ".", "fadeOutAll": "f", "toggleView": "e", "record": "r",
+                                          "openSettings": ","]
+            var bound: [String: String] = [:]
+            for item in RigMenus.all where RigMenus.shortcut(item) != nil {
+                bound[item.id] = item.key.map { String($0) }
+            }
+            let tableOK: Bool = want.allSatisfy { bound[$0.key] == $0.value } && bound["nextSong"] == nil
+                && Set(RigMenus.all.map { $0.id }).count == RigMenus.all.count
+            let panics0 = panicsOut
+            RigMenus.perform("panic", host: host)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
+                js(RigSelfTestScripts.appProbe, ["phase": "menu"]) { [self] r, _ in
+                    let seen = r?["seen"] as? [String] ?? []
+                    let reached: Bool = seen == ["panic"]
+                    let toCore: Bool = panicsOut > panics0
+                    report.set("menu", ["flags": flags, "seen": seen, "bound": bound])
+                    var detail = "menuOwnsShortcuts \(owns), keepsAwake \(awake), quit hooks \(hooks), "
+                    detail += "table \(tableOK) (\(bound.count) bound), Rig › Panic reached onMenu \(reached) "
+                    detail += "(seen \(seen)), page sent play panic \(toCore)"
+                    report.check("menu", owns && awake && hooks && listening && tableOK && reached && toCore,
+                                 ms: ms(since: t), detail)
+                    stepQuit()
+                }
+            }
+        }
+    }
+
+    /// RigApp.prepareQuit twice with a recording running: Cancel keeps it; "Stop Recording and Quit" stops it, the WAV
+    /// is written, the last backup too. The app does not quit (that is the delegate's reply, not called here).
+    private func stepQuit() {
+        let t = Date()
+        let recDir = RigPaths.recordingsDir
+        let wavs0 = Set(((try? FileManager.default.contentsOfDirectory(atPath: recDir.path)) ?? [])
+            .filter { $0.lowercased().hasSuffix(".wav") })
+        js(RigSelfTestScripts.appProbe, ["phase": "record", "timeoutMs": 4000]) { [self] d, err in
+            let started: Bool = (d?["recording"] as? Bool) == true
+            guard started else {
+                let why: String = (d?["recError"] as? String) ?? err ?? "?"
+                report.check("quit", false, required: false, "no recording started (\(why)): not checked")
+                return stepWindow()
+            }
+            host.app.autoAnswer = false
+            host.app.prepareQuit { [self] cancel in
+                js(RigSelfTestScripts.appProbe, ["phase": "recording"]) { [self] still, _ in
+                    let kept: Bool = (still?["recording"] as? Bool) == true
+                    host.app.autoAnswer = true
+                    host.app.prepareQuit { [self] quit in
+                        host.app.autoAnswer = nil
+                        js(RigSelfTestScripts.appProbe, ["phase": "recording"]) { [self] after, _ in
+                            let stoppedNow: Bool = (after?["recording"] as? Bool) == false
+                            let fm = FileManager.default
+                            let wavs = ((try? fm.contentsOfDirectory(atPath: recDir.path)) ?? [])
+                                .filter { $0.lowercased().hasSuffix(".wav") && !wavs0.contains($0) }
+                            let size: Int = wavs.compactMap {
+                                (try? fm.attributesOfItem(atPath: recDir.appendingPathComponent($0).path))?[.size]
+                                    as? Int
+                            }.max() ?? 0
+                            let backup = quit.backupPath ?? ""
+                            let backupOK: Bool = !backup.isEmpty && fm.fileExists(atPath: backup)
+                            let cancelOK: Bool = !cancel.proceed && cancel.asked && cancel.recording && kept
+                            let quitOK: Bool = quit.proceed && quit.asked && quit.stopped == true && stoppedNow
+                                && size > 44
+                            report.set("quit", ["cancel": cancel.dict, "quit": quit.dict, "wavs": wavs,
+                                                "wavBytes": size])
+                            let stoppedWord: String = quit.stopped.map { $0 ? "true" : "false" } ?? "no answer"
+                            let backupWord: String = backupOK ? backup : "missing"
+                            var detail = "Cancel: stays \(!cancel.proceed), asked \(cancel.asked), still recording "
+                            detail += "\(kept); Stop Recording and Quit: proceeds \(quit.proceed), stopped "
+                            detail += "\(stoppedWord), page idle \(stoppedNow), "
+                            detail += "new WAV \(size) bytes, last backup \(backupWord)"
+                            report.check("quit", cancelOK && quitOK && backupOK, ms: ms(since: t), detail)
+                            stepWindow()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The window ordered out and in again: rig:window-visible both ways, and the hidden page's timer cadence.
+    private func stepWindow() {
+        guard let w = window else { return stepEnd() }
+        js(RigSelfTestScripts.appProbe, ["phase": "watch"]) { [self] d, _ in
+            let since = (d?["t"] as? NSNumber)?.doubleValue ?? 0
+            w.orderOut(nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [self] in
+                js(RigSelfTestScripts.appProbe, ["phase": "read", "since": since]) { [self] hidden, _ in
+                    let swiftHidden = host.app.visible
+                    w.orderFrontRegardless()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [self] in
+                        js(RigSelfTestScripts.appProbe, ["phase": "read", "since": since]) { [self] shown, _ in
+                            js(RigSelfTestScripts.appProbe, ["phase": "stop"]) { [self] _, _ in
+                                let evH = hidden?["events"] as? [[String: Any]] ?? []
+                                let evS = shown?["events"] as? [[String: Any]] ?? []
+                                let wentHidden: Bool = evH.contains { ($0["visible"] as? Bool) == false }
+                                let cameBack: Bool = (evS.last?["visible"] as? Bool) == true
+                                let ticks = (hidden?["ticks"] as? NSNumber)?.intValue ?? 0
+                                let spanMs = ((hidden?["t"] as? NSNumber)?.doubleValue ?? since) - since
+                                let expected = max(1, Int(spanMs / 100))
+                                report.set("window", ["hidden": hidden ?? [:], "shown": shown ?? [:],
+                                                      "swiftVisibleWhileHidden": swiftHidden])
+                                var detail = "ordered out: rig:window-visible false \(wentHidden) (Swift "
+                                detail += "visible \(swiftHidden), document \(hidden?["visibility"] ?? "?")); "
+                                detail += "ordered in: true \(cameBack)"
+                                report.check("window-visible", wentHidden && cameBack, required: false, detail)
+                                report.check("window-timers", ticks * 10 >= expected * 7, required: false,
+                                             "100 ms timer while hidden: \(ticks) ticks of \(expected) in "
+                                             + "\(Int(spanMs)) ms")
+                                stepEnd()
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private func stepEnd() {

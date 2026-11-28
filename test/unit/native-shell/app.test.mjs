@@ -43,7 +43,8 @@ test('windowVisible: one rig:window-visible per change; the page starts visible;
   assert.deepEqual(got, [false, false, true]);
 });
 
-test('on load: asks windowState once; a hidden window is told to the new page, a visible one sends nothing', async () => {
+test('on load: asks windowState once; a hidden window is told to the new page, a visible one sends nothing',
+  async () => {
   for (const [visible, want] of [[false, [false]], [true, []], [undefined, []]]) {
     const { win, handler } = loadShell({ pre: withDom, handlers: { windowState: () => ({ visible }) } });
     const got = visibleEvents(win);
@@ -114,7 +115,9 @@ test('not ours / injected twice: nothing added to a foreign window.rig; one set 
 /** RigMenus.swift's table: `RigMenuItem(id: "...", title: "...", key: "x"|nil, mods: [...], ...)` rows. */
 function menuRows() {
   const src = fs.readFileSync(path.join(SWIFT, 'RigMenus.swift'), 'utf8');
-  const rows = [...src.matchAll(/RigMenuItem\(id: "([A-Za-z]+)", title: "([^"]+)", key: (nil|"[^"]+"), mods: \[([^\]]*)\],\s*kind: \.([a-z]+)(?:, macOnly: (true|false))?\)/g)];
+  const re = new RegExp('RigMenuItem\\(id: "([A-Za-z]+)", title: "([^"]+)", key: (nil|"[^"]+"), mods: \\[([^\\]]*)\\],'
+    + '\\s*kind: \\.([a-z]+)(?:, macOnly: (true|false))?\\)', 'g');
+  const rows = [...src.matchAll(re)];
   return rows.map((m) => ({
     id: m[1], title: m[2], key: m[3] === 'nil' ? null : m[3].slice(1, -1),
     mods: m[4].split(',').map((x) => x.trim().replace(/^\./, '')).filter(Boolean).sort(), kind: m[5],
@@ -132,7 +135,8 @@ function pageIds() {
   return new Set(ids);
 }
 
-test('RigMenus: every 1.x Rig / App menu item that sends an id, with its 1.x shortcut; page ids the page handles', () => {
+test('RigMenus: every 1.x Rig / App menu item that sends an id, with its 1.x shortcut; page ids the page handles',
+  () => {
   const rows = menuRows();
   assert.ok(rows.length >= 17, `parsed ${rows.length} rows`);
   const ids = rows.map((r) => r.id);
