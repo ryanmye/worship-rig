@@ -9,7 +9,16 @@ Run: python3 -I native/core/tools/hostkit/gen_name_tables.py > native/core/src/h
 The output is UCD-derived data under the Unicode License V3 (native/core/src/hostkit/LICENSE.unicode; LICENSES.md
 "Third-party code"). A newer Python brings a newer Unicode version: the header records which one.
 """
+import sys
 import unicodedata as u
+
+# round 3 N3-5: the tables follow the generating Python's Unicode. Pinned, so a newer Python can't change them
+# silently: to move to a newer Unicode, change both, regenerate, and review the diff (names that change meaning).
+UNICODE = '15.1.0'
+PYTHON = (3, 13)
+if u.unidata_version != UNICODE or sys.version_info[:2] != PYTHON:
+    sys.exit(f'gen_name_tables.py: needs Python {PYTHON[0]}.{PYTHON[1]} with Unicode {UNICODE}; this is Python '
+             f'{sys.version_info[0]}.{sys.version_info[1]} with Unicode {u.unidata_version} (see UNICODE / PYTHON)')
 
 EXTRA_DROPPED = [(0x034F, 0x034F), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F), (0x2800, 0x2800),
                  (0x2060, 0x206F), (0x3164, 0x3164), (0xFE00, 0xFE0F), (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8),

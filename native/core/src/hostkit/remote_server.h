@@ -133,6 +133,9 @@ class Server {
   static constexpr int kMaxClientsPerIp = 4;  // per IPv4 address / per IPv6 /64
   static constexpr std::int64_t kFirstByteMs = 3000;  // a new connection must start its request this soon
   static constexpr std::int64_t kGraceMs = 1500;     // an upgraded WebSocket's time to authenticate (G1)
+  // round 3 N3-4: sockets past the caps while a trusted device's address reconnects (REMOTE-FULL: 24 / 6 caps come
+  // with the static route)
+  static constexpr int kOverflow = 2;
 
 
  private:
@@ -154,6 +157,7 @@ class Server {
     bool panic = false;  // round 2 N2-7: handed to the page ahead of the rest
   };
   void v2Hello(Client &c, const v2::Message &m);
+  bool v2Admit(Client &c, Client **victim);
   void v2Message(Client &c, const std::string &payload);
   /** A base for `c` (catch-up from `have`, else the cached snapshot, else ask the page). false = rate-limited. */
   bool v2Base(Client &c, std::optional<std::uint64_t> have, bool deferIfLimited);

@@ -85,7 +85,7 @@ struct Message {
 
 /**
  * busv2-review round 2 N2-7: an op / act whose cost on the Mac grows with the library (a whole song copied, written
- * or dropped, a pack song read): the heavy bucket (heavyPerSec). Mirrors remote-ops.js HEAVY_OPS (a node test reads
+ * or dropped, a pack song read), and (round 3 S3-3) one that changes the song or restarts audio: the heavy bucket. Mirrors remote-ops.js HEAVY_OPS (a node test reads
  * this table).
  */
 bool heavyOp(const Message &m);
@@ -97,7 +97,8 @@ Message parseMessage(std::string_view payload);
  * The tier / Lock gate (REMOTE-FULL §4.7, R12): nullopt = go on, else the ack error. A control device may send
  * hello, cmd, get snapshot, trust, sub and pings; op / act and the trusted gets (packs, bankSong: busv2-review B1;
  * baseline: round 2 S2-3) answer 'not-trusted'. Under Perform Lock or the screen lock a control device's cmd is
- * refused ('locked') but panic. A trusted device passes both. An unknown type is 'invalid'.
+ * refused ('locked') but panic. A trusted device passes both. An unknown type is 'invalid'. PANIC (cmd panic, or act
+ * panic with no args) passes at every tier and under every Lock (round 3 S3-1).
  */
 std::optional<std::string> gate(Tier tier, const Message &m, bool locked);
 
@@ -169,6 +170,8 @@ class Registry {
   Device *hello(const std::string &token, const std::string &key, const std::string &pairedKey,
                 const std::string &name, std::string *error);
   Device *byToken(std::string_view token);
+  /** Round 3 N3-4: a trusted device is bound to this address (its reconnect gets a socket past the caps). */
+  bool trustedAt(std::string_view address) const;
   Device *byId(std::string_view id);
 
   /**

@@ -1329,3 +1329,160 @@ TEST_SUITE("hostkit-remote-v2-review2") {
     CHECK(f.pageCount("\"refused\"") == 1);
   }
 }
+
+// ---- busv2-review round 3 (REVIEW-3.md; PoCs in /home/claude/scratch/busv2-review/round3/poc3.cpp)
+
+TEST_SUITE("hostkit-remote-v2-review3") {
+  TEST_CASE("S3-1: PANIC, cmd or act, reaches the page from every tier, under every Lock; other acts stay trusted") {
+    V2Fixture f(true, relaxed(), true);
+    Ws c(f.port(), f.token());
+    liveDevice(f, c);
+    Ws t(f.port(), f.token());
+    liveDevice(f, t);
+    makeTrusted(f, t, "d2");
+    struct Lock {
+      const char *name;
+      bool perform, screen, noState;
+    };
+    const Lock locks[] = {{"none", false, false, false}, {"perform", true, false, false},
+                          {"screen", false, true, false}, {"no-state", false, false, true}};
+    int n = 0;
+    for (const Lock &l : locks) {
+      if (l.noState) f.server.clearState();
+      else f.server.publishState(busState(l.perform));
+      f.server.setScreenLocked(l.screen);
+      f.advance(3000);  // the panic buckets refill
+      for (Ws *w : {&c, &t}) {
+        const std::string tag = std::string(l.name) + (w == &c ? "-c" : "-t") + std::to_string(n++);
+        w->send("{\"t\":\"act\",\"id\":\"a" + tag + "\",\"fn\":\"panic\",\"args\":[]}");
+        w->send("{\"t\":\"act\",\"id\":\"b" + tag + "\",\"fn\":\"panic\"}");
+        w->send("{\"t\":\"cmd\",\"id\":\"k" + tag + "\",\"cmd\":\"panic\"}");
+        for (const char *p : {"a", "b", "k"}) {
+          INFO(p << tag);
+          CHECK(!f.pageWait("\"" + std::string(p) + tag + "\"").second.empty());
+        }
+      }
+      INFO(l.name);
+      c.send(R"({"t":"act","id":"g1","fn":"panic","args":[1]})");  // not PANIC: an act, trusted-only
+      CHECK(!c.waitFor("\"g1\",\"ok\":false,\"error\":\"not-trusted\"").empty());
+      c.texts.clear();
+    }
+  }
+
+  TEST_CASE("S3-2: a drone / click / GO queued before a PANIC is followed by PANIC again") {
+    V2Fixture f(true, relaxed(), true);
+    Ws w(f.port(), f.token());
+    liveDevice(f, w);
+    makeTrusted(f, w, "d1");
+    sendAll(w.fd, frame(R"({"t":"cmd","id":"c1","cmd":"droneOn"})")
+                      + frame(R"({"t":"act","id":"c2","fn":"startClick","args":[]})")
+                      + frame(R"({"t":"cmd","id":"c3","cmd":"panic"})"));
+    REQUIRE(!f.pageWait("\"c2\"").second.empty());
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    std::vector<std::string> order;
+    {
+      std::lock_guard<std::mutex> g(f.mu);
+      for (const auto &p : f.page) {
+        if (p.first == "{\"device\":null}") continue;
+        if (p.second.find("droneOn") != std::string::npos) order.push_back("c1");
+        else if (p.second.find("startClick") != std::string::npos) order.push_back("c2");
+        else if (p.second.find("\"c3\"") != std::string::npos) order.push_back("c3");
+        else if (p.second == R"({"t":"cmd","cmd":"panic"})") order.push_back("panic-again");
+      }
+    }
+    // one write is one server turn on loopback: PANIC first, the queue in order, PANIC again after it
+    CHECK(order == std::vector<std::string>{"c3", "c1", "c2", "panic-again"});
+    // a PANIC with nothing queued before it goes once
+    w.send(R"({"t":"cmd","id":"c4","cmd":"panic"})");
+    REQUIRE(!f.pageWait("\"c4\"").second.empty());
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    CHECK(f.pageCount(R"({"t":"cmd","cmd":"panic"})") == 1);
+  }
+
+  TEST_CASE("S3-3: song-changing acts share the heavy bucket (4, then 2/s)") {
+    V2Fixture f(true, relaxed(), true);
+    Ws w(f.port(), f.token());
+    liveDevice(f, w);
+    makeTrusted(f, w, "d1");
+    const char *fns[] = {"selectSong", "cueSong", "go", "nextSong", "prevSong", "cueNext", "cuePrev"};
+    for (int i = 0; i < 7; ++i) {
+      w.send("{\"t\":\"act\",\"id\":\"s" + std::to_string(i) + "\",\"fn\":\"" + fns[i] + "\",\"args\":[]}");
+    }
+    CHECK(!w.waitFor("\"s6\",\"ok\":false,\"error\":\"rate-limited\"").empty());
+    w.pump(100);
+    CHECK(w.count("\"error\":\"rate-limited\"") == 3);
+  }
+
+  TEST_CASE("N3-1: over the per-IP budget a v2 hello carrying cmd:panic does not ride the v1 PANIC allowance") {
+    V2Fixture f(true, v2::V2Limits{}, true);
+    Ws v(f.port(), f.token());
+    REQUIRE(!v.waitFor("\"ready\"").empty());
+    for (int i = 0; i < 60; ++i) httpOnce(f.port(), "GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.1:8450\r\n\r\n");
+    v.send(R"({"t":"hello","v":2,"cmd":"panic"})");
+    v.pump(300);
+    CHECK(v.count("welcome") == 0);
+    REQUIRE(!v.closes.empty());
+    CHECK(v.closes[0] == 1008);
+  }
+
+  TEST_CASE("N3-3: the page gets a canonical PANIC, never the fields sent with it") {
+    V2Fixture f;
+    Ws w(f.port(), f.token());
+    liveDevice(f, w);
+    w.send(R"({"t":"act","id":"x1","fn":"panic","args":[],"op":"set","path":"songs.a.name","value":"smuggled"})");
+    w.send(R"({"t":"cmd","id":"x2","cmd":"panic","pad":"zzzz"})");
+    CHECK(f.pageWait("\"x1\"").second == R"({"t":"act","id":"x1","fn":"panic","args":[]})");
+    CHECK(f.pageWait("\"x2\"").second == R"({"t":"cmd","id":"x2","cmd":"panic"})");
+    CHECK(f.pageCount("smuggled") == 0);
+  }
+
+  TEST_CASE("N3-4: with all 16 slots held by paired sockets, a trusted device's reconnect still gets in") {
+    V2Fixture f(true, relaxed(), true);
+    const char *ips[] = {"127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.5", "127.0.0.6", "127.0.0.7"};
+    for (const char *ip : ips) {
+      if (!canDial(f.port(), ip)) {
+        MESSAGE("no " << ip << ": skipped");
+        return;
+      }
+    }
+    const std::string tt = f.token("127.0.0.6");
+    {
+      Ws r(f.port(), tt, "127.0.0.6");
+      liveDevice(f, r, R"(,"name":"Ryan's iPhone")");
+      makeTrusted(f, r, "d1");
+    }
+    std::vector<std::string> toks;
+    for (int i = 0; i < 7; ++i) toks.push_back(f.token(ips[i % 4]));
+    std::vector<std::unique_ptr<Ws>> held;
+    for (int i = 0; i < 16; ++i) {
+      f.advance(100);
+      held.push_back(std::make_unique<Ws>(f.port(), toks[i % 7], ips[i / 4]));
+      REQUIRE(!held.back()->waitFor("\"ready\"").empty());
+    }
+    // someone else from a fifth address: no room, closed with no reply (as before)
+    const int fd = dial(f.port(), "127.0.0.7");
+    REQUIRE(fd >= 0);
+    sendAll(fd, "GET /api/state HTTP/1.1\r\nHost: 127.0.0.1:8450\r\n\r\n");
+    char buf[64];
+    pollfd p{fd, POLLIN, 0};
+    const bool replied = poll(&p, 1, 500) > 0 && recv(fd, buf, sizeof buf, 0) > 0;
+    close(fd);
+    CHECK_FALSE(replied);
+    // Ryan's trusted phone reconnects: it gets in, and the oldest control socket makes room (1013)
+    f.advance(5000);
+    Ws back(f.port(), tt, "127.0.0.6");
+    CHECK(!back.waitFor("\"ready\"").empty());
+    back.send(R"({"t":"hello","v":2})");
+    const std::string wel = back.waitFor("\"welcome\"");
+    CHECK(wel.find("\"tier\":\"trusted\"") != std::string::npos);
+    held[0]->pump(300);
+    REQUIRE(!held[0]->closes.empty());
+    CHECK(held[0]->closes[0] == 1013);
+    int open = 0;
+    for (auto &h : held) {
+      h->pump(10);
+      open += h->closes.empty() ? 1 : 0;
+    }
+    CHECK(open == 15);
+  }
+}

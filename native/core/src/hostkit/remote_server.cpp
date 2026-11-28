@@ -33,6 +33,8 @@ constexpr std::size_t kMaxOut = 256 * 1024;          // a client that stops read
 constexpr std::size_t kMeterQueue = 32 * 1024;       // bus v2: meters wait (newest kept) behind this much (R7)
 constexpr std::int64_t kNeedRetryMs = 5000;          // bus v2: ask the page for a snapshot again after this
 constexpr std::size_t kCatchUpFree = 64 * 1024;      // bus v2: a catch-up this small costs no base token (B2.1)
+// round 3 S3-2: the PANIC handed out again after what was queued before one (no id: never answered from dedupe)
+const std::string kPanicAgain = "{\"t\":\"cmd\",\"cmd\":\"panic\"}";
 
 void systemRandom(std::uint8_t *p, std::size_t n) {
 #if defined(__APPLE__)
@@ -110,6 +112,25 @@ std::string quote(std::string_view s) {
   return out;
 }
 
+/** Round 3 N3-3: what the page gets for a PANIC: the canonical message of the form it was sent in, with its id. */
+std::string panicJson(const v2::Message &m) {
+  std::string id;
+  if (!m.id.empty()) {
+    id = ",\"id\":";
+    jsonQuote(m.id, id);
+  }
+  return m.kind == v2::Kind::Act ? "{\"t\":\"act\"" + id + ",\"fn\":\"panic\",\"args\":[]}"
+                                 : "{\"t\":\"cmd\"" + id + ",\"cmd\":\"panic\"}";
+}
+
+/** Round 3 N3-1: a v1 page command that is PANIC: an object with "cmd":"panic" and no "t" (no v2 message). */
+bool v1Panic(std::string_view body) {
+  ParseResult p = jsonParse(decodeUtf8(body), 2);
+  if (!p.ok || p.tooDeep || p.value.type != JVal::Obj || p.value.get("t")) return false;
+  const JVal *c = p.value.get("cmd");
+  return c && c->type == JVal::Str && c->str == "panic";
+}
+
 /** A small JSON object body's string field, or "" (bodies are ≤ kMaxBody; depth 2 is plenty). */
 std::string stringField(std::string_view body, std::string_view key) {
   ParseResult p = jsonParse(decodeUtf8(body), 2);
@@ -157,6 +178,7 @@ struct Server::Client {
   // round 2 N2-1: v2: messages over the per-address budget are refused, up to this much more, then the socket closes;
   // v1: a PANIC over the per-IP budget still goes, from this socket's own PANIC allowance
   v2::Bucket overIp, panicIp;
+  bool overflow = false;  // round 3 N3-4: accepted past the caps for a trusted device's address (v2Admit decides)
 };
 
 Server::Server(ServerHooks hooks, Limits limits, ServerTimeouts timeouts, Service::NowMs now, Service::Random random)
@@ -526,7 +548,8 @@ void Server::loopOnce() {
         continue;
       }
       if (c->ws) {
-        if (!c->authed && t - c->openedAt > to_.wsAuthMs) wsClose(*c, kCloseAuthTimeout, "auth timeout");
+        if (c->overflow && !c->authed && t - c->openedAt > kGraceMs) wsClose(*c, 1013, "full");  // round 3 N3-4
+        else if (!c->authed && t - c->openedAt > to_.wsAuthMs) wsClose(*c, kCloseAuthTimeout, "auth timeout");
         else if (t - c->since > to_.wsIdleMs) wsClose(*c, 1001, "idle");
       } else if (c->polling) {
         if (t >= c->pollDeadline) {
@@ -551,16 +574,31 @@ void Server::loopOnce() {
       cmds.swap(pending_);
       // busv2-review S6: `from` is stamped now, from the registry, under the same lock as Make control / Remove: a
       // device message queued before one of those goes out with the tier it has now (or not at all: removed)
-      // round 2 N2-7: PANIC goes to the page ahead of everything queued with it
-      for (int pass = 0; pass < 2; ++pass) {
-        for (PageMsg &m : v2Pending_) {
-          if (m.panic != (pass == 0)) continue;
-          if (m.device.empty()) {
-            v2msgs.emplace_back(std::move(m.from), std::move(m.msg));
-          } else if (const v2::Device *d = registry_.byId(m.device)) {
-            v2msgs.emplace_back(v2From(*d), std::move(m.msg));
-          }
+      // round 2 N2-7: PANIC goes to the page ahead of everything queued with it. Round 3 S3-2: and again (without an
+      // id: idempotent, never answered from dedupe) after the last message that was queued before it, so a drone,
+      // click or GO sent just before a PANIC can't start again after it. The rest stays in order.
+      std::size_t lastPanic = 0, lastBefore = SIZE_MAX;
+      for (std::size_t i = 0; i < v2Pending_.size(); ++i) {
+        if (v2Pending_[i].panic) lastPanic = i;
+      }
+      for (std::size_t i = 0; i < lastPanic; ++i) {
+        if (!v2Pending_[i].panic && !v2Pending_[i].device.empty()) lastBefore = i;
+      }
+      if (!v2Pending_.empty() && !v2Pending_[lastPanic].panic) lastBefore = SIZE_MAX;  // no PANIC in this batch
+      auto emit = [&](const PageMsg &m, const std::string &msg) {
+        if (m.device.empty()) {
+          v2msgs.emplace_back(m.from, msg);
+        } else if (const v2::Device *d = registry_.byId(m.device)) {
+          v2msgs.emplace_back(v2From(*d), msg);
         }
+      };
+      for (const PageMsg &m : v2Pending_) {
+        if (m.panic) emit(m, m.msg);
+      }
+      for (std::size_t i = 0; i < v2Pending_.size(); ++i) {
+        if (v2Pending_[i].panic) continue;
+        emit(v2Pending_[i], v2Pending_[i].msg);
+        if (i == lastBefore) emit(v2Pending_[lastPanic], kPanicAgain);
       }
       v2Pending_.clear();
       svc_.panicHandedOut();  // whatever was queued goes to the host now
@@ -647,13 +685,37 @@ void Server::acceptAll() {
         if (!unproven(c) || (ipFull && c->key != key)) continue;
         if (!victim || c->openedAt < victim->openedAt) victim = c.get();
       }
+      // round 3 N3-4: a trusted device's address gets in anyway, as one of kOverflow extra sockets: if it
+      // authenticates as that trusted device, the oldest socket of a non-trusted one makes room (v2Admit), else it
+      // closes 1013. Every slot can be held by paired sockets (8 tokens × 2), but never against Ryan's own phone.
+      bool overflow = false;
       if (!victim) {
-        close(fd);
+        const auto extra = std::count_if(clients_.begin(), clients_.end(),
+                                         [](const auto &c) { return !c->dead && c->overflow; });
+        if (v2On_.load() && extra < kOverflow) {
+          std::lock_guard<std::mutex> g(mu_);
+          overflow = registry_.trustedAt(ip);
+        }
+        if (!overflow) {
+          close(fd);
+          continue;
+        }
+      } else {
+        victim->dead = true;
+        close(victim->fd);
+        victim->fd = -1;
+      }
+      if (overflow) {
+        setNonBlocking(fd);
+        auto c = std::make_unique<Client>();
+        c->fd = fd;
+        c->ip = ip;
+        c->key = key;
+        c->overflow = true;
+        c->since = c->openedAt = nowMs();
+        clients_.push_back(std::move(c));
         continue;
       }
-      victim->dead = true;
-      close(victim->fd);
-      victim->fd = -1;
     }
     setNonBlocking(fd);
     auto c = std::make_unique<Client>();
@@ -663,6 +725,39 @@ void Server::acceptAll() {
     c->since = c->openedAt = nowMs();
     clients_.push_back(std::move(c));
   }
+}
+
+/**
+ * Round 3 N3-4: an overflow socket (accepted past the caps for a trusted device's address) authenticated. If its
+ * token is a trusted device's, the oldest authed socket of a non-trusted token (from the same address when that is
+ * what is full) closes 1013 to make room, and it stays; else false (it closes).
+ */
+bool Server::v2Admit(Client &c, Client **out) {
+  std::lock_guard<std::mutex> g(mu_);
+  const v2::Device *me = registry_.byToken(c.token);
+  if (!me || me->tier != v2::Tier::Trusted) return false;
+  auto trusted = [&](const Client &o) {
+    const v2::Device *d = registry_.byToken(o.token);
+    return d && d->tier == v2::Tier::Trusted;
+  };
+  const auto perIp = std::count_if(clients_.begin(), clients_.end(),
+                                   [&](const auto &o) { return !o->dead && !o->closing && o->key == c.key; });
+  const bool ipFull = perIp > kMaxClientsPerIp;
+  Client *victim = nullptr;
+  for (auto &o : clients_) {
+    if (o.get() == &c || o->dead || o->closing || o->overflow || !o->authed || trusted(*o)) continue;
+    if (ipFull && o->key != c.key) continue;
+    if (!victim || o->openedAt < victim->openedAt) victim = o.get();
+  }
+  if (!victim && ipFull) {  // the address is full of trusted sockets: its oldest one of this same token goes
+    for (auto &o : clients_) {
+      if (o.get() == &c || o->dead || o->closing || o->token != c.token || o->key != c.key) continue;
+      if (!victim || o->openedAt < victim->openedAt) victim = o.get();
+    }
+  }
+  c.overflow = false;
+  *out = victim;  // null: under the caps again (something closed meanwhile)
+  return true;
 }
 
 void Server::onReadable(Client &c) {
@@ -907,7 +1002,8 @@ void Server::onWs(Client &c) {
           allowed = svc_.allowRequest(c.ip);
           // round 2 N2-1: an authed phone's PANIC is not lost to its own per-IP budget: over it, PANIC still goes
           // from the socket's own allowance (5/s, burst 10; the Service coalesces queued PANICs anyway)
-          if (!allowed && c.authed && ev.payload.size() <= 1024 && stringField(ev.payload, "cmd") == "panic") {
+          // round 3 N3-1: only for a v1 command (no "t": a v2 hello carrying "cmd" doesn't ride it)
+          if (!allowed && c.authed && ev.payload.size() <= 1024 && v1Panic(ev.payload)) {
             allowed = registry_.take(c.panicIp, 5, 10);
           }
         }
@@ -932,6 +1028,11 @@ void Server::onWs(Client &c) {
           if (!valid) return wsClose(c, kCloseNotPaired, "not-paired");
           c.authed = true;
           c.token = tok;
+          if (c.overflow) {  // round 3 N3-4
+            Client *victim = nullptr;
+            if (!v2Admit(c, &victim)) return wsClose(c, 1013, "full");
+            if (victim) wsClose(*victim, 1013, "full");
+          }
           wsSend(c, view);
           break;
         }
@@ -1417,7 +1518,9 @@ void Server::v2Message(Client &c, const std::string &payload) {
     };
     // N2: no state yet (a reloaded page) counts as locked for control: the Lock is unknown
     const bool locked = svc_.locked() || screenLocked_ || !svc_.hasState();
-    const bool panic = m.isPanic();  // cmd panic, or (round 2 S2-2) act panic: the same PANIC
+    // cmd panic, or (round 2 S2-2) act panic: the same PANIC. Round 3 N3-2: the PANIC lane (no per-address budget)
+    // only for what the gate passes; with S3-1 that is every PANIC, at every tier
+    const bool panic = m.isPanic() && d && !v2::gate(d->tier, m, locked);
     if (!d) {
       verdict = Unpaired;
       byeWhy = endedReason(c.token, "not-paired");
@@ -1506,7 +1609,9 @@ void Server::v2Message(Client &c, const std::string &payload) {
         forward = false;  // B2.5: the page has not answered enough of this device's messages yet
         ackErr = "rate-limited";
       }
-      if (forward) v2Pending_.push_back({d->id, "", m.json, panic});  // S6: `from` at hand-out; N3: as parsed
+      if (forward) {  // S6: `from` at hand-out; N3: as parsed; round 3 N3-3: a PANIC as its canonical message only
+        v2Pending_.push_back({d->id, "", panic ? panicJson(m) : m.json, panic});
+      }
     }
   }
   if (verdict == Unpaired) return v2Bye(c, byeWhy);

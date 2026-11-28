@@ -174,14 +174,20 @@ Message parseMessage(std::string_view payload) {
 }
 
 bool heavyOp(const Message &m) {
-  static const char *const kHeavy[] = {"addSong",     "duplicateSong", "deleteSong",  "resetToFactory",
-                                       "addSetlist",  "deleteSetlist", "setChart",    "addFromBank",
-                                       "tryBankSong", "keepTrial",     "backFromTrial"};
+  // round 3 S3-3: and the song-changing actions, whose async part (prepare, apply, re-render) no per-call timer sees
+  static const char *const kHeavy[] = {"addSong",     "duplicateSong", "deleteSong",   "resetToFactory",
+                                       "addSetlist",  "deleteSetlist", "setChart",     "addFromBank",
+                                       "tryBankSong", "keepTrial",     "backFromTrial", "selectSong",
+                                       "cueSong",     "go",            "nextSong",     "prevSong",
+                                       "cueNext",     "cuePrev",       "restartAudio", "record"};
   if (m.kind != Kind::Op && m.kind != Kind::Act) return false;
   return std::any_of(std::begin(kHeavy), std::end(kHeavy), [&](const char *h) { return m.fn == h; });
 }
 
 std::optional<std::string> gate(Tier tier, const Message &m, bool locked) {
+  // busv2-review round 3 S3-1: PANIC, cmd or act, passes at every tier, under Lock and the screen lock too (D34's one
+  // rule that always holds; REMOTE-FULL lets the page send either form)
+  if (m.isPanic()) return std::nullopt;
   switch (m.kind) {
     case Kind::Bad:
       return std::string("invalid");
@@ -263,6 +269,11 @@ Device *Registry::byToken(std::string_view token) {
     if (d.token == token) return &d;
   }
   return nullptr;
+}
+
+bool Registry::trustedAt(std::string_view address) const {
+  return std::any_of(devices_.begin(), devices_.end(),
+                     [&](const Device &d) { return d.tier == Tier::Trusted && d.bindKey == address; });
 }
 
 Device *Registry::byId(std::string_view id) {
