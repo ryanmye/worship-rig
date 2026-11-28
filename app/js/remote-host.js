@@ -52,6 +52,12 @@ export const LAG_MAX_MS = 50;
  */
 export const SERIAL_ACTIONS = Object.freeze(['selectSong', 'cueSong', 'go', 'nextSong', 'prevSong', 'cueNext',
   'cuePrev', 'restartAudio', 'record', 'tryBankSong', 'keepTrial', 'backFromTrial']);
+/**
+ * Round 3 S3-3: what a SERIAL_ACTIONS call costs the budget at least: the work between its awaits (applying a song,
+ * the views re-rendering) runs while remote-host waits and can't be timed (wall time would count sample loading), so
+ * it is charged as this much (about 2 a second per device at 100 ms/s, as the native heavy bucket).
+ */
+export const SERIAL_MIN_MS = 40;
 const ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -783,7 +789,7 @@ export function createRemoteHost(o) {
     store.flush?.(); // deliver this op's notifications now, while attributing
     attributing = null;
     flushPatches({ by: device, cause: id });
-    if (!panic) spend(device, tier, now() - t0);
+    if (!panic) spend(device, tier, Math.max(now() - t0, serialAct ? SERIAL_MIN_MS : 0));
     if (later && serialAct) serial.add(device);
     if (later) {
       const retKind = msg.t === 'act' && hasOwn(ACTIONS, msg.fn) ? ACTIONS[msg.fn].ret : undefined;

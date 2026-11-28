@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { createStore, memoryStorage, DEVICE_LOCAL_SETTINGS } from '../../../app/js/store.js';
 import {
   createRemoteHost, mirrorState, PATCH_MIN_MS, METER_MS, EDITED_TOAST_MS, BUDGET, feedFrame, LAG_TICK_MS, LAG_MAX_MS,
+  SERIAL_MIN_MS,
 } from '../../../app/js/remote-host.js';
 import { ACTIONS, PAGE_COMMANDS } from '../../../app/js/shared/remote-ops.js';
 import { decodeMeters } from '../../../app/js/shared/meter-feed.js';
@@ -842,4 +843,26 @@ test('round 3 S3-2: in the server\'s order (PANIC, the queue, PANIC again) a cli
     const drone = { t: 'cmd', id: 'c1', cmd: 'droneOn' };
     assert.equal(await run([panic, drone, click]), true, 'PANIC first alone: the click starts after it');
     assert.equal(await run([panic, drone, click, { t: 'cmd', cmd: 'panic' }]), false, 'PANIC again: it is off');
+  });
+
+test('round 3 S3-3: song-changing actions cost at least SERIAL_MIN_MS, so their async work is bounded too',
+  async () => {
+    const { host, trusted, controller } = setup({
+      controller: (store) => {
+        const c = fakeController(store);
+        c.selectSong = async () => { // what runs between its awaits can't be timed
+          await tick();
+          c.calls.push(['selectSong']);
+          return true;
+        };
+        return c;
+      },
+    });
+    const r = [];
+    for (let i = 0; i < 10; i++) {
+      r.push((await host.receive(trusted, { t: 'act', id: `s${i}`, fn: 'selectSong', args: ['a'] })).error || 'ok');
+    }
+    const ok = r.filter((x) => x === 'ok').length;
+    assert.equal(ok, Math.ceil(BUDGET.deviceBurstMs / SERIAL_MIN_MS), r.join());
+    assert.equal(controller.calls.filter((c) => c[0] === 'selectSong').length, ok);
   });

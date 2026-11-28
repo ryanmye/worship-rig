@@ -135,11 +135,13 @@ test('round 2 N2-2: action and helper returns have fixed shapes: a path or free 
     '/Network/Servers/nas/x.wav', 'Saved to /Users/ryan/a, b/c.wav', '%2FUsers%2Fryan%2Fx.wav',
     '\\\\NAS\\share\\x.wav'].entries()) {
     ctl.record = async () => ({ ok: true, sink: 'native', filename: 'x.wav', path: p, note: `Saved to ${p}` });
-    r = await host.receive(T, { t: 'act', id: `r${i}`, fn: 'record' });
+    // one device each: a record costs SERIAL_MIN_MS of a device's budget (round 3 S3-3)
+    r = await host.receive({ ...T, device: `r${i}` }, { t: 'act', id: `r${i}`, fn: 'record' });
     assert.deepEqual(r.ret, { ok: true });
   }
   ctl.record = async () => ({ ok: false, error: 'busy (recording)' });
-  assert.deepEqual((await host.receive(T, { t: 'act', id: 'r9', fn: 'record' })).ret, { ok: false, error: 'failed' });
+  assert.deepEqual((await host.receive({ ...T, device: 'r9' }, { t: 'act', id: 'r9', fn: 'record' })).ret,
+    { ok: false, error: 'failed' });
   ctl.keepTrial = async () => ({ ok: false, error: 'perform-locked' });
   assert.deepEqual((await host.receive(T, { t: 'act', id: 'k1', fn: 'keepTrial' })).ret,
     { ok: false, error: 'perform-locked' }, 'an error code passes');
