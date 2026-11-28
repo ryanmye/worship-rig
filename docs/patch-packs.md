@@ -110,5 +110,5 @@ can restore, is skipped with a message and tried again at the next start. The So
   AirDrop), then press **Rescan**. The native app reads the same files, applies the same limits and gives every song
   the same id and hash as server.js (the scanner is a C++ port, `native/core/src/hostkit`, checked against server.js
   byte for byte), so a library moved between the two never takes a pack song twice. Songs that use My Samples
-  instruments (`user:<id>`) load, but those slots stay silent in the native app until My Samples sound comes to it
-  (it doesn't warn about them yet).
+  instruments (`user:<id>`) play them in the native app too, and a song naming an instrument no pack has gets the
+  same "will not sound" line in the pack errors as in 1.x (lane N2).
