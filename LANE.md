@@ -74,7 +74,7 @@ Done: hand back. Tip SHA in the hand-back message. (Orchestrator: remove LANE.md
   `drone.output`, `settings.outputNames` (device-local) + `setOutputName`, click pairs 3..8; controller
   `applyOutputs` (live edits) + `outputRouting()` + `output-routing` event; UI: `views/edit/output-pick.js` (Edit
   slot panel On stage row, drone panel row; native only), Settings › Audio "Output names", Settings › Click pair list.
-- Docs: CONTRACT_CHANGES "OUT" (numbers), MAC_CHECK step 4 item 19.
+- Docs: CONTRACT_CHANGES "OUT" (numbers), MAC_CHECK step 4 item 19 (21 after the rebase onto KBD).
 
 **Evidence**
 - Fixtures: lane `rig_render` vs 58251182 `rig_render`, `cmp`: g++ 117/117 identical, clang++-20 117/117 identical.
@@ -114,10 +114,10 @@ OUT 72 → 74 together), MAC_CHECK (KBD item 18, OUT item 19), test_core2b (iden
 
 **Only Ryan's interface can verify**: AUHAL with > 4 channels and the default channel map on his interface (and
 multi-stream ones), sound on 3–4 / 5–6 with the effects, hot-plug between interfaces with different counts, CPU on
-the Mac (MAC_CHECK step 4 item 19).
+the Mac (MAC_CHECK step 4 item 21 after the rebase).
 
 ## Skeptic (out-skeptic, 2026-11-28)
-- [ ] S0. Rebase onto origin/v2-native (0967fcbf, KBD merged); regenerate engine-api.json with the tool
+- [x] S0. Rebase onto origin/v2-native (0967fcbf, KBD merged); regenerate engine-api.json with the tool
 - [ ] S1. Fixtures 117 cmp vs base build; N-channel ch 1–2 = 2-channel render
 - [ ] S2. FX fan-out / bank lifecycle / RT safety review
 - [ ] S3. Own sum render (drone + click on another pair); compressor/ceiling difference

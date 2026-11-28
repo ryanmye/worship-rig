@@ -12025,8 +12025,8 @@ app/js/engine` is empty, and the Chrome version never builds the pickers.
 - `click {action:'config', output: 'main'|'aux'|n}`: n = a pair number 2..8 (2 = 'aux'); the reply is still
   `{output: 'main'|'aux', auxAvailable}` (auxAvailable = the device has that pair).
 - `engine.outputsAvailable` (property) / `engine.outputPairs()` → `{available, channels, pairs, deviceId}`
-  (native-only, shim-local: the hello capability and the state's `channels` / `deviceId`). engine-api.json: 72
-  methods (+ setOutputs, outputsAvailable, outputPairs).
+  (native-only, shim-local: the hello capability and the state's `channels` / `deviceId`). engine-api.json: 74
+  methods with KBD's (+ setOutputs, outputsAvailable, outputPairs).
 - `get state` has `outputs: {channels, pairs, slots: [16 pair numbers], drone, banks: [pair numbers], bankMissed}`
   **only** while a > 2-channel device is open or something asks for a pair, so the default state is unchanged.
 - `warn {code:'output'}`: "This audio output has no Out 5–6, so what is routed there plays on Main." once per change
@@ -12101,5 +12101,5 @@ app/js/engine` is empty, and the Chrome version never builds the pickers.
   edit-v2 slot test "OUT (D42) Output" and the settings bridge test "OUT (D42): an 8-channel interface …".
 - Only Ryan's interface can check: AUHAL with N > 4 channels (`kAudioUnitProperty_StreamFormat` N channels,
   default channel map), multi-stream interfaces, a hot-plug between interfaces with different channel counts, and
-  the CPU on the Mac (MAC_CHECK step 4 item 19).
+  the CPU on the Mac (MAC_CHECK step 4 item 21).
 
