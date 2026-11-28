@@ -647,6 +647,19 @@
       }
     },
     {
+      "name": "outputsAvailable",
+      "kind": "property",
+      "nativeOnly": true,
+      "ref": "engine-bridge/bridge-engine.js",
+      "callers": [
+        "controller.js"
+      ],
+      "effect": "true once hello has answered with the capability 'outputs'",
+      "bridge": {
+        "local": "hello caps"
+      }
+    },
+    {
       "name": "outputPairs",
       "kind": "method",
       "sync": true,

@@ -111,6 +111,9 @@ export const METHODS = [
   { name: 'setOutputs', kind: 'method', sync: true, nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
     args: [a('o', 'object', { fields: { slots: '(int 1..8|null)[] (index = slot)', drone: 'int 1..8|null' } }), WHEN],
     callers: ['controller.js'], bridge: { op: 'song', field: 'outputs' } },
+  { name: 'outputsAvailable', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
+    callers: ['controller.js'], effect: "true once hello has answered with the capability 'outputs'",
+    bridge: { local: 'hello caps' } },
   { name: 'outputPairs', kind: 'method', sync: true, nativeOnly: true, returns: '{available, channels, pairs}',
     ref: 'engine-bridge/bridge-engine.js', callers: ['controller.js'],
     effect: "available once hello has answered with the capability 'outputs'; pairs = floor(channels / 2) of the "
