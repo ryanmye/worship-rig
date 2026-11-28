@@ -11597,3 +11597,8 @@ applies only with the full page on; with v2 off, v1 is unchanged.
   - with the reserve disabled, the pairing fails.
 
   The round-6 S6-1 case and the caps case now see the reserve: a pairing gets in, and a static GET gets 503.
+
+## Full remote: static build id without git (dfdc61c CI follow-up)
+
+- `RigBus.staticBuild` has a new fallback. When the core reports `(nogit)`, as in tools/mac/check.sh's git-archive export, the id becomes `<marketing>-t<executable mtime, base 36>` instead of plain `<marketing>`. Before this, every such build shared `/v/2.0.0/`, which is cached as immutable for a year. Builds from a checkout keep `<marketing>-<sha7>`, and "dev" is still the last resort.
+- Unreviewed, part of feature full-remote. The proof is CI mac-check's `remote-v2-static` detail, which should read `build 2.0.0-t…`.

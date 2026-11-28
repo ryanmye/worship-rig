@@ -415,6 +415,10 @@ final class RigBus: NSObject, RigShellFeature {
         let sha: String = coreGitSha(String(cString: rig_version_string()))
         var candidates: [String] = []
         if !short.isEmpty && !sha.isEmpty { candidates.append(short + "-" + sha) }
+        // a core built without git (tools/mac/check.sh's export: "(nogit)") still gets a per-build id, the app
+        // executable's mtime, so a new build busts the immutable /v/<build>/ cache (dfdc61c CI follow-up)
+        let stamp: String = executableStamp()
+        if !short.isEmpty && sha.isEmpty && !stamp.isEmpty { candidates.append(short + "-t" + stamp) }
         candidates.append(short)
         for c in candidates where isBuildId(c) { return c }
         return "dev"
@@ -428,6 +432,16 @@ final class RigBus: NSObject, RigShellFeature {
         let inner: String = String(version[version.index(after: open)..<close])
         if inner.isEmpty || inner == "nogit" { return "" }
         return String(inner.prefix(7))
+    }
+
+    /// The app executable's modification time in seconds, base 36; "" when it can't be read.
+    static func executableStamp() -> String {
+        guard let url: URL = Bundle.main.executableURL else { return "" }
+        let attrs: [FileAttributeKey: Any]? = try? FileManager.default.attributesOfItem(atPath: url.path)
+        guard let date: Date = attrs?[.modificationDate] as? Date else { return "" }
+        let secs: Int = Int(date.timeIntervalSince1970)
+        if secs <= 0 { return "" }
+        return String(secs, radix: 36)
     }
 
     static func isBuildId(_ s: String) -> Bool {
