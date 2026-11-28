@@ -11725,3 +11725,65 @@ lane-remote-mac2 from origin/v2-native. Swift unbuilt until CI mac-check.
   native-shell 37/37, settings 119/119, unit 964, shell-unit, remote 30/30, remote-full 25/25 PASS; fixtures clean.
   Logs: /home/claude/scratch/remote/gates-a6cbc02-*.log, rmac2-a6cbc02-*.log, rmac2-remote-suite.log,
   rmac2-remote-full.log.
+
+## Full remote: views review fixes (remote-views-skeptic)
+
+Review `native/docs/reviews/remote-views-skeptic.md` (MERGE-AFTER-FIXES: B1–B2, S1–S8, N1–N11). Off by default with
+the full remote. Two Mac view files changed, each a leak or a dead end fixed in place (`v6/bank/bank.js`,
+`v6/chart/chart.js`); everything else is `app/remote/full/` and its tests.
+- **B1 (reconnect)**: a null tier (offline, reconnecting) is unknown, not control. `views.onTier` / `layout.onTier`
+  act only on a real `control`; remote-store keeps the last tier the Mac gave (`knownTier`) for the Lock overlay, so a
+  Mac locked during a reconnect never shows a trusted device's views Lock (which closes the chart editor, chart-view
+  V4), and the shell keeps `data-tier`. Back in the foreground the page calls `transport.check()`: a live socket gets
+  a ping and is kept when anything is heard within `T.CHECK_MS` (2.5 s); a silent one is replaced, a dead one
+  reconnects at once (it used to drop a healthy socket on every `visibilitychange`). e2e: Edit open, background /
+  foreground (no reconnect: 0 welcomes), a reconnect with the Mac locked meanwhile: Edit stays; the chart editor
+  with typed text, background / foreground and a reconnect: the text is still there.
+- **B2 (keys)**: songs on ⌘← / ⌘→ (Ctrl off Apple keyboards, `layout.js APPLE`), as the Mac's controller.js, on
+  Perform only; plain arrows belong to the focus. No shortcut but PANIC (⌘. / Ctrl+.) while a field, slider (native
+  range or `role=slider`), select or button has the key (`keyForControl`); the same for 1–9, `[` / `]`, ⌘E, ⌘L. e2e: a
+  focused Brightness slider takes →, ⌘→, ←, 2, ], ⌘E: the slider moved, the song and the module did not.
+- **S1 (Esc)**: only a shown modal counts (`modalOpen`: main.js escModalOpen's `!closest('[hidden]')` and client rects);
+  the mounted Edit's hidden alertdialogs made every Esc a dialog's. e2e: Esc on Perform panics; Esc in the chart
+  editor closes it without a panic.
+- **S2 (refusals, Control)**: a set refused on the page (control, offline, Mac-only path) now notifies every view
+  (`refuseSet`), so a control that moved itself draws the store's value again (e2e: a Control fader nudged with the
+  keys goes back). On a Control device `CONTROL_HIDDEN` hides Save / Update / Save as new snapshot, Arrange, Space,
+  key, transpose, Revert, Fade out, Quick, Click's Tap, Setlist's + Add, Add a chart; `CONTROL_INERT` makes every
+  strip control and the snapshot chips untouchable (the strips still scroll). Both lists are checked against the views.
+- **S3 (Song bank)**: leaving its module closes it (`views.closeBank`); `openBank` only opens a closed one. The bank
+  view itself kept every render's buttons alive: `button(d, …)` put their blur-after-pointer listener on the bank's
+  disposer for the life of Perform, so each open, filter tap and selection added +5 listeners / +10 nodes on the Mac
+  too. Each render now gets its own disposer (filters, list, detail). Measured: 20 open / close cycles 0 / 0 (were
+  +100 listeners / +200 nodes); e2e: 30 visits within +4 listeners / +40 nodes.
+- **S4 (banner)**: the play bar, views and panels sit in `.rf-stage` under the banner, so a banner moves them down.
+  e2e: with the banner up, the Notes heading is under it and is what is drawn at its own position.
+- **S5 (Mac updated)**: the page reloads once per build when the Mac runs another one, then says "The Mac was
+  updated: reload this page" (sessionStorage `worship-rig.remote.full.build-reloaded` holds the build it reloaded
+  from). Signals: `welcome.build` differing from the page's (when the native lane sends it); else a HEAD of the page's
+  own `boot.js` answering 404 at a welcome or an unpaired / blocked state (≤ 1/s, never dropped); a warm-up 404
+  (`warmGraph` now returns `notFound`). e2e: the fake Mac restarted on the same port with build e2e2: the page
+  reloads into e2e2; a welcome naming e2e9 reloads once, the second time it only says so.
+- **S6 (landscape)**: `layoutFor(w, h, coarse)`: phone when the width ≤ 699, the shorter side < 500 (`PHONE_SHORT`), or
+  a coarse pointer ≤ 500 px tall; `.rf[data-orient]`. Phone landscape: the tab bar is a 72 px column on the left,
+  the header 48 px, More opens beside it, the strips' height fits. e2e at 844 × 390 and 932 × 430: phone, landscape,
+  PANIC / tabs / Next in the viewport, the tab bar a column, the strips within the height (screenshots outside the
+  repo: `RF_SHOTS`).
+- **S7 (CSV, queueing)**: remote-store sends helpers one at a time, in order, and a set waits while a helper is queued
+  (a CSV list's `songs.<new id>.notes` after its addSong). An op answered `rate-limited` is sent again after
+  `RETRY_MS` × its try (≤ 3 s, ≤ 40 tries) instead of being refused and rolled back; a rate-limited set is sent
+  again with its newest value. A batch of ≥ 3 heavy helpers reports the Mac's acks (`onProgress`): "Adding on the
+  Mac: n of m…", then "Done on the Mac: m of m" or "The Mac took n of m; it refused k". No remote-ops change. e2e: an
+  8-row CSV picked on the phone: all 8 songs on the Mac, the mirror equal, "Done on the Mac: 8 of 8".
+- **S8**: server side (native lane); the reload case allows 30 s for its base. Measured here before that fix: a
+  reload's views about 4.5 s after the page.
+- **Nits**: N1 the Notes box keeps its song while focused ("Now playing: <song> · tap to switch"); N2 the not-saved
+  toast says the Mac's version comes back in a moment; N3 44 px for the tier badge, Lock, More… / Fewer, Settings'
+  selects and fields, and Edit's column ends 64 px lower so More… covers no row; N4 the strips' height on a phone is
+  `clamp(260px, 100dvh − 210px, 470px)` (landscape `clamp(220px, 100dvh − 120px, 470px)`); N5 `v6/chart/chart.js`
+  forgets a failed editor import; N6 a view stylesheet that fails is a failed views load (reload once, then the
+  message); N10 the play bar says "loading…" while a Next is refused. Not done: N7 (the gate map: coordinator), N8
+  (⌘L / ⌘E / ⌘. reserved by browsers: needs a Mac browser; PANIC never depends on ⌘.), N9 (iOS keyboard and the fixed
+  frame: needs the iPhone), N11 (gzip: server side); N3's 24 px sentence words are the v6 view's own.
+- Tests: unit 139 (full-views 14: reconnect overlay, refusal re-notify, the queue / retry / progress, layout / keys;
+  full-transport + check()); remote-full 33.

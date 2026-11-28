@@ -972,3 +972,20 @@ Not done / later: step 9's meter feed (blank meters, no spectrum); CSV song list
 `addSong` per row and hit the heavy-helper budget (2/s) past a few rows (untested; a batch helper would be the fix);
 a Control device can't open Edit read-only; the remote's Settings has no MIDI Learn list.
 Gates: see LANE.md (git-excluded) and the final report.
+
+### Views review fixes (lane-remote-views-fix, 2026-11-29)
+
+Review: `native/docs/reviews/remote-views-skeptic.md` (B1–B2, S1–S8, N1–N11). Interface and numbers: CONTRACT_CHANGES
+"Full remote: views review fixes (remote-views-skeptic)". What later work must keep:
+- **Tier while reconnecting is unknown** (B1): nothing navigates or changes the Lock overlay on a null tier; only a
+  real `control` does. The foreground check pings a live socket instead of dropping it.
+- **Keys** (B2): ⌘← / ⌘→ (Ctrl elsewhere) on Perform only; nothing but PANIC while a control has the focus.
+- **Control** (S2): `CONTROL_HIDDEN` / `CONTROL_INERT` in layout.js must follow the views (the e2e checks them).
+- **Ops in order** (S7): helpers are serial and a set waits behind one; `rate-limited` is retried, not refused. A
+  batch helper (`addSongs`) would still be cheaper for long lists: it needs a remote-ops allowance (coordinator).
+- **Mac updated** (S5): uses `welcome.build` when the native lane adds it; until then a HEAD 404 of the page's own
+  entry. MAC_CHECK: update the app with a phone on the page; it should reload once into the new build.
+- **Mac view fixes** carried here: `v6/bank/bank.js` (per-render disposers: the Song bank leaked its replaced buttons'
+  listeners on the Mac too) and `v6/chart/chart.js` (a failed editor import is forgotten).
+- Not done: N7 (gate map, coordinator), N8 (browser-reserved ⌘ keys: check on a Mac browser), N9 (iOS keyboard
+  shifting the fixed frame: check on the iPhone), N11 (gzip, server side), S8 (server side).
