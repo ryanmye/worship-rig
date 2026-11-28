@@ -31,6 +31,7 @@ struct Limits {
   double reqBurst = 60;
   std::int64_t dedupeMs = 30000;          // a repeated command id within this is answered, not run
   std::size_t dedupePerToken = 64;
+  std::int64_t panicCoalesceMs = 200;     // a PANIC this soon after the last one relayed is acked, not relayed (R7)
   std::size_t maxTrackedIps = 256;        // per-IP tables are capped (oldest entry dropped)
   std::size_t songNameMax = 80;           // code points shown on the page
 };
@@ -159,6 +160,7 @@ class Service {
   std::uint64_t seq_ = 0;
   std::string viewBody_;  // the view without seq
   bool locked_ = false;
+  std::int64_t lastPanic_ = 0;  // when the last PANIC was relayed (0 = never)
 };
 
 /** Constant-time comparison of two strings (length leaks; content does not). */

@@ -368,6 +368,12 @@ CommandResult Service::command(std::string_view token, std::string_view bodyJson
     extra = c == "droneOn" ? ",\"on\":true" : ",\"on\":false";
   } else type = c;
   r.ok = true;
+  if (c == "panic") {
+    // PANIC skips the bucket, so a phone (or several) could post up to the per-IP limit: one relay per 200 ms is
+    // enough, since PANIC is idempotent. The coalesced press is still acked ok (UI skeptic R7).
+    if (lastPanic_ && now - lastPanic_ < lim_.panicCoalesceMs) return finish(t, id, r);
+    lastPanic_ = now;
+  }
   r.bus = "{\"v\":1,\"type\":\"" + type + "\"" + extra + ",\"via\":\"remote\"}";
   return finish(t, id, r);
 }
