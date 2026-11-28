@@ -33,6 +33,7 @@ struct SlotPatch {
   TouchPatch touch;
   bool hasTouch = false;
   std::string paramsJson = "{}";  // slots.<i>.params as JSON text (instrument-specific; T11/T12/T15 parse it)
+  int output = 0;  // INTERFACE-CHANGE(OUT) D42: output pair (0 = Main; the song's slots.<i>.output minus 1)
   SlotSpec spec;                  // lowNote/highNote, EQ spec, test-voice kind (T00 skeleton fields)
 };
 
@@ -106,6 +107,10 @@ bool jsonToParamValue(const ParamRow &row, const yyjson_val *v, double &out);
  * `rowPath` is the PARAMS row ("slots.<i>.sends.reverb"), `slot` its slot index or -1. False when the row has no
  * field here (dynamic instrument params, legacy EQ rows: handled by their module).
  */
+/** INTERFACE-CHANGE(OUT) D42: a song pair number (JSON; 1 = Main .. graph kOutputPairs) as a core pair index
+ *  (0 = Main); absent / invalid = 0. */
+int outputPairOf(const yyjson_val *v);
+
 bool storeRow(PatchSpec &p, std::string_view rowPath, int slot, double value);
 
 }  // namespace rig

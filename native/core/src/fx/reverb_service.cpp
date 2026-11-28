@@ -444,6 +444,22 @@ void ReverbPool::quietTick() {
 
 // ---- which IR plays -----------------------------------------------------------------------------------------------
 
+Unit *ReverbPool::buildReplica() const {  // INTERFACE-CHANGE(OUT) D42
+  if (!unitBuilt_) return nullptr;
+  auto *u = new ReverbUnit(sr_, m_.patch().reverb.returnGain);
+  if (active_ >= 0) {
+    const SlotMirror &s = slots_[active_];
+    const auto it = pool_.find(s.key);
+    if (it != pool_.end() && it->second.first) {
+      auto *cu = new ConvUnit(it->second.first, sr_);
+      cu->slot = static_cast<unsigned>(active_);
+      cu->predelay = s.pdV[s.cur];
+      u->installInitial(cu);
+    }
+  }
+  return u;
+}
+
 Unit *ReverbPool::buildUnit(const UnitEnv &env, const UnitSpec &spec) {
   sr_ = env.sampleRate;
   seed_ = env.seed;

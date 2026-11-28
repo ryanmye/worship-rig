@@ -48,6 +48,8 @@ class Metronome {
     virtual void warn(std::string_view message) = 0;
     virtual bool hasClockSink() = 0;
     virtual void sendClock(const ClockMsg *msgs, std::size_t n) = 0;
+    /** INTERFACE-CHANGE(OUT) D42: the output pair `aux` means (1 = channels 3-4, metronome.js; p = 2p+1..2p+2). */
+    virtual unsigned auxPair() { return 1; }
   };
 
   explicit Metronome(Host &host) : h_(host) {}
@@ -55,7 +57,7 @@ class Metronome {
   bool running() const { return grid_ != nullptr; }
   bool counting() const { return grid_ != nullptr && counting_; }
   /** outputs(): {aux: channels >= 4, channels}. */
-  bool auxAvailable() const { return h_.outputChannels() >= 4; }
+  bool auxAvailable() const { return h_.outputChannels() >= 2 * h_.auxPair() + 2; }  // OUT: 4 for pair 1
 
   /** configure({level, record, output}, when): absent fields = nullptr / NaN. Returns {output, auxAvailable}. */
   std::string configure(double level, const bool *record, const char *output, bool hasOutput, double when);

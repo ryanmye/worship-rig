@@ -68,6 +68,10 @@ class ReverbPool final : public ReverbService {
   // ---- fx.js Reverb API (also for T13 prepare / T14 wheels) ----
   /** The render unit for UnitSlot::Reverb (makeReverb): Reverb.init with the patch's space. */
   Unit *buildUnit(const UnitEnv &env, const UnitSpec &spec);
+  /** INTERFACE-CHANGE(OUT) D42: a render unit for an output pair's FX bank that plays what Reverb plays now: the
+   *  active space's kernel (fresh state) in the same render slot with its predelay; the patch's return gain. Fading
+   *  units are not copied. The mirror is not touched: every later op for Reverb reaches the copy by the fan-out. */
+  Unit *buildReplica() const;
   /** prepare phase: make sure the space exists (offline: built now; realtime: on the worker). `defer` (keys held):
    *  a space not built yet is only started; commitTo then waits for a pause. */
   Stage stage(double size, double damp, bool defer = false);

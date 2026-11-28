@@ -103,9 +103,20 @@ void PredelayLine::process(const float *const in[2], float *const out[2], const 
   if (w_ >= len_) w_ -= len_;
 }
 
-ConvUnit::ConvUnit(std::shared_ptr<const ReverbKernel> k, double sampleRate) : kernel(std::move(k)) {
+ConvUnit::ConvUnit(std::shared_ptr<const ReverbKernel> k, double sampleRate)
+    : kernel(std::move(k)), sampleRate(sampleRate) {
   for (unsigned c = 0; c < 2; ++c) conv[c] = std::make_unique<wa::Convolver>(*kernel->ch[c], c);
   for (auto &l : line) l.allocate(sampleRate);
+}
+
+Owned *ConvUnit::cloneForCopy() const {  // INTERFACE-CHANGE(OUT) D42: control thread, before the original is sent
+  auto *u = new ConvUnit(kernel, sampleRate);
+  u->slot = slot;
+  u->when = when;
+  u->fade = fade;
+  u->predelay = predelay;
+  u->fadeOutSlot = fadeOutSlot;
+  return u;
 }
 
 std::size_t ConvUnit::bytes() const {

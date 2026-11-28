@@ -91,14 +91,17 @@ void ClickServiceImpl::route(bool aux, bool record) {
   Command c{};
   c.op = Op::ClickRoute;
   c.frame = kFrameNow;
-  c.aux = (aux ? 1u : 0u) | (record ? 2u : 0u);
+  c.aux = (aux ? 1u : 0u) | (record ? 2u : 0u) | (aux ? auxPair_ << 8 : 0u);  // OUT: bits 8..15 = the pair
   m_.sink().send(c);
 }
 
 unsigned ClickServiceImpl::outputChannels() {
-  if (const auto *e = dynamic_cast<const Engine *>(&m_.sink())) return e->outChannels();  // the device's, now
-  const rig_config *c = m_.env().config;
-  return c && c->output_channels >= 4 ? 4u : 2u;
+  // INTERFACE-CHANGE(OUT): CommandSink::outputChannels (the device's, now; the Engine's; 2 for other sinks)
+  return m_.sink().outputChannels();
+}
+
+void ClickServiceImpl::onOutputChannels(unsigned) {  // INTERFACE-CHANGE(OUT) D42
+  if (attached()) met_.reapplyOutput();
 }
 
 void ClickServiceImpl::emitState(const std::string &stateJson) {
@@ -197,6 +200,16 @@ std::string ClickServiceImpl::configure(const yyjson_val *ccfg, double when) {
   if (yyjson_val *v = yyjson_obj_get(cfg, "output")) {
     hasOut = true;
     out = yyjson_is_str(v) ? yyjson_get_str(v) : "";
+    // INTERFACE-CHANGE(OUT) D42: a song-style pair number (1 = main, 2 = 'aux' = 3-4, n = channels 2n-1..2n); the
+    // strings keep metronome.js's meaning (aux = 3-4)
+    if (yyjson_is_num(v)) {
+      const double n = yyjson_get_num(v);
+      const bool pair = n >= 2 && n <= kOutputPairs && n == std::floor(n);
+      out = pair ? "aux" : "main";
+      auxPair_ = pair ? static_cast<unsigned>(n) - 1 : 1;
+    } else if (out == "aux") {
+      auxPair_ = 1;
+    }
     cfgHasOutput_ = true;
     cfgOutput_ = out;
   }

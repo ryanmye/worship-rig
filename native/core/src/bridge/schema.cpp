@@ -31,7 +31,8 @@ constexpr ArgSpec kSong[] = {{"transpose", T::Int, false},       {"routing", T::
                              {"tempo", T::NumberOrNull, false},  {"timeSig", T::String, false},
                              {"newBar", T::Bool, false},         {"key", T::Object, false},
                              {"when", T::Number, false},
-                             {"inputs", T::Array, false}};  // INTERFACE-CHANGE(KBD, D42): layer filters (minor 6)
+                             {"inputs", T::Array, false},    // INTERFACE-CHANGE(KBD, D42): layer filters (minor 6)
+                             {"outputs", T::Object, false}};  // INTERFACE-CHANGE(OUT) D42: {slots:[n|null], drone}
 constexpr ArgSpec kDrone[] = {{"key", T::Object, false},
                               {"config", T::Object, false},
                               {"files", T::Array, false},
@@ -54,7 +55,8 @@ constexpr ArgSpec kClick[] = {{"action", T::Enum, true, "start|stop|config"},
                               {"quietAfter", T::Bool, false},
                               {"level", T::Number, false},
                               {"record", T::Bool, false},
-                              {"output", T::Enum, false, "main|aux"},
+                              // INTERFACE-CHANGE(OUT) D42: also a pair number (1 = main, 2 = aux = 3-4, .. 8)
+                              {"output", T::Enum, false, "main|aux|1|2|3|4|5|6|7|8"},
                               {"when", T::Number, false}};
 constexpr ArgSpec kConfig[] = {{"mono", T::Bool, false},        {"lowResource", T::Bool, false},
                                {"eqAudition", T::Object, false}, {"meters", T::Object, false},

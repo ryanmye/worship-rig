@@ -63,6 +63,9 @@ struct Bus {
  *  control thread through this virtual destructor: modules derive their payload structs from it. */
 struct Owned {
   virtual ~Owned() = default;
+  /** INTERFACE-CHANGE(OUT) D42: a fresh copy of this payload for the same op sent to an output pair's FX bank (control
+   *  thread, before either is sent). Null = this payload cannot be copied; the bank copy then misses that op. */
+  virtual Owned *cloneForCopy() const { return nullptr; }
 };
 
 /** Fixed unit slots of the graph. Values are frozen (Command::target, test point table, ParamTarget); code uses the
@@ -84,7 +87,11 @@ enum class UnitSlot : std::uint16_t {
   Click = 102,
   Meter = 103,     // sink: per-quantum peaks, slot taps, RTA (T08)
   Recorder = 104,  // sink: rec ring (T08)
-  Count = 105
+  // INTERFACE-CHANGE(OUT) D42: the FX banks of output pairs 1..7 (Out 3-4 .. Out 15-16). Bank p holds copies of
+  // Reverb, Delay, Chorus, Lofi and MasterChain (in that order, the order of the primaries 97..101) in
+  // bankSlot(p, fx) = Bank0 + 5 (p - 1) + (fx - Reverb). Empty unless a layer or the drone plays on that pair.
+  Bank0 = 105,
+  Count = 140
 };
 inline constexpr std::size_t kUnitSlots = static_cast<std::size_t>(UnitSlot::Count);
 /** kChannels = sound slots per song (1..16 used; rig_engine.h RIG_MAX_SLOTS). kRetiring = retiring channels: two per
@@ -96,6 +103,36 @@ static_assert(static_cast<std::size_t>(UnitSlot::RetireStrip0) ==
                   static_cast<std::size_t>(UnitSlot::RetireInst0) + kRetiring, "RetireInst then RetireStrip");
 static_assert(static_cast<std::size_t>(UnitSlot::Drone) ==
                   static_cast<std::size_t>(UnitSlot::RetireStrip0) + kRetiring, "globals after the channels");
+// INTERFACE-CHANGE(OUT) D42: output pairs. Pair 0 = Main (device channels 1-2), pair p = channels 2p+1..2p+2.
+inline constexpr unsigned kOutputPairs = RIG_MAX_OUTPUT_CHANNELS / 2;
+inline constexpr unsigned kBankFx = 5;  // Reverb, Delay, Chorus, Lofi, MasterChain
+static_assert(static_cast<std::size_t>(UnitSlot::MasterChain) - static_cast<std::size_t>(UnitSlot::Reverb) + 1 ==
+                  kBankFx, "the five bank FX primaries are contiguous");
+static_assert(static_cast<std::size_t>(UnitSlot::Count) ==
+                  static_cast<std::size_t>(UnitSlot::Bank0) + kBankFx * (kOutputPairs - 1), "one bank per extra pair");
+/** True for the primaries a bank copies (Reverb .. MasterChain). */
+constexpr bool isBankFx(UnitSlot s) {
+  return s >= UnitSlot::Reverb && s <= UnitSlot::MasterChain;
+}
+/** The copy of primary `fx` in the bank of pair p (1..kOutputPairs-1). */
+constexpr UnitSlot bankSlot(unsigned pair, UnitSlot fx) {
+  return static_cast<UnitSlot>(static_cast<std::uint16_t>(UnitSlot::Bank0) + kBankFx * (pair - 1) +
+                               (static_cast<std::uint16_t>(fx) - static_cast<std::uint16_t>(UnitSlot::Reverb)));
+}
+constexpr bool isBankSlot(UnitSlot s) {
+  return s >= UnitSlot::Bank0 && s < UnitSlot::Count;
+}
+/** Pair of a bank slot (1..7), 0 for any other slot. */
+constexpr unsigned bankPairOf(UnitSlot s) {
+  return isBankSlot(s) ? 1u + (static_cast<unsigned>(s) - static_cast<unsigned>(UnitSlot::Bank0)) / kBankFx : 0u;
+}
+/** The primary a bank slot copies (Reverb .. MasterChain); `s` itself for any other slot. */
+constexpr UnitSlot bankPrimaryOf(UnitSlot s) {
+  return isBankSlot(s) ? static_cast<UnitSlot>(static_cast<unsigned>(UnitSlot::Reverb) +
+                                               (static_cast<unsigned>(s) - static_cast<unsigned>(UnitSlot::Bank0)) %
+                                                   kBankFx)
+                       : s;
+}
 constexpr UnitSlot instSlot(std::size_t i) {
   return static_cast<UnitSlot>(static_cast<std::uint16_t>(UnitSlot::Inst0) + i);
 }

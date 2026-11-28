@@ -48,6 +48,11 @@ void publishPerformMeters(Graph &g, const Model &m) {
 
 }  // namespace
 
+/** INTERFACE-CHANGE(OUT) D42: channels the core renders for a device / config count: 2 .. RIG_MAX_OUTPUT_CHANNELS. */
+unsigned clampOutChannels(std::uint32_t n) {
+  return n < 2 ? 2u : n > RIG_MAX_OUTPUT_CHANNELS ? static_cast<unsigned>(RIG_MAX_OUTPUT_CHANNELS) : n;
+}
+
 UnitEnv Engine::makeEnv(const rig_config &cfg, std::uint32_t seed) {
   UnitEnv env;
   env.sampleRate = cfg.sample_rate > 0 ? cfg.sample_rate : 48000.0;
@@ -58,7 +63,7 @@ UnitEnv Engine::makeEnv(const rig_config &cfg, std::uint32_t seed) {
 Engine::Engine(const rig_config &cfg)
     : cfg_(cfg),
       seed_(computeSeed(cfg)),
-      outCh_(cfg.output_channels >= 4 ? 4u : 2u),
+      outCh_(clampOutChannels(cfg.output_channels)),
       graph_(cfg.sample_rate > 0 ? cfg.sample_rate : 48000.0, cmdQ_, evQ_, meters_),
       model_(*this, [&] {
         UnitEnv env = makeEnv(cfg, seed_);
@@ -112,6 +117,7 @@ Engine::Engine(const rig_config &cfg)
   paths.recordingsDir = recDir_;
   model_.setPaths(paths);
   graph_.setVoiceLimit(model_.voiceLimitEffective());  // D4: the default ('auto' for this profile) from the start
+  model_.setOutputChannels(outCh_);  // INTERFACE-CHANGE(OUT): the config's count until a device reports its own
   bridge_ = std::make_unique<Bridge>(*this);
   meterSvc_ = MeterServiceImpl::of(model_);
   recSvc_ = RecServiceImpl::of(model_);
@@ -608,7 +614,9 @@ const char *Engine::requestAudio(const std::string &action, const std::string &d
   emitState("suspended", false);  // G9: a state event before the reply (and before load start)
   loadStart();
   const std::string dev = deviceId == "default" ? std::string() : deviceId;
-  const unsigned ch = outCh_;
+  // INTERFACE-CHANGE(OUT) D42: ask for every channel the core can use; the host opens what the device has (was
+  // outCh_, i.e. 2 unless the config said 4, so the aux click never got 3-4 from a 2-channel start)
+  const unsigned ch = realtime() ? RIG_MAX_OUTPUT_CHANNELS : outCh_.load();
   const std::uint32_t frames = bufferExplicit_ ? bufferReq_ : 0;  // 0 = no request: the host's own default
   // T00c D2: a 1.0 host (no audio_start_frames) gets the size as a buffer duration when no latency was asked
   const double lat = latency > 0 || !bufferExplicit_ ? latency : bufferReq_ / sampleRate();
@@ -665,7 +673,7 @@ void Engine::hostAudioStarted(const rig_device_info &info) {
   // (Graph::renderQuantum -> adoptRate: time grid rebased, engine time continues, never backwards).
   const double sr = info.sample_rate >= 8000.0 && info.sample_rate <= 384000.0 ? info.sample_rate : sampleRate();
   graph_.requestSampleRate(sr);
-  outCh_ = info.channels >= 4 ? 4u : 2u;
+  outCh_ = clampOutChannels(info.channels);  // INTERFACE-CHANGE(OUT): every pair the device has (was 2 or 4)
   started_ = true;
   const std::string id = info.device_id ? info.device_id : "";
   const double lat = info.output_latency_sec > 0 ? info.output_latency_sec : 0.0;
@@ -680,6 +688,7 @@ void Engine::hostAudioStarted(const rig_device_info &info) {
     restartPending_ = false;
     if (!id.empty()) deviceId_ = id;
     latencySec_ = lat + residue;
+    model_.setOutputChannels(outCh_);  // INTERFACE-CHANGE(OUT) D42: pairs this device has (fallbacks + one warning)
     bufferGrant_ = grant;
     // the state event announces the rate the audio thread is about to adopt (RateChanged follows from the graph)
     devState_ = "running";

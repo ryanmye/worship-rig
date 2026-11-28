@@ -48,7 +48,9 @@ const char *Metronome::setOutput(const char *output) {
   const bool wantAux = output && std::strcmp(output, "aux") == 0;
   want_ = wantAux ? "aux" : "main";
   if (wantAux && !auxAvailable()) {
-    h_.warn("This output has no outputs 3–4, so the click plays with the music.");
+    const unsigned p = h_.auxPair();  // INTERFACE-CHANGE(OUT): metronome.js names 3–4 (pair 1)
+    h_.warn("This output has no outputs " + std::to_string(2 * p + 1) + "–" + std::to_string(2 * p + 2) +
+            ", so the click plays with the music.");
     if (std::strcmp(output_, "main") != 0) routeMain();
     return output_;
   }

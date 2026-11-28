@@ -97,6 +97,10 @@ void sendDelayPanic(Model &m, double when) {
   if (attached(m)) sendOp(m, DelayOp::Panic, when);
 }
 
+void delayResync(Model &m, double when) {  // INTERFACE-CHANGE(OUT) D42
+  if (attached(m)) applyAll(m, when);
+}
+
 }  // namespace rig::fx
 
 void rig_register_fx_delay(rig::Registry &r) {

@@ -56,6 +56,14 @@ class CommandSink {
   /** INTERFACE-CHANGE(W3A) T00c O2: the committed song's slot count (1..16), set by Model::commit for every commit
    *  (bridge, fixture runner, tests, internal); Engine copies it into rig_meters.slot_count. Default no-op. */
   virtual void setSlotCount(std::uint32_t n) { (void)n; }
+  /** INTERFACE-CHANGE(OUT) D42: output channels of the device now (2 .. RIG_MAX_OUTPUT_CHANNELS). Default 2. */
+  virtual unsigned outputChannels() const { return 2; }
+  /** INTERFACE-CHANGE(OUT) D42: Graph::bankQuietQuanta (consecutive silent quanta of pair p's FX bank). Default: quiet
+   *  forever (sinks without a graph). */
+  virtual std::uint32_t bankQuietQuanta(unsigned pair) const {
+    (void)pair;
+    return 0xffffffffu;
+  }
 };
 
 struct SetResult {
@@ -229,8 +237,29 @@ class Model {
   Perform &perform() { return *perf_; }
   const Perform &perform() const { return *perf_; }
 
+  // ---- INTERFACE-CHANGE(OUT) D42: output pairs (model/outputs.cpp) ------------------------------------------------
+  /** `song {outputs}`: the requested pair (0 = Main .. 7; -1 = unchanged) of each slot (`slots`, n entries) and of the
+   *  drone, for the current song; routes the live strips / the drone at `when`. */
+  void setOutputs(const int *slots, int n, int drone, double when);
+  /** The device's output channel count changed (Engine, control thread): re-route with the new fallbacks. */
+  void setOutputChannels(unsigned channels);
+  /** Output pairs the device has (1 = only Main .. graph kOutputPairs). */
+  unsigned devicePairs() const;
+  /** The pair a request plays on: itself when the device has it, else Main (0). */
+  unsigned effectivePair(int requested) const;
+  bool bankOn(unsigned pair) const { return pair > 0 && pair < kOutputPairs && bankOn_[pair]; }
+  /** `get state` `outputs`: {channels, pairs, slots:[16 song pair numbers], drone, banks:[pair numbers], bankMissed}.
+   *  Present only while outputsInUse() (a > 2-channel device or a request), so the default state is unchanged. */
+  std::string outputsJson() const;
+  bool outputsInUse() const;
+
  private:
   bool send(Command c);
+  bool sendOne(Command c);  // INTERFACE-CHANGE(OUT): the gate + sink, no FX-bank fan-out
+  void applyOutputs(double when);                              // INTERFACE-CHANGE(OUT) (model/outputs.cpp)
+  void provisionBank(unsigned pair, double when);              // INTERFACE-CHANGE(OUT)
+  bool attachBankCopy(unsigned pair, UnitSlot fx, double when);  // INTERFACE-CHANGE(OUT)
+  void scheduleBankCheck(unsigned pair);                       // INTERFACE-CHANGE(OUT)
   void ensureGlobalUnits(double when);
   bool builtinSet(const ParamRow &row, std::string_view path, int slot, double v, double glide, double when);
   void forEachService(const std::function<void(Service &)> &fn) const;
@@ -257,6 +286,17 @@ class Model {
   int voiceLimit_ = kVoiceLimitAuto;        // INTERFACE-CHANGE(D4)
   std::unique_ptr<SongGraph> sg_;           // INTERFACE-CHANGE(T13); destroyed first (before the services)
   std::unique_ptr<Perform> perf_;           // INTERFACE-CHANGE(T14); built last, destroyed before sg_
+  // INTERFACE-CHANGE(OUT) D42: device channels, the drone's requested pair, the live FX banks, the bank a resync
+  // sends to alone (0 = none: fan out to every live bank), each bank's check generation, the last fallback warning.
+  unsigned outChannels_ = 2;
+  int dronePair_ = 0;
+  bool bankOn_[kOutputPairs] = {};
+  unsigned bankOnly_ = 0;
+  std::uint64_t bankGen_[kOutputPairs] = {};
+  bool bankCheckArmed_[kOutputPairs] = {};
+  std::string outWarned_;
+  std::map<std::uint32_t, double> fxParamLast_;  // FX primaries' params: the value last sent (paramTarget key)
+  std::uint32_t bankMissed_ = 0;  // owned FX payloads a bank could not copy (Owned::cloneForCopy null)
 };
 
 }  // namespace rig

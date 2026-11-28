@@ -28,6 +28,7 @@ class ClickServiceImpl final : public ClickService, private click::Metronome::Ho
   void onSongState(const SongState &s) override;
   void onCommit(const PatchSpec &, double) override { syncAttach(); }
   void onAudioEvent(const AudioEvent &e) override;
+  void onOutputChannels(unsigned channels) override;  // INTERFACE-CHANGE(OUT): aux available again / no longer
   std::string statsFields() override;
 
   const click::Metronome &metronome() const { return met_; }
@@ -54,6 +55,7 @@ class ClickServiceImpl final : public ClickService, private click::Metronome::Ho
   void warn(std::string_view message) override;
   bool hasClockSink() override;
   void sendClock(const click::ClockMsg *msgs, std::size_t n) override;
+  unsigned auxPair() override { return auxPair_; }  // INTERFACE-CHANGE(OUT)
 
   bool attached() const;
   /** audio.js start(): a new metronome takes bpm/sig and configure(this._clickCfg, 0) once the unit exists. */
@@ -67,6 +69,7 @@ class ClickServiceImpl final : public ClickService, private click::Metronome::Ho
   bool cfgHasLevel_ = false, cfgHasRecord_ = false, cfgHasOutput_ = false, cfgRecord_ = false;
   double cfgLevel_ = 0;
   std::string cfgOutput_;
+  unsigned auxPair_ = 1;  // INTERFACE-CHANGE(OUT) D42: the pair `aux` plays on (config output: a pair number >= 2)
   double lastTempo_ = 0;
   int lastSigNum_ = 4, lastSigDen_ = 4;
   bool hasClockPort_ = false;

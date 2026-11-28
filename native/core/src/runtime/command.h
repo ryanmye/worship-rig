@@ -72,7 +72,8 @@ enum class Op : std::uint16_t {
   InstParam = 21,    // target = instrument slot, aux = param index (Instrument::paramIndex), a = value, b = time,
                      // c = glide / tau
   ReleaseVoice = 22,  // target = instrument slot, aux = voice id; f.a = fade seconds (pedalHold, steal, retire)
-  ClickRoute = 23,    // graph: aux bit 0 = click on device channels 3-4 (else added to out 1-2), bit 1 = recorded
+  ClickRoute = 23,    // graph: aux bit 0 = click on device channels 3-4 (else added to out 1-2), bit 1 = recorded;
+                      // INTERFACE-CHANGE(OUT): bits 8..15 = output pair when bit 0 is set (0 = pair 1, i.e. 3-4)
   // INTERFACE-CHANGE(T00c) D1: per-slot polyphony cap. target = instrument slot, aux = cap (32 | 64 | 128);
   // decoded into Instrument::setVoiceCap. The Model sends it right after every instrument AttachUnit and on change.
   VoiceCap = 24,
@@ -83,7 +84,12 @@ enum class Op : std::uint16_t {
   MoveUnit = 25,
   // INTERFACE-CHANGE(T14) O-W3-1: fade the held voices of one sounding note (Instrument::fadeNote). target =
   // instrument slot, aux = note (0..127), f.a = fade seconds. Re-strike of a pedaled note, pedalHold, mono retrigger.
-  FadeNote = 26
+  FadeNote = 26,
+  // INTERFACE-CHANGE(OUT) D42: the output pair of a strip (Strip0..15, RetireStrip*) or of the drone. target = unit
+  // slot, aux = pair (0 = Main, p = device channels 2p+1..2p+2; graph/unit.h kOutputPairs). The pair belongs to the
+  // slot: a MoveUnit takes it along (the source slot goes back to Main), an AttachUnit into a RetireStrip slot resets
+  // it to Main. A pair whose FX bank has no units plays on Main.
+  OutputPair = 27
 };
 
 /** A module opcode from its own enum (see the range table). */

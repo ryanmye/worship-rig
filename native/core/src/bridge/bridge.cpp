@@ -113,7 +113,9 @@ void opHello(Engine &e, const Req &r) {
   // a pinned `cache preload` also prebuilds its songs' synth / organ units in the background.
   // INTERFACE-CHANGE(KBD, D42): minor 6 = `play {from}` (a note's / pedal's source) and `song {inputs}` (layer
   // keyboard / channel filters), capability "noteSource"
-  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 6).kv("engine", rig_version_string());
+  // INTERFACE-CHANGE(OUT) D42: minor 7 = output pairs (`song {outputs}`, slots[i].output in a patch, `click {output:
+  // n}`, channels up to 16), capability "outputs"
+  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 7).kv("engine", rig_version_string());
   j.key("caps").beginArray().elemStr("when").elemStr("testVoice").elemStr("meters").elemStr("rta");
   j.elemStr("polyphony").elemStr("bufferFrames").elemStr("slots16");
   j.elemStr("voiceLimit");  // D4 (additive, minor 2)
@@ -121,6 +123,7 @@ void opHello(Engine &e, const Req &r) {
   j.elemStr("dynamicRange");  // T12 O1 / UIB (additive, minor 4)
   j.elemStr("getParam");  // INTERFACE-CHANGE(CORE2B) (additive, minor 5)
   j.elemStr("noteSource");  // INTERFACE-CHANGE(KBD, D42) (additive, minor 6)
+  j.elemStr("outputs");     // INTERFACE-CHANGE(OUT) D42 (additive, minor 7)
   if (e.model().service(RecService::kName)) j.elemStr("rec");
   j.endArray();
   j.kv("sampleRate", e.sampleRate()).kv("seed", e.seed()).end();
@@ -370,6 +373,26 @@ void opSong(Engine &e, const Req &r) {  // contract order: transpose, routing, t
     m.setKeyContext(static_cast<int>(getNum(k, "pc", 0)), yyjson_is_true(yyjson_obj_get(k, "minor")));
   // INTERFACE-CHANGE(KBD, D42): engine.setLayerInputs (one entry per slot; null = Any), after the contract's order
   if (yyjson_val *v = yyjson_obj_get(r.m, "inputs"); v && yyjson_is_arr(v)) m.setLayerInputs(v, when);
+  // INTERFACE-CHANGE(OUT) D42: {slots: [pair number | null] (index = slot; null / 1 = Main), drone: n | null}; the
+  // pair numbers are the song's (1 = Main, 2 = Out 3-4, ...). Absent = unchanged. Reply: the device's pairs.
+  if (yyjson_val *o = yyjson_obj_get(r.m, "outputs"); o && yyjson_is_obj(o)) {
+    int slots[kMaxSlots];
+    int n = 0;
+    if (yyjson_val *a = yyjson_obj_get(o, "slots"); a && yyjson_is_arr(a)) {
+      std::size_t i, max;
+      yyjson_val *v;
+      yyjson_arr_foreach(a, i, max, v) {
+        if (n >= kMaxSlots) break;
+        slots[n++] = outputPairOf(v);
+      }
+    }
+    int drone = -1;
+    if (yyjson_val *d = yyjson_obj_get(o, "drone")) drone = outputPairOf(d);
+    m.setOutputs(slots, n, drone, when);
+    JsonOut j;
+    j.begin().kv("pairs", m.devicePairs()).kv("channels", e.outChannels()).end();
+    return ok(e, r, j.take());
+  }
   ok(e, r, "{}");
 }
 

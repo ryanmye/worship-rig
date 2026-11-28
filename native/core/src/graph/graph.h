@@ -104,6 +104,11 @@ class Graph final : private EventSink {
    *  Model's effective value (DECISIONS D4 'auto') at creation. */
   void setVoiceLimit(std::uint32_t total) { voiceLimitReq_.store(total, std::memory_order_relaxed); }
   std::uint32_t voiceLimitRequested() const { return voiceLimitReq_.load(std::memory_order_relaxed); }
+  /** INTERFACE-CHANGE(OUT) D42: consecutive quanta the FX bank of pair p (1..7) has rendered below 1e-6 peak (or
+   *  not at all: no units). The Model deprovisions an unused bank once it is quiet. Any thread, relaxed. */
+  std::uint32_t bankQuietQuanta(unsigned pair) const {
+    return pair > 0 && pair < kOutputPairs ? bankQuiet_[pair].load(std::memory_order_relaxed) : 0xffffffffu;
+  }
   void setHostStats(float cpu, std::uint32_t xruns) {
     cpu_ = cpu;
     xruns_ = xruns;
@@ -116,6 +121,8 @@ class Graph final : private EventSink {
   void adoptRate(double sr);
   void garbage(GarbageKind k, void *p);
   void renderChannel(UnitSlot inst, UnitSlot strip, bool injectHere, const RenderContext &base, Bus *tapBus);
+  unsigned livePair(UnitSlot s) const;  // INTERFACE-CHANGE(OUT): the slot's pair if its bank is live, else 0
+  void renderBank(unsigned p, const RenderContext &base);  // INTERFACE-CHANGE(OUT)
   void runUnit(UnitSlot s, const RenderContext &base, UnitIO &io);
   void addInject(std::uint32_t point, Bus &bus);
   bool injectOverlaps(std::uint32_t point) const;
@@ -141,6 +148,14 @@ class Graph final : private EventSink {
   int tap_ = 0;  // index into kTapPoints (0 = out)
   InjectBuffer *inject_ = nullptr;
   bool clickAux_ = false, clickRecord_ = false;
+  // INTERFACE-CHANGE(OUT) D42: output pairs. pairOf_ = pair of each strip / retiring strip / drone slot (Op::OutputPair);
+  // clickPair_ = the aux click's pair (1 = 3-4). Per extra pair p: its sum, send buses, out and whether its bank has
+  // units this quantum (bankLive_) / rendered (bankOut_ valid). Index 0 is unused (pair 0 = sum_, sends_, outBus_).
+  std::uint8_t pairOf_[kUnitSlots] = {};
+  unsigned clickPair_ = 1;
+  bool bankLive_[kOutputPairs] = {}, anyBank_ = false;
+  Bus bSum_[kOutputPairs], bSends_[kOutputPairs][kSendBuses], bOut_[kOutputPairs], bTmp_, bEq_, total_;
+  std::atomic<std::uint32_t> bankQuiet_[kOutputPairs] = {};
   float peakRing_[64][2] = {};
   unsigned peakPos_ = 0;
   GraphStats stats_;

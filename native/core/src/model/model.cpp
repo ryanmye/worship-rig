@@ -86,7 +86,8 @@ double Model::timeFor(double when) const {
   return f == kFrameNow ? now() : static_cast<double>(f) / sink_.timeBase().sampleRate;
 }
 
-bool Model::send(Command c) {
+// INTERFACE-CHANGE(OUT): Model::send (the FX-bank fan-out in front of this) is in model/outputs.cpp
+bool Model::sendOne(Command c) {
   sg_->gate(c, sink_.timeBase().frame);  // T13: a command for a slot never reaches the unit a future commit replaces
   if (!sink_.send(c)) {
     ++stats_.droppedCommands;
@@ -139,6 +140,12 @@ bool Model::attachUnit(UnitSlot slot, std::string_view kind, double when, int ch
   for (auto it = tracked_.begin(); it != tracked_.end();)  // a new unit starts from its own defaults
     it = paramUnit(it->first) == slot ? tracked_.erase(it) : std::next(it);
   ++stats_.unitsAttached;
+  if (isBankFx(slot)) {  // INTERFACE-CHANGE(OUT) D42: a rebuilt FX primary (rate change) gets fresh bank copies too
+    for (auto it = fxParamLast_.begin(); it != fxParamLast_.end();)
+      it = paramUnit(it->first) == slot ? fxParamLast_.erase(it) : std::next(it);
+    for (unsigned p = 1; p < kOutputPairs; ++p)
+      if (bankOn_[p]) attachBankCopy(p, slot, when);
+  }
   return true;
 }
 
@@ -311,6 +318,7 @@ bool Model::commit(std::uint32_t token, double when) {
   const std::string oldBend = sg_->routing().bendMode;  // T14
   if (!sg_->commit(token, when)) return false;  // T13: model/song.cpp (stats, global units, services' onCommit)
   perf_->afterCommit(oldBend, when);            // T14: neutral bend, FX wheels, drone songChanged, pedal swell
+  applyOutputs(when);  // INTERFACE-CHANGE(OUT) D42: the new strips' output pairs (+ their FX banks) at `when`
   sink_.setSlotCount(static_cast<std::uint32_t>(active_.slotCount));  // W3A T00c O2: rig_meters (was the bridge's)
   return true;
 }

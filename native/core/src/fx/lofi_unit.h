@@ -63,6 +63,7 @@ struct LofiState final : Owned {
   bool holdOnly = false;    // Lofi.hold(name, on, when): engage/disengage only, no param moves (fx.js:1558)
   double when = 0;
   static LofiState *make(const LofiPatch &p, bool held = false, bool tapeActive = false);
+  Owned *cloneForCopy() const override { return new LofiState(*this); }  // INTERFACE-CHANGE(OUT): curves shared
 };
 
 class LofiUnit final : public Unit {

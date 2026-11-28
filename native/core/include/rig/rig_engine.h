@@ -60,8 +60,9 @@ extern "C" {
 /** Internal render quantum in frames. Timers, k-rate parameters and the offline renderer step on this grid. */
 #define RIG_QUANTUM_FRAMES 128
 
-/** Maximum output channels the core renders (1-2 music, 3-4 aux click; contract 3.10). */
-#define RIG_MAX_OUTPUT_CHANNELS 4
+/** Maximum output channels the core renders (1-2 Main, then output pairs 3-4 .. 15-16: layers, drone and click
+ *  routed there; contract 3.10). INTERFACE-CHANGE(OUT) D42: was 4 (1-2 music, 3-4 aux click). */
+#define RIG_MAX_OUTPUT_CHANNELS 16
 
 /** Sound slots per song (DECISIONS D3: 1..16; the web engine has 4). Added by T00c. INTERFACE-CHANGE(T00c) */
 #define RIG_MAX_SLOTS 16
@@ -165,8 +166,9 @@ typedef struct rig_host {
    */
   /**
    * Open or reopen the output device and start calling rig_render(). `device_id` NULL/"" = system default.
-   * `latency_sec` 0 = "interactive" (smallest stable buffer), else the requested buffer duration. `channels` is 2,
-   * or 4 when the aux click output is requested (the host may open fewer; it reports what it got). Completion:
+   * `latency_sec` 0 = "interactive" (smallest stable buffer), else the requested buffer duration. `channels` is the
+   * most the core can use (RIG_MAX_OUTPUT_CHANNELS since OUT; 2 or 4 before): the host opens up to the device's own
+   * output count (fewer is fine; it reports what it got). Completion:
    * rig_host_audio_started() or rig_host_audio_state(... RIG_DEVICE_CLOSED, "error text").
    */
   void (*audio_start)(void *user, const char *device_id, double latency_sec, uint32_t channels);
@@ -223,7 +225,7 @@ typedef struct rig_config {
 
   double sample_rate;          /**< initial rate; realtime engines adopt the device rate on rig_host_audio_started */
   uint32_t max_block_frames;   /**< largest `frames` passed to rig_render (preallocation); default 4096 */
-  uint32_t output_channels;    /**< 2 (default) or 4; changes later with the device */
+  uint32_t output_channels;    /**< 2 (default) .. RIG_MAX_OUTPUT_CHANNELS; changes later with the device (OUT) */
 
   uint32_t seed;               /**< engine seed (contract 0 Determinism); 0 = derive from time (realtime only) */
   const char *seed_string;     /**< if non-NULL, seed = hashSeed(seed_string) (FNV-1a, as `new AudioEngine({seed})`) */
@@ -290,8 +292,8 @@ RIG_API rig_status rig_post(rig_engine *e, const char *json, size_t len);
  * IO thread (AUHAL/RemoteIO render callback, WASAPI event thread). `host_time_ns` is the host time at which the first
  * frame reaches the output (AudioTimeStamp.mHostTime + output latency, in ns); 0 if unknown. Any `frames` up to
  * cfg.max_block_frames works: the core renders 128-frame quanta through an internal FIFO, which adds latency only
- * when `frames` is not a multiple of 128. Channels 3-4 carry the aux click when configured, else silence; channels
- * beyond the configured count are zeroed. Writes silence when the engine is asleep/not started.
+ * when `frames` is not a multiple of 128. Channels 3.. carry the output pairs (OUT: the layers, drone and click
+ * routed there; before OUT: the aux click on 3-4), else silence; channels beyond the configured count are zeroed. Writes silence when the engine is asleep/not started.
  * Realtime mode only (RIG_E_STATE otherwise; buffers are then zeroed). [rt]
  */
 RIG_API rig_status rig_render(rig_engine *e, float *const *out, uint32_t channels, uint32_t frames,
@@ -311,7 +313,7 @@ typedef struct rig_device_info {
   const char *device_id;      /**< stable id (macOS AudioDevice UID, iPad port UID); copied */
   const char *device_name;    /**< copied */
   double sample_rate;
-  uint32_t channels;          /**< opened output channels (2 or 4) */
+  uint32_t channels;          /**< opened output channels (2 .. RIG_MAX_OUTPUT_CHANNELS; OUT) */
   uint32_t buffer_frames;     /**< nominal frames per rig_render call (the GRANTED size: `state.bufferFrames`) */
   double output_latency_sec;  /**< device + safety-offset + stream latency (contract latencyMs = base + output) */
 } rig_device_info;

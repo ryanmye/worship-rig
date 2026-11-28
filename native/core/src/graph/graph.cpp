@@ -267,9 +267,11 @@ void Graph::apply(const Command &c) {
       if (nu) nu->setSampleRate(sr_);
       garbage(GarbageKind::Unit, old);
       const UnitSlot t = static_cast<UnitSlot>(c.target);  // INTERFACE-CHANGE(T00c): retiring strip origin
-      if (isRetireStripSlot(t))
+      if (isRetireStripSlot(t)) {
         retireOrigin_[c.target - idx(UnitSlot::RetireStrip0)] =
             nu && c.aux >= 1 && c.aux <= kChannels ? static_cast<std::uint8_t>(c.aux) : 0;
+        pairOf_[c.target] = 0;  // INTERFACE-CHANGE(OUT): a strip attached straight into a retiring channel: Main
+      }
       return;
     }
     case Op::MoveUnit: {  // INTERFACE-CHANGE(T00c) D3 / T08 #1
@@ -286,6 +288,8 @@ void Graph::apply(const Command &c) {
       units_[c.target] = units_[c.aux];
       units_[c.aux] = nullptr;
       garbage(GarbageKind::Unit, old);
+      pairOf_[c.target] = pairOf_[c.aux];  // INTERFACE-CHANGE(OUT): the output pair moves with the strip
+      pairOf_[c.aux] = 0;
       if (isRetireStripSlot(to))
         retireOrigin_[c.target - idx(UnitSlot::RetireStrip0)] = units_[c.target] ? origin : 0;
       return;
@@ -329,9 +333,15 @@ void Graph::apply(const Command &c) {
       garbage(GarbageKind::InjectBuffer, inject_);
       inject_ = static_cast<InjectBuffer *>(c.p.ptr);
       return;
-    case Op::ClickRoute:
+    case Op::ClickRoute: {
       clickAux_ = (c.aux & 1u) != 0;
       clickRecord_ = (c.aux & 2u) != 0;
+      const unsigned p = (c.aux >> 8) & 0xffu;  // INTERFACE-CHANGE(OUT): 0 = the pre-OUT aux pair (3-4)
+      clickPair_ = p >= 1 && p < kOutputPairs ? p : 1;
+      return;
+    }
+    case Op::OutputPair:  // INTERFACE-CHANGE(OUT) D42
+      if (c.target < kUnitSlots) pairOf_[c.target] = static_cast<std::uint8_t>(c.aux < kOutputPairs ? c.aux : 0);
       return;
     case Op::None:
       return;
@@ -419,10 +429,56 @@ void Graph::renderChannel(UnitSlot inst, UnitSlot strip, bool injectHere, const 
   UnitIO io;
   io.in = live ? &instBus_ : nullptr;
   io.out = &stripBus_;
-  for (unsigned k = 0; k < kSendBuses; ++k) io.sends[k] = &sends_[k];
+  const unsigned p = livePair(strip);  // INTERFACE-CHANGE(OUT): Main = today's buses, else the pair's own
+  Bus *sends = p ? bSends_[p] : sends_;
+  for (unsigned k = 0; k < kSendBuses; ++k) io.sends[k] = &sends[k];
   runUnit(strip, base, io);
-  sum_.add(stripBus_);
+  (p ? bSum_[p] : sum_).add(stripBus_);
   if (tapBus) *tapBus = stripBus_;
+}
+
+// INTERFACE-CHANGE(OUT) D42: a pair is used only while its FX bank has units (the Model provisions the bank before
+// it routes anything there); otherwise the slot plays on Main, so nothing is ever lost.
+unsigned Graph::livePair(UnitSlot s) const {
+  const unsigned p = pairOf_[idx(s)];
+  return p && p < kOutputPairs && bankLive_[p] ? p : 0u;
+}
+
+// INTERFACE-CHANGE(OUT) D42: steps 3-5 of renderQuantum for the bank of pair p, in the same order as Main: send FX
+// into the pair's sum, its lofi, its master chain -> bOut_[p]. No taps or injects (those belong to Main).
+void Graph::renderBank(unsigned p, const RenderContext &base) {
+  static constexpr UnitSlot kFxOrder[] = {UnitSlot::Reverb, UnitSlot::Delay, UnitSlot::Chorus};
+  for (unsigned k = 0; k < 3; ++k) {
+    const UnitSlot u = bankSlot(p, kFxOrder[k]);
+    if (!units_[idx(u)]) continue;
+    UnitIO io;
+    io.in = &bSends_[p][k];  // kSendReverb, kSendDelay, kSendChorus = 0, 1, 2 (the kFx order)
+    io.out = &bTmp_;
+    runUnit(u, base, io);
+    bSum_[p].add(bTmp_);
+  }
+  const UnitSlot lofi = bankSlot(p, UnitSlot::Lofi), master = bankSlot(p, UnitSlot::MasterChain);
+  const Bus *eq = &bSum_[p];
+  if (units_[idx(lofi)]) {
+    UnitIO io;
+    io.in = &bSum_[p];
+    io.out = &bEq_;
+    runUnit(lofi, base, io);
+    eq = &bEq_;
+  }
+  if (units_[idx(master)]) {
+    UnitIO io;
+    io.in = eq;
+    io.out = &bOut_[p];
+    runUnit(master, base, io);
+  } else {
+    bOut_[p] = *eq;
+  }
+  float pk = 0.0f;
+  for (unsigned c = 0; c < bOut_[p].channels; ++c)
+    for (std::size_t i = 0; i < kQ; ++i) pk = std::max(pk, std::fabs(bOut_[p].ch[c][i]));
+  const std::uint32_t q = bankQuiet_[p].load(std::memory_order_relaxed);
+  bankQuiet_[p].store(pk < 1e-6f ? (q < 0xfffffff0u ? q + 1 : q) : 0u, std::memory_order_relaxed);
 }
 
 void Graph::renderQuantum(float *const *out, unsigned channels) {
@@ -450,6 +506,21 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
   const auto tapIs = [&](const char *name) { return std::strcmp(tp.name, name) == 0; };
   bool tapped = false;
 
+  // INTERFACE-CHANGE(OUT) D42: which output pairs have an FX bank this quantum (after this quantum's attaches)
+  anyBank_ = false;
+  for (unsigned p = 1; p < kOutputPairs; ++p) {
+    bool on = false;
+    for (unsigned k = 0; k < kBankFx && !on; ++k)
+      on = units_[idx(bankSlot(p, static_cast<UnitSlot>(idx(UnitSlot::Reverb) + k)))] != nullptr;
+    bankLive_[p] = on;
+    anyBank_ = anyBank_ || on;
+    if (on) {
+      bSum_[p].clear(2);
+      for (auto &b : bSends_[p]) b.clear(2);
+    } else {
+      bankQuiet_[p].store(0xffffffffu, std::memory_order_relaxed);
+    }
+  }
   // 1. slot channels (+ retiring) into sum and the send buses
   sum_.clear(2);
   for (auto &s : sends_) s.clear(2);
@@ -471,11 +542,12 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
   slotMeters();
   // 2. drone
   if (units_[idx(UnitSlot::Drone)]) {
+    const unsigned p = livePair(UnitSlot::Drone);  // INTERFACE-CHANGE(OUT)
     UnitIO io;
     io.out = &fxBus_;
-    io.sends[kSendReverb] = &sends_[kSendReverb];
+    io.sends[kSendReverb] = p ? &bSends_[p][kSendReverb] : &sends_[kSendReverb];
     runUnit(UnitSlot::Drone, base, io);
-    sum_.add(fxBus_);
+    (p ? bSum_[p] : sum_).add(fxBus_);
   }
   // 3. send effects
   static constexpr struct {
@@ -545,6 +617,17 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
   } else {
     outBus_ = eqIn_;
   }
+  // 5b. INTERFACE-CHANGE(OUT) D42: the FX bank of every other pair in use; `total_` = Main + every pair (the whole
+  // mix: the meter and the recorder hear it, as they did before the layers could leave Main)
+  if (anyBank_) {
+    total_ = outBus_;
+    for (unsigned p = 1; p < kOutputPairs; ++p)
+      if (bankLive_[p]) {
+        renderBank(p, base);
+        total_.add(bOut_[p]);
+      }
+  }
+  const Bus &mix = anyBank_ ? total_ : outBus_;
   // 6. click: rendered here, summed into the destination only after the sinks (T07 review O1, orchestrator). The JS
   // sends 'main' to ctx.destination alone: the analysers sit on fx.out and recordTap hears the click only with
   // setClick({record:true}) (contract 1.5, 3.11), for main and aux alike.
@@ -558,14 +641,14 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
   // 7. sinks: the meter sees `out` without the click; the recorder sees `out` + the click when it is recorded
   if (units_[idx(UnitSlot::Meter)]) {
     UnitIO io;
-    io.in = &outBus_;
+    io.in = &mix;
     runUnit(UnitSlot::Meter, base, io);
   }
   if (units_[idx(UnitSlot::Recorder)]) {
     UnitIO io;
-    io.in = &outBus_;
+    io.in = &mix;
     if (clickOn && clickRecord_) {
-      fxBus_ = outBus_;
+      fxBus_ = mix;
       fxBus_.add(clickBus_);
       io.in = &fxBus_;
     }
@@ -574,18 +657,31 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
 
   if (tap_ != 0 && !tapped) tapBus_.clear(2);  // tap point not served this quantum: silence
   const Bus &src = tap_ == 0 ? outBus_ : tapBus_;
+  const Bus &peakSrc = tap_ == 0 ? mix : tapBus_;  // INTERFACE-CHANGE(OUT): the out meter sees every pair
   float pk[2] = {0, 0};  // rig_meters.out_peak: pre-click, like the JS analysers on fx.out
   for (unsigned c = 0; c < channels && c < 2; ++c) {
-    const float *s = src.ch[src.channels == 1 ? 0 : c];
+    const float *s = peakSrc.ch[peakSrc.channels == 1 ? 0 : c];
     for (std::size_t i = 0; i < kQ; ++i) pk[c] = std::max(pk[c], std::fabs(s[i]));
   }
+  // INTERFACE-CHANGE(OUT): a live bank whose pair the device does not have (the Model never routes there; only a
+  // device change racing a commit can) plays on Main rather than nowhere
+  if (anyBank_ && tap_ == 0)
+    for (unsigned p = 1; p < kOutputPairs; ++p)
+      if (bankLive_[p] && 2 * p + 1 >= channels) outBus_.add(bOut_[p]);
   if (clickOn && !clickAux_) outBus_.add(clickBus_);  // the destination keeps the click (the `out` tap = goldens)
   for (unsigned c = 0; c < channels; ++c) {
+    const unsigned p = c / 2;  // INTERFACE-CHANGE(OUT) D42: device channels 2p, 2p+1 = output pair p
+    const bool clickHere = clickOn && clickAux_ && p == clickPair_;
     if (c < 2) {
       const float *s = src.ch[src.channels == 1 ? 0 : c];
       std::memcpy(out[c], s, kQ * sizeof(float));
-    } else if (clickOn && clickAux_) {
-      std::memcpy(out[c], clickBus_.ch[0], kQ * sizeof(float));  // aux click on device channels 3-4
+    } else if (p < kOutputPairs && bankLive_[p] && 2 * p + 1 < channels) {
+      const Bus &b = bOut_[p];
+      std::memcpy(out[c], b.ch[b.channels == 1 ? 0 : (c & 1u)], kQ * sizeof(float));
+      if (clickHere)
+        for (std::size_t i = 0; i < kQ; ++i) out[c][i] += clickBus_.ch[0][i];
+    } else if (clickHere) {
+      std::memcpy(out[c], clickBus_.ch[0], kQ * sizeof(float));  // aux click on its pair (3-4 before OUT)
     } else {
       std::memset(out[c], 0, kQ * sizeof(float));
     }

@@ -41,6 +41,8 @@ class Service {
   /** rig_host_memory_pressure: 1 = warning (drop unpinned / idle), 2 = critical (also pins beyond current song). */
   virtual void onMemoryPressure(int level) { (void)level; }
   virtual void onPaths(const EnginePaths &) {}
+  /** INTERFACE-CHANGE(OUT) D42: the device's output channel count changed (2 .. RIG_MAX_OUTPUT_CHANNELS). */
+  virtual void onOutputChannels(unsigned channels) { (void)channels; }
   /** Extra `_debugStats` members as `"k":v,...` without braces ("" = none). */
   virtual std::string statsFields() { return {}; }
 };

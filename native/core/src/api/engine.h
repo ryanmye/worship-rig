@@ -39,6 +39,9 @@ struct MidiIn {
   std::uint8_t bytes[13];
 };
 
+/** INTERFACE-CHANGE(OUT) D42: channels the core renders for a device / config count (2 .. RIG_MAX_OUTPUT_CHANNELS). */
+unsigned clampOutChannels(std::uint32_t n);
+
 class Engine final : public CommandSink {
  public:
   static Engine *create(const rig_config &cfg, rig_status *err);
@@ -56,6 +59,9 @@ class Engine final : public CommandSink {
   double outputLatency() const override { return latencySec_; }
   /** INTERFACE-CHANGE(W3A) T00c O2: Model::commit -> rig_meters.slot_count. */
   void setSlotCount(std::uint32_t n) override { graph_.setSlotCount(n); }
+  /** INTERFACE-CHANGE(OUT) D42: the device's channels (the click and the Model's pair fallback read it). */
+  unsigned outputChannels() const override { return outCh_; }
+  std::uint32_t bankQuietQuanta(unsigned pair) const override { return graph_.bankQuietQuanta(pair); }
 
   /** Current engine rate (the rate of the time grid; changes with the device, contract 6.3). */
   double sampleRate() const { return graph_.timeBase().sampleRate; }

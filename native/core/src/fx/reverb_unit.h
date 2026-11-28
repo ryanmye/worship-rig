@@ -77,9 +77,12 @@ struct ConvUnit final : Owned {
   double fade = 0;       // 0: out gain set to 1 at `when` (engine start / first build)
   double predelay = 0.02;
   int fadeOutSlot = -1;  // the unit that was active: equal-power fade 1 -> 0 at `when`, disconnected at idle
+  double sampleRate = 0;  // INTERFACE-CHANGE(OUT): the rate the predelay lines were sized for (cloneForCopy)
 
   ConvUnit(std::shared_ptr<const ReverbKernel> k, double sampleRate);
   std::size_t bytes() const;
+  /** INTERFACE-CHANGE(OUT) D42: the same kernel with fresh (silent) state and the same attach request. */
+  Owned *cloneForCopy() const override;
 };
 
 /** AttachKernel (fx/reverb.h): p.ptr = ConvUnit (kSubOwnedPayload). SetPredelay: aux = slot, a = seconds,

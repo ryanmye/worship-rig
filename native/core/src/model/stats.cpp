@@ -36,6 +36,7 @@ std::string Model::stateJson() const {
   j.kvBool("lowResource", lowResource_);
   sg_->stateFields(j);
   j.kvRaw("runtime", perf_->runtimeStateJson());  // T14: audio.js getState().runtime
+  if (outputsInUse()) j.kvRaw("outputs", outputsJson());  // INTERFACE-CHANGE(OUT) D42 (native only)
   j.end();
   return j.take();
 }

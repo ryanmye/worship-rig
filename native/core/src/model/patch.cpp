@@ -5,6 +5,7 @@
 #include <cstring>
 #include <string>
 
+#include "graph/unit.h"  // INTERFACE-CHANGE(OUT): kOutputPairs
 #include "params/params.h"
 #include "yyjson.h"
 
@@ -277,10 +278,18 @@ bool parsePatch(const yyjson_val *patch, PatchSpec &out, std::string *err) {
     sp.paramsJson = toJsonText(yyjson_obj_get(s, "params"));
     yyjson_val *ph = yyjson_obj_get(s, "pedalHold");
     if (ph && yyjson_is_num(ph)) sp.pedalHold = std::fmin(30.0, std::fmax(2.0, yyjson_get_num(ph)));
+    sp.output = outputPairOf(yyjson_obj_get(s, "output"));  // INTERFACE-CHANGE(OUT) D42
   }
   applyTable(p, out);
   applyRoleDefaults(p, out);  // INTERFACE-CHANGE(T13)
   return true;
+}
+
+int outputPairOf(const yyjson_val *v) {
+  // INTERFACE-CHANGE(OUT) D42: the song's pair number (1 = Main = absent, 2 = Out 3-4, ...); anything else = Main
+  if (!v || !yyjson_is_num(const_cast<yyjson_val *>(v))) return 0;
+  const double n = yyjson_get_num(const_cast<yyjson_val *>(v));
+  return n >= 1 && n <= kOutputPairs && n == std::floor(n) ? static_cast<int>(n) - 1 : 0;
 }
 
 bool storeRow(PatchSpec &p, std::string_view rowPath, int slot, double value) {

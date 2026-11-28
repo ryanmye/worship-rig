@@ -130,5 +130,7 @@ class DelayUnit final : public Unit {
 
 /** For T14's allNotesOff (contract 1.4): the delay's feedback window. No-op when no T05 delay is attached. */
 void sendDelayPanic(Model &m, double when);
+/** INTERFACE-CHANGE(OUT) D42: Delay.applyAll(when) + the return gain again (a new output pair's FX bank resync). */
+void delayResync(Model &m, double when);
 
 }  // namespace rig::fx
