@@ -14,7 +14,7 @@ test('contract: song takes outputs (minor 7), setOutputs / outputPairs are nativ
   assert.equal(song.args.outputs, '{slots?, drone?}?');
   assert.ok(song.maps.includes('setOutputs'));
   assert.ok(song.order.includes('outputs'));
-  assert.equal(click.args.output, "'main'|'aux'|1|2|3|4|5|6|7|8?");
+  assert.equal(click.args.output, "'main'|'aux'|2|3|4|5|6|7|8?");
   const by = new Map(api.methods.map((m) => [m.name, m]));
   for (const n of ['setOutputs', 'outputPairs']) assert.equal(by.get(n).nativeOnly, true, n);
   assert.deepEqual(by.get('setOutputs').bridge, { op: 'song', field: 'outputs' });

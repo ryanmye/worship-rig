@@ -237,7 +237,7 @@ export const METHODS = [
     callers: ['controller.js'], bridge: { op: 'click', action: 'stop' } },
   { name: 'setClick', kind: 'method', sync: true, optional: true, returns: '{output, auxAvailable} | null',
     ref: 'audio.js:1731', args: [a('cfg', 'object', { fields: { level: '0..1', record: 'bool',
-      output: "'main'|'aux' | int 1..8 (OUT, native only: a pair number; 2 = 'aux')" } }), WHEN],
+      output: "'main'|'aux' | int 2..8 (OUT, native only: a pair number; 2 = 'aux')" } }), WHEN],
     callers: ['controller.js'], bridge: { op: 'click', action: 'config' } },
   { name: 'clickState', kind: 'method', sync: true, optional: true, returns: 'ClickState | null', ref: 'audio.js:1737',
     callers: ['controller.js'], bridge: { local: 'click event' } },
@@ -449,7 +449,7 @@ export const BRIDGE = {
         'allNotesOff', 'fadeOutAll', 'noteInput'] },
     { op: 'click', args: { action: "'start'|'stop'|'config'", countIn: 'int?', quietAfter: 'bool?', level: '0..1?',
       record: 'bool?',
-      output: "'main'|'aux'|1|2|3|4|5|6|7|8?", when: 'engine s?' },  // OUT: a pair number
+      output: "'main'|'aux'|2|3|4|5|6|7|8?", when: 'engine s?' },  // OUT: a pair number
         reply: 'start {t0, downbeat}|null; stop {wasRunning}; config {output, auxAvailable}',
       maps: ['clickStart', 'clickStop', 'setClick'] },
     // polyphony: T00c / DECISIONS D1 (voices per slot, default 64; echoed by get state)

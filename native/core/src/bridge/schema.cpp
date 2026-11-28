@@ -55,8 +55,8 @@ constexpr ArgSpec kClick[] = {{"action", T::Enum, true, "start|stop|config"},
                               {"quietAfter", T::Bool, false},
                               {"level", T::Number, false},
                               {"record", T::Bool, false},
-                              // INTERFACE-CHANGE(OUT) D42: also a pair number (1 = main, 2 = aux = 3-4, .. 8)
-                              {"output", T::Enum, false, "main|aux|1|2|3|4|5|6|7|8"},
+                              // INTERFACE-CHANGE(OUT) D42: also a pair number (2 = aux = 3-4, .. 8; main is "main")
+                              {"output", T::Enum, false, "main|aux|2|3|4|5|6|7|8"},
                               {"when", T::Number, false}};
 constexpr ArgSpec kConfig[] = {{"mono", T::Bool, false},        {"lowResource", T::Bool, false},
                                {"eqAudition", T::Object, false}, {"meters", T::Object, false},
