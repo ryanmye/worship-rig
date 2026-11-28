@@ -206,3 +206,8 @@ onto **daaacb56**. Conflicts: `native/docs/MAC_CHECK.md` (N5 took step 4 item 19
 N5 hooks; no hunk near the note path or afterRestart), `app/js/store.js` (canonicalPath / mirror seams; no migration
 change) and `test/phase2/native-shell/native-shell.pw.mjs`; no `native/core` file outside hostkit changed upstream.
 Per Gate scope those get shell-unit, unit and native-shell again (results below).
+
+Post-rebase gates (tree 1bb2af4a): shell-unit PASS, native-shell PASS, unit PASS (first run: 1 fail in upstream's new
+`test/unit/remote/busv2-e2e.test.mjs`, EPIPE, because it picked up this worktree's pre-rebase `rig-remote-dev`
+without `--v2`; after rebuilding build-kbd it passes). g++ rebuild of the rebased tree clean; `ctest -R
+"kbd|hostkit|bridge"` 21/21. Fixture folders clean.
