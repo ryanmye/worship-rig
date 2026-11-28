@@ -321,7 +321,7 @@ Total [E]: N1 2.0 + N0 1.5 + N10 1.0 + N2 2.0 + N3 1.5 + N5 1.5 + N4 1.5 + N8 1.
   - `/api/user-patches` now checks `user:` refs against the sample scan, as server.js does
     (`rig_hostkit_user_patches_checked_json`);
   - the iPad extra folder by bookmark (tier 2) is not built: only the app's own Samples folder is read.
-  CONTRACT_CHANGES "N2"; MAC_CHECK step 4 item 17, step 5, self-test `samples`.
+  CONTRACT_CHANGES "N2"; MAC_CHECK step 4 item 18, step 5, self-test `samples`.
 
 ### N3: B2, file import and export on both platforms (1.5 d)
 

@@ -626,9 +626,9 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   …/Music/Worship Rig/Samples" and "n ready-made songs"; Song bank › Try it plays one, Keep adds it. Add a song file
   while the app is open, Rescan: it appears. With Chrome (1.x server) on the same folder, the same songs come in with
   the same ids (no second copy when you import a Chrome library backup into the app). A pack song that uses a My
-  Samples instrument plays that part too (lane N2, item 17).
+  Samples instrument plays that part too (lane N2, item 18).
 
-- [ ] 17. **My Samples sound in the app** (lane N2):
+- [ ] 18. **My Samples sound in the app** (lane N2):
   - Your real packs (made by 1.x's Import from GarageBand / Logic… or the CLI) in `~/Music/Worship Rig/Samples/`:
     open the app with **no re-import**. The instrument picker (Edit › a slot, the v6 strip) has a **My Samples** group
     with each pack's instruments; Settings › Sounds & Samples says "n sample instruments in the instrument picker

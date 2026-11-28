@@ -95,10 +95,11 @@ See `git log -1` on lane-n2 (this commit).
 - [x] S2. 40-samples.js → 50-samples.js (the remote lane's 40-bus.js holds 40)
 - [x] S3. parity review + added cases (F4, URL-special names)
 - [x] S4. core list change review (samples-shape.test.mjs vs the web registry: identical)
-- [ ] S5. safety review (paths, revealFile, openDoc, README)
-- [ ] S6. Swift review
-- [ ] S7. gates
-- [ ] S8. report native/docs/reviews/n2-skeptic.md
+- [x] S5. safety review (paths, revealFile, openDoc, README)
+- [x] S6. Swift review
+- [ ] S7. gates (done on tree 1e4c959: ctest gcc/clang/ASan 96/96, devhost, gates.mjs 6/6; second rebase onto
+      9e58e73: gcc ctest 97/97 done; NEXT: devhost rebuild + devhost Playwright + gates.mjs on the final tree)
+- [ ] S8. report native/docs/reviews/n2-skeptic.md (drafted; GATES_TABLE / TIP_LINE to fill), delete build-n2-asan
 
 ### Findings
 - F1 (merge) 40-samples.js renamed 50-samples.js (remote lane's 40-bus.js). Fixed.
@@ -109,3 +110,4 @@ See `git log -1` on lane-n2 (this commit).
   the core's manifest (JSONSerialization / yyjson refuse it all). Fixed + edge corpus cases.
 - O1 core reads a sample file through a symlink inside the pack that points outside it (1.x's /user-samples/ route
   realpath-checks inside the pack). Local only; noted, not fixed.
+- F5 (rebase 2) TOUCH took MAC_CHECK step 4 "17."; N2 item renumbered 18.

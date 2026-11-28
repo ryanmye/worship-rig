@@ -1,7 +1,8 @@
 # Lane N2 skeptic review: My Samples sound in the native Mac / iPad app
 
 Reviewer: n2-skeptic, 2026-11-28. Branch `lane-n2` (builder tip 95262ac, 17 commits), worktree /home/claude/wt-n2.
-Rebased onto origin/v2-native 5141761 (the remote lane's 16 commits). I re-ran every gate on this box myself and
+Rebased twice: first onto origin/v2-native 5141761 (the remote lane's 16 commits), then onto 9e58e73 (lane TOUCH's
+merge and D48, 28 commits). I re-ran every gate on this box myself and
 took none of the builder's numbers on trust.
 
 ## Verdict: MERGE (after the fixes below, which are on the branch)
@@ -13,10 +14,16 @@ took none of the builder's numbers on trust.
 - Without My Samples the reply is byte for byte the old one. The oracle and the fixtures are untouched.
 - Nothing blocks. The open items are local-only hardening (O1) and things only a Mac or iPad can show.
 
-## Rebase onto origin/v2-native 5141761
+## Rebase onto origin/v2-native (5141761, then 9e58e73)
 
-- Rebased in place. The pre-rebase tip is kept as branch `lane-n2-prerebase-95262ac`.
-- Six conflicts, all resolved by keeping both sides:
+- Rebased in place. The pre-rebase tips are kept as branches `lane-n2-prerebase-95262ac` (builder) and
+  `lane-n2-prerebase2-1e4c959` (after the first rebase and the fixes).
+- **Second rebase (9e58e73, TOUCH + D48):** the only conflict was `CONTRACT_CHANGES.md` (TOUCH's section, then N2's:
+  both kept). TOUCH also added a MAC_CHECK step 4 "17." (FP-10 touch), so N2's item is now **18** (MAC_CHECK,
+  NATIVE-GAPS). TOUCH changes the native sampler / song code and the golden tooling, not N2's files. The core,
+  devhost and gates were re-run on the final tree (Gates).
+- **First rebase (5141761):**
+  six conflicts, all resolved by keeping both sides:
   - `native/core/CMakeLists.txt`: the remote lane's `unit.hostkit-bus-parity` ctest, then N2's
     `unit.hostkit-samples-parity`.
   - `native/core/tools/hostkit/main.cpp`: both includes (`samples.h`, `rig/rig_bus.h`). The usage line now lists
@@ -286,8 +293,8 @@ GATES_TABLE
 - **O2 (doc link):** `openDoc` on the iPad, and `readme` everywhere, opens `github.com/…/blob/main/docs/<name>.md`.
   Until 2.0 reaches main, that is the 1.x text, without N2's "In the Mac app" section. It is a fixed string. Use a
   `v2-native` URL until then?
-- **O3 (MAC_CHECK numbering, pre-existing):** step 4 has two "16." items (N0 and N1). N2's item 17 says "(item 16)"
-  for N1's bank songs. Renumbering would help Ryan.
+- **O3 (MAC_CHECK numbering, pre-existing):** step 4 has two "16." items (N0 and N1). N2's item (now 18) says "(item
+  16)" for N1's bank songs. Renumbering would help Ryan.
 - **Not built (by design, NATIVE-GAPS N2 tier 2):** the iPad extra folder by security-scoped bookmark. The Rig menu
   items Open My Samples Folder / Rescan belong to N5.
 
@@ -297,7 +304,7 @@ GATES_TABLE
   - RigSamples (incl. F2 / F3), the RigSchemeHandler routes, RigHost's launch gate, RigPaths, RigInfo.userSamplesDir;
   - the self-test steps `samples` / `samples-note`;
   - `build-core.sh` still merges `librig_hostkit.a` (with `samples.cpp` / `fs_node.cpp`) into every slice.
-- **Ryan's real packs** (MAC_CHECK step 4 item 17):
+- **Ryan's real packs** (MAC_CHECK step 4 item 18):
   - 1.x / CLI packs play with no re-import;
   - m4a through `rig_apple_decode_file`, with level and attack as in 1.x;
   - NFD folder names from Finder;
