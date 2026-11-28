@@ -57,7 +57,9 @@ test('BridgeEngine on the native core: hello, audio, clock, a note on the meters
     engine.addEventListener('warn', (e) => warns.push(e.detail.message));
     const info = await engine._hello;
     assert.equal(info.protocol, 1);
-    assert.match(info.engine, /^worship-rig-core/);
+    // lane small2: the release version from native/VERSION, not the T00 "0.1.0-skeleton"
+    const version = fs.readFileSync(new URL('../../../native/VERSION', import.meta.url), 'utf8').trim();
+    assert.ok(info.engine.startsWith(`worship-rig-core ${version} (`), info.engine);
     try {
       await engine.start();
       t.diagnostic('engine.start(): ok (get instruments answered)');

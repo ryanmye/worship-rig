@@ -507,8 +507,11 @@ Prepared on lane-n10 (UNVERIFIED until it runs on GitHub; actionlint + shellchec
 - `release-native.yml` (the native app) runs on a `v2.*` tag push, on a `v2-native` push that changes the release
   files (`release-native.yml`, `package-release.sh`, `tools/release/`), and on `workflow_dispatch` (inputs `publish`,
   `latest`, both off by default). Jobs:
-  - `mac` (macos-15): `brew install xcodegen ninja`; on a tag, the tag (minus `v` and any `-pre`) must equal
-    `project.yml` `MARKETING_VERSION`; step 2's `package-release.sh --clean`; the self-test on the Release app
+  - `mac` (macos-15): `brew install xcodegen ninja`; `native/VERSION` must equal `project.yml` `MARKETING_VERSION`,
+    and on a tag the tag (minus `v` and any `-pre`) must equal both (lane small2); step 2's `package-release.sh
+    --clean`, which also fails unless `Resources/Licenses` holds LICENSE, LICENSES.md and every shipped third-party
+    licence text byte for byte (LIC-F1, `stage-licenses.sh --check`; the `ipad` job checks its archive the same
+    way); the self-test on the Release app
     (`check.sh --stage selftest --app`, fails the job); the release-notes preview; the summary (sizes, sha256,
     self-test JSON, whether the notes are final). Artifacts: `Worship-Rig-arm64.dmg`, `Worship-Rig-arm64.zip`,
     `release-native-meta` (SHA256SUMS, release.json, release-summary.md, release-notes-preview.md),
@@ -759,16 +762,17 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
 
 ### Step 7: version bumps (cloud prepares, on `v2-native`)
 
-- [ ] `native/apple/project.yml`: `MARKETING_VERSION` is already `2.0.0`; set `CURRENT_PROJECT_VERSION` to the build
-  number of the release build (1 for the first).
+- [ ] `native/apple/project.yml`: `MARKETING_VERSION` is already `2.0.0` (= `native/VERSION`; change both together);
+  set `CURRENT_PROJECT_VERSION` to the build number of the release build (1 for the first).
 - [ ] `package.json` `version` (1.1.0 on `v2-native`; main has 1.1.1): release.yml's tag check
   (`tag == v<package.json version>`) now applies to `v1.*` tags only, so 2.0 doesn't need it; set it to 2.0.0 only
   if the Electron shell, if kept, should say 2.0.0. `release-native.yml` checks the tag against `project.yml`
   `MARKETING_VERSION` instead.
 - [ ] Settings › About in the app: check what it shows as the version (the native `window.rig` has no `getInfo`).
-- [ ] The engine's version string is still `worship-rig-core 0.1.0-skeleton` (native/core/src/api/rig_engine.cpp:51;
-  seen in the first release-native dry run, 030562e): set it to the release version (or derive it from
-  `MARKETING_VERSION`).
+- [x] The engine's version string (lane small2): `rig_version_string()` is `worship-rig-core <native/VERSION> (<git>)`,
+  no longer `0.1.0-skeleton` (seen in the first release-native dry run, 030562e). `native/VERSION` (2.0.0) is the one
+  2.x version; `project.yml` `MARKETING_VERSION` must equal it (CMake configure, release-native.yml's Version step and
+  package-release.sh fail otherwise), so a version bump edits both. Check the self-test's `core` line says 2.0.0.
 - First release-native dry run (030562e, 2026-11-27, build only): macOS Release app **89 MB** installed, zip 77.2 MB,
   dmg 86.1 MB; self-test ok (load, hello, boot, store); unsigned iPad archive 78.1 MB. Re-measure on the release commit.
 - [ ] `docs/release-notes-2.0.md`: remove the banner and "Editor's notes", fill in the file names and sizes, and

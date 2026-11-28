@@ -8,9 +8,8 @@ vendored third-party code. The licence of the project's own code is separate:
 - **Worship Rig 1.x** (releases up to and including v1.1.1): GPL-3.0-only, unchanged (`LICENSE-1.x.md`).
 
 The PolyForm licence applies to the project's own code only. It does not relicense anything listed below: the
-samples, fonts and third-party code keep their own licences, which allow redistribution inside a noncommercial app
-(one open question, `js_tanh.cpp`, is under "Third-party code"), and their attribution and share-alike terms still
-apply in full.
+samples, fonts and third-party code keep their own licences, which allow redistribution inside a noncommercial app,
+and their attribution and share-alike terms still apply in full.
 
 ## Sample licenses
 
@@ -182,7 +181,11 @@ same name had the same SHA-256.
 
 The 2.0 engine (`native/core`) vendors the code below, each with its licence text next to it; `native/core/third_party/
 README.md` and `native/core/src/num/README.md` record upstream, version and changes. All of it is permissive, so it
-can be shipped inside a PolyForm Noncommercial app, provided the notices travel with it.
+can be shipped inside a PolyForm Noncommercial app, provided the notices travel with it. They do: the Mac and iPad
+apps carry `LICENSE`, this file and every licence text in the last column of a shipped row (not the rows marked "not
+shipped") in their `Licenses` folder, at the paths below (`native/apple/scripts/stage-licenses.sh` reads this table,
+so a new row must name its licence file in backticks; the release packaging checks the built apps). The Electron app
+ships `LICENSE` and this file in `app.asar`.
 
 | Code | Where | Licence | Licence text |
 |---|---|---|---|
@@ -200,13 +203,18 @@ can be shipped inside a PolyForm Noncommercial app, provided the notices travel 
 | acorn (tests only, not shipped: the remote page's ES5 check, an npm dev dependency) | `node_modules/acorn/` | MIT | `node_modules/acorn/LICENSE` |
 | miniaudio (Linux/Mac dev host only, not shipped) | `native/devhost/third_party/miniaudio/` | public domain (Unlicense) or MIT-0 | `native/devhost/third_party/miniaudio/LICENSE` |
 
-**Note on `js_tanh.cpp`:** glibc 2.39's `s_expm1.c` is fdlibm code under the Sun notice, with a one-line note
-"Modified by Naohiko Shimizu/Tokai University, Japan 1997/08/25" (the split `R1`/`R2`/`R3` polynomial evaluation),
-which the port reproduces because the bits depend on it. The file carries no other licence statement, and glibc's own
-`LICENSES` file lists the Sun fdlibm files under the Sun notice. An earlier review (WAVE0B_REVIEW) counted the 1997
-change as glibc LGPL-2.1-or-later code; under GPL-3.0-only that made no difference. Which reading holds is an open
-question for the maintainer (lane LIC, D38). If it is LGPL, the fix is small: re-derive those few lines or keep
-`js_tanh.cpp` under LGPL terms on its own.
+**Note on `js_tanh.cpp`:** glibc 2.39's `s_expm1.c` is fdlibm code under the Sun notice with a one-line note
+"Modified by Naohiko Shimizu/Tokai University, Japan 1997/08/25" (the split `R1`/`R2`/`R3` evaluation of expm1's
+polynomial), which an earlier review (WAVE0B_REVIEW) counted as glibc LGPL-2.1-or-later code. Lane small2 (LIC-F2)
+rewrote the file from fdlibm 5.3's `s_tanh.c` / `s_expm1.c`: the polynomial's evaluation is written out afresh from
+the polynomial itself (Estrin's scheme, a textbook method since 1960) and the fused IEEE operations, with fdlibm's
+names and none of glibc's lines, so the file carries only the Sun notice (`native/core/src/num/LICENSE.fdlibm`).
+The bits the golden renders need fix the order of the operations: fdlibm's own Horner order changes 14535 of 4.0e8
+tanh values, so the new code necessarily performs the same arithmetic as glibc's build. It is bit-identical to the
+previous port on all 4.0e8 inputs tested (g++ and clang), and `native/core/tests/num_tanh_test.cpp` pins a digest.
+The rewrite was done by a session that had read the previous port, so it is not a clean-room re-implementation.
+Not legal advice: whether an evaluation order dictated by the bits it must reproduce was ever LGPL-covered
+expression is the maintainer's call (D38, lic-skeptic Q3); the file no longer copies glibc's text either way.
 
 ---
 

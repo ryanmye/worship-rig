@@ -1,5 +1,24 @@
 cmake_minimum_required(VERSION 3.20)
-project(rig_core VERSION 0.1.0 LANGUAGES C CXX)
+# native/VERSION is the one 2.x version (lane small2): rig_version_string() reports it, and the Apple apps' project.yml
+# MARKETING_VERSION must equal it (XcodeGen reads no files, so it is a checked copy; release-native.yml and
+# package-release.sh check the tag and the bundle against it). package.json's version is the Electron 1.x line's.
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION" RIG_VERSION LIMIT_COUNT 1)
+string(STRIP "${RIG_VERSION}" RIG_VERSION)
+if(NOT RIG_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
+  message(FATAL_ERROR "native/VERSION must hold X.Y.Z, found '${RIG_VERSION}'")
+endif()
+set(_rig_project_yml "${CMAKE_CURRENT_SOURCE_DIR}/../apple/project.yml")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION")
+if(EXISTS "${_rig_project_yml}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_rig_project_yml}")
+  file(STRINGS "${_rig_project_yml}" _rig_mv REGEX "^ *MARKETING_VERSION:" LIMIT_COUNT 1)
+  string(REGEX REPLACE "^ *MARKETING_VERSION: *\"?([0-9][0-9.]*)\"?.*$" "\\1" _rig_mv "${_rig_mv}")
+  if(NOT _rig_mv STREQUAL RIG_VERSION)
+    message(FATAL_ERROR "native/VERSION says ${RIG_VERSION} but native/apple/project.yml MARKETING_VERSION says "
+                        "'${_rig_mv}': set both to the release version (MAC_CHECK step 7)")
+  endif()
+endif()
+project(rig_core VERSION ${RIG_VERSION} LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -80,7 +99,7 @@ rig_module_list(${CMAKE_CURRENT_SOURCE_DIR}/src "" ${RIG_GEN_DIR}/rig_modules.in
 add_library(rig_core STATIC ${RIG_CORE_SOURCES})
 target_include_directories(rig_core PUBLIC include PRIVATE src ${RIG_GEN_DIR})
 target_include_directories(rig_core PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>)
-target_compile_definitions(rig_core PRIVATE RIG_GIT_DESCRIBE="${RIG_GIT_DESCRIBE}")
+target_compile_definitions(rig_core PRIVATE RIG_GIT_DESCRIBE="${RIG_GIT_DESCRIBE}" RIG_VERSION="${RIG_VERSION}")
 target_link_libraries(rig_core PUBLIC rig_third_party)
 find_package(Threads REQUIRED)
 target_link_libraries(rig_core PUBLIC Threads::Threads)

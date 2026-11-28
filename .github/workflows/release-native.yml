@@ -6,9 +6,9 @@ name: release-native
 # test/unit/release/ only).
 #
 # - push a tag v2.*                     → build + check + self-test, upload the files to the run. Never a release.
-# - push to v2-native touching this file, package-release.sh or tools/release/ → the same (a dry run that needs no
-#   dispatch: GitHub offers workflow_dispatch only for workflow files on the default branch, main, and this file is on
-#   v2-native until the 2.0 merge)
+# - push to v2-native touching this file, package-release.sh, stage-licenses.sh, native/VERSION or tools/release/ →
+#   the same (a dry run that needs no dispatch: GitHub offers workflow_dispatch only for workflow files on the default
+#   branch, main, and this file is on v2-native until the 2.0 merge)
 # - Actions → release-native → Run      → the same, on the branch or tag picked in "Use workflow from" (the dry run;
 #   once this file is on main).
 # - Run on a v2.* tag with publish ticked → also create the GitHub release (tier 1: Ryan only). It is a pre-release
@@ -29,6 +29,8 @@ on:
     paths:
       - '.github/workflows/release-native.yml'
       - 'native/apple/scripts/package-release.sh'
+      - 'native/apple/scripts/stage-licenses.sh'
+      - 'native/VERSION'
       - 'tools/release/**'
   workflow_dispatch:
     inputs:

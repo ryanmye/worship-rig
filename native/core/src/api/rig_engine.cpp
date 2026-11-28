@@ -47,8 +47,12 @@ uint32_t rig_api_version(void) {
   return (RIG_API_VERSION_MAJOR << 16) | RIG_API_VERSION_MINOR;
 }
 
+#ifndef RIG_VERSION
+#error "RIG_VERSION comes from native/VERSION through CMakeLists.txt"
+#endif
 const char *rig_version_string(void) {
-  return "worship-rig-core 0.1.0-skeleton (" RIG_GIT_DESCRIBE ")";
+  // lane small2: the release version (native/VERSION = project.yml MARKETING_VERSION), not "0.1.0-skeleton"
+  return "worship-rig-core " RIG_VERSION " (" RIG_GIT_DESCRIBE ")";
 }
 
 void rig_config_init(rig_config *cfg) {

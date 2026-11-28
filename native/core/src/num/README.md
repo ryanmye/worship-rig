@@ -9,7 +9,7 @@ and the native code that reproduces it on any platform.
 | `js_math_llvm.cpp` | sin cos tan exp log log2 log10 expm1 cbrt atan atan2 over LLVM libc; sinh cosh (V8 15.7), sqrt, round, fround |
 | `llvm_libc/` | vendored LLVM libc subset, unmodified, Apache-2.0 WITH LLVM-exception (`LICENSE.TXT`), see below |
 | `js_pow.cpp`, `js_pow_data.inc` | Math.pow = V8 `math::pow` wrapper + glibc 2.39 `__pow_fma` (ARM optimized-routines v23.01, MIT) |
-| `js_tanh.cpp` | Math.tanh = glibc 2.39 `__tanh_fma` + `__expm1_fma` (fdlibm, Sun notice) |
+| `js_tanh.cpp` | Math.tanh = glibc 2.39 `__tanh_fma` + `__expm1_fma`, written as fdlibm 5.3 + Estrin + explicit fma (Sun notice only, `LICENSE.fdlibm`; LIC-F2) |
 | `fdlibm.cpp`, `fdlibm_embed.h`, `fdlibm_v8.inc` | `rig::fdlibm`: the vendored V8 12.4 `third_party/v8_ieee754/ieee754.cc` |
 | `prng.h`, `hash_seed.h` | `hashSeed` (FNV-1a over UTF-16 units), `mulberry32`, `Rng` (createRng helpers), `rngFor`, `toUint32` |
 | `js_number.{h,cpp}` | JS `String(n)` (Number::toString) for seed strings and keys |
@@ -58,6 +58,14 @@ Why the explicit `std::fma` in `js_pow.cpp` / `js_tanh.cpp`: glibc's FMA variant
 `gcc -O2 -mfma -mavx2 -fdump-tree-widening_mul-lineno` of the same sources; a rebuild that way matches glibc on 2e7
 inputs, one with only the explicit `fma()` calls differs in 14020). Each fusion is now a `std::fma` and the files
 build with `-ffp-contract=off`, so x86 without FMA, arm64 and any compiler give the same bits.
+
+`js_tanh.cpp` since lane small2 (LIC-F2): rewritten from fdlibm 5.3 `s_tanh.c` / `s_expm1.c` so it carries only the
+Sun notice. glibc's `s_expm1.c` evaluates expm1's degree-5 polynomial r1(z) by a 1997 split (Shimizu) rather than
+fdlibm's Horner form; the new file derives that evaluation from the polynomial as Estrin's scheme, `(1 + Q1 z) +
+z^2 (Q2 + Q3 z) + z^4 (Q4 + Q5 z)` with one fma per step, because the goldens need exactly those roundings: Horner
+changes 14535 of 4.0e8 tanh values (14534 unfused), unfused Estrin 46. Old vs new: 0 of 4.0e8 differ (every high word
+of 2^-56 <= |x| < 23, both signs, three low words each, + 2e7 random patterns; g++ 13 and clang 20; this box's glibc
+`::tanh` agrees on all of them). `tests/num_tanh_test.cpp` pins a digest of the output bits.
 
 `rig::fdlibm` (V8 12.4 fdlibm) is not what JavaScript runs any more, but it is exactly Chromium's
 `third_party/fdlibm` (function bodies diffed against the 157.0.8103.78 copy), which Blink's Web Audio C++ calls:

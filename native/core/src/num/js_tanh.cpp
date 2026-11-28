@@ -1,10 +1,19 @@
-// Math.tanh as Chromium 157 computes it on x86-64 Linux with an FMA CPU: V8 15.7 forwards to `std::tanh`, which is
-// glibc 2.39's __tanh_fma (sysdeps/x86_64/fpu/multiarch/s_tanh-fma.c = sysdeps/ieee754/dbl-64/s_tanh.c built with
-// -mfma -mavx2), calling __expm1_fma (s_expm1.c, same flags). Both sources are fdlibm (Sun notice below; glibc's
-// s_expm1.c carries a 1997 change by Naohiko Shimizu). GCC fused 12 multiply-adds in __expm1_fma (none in tanh);
-// each is an explicit std::fma here (list from `gcc -O2 -mfma -mavx2 -fdump-tree-widening_mul`, see README.md) and
-// this file is compiled with -ffp-contract=off. Verified: 0 mismatches vs glibc ::tanh/::expm1 on this box over 2e7
-// inputs, and vs Chromium's Math.tanh over 1e5 dumped cases. Without the fusions 2921 of 2e7 tanh values differ.
+// Math.tanh as Chromium 157 computes it on x86-64 Linux with an FMA CPU (the golden renders): V8 15.7 forwards
+// Math.tanh to `std::tanh`, which there is glibc 2.39's fdlibm-derived tanh / expm1 built with -mfma -mavx2. This file
+// is fdlibm 5.3's s_tanh.c and s_expm1.c (Sun notice below) with the arithmetic that build performs, written out:
+//   - every multiply-add the compiler fuses is an explicit std::fma (12 in expm1, none in tanh; which ones is a fact
+//     about the compiled code, read from `gcc -O2 -mfma -mavx2 -fdump-tree-widening_mul`, see README.md), and the file
+//     is compiled with -ffp-contract=off, so any compiler and CPU (x86 without FMA, arm64) gives the same bits;
+//   - expm1's rational kernel r1(z) = 1 + Q1 z + Q2 z^2 + Q3 z^3 + Q4 z^4 + Q5 z^5 (fdlibm's coefficients) is
+//     evaluated by Estrin's scheme, (1 + Q1 z) + z^2 (Q2 + Q3 z) + z^4 (Q4 + Q5 z), one fma per step, instead of
+//     fdlibm's Horner form, because that is the evaluation order of the golden machine's library: over 4.0e8
+//     inputs Horner changes 14535 tanh values (14534 unfused) and Estrin without the fusions 46 (lane small2).
+// LIC-F2 (lic-skeptic Q3): the Estrin lines were re-derived here from the polynomial and the IEEE operations, not
+// carried over from glibc, so this file carries the Sun notice only (LICENSES.md "Third-party code"). Bit-identical to
+// the previous port, which matched glibc ::tanh on 2e7 inputs and Chromium's Math.tanh on 1e5 dumped cases: 0 of
+// 4.0e8 inputs differ (every high word of 2^-56 <= |x| < 23, both signs, three low words each, plus 2e7 random bit
+// patterns; g++ 13 and clang 20), and this box's glibc ::tanh agrees on all of them. tests/num_tanh_test.cpp pins a
+// digest of the bits.
 //
 // ====================================================
 // Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
@@ -23,146 +32,151 @@
 namespace rig::js {
 namespace {
 
-inline std::int32_t highWord(double d) {
+std::uint64_t bitsOf(double d) {
   std::uint64_t b;
   std::memcpy(&b, &d, sizeof b);
-  return static_cast<std::int32_t>(b >> 32);
+  return b;
 }
-inline std::uint32_t lowWord(double d) {
-  std::uint64_t b;
-  std::memcpy(&b, &d, sizeof b);
-  return static_cast<std::uint32_t>(b);
+double fromBits(std::uint64_t b) {
+  double d;
+  std::memcpy(&d, &b, sizeof d);
+  return d;
 }
-inline void setHighWord(double &d, std::uint32_t v) {
-  std::uint64_t b;
-  std::memcpy(&b, &d, sizeof b);
-  b = (b & 0xffffffffULL) | (static_cast<std::uint64_t>(v) << 32);
-  std::memcpy(&d, &b, sizeof b);
+/** fdlibm __HI(x): the sign, exponent and top 20 fraction bits. */
+std::uint32_t hiWord(double d) { return static_cast<std::uint32_t>(bitsOf(d) >> 32); }
+/** fdlibm __LO(x): the low 32 fraction bits. */
+std::uint32_t loWord(double d) { return static_cast<std::uint32_t>(bitsOf(d)); }
+/** fdlibm `__HI(y) += k << 20`: add k to the biased exponent (y is normal and stays normal or overflows to inf). */
+double addToExponent(double y, std::int32_t k) {
+  const std::uint64_t step = static_cast<std::uint64_t>(static_cast<std::uint32_t>(k) << 20) << 32;
+  return fromBits(bitsOf(y) + step);
 }
+/** A double from its high word, low word 0 (fdlibm `__HI(t) = v` on t = 1.0, whose low word is 0). */
+double withHiWord(std::uint32_t hi) { return fromBits(static_cast<std::uint64_t>(hi) << 32); }
 
-constexpr double kHuge = 1.0e+300, kTiny = 1.0e-300;
-constexpr double kOThreshold = 7.09782712893383973096e+02;  // 0x40862E42, 0xFEFA39EF
-constexpr double kLn2Hi = 6.93147180369123816490e-01;       // 0x3fe62e42, 0xfee00000
-constexpr double kLn2Lo = 1.90821492927058770002e-10;       // 0x3dea39ef, 0x35793c76
-constexpr double kInvLn2 = 1.44269504088896338700e+00;      // 0x3ff71547, 0x652b82fe
-constexpr double kQ[] = {1.0, -3.33333333333331316428e-02,  // BFA11111 111110F4
-                         1.58730158725481460165e-03,        // 3F5A01A0 19FE5585
-                         -7.93650757867487942473e-05,       // BF14CE19 9EAADBB7
-                         4.00821782732936239552e-06,        // 3ED0CFCA 86E65239
-                         -2.01099218183624371326e-07};      // BE8AFDB7 6E09C32D
+// fdlibm s_expm1.c constants (the hex is fdlibm's own comment)
+constexpr double one = 1.0, huge = 1.0e+300, tiny = 1.0e-300;
+constexpr double o_threshold = 7.09782712893383973096e+02;  // 0x40862E42 FEFA39EF
+constexpr double ln2_hi = 6.93147180369123816490e-01;       // 0x3fe62e42 fee00000
+constexpr double ln2_lo = 1.90821492927058770002e-10;       // 0x3dea39ef 35793c76
+constexpr double invln2 = 1.44269504088896338700e+00;       // 0x3ff71547 652b82fe
+constexpr double Q1 = -3.33333333333331316428e-02;          // BFA11111 111110F4
+constexpr double Q2 = 1.58730158725481460165e-03;           // 3F5A01A0 19FE5585
+constexpr double Q3 = -7.93650757867487942473e-05;          // BF14CE19 9EAADBB7
+constexpr double Q4 = 4.00821782732936239552e-06;           // 3ED0CFCA 86E65239
+constexpr double Q5 = -2.01099218183624371326e-07;          // BE8AFDB7 6E09C32D
 
-/** glibc 2.39 __expm1_fma. */
-double glibcExpm1(double x) {
-  double y, hi, lo, c = 0.0, t, e;
-  std::int32_t k;
-  std::uint32_t hx = static_cast<std::uint32_t>(highWord(x));
-  const std::uint32_t xsb = hx & 0x80000000;
-  hx &= 0x7fffffff;
+/** expm1(x) = e^x - 1: fdlibm 5.3 s_expm1.c, fused as the golden machine's build (see the file comment). */
+double expm1Fdlibm(double x) {
+  const std::uint32_t xsb = hiWord(x) & 0x80000000u;  // sign of x
+  const std::uint32_t hx = hiWord(x) & 0x7fffffffu;   // high word of |x|
 
   // filter out huge and non-finite argument
-  if (hx >= 0x4043687A) {    // |x| >= 56*ln2
-    if (hx >= 0x40862E42) {  // |x| >= 709.78...
-      if (hx >= 0x7ff00000) {
-        if (((hx & 0xfffff) | lowWord(x)) != 0) return x + x;  // NaN
-        return (xsb == 0) ? x : -1.0;                           // exp(+-inf) = {inf, -1}
+  if (hx >= 0x4043687Au) {    // |x| >= 56 ln2
+    if (hx >= 0x40862E42u) {  // |x| >= 709.78...
+      if (hx >= 0x7ff00000u) {
+        if (((hx & 0xfffffu) | loWord(x)) != 0) return x + x;  // NaN
+        return xsb == 0 ? x : -1.0;                             // exp(+-inf) - 1 = {inf, -1}
       }
-      if (x > kOThreshold) return kHuge * kHuge;  // overflow
+      if (x > o_threshold) return huge * huge;  // overflow
     }
-    if (xsb != 0) return kTiny - kQ[0];  // x < -56*ln2, return -1.0 with inexact
+    if (xsb != 0) return tiny - one;  // x < -56 ln2: -1 with inexact (fdlibm's `x + tiny < 0` always holds here)
   }
 
-  // argument reduction
-  if (hx > 0x3fd62e42) {    // |x| > 0.5 ln2
-    if (hx < 0x3FF0A2B2) {  // and |x| < 1.5 ln2
+  // argument reduction: x = k ln2 + (hi - lo), |hi - lo| <= 0.5 ln2; c corrects the rounding of hi - lo
+  double hi, lo, c = 0.0;
+  std::int32_t k;
+  if (hx > 0x3fd62e42u) {    // |x| > 0.5 ln2
+    if (hx < 0x3FF0A2B2u) {  // and |x| < 1.5 ln2: k = +-1
       if (xsb == 0) {
-        hi = x - kLn2Hi;
-        lo = kLn2Lo;
+        hi = x - ln2_hi;
+        lo = ln2_lo;
         k = 1;
       } else {
-        hi = x + kLn2Hi;
-        lo = -kLn2Lo;
+        hi = x + ln2_hi;
+        lo = -ln2_lo;
         k = -1;
       }
     } else {
-      k = static_cast<std::int32_t>(kInvLn2 * x + ((xsb == 0) ? 0.5 : -0.5));  // not contracted by GCC
-      t = k;
-      hi = std::fma(-t, kLn2Hi, x);  // contracted: x - t * ln2_hi
-      lo = t * kLn2Lo;               // two uses: not contracted
+      k = static_cast<std::int32_t>(invln2 * x + (xsb == 0 ? 0.5 : -0.5));  // truncation = round to nearest k
+      const double tk = k;
+      hi = std::fma(-tk, ln2_hi, x);  // x - tk * ln2_hi (the product is exact: ln2_hi has 21 trailing zero bits)
+      lo = tk * ln2_lo;
     }
-    x = hi - lo;
-    c = (hi - x) - lo;
-  } else if (hx < 0x3c900000) {  // |x| < 2**-54, return x
-    t = kHuge + x;
-    return x - (t - (kHuge + x));
+    const double r = hi - lo;
+    c = (hi - r) - lo;
+    x = r;
+  } else if (hx < 0x3c900000u) {  // |x| < 2^-54: expm1(x) = x (rounded), with inexact when x != 0
+    const double t = huge + x;
+    return x - (t - (huge + x));
   } else {
     k = 0;
   }
 
-  // x is now in primary range
+  // x is now in the primary range |x| <= 0.5 ln2. With z = x^2 / 2 (hxs), fdlibm's rational approximation is
+  // expm1(x) = x - (x e - z) for k = 0, e = z (r1 - t) / (6 - x t), t = 3 - r1 x / 2, r1 = r1(z) the degree-5
+  // polynomial above. r1 by Estrin: p01 = 1 + Q1 z, p23 = Q2 + Q3 z, p45 = Q4 + Q5 z, then p01 + z^2 p23 + z^4 p45
+  // summed left to right, each multiply-add rounded once.
   const double hfx = 0.5 * x;
-  const double hxs = x * hfx;
-  const double R1 = std::fma(hxs, kQ[1], kQ[0]);
-  const double h2 = hxs * hxs;
-  const double R2 = std::fma(hxs, kQ[3], kQ[2]);
-  const double h4 = h2 * h2;
-  const double R3 = std::fma(hxs, kQ[5], kQ[4]);
-  const double r1 = std::fma(h4, R3, std::fma(h2, R2, R1));  // R1 + h2 * R2 + h4 * R3
-  t = std::fma(-hfx, r1, 3.0);                               // 3.0 - r1 * hfx
-  e = hxs * ((r1 - t) / std::fma(-t, x, 6.0));               // 6.0 - x * t
-  if (k == 0) return x - std::fma(x, e, -hxs);               // x - (x * e - hxs)
-  e = std::fma(e - c, x, -c);                                // x * (e - c) - c
-  e -= hxs;
-  if (k == -1) return std::fma(x - e, 0.5, -0.5);  // 0.5 * (x - e) - 0.5
+  const double z = x * hfx;
+  const double z2 = z * z;
+  const double z4 = z2 * z2;
+  const double p01 = std::fma(z, Q1, one);
+  const double p23 = std::fma(z, Q3, Q2);
+  const double p45 = std::fma(z, Q5, Q4);
+  const double r1 = std::fma(z4, p45, std::fma(z2, p23, p01));
+  double t = std::fma(-hfx, r1, 3.0);                   // 3 - r1 hfx
+  double e = z * ((r1 - t) / std::fma(-t, x, 6.0));     // z (r1 - t) / (6 - x t)
+  if (k == 0) return x - std::fma(x, e, -z);           // x - (x e - z); c is 0
+  e = std::fma(e - c, x, -c);                           // x (e - c) - c
+  e -= z;
+  if (k == -1) return std::fma(x - e, 0.5, -0.5);      // 0.5 (x - e) - 0.5
   if (k == 1) {
     if (x < -0.25) return -2.0 * (e - (x + 0.5));
-    return std::fma(x - e, 2.0, kQ[0]);  // one + 2.0 * (x - e)
+    return std::fma(x - e, 2.0, one);                   // 1 + 2 (x - e)
   }
-  if (k <= -2 || k > 56) {  // suffice to return exp(x)-1
-    y = kQ[0] - (e - x);
-    setHighWord(y, static_cast<std::uint32_t>(highWord(y)) + (static_cast<std::uint32_t>(k) << 20));
-    return y - kQ[0];
+  // scale by 2^k: e^x - 1 = 2^k (1 - (e - x)) - 1
+  if (k <= -2 || k > 56) {  // the -1 is negligible or the subtraction is exact enough: return exp(x) - 1 directly
+    const double y = addToExponent(one - (e - x), k);
+    return y - one;
   }
-  t = kQ[0];
   if (k < 20) {
-    setHighWord(t, 0x3ff00000 - (0x200000u >> k));  // t = 1 - 2^-k
-    y = t - (e - x);
-    setHighWord(y, static_cast<std::uint32_t>(highWord(y)) + (static_cast<std::uint32_t>(k) << 20));
-  } else {
-    setHighWord(t, static_cast<std::uint32_t>((0x3ff - k) << 20));  // 2^-k
-    y = x - (e + t);
-    y += kQ[0];
-    setHighWord(y, static_cast<std::uint32_t>(highWord(y)) + (static_cast<std::uint32_t>(k) << 20));
+    t = withHiWord(0x3ff00000u - (0x200000u >> k));  // 1 - 2^-k
+    return addToExponent(t - (e - x), k);
   }
-  return y;
+  t = withHiWord(static_cast<std::uint32_t>((0x3ff - k) << 20));  // 2^-k
+  double y = x - (e + t);
+  y += one;
+  return addToExponent(y, k);
 }
 
 }  // namespace
 
 double tanh(double x) {
-  constexpr double one = 1.0, two = 2.0, tiny = 1.0e-300;
-  double t, z;
-  const std::int32_t jx = highWord(x);
-  const std::int32_t ix = jx & 0x7fffffff;
-  const std::uint32_t lx = lowWord(x);
+  constexpr double two = 2.0;
+  const std::uint32_t jx = hiWord(x);
+  const std::uint32_t ix = jx & 0x7fffffffu;
+  const bool negative = (jx & 0x80000000u) != 0;
 
-  if (ix >= 0x7ff00000) {  // x is INF or NaN
-    if (jx >= 0) return one / x + one;  // tanh(+-inf) = +-1
-    return one / x - one;               // tanh(NaN) = NaN
+  double z;
+  if (ix >= 0x7ff00000u) {          // x is inf or NaN
+    if (!negative) return one / x + one;  // tanh(+inf) = 1, tanh(+NaN) = NaN
+    return one / x - one;                 // tanh(-inf) = -1, tanh(-NaN) = NaN
   }
-  if (ix < 0x40360000) {  // |x| < 22
-    if ((static_cast<std::uint32_t>(ix) | lx) == 0) return x;  // x == +-0
-    if (ix < 0x3c800000) return x * (one + x);                 // |x| < 2**-55
-    if (ix >= 0x3ff00000) {                                    // |x| >= 1
-      t = glibcExpm1(two * std::fabs(x));
+  if (ix < 0x40360000u) {  // |x| < 22
+    if ((ix | loWord(x)) == 0) return x;      // +-0
+    if (ix < 0x3c800000u) return x * (one + x);  // |x| < 2^-55: x, with inexact
+    if (ix >= 0x3ff00000u) {                     // |x| >= 1: 1 - 2 / (e^{2|x|} + 1)
+      const double t = expm1Fdlibm(two * std::fabs(x));
       z = one - two / (t + two);
-    } else {
-      t = glibcExpm1(-two * std::fabs(x));
+    } else {  // (e^{2|x|} - 1) / (e^{2|x|} + 1) through expm1(-2|x|)
+      const double t = expm1Fdlibm(-two * std::fabs(x));
       z = -t / (t + two);
     }
   } else {
-    z = one - tiny;  // |x| >= 22, return +-1
+    z = one - tiny;  // |x| >= 22: +-1 with inexact
   }
-  return (jx >= 0) ? z : -z;
+  return negative ? -z : z;
 }
 
 }  // namespace rig::js
