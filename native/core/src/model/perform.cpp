@@ -443,8 +443,13 @@ bool Perform::noteOnSrc(const NoteFrom &from, int note, int vel, double when, co
   if (!(vel > 0)) return noteOffSrc(from, note, when);  // MIDI convention: velocity 0 = note-off
   const int n = std::clamp(note, 0, 127);
   std::vector<std::uint16_t> &ns = noteSrc_[n];
-  if (has(ns, s)) return true;  // a duplicate note-on from the same source (controller.js noteOnFrom)
   const Touch kbd = keyboardTouch(touch);
+  if (has(ns, s)) {
+    // the controller drops a duplicate note-on from the same source, so one here means the two lost step (the
+    // controller cleared its notes at a restart): strike again, as a source-less duplicate does (audio.js noteOn)
+    if (!routed_) return ns.size() == 1 ? noteOnTouch(n, vel, when, touch ? &kbd : nullptr) : true;
+    releaseSrc(s, n, when);
+  }
   if (routed_) return pressFiltered(s, n, vel, when, touch ? &kbd : nullptr);
   const bool first = ns.empty();
   ns.push_back(s);

@@ -31,6 +31,7 @@ import { createStrip } from '../strip.js';
 import { slotColor } from '../lib.js';
 import { openChooser } from './chooser.js';
 import { sameWithDefaults } from './catpanel.js';
+import { layerInput } from '../../edit/layer-input.js'; // KBD (D42): Played from (native only)
 
 /**
  * The category list (D18). `dot` = the slot-relative fields compared with the Revert snapshot for the row's dot (U5b,
@@ -42,7 +43,7 @@ export const CATEGORIES = Object.freeze([
   { id: 'sound', label: 'Sound', blurb: 'how this instrument itself sounds', dot: ['instrument'] },
   { id: 'eq', label: 'Tone EQ', blurb: 'drag a point, or double-tap the curve to add one', dot: ['eq'] },
   { id: 'range', label: 'Range', blurb: 'which keys play it · drag the ends of the colour, or set by playing',
-    dot: ['lowNote', 'highNote', 'octave'] },
+    dot: ['lowNote', 'highNote', 'octave', 'keyboard', 'channel'] },  // KBD (D42): + Played from (native only)
   { id: 'touch', label: 'Touch', blurb: 'how it answers your playing', dot: ['velocityCurve', 'touch'] },
   { id: 'sustain', label: 'Sustain', blurb: 'what the sustain pedal does to it', dot: ['sustain', 'release',
     'pedalHold'] },
@@ -596,13 +597,19 @@ export function mountInstrument(host, ctx, opts, env) {
       label: 'Octave', min: -2, max: 2, step: 1, format: (v) => (v ? signed(v) : '0'), onChange,
     }));
     pane.ctl.octave = octave;
+    const octRow = h('div.v6e-row.v6e-oct', {}, octave.el,
+      h('small.v6e-hint', { text: 'Starts on your next note; held notes keep ringing.' }));
+    // KBD (D42): Played from (Keyboard / Channel), built only where the engine routes by source (not in Chrome)
+    const kbd = layerInput(ctx, { i, slotOf, ns: 'v6e', anchor: octRow });
+    pane.offs.push(() => kbd.destroy());
+    pane.ctl.kbd = kbd;
     return h('div.v6e-range', { dataset: { sec: `v6e-range-${i}` } },
       kb.el,
       h('div.v6e-row.v6e-fields', {}, low, h('span.v6e-to', { text: 'to' }), high, sayRange, h('span.v6e-sp'), whole),
       h('div.v6e-row.v6e-arms', {}, pane.ctl.armLow, pane.ctl.armHigh),
       pane.ctl.armHint,
-      h('div.v6e-row.v6e-oct', {}, octave.el,
-        h('small.v6e-hint', { text: 'Starts on your next note; held notes keep ringing.' })));
+      octRow,
+      kbd.el);
   }
 
   /** Song-bound note field (slot.js noteField): "C3", "F#2" or a MIDI number. */

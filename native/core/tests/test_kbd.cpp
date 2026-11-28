@@ -117,7 +117,6 @@ TEST_SUITE("kbd") {
     on(48, 0.10, FP, 80);
     on(48, 0.15, KS, 100);  // the same note on the other keyboard joins (no second note-on)
     on(64, 0.20, KS, 90);
-    on(64, 0.21, KS, 90);   // a duplicate from the same source is ignored
     ped(true, 0.25, KS);
     off(48, 0.30, FP);  // still held by KS
     off(48, 0.35, KS);
@@ -139,6 +138,25 @@ TEST_SUITE("kbd") {
     CHECK(b.model().perform().held().empty());
     CHECK(b.model().perform().soundingCount() == 0);
     CHECK_FALSE(b.model().perform().pedal());
+  }
+
+  TEST_CASE("a duplicate note-on from the same source strikes again (the controller lost step), filtered or not") {
+    K k({probe(), probe(R"("highNote":127,"mono":"off")")});
+    k.on(60, 0.10, FP);
+    k.on(60, 0.12, FP);  // alone on the note: today's re-strike (noteOff + noteOn)
+    k.on(60, 0.14, KS);
+    k.on(60, 0.16, KS);  // another source holds it too: nothing
+    k.e.until(0.2);
+    CHECK(log() == "N60@0 N60@1 F60@0 F60@1 N60@0 N60@1 ");
+    k.inputs(R"([{"keyboard":"FP-10"},null])");
+    k.off(60, 0.20, KS);
+    k.off(60, 0.21, FP);
+    t14::clear();
+    k.on(62, 0.30, FP);
+    k.on(62, 0.32, FP);
+    k.e.until(0.4);
+    CHECK(log() == "N62@0 N62@1 F62@0 F62@1 N62@0 N62@1 ");
+    CHECK(k.perf().sourcesHolding(62) == 1);
   }
 
   TEST_CASE("two inputs route to their own layers (keyboard by name, channel)") {

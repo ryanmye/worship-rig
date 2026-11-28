@@ -278,20 +278,20 @@ void opPlay(Engine &e, const Req &r) {
   bool done = false;
   Model &m = e.model();
   NoteFrom from;
-  const bool src = (k == "on" || k == "off" || k == "pedal") && getFrom(r.m, from);
+  const bool hasFrom = (k == "on" || k == "off" || k == "pedal") && getFrom(r.m, from);
   if (k == "on") {
     const int n = static_cast<int>(getNum(r.m, "n", 60)), vel = static_cast<int>(getNum(r.m, "vel", 100));
-    done = src ? m.noteOnSrc(from, n, vel, when, yyjson_obj_get(r.m, "touch"))
+    done = hasFrom ? m.noteOnSrc(from, n, vel, when, yyjson_obj_get(r.m, "touch"))
                : m.noteOn(n, vel, when, yyjson_obj_get(r.m, "touch"));
   } else if (k == "off") {
     const int n = static_cast<int>(getNum(r.m, "n", 60));
-    done = src ? m.noteOffSrc(from, n, when) : m.noteOff(n, when);
+    done = hasFrom ? m.noteOffSrc(from, n, when) : m.noteOff(n, when);
   } else if (k == "panic") {
     m.panic(when);
     done = true;
   } else if (k == "pedal") {  // bool-returning skeletons answer {ok:false} until T14 implements them
     const bool down = yyjson_is_true(yyjson_obj_get(r.m, "down"));
-    done = src ? m.sustainSrc(from, down, when) : m.sustain(down, when);
+    done = hasFrom ? m.sustainSrc(from, down, when) : m.sustain(down, when);
   } else if (k == "wheel") {
     const char *src = getStr(r.m, "src");
     done = m.setWheel(src ? src : "mod", getNum(r.m, "value", 0.0), when, getNum(r.m, "glide", 0.0));

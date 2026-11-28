@@ -41,6 +41,7 @@ import {
 import { compileCurve, calAt } from '../../../shared/velocity-cal.js';
 import { onThemeChange } from '../../components/eq-palette.js';
 import { say } from '../../components/voice.js'; // v11-polish: the strip foot's words per theme
+import { layerInput } from '../layer-input.js'; // KBD (D42): Played from (native only)
 
 /** "Flat" / "Shaped · 3 bands": eq-math says "Custom · …", a word Edit keeps off screen (polish-2B, ux-round2 #5). */
 const eqSummary = (eq) => mathSummary(eq).replace(/^Custom\b/, 'Shaped');
@@ -628,6 +629,10 @@ function mountSlot(el, ctx, opts) {
       h('div.ev2-slot-rbtns', {}, ctl.armLow, ctl.armHigh),
       ctl.armHint);
     ctl.rangeBox = rangeBox;
+    // KBD (D42): Played from (Keyboard / Channel) under the range; built only where the engine routes by source
+    const kbd = layerInput(ctx, { i, slotOf, ns: 'ev2', anchor: rangeBox });
+    binder.track(kbd);
+    ctl.kbd = kbd;
 
     const spark = curveSpark();
     binder.track(spark);
@@ -680,6 +685,7 @@ function mountSlot(el, ctx, opts) {
       h('span.ev2-cap', { text: 'Where it plays' }),
       h('span.ev2-col-sub', { text: 'Only for this sound.' }),
       rangeBox,
+      kbd.el,
       h('div.ev2-slot-row.ev2-slot-resp', {},
         h('div.ev2-slot-rhead', {},
           h('span.ev2-slot-rh', {},

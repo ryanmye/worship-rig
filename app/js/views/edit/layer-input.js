@@ -1,0 +1,120 @@
+// KBD (D42): a layer's "Played from" pickers, Keyboard (`slots.<i>.keyboard`, a MIDI device name) and Channel
+// (`slots.<i>.channel`, 1–16); both absent = Any. Shared by the Edit slot panel (views/edit/panels/slot.js, Where it
+// plays) and the v6 Edit › Range (views/v6/edit/instrument.js).
+//
+// Native only in 2.0 (D42): the row exists only while controller.keyboardRouting().available is true (the 2.0 core
+// answered hello with 'noteSource'). The Chrome version (the web engine) never builds it, so its DOM is unchanged.
+// A view never calls the engine: the routing state is the controller's, the writes go through ctx.set.
+import { h, setText } from './lib.js';
+
+/** The Any choice's option value (the store keeps Any as an absent field). */
+const ANY = '';
+
+/**
+ * Short text for a summary ("FP-10 · channel 2"), or '' when the layer plays from any keyboard on any channel.
+ * @param {object|null|undefined} slot
+ * @returns {string}
+ */
+export function layerInputText(slot) {
+  if (!slot) return '';
+  const kb = typeof slot.keyboard === 'string' && slot.keyboard ? slot.keyboard : '';
+  const ch = Number.isInteger(slot.channel) ? slot.channel : 0;
+  if (!kb && !ch) return '';
+  if (!ch) return kb;
+  return kb ? `${kb} · channel ${ch}` : `Channel ${ch}`;
+}
+
+/**
+ * Mount the Played from row for slot `i`.
+ * @param {object} ctx  the panel ctx (set, subscribe, listen, controller, song)
+ * @param {object} o
+ * @param {number} o.i                      slot index
+ * @param {(slot: object) => any} [o.slotOf] the slot of a song (default: song.patch.slots[i])
+ * @param {'ev2'|'v6e'} [o.ns]              class prefix of the view ('ev2' Edit, 'v6e' v6 Edit)
+ * @param {Element} [o.anchor]              when the row can't be built yet (hello not answered), it is inserted
+ *                                          after this element once it can
+ * @returns {{el: HTMLElement|null, destroy: () => void}} el = null when routing isn't available (yet)
+ */
+export function layerInput(ctx, { i, slotOf, ns = 'ev2', anchor = null } = {}) {
+  const ctl = ctx.controller;
+  const routing = () => (ctl && typeof ctl.keyboardRouting === 'function' ? ctl.keyboardRouting() : null);
+  const slot = () => {
+    const song = typeof ctx.song === 'function' ? ctx.song() : null;
+    return slotOf ? slotOf(song) : song?.patch?.slots?.[i] ?? null;
+  };
+  const offs = [];
+  let row = null;
+  let kbSel = null;
+  let chSel = null;
+  let note = null;
+  let lastOpts = '';
+
+  const build = () => {
+    const id = `${ns}-kbd-${i}-${Math.random().toString(36).slice(2, 8)}`;
+    kbSel = h('select.select-input', { id: `${id}-k`, dataset: { kbdField: 'keyboard' } });
+    chSel = h('select.select-input', { id: `${id}-c`, dataset: { kbdField: 'channel' } });
+    chSel.append(h('option', { value: ANY }, 'Any channel'));
+    for (let c = 1; c <= 16; c++) chSel.append(h('option', { value: String(c) }, `Channel ${c}`));
+    kbSel.addEventListener('change', () => ctx.set(`slots.${i}.keyboard`, kbSel.value === ANY ? null : kbSel.value));
+    chSel.addEventListener('change', () => {
+      ctx.set(`slots.${i}.channel`, chSel.value === ANY ? null : Number(chSel.value));
+    });
+    note = h(`small.${ns}-kbd-note`, { 'aria-live': 'polite' });
+    row = h(`div.${ns}-kbd`, { dataset: { kbd: String(i) }, 'data-testid': `${ns}-kbd-${i}` },
+      h(`span.${ns}-kbd-h`, {}, h('b', { text: 'Played from' }), ' ',
+        h('em', { text: '· which keyboard and MIDI channel play this sound' })),
+      h(`div.${ns}-kbd-ctls`, {},
+        h('div.select', {}, h('label.select-label', { for: kbSel.id, text: 'Keyboard' }), kbSel),
+        h('div.select', {}, h('label.select-label', { for: chSel.id, text: 'Channel' }), chSel)),
+      note);
+    offs.push(ctx.subscribe(render));
+    render();
+    return row;
+  };
+
+  function render() {
+    if (!row) return;
+    const r = routing();
+    const sl = slot();
+    if (!r || !sl) return;
+    const want = typeof sl.keyboard === 'string' ? sl.keyboard : '';
+    const names = r.inputs.map((x) => x.name);
+    const opts = [{ value: ANY, label: 'Any keyboard' }, ...names.map((n) => ({ value: n, label: n }))];
+    // a keyboard this song names that isn't plugged in stays choosable (and shown), so the song keeps it
+    if (want && !names.includes(want)) opts.push({ value: want, label: `${want} (not connected)` });
+    const key = JSON.stringify(opts);
+    if (key !== lastOpts) {
+      lastOpts = key;
+      kbSel.replaceChildren(...opts.map((o) => h('option', { value: o.value }, o.label)));
+    }
+    if (kbSel.value !== want) kbSel.value = want;
+    const ch = Number.isInteger(sl.channel) ? String(sl.channel) : ANY;
+    if (chSel.value !== ch) chSel.value = ch;
+    const heard = r.inputs.find((x) => x.name === want);
+    let text = '';
+    if (want && !heard) text = `${want} isn’t connected: this sound plays from any keyboard until it is.`;
+    else if (want && !heard.listened) {
+      text = 'Rig listens to one keyboard: choose All inputs in Settings › Keyboards & MIDI to play this from '
+        + `${want}. Until then it plays from any keyboard.`;
+    } else if (want || ch) text = `Only ${layerInputText(sl)} plays this sound.`;
+    setText(note, text);
+    row.classList.toggle('warn', !!want && (!heard || !heard.listened));
+  }
+
+  let el = null;
+  const r0 = routing();
+  if (r0 && r0.available) el = build();
+  if (ctl && typeof ctx.listen === 'function') {
+    offs.push(ctx.listen(ctl, 'keyboard-routing', () => {
+      const r = routing();
+      if (!row && r && r.available && anchor && anchor.parentNode) anchor.after(build());
+      else render();
+    }));
+  }
+  return {
+    el,
+    destroy() {
+      for (const off of offs.splice(0)) if (typeof off === 'function') off();
+    },
+  };
+}

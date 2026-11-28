@@ -158,15 +158,32 @@ export const METHODS = [
   { name: 'drone.cfg / drone.key / drone.files', kind: 'property', reachIn: true, ref: 'drone.js:176-181',
     callers: ['views/perform.js:1399,1542', 'controller.js:1714'], bridge: { local: 'mirror of sent drone state' } },
   // 1.4 perform
+  // KBD (D42, minor 6, capability 'noteSource'): `from` = the note's / pedal's source {port, keyboard, channel}
+  // (native only: the controller passes it only to an engine whose `noteSources` is true; the web engine never gets
+  // it). With `from` the engine nets the sources itself (see setLayerInputs).
   { name: 'noteOn', kind: 'method', sync: true, returns: 'boolean', ref: 'audio.js:2113',
     args: [a('note', 'int 0..127'), a('vel', 'int 1..127 (0 = off)', { default: 100 }),
-      a('o', 'object', { fields: { when: 'engine s', touch: 'compiled touch | {shape,min,max,top}' } })],
+      a('o', 'object', { fields: { when: 'engine s', touch: 'compiled touch | {shape,min,max,top}',
+        from: 'NoteFrom {port, keyboard?, channel?} (KBD, native only)' } })],
     callers: ['controller.js'], bridge: { op: 'play', e: 'on' } },
   { name: 'noteOff', kind: 'method', sync: true, returns: 'boolean', ref: 'audio.js:2173', args: [a('note', 'int'),
-    WHEN],
+    WHEN, a('from', 'NoteFrom', { optional: true, note: 'o.from (KBD, native only)' })],
     callers: ['controller.js'], bridge: { op: 'play', e: 'off' } },
   { name: 'sustain', kind: 'method', sync: true, returns: 'boolean', idempotent: true, ref: 'audio.js:2193',
-    args: [a('down', 'boolean'), WHEN], callers: ['controller.js'], bridge: { op: 'play', e: 'pedal' } },
+    args: [a('down', 'boolean'), WHEN, a('from', 'NoteFrom', { optional: true,
+      note: 'o.from (KBD, native only): this input\'s pedal; the sustain is their OR' })],
+    callers: ['controller.js'], bridge: { op: 'play', e: 'pedal' } },
+  // KBD (D42): each layer's Keyboard / Channel filter, as the controller resolves it (a named keyboard that is not
+  // connected is sent as Any). One entry per slot 0..15, null = Any. With no filter the engine nets the sources as
+  // controller.js did (first note-on plays, last note-off releases, sustain = OR of the pedals): today's sound. With
+  // a filter, a source plays only the layers that accept it, a layer's voice lives while any accepting source holds
+  // the note, and a released note goes under its own input's pedal only.
+  { name: 'setLayerInputs', kind: 'method', sync: true, nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
+    args: [a('inputs', '({keyboard?, channel?}|null)[] (16)'), WHEN], callers: ['controller.js'],
+    bridge: { op: 'song', field: 'inputs' } },
+  { name: 'noteSources', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
+    callers: ['controller.js', 'views/edit/panels/slot.js (through controller.keyboardRouting)'],
+    effect: "true once hello has answered with the capability 'noteSource'", bridge: { local: 'hello caps' } },
   { name: 'pitchBend', kind: 'method', sync: true, ref: 'audio.js:2017', args: [a('x', 'number', { range: [-1, 1] }),
     WHEN],
     callers: ['controller.js'], bridge: { op: 'play', e: 'bend' } },
@@ -396,10 +413,11 @@ export const BRIDGE = {
     { op: 'set', args: { path: 'ParamPath?', value: 'any?', glide: 's?', when: 'engine s?',
       batch: '[[path, value, glide?]]?' },
       reply: '{applied} | {applied: bool[]}', maps: ['setParam'] },
+    // inputs: KBD (D42, minor 6, capability 'noteSource'): the layer filters (setLayerInputs)
     { op: 'song', args: { transpose: 'int?', routing: 'Routing?', tempo: 'number|null?', timeSig: 'string?',
-      newBar: 'bool?', key: '{pc, minor}?', when: 'engine s?' },
-      reply: '{}', order: ['transpose', 'routing', 'tempo', 'timeSig', 'key'],
-      maps: ['setTranspose', 'setRouting', 'setTempo', 'setTimeSig', 'setKeyContext'] },
+      newBar: 'bool?', key: '{pc, minor}?', when: 'engine s?', inputs: '[{keyboard?, channel?}|null]?' },
+      reply: '{}', order: ['transpose', 'routing', 'tempo', 'timeSig', 'key', 'inputs'],
+      maps: ['setTranspose', 'setRouting', 'setTempo', 'setTimeSig', 'setKeyContext', 'setLayerInputs'] },
     { op: 'drone', args: { key: '{pc, minor, fade?}?', config: 'SongDrone?', files: '[{name, path}]?',
       when: 'engine s?' },
       reply: '{files?, changed?}',
@@ -407,7 +425,9 @@ export const BRIDGE = {
     { op: 'play', args: { e: "'on'|'off'|'pedal'|'wheel'|'bend'|'swell'|'panic'|'fade'|'input'", n: 'int?', vel: 'int?',
       touch: 'touch?',
       down: 'bool?', src: "'mod'|'expr'|'vol'|'virtual'?", value: 'number?', glide: 's?', x: 'number?', start: 'bool?',
-        seconds: 's?', when: 'engine s?' },
+        seconds: 's?', when: 'engine s?', from: '{port, keyboard?, channel?}?' },
+      // from: KBD (D42, minor 6): on / off / pedal from one source (port = input id, keyboard = its name, channel
+      // 1..16); without it the call is source-less, as before
       reply: '{ok}', maps: ['noteOn', 'noteOff', 'sustain', 'modWheel', 'expression', 'volumeCC', 'setWheel',
         'pitchBend', 'swell',
         'allNotesOff', 'fadeOutAll', 'noteInput'] },

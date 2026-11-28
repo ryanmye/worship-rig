@@ -15,12 +15,12 @@ import { validDynRange } from '../shared/touch-curve.js';
 /**
  * hello.minor and caps as the core answers them (native/core/src/bridge/bridge.cpp opHello): minor 1 = T00c
  * (polyphony, bufferFrames, slots16), 2 = voiceLimit (D4), 3 = droneFreeze (D5 / T16), 4 = dynamicRange (T12 O1 /
- * UIB), 5 = getParam (`get {what:'param'}`, CORE2B). T11 O7 / UI wave item 7: the mock used to answer 0; the shim
+ * UIB), 5 = getParam (`get {what:'param'}`, CORE2B), 6 = noteSource (`play {from}` + `song {inputs}`, KBD D42). T11 O7 / UI wave item 7: the mock used to answer 0; the shim
  * reads it only to skip `get param` on a core older than minor 5.
  */
-export const MOCK_MINOR = 5;
+export const MOCK_MINOR = 6;
 export const MOCK_CAPS = Object.freeze(['when', 'testVoice', 'meters', 'rta', 'polyphony', 'bufferFrames', 'slots16',
-  'voiceLimit', 'droneFreeze', 'dynamicRange', 'getParam', 'mock']);
+  'voiceLimit', 'droneFreeze', 'dynamicRange', 'getParam', 'noteSource', 'mock']);
 /** DECISIONS D4 'auto' per resource profile: mirrors native/core/src/inst/voice_alloc.h kAutoVoiceLimitDesktop/Ipad
  *  (provisional numbers from the Linux bench, ARCHITECTURE 7.1). */
 export const AUTO_VOICE_LIMIT = Object.freeze({ desktop: 128, ipad: 64 });
@@ -122,6 +122,11 @@ export class MockNative {
     this.chord = null;
     this._chordKey = 'null';
     this.pedal = false;
+    // KBD (D42): the sources holding each note and the inputs whose pedal is down (`play {from}`), the layer filters
+    // (`song {inputs}`); the mock nets the sources at note level (it has no layers to route)
+    this.noteSrc = new Map(); // note -> Set<'port|channel'>
+    this.pedalBy = new Set();
+    this.inputs = [];
     this.wheel = { mod: 0, expr: 1, vol: 1 };
     this.modOwner = 'hw';
     this.faded = false;
@@ -454,6 +459,7 @@ export class MockNative {
       this.click.bpm = m.tempo;
     }
     if (m.timeSig) this.click.sig = m.timeSig;
+    if (Array.isArray(m.inputs)) this.inputs = m.inputs.map((x) => (x && typeof x === 'object' ? { ...x } : null));
     return this._reply(m.id, true, {});
   }
 
@@ -482,17 +488,37 @@ export class MockNative {
   }
 
   op_play(m) {
+    const src = m.from && typeof m.from === 'object' && typeof m.from.port === 'string' ? m.from : null;
+    const key = src ? `${src.port}|${src.channel ?? 0}` : null;
     switch (m.e) {
-      case 'on':
+      case 'on': {
+        if (key) {
+          const set = this.noteSrc.get(m.n) || new Set();
+          this.noteSrc.set(m.n, set);
+          if (set.has(key)) break;
+          set.add(key);
+          if (set.size > 1) break; // another source holds it: joins
+        }
         this.held.set(m.n, m.vel ?? 100);
         this._noteState();
         break;
+      }
       case 'off':
+        if (key) {
+          const set = this.noteSrc.get(m.n);
+          if (!set || !set.delete(key)) break;
+          if (set.size) break;
+          this.noteSrc.delete(m.n);
+        }
         this.held.delete(m.n);
         this._noteState();
         break;
       case 'pedal':
-        this.pedal = !!m.down;
+        if (src) {
+          if (m.down) this.pedalBy.add(src.port);
+          else this.pedalBy.delete(src.port);
+          this.pedal = this.pedalBy.size > 0;
+        } else this.pedal = !!m.down;
         break;
       case 'wheel':
         if (m.src !== 'virtual') this.wheel[m.src] = m.value;
@@ -500,6 +526,8 @@ export class MockNative {
         break;
       case 'panic':
         this.held.clear();
+        this.noteSrc.clear();
+        this.pedalBy.clear();
         this.pedal = false;
         this._noteState();
         break;

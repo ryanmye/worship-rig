@@ -8,7 +8,7 @@
 import { BridgeLink, BridgeError, PROTOCOL } from './link.js';
 import { EngineClock } from './clock.js';
 import { webkitTransport, webkitAvailable } from './transports.js';
-import { isValidPath, SLOT_COUNT, clamp as clampParam, describe } from '../shared/params.js';
+import { isValidPath, SLOT_COUNT, MAX_SLOTS, clamp as clampParam, describe } from '../shared/params.js';
 import { patchParam } from './param-read.js';
 
 /** Slots the native core takes (T00c, native DECISIONS D3: slots.0..15); the web PARAMS grammar has SLOT_COUNT. */
@@ -226,6 +226,7 @@ export class BridgeEngine extends EventTarget {
     this._tick = null;
     this._blockers = SLEEP_BLOCKERS_NO_AUDIO;
     this._pedal = false;
+    this._pedalBy = new Set(); // KBD (D42): inputs (ports) whose pedal is down, when the controller sends sources
     this._held = 0;
     this._runtime = DEFAULT_RUNTIME;
     this._local = new Map(); // UIC: optimistic pedal / runtime fields: key -> {value, until} (OPTIMISTIC_MS)
@@ -1128,31 +1129,79 @@ export class BridgeEngine extends EventTarget {
   }
 
   // ----------------------------------------------------------------------------------------------- perform input
-  noteOn(note, vel = 100, { when, touch } = {}) {
+  noteOn(note, vel = 100, { when, touch, from } = {}) {
     if (!this._started) return false;
-    if (!(Number(vel) > 0)) return this.noteOff(note, { when });
+    if (!(Number(vel) > 0)) return this.noteOff(note, { when, from });
     if (this._runtime.faded && !Number.isFinite(when)) this._runtimeNow({ faded: false }); // audio.js: a note un-fades
     this._send('play', {
       e: 'on', n: clampMidi(note), vel: clamp(Math.round(Number(vel)), 1, 127),
-      ...(touch ? { touch } : {}), ...this._whenArg(when),
+      ...(touch ? { touch } : {}), ...this._whenArg(when), ...this._fromArg(from),
     });
     return true;
   }
 
-  noteOff(note, { when } = {}) {
+  noteOff(note, { when, from } = {}) {
     if (!this._started) return false;
-    this._send('play', { e: 'off', n: clampMidi(note), ...this._whenArg(when) });
+    this._send('play', { e: 'off', n: clampMidi(note), ...this._whenArg(when), ...this._fromArg(from) });
     return true;
   }
 
-  sustain(down, { when } = {}) {
+  sustain(down, { when, from } = {}) {
     if (!this._started) return false;
+    const f = this._fromArg(from);
     if (!Number.isFinite(when)) {
-      this._pedal = !!down; // UIC: answered at once like audio.js (`pedal`), confirmed by the next tick
+      // UIC: answered at once like audio.js (`pedal`), confirmed by the next tick. KBD (D42): with a source this is
+      // one input's pedal, and the sustain is the OR of the inputs' pedals (as the core keeps it)
+      if (f.from) {
+        if (down) this._pedalBy.add(f.from.port);
+        else this._pedalBy.delete(f.from.port);
+        this._pedal = this._pedalBy.size > 0;
+      } else this._pedal = !!down;
       this._optimistic('pedal', this._pedal);
     }
-    this._send('play', { e: 'pedal', down: !!down, ...this._whenArg(when) });
+    this._send('play', { e: 'pedal', down: !!down, ...this._whenArg(when), ...f });
     return true;
+  }
+
+  /**
+   * KBD (D42): true once the core said it takes a note's / pedal's source (`play {from}`) and the layer filters
+   * (`song {inputs}`): hello capability 'noteSource' (minor 6). The controller then sends every source's notes and
+   * pedal with their source, and the Edit view shows the layers' Keyboard / Channel pickers.
+   * @returns {boolean}
+   */
+  get noteSources() {
+    return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('noteSource'));
+  }
+
+  /**
+   * KBD (D42): each layer's Keyboard / Channel filter, resolved by the controller (a named keyboard that is not
+   * connected is sent as Any). Sent as `song {inputs}`, only to a core with 'noteSource'.
+   * @param {Array<{keyboard?:string, channel?:number}|null>} inputs  one entry per slot (missing = Any)
+   * @param {{when?:number}} [o]
+   * @returns {boolean} false when the core does not take it
+   */
+  setLayerInputs(inputs, { when } = {}) {
+    if (!this.noteSources) return false;
+    const src = Array.isArray(inputs) ? inputs : [];
+    const list = [];
+    for (let i = 0; i < MAX_SLOTS; i++) {
+      const x = src[i];
+      const o = {};
+      if (x && typeof x.keyboard === 'string' && x.keyboard) o.keyboard = x.keyboard;
+      if (x && Number.isInteger(x.channel) && x.channel >= 1 && x.channel <= 16) o.channel = x.channel;
+      list.push(Object.keys(o).length ? o : null);
+    }
+    this._send('song', { inputs: list, ...this._whenArg(when) });
+    return true;
+  }
+
+  /** KBD: `from` as the wire takes it ({port, keyboard?, channel?}); nothing without a port. */
+  _fromArg(from) {
+    if (!from || typeof from.port !== 'string' || !from.port) return {};
+    const f = { port: from.port };
+    if (typeof from.keyboard === 'string' && from.keyboard) f.keyboard = from.keyboard;
+    if (Number.isInteger(from.channel) && from.channel >= 1 && from.channel <= 16) f.channel = from.channel;
+    return { from: f };
   }
 
   pitchBend(x, { when } = {}) {
@@ -1193,6 +1242,7 @@ export class BridgeEngine extends EventTarget {
     if (!Number.isFinite(when)) {
       // UIC: audio.js allNotesOff lifts the pedal and ends a swell at the call
       this._pedal = false;
+      this._pedalBy.clear(); // KBD: the core's panic lifts every input's pedal
       this._optimistic('pedal', false);
       this._runtimeNow({ swelling: false });
     }

@@ -961,7 +961,8 @@
           "type": "object",
           "fields": {
             "when": "engine s",
-            "touch": "compiled touch | {shape,min,max,top}"
+            "touch": "compiled touch | {shape,min,max,top}",
+            "from": "NoteFrom {port, keyboard?, channel?} (KBD, native only)"
           }
         }
       ],
@@ -990,6 +991,12 @@
           "units": "engine s",
           "optional": true,
           "note": "absent/past = now"
+        },
+        {
+          "name": "from",
+          "type": "NoteFrom",
+          "optional": true,
+          "note": "o.from (KBD, native only)"
         }
       ],
       "callers": [
@@ -1018,6 +1025,12 @@
           "units": "engine s",
           "optional": true,
           "note": "absent/past = now"
+        },
+        {
+          "name": "from",
+          "type": "NoteFrom",
+          "optional": true,
+          "note": "o.from (KBD, native only): this input's pedal; the sustain is their OR"
         }
       ],
       "callers": [
@@ -1026,6 +1039,47 @@
       "bridge": {
         "op": "play",
         "e": "pedal"
+      }
+    },
+    {
+      "name": "setLayerInputs",
+      "kind": "method",
+      "sync": true,
+      "nativeOnly": true,
+      "ref": "engine-bridge/bridge-engine.js",
+      "args": [
+        {
+          "name": "inputs",
+          "type": "({keyboard?, channel?}|null)[] (16)"
+        },
+        {
+          "name": "when",
+          "type": "number",
+          "units": "engine s",
+          "optional": true,
+          "note": "absent/past = now"
+        }
+      ],
+      "callers": [
+        "controller.js"
+      ],
+      "bridge": {
+        "op": "song",
+        "field": "inputs"
+      }
+    },
+    {
+      "name": "noteSources",
+      "kind": "property",
+      "nativeOnly": true,
+      "ref": "engine-bridge/bridge-engine.js",
+      "callers": [
+        "controller.js",
+        "views/edit/panels/slot.js (through controller.keyboardRouting)"
+      ],
+      "effect": "true once hello has answered with the capability 'noteSource'",
+      "bridge": {
+        "local": "hello caps"
       }
     },
     {
@@ -6511,7 +6565,8 @@
           "timeSig": "string?",
           "newBar": "bool?",
           "key": "{pc, minor}?",
-          "when": "engine s?"
+          "when": "engine s?",
+          "inputs": "[{keyboard?, channel?}|null]?"
         },
         "reply": "{}",
         "order": [
@@ -6519,14 +6574,16 @@
           "routing",
           "tempo",
           "timeSig",
-          "key"
+          "key",
+          "inputs"
         ],
         "maps": [
           "setTranspose",
           "setRouting",
           "setTempo",
           "setTimeSig",
-          "setKeyContext"
+          "setKeyContext",
+          "setLayerInputs"
         ]
       },
       {
@@ -6563,7 +6620,8 @@
           "x": "number?",
           "start": "bool?",
           "seconds": "s?",
-          "when": "engine s?"
+          "when": "engine s?",
+          "from": "{port, keyboard?, channel?}?"
         },
         "reply": "{ok}",
         "maps": [

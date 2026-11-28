@@ -430,6 +430,95 @@ export function createController(o) {
     }
     const avail = Number(song.tempo) > 0;
     if (status.click.available !== avail) setClickStatus({ available: avail });
+    applyLayerInputs(song, force);
+  }
+
+  // ---- KBD (D42): the layers' Keyboard / Channel → the engine's layer filters (native only)
+  let layerInputsSent = null; // the list last sent (JSON), null = never
+  let devicesKnown = false; // a MIDI 'devices' event came (before it, a named keyboard is not called missing)
+  const layerWarned = new Set(); // keyboards warned about as missing / not listened to (until they are back)
+  /** Names of the MIDI inputs Rig listens to now (connected and selected: on 'All inputs' that is every keyboard). */
+  function listenedNames() {
+    const out = new Set();
+    for (const i of (status.midi && status.midi.inputs) || []) {
+      if (i && i.selected && i.state !== 'disconnected' && i.name) out.add(i.name);
+    }
+    return out;
+  }
+  /**
+   * KBD (D42): the filters the engine gets for a song: one entry per slot, null = Any. A layer set to a keyboard Rig
+   * doesn't hear (not connected, or not listened to on 'First' / one device) plays from any keyboard, so a song never
+   * goes silent; that keyboard is reported once.
+   * @param {object} song
+   * @returns {{list: Array<{keyboard?:string, channel?:number}|null>, missing: string[], unheard: string[]}}
+   */
+  function layerInputsOf(song) {
+    const slots = (song && song.patch && song.patch.slots) || [];
+    const heard = listenedNames();
+    const connected = new Set(((status.midi && status.midi.inputs) || [])
+      .filter((i) => i && i.state !== 'disconnected').map((i) => i.name));
+    const list = [];
+    const missing = new Set();
+    const unheard = new Set();
+    for (let i = 0; i < Math.min(MAX_SLOTS, engineSlots()); i++) {
+      const sl = slots[i];
+      const o = {};
+      if (sl && typeof sl.keyboard === 'string' && sl.keyboard) {
+        if (heard.has(sl.keyboard)) o.keyboard = sl.keyboard;
+        else if (devicesKnown) (connected.has(sl.keyboard) ? unheard : missing).add(sl.keyboard);
+      }
+      if (sl && Number.isInteger(sl.channel) && sl.channel >= 1 && sl.channel <= 16) o.channel = sl.channel;
+      list.push(Object.keys(o).length ? o : null);
+    }
+    return { list, missing: [...missing], unheard: [...unheard] };
+  }
+  function applyLayerInputs(song, force = false) {
+    if (!song || !engine || engine.noteSources !== true) return;
+    const { list, missing, unheard } = layerInputsOf(song);
+    const key = JSON.stringify(list);
+    if (force || key !== layerInputsSent) {
+      layerInputsSent = key;
+      optional('setLayerInputs', list);
+    }
+    const now2 = new Set([...missing, ...unheard]);
+    for (const name of layerWarned) if (!now2.has(name)) layerWarned.delete(name); // back: warn again next time
+    for (const name of missing) {
+      if (layerWarned.has(name)) continue;
+      layerWarned.add(name);
+      warn(`${name} isn't connected, so the layers set to it play from any keyboard.`);
+    }
+    for (const name of unheard) {
+      if (layerWarned.has(name)) continue;
+      layerWarned.add(name);
+      warn(`Rig isn't listening to ${name}, so the layers set to it play from any keyboard. Choose All inputs in ` +
+        'Settings › Keyboards & MIDI to play them from it.');
+    }
+  }
+  /** The engine's noteSources flag as last seen (it turns true when hello answers, after boot). */
+  let noteSourcesSeen = false;
+  function syncNoteSources() {
+    const ns = !!(engine && engine.noteSources === true);
+    if (ns === noteSourcesSeen) return;
+    noteSourcesSeen = ns;
+    if (ns && applied) applyLayerInputs(applied, true);
+    emit('keyboard-routing', keyboardRouting());
+  }
+  /**
+   * KBD (D42): what the Edit view's Keyboard / Channel pickers need. `available` is false on the web engine (Chrome,
+   * Electron 1.x path): the pickers are hidden there.
+   * @returns {{available: boolean, inputs: Array<{name:string, listened:boolean}>, mode: 'all'|'first'|'device'}}
+   */
+  function keyboardRouting() {
+    const seen = new Map();
+    for (const i of (status.midi && status.midi.inputs) || []) {
+      if (!i || !i.name || i.state === 'disconnected' || i.virtual) continue;
+      seen.set(i.name, (seen.get(i.name) || false) || !!i.selected);
+    }
+    return {
+      available: !!(engine && engine.noteSources === true),
+      inputs: [...seen].map(([name, listened]) => ({ name, listened })),
+      mode: settings().midiInputId === 'all' ? 'all' : settings().midiInputId === 'first' || !settings().midiInputId ? 'first' : 'device',
+    };
   }
 
   function optional(name, ...args) {
@@ -1423,16 +1512,49 @@ export function createController(o) {
     }
   }
 
+  // ---- KBD (D42): per-source notes. An engine with `noteSources` (the 2.0 core, hello capability 'noteSource')
+  // nets the sources itself, so the layers' Keyboard / Channel filters can route them: every source's note-on /
+  // note-off and every input's pedal go to it with their source (`{from}`). The web engine (the 1.x oracle) keeps
+  // today's path: the first source's note-on, the last note-off, the OR of the pedals.
+  let srcMode = false;
+  /** input id of each pedal sent to a noteSources engine → down (true entries only) */
+  const pedalSent = new Map();
+  /**
+   * Whether notes go out with their source. Latched while anything is held or pedaled, so a hello that answers
+   * mid-note (the flag flips once at boot) never sends a note-off down another path than its note-on.
+   * @returns {boolean}
+   */
+  function sourceMode() {
+    if (heldCount.size === 0 && !pedalDown && pedalSent.size === 0) srcMode = !!(engine && engine.noteSources === true);
+    return srcMode;
+  }
+  /** The input id ('kb' / 'ui' = the computer keys) as the engine's source of a pedal. */
+  function fromPort(key) {
+    if (key === 'kb' || key === 'ui') return { port: `@${key}`, keyboard: COMPUTER_KEYBOARD };
+    return { port: key, keyboard: inputNames.get(key) || '' };
+  }
+  /** A held-note source (`${inputId}:${channel 0..15}`, 'kb', 'ui') as the engine's {port, keyboard, channel 1..16}. */
+  function fromOf(src) {
+    if (src === 'kb' || src === 'ui') return fromPort(src);
+    const i = src.lastIndexOf(':');
+    const f = fromPort(i > 0 ? src.slice(0, i) : src);
+    const ch = i > 0 ? Number(src.slice(i + 1)) : NaN;
+    if (Number.isInteger(ch) && ch >= 0 && ch <= 15) f.channel = ch + 1;
+    return f;
+  }
+
   function noteOnFrom(src, note, vel, opts) {
     if (!Number.isInteger(note) || note < 0 || note > 127) return;
     noteActivity(src); // lowres2: every note is input (the engine also queues it while the audio wakes)
+    const sm = sourceMode();
     let set = heldBySrc.get(src);
     if (!set) heldBySrc.set(src, (set = new Set()));
     if (set.has(note)) return; // duplicate note-on from the same source
     set.add(note);
     const c = heldCount.get(note) || 0;
     heldCount.set(note, c + 1);
-    if (c === 0) {
+    if (sm) call('noteOn', note, vel, { ...(opts || {}), from: fromOf(src) }); // KBD: every source, the engine nets
+    else if (c === 0) {
       if (opts) call('noteOn', note, vel, opts); // v11-touch: the keyboard's own curve (its 'normal' slots use it)
       else call('noteOn', note, vel);
     }
@@ -1443,17 +1565,32 @@ export function createController(o) {
     if (!set || !set.has(note)) return;
     set.delete(note);
     const c = (heldCount.get(note) || 0) - 1;
-    if (c <= 0) {
-      heldCount.delete(note);
-      call('noteOff', note);
-    } else heldCount.set(note, c);
+    if (c <= 0) heldCount.delete(note);
+    else heldCount.set(note, c);
+    if (srcMode) call('noteOff', note, { from: fromOf(src) }); // KBD: the mode its note-on went (latched)
+    else if (c <= 0) call('noteOff', note);
   }
 
   function updatePedal() {
+    const sm = sourceMode();
     const down = [...pedalBySrc.values()].some(Boolean);
+    if (sm) {
+      // KBD: each input's own pedal (a filtered layer's notes stay only under their keyboard's pedal)
+      for (const [k, d] of pedalBySrc) {
+        if (!!d === pedalSent.has(k)) continue;
+        if (d) pedalSent.set(k, true);
+        else pedalSent.delete(k);
+        call('sustain', !!d, { from: fromPort(k) });
+      }
+      for (const k of [...pedalSent.keys()]) {
+        if (pedalBySrc.has(k)) continue;
+        pedalSent.delete(k); // releaseSource / panic dropped it
+        call('sustain', false, { from: fromPort(k) });
+      }
+    }
     if (down !== pedalDown) {
       pedalDown = down;
-      call('sustain', down);
+      if (!sm) call('sustain', down);
       setStatus({ pedal: down });
     }
   }
@@ -1704,6 +1841,7 @@ export function createController(o) {
     devices: (e) => {
       const d = e.detail;
       noteDevices(d.inputs);
+      devicesKnown = true; // KBD: re-resolve the layer filters below, once status.midi has the new list
       const sel = d.inputs.filter((i) => i.selected);
       const hint = d.hint || null;
       // midi-default: announce the all-ports fallback once each time it starts (no hardware keyboard connected)
@@ -1722,6 +1860,8 @@ export function createController(o) {
           standIn: !!d.standIn,
         },
       });
+      if (applied) applyLayerInputs(applied); // KBD (D42): a keyboard came or went
+      emit('keyboard-routing', keyboardRouting());
     },
     // midi-default (4): a hot-plug moved us onto another keyboard
     switched: (e) => {
@@ -2268,6 +2408,7 @@ export function createController(o) {
     heldCount.clear();
     kbHeld.clear();
     pedalBySrc.clear();
+    pedalSent.clear(); // KBD: the engine's panic lifts every input's pedal too
     kbSustain = false;
     pedalDown = false;
     setStatus({ pedal: false });
@@ -2364,6 +2505,7 @@ export function createController(o) {
 
   function tick() {
     if (restarting) return;
+    syncNoteSources(); // KBD (D42): hello may answer after the first song was applied
     if (memMode) updateMemory();
     const ctx = engine && engine.ctx;
     if (!ctx) return;
@@ -2448,7 +2590,8 @@ export function createController(o) {
     heldCount.clear();
     kbHeld.clear();
     swellActive = false;
-    if (pedalDown) call('sustain', true);
+    if (srcMode) for (const k of pedalSent.keys()) call('sustain', true, { from: fromPort(k) }); // KBD: per input
+    else if (pedalDown) call('sustain', true);
     const engineKeepsWheels = !!(engine && typeof engine.applyRuntimeState === 'function');
     if (!engineKeepsWheels) {
       if (wheelState.expr !== null) call('expression', wheelState.expr);
@@ -4599,6 +4742,7 @@ export function createController(o) {
     swell,
     captureTouch,
     recentVelocities,
+    keyboardRouting,
     record,
     restartAudio,
     resumeAudio,

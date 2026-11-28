@@ -589,6 +589,27 @@ function cleanInstrumentParams(p) {
   return out;
 }
 
+/**
+ * KBD (D42): a layer's Keyboard (`slots.<i>.keyboard`, the MIDI device name; absent = Any). Names are kept as the
+ * device reports them (the `midiInputId` rebind and settings.keyboards match by name too), up to KEYBOARD_NAME_MAX.
+ * @param {*} v
+ * @returns {string|null|undefined} the name, null = Any (absent), undefined = refused
+ */
+export function validLayerKeyboard(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v !== 'string' || v.length > KEYBOARD_NAME_MAX || !v.trim()) return undefined;
+  return v;
+}
+/**
+ * KBD (D42): a layer's MIDI Channel (`slots.<i>.channel`, 1–16; absent = Any).
+ * @param {*} v
+ * @returns {number|null|undefined} the channel, null = Any (absent), undefined = refused
+ */
+export function validLayerChannel(v) {
+  if (v === null || v === undefined || v === 0) return null;
+  return Number.isInteger(v) && v >= 1 && v <= 16 ? v : undefined;
+}
+
 export function normalizeSlot(raw, i) {
   if (!isObj(raw) || !isInstrumentRef(raw.instrument)) return null;
   const inst = { ...raw.instrument, type: raw.instrument.type, id: raw.instrument.id };
@@ -613,6 +634,13 @@ export function normalizeSlot(raw, i) {
     o[segs[segs.length - 1]] = c;
   }
   out.params = cleanInstrumentParams(raw.params);
+  // KBD (D42): Keyboard / Channel are optional; Any (or a bad value from a hand-edited file) is stored as absent
+  for (const [k, fn] of [['keyboard', validLayerKeyboard], ['channel', validLayerChannel]]) {
+    if (!hasOwn(out, k)) continue;
+    const v = fn(out[k]);
+    if (v === null || v === undefined) delete out[k];
+    else out[k] = v;
+  }
   return normalizeMute(out, raw);
 }
 
@@ -2053,6 +2081,11 @@ export function createStore(opts = {}) {
         const r = muteWrite(slot, i, b, value);
         if (r === INVALID) return null;
         if (r !== null) return { segs: segs.slice(0, 5), value: r };
+      }
+      if ((b === 'keyboard' || b === 'channel') && more.length === 0) {
+        // KBD (D42): a name / 1..16; null, '' (and channel 0) = Any = absent; anything else is refused
+        const v = b === 'keyboard' ? validLayerKeyboard(value) : validLayerChannel(value);
+        return v === undefined ? null : { segs, value: v === null ? undefined : v };
       }
       if (b === 'sends' && more.length === 0 && rest.length === 3) return isObj(value) ? { segs, value: normalizeSlot({ ...slot, sends: value }, i).sends } : null;
       const p = `slots.${i}.${[b, ...more].join('.')}`;
