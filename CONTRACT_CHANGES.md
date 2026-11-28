@@ -10653,3 +10653,31 @@ read, so packs made by 1.x or the CLI did not play in 2.0, and bank songs with `
   - **Result:** 5 of 5 deep-equal, and the whole list in the same order.
 - **ctest `hostkit-core`'s round trip** now runs under `…/Samples 漢 #1 50%/…`: `#` and `%` reach the core's path
   join literally, and the sample sounds.
+
+## Remote lane: UI skeptic fixes (close code 4002, rig_remote_clear_state, PANIC outside the bucket; 2026-11-28)
+
+What changed (review: the UI skeptic's B1, S1–S9, N1, N2, N4, N5, N9, N10):
+- WebSocket close codes: `4001` still means "this token is unknown" (wrong, forgotten, evicted: pair again); a socket
+  that sends no auth message within 5 s is now closed with **`4002` "auth timeout"** (was 4001), and the page simply
+  reconnects (S5: a slow network or iOS suspending the page showed a paired phone the pair screen).
+- `rig_remote.h`: **`rig_remote_clear_state(rig_remote*)`**: the main page went away; the view goes back to
+  `{"seq":n,"ready":false}` (seq advances, so long polls and WebSockets get it at once) and every command but PANIC
+  answers `not-ready` until the next `rig_remote_publish_state`. RigBus calls it when a main-frame load starts
+  (restored if that load fails before committing) and when the WebContent process dies (S6: a reload left phones
+  "Connected" with the old song, and commands were acked and dropped). The not-ready view now carries the current
+  seq (was always `seq:0`), so a page can long-poll while not ready. `rig-remote-dev` takes a `clear` line.
+- **PANIC is exempt from the per-token command bucket** (10/s, burst 20): it is idempotent and must get through right
+  after a burst of taps; the per-IP request limit (30/s) still bounds it. Rate-limited replies now carry the command
+  `id`, and a repeated id is answered from the dedupe cache before the bucket is touched (N1).
+- The page (`app/remote/index.html`, still ES5 / plain CSS, 29.5 KB): taps cancel on a > 10 px move or a lift outside
+  the button; PANIC is pinned to the bottom (`position: fixed`), names cut to 2 lines, a compact layout under 520 px
+  height; WebSocket liveness (ping 10 s, dead after 25 s of silence), XHR watchdogs (8 s, long poll 15 s), commands
+  retried with the same id, PANIC retried on 429; only auth-stage WebSocket failures (or failures while HTTP works)
+  move it to polling, which tries the WebSocket again every 30 s; `?since=<seq>` once any view arrived; auto-pair
+  once per code; `hashchange` pairs. Settings › Mac › Remote lists every address (QR for the first).
+- Numbers (Linux): skeptic repros now: a 200 px drag from "Song ▶" sends nothing (sent `nextSong`); PANIC fully on
+  screen at 320x372 / 320x460 / 375x553 / 568x212 with a long name and Lock (its top was at 442–539 px); 1 POST
+  /api/pair for a wrong code plus 6 keys (was 6); ≤ 2 /api/state requests in 3 s with no state (was 63); a black-holed
+  WebSocket reads "Reconnecting…" and is replaced within ~27 s (was "Connected" after 45 s); a 4.5 s Wi-Fi drop is
+  green again on the WebSocket ~6 s after it ends (was stuck polling); PANIC after a 24-tap burst arrives < 800 ms
+  over WebSocket and HTTP (was 1,521 ms). hostkit-* 61 cases / 1,264 assertions (+3 cases), test/phase2/remote 24/24.

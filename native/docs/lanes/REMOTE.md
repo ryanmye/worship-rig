@@ -98,10 +98,12 @@ devhost's `http.cpp` / `ws_codec.cpp`, with tighter limits: 8 KB request head, 1
   then answers the same view), `POST /api/cmd`, `GET /ws` (upgrade; the first message must be `{"auth":token}` within
   5 s; then state pushes and `{cmd,id}` → `{ack:id, ok, error?}`). Everything else is 404. Bodies must be JSON
   objects.
-- Timeouts: an idle HTTP connection is dropped after 15 s, an unauthenticated WS after 5 s, a WS with no traffic
-  after 60 s (the page pings every 20 s).
+- Timeouts: an idle HTTP connection is dropped after 15 s, an unauthenticated WS after 5 s (close code 4002, which
+  the page answers by reconnecting; 4001 is only "token unknown: pair again"), a WS with no traffic after 60 s (the
+  page pings every 10 s).
 - C API in `include/rig/rig_remote.h`: `rig_remote_create`, `rig_remote_set_page`, `rig_remote_start` / `stop`,
-  `rig_remote_publish_state`, `rig_remote_info_json` (on, port, addresses, code, paired count, QR modules),
+  `rig_remote_publish_state`, `rig_remote_clear_state` (the page went away: "not ready" again), `rig_remote_info_json`
+  (on, port, addresses, code, paired count, pause, pairing window, QR modules),
   `rig_remote_new_code`, `rig_remote_forget_all`, `rig_remote_destroy`. Commands leave through a callback on the
   server thread (Swift hops to the main queue).
 - QR: Nayuki's QR Code generator (MIT) vendored under `native/core/third_party/qrcodegen`, with a row in LICENSES.md.
@@ -112,9 +114,12 @@ devhost's `http.cpp` / `ws_codec.cpp`, with tighter limits: 8 KB request head, 1
 One file: ES5 script, plain CSS, no modules, no build step, no web fonts, system fonts only. A pairing screen (the code
 from the URL fragment or typed in, kept in `localStorage` with a try/catch: old private Safari throws), then the
 control screen: song name, snapshot name, ◀ Song ▶, ◀ Snapshot ▶, drone on/off, and PANIC set apart, large, needing a
-deliberate tap. WebSocket first, then polling once WS fails twice (or isn't there). It shows connected / reconnecting /
-locked plainly. Big touch targets for an iPhone 4 screen; no hover; `-webkit-` prefixes where iOS 7 needs them; no
-`classList`, `Promise`, `fetch` or `JSON` features past ES5.
+deliberate tap, pinned to the bottom of the screen so it is never below the fold; a touch that moves or lifts outside a
+button is a scroll, not a press. WebSocket first (liveness: ping 10 s, a socket silent for 25 s is replaced), then
+polling once two sockets open but never authenticate, or fail while HTTP works (a network outage doesn't count); poll
+mode tries the WebSocket again every 30 s. Every request has a watchdog; commands are retried with the same id, PANIC
+also on 429. It shows connected / reconnecting / locked plainly. Big touch targets for an iPhone 4 screen; no hover;
+`-webkit-` prefixes where iOS 7 needs them; no `classList`, `Promise`, `fetch` or `JSON` features past ES5.
 
 ### 2.6 Mac (Swift, thin)
 
@@ -164,6 +169,19 @@ Known and accepted (skeptic-2 nits): more than ~8 KB of WebSocket frames pending
 sends one small message at a time); a 1-byte close payload is accepted and text frames are not UTF-8 checked (nothing
 reads them as text but the JSON parser); `HEAD /` answers Content-Length 0.
 
+Known and accepted (UI skeptic nits, 2026-11-28):
+- N3: Settings' pairing countdown restarts from the last `pairingSec` on every render, so it can jump back a few
+  seconds while a call is busy. Cosmetic; the server's window is the truth.
+- N6: `RigBus` callbacks take an unretained reference; if RigBus were released during a callback, its deinit would run
+  on the server thread and `rig_remote_destroy` would join itself. Unreachable: RigBus lives as long as RigHost (the
+  app). Revisit (a WeakBox the C side holds) if RigBus ever gets a shorter life.
+- N7: `busPublish` validates every state even with the remote off (and on the iPad). Cheap (a few µs per publish, at
+  most 4/s); N7's popover will consume it.
+- N8: if no port of 8450–8459 is free at launch, `restore()` switches the setting off without telling the user.
+  Rare; Settings shows the remote off and switching it on shows the error.
+- Also from that review, not done: "Code 123456" read as a number by VoiceOver, and a line in `REMOTE_HINT` that
+  plain HTTP can be sniffed on shared Wi-Fi (by design).
+
 ## 5. Only a Mac can verify
 
 - Swift compiles (CI `mac-check`), and the self-test `remote` step passes.
@@ -185,6 +203,16 @@ reads them as text but the JSON parser); `HEAD /` answers Content-Length 0.
 8. Status blocks here after each push.
 
 ## Status
+
+### Status 2026-11-28 (remote lane, UI skeptic fixes)
+
+- **Done (lane-remote-ui):** B1 (a scroll that starts on a button no longer presses it; PANIC pinned to the bottom,
+  compact layout, names cut to 2 lines), S1–S9, N1 (PANIC outside the per-token bucket, retried on 429), N2, N4, N5,
+  N9 (self-test: Lock refuses, the port is closed after stop), N10. New: close code 4002, `rig_remote_clear_state`
+  (CONTRACT_CHANGES "Remote lane: UI skeptic fixes"). Regression tests in `test/phase2/remote` for each.
+- **Accepted:** N3, N6, N7, N8 (above).
+- **Mac-verify:** Swift (RigBus page hooks, the self-test's new checks) compiles only in CI `mac-check`; on a phone,
+  the arrows draw as text (U+FE0E) and PANIC stays pinned when Safari's bars show and hide.
 
 ### Status 2026-11-28 (remote session)
 
