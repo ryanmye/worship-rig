@@ -135,7 +135,7 @@ test('native/VERSION is the one 2.x version: project.yml, CMake, the release wor
     const wf = read('.github/workflows/release-native.yml');
     assert.match(wf, /native\/VERSION/);
     assert.match(read('native/apple/scripts/package-release.sh'), /\$here\/\.\.\/VERSION/);
-    assert.ok(!/0\.1\.0-skeleton/.test(read('native/core/src/api/rig_engine.cpp')));
+    assert.ok(!/return "[^"]*skeleton/.test(read('native/core/src/api/rig_engine.cpp')), 'no T00 skeleton version');
   });
 
 test('release-native.yml Version step: VERSION / project.yml / tag mismatches fail before the build', () => {
