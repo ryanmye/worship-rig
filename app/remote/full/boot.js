@@ -1,0 +1,72 @@
+// The full remote's boot (round 6 S6-1, REMOTE-FULL §4.12): load main.js and its whole module graph; if any module
+// fails to load (the Mac refused a busy socket mid page load, the Wi-Fi blinked), reload the page once. A
+// sessionStorage flag allows one reload per failure, so a page that keeps failing shows a message instead of
+// looping; a load that works clears it. Kept apart from main.js so the views (§9 steps 6–7) never need to know.
+// index.html loads this file; it has no inline script (the CSP is script-src 'self').
+
+/** The flag: set before the one reload, cleared once main.js has loaded. */
+export const RELOAD_KEY = 'worship-rig.remote.full.reloaded';
+
+/**
+ * @param {object} o
+ * @param {() => Promise<*>} o.load imports main.js (and so every module it imports)
+ * @param {Storage|null} o.storage sessionStorage (null: no reload, just the message)
+ * @param {() => void} o.reload location.reload
+ * @param {(why:string) => void} o.fail shows the "could not load" message
+ * @returns {Promise<'ok'|'reloading'|'failed'>}
+ */
+export async function boot(o) {
+  const get = () => {
+    try {
+      return o.storage ? o.storage.getItem(RELOAD_KEY) : '1';
+    } catch {
+      return '1'; // storage blocked: never risk a loop
+    }
+  };
+  const set = (v) => {
+    try {
+      if (v) o.storage.setItem(RELOAD_KEY, v);
+      else o.storage.removeItem(RELOAD_KEY);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  try {
+    await o.load();
+  } catch (err) {
+    if (!get() && set('1')) {
+      o.reload();
+      return 'reloading';
+    }
+    o.fail(String((err && err.message) || err));
+    return 'failed';
+  }
+  if (o.storage) set(null);
+  return 'ok';
+}
+
+/** The message when even the reload did not help: plain text, a Reload button and the basic page. */
+function showFailure() {
+  const p = document.createElement('p');
+  p.style.cssText = 'margin:24px;font:17px -apple-system,Helvetica,Arial,sans-serif';
+  p.textContent = 'The remote did not load completely (the Mac may be busy). ';
+  const again = document.createElement('a');
+  again.href = location.pathname;
+  again.textContent = 'Try again';
+  const basic = document.createElement('a');
+  basic.href = '/basic/';
+  basic.textContent = 'Basic page';
+  p.append(again, ' · ', basic);
+  (document.getElementById('app') || document.body).replaceChildren(p);
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  let storage = null;
+  try {
+    storage = window.sessionStorage;
+  } catch {
+    storage = null;
+  }
+  boot({ load: () => import('./main.js'), storage, reload: () => location.reload(), fail: showFailure });
+}

@@ -91,8 +91,9 @@ function setup(o = {}) {
     tierOf: o.tierOf || (() => 'trusted'), // the stamp decides (tierOf never raises it); round 2 N2-5: required
     probe: o.probe ? o.probe(ck) : undefined, // round 4 S4-2: the governor's busy-time probe on this clock
   });
-  const trusted = { device: 'd1', tier: 'trusted', name: "Ryan's iPhone" };
-  const control = { device: 'd2', tier: 'control', name: 'iPad' };
+  // round 5 B5-2 / round 6 N6-2: the native server stamps each socket's session; dedupe needs it
+  const trusted = { device: 'd1', tier: 'trusted', name: "Ryan's iPhone", session: 1 };
+  const control = { device: 'd2', tier: 'control', name: 'iPad', session: 2 };
   const id = store.get().settings.currentSongId;
   return { store, controller, ck, out, replies, edited, host, trusted, control, id };
 }
@@ -240,10 +241,16 @@ test('dedupe: a retried id is answered from the first result, not run again (per
   await host.receive(trusted, { t: 'act', id: 'n1', fn: 'nextSong' });
   await host.receive({ ...trusted, device: 'd9' }, { t: 'act', id: 'n1', fn: 'nextSong' });
   assert.equal(controller.calls.filter((c) => c[0] === 'nextSong').length, 2, 'once per device');
+  // round 6 N6-2: without a session (an older native build) nothing is deduped: it runs
+  const { session, ...noSession } = trusted;
+  assert.equal(session, 1);
+  await host.receive(noSession, { t: 'act', id: 'n1', fn: 'nextSong' });
+  await host.receive(noSession, { t: 'act', id: 'n1', fn: 'nextSong' });
+  assert.equal(controller.calls.filter((c) => c[0] === 'nextSong').length, 4, 'no session: no dedupe');
   // no id: not run (nothing could answer it)
   assert.equal(await host.receive(trusted, { t: 'act', fn: 'nextSong' }), null);
   assert.equal(await host.receive(trusted, { t: 'act', id: 'bad id!', fn: 'nextSong' }), null);
-  assert.equal(controller.calls.filter((c) => c[0] === 'nextSong').length, 2);
+  assert.equal(controller.calls.filter((c) => c[0] === 'nextSong').length, 4);
 });
 
 test('act: allowlisted actions with checked args; async results awaited; revert through the baseline', async () => {

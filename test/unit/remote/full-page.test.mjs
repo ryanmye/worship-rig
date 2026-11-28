@@ -1,6 +1,6 @@
 // Full remote page (REMOTE-FULL §4.10, §4.12, O3; §9 steps 4–5): the browser floor and the static route's rules,
-// checked on the files. The whole module graph of app/remote/full/main.js parses as ES2022 modules (a subset of
-// what Safari / iOS 17.5 parses) and uses none of the APIs that came after Safari 17.5; no module of it lives where
+// checked on the files. The whole module graph of app/remote/full/boot.js (→ main.js) parses as ES2022 modules (a
+// subset of what Safari / iOS 17.5 parses) and uses none of the APIs that came after Safari 17.5; no module of it lives where
 // the static route never serves (the engine, worklets, the native bridge and glue, samples); the index has nothing
 // inline (its CSP is script-src 'self') and names only files that exist; the detector is ES5 (it must run on any
 // phone to send it to the right page).
@@ -64,10 +64,11 @@ const NEWER_APIS = [
 const DENIED = ['js/engine/', 'js/worklets/', 'js/engine-bridge/', 'js/native-shell/', 'js/native-mini/', 'samples/'];
 
 test('the full page’s module graph: ES2022 modules, nothing past Safari 17.5, nothing the route refuses', () => {
-  const g = graph(path.join(APP, 'remote/full/main.js'));
+  const g = graph(path.join(APP, 'remote/full/boot.js')); // round 6 S6-1: boot.js imports main.js
   assert.ok(g.size >= 15, `${g.size} modules`); // the core plus store.js and its shared/ modules
   const files = [...g.keys()].map(rel);
-  for (const f of ['remote/full/transport.js', 'remote/full/remote-store.js', 'remote/full/remote-controller.js',
+  for (const f of ['remote/full/boot.js', 'remote/full/main.js', 'remote/full/transport.js',
+    'remote/full/remote-store.js', 'remote/full/remote-controller.js',
     'remote/full/remote-engine.js', 'remote/full/shell.js', 'js/store.js', 'js/shared/remote-ops.js']) {
     assert.ok(files.includes(f), f);
   }
@@ -91,7 +92,7 @@ test('the full index: no inline script or handler (CSP script-src \'self\'); eve
   assert.doesNotMatch(noComments, /\son[a-z]+=/i, 'no inline handlers');
   assert.doesNotMatch(noComments, /<style\b/i, 'styles from files (style-src allows inline, but keep it in one place)');
   const refs = [...noComments.matchAll(/"\/v\/%RIG_BUILD%\/([^"]+)"/g)].map((m) => m[1]);
-  assert.ok(refs.includes('remote/full/main.js') && refs.includes('remote/full/remote.css'), refs.join(', '));
+  assert.ok(refs.includes('remote/full/boot.js') && refs.includes('remote/full/remote.css'), refs.join(', '));
   for (const r of refs) assert.ok(fs.existsSync(path.join(APP, r)), r);
 });
 

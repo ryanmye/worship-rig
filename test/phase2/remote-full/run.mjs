@@ -273,7 +273,7 @@ try {
     assert.equal(det, fs.readFileSync(path.join(APP, 'remote/detect.html'), 'utf8'));
     const full = await fetch(`${origin}/full/`);
     assert.match(full.headers.get('content-security-policy') || '', /script-src 'self'/);
-    assert.match(await full.text(), /\/v\/e2e1\/remote\/full\/main\.js/);
+    assert.match(await full.text(), /\/v\/e2e1\/remote\/full\/boot\.js/); // round 6 S6-1: boot.js loads main.js
   });
 
   await T('Remove at the Mac: the page says so and never pairs again by itself, not even from the QR link reloaded',
@@ -292,6 +292,26 @@ try {
       // a person taps Pair
       await page.click(tid('rf-pair-btn'));
       await until(() => text('rf-tier').then((t) => t === 'Control'), 6000, 'paired again');
+    });
+
+  await T('round 6 S6-1: a module that fails to load (the first time) makes the page reload once, then it works',
+    async () => {
+      const c2 = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const p2 = await c2.newPage();
+      let blocked = 0;
+      await p2.route('**/remote/full/remote-store.js', (route) => {
+        if (blocked++ === 0) return route.abort('connectionreset'); // a socket the Mac closed mid page load
+        return route.continue();
+      });
+      const loads = [];
+      p2.on('load', () => loads.push(p2.url()));
+      const { code } = await mac.info();
+      await p2.goto(`${origin}/full/#p=${code}`);
+      await until(() => p2.textContent(tid('rf-tier')).then((t) => t === 'Control'), 8000, 'paired after the reload');
+      assert.equal(blocked, 2, 'asked twice: the failed load and the reload');
+      assert.ok(loads.length >= 2, `reloaded (${loads.length} loads)`);
+      assert.equal(await p2.evaluate(() => sessionStorage.getItem('worship-rig.remote.full.reloaded')), null);
+      await c2.close();
     });
 
   await T('zero console errors, no HTTP ≥ 400; the Mac side saw no refused publish', async () => {

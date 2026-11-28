@@ -62,10 +62,12 @@ test('B5-2: remote-host dedupes per socket session and never answers PANIC from 
     await host.receive(page2, { t: 'act', id: 'c4', fn: 'panic' });
     await host.receive(page2, { t: 'act', id: 'c4', fn: 'panic' });
     assert.equal(ran.filter((x) => x === 'panic').length, 3, 'cmd panic ×2 ran (act panic goes to controller.panic)');
-    // no session (an older native build): per device, as before
+    // round 6 N6-2: no session (an older native build): never deduped, PANIC included (each runs)
     await host.receive({ device: 'd9', tier: 'trusted', name: 'x' }, { t: 'cmd', id: 'z', cmd: 'prevSong' });
     await host.receive({ device: 'd9', tier: 'trusted', name: 'x' }, { t: 'cmd', id: 'z', cmd: 'prevSong' });
-    assert.equal(ran.filter((x) => x === 'prevSong').length, 1);
+    assert.equal(ran.filter((x) => x === 'prevSong').length, 2);
+    await host.receive({ device: 'd9', tier: 'trusted', name: 'x' }, { t: 'cmd', id: 'z', cmd: 'panic' });
+    assert.equal(ran.filter((x) => x === 'panic').length, 4);
     host.dispose();
   });
 
