@@ -1559,14 +1559,15 @@ final class RigSelfTestRunner {
                     var replies: [Double] = []
                     host.bus.onPublishForTest = { replies.append(Date().timeIntervalSince1970 * 1000) }
                     let hello = #"{"v":1,"type":"hello"}"#
+                    // explicit self in the local function: it lives inside an escaping closure
                     func send(_ i: Int) {
                         if i == Self.hiddenSends {
                             return DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in
-                                stepMenuBarTrailing(w, since, sends, replies)
+                                self.stepMenuBarTrailing(w, since, sends, replies)
                             }
                         }
                         sends.append(Date().timeIntervalSince1970 * 1000)
-                        _ = host.bus.localCommand(hello)
+                        _ = self.host.bus.localCommand(hello)
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { send(i + 1) }
                     }
                     send(0)
