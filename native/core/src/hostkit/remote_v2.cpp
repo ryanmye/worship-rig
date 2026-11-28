@@ -264,8 +264,7 @@ std::string Registry::remove(std::string_view id) {
 
 void Registry::prune(const std::function<bool(const std::string &)> &paired) {
   const auto n = devices_.size();
-  devices_.erase(std::remove_if(devices_.begin(), devices_.end(), [&](const Device &d) { return !paired(d.token); }),
-                 devices_.end());
+  devices_.remove_if([&](const Device &d) { return !paired(d.token); });
   if (devices_.size() != n) ++version_;
 }
 
@@ -315,9 +314,10 @@ std::optional<Pending> Registry::pending() const {
 std::string Registry::devicesJson() const {
   const std::int64_t t = now_();
   std::string j = "[";
-  for (std::size_t i = 0; i < devices_.size(); ++i) {
-    const Device &d = devices_[i];
-    if (i) j += ",";
+  bool first = true;
+  for (const Device &d : devices_) {
+    if (!first) j += ",";
+    first = false;
     const bool waiting = d.check && d.pendingUntil > t;
     j += "{\"id\":" + quote(d.id) + ",\"name\":" + quote(d.name) + ",\"tier\":\"" + tierName(d.tier)
          + "\",\"address\":" + quote(d.bindKey) + ",\"check\":" + (waiting ? std::to_string(d.check) : "null")

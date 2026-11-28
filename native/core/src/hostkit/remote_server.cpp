@@ -274,6 +274,8 @@ void Server::stop() {
   }
   clients_.clear();
   needAskedAt_ = -1000000;
+  // the page's meter reader stops with the remote: tell it nothing is read any more (the thread is gone, so here)
+  if (subsSent_.any() && v2Hook_ && !destroying_) v2Hook_("{\"device\":null}", v2::subsJson(v2::Sub{}));
   subsSent_ = v2::Sub{};
   close(listenFd_);
   listenFd_ = -1;
@@ -322,6 +324,7 @@ void Server::clearState() {
     svc_.clearState();
     feed_.clear();  // bus v2: the next page starts its own seq; nothing of this one's is a base any more
   }
+  subsResend_ = true;  // …and the next page's remote-host must learn which meters remotes read
   wake();  // pushViews() sends the "not ready" view to every WebSocket and long poll
 }
 
@@ -1282,7 +1285,8 @@ void Server::v2UpdateSubs() {
     u.out = u.out || c->sub.out;
     u.rta = u.rta || c->sub.rta;
   }
-  if (u == subsSent_) return;
+  const bool resend = subsResend_.exchange(false);
+  if (u == subsSent_ && !(resend && u.any())) return;
   subsSent_ = u;
   std::lock_guard<std::mutex> g(mu_);
   v2Pending_.emplace_back("{\"device\":null}", v2::subsJson(u));

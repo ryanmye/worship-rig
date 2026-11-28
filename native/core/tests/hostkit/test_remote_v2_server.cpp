@@ -595,6 +595,21 @@ TEST_SUITE("hostkit-remote-v2-server") {
     CHECK(!b.waitFor("\"q\",\"ok\":false,\"error\":\"invalid\"").empty());
   }
 
+  TEST_CASE("meter subscriptions: a new page (clearState) learns them again; stop tells the page nothing is read") {
+    V2Fixture f;
+    Ws w(f.port(), f.token());
+    helloWithBase(w);
+    const std::string on = R"({"t":"subs","meters":{"slots":[],"out":true,"rta":false}})";
+    const std::string off = R"({"t":"subs","meters":{"slots":[],"out":false,"rta":false}})";
+    w.send(R"({"t":"sub","meters":{"out":true}})");
+    std::size_t at = 0;
+    CHECK(!f.pageWait(on, 2000, &at).second.empty());
+    f.server.clearState();
+    CHECK(!f.pageWait(on, 2000, &at).second.empty());
+    f.server.stop();
+    CHECK(!f.pageWait(off, 2000, &at).second.empty());
+  }
+
   TEST_CASE("ping / pong; a hello again rebases; the page going away clears the base") {
     V2Fixture f;
     Ws w(f.port(), f.token());

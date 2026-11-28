@@ -191,6 +191,7 @@ class Server {
   std::uint64_t regSeen_ = 0;
   std::int64_t needAskedAt_ = -1000000;  // when the page was last asked for a snapshot (server thread)
   v2::Sub subsSent_;                     // the union last sent to the page (server thread)
+  std::atomic<bool> subsResend_{false};  // a new page (clearState): send the union again even if unchanged
   std::atomic<std::uint64_t> forgetEpoch_{0};
   std::uint64_t seenForgetEpoch_ = 0;
 };

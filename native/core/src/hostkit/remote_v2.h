@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <list>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -150,7 +151,7 @@ class Registry {
   V2Limits lim_;
   NowMs now_;
   Random random_;
-  std::vector<Device> devices_;
+  std::list<Device> devices_;  // a list: a Device& stays valid while others come and go (ASan, test_remote_v2)
   std::uint64_t nextId_ = 1;
   std::uint64_t version_ = 1;
 };
