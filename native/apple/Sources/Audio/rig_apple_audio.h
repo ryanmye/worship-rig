@@ -23,7 +23,8 @@ typedef struct rig_apple_audio rig_apple_audio;
 typedef struct rig_apple_audio_request {
   const char *device_uid;        /**< macOS: CoreAudio device UID; NULL or "" = system default output. iPad: ignored */
   double latency_sec;            /**< 0 = "interactive" (128 frames); else requested buffer duration */
-  uint32_t channels;             /**< 2, or 4 for the aux click */
+  uint32_t channels;             /**< most the core uses (RIG_MAX_OUTPUT_CHANNELS, lane OUT); macOS opens
+                                      min(this, the device's output channels), at least 2; iPad: 2 */
   double session_sample_rate;    /**< iPad: AVAudioSession.sampleRate after setActive */
   double session_latency_sec;    /**< iPad: outputLatency + ioBufferDuration */
   uint32_t session_buffer_frames;/**< iPad: ioBufferDuration * sampleRate */

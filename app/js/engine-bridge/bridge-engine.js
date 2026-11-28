@@ -1312,14 +1312,17 @@ export class BridgeEngine extends EventTarget {
 
   setClick(cfg = {}, { when } = {}) {
     if (!this._started) return null;
-    const aux = this._st.channels >= 4;
-    const out = cfg.output === 'aux' && aux ? 'aux' : 'main';
+    // OUT (D42): `output` may also be a pair number (2 = 'aux' = 3–4, 3 = 5–6, …) on a core with 'outputs'
+    const pair = this.outputsAvailable && Number.isInteger(cfg.output) && cfg.output >= 2 && cfg.output <= 8
+      ? cfg.output : cfg.output === 'aux' ? 2 : 1;
+    const aux = this._st.channels >= 2 * pair;
+    const out = pair > 1 && aux ? 'aux' : 'main';
     const args = { action: 'config', ...this._whenArg(when) };
     if (Number.isFinite(cfg.level)) args.level = clamp(cfg.level, 0, 1);
     if (cfg.record !== undefined) args.record = !!cfg.record;
-    if (cfg.output !== undefined) args.output = out;
+    if (cfg.output !== undefined) args.output = out === 'aux' && pair > 2 ? pair : out;
     this._send('click', args);
-    return { output: out, auxAvailable: aux };
+    return { output: out, auxAvailable: pair > 1 ? aux : this._st.channels >= 4, ...(pair > 2 ? { pair } : {}) };
   }
 
   clickState() {
@@ -1328,6 +1331,44 @@ export class BridgeEngine extends EventTarget {
 
   clickOutputs() {
     return { aux: this._st.channels >= 4, channels: this._st.channels };
+  }
+
+  /**
+   * OUT (D42): true once the core said it plays layers, the drone and the click on output pairs: hello capability
+   * 'outputs' (minor 7). The controller then sends live routing edits (setOutputs) and the views show the pickers.
+   * @returns {boolean}
+   */
+  get outputsAvailable() {
+    return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('outputs'));
+  }
+
+  /**
+   * OUT (D42): the output pairs of the device now. pairs = floor(channels / 2) (1 = Main only); deviceId = the
+   * device the core opened (the key of its pair names).
+   * @returns {{available:boolean, channels:number, pairs:number, deviceId:string}}
+   */
+  outputPairs() {
+    const channels = Number(this._st.channels) || 2;
+    return { available: this.outputsAvailable, channels, pairs: Math.max(1, Math.floor(channels / 2)),
+      deviceId: String(this._st.deviceId || 'default') };
+  }
+
+  /**
+   * OUT (D42): the requested output pair of each layer and of the drone for the current song (song pair numbers:
+   * 1 / null = Main, 2 = Out 3–4, … 8). A song switch carries the layers' pairs in its patch (slots[i].output); this
+   * is for live edits and the drone. The core plays a pair the device lacks on Main and warns once.
+   * @param {{slots?:Array<number|null>, drone?:number|null}} o  absent = unchanged
+   * @param {{when?:number}} [w]
+   * @returns {boolean} false when the core does not take it
+   */
+  setOutputs(o = {}, { when } = {}) {
+    if (!this.outputsAvailable || !this._started) return false;
+    const pairOf = (v) => (Number.isInteger(v) && v >= 2 && v <= 8 ? v : null);
+    const outputs = {};
+    if (Array.isArray(o.slots)) outputs.slots = o.slots.slice(0, NATIVE_SLOT_COUNT).map(pairOf);
+    if (o.drone !== undefined) outputs.drone = pairOf(o.drone);
+    this._send('song', { outputs, ...this._whenArg(when) });
+    return true;
   }
 
   /**

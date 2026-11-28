@@ -16,6 +16,7 @@ import { mountHotkeys, mountUpdates } from './settings-mac.js';
 import { mountRemote } from './settings-remote.js';
 import { mountKeyboards } from './settings-keyboards.js';
 import { clickSettingsOf } from '../shared/click-math.js';
+import { pairLabel } from './edit/output-pick.js'; // OUT (D42)
 import { mountGarageBandImport } from './settings-import.js';
 import { POLYPHONY_CHOICES, BUFFER_FRAMES_CHOICES, VOICE_LIMIT_CHOICES, sound2Of, programChangeOf } from '../store.js';
 import { searchBank } from '../shared/patch-packs.js';
@@ -583,6 +584,66 @@ export function mountSettings(el, ctx) {
   settingBinds.push({ key: 'click', apply: renderClickSettings });
   settingBinds.push({ key: 'outputDeviceId', apply: () => renderClickSettings() });
 
+  // ---- OUT (D42): output pairs, native only (controller.outputRouting().available; the Chrome version shows none of
+  // this): the click picks any pair of the interface (a select in place of the 2-way switch), and this interface's
+  // pairs can be named ("Out 3–4: Pads to FOH"; settings.outputNames, kept per interface on this machine)
+  const clickPairSel = h('select.ed-select.st-click-pair', { 'aria-label': 'Click output', hidden: true,
+    'data-testid': 'setting-click-pair' });
+  listen(clickPairSel, 'change', () => {
+    const v = Number(clickPairSel.value);
+    store.setClick({ output: v === 2 ? 'aux' : v > 2 ? v : null });
+  });
+  const pairNames = h('div.st-pair-names', { 'data-testid': 'setting-output-names' });
+  let pairNamesKey = '';
+  const routingNow = () => (typeof controller.outputRouting === 'function' && controller.outputRouting())
+    || { available: false, pairs: 1, names: {}, deviceId: 'default' };
+  function renderOutputs() {
+    const r = routingNow();
+    const on = !!r.available;
+    clickPairSel.hidden = !on;
+    clickOut.el.hidden = on;
+    if (on) {
+      const c = clickSettingsOf(S());
+      const want = c.output === 'aux' ? 2 : Number.isInteger(c.output) ? c.output : 1;
+      const n = Math.min(8, Math.max(2, r.pairs, want));
+      const opts = [];
+      for (let p = 1; p <= n; p++) {
+        const label = p === 1 ? 'With the music' : pairLabel(p, r.names) + (p <= r.pairs ? '' : ' (not on this output)');
+        opts.push(h('option', { value: String(p), text: label }));
+      }
+      clickPairSel.replaceChildren(...opts);
+      clickPairSel.value = String(want);
+      if (want > 1) {
+        clickOutHint.textContent = want <= r.pairs
+          ? `The click plays on ${pairLabel(want, r.names)} only; each sound stays on its own output.`
+          : `This output has no ${pairLabel(want)}, so the click plays with the music for now.`;
+      }
+    }
+    pairNamesRow.hidden = !on || r.pairs < 2;
+    const key = `${r.deviceId}|${r.pairs}`;
+    if (!on || key === pairNamesKey) {
+      for (const inp of pairNames.querySelectorAll('input')) {
+        if (inp !== document.activeElement) inp.value = r.names[inp.dataset.pair] || '';
+      }
+      return;
+    }
+    pairNamesKey = key;
+    const rows = [];
+    for (let p = 2; p <= r.pairs; p++) {
+      const inp = h('input.ed-input.st-pair-name', { type: 'text', maxlength: '40', placeholder: 'Name (optional)',
+        'aria-label': `${pairLabel(p)} name`, dataset: { pair: String(p) }, value: r.names[String(p)] || '' });
+      listen(inp, 'change', () => store.setOutputName(r.deviceId, p, inp.value));
+      rows.push(h('label.st-pair-row', {}, h('span.st-pair-lbl', { text: pairLabel(p) }), inp));
+    }
+    pairNames.replaceChildren(...rows);
+  }
+  const pairNamesRow = row('Output names', pairNames,
+    'Name this interface’s outputs, e.g. “Pads to FOH”. The names stay with this interface.');
+  pairNamesRow.hidden = true;
+  listen(controller, 'output-routing', () => renderOutputs());
+  settingBinds.push({ key: 'click', apply: () => renderOutputs() });
+  settingBinds.push({ key: 'outputNames', apply: () => renderOutputs() });
+
   // ---- 2.0 Sound (native DECISIONS D1, D2, D4): voices per sound, buffer size, total voice limit. Always stored; the
   // controller sends them to the 2.0 engine (status.audioConfig.native) and the web engine ignores them, so there a
   // one-line note says so. The granted buffer and Auto's number come back through controller.status.audioConfig.
@@ -643,6 +704,7 @@ export function mountSettings(el, ctx) {
       h('h2.st-h2', { text: 'Audio' }),
       row('Output', h('div.st-inline', {}, outputSelect, labelsBtn), null),
       outputNote,
+      pairNamesRow,
       row('Latency', h('div.st-inline', {}, seg('latency', LATENCY_OPTS, 'Latency').el, latencyInfo),
         'Lower is snappier. Raise it if you hear crackles.'),
       latencyWarn.el,
@@ -657,7 +719,7 @@ export function mountSettings(el, ctx) {
     ),
     h('section.st-section', { 'aria-label': 'Click', 'data-section': 'click' },
       h('h2.st-h2', { text: 'Click' }),
-      row('Click output', clickOut.el, null),
+      row('Click output', h('div.st-inline', {}, clickOut.el, clickPairSel), null),
       clickOutHint,
     ),
   );

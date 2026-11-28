@@ -16,12 +16,12 @@ import { validDynRange } from '../shared/touch-curve.js';
  * hello.minor and caps as the core answers them (native/core/src/bridge/bridge.cpp opHello): minor 1 = T00c
  * (polyphony, bufferFrames, slots16), 2 = voiceLimit (D4), 3 = droneFreeze (D5 / T16), 4 = dynamicRange (T12 O1 /
  * UIB), 5 = getParam (`get {what:'param'}`, CORE2B), 6 = noteSource (`play {from}` + `song {inputs}`,
- * KBD D42). T11 O7 / UI wave item 7: the mock used to answer 0; the shim
- * reads it only to skip `get param` on a core older than minor 5.
+ * KBD D42), 7 = outputs (`song {outputs}`, patch slots[i].output, click pairs; OUT D42). T11 O7 / UI wave item 7:
+ * the mock used to answer 0; the shim reads it only to skip `get param` on a core older than minor 5.
  */
-export const MOCK_MINOR = 6;
+export const MOCK_MINOR = 7;
 export const MOCK_CAPS = Object.freeze(['when', 'testVoice', 'meters', 'rta', 'polyphony', 'bufferFrames', 'slots16',
-  'voiceLimit', 'droneFreeze', 'dynamicRange', 'getParam', 'noteSource', 'mock']);
+  'voiceLimit', 'droneFreeze', 'dynamicRange', 'getParam', 'noteSource', 'outputs', 'mock']);
 /** DECISIONS D4 'auto' per resource profile: mirrors native/core/src/inst/voice_alloc.h kAutoVoiceLimitDesktop/Ipad
  *  (provisional numbers from the Linux bench, ARCHITECTURE 7.1). */
 export const AUTO_VOICE_LIMIT = Object.freeze({ desktop: 128, ipad: 64 });
@@ -100,6 +100,7 @@ export class MockNative {
     };
     this.sampleRate = o.sampleRate || 48000;
     this.channels = o.channels || 2;
+    this.outputs = { slots: [], drone: null }; // OUT (D42): the last `song {outputs}`
     this.seed = o.seed ?? 1;
     this.devices = o.devices || [
       { id: 'default', name: 'Mock output', channels: this.channels, default: true, sampleRates: [44100, 48000] },
@@ -461,6 +462,11 @@ export class MockNative {
     }
     if (m.timeSig) this.click.sig = m.timeSig;
     if (Array.isArray(m.inputs)) this.inputs = m.inputs.map((x) => (x && typeof x === 'object' ? { ...x } : null));
+    if (m.outputs) { // OUT (D42): the requested pairs, kept for tests; the reply carries the device's pairs
+      if (Array.isArray(m.outputs.slots)) this.outputs.slots = m.outputs.slots.slice(0, MAX_SLOTS);
+      if (m.outputs.drone !== undefined) this.outputs.drone = m.outputs.drone;
+      return this._reply(m.id, true, { pairs: Math.max(1, Math.floor(this.channels / 2)), channels: this.channels });
+    }
     return this._reply(m.id, true, {});
   }
 
@@ -561,9 +567,12 @@ export class MockNative {
     }
     if (m.level !== undefined) this.click.level = m.level;
     if (m.record !== undefined) this.click.record = m.record;
-    if (m.output !== undefined) this.click.output = this.channels >= 4 ? m.output : 'main';
+    // OUT (D42): a pair number n >= 3 needs 2n channels; 'aux' / 2 needs 4
+    const pair = typeof m.output === 'number' ? m.output : m.output === 'aux' ? 2 : 1;
+    const avail = this.channels >= 2 * Math.max(2, pair);
+    if (m.output !== undefined) this.click.output = pair > 1 && avail ? 'aux' : 'main';
     this._emit('click', { ...this.click });
-    return this._reply(m.id, true, { output: this.click.output, auxAvailable: this.channels >= 4 });
+    return this._reply(m.id, true, { output: this.click.output, auxAvailable: avail });
   }
 
   op_config(m) {

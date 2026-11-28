@@ -448,3 +448,8 @@
 @media (max-width: 720px) {
   .st-kbal-sel { grid-template-columns: 80px minmax(0, 1fr) 36px; }
 }
+/* OUT (D42): the names of an interface's output pairs (native only; hidden in Chrome) */
+.st-pair-names { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.st-pair-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.st-pair-lbl { flex: 0 0 5.5em; color: var(--muted); }
+.st-pair-name { flex: 1 1 auto; min-width: 0; }

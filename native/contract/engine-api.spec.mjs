@@ -2,7 +2,8 @@
 // tools/build-engine-api.mjs merges it with the PARAMS table (app/js/shared/params.js) and the instrument catalogue
 // (app/js/engine/instruments.js) into engine-api.json. Edit this file, then run the build; never edit the JSON by hand.
 
-export const CONTRACT_VERSION = '1.0.0';
+// OUT (D42): 1.1.0 = output pairs (additive: hello minor 7, capability 'outputs'; CONTRACT_CHANGES "OUT")
+export const CONTRACT_VERSION = '1.1.0';
 export const PROTOCOL = 1;
 
 /** Shorthands for argument specs. */
@@ -103,6 +104,17 @@ export const METHODS = [
   { name: 'setKeyContext', kind: 'method', sync: true, ref: 'audio.js:1755', optional: true,
     args: [a('pc', 'int 0..11'), a('minor', 'boolean')], callers: ['controller.js'], bridge: { op: 'song',
       field: 'key' } },
+  // OUT (D42, minor 7, capability 'outputs'): the output pair of each layer and of the drone for the current song
+  // (song pair numbers: 1 / null = Main, 2 = Out 3–4, … 8 = Out 15–16). Native only: the web engine has one output.
+  // A song switch carries the layers' pairs in the patch (Patch.slots[i].output, applied at the commit); this call is
+  // for live edits and the drone. The engine plays a pair the device lacks on Main, with one `warn` {code:'output'}.
+  { name: 'setOutputs', kind: 'method', sync: true, nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
+    args: [a('o', 'object', { fields: { slots: '(int 1..8|null)[] (index = slot)', drone: 'int 1..8|null' } }), WHEN],
+    callers: ['controller.js'], bridge: { op: 'song', field: 'outputs' } },
+  { name: 'outputPairs', kind: 'method', sync: true, nativeOnly: true, returns: '{available, channels, pairs}',
+    ref: 'engine-bridge/bridge-engine.js', callers: ['controller.js'],
+    effect: "available once hello has answered with the capability 'outputs'; pairs = floor(channels / 2) of the "
+      + 'device now (state.channels)', bridge: { local: 'hello caps + state.channels' } },
   { name: 'setMono', kind: 'method', sync: true, ref: 'audio.js:509', args: [a('on', 'boolean')],
     callers: ['controller.js'], bridge: { op: 'config', field: 'mono' } },
   // UIB (T12 O1): settings.dynamicRange; the web engine has had it since the hardware batch (controller.js calls it
@@ -225,7 +237,7 @@ export const METHODS = [
     callers: ['controller.js'], bridge: { op: 'click', action: 'stop' } },
   { name: 'setClick', kind: 'method', sync: true, optional: true, returns: '{output, auxAvailable} | null',
     ref: 'audio.js:1731', args: [a('cfg', 'object', { fields: { level: '0..1', record: 'bool',
-      output: "'main'|'aux'" } }), WHEN],
+      output: "'main'|'aux' | int 1..8 (OUT, native only: a pair number; 2 = 'aux')" } }), WHEN],
     callers: ['controller.js'], bridge: { op: 'click', action: 'config' } },
   { name: 'clickState', kind: 'method', sync: true, optional: true, returns: 'ClickState | null', ref: 'audio.js:1737',
     callers: ['controller.js'], bridge: { local: 'click event' } },
@@ -414,10 +426,14 @@ export const BRIDGE = {
       batch: '[[path, value, glide?]]?' },
       reply: '{applied} | {applied: bool[]}', maps: ['setParam'] },
     // inputs: KBD (D42, minor 6, capability 'noteSource'): the layer filters (setLayerInputs)
+    // outputs: OUT (D42, minor 7, capability 'outputs'): {slots: [pair number|null], drone: pair number|null}; the
+    // reply then carries the device's {pairs, channels}
     { op: 'song', args: { transpose: 'int?', routing: 'Routing?', tempo: 'number|null?', timeSig: 'string?',
-      newBar: 'bool?', key: '{pc, minor}?', when: 'engine s?', inputs: '[{keyboard?, channel?}|null]?' },
-      reply: '{}', order: ['transpose', 'routing', 'tempo', 'timeSig', 'key', 'inputs'],
-      maps: ['setTranspose', 'setRouting', 'setTempo', 'setTimeSig', 'setKeyContext', 'setLayerInputs'] },
+      newBar: 'bool?', key: '{pc, minor}?', when: 'engine s?', inputs: '[{keyboard?, channel?}|null]?',
+      outputs: '{slots?, drone?}?' },
+      reply: '{} | {pairs, channels} (outputs)',
+      order: ['transpose', 'routing', 'tempo', 'timeSig', 'key', 'inputs', 'outputs'],
+      maps: ['setTranspose', 'setRouting', 'setTempo', 'setTimeSig', 'setKeyContext', 'setLayerInputs', 'setOutputs'] },
     { op: 'drone', args: { key: '{pc, minor, fade?}?', config: 'SongDrone?', files: '[{name, path}]?',
       when: 'engine s?' },
       reply: '{files?, changed?}',
@@ -433,7 +449,7 @@ export const BRIDGE = {
         'allNotesOff', 'fadeOutAll', 'noteInput'] },
     { op: 'click', args: { action: "'start'|'stop'|'config'", countIn: 'int?', quietAfter: 'bool?', level: '0..1?',
       record: 'bool?',
-      output: "'main'|'aux'?", when: 'engine s?' },
+      output: "'main'|'aux'|1..8?", when: 'engine s?' },
         reply: 'start {t0, downbeat}|null; stop {wasRunning}; config {output, auxAvailable}',
       maps: ['clickStart', 'clickStop', 'setClick'] },
     // polyphony: T00c / DECISIONS D1 (voices per slot, default 64; echoed by get state)

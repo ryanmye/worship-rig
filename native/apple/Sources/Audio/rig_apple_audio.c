@@ -196,8 +196,15 @@ rig_apple_audio *rig_apple_audio_open(rig_engine *engine, const rig_apple_audio_
     return NULL;
   }
   uint32_t dev_ch = device_out_channels(dev);
-  uint32_t ch = req->channels >= 4 && dev_ch >= 4 ? 4 : 2;
-  if (dev_ch == 1) ch = 2; /* AUHAL up-mixes a mono device; the core always renders stereo */
+  /* Lane OUT (D42): as many channels as the device has, up to what the core asks (RIG_MAX_OUTPUT_CHANNELS = 16), so
+   * output pairs 3-4, 5-6, ... reach the interface. Our client format is N non-interleaved channels on the AUHAL
+   * input scope of element 0; with no kAudioOutputUnitProperty_ChannelMap set, AUHAL feeds client channel i to device
+   * channel i across all of the device's output streams and leaves channels beyond N silent (Apple TN2091, "Device
+   * input using the HAL Output Audio Unit", output section; AudioUnitProperties.h kAudioOutputUnitProperty_ChannelMap).
+   * Before OUT this was 2, or 4 for the aux click. */
+  uint32_t ch = req->channels < dev_ch ? req->channels : dev_ch;
+  if (ch > RIG_MAX_OUTPUT_CHANNELS) ch = RIG_MAX_OUTPUT_CHANNELS;
+  if (ch < 2) ch = 2; /* AUHAL up-mixes a mono device; the core always renders stereo */
   double sr = device_rate(dev);
 
   AudioComponentDescription d = {kAudioUnitType_Output, kAudioUnitSubType_HALOutput,
@@ -315,7 +322,7 @@ rig_apple_audio *rig_apple_audio_open(rig_engine *engine, const rig_apple_audio_
   rig_apple_audio *a = (rig_apple_audio *)calloc(1, sizeof *a);
   if (!a) return NULL;
   a->engine = engine;
-  a->channels = 2; /* aux click needs a multichannel USB interface: later (ARCHITECTURE 5.1) */
+  a->channels = 2; /* output pairs / aux click need a multichannel USB interface: 2.0.x (lane OUT, D42) */
   OSStatus st = AudioComponentInstanceNew(comp, &a->unit);
   if (st != noErr) goto fail;
   if ((st = set_stream_format(a->unit, sr, 2)) != noErr) goto fail;

@@ -5,6 +5,7 @@
 import { keyName } from '../../../shared/music.js';
 import { droneOnMode } from '../../../shared/song-diff.js';
 import { h, setText, createBinder, wordSlider, changedDot, changeText, editedSince, droneKeyText } from '../lib.js';
+import { outputPick } from '../output-pick.js'; // OUT (D42): Output (native only)
 
 const PREFIXES = ['drone'];
 const SOURCE_LABEL = { synth: 'Synth', files: 'My Pads' };
@@ -104,6 +105,9 @@ export default {
       path: 'drone.gain', label: 'Level', color, onChange,
     }));
     level.el.classList.add('ev2-drone-level');
+    // OUT (D42): the drone's output pair; built only where the engine has output pairs (not Chrome)
+    const outPick = binder.track(outputPick(ctx, { path: 'song.drone.output', read: (song) => song.drone?.output,
+      testid: 'ev2-drone-out', what: 'the drone', anchor: level.el }));
 
     // ---- THE SOUND ITSELF
     const ws = (addr, o) => binder.ctl(addr, (onChange) => wordSlider({ color, ...o, onChange }));
@@ -159,7 +163,7 @@ export default {
           tile.el,
           h('div.ev2-drone-row', { dataset: { focus: 'source' } },
             h('span.ev2-drone-lbl', {}, srcDot, 'Sound'), source.el),
-          level.el),
+          level.el, outPick.el),
         col('The sound itself', 'A held chord in the song key under everything you play.', 'sound',
           h('div.ev2-drone-sliders', {}, ...sliders.map((x) => x.el))),
         col('Options', null, 'options', follow.row, cont.row, minorPad.row, note)),

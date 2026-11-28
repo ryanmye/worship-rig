@@ -108,6 +108,9 @@ export const DEVICE_LOCAL_SETTINGS = Object.freeze([
   'polyphony', 'bufferFrames', 'voiceLimit',
   // UIB (DECISIONS D5): "Freeze drone to save CPU" is about this machine's CPU, like the voices above
   'droneFreeze',
+  // OUT (D42): the names of an audio interface's output pairs ("Out 3–4: Pads to FOH") belong to that interface on
+  // this machine: per output device id, never taken from a file
+  'outputNames',
   // Chord charts (D7; C-SHIP / D33: on by default in 2.0, false = off): this machine's choice; a replace-import never
   // turns it on or off
   'chartView',
@@ -636,6 +639,12 @@ export function normalizeSlot(raw, i) {
   const sends = { ...d.sends, ...(isObj(raw.sends) ? raw.sends : {}) };
   for (const k of SEND_KEYS) sends[k] = clamp(`slots.${i}.sends.${k}`, sends[k]);
   out.sends = sends;
+  // OUT (D42): the layer's output pair is optional; Main (1, null) or a bad value is stored as absent
+  if (hasOwn(out, 'output')) {
+    const o = validOutputPair(out.output);
+    if (o === null || o === undefined) delete out.output;
+    else out.output = o;
+  }
   for (const segs of SLOT_EXTRA) {
     const v = getIn(raw, segs);
     if (v === undefined) continue;
@@ -764,6 +773,44 @@ function normalizeSwell(swell, defSeconds) {
   return out;
 }
 
+/** OUT (D42): output pairs a song can name: 1 = Main (stored as absent), 2 = Out 3–4, … 8 = Out 15–16. */
+export const OUTPUT_PAIRS_MAX = 8;
+/** OUT (D42): settings.outputNames limits: interfaces remembered, characters per name. */
+export const OUTPUT_NAME_DEVICES_MAX = 16;
+export const OUTPUT_NAME_MAX = 40;
+/**
+ * OUT (D42): settings.outputNames = {[output device id]: {[pair 2..8]: name}} ("Out 3–4: Pads to FOH" shows
+ * {'2': 'Pads to FOH'}). Names are trimmed; empty names, bad pairs and bad ids are dropped.
+ * @param {*} raw
+ * @returns {object|null} null when raw is not an object
+ */
+export function normalizeOutputNames(raw) {
+  if (!isObj(raw)) return null;
+  const out = {};
+  for (const [dev, names] of Object.entries(raw)) {
+    if (Object.keys(out).length >= OUTPUT_NAME_DEVICES_MAX) break;
+    if (!dev || dev.length > 256 || isReservedKey(dev) || !isObj(names)) continue;
+    const m = {};
+    for (const [p, name] of Object.entries(names)) {
+      const n = Number(p);
+      if (String(n) !== p || validOutputPair(n) == null || typeof name !== 'string') continue;
+      const t = name.trim().slice(0, OUTPUT_NAME_MAX);
+      if (t) m[p] = t;
+    }
+    if (Object.keys(m).length) out[dev] = m;
+  }
+  return out;
+}
+/**
+ * OUT (D42): a layer's / the drone's output pair (`slots.<i>.output`, `drone.output`).
+ * @param {*} v
+ * @returns {number|null|undefined} 2..8, null = Main (absent), undefined = refused
+ */
+export function validOutputPair(v) {
+  if (v === null || v === undefined || v === 1) return null;
+  return Number.isInteger(v) && v >= 2 && v <= OUTPUT_PAIRS_MAX ? v : undefined;
+}
+
 export function normalizeDrone(raw) {
   const d = defaultDrone('off');
   const src = isObj(raw) ? raw : {};
@@ -771,6 +818,11 @@ export function normalizeDrone(raw) {
   out.mode = oneOf(out.mode, DRONE_MODES, 'off');
   for (const k of ['gain', 'brightness', 'movement', 'width', 'fade']) out[k] = clamp(`drone.${k}`, out[k]);
   for (const k of ['chordFollow', 'continueAcrossSongs', 'minorUsesRelativeMajorFile']) out[k] = bool(out[k], d[k]);
+  if (hasOwn(out, 'output')) { // OUT (D42): optional, Main = absent
+    const o = validOutputPair(out.output);
+    if (o === null || o === undefined) delete out.output;
+    else out.output = o;
+  }
   return out;
 }
 
@@ -945,6 +997,12 @@ function normalizeSettings(raw, songs, setlists) {
     else delete out.click;
   }
   if (hasOwn(out, 'midiClockOut') && validMidiClockOut(out.midiClockOut) === undefined) delete out.midiClockOut;
+  // OUT (D42): settings.outputNames optional; normalised, empty = absent
+  if (hasOwn(out, 'outputNames')) {
+    const n = normalizeOutputNames(out.outputNames);
+    if (n && Object.keys(n).length) out.outputNames = n;
+    else delete out.outputNames;
+  }
   // C-SHIP (D33): settings.chartView is false (off) or absent (on). The hidden 2.0 builds stored `true` for on: it
   // folds to absent (still on), and anything else is dropped (on)
   if (hasOwn(out, 'chartView') && out.chartView !== false) delete out.chartView;
@@ -1900,6 +1958,10 @@ export function createStore(opts = {}) {
         const k = rest[0];
         if (rest.length > 1) return null;
         if (k === 'mode') return DRONE_MODES.includes(value) ? { segs, value } : null;
+        if (k === 'output') { // OUT (D42): 2..8; null / 1 = Main = absent; anything else is refused
+          const o = validOutputPair(value);
+          return o === undefined ? null : { segs, value: o === null ? undefined : o };
+        }
         if (['chordFollow', 'continueAcrossSongs', 'minorUsesRelativeMajorFile'].includes(k)) return typeof value === 'boolean' ? { segs, value } : null;
         if (isValidPath(`drone.${k}`)) {
           const v = strictParam(`drone.${k}`, value);
@@ -1979,6 +2041,7 @@ export function createStore(opts = {}) {
         const whole = k === 'theme' || k === 'audioSleepSec' || k === 'hotkeys' || k === 'updateCheck'
           || k === 'keyboards' || k === 'click' || k === 'midiClockOut' || k === 'dynamicRange'
           || k === 'droneFreeze' || k === 'chartView' || k === 'uiV6' || k === 'escPanics' || k === 'cvd'
+          || k === 'outputNames'
           || k === 'programChangeChannel' || k === 'touchCurves'
           || k === 'programChangeAction' || hasOwn(SOUND_2_CHOICES, k);
         return hasOwn(SETTINGS_VALIDATORS, k) || whole ? null : { segs, value: clone(value) };
@@ -2050,6 +2113,13 @@ export function createStore(opts = {}) {
         const c = normalizeClick(value);
         if (!c) return null;
         return { segs, value: Object.keys(c).length ? c : undefined };
+      }
+      // OUT (D42): settings.outputNames is set whole (store.setOutputName); device ids may contain dots
+      if (k === 'outputNames') {
+        if (value === null || value === undefined) return { segs, value: undefined };
+        const n = normalizeOutputNames(value);
+        if (!n) return null;
+        return { segs, value: Object.keys(n).length ? n : undefined };
       }
       if (k === 'midiClockOut') {
         if (value === null || value === undefined) return { segs, value: undefined };
@@ -2128,6 +2198,10 @@ export function createStore(opts = {}) {
         const v = b === 'keyboard' ? validLayerKeyboard(value) : b === 'channel' ? validLayerChannel(value)
           : validLayerFixed(value);
         return v === undefined ? null : { segs, value: v === null ? undefined : v };
+      }
+      if (b === 'output' && more.length === 0) { // OUT (D42): 2..8; null / 1 = Main = absent; else refused
+        const o = validOutputPair(value);
+        return o === undefined ? null : { segs, value: o === null ? undefined : o };
       }
       if (b === 'sends' && more.length === 0 && rest.length === 3) return isObj(value) ? { segs, value: normalizeSlot({ ...slot, sends: value }, i).sends } : null;
       const p = `slots.${i}.${[b, ...more].join('.')}`;
@@ -3104,6 +3178,27 @@ export function createStore(opts = {}) {
         else delete next[name];
       } else return false;
       return api.set('settings.keyboards', next);
+    },
+
+    /**
+     * OUT (D42): name one output pair of one audio interface (settings.outputNames; device-local). '' / null forgets
+     * the name.
+     * @param {string} deviceId  the output device id (settings.outputDeviceId; 'default' for the system output)
+     * @param {number} pair  2..8 (Out 3–4 … Out 15–16)
+     * @param {string|null} name
+     * @returns {boolean} changed
+     */
+    setOutputName(deviceId, pair, name) {
+      if (typeof deviceId !== 'string' || !deviceId || deviceId.length > 256 || isReservedKey(deviceId)) return false;
+      if (validOutputPair(pair) == null) return false;
+      const all = { ...(state.settings.outputNames || {}) };
+      const m = { ...(all[deviceId] || {}) };
+      const t = typeof name === 'string' ? name.trim().slice(0, OUTPUT_NAME_MAX) : '';
+      if (t) m[String(pair)] = t;
+      else delete m[String(pair)];
+      if (Object.keys(m).length) all[deviceId] = m;
+      else delete all[deviceId];
+      return api.set('settings.outputNames', all);
     },
 
     /**

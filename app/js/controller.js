@@ -441,6 +441,7 @@ export function createController(o) {
     const r = routingOf({ patch: enginePatch(song.patch) }); // UIA: a target past the engine's slots = 'none'
     if (force || !prev || !same(r, routingOf({ patch: enginePatch(prev.patch) }))) call('setRouting', r);
     if (drone) applyDrone(song, prev, force);
+    applyOutputs(song, force); // OUT (D42): live edits of the layers' / drone's output pair (native only)
     if (force || !prev || song.tempo !== prev.tempo) call('setTempo', song.tempo ?? null);
     // v11-metronome: the time signature; a new song starts a new bar on the click's next free beat (never delays the
     // switch: the click is its own transport)
@@ -540,6 +541,47 @@ export function createController(o) {
       inputs: [...seen].map(([name, listened]) => ({ name, listened })),
       mode: mid === 'all' ? 'all' : !mid || mid === 'first' ? 'first' : 'device',
     };
+  }
+
+  // ---- OUT (D42): output pairs (native only; the web engine has one output, so nothing is sent to it)
+  let outputsSent = null; // JSON of the last setOutputs, null = never
+  /**
+   * The engine's routing for a song: each layer's pair (song pair numbers, null = Main) and the drone's. A song switch
+   * already carries the layers' pairs in its patch; this keeps live edits and the drone in step. The engine plays a
+   * pair the interface lacks on Main and warns once itself.
+   * @param {object} song
+   * @param {boolean} [force]
+   */
+  function applyOutputs(song, force = false) {
+    if (!song || !engine || engine.outputsAvailable !== true) return;
+    const slots = [];
+    const ps = (song.patch && song.patch.slots) || [];
+    for (let i = 0; i < Math.min(ps.length, engineSlots()); i++) slots.push((ps[i] && ps[i].output) || null);
+    const o = { slots, drone: (song.drone && song.drone.output) || null };
+    const key = JSON.stringify(o);
+    if (!force && key === outputsSent) return;
+    outputsSent = key;
+    optional('setOutputs', o);
+  }
+  /**
+   * OUT (D42): what the output pickers need (Edit › layer / drone, Settings › click and pair names). `available` is
+   * false on the web engine (Chrome, the 1.x path): the pickers are hidden there.
+   * @returns {{available:boolean, channels:number, pairs:number, deviceId:string, names:Object<string,string>}}
+   */
+  let outputRoutingSeen = '';
+  /** OUT (D42): tell the pickers when what they show changed (capability, channels, device, names). */
+  function emitOutputRouting(force = false) {
+    const r = outputRouting();
+    const key = JSON.stringify(r);
+    if (!force && key === outputRoutingSeen) return;
+    outputRoutingSeen = key;
+    emit('output-routing', r);
+  }
+  function outputRouting() {
+    const o = (engine && engine.outputsAvailable === true && optional('outputPairs')) || null;
+    if (!o) return { available: false, channels: 2, pairs: 1, deviceId: 'default', names: {} };
+    const all = settings().outputNames || {};
+    return { ...o, available: true, names: { ...(all[o.deviceId] || {}) } };
   }
 
   function optional(name, ...args) {
@@ -3391,6 +3433,9 @@ export function createController(o) {
       case 'latency':
         restartAudio();
         break;
+      case 'outputNames': // OUT (D42): the pickers show the interface's pair names
+        emitOutputRouting(true);
+        break;
       case 'outputDeviceId':
         if (engine && typeof engine.setSinkId === 'function') {
           const r = call('setSinkId', s.outputDeviceId === 'default' ? '' : s.outputDeviceId);
@@ -4140,6 +4185,7 @@ export function createController(o) {
         const d = e.detail || {};
         if (Number.isFinite(d.latencyMs)) setStatus({ latencyMs: d.latencyMs });
         if (d.restarted || d.reason === 'restart') onEngineRestarted();
+        emitOutputRouting(); // OUT (D42): another interface (channel count) or hello's capability came in
       });
       listen(engine, 'wheel', (e) => onEngineWheel(e.detail));
       listen(engine, 'sleep', (e) => onEngineSleep(e.detail || {})); // lowres2
@@ -4841,6 +4887,7 @@ export function createController(o) {
     /** v11-metronome: MIDI outputs for Settings' clock select, and the clock's send / jitter stats. */
     midiOutputs: () => midiClock.outputs(),
     clickOutputs: () => optional('clickOutputs') || { aux: false, channels: 2 },
+    outputRouting, // OUT (D42)
     midiClockStats: () => midiClock.stats(),
     /**
      * One slot's level for the strip meters (polish-1): engine.slotLevel, null-safe and silent (it is read every

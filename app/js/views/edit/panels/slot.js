@@ -31,6 +31,7 @@ import {
 } from '../lib.js';
 import { defaultSlot, describe, formatValue, slotName, MAX_SLOTS } from '../../../shared/params.js';
 import { noteName, parseNoteName } from '../../../shared/music.js';
+import { outputPick } from '../output-pick.js'; // OUT (D42): Output (native only)
 import { SPACE_PRESETS, matchPreset } from '../../../shared/fx-presets.js';
 import { smartSlidersFor, slotPath, wordFor, formatSmart, describeSlot } from '../../../shared/smart-controls.js';
 import { readEq, shelfWrites, eqSummary as mathSummary } from '../../../shared/eq-math.js';
@@ -541,14 +542,17 @@ function mountSlot(el, ctx, opts) {
       ctl.fader.setMuted?.(!!sl.muted);
       os.classList.toggle('off', !!sl.muted);
     });
-    os.append(
-      h('span.ev2-cap', { text: 'On stage' }),
-      ctl.tile.el,
-      h('div.ev2-slot-osb', {},
-        h('div.ev2-slot-fz', {}, ctl.fader.el),
-        h('div.ev2-slot-mods', {}, ctl.space.el, ctl.echo.el, ctl.octave.el, ctl.sustain.el, ctl.chorus.el)),
-      h('p.ev2-slot-same', { text: say('editStripFoot') }), // v11-polish: Studio's voice; shell.js re-words it
-    );
+    const osb = h('div.ev2-slot-osb', {},
+      h('div.ev2-slot-fz', {}, ctl.fader.el),
+      h('div.ev2-slot-mods', {}, ctl.space.el, ctl.echo.el, ctl.octave.el, ctl.sustain.el, ctl.chorus.el));
+    // OUT (D42): Output (Main, Out 3–4, …) under the strip; built only where the engine has output pairs (not Chrome)
+    const outPick = outputPick(ctx, { path: `slots.${i}.output`, read: (song) => slotOf(song)?.output,
+      testid: `ev2-slot-out-${i}`, anchor: osb });
+    binder.track(outPick);
+    ctl.out = outPick;
+    os.append(h('span.ev2-cap', { text: 'On stage' }), ctl.tile.el, osb);
+    if (outPick.el) os.append(outPick.el);
+    os.append(h('p.ev2-slot-same', { text: say('editStripFoot') })); // v11-polish: Studio's voice; shell.js re-words it
 
     // ============ THE SOUND ITSELF ============
     const noun = (meta && GROUP_NOUNS[meta.group]) || 'sound';
