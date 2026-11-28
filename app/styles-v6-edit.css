@@ -407,3 +407,6 @@
 .v6.v6-edit .v6e-from-note { color: var(--muted); font-size: 13px; }
 .v6.v6-edit .v6e-from-note:empty { display: none; }
 .v6.v6-edit .v6e-from.warn .v6e-from-note { color: var(--warn, #d9a441); }
+/* TOUCH2 (D48): a Fixed layer's own value under Touch (views/edit/layer-input.js layerFixed) */
+.v6.v6-edit .layer-fixed { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; min-width: 0; }
+.v6.v6-edit .layer-fixed-note { color: var(--muted); font-size: 13px; }

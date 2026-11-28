@@ -5,7 +5,7 @@
 // Native only in 2.0 (D42): the row exists only while controller.keyboardRouting().available is true (the 2.0 core
 // answered hello with 'noteSource'). The Chrome version (the web engine) never builds it, so its DOM is unchanged.
 // A view never calls the engine: the routing state is the controller's, the writes go through ctx.set.
-import { h, setText } from './lib.js';
+import { h, setText, wordSlider } from './lib.js';
 
 /** The Any choice's option value (the store keeps Any as an absent field). */
 const ANY = '';
@@ -115,6 +115,71 @@ export function layerInput(ctx, { i, slotOf, ns = 'ev2', anchor = null } = {}) {
     el,
     destroy() {
       for (const off of offs.splice(0)) if (typeof off === 'function') off();
+    },
+  };
+}
+
+/** TOUCH2 (D48): a layer's default Fixed value (absent = 100, the fixed curve of SPEC §2). */
+const FIXED_DEFAULT = 100;
+
+/**
+ * TOUCH2 (D48): "Plays at", a Fixed layer's own value 1..127 (`slots.<i>.fixedVelocity`; 100 = absent). Shared by the
+ * Edit slot panel (Response) and the v6 Edit › Touch. Built only while the layer's Response is Fixed (inserted after
+ * `anchor`, removed when it changes), so a song without a Fixed layer has the DOM it had.
+ * @param {object} ctx  the panel ctx (set, subscribe, song)
+ * @param {object} o
+ * @param {number} o.i
+ * @param {(song: object) => any} [o.slotOf]
+ * @param {Element} o.anchor  the row goes right after it
+ * @returns {{readonly el: HTMLElement|null, destroy: () => void}}
+ */
+export function layerFixed(ctx, { i, slotOf, anchor } = {}) {
+  const slot = () => {
+    const song = typeof ctx.song === 'function' ? ctx.song() : null;
+    return slotOf ? slotOf(song) : song?.patch?.slots?.[i] ?? null;
+  };
+  let ws = null;
+  let row = null;
+  const valueOf = (sl) => (Number.isInteger(sl?.fixedVelocity) ? sl.fixedVelocity : FIXED_DEFAULT);
+  function render() {
+    const sl = slot();
+    const fixed = !!sl && sl.velocityCurve === 'fixed';
+    if (!fixed) {
+      if (row) {
+        ws.destroy();
+        row.remove();
+        row = null;
+        ws = null;
+      }
+      return;
+    }
+    if (!row) {
+      if (!anchor || !anchor.parentNode) return;
+      ws = wordSlider({
+        label: 'Plays at', min: 1, max: 127, step: 1, default: FIXED_DEFAULT, ends: ['soft', 'loud'],
+        format: (v) => `${Math.round(v)} of 127`, value: valueOf(sl),
+        onChange: (v) => ctx.set(`slots.${i}.fixedVelocity`, Math.round(v) === FIXED_DEFAULT ? null : Math.round(v)),
+      });
+      ws.input.dataset.testid = `fixed-velocity-${i}`;
+      row = h('div.layer-fixed', { dataset: { fixed: String(i) } }, ws.el,
+        h('small.layer-fixed-note', { text: 'Every note of this sound plays at this strength, whatever your keyboard '
+          + 'sends (its touch curve doesn’t apply).' }));
+      anchor.after(row);
+    }
+    if (ws.get() !== valueOf(sl)) ws.set(valueOf(sl));
+  }
+  const off = typeof ctx.subscribe === 'function' ? ctx.subscribe(render) : null;
+  render();
+  return {
+    get el() {
+      return row;
+    },
+    destroy() {
+      if (typeof off === 'function') off();
+      if (ws) ws.destroy();
+      if (row) row.remove();
+      row = null;
+      ws = null;
     },
   };
 }

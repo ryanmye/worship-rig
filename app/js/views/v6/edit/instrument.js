@@ -31,7 +31,7 @@ import { createStrip } from '../strip.js';
 import { slotColor } from '../lib.js';
 import { openChooser } from './chooser.js';
 import { sameWithDefaults } from './catpanel.js';
-import { layerInput } from '../../edit/layer-input.js'; // KBD (D42): Played from (native only)
+import { layerInput, layerFixed } from '../../edit/layer-input.js'; // KBD (D42) Played from; TOUCH2 Fixed value
 
 /**
  * The category list (D18). `dot` = the slot-relative fields compared with the Revert snapshot for the row's dot (U5b,
@@ -44,7 +44,8 @@ export const CATEGORIES = Object.freeze([
   { id: 'eq', label: 'Tone EQ', blurb: 'drag a point, or double-tap the curve to add one', dot: ['eq'] },
   { id: 'range', label: 'Range', blurb: 'which keys play it · drag the ends of the colour, or set by playing',
     dot: ['lowNote', 'highNote', 'octave', 'keyboard', 'channel'] },  // KBD (D42): + Played from (native only)
-  { id: 'touch', label: 'Touch', blurb: 'how it answers your playing', dot: ['velocityCurve', 'touch'] },
+  { id: 'touch', label: 'Touch', blurb: 'how it answers your playing', dot: ['velocityCurve', 'touch',
+    'fixedVelocity'] }, // TOUCH2 (D48): + a Fixed layer's own value
   { id: 'sustain', label: 'Sustain', blurb: 'what the sustain pedal does to it', dot: ['sustain', 'release',
     'pedalHold'] },
   { id: 'sends', label: 'Space & Echo', blurb: 'how much of it goes into the shared effects', dot: ['sends'] },
@@ -186,8 +187,12 @@ export function categorySummary(cat, slot, meta, i) {
       const oct = Math.round(Number(slot.octave) || 0);
       return `${rangeText(slot.lowNote, slot.highNote)}${oct ? ` · ${OCTAVE_TEXT[oct] || `${signed(oct)} oct`}` : ''}`;
     }
-    case 'touch':
-      return TOUCH_LABELS[slot.velocityCurve || 'normal'] || 'Normal';
+    case 'touch': {
+      const label = TOUCH_LABELS[slot.velocityCurve || 'normal'] || 'Normal';
+      // TOUCH2 (D48): a Fixed layer's own value
+      return slot.velocityCurve === 'fixed' && Number.isInteger(slot.fixedVelocity) ? `${label} · ${slot.fixedVelocity}`
+        : label;
+    }
     case 'sustain': {
       const pedal = slot.sustain === false ? 'pedal ignored' : 'pedal holds';
       const rel = Number.isFinite(slot.release) ? secs(slot.release) : 'own release';
@@ -732,7 +737,12 @@ export function mountInstrument(host, ctx, opts, env) {
       ownBox.hidden = vc !== 'custom';
       setText(hint, TOUCH_HINTS[vc] || '');
     });
-    return h('div.v6e-touch', {}, resp.el, hint, ownBox);
+    const box = h('div.v6e-touch', {}, resp.el, hint, ownBox);
+    // TOUCH2 (D48): a Fixed layer's own value, under the choices (built only while it is Fixed)
+    const fixedRow = layerFixed(ctx, { i, slotOf, anchor: resp.el });
+    binder.track(fixedRow);
+    pane.ctl.fixed = fixedRow;
+    return box;
   }
 
   // ---- Sustain: the pedal switch + Release (pedal up) / Pedal hold (slot.js sustainRow) ----

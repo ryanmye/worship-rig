@@ -38,10 +38,10 @@ import { PEDAL_HOLD_TRACK } from '../../../shared/learn.js';
 import {
   COMPILED_PRESETS, LINEAR_TOUCH, COMPUTER_KEYBOARD, compileTouch, touchAt, touchWord,
 } from '../../../shared/touch-curve.js';
-import { compileCurve, calAt } from '../../../shared/velocity-cal.js';
+import { keyboardCurve, calAt, validFixed } from '../../../shared/velocity-cal.js';
 import { onThemeChange } from '../../components/eq-palette.js';
 import { say } from '../../components/voice.js'; // v11-polish: the strip foot's words per theme
-import { layerInput } from '../layer-input.js'; // KBD (D42): Played from (native only)
+import { layerInput, layerFixed } from '../layer-input.js'; // KBD (D42): Played from; TOUCH2: Fixed value
 
 /** "Flat" / "Shaped · 3 bands": eq-math says "Custom · …", a word Edit keeps off screen (polish-2B, ux-round2 #5). */
 const eqSummary = (eq) => mathSummary(eq).replace(/^Custom\b/, 'Shaped');
@@ -671,7 +671,7 @@ function mountSlot(el, ctx, opts) {
         ? 'each keyboard’s' : `${a.from}’s`;
       setText(respNote, a.from ? `Normal follows ${whose} own touch (Settings).` : '');
     };
-    binder.fn([`${rel}.velocityCurve`, `${rel}.touch`], drawSpark);
+    binder.fn([`${rel}.velocityCurve`, `${rel}.touch`, `${rel}.fixedVelocity`], drawSpark);
     // settings.keyboards (a keyboard's own curve) is outside the song, and the playing keyboard can change; both
     // listeners belong to this body (released with its binder on a rebuild)
     // skeptic UI6-cvd F3: a theme / Colour-blind colours change recolours --c; redraw the curve in the new colour
@@ -694,6 +694,10 @@ function mountSlot(el, ctx, opts) {
         h('div.ev2-slot-respctl', {}, ctl.resp.el),
         customBox,
         respNote));
+    // TOUCH2 (D48): a Fixed layer's own value, under the Response choices (built only while it is Fixed)
+    const fixedRow = layerFixed(ctx, { i, slotOf, anchor: ctl.resp.el });
+    binder.track(fixedRow);
+    ctl.fixed = fixedRow;
 
     // ============ Advanced ============
     const mapped = new Set(specs.map((s) => s.path.replace('slots.<i>.', '')));
@@ -1017,6 +1021,9 @@ function mountSlot(el, ctx, opts) {
   function activeCurve(slot) {
     const curve = slot.velocityCurve || 'normal';
     if (curve === 'custom') return { c: compileTouch(slot.touch), curve, from: null };
+    // TOUCH2 (D48): a Fixed layer's own value (absent = 100, the preset)
+    const fv = curve === 'fixed' ? validFixed(slot.fixedVelocity) : null;
+    if (fv !== null) return { c: compileTouch({ shape: 1, min: fv / 127, max: fv / 127 }), curve, from: null };
     if (curve !== 'normal') return { c: COMPILED_PRESETS[curve] || LINEAR_TOUCH, curve, from: null };
     const kb = (ctx.store && ctx.store.get().settings.keyboards) || {};
     const m = ctx.controller && ctx.controller.status ? ctx.controller.status.midi : null;
@@ -1026,7 +1033,7 @@ function mountSlot(el, ctx, opts) {
     const names = [...new Set(sel.map((x) => x.name || ''))];
     const ownOf = (n) => {
       const e = kb[n];
-      const cal = e && e.velocity ? compileCurve(e.velocity) : null;
+      const cal = keyboardCurve(e); // TOUCH2: the shaped points, or the keyboard's Fixed value as a flat line
       if (cal) return { c: cal, cal: true };
       return e && e.touch ? { c: compileTouch(e.touch) } : null;
     };
@@ -1104,7 +1111,11 @@ function mountSlot(el, ctx, opts) {
     parts.push(`Voices ${VOICE_WORDS[slot.mono] || 'All'}`);
     parts.push(`Pitch bend ${slot.bendEnabled ? 'On' : 'Off'}`);
     const vc = slot.velocityCurve;
-    if (vc && vc !== 'normal') parts.push(`${TOUCH_LABELS[vc] || 'Own'} touch`);
+    if (vc && vc !== 'normal') {
+      // TOUCH2 (D48): a Fixed layer's own value
+      const fv = vc === 'fixed' && Number.isInteger(slot.fixedVelocity) ? ` (${slot.fixedVelocity})` : '';
+      parts.push(`${TOUCH_LABELS[vc] || 'Own'} touch${fv}`);
+    }
     // sustain: only when set (absent = today's sound)
     if (Number.isFinite(slot.release)) parts.push(`Release ${secs(slot.release)}`);
     if (Number.isFinite(slot.pedalHold)) parts.push(`Pedal hold ${secs(slot.pedalHold)}`);

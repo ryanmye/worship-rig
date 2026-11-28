@@ -220,3 +220,6 @@
 .ev2 .ev2-from-note { display: block; font-size: 11.5px; color: var(--ev2-faint); }
 .ev2 .ev2-from-note:empty { display: none; }
 .ev2 .ev2-from.warn .ev2-from-note { color: var(--warn, #ffb020); }
+/* TOUCH2 (D48): a Fixed layer's own value under Response (views/edit/layer-input.js layerFixed) */
+.ev2 .layer-fixed { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; min-width: 0; }
+.ev2 .layer-fixed-note { display: block; font-size: 11.5px; color: var(--ev2-faint); }
