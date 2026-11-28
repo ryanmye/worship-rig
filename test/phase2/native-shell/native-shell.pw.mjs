@@ -51,7 +51,8 @@ after(async () => {
 
 /** The fake rigShell handler (page side): records calls; getInfo / backupNow / latestBackup as RigInfo / RigLibrary. */
 function fakeShell(info) {
-  window.__shell = { calls: [], backups: [], saves: [], opened: [], rescans: 0,
+  window.__shell = { calls: [], backups: [], saves: [], opened: [], rescans: 0, mb: [],
+    menuBar: { on: false, popoverOpen: false, loginItem: true, windowVisible: true, tray: false },
     remote: { on: false, port: 0, code: '123456', paired: 0, pausedSec: 0, addresses: [], url: null, pairUrl: null,
       qr: null } };
   const handlers = {
@@ -95,6 +96,23 @@ function fakeShell(info) {
       window.__shell.opened.push(`doc:${b.name}`);
       return { ok: true };
     },
+    // lane N7: RigMenuBar (menu-bar mode, the login item): answers as the Swift does, records every call
+    setMenuBarMode: (b) => {
+      window.__shell.mb.push(['setMenuBarMode', b.on]);
+      window.__shell.menuBar.on = b.on;
+      return { ...window.__shell.menuBar, menuBarMode: b.on, tray: b.on };
+    },
+    getMenuBarState: () => ({ ...window.__shell.menuBar }),
+    setLoginItem: (b) => {
+      window.__shell.mb.push(['setLoginItem', b.on]);
+      window.__shell.menuBar.loginItem = b.on;
+      return { ...window.__shell.menuBar };
+    },
+    getLoginItem: () => {
+      window.__shell.mb.push(['getLoginItem']);
+      return { openAtLogin: window.__shell.menuBar.loginItem, status: window.__shell.menuBar.loginItem ? 'enabled'
+        : 'notRegistered' };
+    },
     // lane N3: RigFiles (the Mac's save panel; here the user always picks the suggested name)
     saveFile: (b) => {
       window.__shell.saves.push(b);
@@ -118,7 +136,7 @@ const N0_FLAGS = { menuOwnsShortcuts: false, keepsAwake: false };
  * A page of the real app. `platform`: the native shell's ('macos' | 'ipados'), or null for plain Chrome. `flags`: the
  * shell's menuOwnsShortcuts / keepsAwake (the N0 tests keep both false; the shipped Mac app has both true, lane N5).
  */
-async function openApp({ platform = 'macos', info = {}, flags = N0_FLAGS } = {}) {
+async function openApp({ platform = 'macos', info = {}, flags = N0_FLAGS, strip = [] } = {}) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await pinTheme(context, 'classic');
   await context.grantPermissions([...MIDI_PERMISSIONS], { origin });
@@ -136,6 +154,8 @@ async function openApp({ platform = 'macos', info = {}, flags = N0_FLAGS } = {})
     await context.addInitScript(() => { delete Navigator.prototype.requestMIDIAccess; });
     await context.addInitScript(fakeShell, { ...INFO, ...info, platform });
     await context.addInitScript({ content: documentStartScript({ platform, ...flags }) });
+    // a shell without some members (lane N7: one without the menu-bar ones, as before N7)
+    if (strip.length) await context.addInitScript((names) => { for (const n of names) delete window.rig[n]; }, strip);
   }
   const page = await context.newPage();
   page.on('console', (m) => {
@@ -201,28 +221,55 @@ test('native Mac app: flags, merged __rigShell, Settings without Chrome wording,
         await a.until(() => !document.querySelector('#view-settings.open'));
       });
 
-      // remote lane (D45): the browser remote is the native app's first Mac-only feature, so the Mac category exists
-      // and the Low-resource section moves there (settings.js macCat), still without menu-bar rows or the mini panel
-      await t.test('a Mac category (Remote); it holds "Low-resource mode" without menu-bar rows or the mini panel',
+      // lane N7: the shell's setMenuBarMode / setLoginItem (native-shell 90-menubar.js) bring Settings › Mac › Menu
+      // bar: the mode, the menu-bar songs, Low-resource and Open at login; still no mini panel (that is Chrome's)
+      await t.test('lane N7: Settings › Mac › Menu bar: the mode and Open at login go through the shell; no mini panel',
         async () => {
           await openSettings(a);
-          assert.ok((await tabIds(a)).includes('mac'), 'rig.remote is a Mac-only feature');
+          assert.ok((await tabIds(a)).includes('mac'));
           await cat(a, 'mac');
-          const mb = await a.ev(() => {
+          const sec = () => a.ev(() => {
             const s = document.querySelector('#view-settings [data-section="menubar"]');
+            const q = (id) => s.querySelector(`[data-testid="${id}"]`);
             return {
               h: s.querySelector('h2').textContent, aria: s.getAttribute('aria-label'),
-              mode: !!s.querySelector('[data-testid="setting-mb-mode"]'),
-              set: !!s.querySelector('[data-testid="setting-mb-set"]'),
+              mode: q('setting-mb-mode') ? q('setting-mb-mode').getAttribute('aria-pressed') : null,
+              set: !!q('setting-mb-set'),
               mini: !!document.querySelector('[data-testid="setting-mb-open-mini"]'),
-              login: !!s.querySelector('.st-mb-login-hint'),
-              low: !!s.querySelector('[data-testid="setting-mb-lowres"]'),
+              loginHint: !!s.querySelector('.st-mb-login-hint'),
+              login: q('setting-mb-login') ? q('setting-mb-login').getAttribute('aria-pressed') : null,
+              low: !!q('setting-mb-lowres'),
               text: s.textContent.replace(/\s+/g, ' '),
             };
           });
-          assert.deepEqual({ ...mb, text: undefined }, { h: 'Low-resource mode', aria: 'Low-resource mode',
-            mode: false, set: false, mini: false, login: false, low: true, text: undefined });
-          assert.ok(!/Chrome|mini panel|menu-bar mode/i.test(mb.text), mb.text);
+          // Settings › open reads the login item from the shell (getLoginItem: openAtLogin true in the fake)
+          await a.until(() => window.__shell.mb.some((c) => c[0] === 'getLoginItem'));
+          await a.until(() => document.querySelector('#view-settings [data-testid="setting-mb-login"]')
+            .getAttribute('aria-pressed') === 'true');
+          const mb = await sec();
+          assert.deepEqual({ ...mb, text: undefined }, { h: 'Menu bar', aria: 'Menu bar', mode: 'false', set: true,
+            mini: false, loginHint: false, login: 'true', low: true, text: undefined });
+          assert.ok(!/Chrome|mini panel/i.test(mb.text), mb.text);
+          assert.match(mb.text, /Closing the window keeps the sound running/);
+          // main.js mirrors settings.menuBarMode at start (false) and on every change
+          assert.deepEqual((await a.ev(() => window.__shell.mb)).filter((c) => c[0] === 'setMenuBarMode'),
+            [['setMenuBarMode', false]]);
+          await a.page.click('#view-settings [data-testid="setting-mb-mode"]');
+          await a.until(() => window.__shell.mb.some((c) => c[0] === 'setMenuBarMode' && c[1] === true));
+          assert.equal(await a.ev(() => window.__rig.store.get().settings.menuBarMode), true);
+          await a.page.click('#view-settings [data-testid="setting-mb-login"]');
+          await a.until(() => window.__shell.mb.some((c) => c[0] === 'setLoginItem' && c[1] === false));
+          // the shell's window events in menu-bar mode reach the controller (low-resource while hidden)
+          await a.ev(() => window.__rigShell.menu('windowHidden'));
+          await a.until(() => window.__rig.controller.status.lowResource === true);
+          await a.ev(() => window.__rigShell.menu('windowShown'));
+          await a.until(() => window.__rig.controller.status.lowResource === false);
+          // popoverShown is status only (lowres2-critic R2)
+          await a.ev(() => window.__rigShell.menu('popoverShown'));
+          await a.until(() => window.__rig.controller.status.popoverOpen === true);
+          await a.ev(() => window.__rigShell.menu('popoverHidden'));
+          await a.page.click('#view-settings [data-testid="setting-mb-mode"]');
+          await a.until(() => window.__shell.mb.filter((c) => c[0] === 'setMenuBarMode').at(-1)[1] === false);
         });
 
       await t.test('remote lane: Settings › Mac › Remote: off by default, on shows address, QR and code, live info',
@@ -364,6 +411,32 @@ test('KBD (D42): the Mac app over the bridge routes by source: song {inputs}, pl
         + 'option')].map((o) => o.textContent));
       assert.equal(opts[0], 'Any keyboard');
       await a.ev(() => window.__rig.ctx.setView('perform'));
+      assert.deepEqual(a.errors, []);
+    } finally {
+      await a.context.close();
+    }
+  });
+
+test('lane N7 gate: a Mac shell without setMenuBarMode / setLoginItem shows "Low-resource mode" only (LaneR O1)',
+  { timeout: 120000 }, async () => {
+    const a = await openApp({ platform: 'macos', strip: ['setMenuBarMode', 'getMenuBarState', 'setLoginItem',
+      'getLoginItem', 'onMenuBarState'] });
+    try {
+      assert.equal(await a.ev(() => typeof window.rig.setMenuBarMode), 'undefined');
+      await openSettings(a);
+      assert.ok((await tabIds(a)).includes('mac'), 'rig.remote is a Mac-only feature too');
+      await cat(a, 'mac');
+      const mb = await a.ev(() => {
+        const s = document.querySelector('#view-settings [data-section="menubar"]');
+        return { h: s.querySelector('h2').textContent, mode: !!s.querySelector('[data-testid="setting-mb-mode"]'),
+          set: !!s.querySelector('[data-testid="setting-mb-set"]'),
+          login: !!s.querySelector('[data-testid="setting-mb-login"]'), hint: !!s.querySelector('.st-mb-login-hint'),
+          mini: !!document.querySelector('[data-testid="setting-mb-open-mini"]'),
+          low: !!s.querySelector('[data-testid="setting-mb-lowres"]') };
+      });
+      assert.deepEqual(mb, { h: 'Low-resource mode', mode: false, set: false, login: false, hint: false, mini: false,
+        low: true });
+      assert.deepEqual(await a.ev(() => window.__shell.mb), [], 'nothing asked of a shell that lacks the members');
       assert.deepEqual(a.errors, []);
     } finally {
       await a.context.close();
