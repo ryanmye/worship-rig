@@ -53,6 +53,7 @@ test('stage-licenses --list: LICENSE, LICENSES.md and every shipped row of the t
   for (const p of ['native/core/third_party/chromium/LICENSE', 'native/core/src/num/llvm_libc/LICENSE.TXT',
     'native/core/src/num/LICENSE.arm-optimized-routines', 'native/core/src/hostkit/LICENSE.unicode',
     'native/core/third_party/qrcodegen/LICENSE', 'native/core/src/num/LICENSE.fdlibm',
+    'native/core/third_party/chromium/NOTICE.webaudio',
     'native/core/third_party/dr_libs/LICENSE']) assert.ok(list.includes(p), p);
   assert.ok(!list.some((p) => /doctest|miniaudio|acorn/.test(p)), 'test / dev-host code is not shipped');
   // LICENSE carries the PolyForm Required Notice (D38)

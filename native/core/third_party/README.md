@@ -24,6 +24,8 @@ Notes:
   convolution helpers and SIMD back-ends for other targets are not vendored. SIMD selection is automatic (SSE on
   x86-64, NEON on arm64, scalar fallback); `pf_*` headers other than those listed are not needed.
 - miniaudio is NOT vendored here: it belongs to the Linux dev host (T09, `native/devhost/`).
-- Licence texts: `yyjson/LICENSE`, `doctest/LICENSE.txt`, `pffft/LICENSE.txt`, `v8_ieee754/LICENSE`; dr_libs carries
-  its dual licence at the end of each header, copied verbatim into `dr_libs/LICENSE` (the two headers' texts are
-  identical) so the native app can ship it as a file (LIC-F1).
+- Licence texts: `chromium/LICENSE` + `chromium/NOTICE.webaudio` (the WebKit-era Web Audio files' own copyright lines
+  and BSD texts, Google 2010-2013 / Intel 2012, which the ports keep; small2-skeptic), `yyjson/LICENSE`,
+  `doctest/LICENSE.txt`, `pffft/LICENSE.txt`, `v8_ieee754/LICENSE`; dr_libs carries its dual licence at the end of each
+  header, copied verbatim into `dr_libs/LICENSE` (the two headers' texts are identical) so the native app can ship it as
+  a file (LIC-F1).

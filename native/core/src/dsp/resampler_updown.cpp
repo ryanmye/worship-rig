@@ -1,8 +1,9 @@
 // Port of Chromium 157.0.8103.78 third_party/blink/renderer/platform/audio/{up_sampler,down_sampler,
-// direct_convolver}.cc. Copyright (C) 2013 Google Inc. / The Chromium Authors. BSD-3, full text and the tag in
-// third_party/chromium/LICENSE: redistribution in source and binary forms with or without modification is permitted
-// provided that the copyright notice, the conditions and the disclaimer are retained; no endorsement; provided "AS
-// IS" without warranty. See resampler_updown.h for what differs (direct convolution for the large 4x blocks).
+// direct_convolver}.cc. Copyright (C) 2013 Google Inc. (up/down_sampler), Copyright (C) 2012 Intel Inc.
+// (direct_convolver) / The Chromium Authors. BSD-3, full texts in third_party/chromium/NOTICE.webaudio and LICENSE:
+// redistribution in source and binary forms with or without modification is permitted provided that the copyright
+// notice, the conditions and the disclaimer are retained; no endorsement; provided "AS IS" without warranty. See
+// resampler_updown.h for what differs (direct convolution for the large 4x blocks).
 #include "dsp/resampler_updown.h"
 
 #include <algorithm>

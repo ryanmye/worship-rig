@@ -189,7 +189,7 @@ ships `LICENSE` and this file in `app.asar`.
 
 | Code | Where | Licence | Licence text |
 |---|---|---|---|
-| Chromium Web Audio ports (Biquad, DynamicsCompressor, PeriodicWave, SincResampler, Up/DownSampler, AudioParamTimeline) | `native/core/src/**` (each file names its source) | BSD-3-Clause | `native/core/third_party/chromium/LICENSE` |
+| Chromium Web Audio ports (Biquad, DynamicsCompressor, PeriodicWave, SincResampler, Up/DownSampler, AudioParamTimeline) | `native/core/src/**` (each file names its source) | BSD-3-Clause (the WebKit-era files: BSD-2 / BSD-3 texts naming Apple or Google) | `native/core/third_party/chromium/LICENSE`, `native/core/third_party/chromium/NOTICE.webaudio` (their copyright lines and texts) |
 | V8 12.4 `ieee754.cc` (fdlibm) and V8 15.7 sinh/cosh | `native/core/third_party/v8_ieee754/`, `native/core/src/num/` | BSD-3-Clause + Sun fdlibm notice | `native/core/third_party/v8_ieee754/LICENSE` |
 | LLVM libc math subset | `native/core/src/num/llvm_libc/` | Apache-2.0 WITH LLVM-exception | `native/core/src/num/llvm_libc/LICENSE.TXT` |
 | Arm optimized-routines pow (= glibc `__pow_fma`) | `native/core/src/num/js_pow*.{cpp,inc}` | MIT (or Apache-2.0 WITH LLVM-exception) | `native/core/src/num/LICENSE.arm-optimized-routines` |
