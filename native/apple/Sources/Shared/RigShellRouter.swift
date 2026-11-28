@@ -108,6 +108,18 @@ final class RigInfo: RigShellFeature {
             "userSampleRoots": RigPaths.userSampleRoots.map { $0.path },
             "recordingsDir": RigPaths.recordingsDir.path,
             "backupsDir": RigPaths.backupsDir.path,
+            "licenses": licenseFiles(),
         ]
+    }
+
+    /// LIC-F1: the files of the bundle's Licenses folder (project.yml build/Licenses: LICENSE, LICENSES.md and the
+    /// shipped third-party licence texts), relative paths, sorted; Settings › About names the folder. [] if absent.
+    static func licenseFiles() -> [String] {
+        guard let dir = Bundle.main.resourceURL?.appendingPathComponent("Licenses", isDirectory: true).path,
+              let subs = FileManager.default.subpaths(atPath: dir) else { return [] }
+        return subs.filter { p in
+            var isDir: ObjCBool = false
+            return FileManager.default.fileExists(atPath: dir + "/" + p, isDirectory: &isDir) && !isDir.boolValue
+        }.sorted()
     }
 }

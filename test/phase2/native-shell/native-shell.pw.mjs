@@ -32,6 +32,7 @@ const INFO = {
   version: '2.0.0', build: '7', shell: 'native', port: 0, portChanged: false, otherLibrary: null, padsRoot: null,
   userSamplesDir: null, userSampleRoots: [], recordingsDir: '/Users/ryan/Music/Worship Rig',
   backupsDir: '/Users/ryan/Library/Application Support/Worship Rig Native/backups',
+  licenses: ['LICENSE', 'LICENSES.md', 'native/core/third_party/chromium/LICENSE'], // LIC-F1 (RigInfo.licenseFiles)
 };
 
 let server;
@@ -284,7 +285,8 @@ test('native Mac app: flags, merged __rigShell, Settings without Chrome wording,
         const about = await a.ev(() => [...document.querySelectorAll('#view-settings .st-about dt')]
           .map((dt) => [dt.textContent, dt.nextElementSibling.textContent]));
         assert.deepEqual(about, [['Version', '2.0.0 (Mac app)'], ['Build', '7'], ['Backups', INFO.backupsDir],
-          ['Recordings', INFO.recordingsDir]]);
+          ['Recordings', INFO.recordingsDir], ['Licenses', 'PolyForm Noncommercial 1.0.0; 3 license files (LICENSE, '
+            + 'LICENSES.md, third-party notices) in the app’s Licenses folder']]);
         assert.ok((await a.ev(() => window.__shell.calls)).includes('getInfo'));
       });
 

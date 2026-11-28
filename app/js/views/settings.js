@@ -1548,6 +1548,11 @@ export function mountSettings(el, ctx) {
       if (info.build) rows.push(['Build', String(info.build)]);
       if (info.backupsDir) rows.push(['Backups', info.backupsDir]);
       if (info.recordingsDir) rows.push(['Recordings', info.recordingsDir]);
+      // LIC-F1: the app carries LICENSE, LICENSES.md and the third-party notices in its Licenses folder
+      if (Array.isArray(info.licenses) && info.licenses.length) {
+        rows.push(['Licenses', `PolyForm Noncommercial 1.0.0; ${info.licenses.length} license files (LICENSE, `
+          + 'LICENSES.md, third-party notices) in the app’s Licenses folder']);
+      }
     } else if (info && !info.error) {
       rows.push(['Version', `${info.version || '?'} (Mac app)`], ['Electron', info.electron || '?'], ['Local server port', String(info.port ?? location.port)]);
       if (info.backupsDir) rows.push(['Backups', info.backupsDir]);
