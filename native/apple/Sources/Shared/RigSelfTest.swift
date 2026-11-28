@@ -756,6 +756,7 @@ final class RigSelfTestSocket {
         var req = URLRequest(url: url, timeoutInterval: 5)
         req.setValue(origin, forHTTPHeaderField: "Origin")
         let t = session.webSocketTask(with: req)
+        t.maximumMessageSize = 8 << 20 // remote-mac-skeptic N8: a snapshot of a bigger library still arrives
         task = t
         t.resume()
         receiveNext()
@@ -1436,7 +1437,7 @@ final class RigSelfTestRunner {
     /// The remote-v2 probe with every argument it reads (callAsyncJavaScript makes each a local; a missing one
     /// would be a ReferenceError).
     private func v2js(_ phase: String, _ device: String = "", check: Int = 0, want: Bool = false,
-                      _ done: @escaping ([String: Any]) -> Void) {
+                      done: @escaping ([String: Any]) -> Void) {
         let args: [String: Any] = ["phase": phase, "device": device, "check": check, "want": want]
         js(RigSelfTestScripts.remoteV2Probe, args) { d, err in
             done(d ?? ["probeError": err ?? "no answer"])
@@ -1445,7 +1446,7 @@ final class RigSelfTestRunner {
 
     /// Polls the fake phone until a frame from `start` on has every one of `parts` (nil after `timeout` s).
     private func waitFrame(_ ws: RigSelfTestSocket, _ parts: [String], from start: Int = 0, timeout: TimeInterval = 3,
-                           _ done: @escaping (String?) -> Void) {
+                           done: @escaping (String?) -> Void) {
         poll(timeout, { ws.find(parts, from: start) != nil }) { _ in done(ws.find(parts, from: start)) }
     }
 
@@ -1454,6 +1455,13 @@ final class RigSelfTestRunner {
     private func stepRemoteV2() {
         let run = RigSelfTestV2Run()
         let bus = host.bus
+        // remote-mac-skeptic S2: what the session dictionary said at launch (reported); then a known start: unlocked
+        // (the .accessory runner may never become active, and an unreadable session counts as locked)
+        let reading: Bool? = bus.sessionReading
+        let readingText: String = reading.map { $0 ? "locked" : "unlocked" } ?? "unreadable (assumed locked)"
+        report.check("remote-session-lock", reading != nil, required: false,
+                     "CGSSessionScreenIsLocked at launch: \(readingText); screenLocked was \(bus.screenLocked)")
+        bus.screenLockChanged(false)
         let err = bus.setV2ForTest(true) // the remote is off here (stepRemote stopped it): only the setting
         guard err == nil, let port = bus.startForTest() else {
             run.note("started (\(err ?? "rig_remote_start failed"))", false)
@@ -1464,7 +1472,7 @@ final class RigSelfTestRunner {
         let info = bus.info() as? [String: Any] ?? [:]
         run.note("v2 on", (info["v2"] as? Bool) == true && (info["fullRemote"] as? Bool) == true)
         let code = info["code"] as? String ?? ""
-        v2js("host", want: true) { [self] h in
+        v2js("host", want: true, done: { [self] h in
             run.note("page remote-host", (h["host"] as? Bool) == true && (h["members"] as? Bool) == true)
             let call = remoteCall("http://127.0.0.1:\(port)")
             call("/api/pair", "{\"code\":\"\(code)\"}", nil) { [self] st, body in
@@ -1477,21 +1485,21 @@ final class RigSelfTestRunner {
                 let ws = RigSelfTestSocket(url: url, origin: "http://127.0.0.1:\(port)")
                 run.ws = ws
                 ws.send("{\"auth\":\"\(tok)\"}")
-                waitFrame(ws, ["{"]) { [self] first in
+                waitFrame(ws, ["{"], done: { [self] first in
                     run.note("authed", first != nil)
                     ws.send("{\"t\":\"hello\",\"v\":2,\"name\":\"Self-test phone\"}")
-                    waitFrame(ws, ["\"t\":\"welcome\""]) { [self] welcome in
+                    waitFrame(ws, ["\"t\":\"welcome\""], done: { [self] welcome in
                         let w = RigSelfTestSocket.object(welcome)
                         run.device = w["device"] as? String ?? ""
                         run.note("welcome control", !run.device.isEmpty && (w["tier"] as? String) == "control")
-                        waitFrame(ws, ["\"t\":\"snap\""]) { [self] snap in
+                        waitFrame(ws, ["\"t\":\"snap\""], done: { [self] snap in
                             run.note("snap from the page", snap != nil)
                             remoteV2Trust(run, ws)
-                        }
-                    }
-                }
+                        })
+                    })
+                })
             }
-        }
+        })
     }
 
     /// trust → pending with a check number (in info.requests too); a wrong number refused, the right one through
@@ -1500,7 +1508,7 @@ final class RigSelfTestRunner {
     private func remoteV2Trust(_ run: RigSelfTestV2Run, _ ws: RigSelfTestSocket) {
         guard !run.device.isEmpty else { return finishRemoteV2(run) }
         ws.send("{\"t\":\"trust\",\"want\":true}")
-        waitFrame(ws, ["\"t\":\"trust\"", "\"pending\":true"]) { [self] trust in
+        waitFrame(ws, ["\"t\":\"trust\"", "\"pending\":true"], done: { [self] trust in
             run.check = (RigSelfTestSocket.object(trust)["check"] as? NSNumber)?.intValue ?? 0
             run.note("request with a check number", run.check >= 10)
             let info = host.bus.info() as? [String: Any] ?? [:]
@@ -1513,38 +1521,38 @@ final class RigSelfTestRunner {
             }
             run.note("in info.requests", listed)
             let wrong = run.check == 99 ? 10 : run.check + 1
-            v2js("allow", run.device, check: wrong) { [self] bad in
+            v2js("allow", run.device, check: wrong, done: { [self] bad in
                 run.note("a wrong number refused", (bad["ok"] as? Bool) == false)
                 let mark = ws.texts.count
-                v2js("allow", run.device, check: run.check) { [self] good in
+                v2js("allow", run.device, check: run.check, done: { [self] good in
                     run.note("Allow ok", (good["ok"] as? Bool) == true)
                     run.note("page map trusted", (good["tier"] as? String) == "trusted")
-                    waitFrame(ws, ["\"t\":\"tier\"", "\"trusted\""], from: mark) { [self] tier in
+                    waitFrame(ws, ["\"t\":\"tier\"", "\"trusted\""], from: mark, done: { [self] tier in
                         run.note("phone told trusted", tier != nil)
                         remoteV2Op(run, ws)
-                    }
-                }
-            }
-        }
+                    })
+                })
+            })
+        })
     }
 
     /// A trusted `op set` (settings.monoOutput flipped, then back): its patch and its ack reach the phone.
     private func remoteV2Op(_ run: RigSelfTestV2Run, _ ws: RigSelfTestSocket) {
-        v2js("tier", run.device) { [self] t in
+        v2js("tier", run.device, done: { [self] t in
             let mono: Bool = (t["mono"] as? Bool) ?? false
             let flip = mono ? "false" : "true"
             let back = mono ? "true" : "false"
             let mark = ws.texts.count
             ws.send(Self.monoOp("st-op1", flip))
-            waitFrame(ws, ["\"t\":\"ack\"", "\"st-op1\""], from: mark) { [self] ack in
+            waitFrame(ws, ["\"t\":\"ack\"", "\"st-op1\""], from: mark, done: { [self] ack in
                 let a = RigSelfTestSocket.object(ack)
                 run.note("op acked ok", (a["ok"] as? Bool) == true)
                 let patch = ws.find(["\"t\":\"patch\"", "settings.monoOutput"], from: mark)
                 run.note("its patch", patch != nil)
                 ws.send(Self.monoOp("st-op2", back))
-                waitFrame(ws, ["\"st-op2\""], from: mark) { [self] _ in remoteV2Lock(run, ws) }
-            }
-        }
+                waitFrame(ws, ["\"st-op2\""], from: mark, done: { [self] _ in remoteV2Lock(run, ws) })
+            })
+        })
     }
 
     /// A trusted `op set` of settings.monoOutput (on remote-ops' settings allowlist; harmless on the null output).
@@ -1557,52 +1565,53 @@ final class RigSelfTestRunner {
     /// and a control command is refused 'locked' (R12); unlocked again.
     private func remoteV2Lock(_ run: RigSelfTestV2Run, _ ws: RigSelfTestSocket) {
         let mark = ws.texts.count
-        v2js("control", run.device) { [self] c in
+        v2js("control", run.device, done: { [self] c in
             run.lockNote("Make control", (c["ok"] as? Bool) == true && (c["tier"] as? String) == "control")
-            waitFrame(ws, ["\"t\":\"tier\"", "\"control\""], from: mark) { [self] tier in
+            waitFrame(ws, ["\"t\":\"tier\"", "\"control\""], from: mark, done: { [self] tier in
                 run.lockNote("phone told control", tier != nil)
                 let lockMark = ws.texts.count
                 host.bus.screenLockChanged(true)
-                v2js("locked", want: true) { [self] l in
+                v2js("locked", want: true, done: { [self] l in
                     run.lockNote("page screenLocked", (l["screenLocked"] as? Bool) == true)
-                    waitFrame(ws, ["\"t\":\"ctl\"", "\"screenLocked\":true"], from: lockMark) { [self] ctl in
+                    let ctlParts: [String] = ["\"t\":\"ctl\"", "\"screenLocked\":true"]
+                    waitFrame(ws, ctlParts, from: lockMark, done: { [self] ctl in
                         run.lockNote("ctl screenLocked", ctl != nil)
                         ws.send("{\"t\":\"cmd\",\"id\":\"st-lk\",\"cmd\":\"droneOff\"}")
-                        waitFrame(ws, ["\"st-lk\""], from: lockMark) { [self] ack in
+                        waitFrame(ws, ["\"st-lk\""], from: lockMark, done: { [self] ack in
                             let a = RigSelfTestSocket.object(ack)
                             let refused: Bool = (a["ok"] as? Bool) == false && (a["error"] as? String) == "locked"
                             run.lockNote("control refused under the screen lock", refused)
                             host.bus.screenLockChanged(false)
-                            v2js("locked", want: false) { [self] u in
+                            v2js("locked", want: false, done: { [self] u in
                                 run.lockNote("unlocked", (u["screenLocked"] as? Bool) == false)
                                 remoteV2Remove(run, ws)
-                            }
-                        }
-                    }
-                }
-            }
-        }
+                            })
+                        })
+                    })
+                })
+            })
+        })
     }
 
     /// Remove (rig.remote.remove) → the phone gets bye "removed"; then Full remote off: the page's remote-host goes.
     private func remoteV2Remove(_ run: RigSelfTestV2Run, _ ws: RigSelfTestSocket) {
         let mark = ws.texts.count
-        v2js("remove", run.device) { [self] r in
+        v2js("remove", run.device, done: { [self] r in
             run.note("Remove ok", (r["ok"] as? Bool) == true && r["tier"] is NSNull)
-            waitFrame(ws, ["\"t\":\"bye\"", "\"removed\""], from: mark) { [self] bye in
+            waitFrame(ws, ["\"t\":\"bye\"", "\"removed\""], from: mark, done: { [self] bye in
                 run.note("bye removed", bye != nil)
                 run.powerCounts.append(RigPower.shared.count(.remote))
                 let err = host.bus.setV2ForTest(false) // restarts the running server without v2
                 let after = host.bus.info() as? [String: Any] ?? [:]
                 let v2Gone: Bool = after["v2"] == nil
                 run.note("v2 off", err == nil && v2Gone)
-                v2js("host", want: false) { [self] h in
+                v2js("host", want: false, done: { [self] h in
                     run.note("page remote-host gone", (h["host"] as? Bool) == false)
                     run.powerCounts.append(RigPower.shared.count(.remote))
                     finishRemoteV2(run)
-                }
-            }
-        }
+                })
+            })
+        })
     }
 
     private func finishRemoteV2(_ run: RigSelfTestV2Run) {

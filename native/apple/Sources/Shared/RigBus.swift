@@ -24,8 +24,11 @@
 //   page rig.remote.remotePublish / remoteReply --> rig_remote_v2_publish / rig_remote_v2_reply
 //   every registry change (on_info) and every Settings action --> __rigShell.remoteTiers(map) + remoteInfo(info):
 //       remote-host's tierOf reads that map (round 2 N2-5), as fresh as the last delivery
-//   com.apple.screenIsLocked / screenIsUnlocked (DistributedNotificationCenter) --> rig_remote_set_screen_locked and
-//       __rigShell.remoteScreenLocked (R12; control devices may then only PANIC)
+//   com.apple.screenIsLocked / screenIsUnlocked (DistributedNotificationCenter, .deliverImmediately: also while the
+//       app is inactive or in menu-bar mode, remote-mac-skeptic S1) --> rig_remote_set_screen_locked and
+//       __rigShell.remoteScreenLocked (R12; control devices may then only PANIC, on the v1 paths too while v2 is on:
+//       B1). At the first watch the session's own state (CGSSessionScreenIsLocked) is read; unreadable = locked until
+//       the app becomes active or an unlock arrives (S2: fail closed)
 //   Settings › Mac › Remote: remoteAllow (device, check: busv2-review S2), remoteDeny, remoteSetControl, remoteRemove,
 //       remoteRemovePairing (round 2 S2-1). Only remoteAllow raises a tier, and only Settings calls it (R2).
 // rig_remote_set_v2 is refused while the server runs, so switching v2 restarts a running server (pairings end: the
@@ -34,6 +37,9 @@
 // main queue).
 import Foundation
 import WebKit
+#if os(macOS)
+import AppKit
+#endif
 
 final class RigBus: NSObject, RigShellFeature {
     let methods: [String] = [
@@ -52,10 +58,10 @@ final class RigBus: NSObject, RigShellFeature {
     private(set) var v2Started = false
     /// The server is running (rig_remote_start succeeded and no stop since).
     private(set) var running = false
-    /// The Mac's screen lock (R12), as the distributed notifications last said (unknown at launch: unlocked).
+    /// The Mac's screen lock (R12): the session's state when the watch began (S2), then the distributed notifications.
     private(set) var screenLocked = false
     #if os(macOS)
-    private var lockTokens: [NSObjectProtocol] = []
+    private var watchingLock = false
     #endif
     /// Self-test: every v2 message delivered to the page, after the re-stamp (from JSON, message JSON).
     var onV2ForTest: ((String, String) -> Void)?
@@ -90,8 +96,10 @@ final class RigBus: NSObject, RigShellFeature {
     deinit {
         if let r = remote { rig_remote_destroy(r) } // stops the server thread before anything here goes away
         #if os(macOS)
-        let dnc = DistributedNotificationCenter.default()
-        for t in lockTokens { dnc.removeObserver(t) }
+        if watchingLock {
+            DistributedNotificationCenter.default().removeObserver(self)
+            NotificationCenter.default.removeObserver(self)
+        }
         #endif
     }
 
@@ -351,10 +359,12 @@ final class RigBus: NSObject, RigShellFeature {
             remote = rig_remote_create(Self.onCommand, Self.onInfo, Unmanaged.passUnretained(self).toOpaque())
         }
         guard let r = remote else { return "out of memory" }
+        var restarted = false
         if running && v2Started != v2On {
             rig_remote_stop(r) // every pairing ends (rig_remote.h): the phones pair again
             running = false
             v2Started = false
+            restarted = true
         }
         if !running {
             let ctx = Unmanaged.passUnretained(self).toOpaque()
@@ -370,10 +380,13 @@ final class RigBus: NSObject, RigShellFeature {
         let port = rig_remote_start(r, 0, &err)
         defer { rig_hostkit_free(err) }
         if port < 0 {
-            if persist { UserDefaults.standard.set(false, forKey: Self.enabledKey) }
-            setPowerHeld(false) // a failed restart (Full remote switched) leaves nothing running
+            // remote-mac-skeptic N7: a failed restart (Full remote switched) keeps the Remote setting on, so the next
+            // launch tries again, and says that the remote is off now
+            if persist && !restarted { UserDefaults.standard.set(false, forKey: Self.enabledKey) }
+            setPowerHeld(false) // a failed restart leaves nothing running
             deliverInfoSoon()
-            return err.map { String(cString: $0) } ?? "could not start"
+            let why = err.map { String(cString: $0) } ?? "could not start"
+            return restarted ? "the remote stopped to switch Full remote and could not start again (\(why))" : why
         }
         running = true
         v2Started = v2On
@@ -487,20 +500,51 @@ final class RigBus: NSObject, RigShellFeature {
     }
 
     #if os(macOS)
-    /// com.apple.screenIsLocked / screenIsUnlocked [U: names and delivery as REMOTE-FULL §4.11 says; MAC_CHECK item
-    /// 19 checks them]. Watched for the app's life once the remote is first switched on or restored.
+    /// com.apple.screenIsLocked / screenIsUnlocked [U: names as REMOTE-FULL §4.11 says; MAC_CHECK item 19 checks
+    /// them]. Selector observers with .deliverImmediately (remote-mac-skeptic S1): AppKit suspends distributed
+    /// delivery while the app is not active, and the block-based observer can't opt out. Watched for the app's life
+    /// once the remote is first switched on or restored; the first watch also reads the session's state (S2).
     private func watchScreenLock() {
-        guard lockTokens.isEmpty else { return }
+        guard !watchingLock else { return }
+        watchingLock = true
         let dnc = DistributedNotificationCenter.default()
         let lockedName = Notification.Name("com.apple.screenIsLocked")
         let unlockedName = Notification.Name("com.apple.screenIsUnlocked")
-        let t1 = dnc.addObserver(forName: lockedName, object: nil, queue: .main) { [weak self] _ in
-            self?.screenLockChanged(true)
+        dnc.addObserver(self, selector: #selector(screenDidLock(_:)), name: lockedName, object: nil,
+                        suspensionBehavior: .deliverImmediately)
+        dnc.addObserver(self, selector: #selector(screenDidUnlock(_:)), name: unlockedName, object: nil,
+                        suspensionBehavior: .deliverImmediately)
+        // S2: an app can only become active in an unlocked session (the fail-closed reading below ends there)
+        NotificationCenter.default.addObserver(self, selector: #selector(appDidBecomeActive(_:)),
+                                               name: NSApplication.didBecomeActiveNotification, object: nil)
+        let now: Bool? = Self.sessionScreenLocked()
+        sessionReading = now
+        screenLockChanged(now ?? true)
+    }
+
+    /// What the session dictionary said when the watch began (nil: unreadable). Self-test / diagnostics.
+    private(set) var sessionReading: Bool?
+
+    @objc private func screenDidLock(_ note: Notification) { onMain { $0.screenLockChanged(true) } }
+    @objc private func screenDidUnlock(_ note: Notification) { onMain { $0.screenLockChanged(false) } }
+    @objc private func appDidBecomeActive(_ note: Notification) { onMain { $0.screenLockChanged(false) } }
+
+    /// Distributed notifications come on the main thread [U]; hop if one doesn't.
+    private func onMain(_ f: @escaping (RigBus) -> Void) {
+        if Thread.isMainThread { return f(self) }
+        DispatchQueue.main.async { [weak self] in
+            if let bus = self { f(bus) }
         }
-        let t2 = dnc.addObserver(forName: unlockedName, object: nil, queue: .main) { [weak self] _ in
-            self?.screenLockChanged(false)
-        }
-        lockTokens = [t1, t2]
+    }
+
+    /// S2: the session's screen lock now, from CGSessionCopyCurrentDictionary's "CGSSessionScreenIsLocked" (an
+    /// undocumented key in common use [U]: present and 1 while locked, absent while unlocked; MAC_CHECK item 19
+    /// confirms it). nil when there is no session dictionary (no GUI session): the caller then assumes locked.
+    static func sessionScreenLocked() -> Bool? {
+        guard let raw = CGSessionCopyCurrentDictionary() else { return nil }
+        let dict = raw as NSDictionary
+        guard let value = dict["CGSSessionScreenIsLocked"] as? NSNumber else { return false }
+        return value.boolValue
     }
     #endif
 
