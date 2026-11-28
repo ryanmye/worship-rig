@@ -611,9 +611,11 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
       if (e.cancelable !== false) e.preventDefault();
       if (!e.defaultPrevented) lastTouch = now();
       if (!was) return;
+      // the lift point too: browsers may hold back touchmoves inside their own slop
       var t = e.changedTouches && e.changedTouches[0];
       if (t) {
         var r = el.getBoundingClientRect();
+        if (Math.abs(t.clientX - x0) > MOVE_PX || Math.abs(t.clientY - y0) > MOVE_PX) return;
         if (t.clientX < r.left || t.clientX > r.right || t.clientY < r.top || t.clientY > r.bottom) return;
       }
       if (!el.disabled) fn();
@@ -664,6 +666,18 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     } else if (!pollTimer) {
       drop(pollXhr); // a long poll held across a sleep may be dead: ask again now
       pollXhr = null;
+      poll(true);
+    }
+  }, false);
+
+  // the network is back (Wi-Fi on again): don't wait out the backoff
+  window.addEventListener('online', function () {
+    if (stopped || hasClass($('main'), 'hidden')) return;
+    if (mode === 'ws' && !ws) {
+      reconnectTimer = clearTimer(reconnectTimer);
+      openWs();
+    } else if (mode === 'poll' && pollTimer) {
+      pollTimer = clearTimer(pollTimer);
       poll(true);
     }
   }, false);

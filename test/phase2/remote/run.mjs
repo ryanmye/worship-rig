@@ -163,13 +163,15 @@ if (!host) {
 }
 const origin = host ? `http://127.0.0.1:${host.port}` : '';
 const errors = [];
-async function newPage({ noWebSocket = false, allow401 = false, viewport = { width: 375, height: 667 } } = {}) {
+async function newPage({ noWebSocket = false, allow401 = false, allow = null,
+  viewport = { width: 375, height: 667 } } = {}) {
   const ctx = await browser.newContext({ viewport, hasTouch: true, isMobile: true });
   const page = await ctx.newPage();
   if (noWebSocket) await page.addInitScript(() => { window.WebSocket = undefined; });
   page.on('console', (m) => {
     if (m.type() !== 'error') return;
     if (allow401 && /status of 40[13]/.test(m.text())) return;
+    if (allow && allow.test(m.text())) return;
     errors.push(`${m.text()} @ ${m.location()?.url || '?'}`);
   });
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
@@ -343,6 +345,362 @@ if (host) {
     assert.match(h['content-security-policy'], new RegExp(`connect-src 'self' ws://127\\.0\\.0\\.1:${host.port}`));
     assert.equal(h['cache-control'], 'no-store');
     assert.equal(h['x-frame-options'], 'DENY');
+    await ctx.close();
+  });
+
+  // ---- UI skeptic regressions (B1, S1–S6, N1, N2, N10)
+
+  /** A WebSocket proxy in the page's network: block new sockets, black-hole one, or delay the first auth. */
+  async function wsProxy(page, mode) {
+    mode.sockets = [];
+    await page.routeWebSocket(/\/ws$/, (ws) => {
+      const rec = { ws, blackhole: false, n: mode.sockets.length };
+      mode.sockets.push(rec);
+      if (mode.block) {
+        ws.close({ code: 4999, reason: 'blocked' }).catch(() => {});
+        return;
+      }
+      const server = ws.connectToServer();
+      ws.onMessage((m) => {
+        if (rec.blackhole) return;
+        if (mode.delayAuthMs && rec.n === 0 && /"auth"/.test(m)) {
+          setTimeout(() => { try { server.send(m); } catch { /* closed */ } }, mode.delayAuthMs);
+          return;
+        }
+        server.send(m);
+      });
+      server.onMessage((m) => { if (!rec.blackhole) ws.send(m); });
+      server.onClose((code, reason) => { if (!rec.blackhole) ws.close({ code, reason }).catch(() => {}); });
+    });
+  }
+  async function paired(opts = {}, h = host) {
+    const p = await newPage(opts);
+    if (opts.proxy) await wsProxy(p.page, opts.proxy);
+    const { code } = await h.info();
+    await p.page.goto(`http://127.0.0.1:${h.port}/#p=${code}`);
+    return p;
+  }
+  /** Sample #status every 100 ms until `until()` or `ms`; returns every value seen. */
+  async function watchStatus(page, until, ms) {
+    const seen = [];
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      const st = await textOf(page, 'status');
+      if (seen[seen.length - 1] !== st) seen.push(st);
+      if (await until()) break;
+      await sleep(100);
+    }
+    return seen;
+  }
+  const LONG = 'What A Beautiful Name It Is (Hillsong Worship) – Live Extended Version With Spontaneous Worship';
+
+  await T('B1: a scroll drag that starts on a button sends nothing; a tap still does', async () => {
+    host.state({ current: { id: 'a', name: LONG, key: 'A' }, scene: { n: 0, count: 3, name: 'Verse' } });
+    const { ctx, page } = await paired({ viewport: { width: 320, height: 372 } });
+    await waitText(page, 'snap', 'Verse');
+    const cdp = await ctx.newCDPSession(page);
+    const centre = (id) => page.$eval(`#${id}`, (el) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    });
+    const drag = async (id, dy, steps) => {
+      const b = await centre(id);
+      const pt = (y) => [{ x: b.x, y, id: 1 }];
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(b.y) });
+      for (let i = 1; i <= steps; i++) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(b.y + (dy * i) / steps) });
+        await sleep(16);
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(400);
+    };
+    host.cmds.splice(0);
+    await drag('nextSong', -200, 10); // the skeptic's E3: a 200 px scroll up from "Song ▶"
+    await drag('prevSnap', 15, 3); // a small wobble past the 10 px slop, no scroll
+    await drag('panic', -60, 4);
+    await sleep(300);
+    assert.deepEqual(host.cmds.splice(0), [], 'a drag is a scroll, never a press');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.tap('#nextSong');
+    assert.deepEqual(await host.takeCmds(1), [{ v: 1, type: 'nextSong', via: 'remote' }]);
+    await ctx.close();
+  });
+
+  await T('B1: PANIC on screen without scrolling (320x372, 320x460, 375x553, 568x212), long names, Lock', async () => {
+    for (const locked of [false, true]) {
+      host.state({ current: { id: 'a', name: LONG, key: 'A' }, locked,
+        scene: { n: 0, count: 3, name: 'Bridge (soft, then build to the end)' } });
+      for (const [width, height] of [[320, 372], [320, 460], [375, 553], [568, 212]]) {
+        const { ctx, page } = await paired({ viewport: { width, height } });
+        await waitText(page, 'snap', /^Bridge/);
+        if (locked) await page.waitForFunction(() => !/hidden/.test(document.getElementById('locked').className));
+        const where = `${width}x${height} locked=${locked}`;
+        const r = await page.evaluate(() => {
+          const p = document.getElementById('panic').getBoundingClientRect();
+          const hit = document.elementFromPoint(p.left + p.width / 2, p.top + p.height / 2);
+          const song = document.getElementById('song').getBoundingClientRect();
+          return { top: p.top, bottom: p.bottom, hit: hit && hit.id, songH: song.height };
+        });
+        assert.ok(r.top >= 0 && r.bottom <= height, `${where}: PANIC ${r.top}..${r.bottom} on screen`);
+        assert.equal(r.hit, 'panic', `${where}: nothing covers PANIC`);
+        assert.ok(r.songH <= 66, `${where}: the song name is at most 2 lines (${r.songH} px)`);
+        assert.equal(await textOf(page, 'song'), LONG.slice(0, 80), 'the whole (cut) name is still the text');
+        // scrolled to the end, the last row sits above PANIC's bar, not behind it
+        const last = await page.evaluate(() => {
+          window.scrollTo(0, document.documentElement.scrollHeight);
+          return { drone: document.getElementById('drone').getBoundingClientRect().bottom,
+            bar: document.getElementById('bar').getBoundingClientRect().top };
+        });
+        assert.ok(last.drone <= last.bar + 0.5, `${where}: the drone row clears the bar (${last.drone}, ${last.bar})`);
+        if (width === 320 && height === 372) {
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await page.screenshot({ path: path.join(SHOTS, `remote-320x372${locked ? '-locked' : ''}.png`) });
+        }
+        await ctx.close();
+      }
+    }
+    host.state();
+  });
+
+  await T('N10: with no snapshots the snapshot buttons are disabled and send nothing', async () => {
+    host.state();
+    const { ctx, page } = await paired();
+    await waitText(page, 'song', 'Goodness of God');
+    assert.equal(await page.$eval('#prevSnap', (el) => el.disabled), true);
+    assert.equal(await page.$eval('#nextSnap', (el) => el.disabled), true);
+    host.cmds.splice(0);
+    await page.tap('#nextSnap', { force: true });
+    await page.click('#prevSnap', { force: true });
+    await sleep(300);
+    assert.deepEqual(host.cmds.splice(0), []);
+    await ctx.close();
+  });
+
+  await T('S1: one typed wrong code is sent once, whatever keys follow; Pair sends it again', async () => {
+    const { ctx, page } = await newPage({ allow401: true });
+    let pairs = 0;
+    page.on('request', (r) => { if (r.url().endsWith('/api/pair')) pairs += 1; });
+    await page.goto(origin);
+    const { code } = await host.info();
+    const wrong = code === '000000' ? '000001' : '000000';
+    await page.click('#code');
+    await page.keyboard.type(wrong, { delay: 30 });
+    await waitText(page, 'pairNote', /not right/);
+    for (const k of ['7', 'ArrowLeft', 'Enter', '8', 'Shift', 'Backspace']) {
+      await page.keyboard.press(k);
+      await sleep(150);
+    }
+    await page.keyboard.type(wrong.slice(-1)); // back to the same 6 digits: still not resent
+    await sleep(400);
+    assert.equal(pairs, 1, 'one POST /api/pair');
+    await page.tap('#pairBtn');
+    await waitText(page, 'pairNote', /not right/);
+    await sleep(200);
+    assert.equal(pairs, 2, 'Pair resends');
+    await page.fill('#code', code);
+    await page.waitForFunction(() => !/hidden/.test(document.getElementById('main').className));
+    assert.equal(pairs, 3);
+    await ctx.close();
+  });
+
+  await T('S2 + S6: no state yet: the poll waits (no loop); the Mac\'s page going away: waiting again', async () => {
+    const h2 = await startHost();
+    try {
+      const { ctx, page } = await paired({ noWebSocket: true }, h2);
+      let polls = 0;
+      page.on('request', (r) => { if (r.url().includes('/api/state')) polls += 1; });
+      await waitText(page, 'status', 'Waiting for the Mac…');
+      await sleep(3000);
+      assert.ok(polls <= 2, `${polls} /api/state requests in 3 s (was 63)`);
+      h2.state();
+      await waitText(page, 'song', 'Goodness of God');
+      await waitText(page, 'status', 'Connected (slow mode)');
+      // S6: the Mac's page reloads (rig_remote_clear_state): not "Connected" with a stale song
+      h2.send('clear');
+      await waitText(page, 'status', 'Waiting for the Mac…');
+      assert.equal(await textOf(page, 'song'), '—');
+      assert.equal(await page.$eval('#nextSong', (el) => el.disabled), true);
+      polls = 0;
+      await sleep(1500);
+      assert.ok(polls <= 1, `${polls} polls while not ready`);
+      h2.state();
+      await waitText(page, 'song', 'Goodness of God');
+      await ctx.close();
+      // and over the WebSocket
+      const b = await paired({}, h2);
+      await waitText(b.page, 'status', 'Connected');
+      h2.send('clear');
+      await waitText(b.page, 'status', 'Waiting for the Mac…');
+      await b.ctx.close();
+    } finally {
+      h2.stop();
+    }
+  });
+
+  await T('S3: a black-holed WebSocket stops reading "Connected" and reconnects', async () => {
+    const proxy = {};
+    const { ctx, page } = await paired({ proxy });
+    await waitText(page, 'status', 'Connected');
+    proxy.sockets[0].blackhole = true; // Wi-Fi gone silently: no FIN, no RST
+    const t0 = Date.now();
+    host.state({ current: { id: 'z', name: 'New Song', key: 'G' } });
+    const seen = await watchStatus(page, async () => (await textOf(page, 'song')) === 'New Song', 40000);
+    const took = Date.now() - t0;
+    assert.ok(seen.includes('Reconnecting…'), `status went ${JSON.stringify(seen)}`);
+    assert.equal(await textOf(page, 'song'), 'New Song', 'a new socket brought the change');
+    assert.ok(took < 32000, `noticed and reconnected in ${took} ms`);
+    await waitText(page, 'status', 'Connected');
+    assert.ok(proxy.sockets.length >= 2);
+    await ctx.close();
+    host.state();
+  });
+
+  await T('S3: a command nobody answers is retried with the same id, and the status turns red', async () => {
+    const { ctx, page } = await paired({ noWebSocket: true });
+    await waitText(page, 'status', 'Connected (slow mode)');
+    const bodies = [];
+    let hang = true;
+    await page.route('**/api/cmd', (route) => {
+      bodies.push(JSON.parse(route.request().postData()));
+      if (hang) return; // never answered (no RST)
+      route.continue();
+    });
+    host.cmds.splice(0);
+    await page.tap('#panic');
+    await waitText(page, 'status', 'Reconnecting…', 12000);
+    await sleep(1000);
+    assert.ok(bodies.length >= 2, `${bodies.length} tries`);
+    assert.equal(new Set(bodies.map((b) => b.id)).size, 1, 'the same id every time');
+    hang = false;
+    assert.deepEqual(await host.takeCmds(1, 12000), [{ v: 1, type: 'panic', via: 'remote' }]);
+    await page.unroute('**/api/cmd');
+    await waitText(page, 'status', 'Connected (slow mode)', 15000);
+    await ctx.close();
+  });
+
+  await T('S4: a WebSocket blip: back to green at once, and back on the WebSocket within ~30 s', async () => {
+    const proxy = {};
+    const { ctx, page } = await paired({ proxy });
+    await waitText(page, 'status', 'Connected');
+    proxy.block = true;
+    await proxy.sockets[0].ws.close({ code: 4999, reason: 'drop' });
+    await sleep(4500);
+    proxy.block = false;
+    // HTTP worked all along, so the page may poll meanwhile, but the status is right again soon
+    await waitText(page, 'status', /^Connected/, 6000);
+    const n = proxy.sockets.length;
+    await waitText(page, 'status', 'Connected', 40000); // the WebSocket again, not "slow mode" for good
+    assert.ok(proxy.sockets.length > n || n >= 2, 'it tried the WebSocket again');
+    const t0 = Date.now();
+    host.state({ current: { id: 'q', name: 'Pushed', key: 'D' } });
+    await waitText(page, 'song', 'Pushed');
+    assert.ok(Date.now() - t0 < 1000);
+    await ctx.close();
+    host.state();
+  });
+
+  await T('S4: Wi-Fi off for a few seconds: back on the WebSocket and green at once, never stuck polling', async () => {
+    // the stand-in for a refused socket (port 9) is outside the CSP: it fails before opening, as a dead network does
+    const { ctx, page } = await newPage({ allow: /ERR_INTERNET_DISCONNECTED|WebSocket connection to|violates the/ });
+    await page.addInitScript(() => {
+      const Real = window.WebSocket;
+      window.__wsDown = false;
+      window.__socks = [];
+      window.WebSocket = function (url) {
+        const s = new Real(window.__wsDown ? 'ws://127.0.0.1:9/' : url); // refused: never opens
+        window.__socks.push(s);
+        return s;
+      };
+      window.WebSocket.prototype = Real.prototype;
+    });
+    const { code } = await host.info();
+    await page.goto(`${origin}/#p=${code}`);
+    await waitText(page, 'status', 'Connected');
+    await page.route('**/api/**', (r) => r.abort('internetdisconnected'));
+    await page.evaluate(() => {
+      window.__wsDown = true;
+      window.__socks.forEach((s) => s.close());
+    });
+    const seen = await watchStatus(page, async () => false, 4500);
+    await page.evaluate(() => { window.__wsDown = false; });
+    await page.unroute('**/api/**');
+    const t0 = Date.now();
+    seen.push(...await watchStatus(page, async () => (await textOf(page, 'status')) === 'Connected', 10000));
+    assert.equal(await textOf(page, 'status'), 'Connected', `status went ${JSON.stringify(seen)}`);
+    assert.ok(Date.now() - t0 < 7000, `green ${Date.now() - t0} ms after the network came back`);
+    assert.ok(!seen.some((x) => /slow mode/.test(x)), 'never fell back to polling for a network outage');
+    assert.ok(seen.includes('Reconnecting…'));
+    await ctx.close();
+  });
+
+  await T('S5: a WebSocket auth slower than the Mac allows: 4002, the page reconnects (not "pair again")', async () => {
+    const h3 = await startHost(['--ws-auth-ms', '400']);
+    try {
+      h3.state();
+      const proxy = { delayAuthMs: 700 };
+      const { ctx, page } = await paired({ proxy }, h3);
+      await waitText(page, 'song', 'Goodness of God');
+      await waitText(page, 'status', 'Connected', 8000);
+      assert.equal(await visible(page, 'pair'), false);
+      assert.ok(proxy.sockets.length >= 2, 'a second socket');
+      await ctx.close();
+    } finally {
+      h3.stop();
+    }
+  });
+
+  await T('N1: PANIC right after a burst of taps reaches the Mac; a 429 is retried with the same id', async () => {
+    host.state({ scene: { n: 0, count: 3, name: 'Verse' } });
+    for (const noWebSocket of [false, true]) {
+      // a burst over HTTP opens more than 4 connections: the server resets the oldest (retried, same id)
+      const allow = /status of 429|ERR_CONNECTION_RESET|ERR_SOCKET_NOT_CONN/;
+      const { ctx, page } = await paired({ noWebSocket, allow });
+      await waitText(page, 'status', /^Connected/);
+      await sleep(2200); // a full bucket
+      host.cmds.splice(0);
+      await page.evaluate(() => {
+        const click = (el) => el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        for (let i = 0; i < 24; i++) click(document.getElementById('nextSnap'));
+        click(document.getElementById('panic'));
+      });
+      const t0 = Date.now();
+      while (!host.cmds.some((c) => c.type === 'panic') && Date.now() - t0 < 3000) await sleep(20);
+      const took = Date.now() - t0;
+      assert.ok(host.cmds.some((c) => c.type === 'panic'), `PANIC arrived (${noWebSocket ? 'poll' : 'ws'})`);
+      assert.ok(took < 800, `PANIC took ${took} ms (was 1521 over the WebSocket)`);
+      await ctx.close();
+    }
+    // the per-IP limit (or anything else) answers PANIC 429: the page tries the same id again shortly
+    const { ctx, page } = await paired({ noWebSocket: true, allow: /status of 429/ });
+    await waitText(page, 'status', /^Connected/);
+    const ids = [];
+    await page.route('**/api/cmd', (route) => {
+      const b = JSON.parse(route.request().postData());
+      ids.push(b.id);
+      if (ids.length === 1) {
+        return route.fulfill({ status: 429, contentType: 'application/json', headers: { 'Retry-After': '1' },
+          body: '{"error":"rate-limited"}' });
+      }
+      return route.continue();
+    });
+    host.cmds.splice(0);
+    await page.tap('#panic');
+    assert.deepEqual(await host.takeCmds(1, 3000), [{ v: 1, type: 'panic', via: 'remote' }]);
+    assert.equal(ids.length, 2);
+    assert.equal(ids[0], ids[1], 'the same id');
+    await ctx.close();
+    host.state();
+  });
+
+  await T('N2: the QR link opened in a tab already on the pair screen pairs, and the code leaves the URL', async () => {
+    const { ctx, page } = await newPage();
+    await page.goto(origin);
+    assert.equal(await visible(page, 'pair'), true);
+    const { code } = await host.info();
+    await page.goto(`${origin}/#p=${code}`); // fragment-only: no reload, only hashchange
+    await page.waitForFunction(() => !/hidden/.test(document.getElementById('main').className));
+    assert.equal(new URL(page.url()).hash, '');
+    await waitText(page, 'song', 'Goodness of God');
     await ctx.close();
   });
 
