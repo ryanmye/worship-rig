@@ -471,7 +471,8 @@ Total [E]: N1 2.0 + N0 1.5 + N10 1.0 + N2 2.0 + N3 1.5 + N5 1.5 + N4 1.5 + N8 1.
   WorshipRigApp.swift change. Close-to-hide is SwiftUI's close (the web view lives on in RigHost; reopening takes it),
   not orderOut; the Dock icon goes only while the window is closed. Hidden-page throttling (finding 9): commands by
   evaluateJavaScript, the trailing state pulled by a shell pump (`__rigShell.busPump`, controller
-  `publishState({immediate})` now flushes a held send), RigPower `menubar` adds `.latencyCritical` while on. The menu's
+  `publishState({immediate})` now flushes a held send), RigPower `menubar` adds `.latencyCritical` while the popover
+  or the menu is open or a command's pumps are due (n7-skeptic N8). The menu's
   memory line is the app process only. Also `getLoginItem` (Settings reads `openAtLogin`) and Rig › Show Worship Rig /
   Open menu-bar panel. Swift unbuilt until CI mac-check.
 

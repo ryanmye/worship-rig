@@ -72,7 +72,9 @@ final class RigAppDelegate: NSObject, NSApplicationDelegate {
             // Cancel after the last window closed (the red button while recording): bring the window back, as 1.x
             // kept it open (the page never went away: RigHost owns the web view). S2: the web view may still sit in
             // the closed window, so ask RigApp, not `webView.window == nil`
-            if !outcome.proceed && host.app.mainWindowIsGone() { self.openMain?() }
+            // n7-skeptic N4: in menu-bar mode a closed window was hidden to the menu bar on purpose (a Quit from the
+            // status menu, then Cancel): it stays hidden, as 1.x
+            if !outcome.proceed && host.app.mainWindowIsGone() && !host.menuBar.on { self.openMain?() }
         }
         return .terminateLater
     }

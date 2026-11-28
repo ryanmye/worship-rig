@@ -9,6 +9,7 @@ import { createController, MENU_BAR_MAX_MODES, MENU_BAR_FALLBACK_MODES } from '.
 import { DEFAULT_SETTINGS, DEVICE_LOCAL_SETTINGS, memoryStorage, STORAGE_KEY } from '../../../app/js/store.js';
 import { MidiInput } from '../../../app/js/midi.js';
 import { makeStore, fakeEngine, fakeTimers, fakeDoc, tick } from './helpers.mjs';
+import { loadShell } from '../../unit/native-shell/fake-shell.mjs';
 
 // ---- fakes ------------------------------------------------------------------------------------------------------
 /** In-process BroadcastChannel stand-in: every instance on a name gets every other instance's messages (async). */
@@ -560,27 +561,39 @@ test('controller: publishes on every relevant change, throttled by the bus (≤ 
   ctl.dispose();
 });
 
-test('controller: publishState({immediate}) flushes a held trailing send, and re-sends nothing (lane N7 pump)',
-  async () => {
-    const BC = fakeBroadcast();
-    const clk = clock();
-    const { store, ctl, bus } = await setup({ BC, clk });
-    clk.advance(1000);
-    const id = store.currentSong().id;
-    store.set(`songs.${id}.patch.fx.master.volume`, 0.25); // leading edge: sent at once
-    await tick();
-    store.set(`songs.${id}.patch.fx.master.volume`, 0.5); // inside the window: held for the timer
-    await tick();
-    const held = bus.sent;
-    assert.equal(bus.lastState.master, 0.5);
-    ctl.publishState({ immediate: true }); // the shell's pump, before the (throttled) timer fires
-    assert.equal(bus.sent, held + 1, 'the held state went out now');
-    ctl.publishState({ immediate: true });
-    clk.advance(1000);
-    await settle();
-    assert.equal(bus.sent, held + 1, 'nothing pending, nothing changed: no send');
-    ctl.dispose();
-  });
+test('controller: the shell\'s pump (native-shell 90-menubar.js busPump) flushes a held trailing send, and re-sends '
+  + 'nothing (lane N7, n7-skeptic S1)', async () => {
+  const BC = fakeBroadcast();
+  const clk = clock();
+  const { store, ctl, bus } = await setup({ BC, clk });
+  // the real document-start script; its busPump calls this controller (another realm: a plain call)
+  const { win } = loadShell({ handlers: {} });
+  win.__rig = { controller: ctl };
+  const seen = [];
+  const spy = ctl.publishState;
+  ctl.publishState = (o) => {
+    seen.push(JSON.parse(JSON.stringify(o)));
+    return spy(o);
+  };
+  clk.advance(1000);
+  const id = store.currentSong().id;
+  store.set(`songs.${id}.patch.fx.master.volume`, 0.25); // leading edge: sent at once
+  await tick();
+  store.set(`songs.${id}.patch.fx.master.volume`, 0.5); // inside the window: held for the timer
+  await tick();
+  const held = bus.sent;
+  assert.equal(bus.lastState.master, 0.5);
+  seen.length = 0;
+  assert.equal(win.__rigShell.busPump(), true); // before the (throttled) page timer fires
+  assert.deepEqual(seen, [{ immediate: true }], 'the call the shell makes');
+  assert.equal(bus.sent, held + 1, 'the held state went out now');
+  for (let i = 0; i < 4; i++) win.__rigShell.busPump(); // the popover's 250 ms pump on an unchanged state
+  clk.advance(1000);
+  await settle();
+  assert.equal(bus.sent, held + 1, 'nothing pending, nothing changed: no send');
+  ctl.publishState = spy;
+  ctl.dispose();
+});
 
 test('controller: hello → an immediate state even before anything changed', async () => {
   const BC = fakeBroadcast();

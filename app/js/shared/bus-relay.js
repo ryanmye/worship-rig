@@ -57,7 +57,7 @@ export const checkBusState = (text) => check(text, RELAY_STATE_MAX, stateError);
 export const checkBusCommand = (text) => check(text, RELAY_COMMAND_MAX, commandError);
 
 /**
- * A subscriber's seq filter (preload.js miniSubscribe; the popover polyfill app/js/native-shell/mini/00-mini.js):
+ * A subscriber's seq filter (preload.js miniSubscribe; the popover polyfill app/js/native-mini/00-mini.js):
  * `cb(json)` only for a seq newer than the last one taken.
  * @param {(json:string) => void} cb
  * @returns {(json:string, seq:number) => boolean} true when delivered

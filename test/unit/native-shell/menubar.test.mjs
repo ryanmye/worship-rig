@@ -11,6 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { ROOT, loadShell, loadMini, fakeHandler, plain, miniFiles, MINI_DIR } from './fake-shell.mjs';
 import {
   checkBusState, checkBusCommand, createRelay, createSeqFilter, RELAY_STATE_MAX, RELAY_COMMAND_MAX,
@@ -225,7 +226,7 @@ test('90-menubar.js: the Mac members; non-booleans refused before Swift; onMenuB
     const calls = [];
     win.__rig = { controller: { publishState: (o) => calls.push(plain(o)) } };
     assert.equal(win.__rigShell.busPump(), true);
-    assert.deepEqual(calls, [{ force: true, immediate: true }]);
+    assert.deepEqual(calls, [{ immediate: true }], 'n7-skeptic S1: not force (the flush branch runs)');
     win.__rig.controller.publishState = () => { throw new Error('boom'); };
     assert.equal(win.__rigShell.busPump(), false);
     const ipad = loadShell({ config: { platform: 'ipados' } });
@@ -325,4 +326,69 @@ test('the Swift twins (as text): caps from rig_bus, via refused, dedupe, push wh
   // the pump timings the docs give
   assert.match(mb, /static let pumpEvery: TimeInterval = 0\.25/);
   assert.match(mb, /static let pumpAfterCommand: \[TimeInterval\] = \[0\.05, 0\.3\]/);
+});
+
+// n7-skeptic S2: RigMenuBar.trayIsHidden is 1.x tray-visibility.js's rule in AppKit coordinates. A JS twin of the
+// Swift (the lines checked below) against 1.x on a grid of frames and two screens, and the self-test's fixture table
+// (RigSelfTest stepMenuBarTray) against 1.x's answers.
+const require = createRequire(import.meta.url);
+const { trayIsHidden: trayV1 } = require(path.join(ROOT, 'tray-visibility.js'));
+const SCREENS = [{ x: 0, y: 0, w: 1512, h: 982 }, { x: 1512, y: 0, w: 1920, h: 1080 }]; // main first, AppKit
+const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x))
+  * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+/** The screen a frame belongs to: most overlap, else the main one (Electron screen.getDisplayMatching, roughly). */
+const matching = (f) => SCREENS.reduce((best, s) => (overlap(s, f) > overlap(best, f) ? s : best), SCREENS[0]);
+function swiftTwin(f) {
+  if (!f || !(f.w > 0) || !(f.h > 0)) return true;
+  const main = SCREENS[0];
+  let best = null;
+  let bestArea = 0;
+  for (const sc of SCREENS) {
+    const a = overlap(sc, f);
+    if (a > bestArea) { bestArea = a; best = sc; }
+  }
+  const d = best || main;
+  const topY = main.y + main.h - (f.y + f.h);
+  if (f.x <= 0 && topY <= 0 && f.x <= d.x) return true;
+  return f.y + f.h <= d.y || f.x + f.w <= d.x;
+}
+const P = SCREENS[0].h;
+const v1 = (f) => {
+  if (!f) return trayV1(null, null);
+  const d = matching(f);
+  return trayV1({ x: f.x, y: P - (f.y + f.h), width: f.w, height: f.h },
+    { x: d.x, y: P - (d.y + d.h), width: d.w, height: d.h });
+};
+
+test('trayIsHidden (n7-skeptic S2): the Swift rule is 1.x\'s, slid-up menu bars included', () => {
+  const src = swift('RigMenuBar.swift');
+  for (const line of ['let topY: CGFloat = main.maxY - f.maxY',
+    'if f.minX <= 0 && topY <= 0 && f.minX <= d.minX { return true }', 'let below: Bool = f.maxY <= d.minY',
+    'let left: Bool = f.maxX <= d.minX', 'guard let f = frame, f.width > 0, f.height > 0 else { return true }']) {
+    assert.ok(src.includes(line), `RigMenuBar.swift: ${line}`);
+  }
+  let n = 0;
+  for (const x of [-200, -38, 0, 1, 600, 1300, 1490, 1512, 2000, 3400, 3500]) {
+    for (const y of [-100, -24, 0, 400, 958, 960, 982, 1000, 1056, 1080, 1200]) {
+      for (const [w, h] of [[38, 24], [0, 24], [38, 0]]) {
+        const f = { x, y, w, h };
+        assert.equal(swiftTwin(f), v1(f), `frame ${JSON.stringify(f)}`);
+        n++;
+      }
+    }
+  }
+  assert.ok(n > 300);
+  assert.equal(swiftTwin(null), true);
+  // the self-test's fixtures: every expectation is 1.x's answer
+  const st = swift('RigSelfTest.swift');
+  const body = st.slice(st.indexOf('private func stepMenuBarTray()'), st.indexOf('private func stepMenuBarHidden()'));
+  const re = /\((nil|NSRect\(x: (-?\d+), y: (-?\d+), width: (\d+), height: (\d+)\)), (true|false), "([^"]+)"\)/g;
+  const rows = [...body.matchAll(re)];
+  assert.ok(rows.length >= 9, `${rows.length} fixture rows`);
+  assert.ok(rows.some((r) => /slid up/.test(r[7])), 'an auto-hidden / full-screen menu bar frame is pinned');
+  for (const r of rows) {
+    const f = r[1] === 'nil' ? null : { x: +r[2], y: +r[3], w: +r[4], h: +r[5] };
+    assert.equal(r[6] === 'true', v1(f), `fixture "${r[7]}"`);
+    assert.equal(r[6] === 'true', swiftTwin(f), `fixture "${r[7]}" (twin)`);
+  }
 });

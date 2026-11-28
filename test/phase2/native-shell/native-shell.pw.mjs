@@ -105,8 +105,12 @@ function fakeShell(info) {
     getMenuBarState: () => ({ ...window.__shell.menuBar }),
     setLoginItem: (b) => {
       window.__shell.mb.push(['setLoginItem', b.on]);
+      if (b.on && window.__shell.needsApproval) { // SMAppService .requiresApproval (n7-skeptic N10)
+        window.__shell.menuBar.loginItem = false;
+        return { ...window.__shell.menuBar, loginItemStatus: 'requiresApproval' };
+      }
       window.__shell.menuBar.loginItem = b.on;
-      return { ...window.__shell.menuBar };
+      return { ...window.__shell.menuBar, loginItemStatus: b.on ? 'enabled' : 'notRegistered' };
     },
     getLoginItem: () => {
       window.__shell.mb.push(['getLoginItem']);
@@ -259,6 +263,13 @@ test('native Mac app: flags, merged __rigShell, Settings without Chrome wording,
           assert.equal(await a.ev(() => window.__rig.store.get().settings.menuBarMode), true);
           await a.page.click('#view-settings [data-testid="setting-mb-login"]');
           await a.until(() => window.__shell.mb.some((c) => c[0] === 'setLoginItem' && c[1] === false));
+          // n7-skeptic N10: macOS wants the user's OK: the switch stays off and Settings says where to allow it
+          await a.ev(() => { window.__shell.needsApproval = true; });
+          await a.page.click('#view-settings [data-testid="setting-mb-login"]');
+          await a.until(() => [...document.querySelectorAll('.toast')].some((x) => /Allow Worship Rig in System/
+            .test(x.textContent)));
+          await a.until(() => document.querySelector('#view-settings [data-testid="setting-mb-login"]')
+            .getAttribute('aria-pressed') === 'false');
           // the shell's window events in menu-bar mode reach the controller (low-resource while hidden)
           await a.ev(() => window.__rigShell.menu('windowHidden'));
           await a.until(() => window.__rig.controller.status.lowResource === true);

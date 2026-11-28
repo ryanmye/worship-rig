@@ -43,6 +43,9 @@ final class RigApp: NSObject, RigShellFeature {
     private(set) var visible = true
     /// N7: every change (menu-bar mode also sends the windowShown / windowHidden menu ids, as 1.x did).
     var onVisibility: ((Bool) -> Void)?
+    /// N7 (n7-skeptic N3): the main window is closing (willClose), whatever its visibility was: menu-bar mode's
+    /// backup on close and the Dock icon hang off this, not off a visibility change.
+    var onClose: (() -> Void)?
     /// Non-nil: the recording question is answered with this instead of an alert (self-test).
     var autoAnswer: Bool?
     private var tokens: [NSObjectProtocol] = []
@@ -127,7 +130,9 @@ final class RigApp: NSObject, RigShellFeature {
             guard w === mine else { return } // an alert, a panel, the popover (N7): not the main window
             if note.name == NSWindow.willCloseNotification {
                 closedWindow = w
-                return setVisible(false)
+                setVisible(false)
+                onClose?()
+                return
             }
         }
         scheduleRecheck()

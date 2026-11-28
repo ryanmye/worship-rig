@@ -17,8 +17,11 @@
 //     trailing edge that bus.js holds back for its 250 ms throttle is pulled by the shell's pump
 //     (__rigShell.busPump → controller.publishState({immediate}) → bus.flush): 50 ms and 300 ms after every local
 //     command, and every 250 ms while the popover or the status menu is open, on this process's run loop;
-//   - RigPower's `menubar` reason (activity with .latencyCritical) keeps this process's own timers unbunched while
-//     the mode is on.
+//   - RigPower's `menubar` reason (.latencyCritical on the app's activity) is held only while the popover or the
+//     status menu is open, or a command's pumps are still due (n7-skeptic N8): those are the moments this process's
+//     own timers carry the state; the rest of the time nothing here runs on a timer, and the page's hidden-state
+//     throttling is WebKit's, which no activity of this process reaches (CI: 6 of 20 ticks under the self-test's own
+//     .latencyCritical activity).
 // The self-test step `menubar-hidden` measures exactly this with the main window ordered out.
 //
 // The window. SwiftUI owns the main window and its delegate, so "close hides" is done the SwiftUI way: the window
@@ -26,23 +29,29 @@
 // (RigAppDelegate.keepsRunningWithoutWindow), the page and its web view live on in RigHost (audio is native), and
 // Open Worship Rig / a Dock click / a second launch open a new window that takes the same web view (N5's openWindow
 // path). The Dock icon goes while the window is closed (NSApp activation policy .accessory) and comes back with it.
-// Closing still writes a library backup (1.x hideMainToMenuBar, M5). Quit from the status menu is NSApp.terminate:
-// N5's quit path (recording question, last backup).
+// Closing still writes a library backup (1.x hideMainToMenuBar, M5), from RigApp's willClose hook (onClose), not from
+// a visibility change: a window already counted hidden when it closes still gets it (n7-skeptic N3). Quit from the
+// status menu is NSApp.terminate: N5's quit path (recording question, last backup); its Cancel leaves a window that
+// was closed to the menu bar closed (N4).
 //
 // The popover: an NSPopover (320×440, transient: an outside click closes it, as 1.x's hide on blur) under the status
 // item, holding a SECOND WKWebView on rig://app/mini.html with the main view's website data store (localStorage:
-// the theme mirror) and scheme handler, inactiveSchedulingPolicy .none, and a user content controller of its own:
-// the native-mini script and a `rigShell` router that answers only the popover's four methods. It has no `rig`
-// handler, so it cannot reach the core. Created on first use, then kept (hidden) until the mode goes off.
+// the theme mirror) and scheme handler, inactiveSchedulingPolicy .throttle (n7-skeptic N7: 1.x let the hidden
+// popover throttle; a shown one is never inactive), and a user content controller of its own: the native-mini
+// script and a `rigShell` router that answers only the popover's four methods, only to rig://app (N9). It has no
+// `rig` handler, so it cannot reach the core. Created on first use, then kept (hidden) until the mode goes off; one
+// opened with the mode off (Rig › Open menu-bar panel) is dropped when it closes (N6). The status menu is rebuilt
+// only while the mode is on and never while it is open (N5: a change waits for menuDidClose).
 // popoverShown / popoverHidden go to the main page as menu ids (status only, lowres2-critic R2), never as
 // windowShown / rig:window-visible.
 //
 // Tray hidden (L-30): a full menu bar gives the item no slot; macOS parks it off the bar. trayIsHidden(frame,
-// screens) decides from the button's window frame (none, empty, at the screen's left edge, not at the top of a
-// screen, or the item not visible); checked 0.5 s and 3 s after creation, on screen changes, on app activation and on
-// every state change, and sent as trayHidden / trayShown only when a change holds for 1 s. While hidden, the popover
-// opens at the top right of the screen under the pointer (an invisible 1 pt anchor window), and the Rig menu's Show
-// Worship Rig / Open menu-bar panel stay the way back.
+// screens) is 1.x tray-visibility.js's rule in AppKit coordinates (none or empty, parked at the main screen's top
+// left, below or left of its screen; n7-skeptic S2: an auto-hidden or full-screen menu bar, with the item above the
+// screen's top, is not hidden), or the item not visible; checked 0.5 s and 3 s after creation, on screen changes, on
+// app activation and on every state change, and sent as trayHidden / trayShown only when a change holds for 1 s.
+// While hidden, the popover opens at the top right of the screen under the pointer (an invisible 1 pt anchor
+// window), and the Rig menu's Show Worship Rig / Open menu-bar panel stay the way back.
 // Main thread only.
 #if os(macOS)
 import AppKit
@@ -95,6 +104,12 @@ final class RigMenuBar: NSObject, RigShellFeature, NSPopoverDelegate, NSMenuDele
     private var trayCheck: DispatchWorkItem?
     private var trayTimers: [DispatchWorkItem] = []
     private var holdsPower = false
+    /// Pumps scheduled after local commands and not yet run (they hold the `menubar` power reason, N8).
+    private var pumpsDue = 0
+    /// A state change arrived while the status menu was open: rebuilt when it closes (n7-skeptic N5).
+    private var menuDirty = false
+    /// Self-test only: false stops the pump, the negative control of `menubar-hidden`.
+    var pumpEnabled = true
     private var dockRegular: Bool?
     private var windowAttached = false
     private var startHiddenDone = false
@@ -119,12 +134,12 @@ final class RigMenuBar: NSObject, RigShellFeature, NSPopoverDelegate, NSMenuDele
         host.bus.onOpenMain = { [weak self] in self?.showMain() }
         host.bus.afterLocalCommand = { [weak self] in self?.pumpSoon() }
         host.app.onVisibility = { [weak self] v in self?.visibilityChanged(v) }
+        host.app.onClose = { [weak self] in self?.mainWindowClosing() }
         RigAppDelegate.keepsRunningWithoutWindow = { [weak self] in self?.on ?? false }
         let nc = NotificationCenter.default
         for n in [NSApplication.didChangeScreenParametersNotification, NSApplication.didBecomeActiveNotification] {
             tokens.append(nc.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in self?.checkTray() })
         }
-        rebuildMenu(force: true)
         // the status item before the page boots (1.x: rig-shell.json); the page's setMenuBarMode confirms it. On the
         // next turn: RigHost may be created while NSApplication is still launching (SwiftUI's @StateObject) [U]
         if persist, UserDefaults.standard.bool(forKey: Self.modeKey) {
@@ -166,7 +181,6 @@ final class RigMenuBar: NSObject, RigShellFeature, NSPopoverDelegate, NSMenuDele
     func apply(_ next: Bool) {
         if next != on, persist { UserDefaults.standard.set(next, forKey: Self.modeKey) }
         on = next
-        setPowerHeld(next)
         if next {
             ensureStatusItem()
             rebuildMenu(force: true)
@@ -176,15 +190,21 @@ final class RigMenuBar: NSObject, RigShellFeature, NSPopoverDelegate, NSMenuDele
         } else {
             removeStatusItem()
             dropPopover()
+            menuDirty = false
             // never leave a closed window without a way back (1.x)
             if managesApp, windowAttached, host?.app.mainWindowClosed() == true { showMain() } else { updateDock() }
             sendWindowEvent("windowFollowDocument", force: true)
         }
         host?.app.resendVisible()
+        updatePower()
         notifyState()
     }
 
-    private func setPowerHeld(_ v: Bool) {
+    /// RigPower `menubar` (n7-skeptic N8): only while this process's clock carries the state, i.e. the popover or the
+    /// status menu is open or a command's pumps are due. Not for the mode's whole life: then nothing here is on a
+    /// timer, and a hidden page's throttling is WebKit's (no activity of ours reaches the WebContent process).
+    private func updatePower() {
+        let v = miniShown || menuOpen || pumpsDue > 0
         guard v != holdsPower else { return }
         holdsPower = v
         if v { RigPower.shared.take(.menubar) } else { RigPower.shared.release(.menubar) }
@@ -232,8 +252,14 @@ final class RigMenuBar: NSObject, RigShellFeature, NSPopoverDelegate, NSMenuDele
         sendWindowEvent(v ? "windowShown" : "windowHidden", force: false)
         guard on else { return }
         updateDock()
-        if !v, managesApp, host?.app.mainWindowClosed() == true { backupOnClose() }
         notifyState()
+    }
+
+    /// RigApp's willClose for the main window (n7-skeptic N3: whatever its visibility was before).
+    private func mainWindowClosing() {
+        guard on, managesApp else { return }
+        backupOnClose()
+        updateDock()
     }
 
     /// 1.x hideMainToMenuBar: closing in menu-bar mode still writes the library backup a real close would (M5).
@@ -307,7 +333,8 @@ final class RigMenuBar: NSObject, RigShellFeature, NSPopoverDelegate, NSMenuDele
     private func busState(_ json: String, _ seq: Int) {
         if let d = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] { lastState = d }
         pushToMini()
-        rebuildMenu(force: false)
+        guard on else { return } // 1.x refreshTrayMenu: no menu without the mode (apply(true) builds it)
+        if menuOpen { menuDirty = true } else { rebuildMenu(force: false) } // never while it tracks (N5)
     }
 
     /// bus-relay.js toMini: the newest state, once, to a popover on screen.
@@ -323,19 +350,28 @@ final class RigMenuBar: NSObject, RigShellFeature, NSPopoverDelegate, NSMenuDele
 
     /// One pump: the main page publishes now whatever bus.js still holds back (90-menubar.js busPump).
     func pump() {
+        guard pumpEnabled else { return }
         host?.webView.evaluateJavaScript(
             "window.__rigShell && window.__rigShell.busPump && window.__rigShell.busPump()", completionHandler: nil)
     }
 
     private func pumpSoon() {
         for d in Self.pumpAfterCommand {
-            DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in self?.pump() }
+            pumpsDue += 1
+            DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in
+                guard let self else { return }
+                self.pump()
+                self.pumpsDue -= 1
+                self.updatePower()
+            }
         }
+        updatePower()
     }
 
-    /// The 250 ms pump runs while the popover or the status menu is open, in .common mode (menu tracking).
+    /// The 250 ms pump runs while the popover is open, in .common mode. Not for the status menu: it is not rebuilt
+    /// while open (N5); a click on it pumps through pumpSoon.
     private func updatePumpTimer() {
-        let want = miniShown || menuOpen
+        let want = miniShown
         if want && pumpTimer == nil {
             pump()
             let t = Timer(timeInterval: Self.pumpEvery, repeats: true) { [weak self] _ in self?.pump() }
@@ -428,21 +464,25 @@ final class RigMenuBar: NSObject, RigShellFeature, NSPopoverDelegate, NSMenuDele
         item.menu = nil
     }
 
-    /// One line of a name for the menu (main.js oneLine).
+    /// One line of a name for the menu (main.js oneLine: a run of C0 controls or DEL becomes one space, trimmed, at
+    /// most `max`). By grapheme cluster (n7-skeptic N2): an emoji family or a combining mark is never cut or split, and
+    /// only C0 / DEL count (CharacterSet.controlCharacters would also take ZWJ and the soft hyphen, Cf).
     static func oneLine(_ s: Any?, max: Int = 80) -> String {
         let text = (s as? String) ?? ""
-        var out = String.UnicodeScalarView()
+        var out = ""
         var inRun = false
-        for u in text.unicodeScalars {
-            if CharacterSet.controlCharacters.contains(u) {
-                if !inRun { out.append(" ") } // a run of control characters becomes one space
+        for ch in text {
+            let control: Bool = ch.unicodeScalars.allSatisfy { $0.value < 0x20 || $0.value == 0x7f }
+            if control {
+                if !inRun { out.append(" ") }
                 inRun = true
             } else {
-                out.append(u)
+                out.append(ch)
                 inRun = false
             }
         }
-        return String(String(out).trimmingCharacters(in: .whitespaces).prefix(max))
+        let trimmed: String = out.trimmingCharacters(in: .whitespaces)
+        return String(trimmed.prefix(max))
     }
 
     /// main.js modeLabel: "Name  (D)".
@@ -479,8 +519,12 @@ final class RigMenuBar: NSObject, RigShellFeature, NSPopoverDelegate, NSMenuDele
             return "\(m["id"] ?? "")|\(m["name"] ?? "")|\(m["key"] ?? "")"
         }
         let low = (s?["lowResource"] as? Bool) == true
-        let key = s == nil ? "none|\(memory)"
-            : ([brief(cur)] + modes.map { brief($0) } + ["\(low)", "\(memory)"]).joined(separator: "\n")
+        // n7-skeptic N1 / compile risk 1: built in steps, no operator chain over a closure
+        var parts: [String] = [s == nil ? "none" : brief(cur)]
+        for m in modes { parts.append(brief(m)) }
+        parts.append(low ? "low" : "full")
+        parts.append(String(memory))
+        let key: String = parts.joined(separator: "\n")
         if !force && key == menuKey { return }
         menuKey = key
         let ready = s != nil
@@ -541,26 +585,48 @@ final class RigMenuBar: NSObject, RigShellFeature, NSPopoverDelegate, NSMenuDele
 
     func menuWillOpen(_ menu: NSMenu) {
         menuOpen = true
-        updatePumpTimer()
+        updatePower()
     }
 
     func menuDidClose(_ menu: NSMenu) {
         menuOpen = false
-        updatePumpTimer()
+        // on the next turn: AppKit is still finishing the tracking (and sending a clicked item's action)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.menuOpen else { return }
+            if self.menuDirty && self.on { self.rebuildMenu(force: false) }
+            self.menuDirty = false
+        }
+        updatePower()
     }
 
     // MARK: tray hidden (L-30)
 
-    /// Is the status item off the menu bar? `frame`: its button's window frame (AppKit screen coordinates, origin
-    /// bottom left); `screens`: every screen's frame. Hidden: no frame, an empty one, on no screen, not at the top of
-    /// its screen (the menu bar), or at the screen's left edge (where macOS parks an item with no slot; a real one
-    /// can't be there: the Apple menu is).
+    /// Is the status item off the menu bar? 1.x tray-visibility.js trayIsHidden, in AppKit coordinates (origin at the
+    /// main screen's bottom left, y up; Electron's is the top left, y down: y_e = mainHeight - frame.maxY).
+    /// `frame`: the button's window frame; `screens`: every screen's frame, the main one first. Hidden when there is no
+    /// frame or an empty one; parked at the origin (y_e <= 0 and x <= 0, at its screen's left edge: a real item
+    /// never sits where the Apple menu is); or below / left of the screen it belongs to (the one it overlaps most,
+    /// else the main one, as screen.getDisplayMatching). n7-skeptic S2: nothing about "the top of its screen": an
+    /// auto-hidden or full-screen-Space menu bar slides the item above the screen, and that is not hidden.
     static func trayIsHidden(_ frame: NSRect?, screens: [NSRect]) -> Bool {
         guard let f = frame, f.width > 0, f.height > 0 else { return true }
-        guard let s = screens.first(where: { $0.intersects(f) }) else { return true }
-        if f.maxY < s.maxY - 4 { return true }
-        if f.minX <= s.minX + 1 { return true }
-        return false
+        guard let main = screens.first else { return false }
+        var best: NSRect? = nil
+        var bestArea: CGFloat = 0
+        for sc in screens {
+            let i = sc.intersection(f)
+            let area: CGFloat = i.isNull ? 0 : i.width * i.height
+            if area > bestArea {
+                bestArea = area
+                best = sc
+            }
+        }
+        let d: NSRect = best ?? main
+        let topY: CGFloat = main.maxY - f.maxY // Electron's b.y
+        if f.minX <= 0 && topY <= 0 && f.minX <= d.minX { return true }
+        let below: Bool = f.maxY <= d.minY // b.y >= d.y + d.height
+        let left: Bool = f.maxX <= d.minX // b.x + b.width <= d.x
+        return below || left
     }
 
     private func trayHiddenNow() -> Bool? {
@@ -614,7 +680,8 @@ final class RigMenuBar: NSObject, RigShellFeature, NSPopoverDelegate, NSMenuDele
         conf.websiteDataStore = main.websiteDataStore
         conf.setURLSchemeHandler(host.scheme, forURLScheme: RigSchemeHandler.scheme)
         conf.preferences.javaScriptCanOpenWindowsAutomatically = false
-        conf.preferences.inactiveSchedulingPolicy = WKPreferences.InactiveSchedulingPolicy.none
+        // n7-skeptic N7: the popover may throttle while hidden (1.x did); a shown popover is never inactive
+        conf.preferences.inactiveSchedulingPolicy = WKPreferences.InactiveSchedulingPolicy.throttle
         let ucc = WKUserContentController()
         if let hooks = host.selfTest {
             // the popover's console counts toward the self-test's zero-errors check (1.x electron.boot)
@@ -729,6 +796,9 @@ final class RigMenuBar: NSObject, RigShellFeature, NSPopoverDelegate, NSMenuDele
         popoverClosedAt = Date()
         anchor?.orderOut(nil)
         miniBecameVisible(false)
+        // n7-skeptic N6: opened from Rig › Open menu-bar panel with the mode off: nothing keeps its page (next turn:
+        // not inside NSPopover's own callback)
+        if !on { DispatchQueue.main.async { [weak self] in if self?.on == false { self?.dropPopover() } } }
     }
 
     /// The popover is on screen or not (NSPopover's delegate; the self-test's stand-in window calls it directly).
@@ -737,6 +807,7 @@ final class RigMenuBar: NSObject, RigShellFeature, NSPopoverDelegate, NSMenuDele
         miniShown = v
         if v { pushToMini() }
         updatePumpTimer()
+        updatePower()
         host?.library.emitMenu(v ? "popoverShown" : "popoverHidden") // lowres2-critic R2: status only
         notifyState()
     }
@@ -784,7 +855,8 @@ final class RigMiniRouter: NSObject, WKScriptMessageHandlerWithReply {
     func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
         guard let bar, message.frameInfo.isMainFrame,
-              message.frameInfo.securityOrigin.protocol == RigSchemeHandler.scheme else {
+              message.frameInfo.securityOrigin.protocol == RigSchemeHandler.scheme,
+              message.frameInfo.securityOrigin.host == RigSchemeHandler.host else { // n7-skeptic N9
             return replyHandler(nil, "not allowed")
         }
         guard let body = message.body as? [String: Any], let m = body["m"] as? String,

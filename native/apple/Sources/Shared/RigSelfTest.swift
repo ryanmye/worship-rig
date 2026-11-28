@@ -57,14 +57,18 @@
 //              the popover's own bus reaching the controller and the new song coming back to the popover,
 //              popoverShown in the controller's status, the status menu built from the state ("Now: …", one mode
 //              checked) and its Next item reaching the controller, a forged `via` refused, the `menubar` power reason
-//              (latencyCritical) held
-//   menubar-tray   (lane N7) RigMenuBar.trayIsHidden on fixed frames (L-30)
-//   menubar-hidden (lane N7) the main window ordered out, the popover shown: 20 commands 100 ms apart from this
-//              process's clock all reach the controller and are answered; a trailing-edge state (bus.js's throttle)
-//              reaches the relay through the shell's pump. "menubar-latency" (not required): command p95 <= 250 ms,
-//              round trip p95 <= 300 ms, trailing <= 400 ms. The page's own 100 ms timer is reported beside it
+//              (latencyCritical) held while the popover is shown
+//   menubar-tray   (lane N7) RigMenuBar.trayIsHidden on fixed frames, 1.x's answers (L-30; slid-up menu bars too)
+//   menubar-hidden (lane N7, n7-skeptic S3) the popover shown, the runner's own activity ended, the main window
+//              CLOSED (willClose, the web view in no window; a new window takes it back after): 20 master commands
+//              150 ms apart (after a warm-up) all reach the controller, matched by value; the trailing state (bus.js
+//              holds it ~220 ms) arrives within 200 ms with the shell's pump and not without it (negative control).
+//              Then 10 more with the window ordered out (reported). "menubar-latency" (not required): command p95
+//              <= 250 ms, every command answered by a state carrying its value, answer p95 <= 300 ms. The page's
+//              own 100 ms timer is reported beside it. A real SwiftUI close, hours hidden, a locked screen: MAC_CHECK
 //   login-item (lane N7, not required) SMAppService.mainApp.status, read only
-//   menubar-off    (lane N7) menu-bar mode off: the power reason released, the popover's page dropped
+//   menubar-off    (lane N7) menu-bar mode off: the power reason released, the popover's page dropped (and, reported,
+//              its web view released once the stand-in window lets go of it)
 //   midi       (not required) the CoreMIDI client was created
 //   webcontent the WebContent process did not terminate
 //   console    zero console.error / uncaught errors / unhandled rejections / resource or CSP errors on the page
@@ -481,7 +485,7 @@ enum RigSelfTestScripts {
           window.__n7Listening = true;
           c.addEventListener('bus-command', (e) => {
             const d = e && e.detail;
-            window.__n7Cmds.push({ type: d && d.type, t: Date.now() });
+            window.__n7Cmds.push({ type: d && d.type, value: d && d.value, t: Date.now() });
           });
         }
         out.setMenuBarMode = !!(r && typeof r.setMenuBarMode === 'function');
@@ -745,6 +749,13 @@ final class RigSelfTestRunner {
         // WKWebView needs a window to run like a visible page (timers, rAF); this one is transparent and ignores the
         // mouse unless RIG_SELFTEST_SHOW=1. On-screen rather than off-screen: an off-screen window counts as occluded,
         // and WebKit throttles occluded pages.
+        window = makeHostWindow()
+        stepLoad()
+    }
+
+    /// The window holding the main web view (also after `menubar-hidden` closed it: a new one takes the web view, as
+    /// SwiftUI's openWindow does in the app).
+    private func makeHostWindow() -> NSWindow {
         let show = env["RIG_SELFTEST_SHOW"] == "1"
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 800), styleMask: [.borderless],
                          backing: .buffered, defer: false)
@@ -755,8 +766,7 @@ final class RigSelfTestRunner {
         w.ignoresMouseEvents = !show
         if let screen = NSScreen.main { w.setFrameOrigin(screen.visibleFrame.origin) }
         w.orderFrontRegardless()
-        window = w
-        stepLoad()
+        return w
     }
 
     // MARK: observations
@@ -1410,13 +1420,35 @@ final class RigSelfTestRunner {
 
     // MARK: lane N7: menu-bar mode, the popover, the hidden page, the login item
 
-    /// Hidden-page sends in `menubar-hidden`: 20 commands, one per 100 ms, from this process's clock.
-    static let hiddenSends = 20
+    /// `menubar-hidden`: commands with the window closed (required) and ordered out (reported), 150 ms apart.
+    static let hiddenSendsClosed = 20
+    static let hiddenSendsOrderedOut = 10
+    static let hiddenSpacing: TimeInterval = 0.15
+    /// The trailing-state deadline: under bus.js's own hold of a state that follows another within 250 ms (about
+    /// 220 ms here), so only the shell's pump can meet it (n7-skeptic S3 b).
+    static let trailingDeadlineMs: Double = 200
     private var miniWindow: NSWindow?
     private var miniLoaded: URL?
-    private var menuBarPowerOn: [String: Any] = [:]
+    private weak var miniWeak: WKWebView?
+    /// Every accepted publish during `menubar-hidden` (wall-clock ms, JSON text), from RigBus.onPublishForTest.
+    private var published: [(Double, String)] = []
+    private var masterBefore: Double?
 
-    /// RigMenuBar with menu-bar mode on (no status item or Dock changes here: managesApp is false): the popover's web
+    private static func nowMs() -> Double { Date().timeIntervalSince1970 * 1000 }
+
+    /// A bus command as the popover sends it (RigBus.localCommand), master `value`.
+    private func sendMaster(_ value: Double) {
+        _ = host.bus.localCommand("{\"v\":1,\"type\":\"master\",\"value\":\(value)}")
+    }
+
+    /// The state RigBus holds now, parsed (nil before any).
+    private func busStateNow() -> [String: Any]? {
+        guard let text: String = host.bus.lastState else { return nil }
+        let obj: Any? = try? JSONSerialization.jsonObject(with: Data(text.utf8))
+        return obj as? [String: Any]
+    }
+
+    /// RigMenuBar with menu-bar mode on (no status item or Dock change here: managesApp is false): the popover's web
     /// view on mini.html in a transparent stand-in window, the state from the main page (seq), a selectMode from the
     /// popover's own bus reaching the controller and coming back, the status menu from the state and one of its items.
     private func stepMenuBar() {
@@ -1424,11 +1456,11 @@ final class RigSelfTestRunner {
         let bar = host.menuBar
         bar.onMiniFinished = { [weak self] url in if self?.miniLoaded == nil { self?.miniLoaded = url } }
         bar.apply(true)
-        menuBarPowerOn = RigPower.shared.snapshot()
         guard let wv = bar.ensureMiniView() else {
             report.check("menubar", false, "RigMenuBar.ensureMiniView gave no web view")
-            return stepMenuBarHidden()
+            return stepMenuBarTray()
         }
+        miniWeak = wv
         // WebKit throttles a windowless view: an on-screen, transparent window stands in for the NSPopover's
         let show = env["RIG_SELFTEST_SHOW"] == "1"
         let mw = NSWindow(contentRect: NSRect(origin: .zero, size: RigMenuBar.popoverSize), styleMask: [.borderless],
@@ -1447,69 +1479,41 @@ final class RigSelfTestRunner {
         js(RigSelfTestScripts.menubarProbe, ["phase": "listen", "since": 0]) { [self] listen, _ in
             poll(10, { [self] in miniLoaded != nil }) { [self] _ in
                 bar.miniBecameVisible(true) // what NSPopover's popoverDidShow calls
+                let powerShown: [String: Any] = RigPower.shared.snapshot()
                 let wait: [String: Any] = ["phase": "wait", "timeoutMs": 5000, "id": ""]
                 miniJS(RigSelfTestScripts.miniProbe, wait) { [self] first, e in
-                    let detail0 = first == nil ? "popover probe failed: \(e ?? "?")" : ""
-                    stepMenuBarSelect(t, listen ?? [:], first ?? [:], detail0)
+                    let detail0: String = first == nil ? "popover probe failed: \(e ?? "?"); " : ""
+                    stepMenuBarSelect(t, listen ?? [:], first ?? [:], powerShown, detail0)
                 }
             }
         }
     }
 
-    private func stepMenuBarSelect(_ t: Date, _ listen: [String: Any], _ first: [String: Any], _ detail0: String) {
+    private func stepMenuBarSelect(_ t: Date, _ listen: [String: Any], _ first: [String: Any],
+                                   _ powerShown: [String: Any], _ detail0: String) {
         let bar = host.menuBar
-        let modes = first["modes"] as? [String] ?? []
-        let cur = first["current"] as? String ?? ""
-        let target = modes.first { $0 != cur } ?? cur
-        let since = Date().timeIntervalSince1970 * 1000
-        miniJS(RigSelfTestScripts.miniProbe, ["phase": "select", "timeoutMs": 4000, "id": target]) { [self] sel, _ in
+        let modes: [String] = first["modes"] as? [String] ?? []
+        let cur: String = first["current"] as? String ?? ""
+        let target: String = modes.first { $0 != cur } ?? cur
+        let since: Double = Self.nowMs()
+        let select: [String: Any] = ["phase": "select", "timeoutMs": 4000, "id": target]
+        miniJS(RigSelfTestScripts.miniProbe, select) { [self] sel, _ in
             js(RigSelfTestScripts.menubarProbe, ["phase": "read", "since": since]) { [self] main, _ in
                 // the status menu, built from the same state: "Now: …", the modes, then one item clicked
-                let titles = bar.menu.items.map { $0.title }
-                let checked = bar.menu.items.filter { $0.state == .on }.map { $0.title }
-                let nextIndex = bar.menu.indexOfItem(withTitle: "Next")
-                let since2 = Date().timeIntervalSince1970 * 1000
+                let titles: [String] = bar.menu.items.map { $0.title }
+                let checked: [String] = bar.menu.items.filter { $0.state == .on }.map { $0.title }
+                let nextIndex: Int = bar.menu.indexOfItem(withTitle: "Next")
+                let since2: Double = Self.nowMs()
                 if nextIndex >= 0 { bar.menu.performActionForItem(at: nextIndex) }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [self] in
                     js(RigSelfTestScripts.menubarProbe, ["phase": "read", "since": since2]) { [self] after, _ in
                         let forge: [String: Any] = ["phase": "forge", "timeoutMs": 0, "id": ""]
                         miniJS(RigSelfTestScripts.miniProbe, forge) { [self] f, _ in
-                            let cmds = (main?["cmds"] as? [[String: Any]] ?? []).compactMap { $0["type"] as? String }
-                            let cmds2 = (after?["cmds"] as? [[String: Any]] ?? []).compactMap { $0["type"] as? String }
-                            let forged = ((f?["reply"] as? [String: Any])?["error"] as? String) ?? ""
-                            let tr = first["transport"] as? [String: Any] ?? [:]
-                            let loaded: Bool = miniLoaded?.path == RigMenuBar.miniPath
-                            let pageOK: Bool = (listen["setMenuBarMode"] as? Bool) == true
-                                && (listen["busPump"] as? Bool) == true && (listen["listening"] as? Bool) == true
-                            let miniOK: Bool = (first["state"] as? Bool) == true && (first["rigMini"] as? Bool) == true
-                                && (first["noCore"] as? Bool) == true && (first["noPublish"] as? Bool) == true
-                                && (tr["subscribe"] as? String) == "rig" && (tr["command"] as? String) == "rig"
-                            let seq0 = (first["lastSeq"] as? NSNumber)?.intValue ?? 0
-                            let reached: Bool = cmds.contains("selectMode")
-                            let switched: Bool = (main?["current"] as? String) == target
-                                && (sel?["arrived"] as? Bool) == true
-                            let popoverOpen: Bool = (main?["popoverOpen"] as? Bool) == true
-                            let modeChecks = checked.filter { $0 != "Low-resource mode" }
-                            let menuOK: Bool = titles.first?.hasPrefix("Now: ") == true && modeChecks.count == 1
-                                && titles.contains("Quit Worship Rig") && titles.contains("Panic (all notes off)")
-                                && nextIndex >= 0 && cmds2.contains("nextMode")
-                            let forgedOK: Bool = forged.contains("via")
-                            let lc: Bool = (menuBarPowerOn["latencyCritical"] as? Bool) == true
-                                && ((menuBarPowerOn["menubar"] as? NSNumber)?.intValue ?? 0) == 1
-                            let info: [String: Any] = ["listen": listen, "first": first, "select": sel ?? [:],
-                                                       "main": main ?? [:], "menu": titles, "checked": checked,
-                                                       "after": cmds2, "forged": forged, "busSeq": host.bus.seq,
-                                                       "pushes": bar.pushes, "power": menuBarPowerOn]
-                            report.set("menubar", info)
-                            var detail = detail0 + "mini.html loaded \(loaded), page members \(pageOK), popover "
-                            detail += "shell \(miniOK) (seq \(seq0), bus seq \(host.bus.seq)); selectMode reached the "
-                            detail += "controller \(reached), switched and back in the popover \(switched) (\(cur) → "
-                            let firstTitle = titles.first ?? "?"
-                            detail += "\(target)); popoverShown \(popoverOpen); menu \(menuOK) (\(firstTitle), "
-                            detail += "Next → \(cmds2)); forged via refused \(forgedOK); menubar power \(lc)"
-                            let ok = loaded && pageOK && miniOK && seq0 > 0 && reached && switched && popoverOpen
-                                && menuOK && forgedOK && lc
-                            report.check("menubar", ok, ms: ms(since: t), detail)
+                            let r = MenuBarRead(first: first, listen: listen, select: sel ?? [:], main: main ?? [:],
+                                                after: after ?? [:], forge: f ?? [:], titles: titles,
+                                                checked: checked, nextIndex: nextIndex, cur: cur, target: target,
+                                                powerShown: powerShown)
+                            reportMenuBar(t, r, detail0)
                             stepMenuBarTray()
                         }
                     }
@@ -1518,89 +1522,233 @@ final class RigSelfTestRunner {
         }
     }
 
-    /// RigMenuBar.trayIsHidden (L-30) on fixed frames: pure, so required.
+    /// What stepMenuBar saw (a struct, so the verdict below is short typed statements: n7-skeptic compile risk 3).
+    private struct MenuBarRead {
+        let first: [String: Any]
+        let listen: [String: Any]
+        let select: [String: Any]
+        let main: [String: Any]
+        let after: [String: Any]
+        let forge: [String: Any]
+        let titles: [String]
+        let checked: [String]
+        let nextIndex: Int
+        let cur: String
+        let target: String
+        let powerShown: [String: Any]
+    }
+
+    private static func types(_ d: [String: Any]) -> [String] {
+        let list: [[String: Any]] = d["cmds"] as? [[String: Any]] ?? []
+        return list.compactMap { $0["type"] as? String }
+    }
+
+    private static func flag(_ d: [String: Any], _ k: String) -> Bool { (d[k] as? Bool) == true }
+
+    private func reportMenuBar(_ t: Date, _ r: MenuBarRead, _ detail0: String) {
+        let bar = host.menuBar
+        let cmds: [String] = Self.types(r.main)
+        let cmds2: [String] = Self.types(r.after)
+        let forged: String = ((r.forge["reply"] as? [String: Any])?["error"] as? String) ?? ""
+        let tr: [String: Any] = r.first["transport"] as? [String: Any] ?? [:]
+        let loaded: Bool = miniLoaded?.path == RigMenuBar.miniPath
+        let pageMembers: Bool = Self.flag(r.listen, "setMenuBarMode") && Self.flag(r.listen, "busPump")
+        let pageOK: Bool = pageMembers && Self.flag(r.listen, "listening")
+        let miniShell: Bool = Self.flag(r.first, "state") && Self.flag(r.first, "rigMini")
+        let miniIsolated: Bool = Self.flag(r.first, "noCore") && Self.flag(r.first, "noPublish")
+        let subRig: Bool = (tr["subscribe"] as? String) == "rig"
+        let cmdRig: Bool = (tr["command"] as? String) == "rig"
+        let miniOK: Bool = miniShell && miniIsolated && subRig && cmdRig
+        let seq0: Int = (r.first["lastSeq"] as? NSNumber)?.intValue ?? 0
+        let reached: Bool = cmds.contains("selectMode")
+        let mainSwitched: Bool = (r.main["current"] as? String) == r.target
+        let switched: Bool = mainSwitched && Self.flag(r.select, "arrived")
+        let popoverOpen: Bool = Self.flag(r.main, "popoverOpen")
+        let modeChecks: [String] = r.checked.filter { $0 != "Low-resource mode" }
+        let nowLine: Bool = r.titles.first?.hasPrefix("Now: ") == true
+        let menuItems: Bool = r.titles.contains("Quit Worship Rig") && r.titles.contains("Panic (all notes off)")
+        let nextWorks: Bool = r.nextIndex >= 0 && cmds2.contains("nextMode")
+        let menuOK: Bool = nowLine && modeChecks.count == 1 && menuItems && nextWorks
+        let forgedOK: Bool = forged.contains("via")
+        let lcShown: Bool = Self.flag(r.powerShown, "latencyCritical")
+        let menubarCount: Int = (r.powerShown["menubar"] as? NSNumber)?.intValue ?? 0
+        let lc: Bool = lcShown && menubarCount == 1
+        let info: [String: Any] = ["listen": r.listen, "first": r.first, "select": r.select, "main": r.main,
+                                   "menu": r.titles, "checked": r.checked, "after": cmds2, "forged": forged,
+                                   "busSeq": host.bus.seq, "pushes": bar.pushes, "powerShown": r.powerShown]
+        report.set("menubar", info)
+        let firstTitle: String = r.titles.first ?? "?"
+        let d1: String = "mini.html loaded \(loaded), page members \(pageOK), popover shell \(miniOK) "
+            + "(seq \(seq0), bus seq \(host.bus.seq)); "
+        let d2: String = "selectMode reached the controller \(reached), switched and back in the popover "
+            + "\(switched) (\(r.cur) → \(r.target)); popoverShown \(popoverOpen); "
+        let d3: String = "menu \(menuOK) (\(firstTitle), Next → \(cmds2)); forged via refused \(forgedOK); "
+            + "menubar power while shown \(lc)"
+        let pageSide: Bool = loaded && pageOK && miniOK && seq0 > 0
+        let flow: Bool = reached && switched && popoverOpen
+        let rest: Bool = menuOK && forgedOK && lc
+        report.check("menubar", pageSide && flow && rest, ms: ms(since: t), detail0 + d1 + d2 + d3)
+    }
+
+    /// RigMenuBar.trayIsHidden (L-30) on fixed frames: pure, so required. The expectations are 1.x
+    /// tray-visibility.js's answers on the same frames (test/unit/native-shell/menubar.test.mjs checks that).
     private func stepMenuBarTray() {
         let screen = NSRect(x: 0, y: 0, width: 1512, height: 982)
         let second = NSRect(x: 1512, y: 0, width: 1920, height: 1080)
         let cases: [(NSRect?, Bool, String)] = [
             (nil, true, "no frame"),
             (NSRect(x: 1200, y: 958, width: 0, height: 24), true, "empty"),
-            (NSRect(x: 0, y: 958, width: 38, height: 24), true, "parked at the left edge"),
+            (NSRect(x: 0, y: 960, width: 38, height: 22), true, "parked at the origin"),
             (NSRect(x: 600, y: -40, width: 38, height: 24), true, "below every screen"),
-            (NSRect(x: 600, y: 400, width: 38, height: 24), true, "not in the menu bar"),
             (NSRect(x: 1300, y: 958, width: 38, height: 24), false, "in the menu bar"),
             (NSRect(x: 3000, y: 1056, width: 38, height: 24), false, "in the second screen's menu bar"),
+            (NSRect(x: 1300, y: 982, width: 38, height: 24), false, "menu bar slid up (auto-hide, full screen)"),
+            (NSRect(x: 3000, y: 1080, width: 38, height: 24), false, "second screen's menu bar slid up"),
+            (NSRect(x: 600, y: 400, width: 38, height: 24), false, "mid-screen (1.x: not hidden)"),
         ]
         var wrong: [String] = []
-        for (frame, hidden, name) in cases
-        where RigMenuBar.trayIsHidden(frame, screens: [screen, second]) != hidden {
-            wrong.append(name)
+        for (frame, hidden, name) in cases {
+            let got: Bool = RigMenuBar.trayIsHidden(frame, screens: [screen, second])
+            if got != hidden { wrong.append(name) }
         }
-        report.check("menubar-tray", wrong.isEmpty,
-                     wrong.isEmpty ? "trayIsHidden: \(cases.count) frames as expected" : "wrong: \(wrong)")
+        let detail: String = wrong.isEmpty ? "trayIsHidden: \(cases.count) frames as 1.x" : "wrong: \(wrong)"
+        report.check("menubar-tray", wrong.isEmpty, detail)
         stepMenuBarHidden()
     }
 
-    /// The finding-9 measurement: the main window ordered out (as in menu-bar mode) and the popover shown. 20
-    /// commands from this process's clock, 100 ms apart, through RigBus.localCommand (the popover's path): each
-    /// must reach the page's controller (evaluateJavaScript, not a page timer) and its answer come back; the page's
-    /// own 100 ms timer runs alongside for comparison. Then a trailing-edge state (two master commands 30 ms apart:
-    /// bus.js holds the second for its throttle timer) must reach the relay through the shell's pump.
+    /// The finding-9 measurement (n7-skeptic S3). The popover shown, the main window CLOSED as menu-bar mode closes it
+    /// (willClose, then the web view leaves every window, as SwiftUI's teardown; a new window takes it back after),
+    /// then ordered out (a second, reported case). The runner's own .latencyCritical activity is ended for the step,
+    /// so what holds is the app's own (RigPower: display, and `menubar` while the popover is shown).
+    /// - commands: master values, each one distinct, 150 ms apart from this process's clock; an arrival at the
+    ///   controller and an answer (a published state carrying that value) are matched by value, after a warm-up;
+    /// - the trailing state: A then B 30 ms apart (bus.js holds B ~220 ms): with the pump off (negative control) B
+    ///   must take longer than the deadline, with it on arrive within it.
+    /// What only Ryan's Mac shows (a real SwiftUI close, hours hidden, the screen locked) is MAC_CHECK item 22's.
     private func stepMenuBarHidden() {
         guard let w = window else { return stepLoginItem() }
         let bar = host.menuBar
         bar.miniBecameVisible(true)
-        w.orderOut(nil)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
-            js(RigSelfTestScripts.menubarProbe, ["phase": "listen", "since": 0]) { [self] _, _ in
-                js(RigSelfTestScripts.menubarProbe, ["phase": "timer", "since": 0]) { [self] tm, _ in
-                    let since = (tm?["t"] as? NSNumber)?.doubleValue ?? Date().timeIntervalSince1970 * 1000
-                    var sends: [Double] = []
-                    var replies: [Double] = []
-                    host.bus.onPublishForTest = { replies.append(Date().timeIntervalSince1970 * 1000) }
-                    let hello = #"{"v":1,"type":"hello"}"#
-                    // explicit self in the local function: it lives inside an escaping closure
-                    func send(_ i: Int) {
-                        if i == Self.hiddenSends {
-                            return DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in
-                                self.stepMenuBarTrailing(w, since, sends, replies)
-                            }
-                        }
-                        sends.append(Date().timeIntervalSince1970 * 1000)
-                        _ = self.host.bus.localCommand(hello)
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { send(i + 1) }
-                    }
-                    send(0)
+        if let a = activity { ProcessInfo.processInfo.endActivity(a) }
+        activity = nil
+        published = []
+        masterBefore = (busStateNow()?["master"] as? NSNumber)?.doubleValue
+        host.bus.onPublishForTest = { [weak self] json in self?.published.append((Self.nowMs(), json)) }
+        let power: [String: Any] = RigPower.shared.snapshot()
+        let close: () -> Void = {
+            w.close() // RigApp: willClose → hidden, closedWindow
+            w.contentView = nil // the web view is in no window now
+        }
+        hiddenRun("closed", count: Self.hiddenSendsClosed, base: 41, prepare: close) { [self] closed in
+            trailing { [self] off, on in
+                let w2 = makeHostWindow()
+                window = w2
+                hiddenRun("orderedOut", count: Self.hiddenSendsOrderedOut, base: 71, prepare: { w2.orderOut(nil) }) {
+                    [self] ordered in
+                    w2.orderFrontRegardless()
+                    finishHidden(closed, ordered, off, on, power)
                 }
             }
         }
     }
 
-    private func stepMenuBarTrailing(_ w: NSWindow, _ since: Double, _ sends: [Double], _ replies: [Double]) {
-        host.bus.onPublishForTest = nil
-        let state0 = host.bus.lastState.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
-            as? [String: Any]
-        let master0 = (state0?["master"] as? NSNumber)?.doubleValue ?? 1
-        let a = master0 == 0.61 ? 0.63 : 0.61
-        let b = master0 == 0.62 ? 0.64 : 0.62
-        let want = "\"master\":\(b)"
-        _ = host.bus.localCommand("{\"v\":1,\"type\":\"master\",\"value\":\(a)}")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [self] in
-            let tb = Date()
-            _ = host.bus.localCommand("{\"v\":1,\"type\":\"master\",\"value\":\(b)}")
-            poll(3, every: 0.01, { [self] in host.bus.lastState?.contains(want) == true }) { [self] got in
-                let trailingMs = ms(since: tb)
-                _ = host.bus.localCommand("{\"v\":1,\"type\":\"master\",\"value\":\(master0)}") // as it was
-                js(RigSelfTestScripts.menubarProbe, ["phase": "ticks", "since": since]) { [self] tk, _ in
-                    js(RigSelfTestScripts.menubarProbe, ["phase": "read", "since": since]) { [self] rd, _ in
-                        w.orderFrontRegardless()
-                        host.menuBar.miniBecameVisible(false)
-                        reportHidden(since, sends, replies, tk ?? [:], rd ?? [:], got, trailingMs)
-                        stepLoginItem()
+    /// One run: `prepare`, 0.5 s, the page's timer, a warm-up command, then `count` commands. `base`: the first value
+    /// in hundredths (values base / 100, (base + 1) / 100, …; none equal to another run's).
+    private func hiddenRun(_ name: String, count: Int, base: Int, prepare: () -> Void,
+                           _ done: @escaping ([String: Any]) -> Void) {
+        prepare()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
+            js(RigSelfTestScripts.menubarProbe, ["phase": "listen", "since": 0]) { [self] _, _ in
+                js(RigSelfTestScripts.menubarProbe, ["phase": "timer", "since": 0]) { [self] tm, _ in
+                    let since: Double = (tm?["t"] as? NSNumber)?.doubleValue ?? Self.nowMs()
+                    // warm-up (S3 e): the first round trip after a change of state may be slow; it is not counted
+                    let warm: Double = Double(base - 1) / 100
+                    sendMaster(warm)
+                    poll(1.5, every: 0.01, { [self] in host.bus.lastState?.contains("\"master\":\(warm)") == true }) {
+                        [self] _ in
+                        var sends: [(Double, Double)] = [] // (value, send time)
+                        // explicit self in the local function: it lives inside an escaping closure
+                        func send(_ i: Int) {
+                            if i == count {
+                                return DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [self] in
+                                    self.collectRun(name, since, sends, done)
+                                }
+                            }
+                            let v: Double = Double(base + i) / 100
+                            sends.append((v, Self.nowMs()))
+                            self.sendMaster(v)
+                            DispatchQueue.main.asyncAfter(deadline: .now() + Self.hiddenSpacing) { send(i + 1) }
+                        }
+                        send(0)
                     }
                 }
             }
         }
+    }
+
+    private func collectRun(_ name: String, _ since: Double, _ sends: [(Double, Double)],
+                            _ done: @escaping ([String: Any]) -> Void) {
+        js(RigSelfTestScripts.menubarProbe, ["phase": "ticks", "since": since]) { [self] tk, _ in
+            js(RigSelfTestScripts.menubarProbe, ["phase": "read", "since": since]) { [self] rd, _ in
+                let cmds: [[String: Any]] = rd?["cmds"] as? [[String: Any]] ?? []
+                var arrivedMs: [Double] = []
+                var answerMs: [Double] = []
+                for (v, t) in sends {
+                    // arrival: the controller ran a master command with exactly this value (by value, not by order)
+                    let hit: [String: Any]? = cmds.first {
+                        ($0["type"] as? String) == "master" && ($0["value"] as? NSNumber)?.doubleValue == v
+                    }
+                    if let at = (hit?["t"] as? NSNumber)?.doubleValue { arrivedMs.append(max(0, at - t)) }
+                    // answer: the first published state that carries this value (not any publish in a window)
+                    let needle = "\"master\":\(v)"
+                    if let p = published.first(where: { $0.0 >= t && $0.1.contains(needle) }) {
+                        answerMs.append(p.0 - t)
+                    }
+                }
+                let ticks: Int = (tk?["ticks"] as? NSNumber)?.intValue ?? 0
+                let spanMs: Double = ((tk?["t"] as? NSNumber)?.doubleValue ?? since) - since
+                let result: [String: Any] = [
+                    "name": name, "sends": sends.count, "arrived": arrivedMs.count, "answered": answerMs.count,
+                    "commandMs": Self.stats(arrivedMs), "answerMs": Self.stats(answerMs),
+                    "pageTimer": ["ticks": ticks, "expected": max(1, Int(spanMs / 100)), "spanMs": Int(spanMs)],
+                    "visibility": tk?["visibility"] ?? "?", "lowResource": rd?["lowResource"] ?? NSNull(),
+                    "windowVisible": rd?["windowVisible"] ?? NSNull(),
+                ]
+                done(result)
+            }
+        }
+    }
+
+    /// The trailing state, pump off (the negative control) then on. Each: 350 ms quiet (so A goes out at once),
+    /// A, 30 ms, B, then the time until RigBus holds B. Calls back with (off ms, on ms); -1 = never (1.5 s).
+    private func trailing(_ done: @escaping (Double, Double) -> Void) {
+        let bar = host.menuBar
+        func one(_ a: Double, _ b: Double, pump: Bool, _ next: @escaping (Double) -> Void) {
+            bar.pumpEnabled = pump
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [self] in
+                self.sendMaster(a)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [self] in
+                    let tb: Date = Date()
+                    self.sendMaster(b)
+                    let needle = "\"master\":\(b)"
+                    self.poll(1.5, every: 0.005, { [self] in self.host.bus.lastState?.contains(needle) == true }) {
+                        [self] got in
+                        next(got ? self.ms(since: tb) : -1)
+                    }
+                }
+            }
+        }
+        one(0.31, 0.32, pump: false) { off in
+            one(0.33, 0.34, pump: true) { on in
+                bar.pumpEnabled = true
+                done(off, on)
+            }
+        }
+    }
+
+    /// p50 / p95 / max (nearest rank, 0.1 ms), or -1s when empty.
+    private static func stats(_ xs: [Double]) -> [String: Double] {
+        ["p50": percentile(xs, 0.5), "p95": percentile(xs, 0.95), "max": percentile(xs, 1)]
     }
 
     /// p-th percentile (0...1) of `xs`, nearest rank; -1 when empty.
@@ -1611,70 +1759,72 @@ final class RigSelfTestRunner {
         return (s[i] * 10).rounded() / 10
     }
 
-    private func reportHidden(_ since: Double, _ sends: [Double], _ replies: [Double], _ ticks: [String: Any],
-                              _ read: [String: Any], _ trailingOK: Bool, _ trailingMs: Double) {
-        // the page's arrival times of the hellos, in order (same clock: both are the system's wall clock)
-        let arrivals = (read["cmds"] as? [[String: Any]] ?? []).filter { ($0["type"] as? String) == "hello" }
-            .compactMap { ($0["t"] as? NSNumber)?.doubleValue }
-        var cmdLat: [Double] = []
-        for (i, t) in sends.enumerated() where i < arrivals.count { cmdLat.append(max(0, arrivals[i] - t)) }
-        // round trip: the first publish after each send, before the next send (or within 400 ms for the last)
-        var rtt: [Double] = []
-        for (i, t) in sends.enumerated() {
-            let end = i + 1 < sends.count ? sends[i + 1] : t + 400
-            if let r = replies.first(where: { $0 >= t && $0 < end }) { rtt.append(r - t) }
-        }
-        let n = sends.count
-        let pageTicks = (ticks["ticks"] as? NSNumber)?.intValue ?? 0
-        let span = ((ticks["t"] as? NSNumber)?.doubleValue ?? since) - since
-        let expectedTicks = max(1, Int(span / 100))
-        let info: [String: Any] = [
-            "sends": n, "arrived": arrivals.count, "answered": rtt.count,
-            "commandMs": ["p50": Self.percentile(cmdLat, 0.5), "p95": Self.percentile(cmdLat, 0.95),
-                          "max": Self.percentile(cmdLat, 1)],
-            "roundTripMs": ["p50": Self.percentile(rtt, 0.5), "p95": Self.percentile(rtt, 0.95),
-                            "max": Self.percentile(rtt, 1)],
-            "pageTimer": ["ticks": pageTicks, "expected": expectedTicks, "spanMs": Int(span)],
-            "trailing": ["arrived": trailingOK, "ms": (trailingMs * 10).rounded() / 10],
-            "visibility": ticks["visibility"] ?? "?", "windowVisible": read["windowVisible"] ?? NSNull(),
-            "lowResource": read["lowResource"] ?? NSNull(),
-        ]
+    private func finishHidden(_ closed: [String: Any], _ ordered: [String: Any], _ off: Double, _ on: Double,
+                              _ power: [String: Any]) {
+        host.bus.onPublishForTest = nil
+        // the runner's own activity back for the rest of the run
+        activity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical], reason: "Worship Rig self-test")
+        host.menuBar.miniBecameVisible(false)
+        if let m0 = masterBefore { sendMaster(m0) } // the song as it was
+        let deadline: Double = Self.trailingDeadlineMs
+        let trailingInfo: [String: Any] = ["pumpOffMs": off, "pumpOnMs": on, "deadlineMs": deadline]
+        let info: [String: Any] = ["closed": closed, "orderedOut": ordered, "trailing": trailingInfo,
+                                   "runnerLatencyCritical": false, "power": power]
         report.set("menubarHidden", info)
-        let delivered: Bool = n == Self.hiddenSends && arrivals.count == n && rtt.count == n && trailingOK
-        var detail = "window ordered out: \(arrivals.count)/\(n) commands reached the controller, \(rtt.count)/\(n) "
-        detail += "answered, trailing state through the pump \(trailingOK) (\(Int(trailingMs)) ms); page timer "
-        detail += "\(pageTicks) of \(expectedTicks) ticks"
-        report.check("menubar-hidden", delivered, detail)
-        let fast: Bool = Self.percentile(cmdLat, 0.95) <= 250 && Self.percentile(rtt, 0.95) <= 300
-            && trailingMs <= 400
-        report.check("menubar-latency", delivered && fast, required: false,
-                     "command p95 \(Self.percentile(cmdLat, 0.95)) ms (max \(Self.percentile(cmdLat, 1))), round "
-                     + "trip p95 \(Self.percentile(rtt, 0.95)) ms, trailing \(Int(trailingMs)) ms "
-                     + "(budget 250 / 300 / 400)")
+        let n: Int = (closed["sends"] as? Int) ?? 0
+        let arrived: Int = (closed["arrived"] as? Int) ?? 0
+        let answered: Int = (closed["answered"] as? Int) ?? 0
+        let allArrived: Bool = n == Self.hiddenSendsClosed && arrived == n
+        let pumpOn: Bool = on >= 0 && on <= deadline
+        let control: Bool = off < 0 || off > deadline // without the pump, B waits for bus.js's own timer
+        let oN: Int = (ordered["sends"] as? Int) ?? 0
+        let oArrived: Int = (ordered["arrived"] as? Int) ?? 0
+        let d1: String = "window closed: \(arrived)/\(n) commands reached the controller (matched by value), "
+            + "\(answered)/\(n) answered with their value; "
+        let d2: String = "trailing state with the pump \(Int(on)) ms (deadline \(Int(deadline))), without "
+            + "\(Int(off)) ms (must be over it); ordered out: \(oArrived)/\(oN) arrived"
+        report.check("menubar-hidden", allArrived && pumpOn && control, d1 + d2)
+        let cmd: [String: Double] = closed["commandMs"] as? [String: Double] ?? [:]
+        let ans: [String: Double] = closed["answerMs"] as? [String: Double] ?? [:]
+        let cmdP95: Double = cmd["p95"] ?? -1
+        let ansP95: Double = ans["p95"] ?? -1
+        let fastCmd: Bool = cmdP95 >= 0 && cmdP95 <= 250
+        let fastAns: Bool = answered == n && ansP95 >= 0 && ansP95 <= 300
+        let l1: String = "closed: command p95 \(cmdP95) ms (max \(cmd["max"] ?? -1)), answer p95 \(ansP95) ms "
+        let l2: String = "(max \(ans["max"] ?? -1)), budget 250 / 300; ordered out: \(ordered["commandMs"] ?? "?")"
+        report.check("menubar-latency", allArrived && fastCmd && fastAns, required: false, l1 + l2)
+        stepLoginItem()
     }
 
     /// Open at login, read only (nothing is registered here), then menu-bar mode off again: the `menubar` power
-    /// reason released, the activity back to plain .userInitiated.
+    /// reason released once the pumps due have run, the popover's page dropped.
     private func stepLoginItem() {
-        let status = RigLoginItem.statusName()
+        let status: String = RigLoginItem.statusName()
         let known: Bool = ["enabled", "requiresApproval", "notRegistered", "notFound"].contains(status)
-        let loginInfo: [String: Any] = ["status": status, "isOn": RigLoginItem.isOn,
-                                        "launchedAtLogin": RigLoginItem.launchedAtLogin.map { $0 as Any } ?? NSNull(),
+        let launched: Any = RigLoginItem.launchedAtLogin.map { $0 as Any } ?? NSNull()
+        let loginInfo: [String: Any] = ["status": status, "isOn": RigLoginItem.isOn, "launchedAtLogin": launched,
                                         "hiddenFlag": RigLoginItem.hiddenFlag]
         report.set("loginItem", loginInfo)
         report.check("login-item", known, required: false,
                      "SMAppService.mainApp.status \(status) (read only: nothing registered or unregistered)")
         host.menuBar.apply(false)
-        let off = RigPower.shared.snapshot()
-        let offOK: Bool = ((off["menubar"] as? NSNumber)?.intValue ?? -1) == 0
-            && (off["latencyCritical"] as? Bool) == false && (off["activity"] as? Bool) == true
-            && host.menuBar.miniView == nil
-        report.check("menubar-off", offOK,
-                     "menu-bar mode off: menubar reason \(off["menubar"] ?? "?"), latencyCritical "
-                     + "\(off["latencyCritical"] ?? "?"), activity \(off["activity"] ?? "?"), popover page dropped "
-                     + "\(host.menuBar.miniView == nil)")
+        miniWindow?.contentView = nil // n7-skeptic N11: the stand-in window no longer keeps the page alive
         miniWindow?.orderOut(nil)
-        stepEnd()
+        miniWindow = nil
+        poll(1.5, { [self] in RigPower.shared.count(.menubar) == 0 && miniWeak == nil }) { [self] _ in
+            let off: [String: Any] = RigPower.shared.snapshot()
+            let reasonOff: Bool = ((off["menubar"] as? NSNumber)?.intValue ?? -1) == 0
+            let lcOff: Bool = (off["latencyCritical"] as? Bool) == false
+            let activityOn: Bool = (off["activity"] as? Bool) == true
+            let dropped: Bool = host.menuBar.miniView == nil
+            let released: Bool = miniWeak == nil
+            let d1: String = "menu-bar mode off: menubar reason \(off["menubar"] ?? "?"), latencyCritical "
+                + "\(off["latencyCritical"] ?? "?"), activity \(off["activity"] ?? "?"); "
+            let d2: String = "popover page dropped \(dropped), web view released \(released)"
+            report.check("menubar-off", reasonOff && lcOff && activityOn && dropped, d1 + d2)
+            stepEnd()
+        }
     }
 
     private func stepEnd() {

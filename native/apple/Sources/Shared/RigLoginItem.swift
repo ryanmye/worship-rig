@@ -5,8 +5,8 @@
 //   SMAppService.mainApp.register() / unregister() (macOS 13+; no helper app, no LaunchAgent plist). 1.x used
 //   app.setLoginItemSettings({openAtLogin, openAsHidden: true}); the hidden start is ours here (below).
 //   A first register can leave the item `.requiresApproval` (the user turned Worship Rig off in System Settings ›
-//   General › Login Items before): then System Settings opens there, and the call answers an error, so Settings
-//   flips its switch back and says it could not be changed.
+//   General › Login Items before): then System Settings opens there and the call answers the state with
+//   loginItemStatus 'requiresApproval'; Settings turns its switch off and says to allow it there (n7-skeptic N10).
 //
 //   Start hidden: a launch is a login launch when its open-application Apple event carries keyAELaunchedAsLogInItem
 //   (the classic check; whether SMAppService.mainApp launches still set it on an ad-hoc signed app is [U], NATIVE-GAPS
@@ -48,10 +48,9 @@ enum RigLoginItem {
             NSLog("rig login item: %@ failed: %@", on ? "register" : "unregister", error.localizedDescription)
             return error.localizedDescription
         }
-        if on && service.status == .requiresApproval {
-            SMAppService.openSystemSettingsLoginItems()
-            return "Allow Worship Rig in System Settings › General › Login Items"
-        }
+        // n7-skeptic N10: registered, but macOS waits for the user's OK: System Settings opens there, and the
+        // answer is the state (loginItemStatus 'requiresApproval'), which Settings explains, not an error
+        if on && service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
         return nil
     }
 

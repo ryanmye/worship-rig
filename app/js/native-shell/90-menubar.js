@@ -9,12 +9,12 @@
 //   rig.getLoginItem()       → {openAtLogin, status}: what Settings › Open at login reads when it opens
 //   rig.onMenuBarState(cb)   → cb(MenuBarState) on every change; returns unsubscribe (Swift calls
 //                              __rigShell.menuBarState(jsonText))
-//   __rigShell.busPump()     Swift → page: publish the bus state now, past bus.js's 250 ms throttle. The page's own
-//                            trailing publish waits on a timer, and a hidden page's timers are throttled (CI mac-check:
-//                            6 of 20 ticks of a 100 ms timer in 2 s while the window was ordered out), so the shell
-//                            drives this from its own clock after a popover or status-menu command and while the
-//                            popover is open. The relay drops a state equal to the last one, so a pump that changes
-//                            nothing costs no push.
+//   __rigShell.busPump()     Swift → page: controller.publishState({immediate: true}): a changed state goes out now,
+//                            past bus.js's 250 ms throttle, and so does one bus.js holds back; nothing when nothing is
+//                            new (n7-skeptic S1). The page's own trailing publish waits on a timer, and a hidden page's
+//                            timers are throttled (CI mac-check: 6 of 20 ticks of a 100 ms timer in 2 s while the
+//                            window was ordered out), so the shell drives this from its own clock after a popover or
+//                            status-menu command and while the popover is open.
 // Non-booleans to the two setters answer {error} (1.x main.js 'expected a boolean'), before any message to Swift:
 // a JS number would arrive as an NSNumber that Swift's `as? Bool` also accepts.
 (function () {
@@ -52,7 +52,7 @@
     var c = w.__rig && w.__rig.controller;
     if (!c || typeof c.publishState !== 'function') return false;
     try {
-      c.publishState({ force: true, immediate: true });
+      c.publishState({ immediate: true }); // n7-skeptic S1: not force: a state that went out is not sent again
     } catch (e) {
       console.warn('[rig] bus pump failed', e);
       return false;

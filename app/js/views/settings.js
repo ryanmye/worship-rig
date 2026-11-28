@@ -1738,6 +1738,11 @@ export function mountSettings(el, ctx) {
           console.warn('[settings] setLoginItem', r.error);
           toast('Open at login could not be changed.', 'error');
           mbLogin.set(!v);
+        } else if (r && r.loginItemStatus === 'requiresApproval') {
+          // n7-skeptic N10 (native Mac app): registered, but macOS waits for the user's OK (System Settings opened
+          // there); it opens at login only once allowed
+          toast('Allow Worship Rig in System Settings › General › Login Items to open it at login.', 'info');
+          mbLogin.set(false);
         }
       },
     });
