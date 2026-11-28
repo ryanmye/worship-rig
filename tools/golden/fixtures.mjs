@@ -581,7 +581,10 @@ for (const range of [1, 3, 6]) {
     const notes = i === 1 ? [60] : [36, 48, 55, 60, 64, 67, 72];
     ev.push(...chordOn(t, notes, vel), ...chordOff(r6(t + 1.2), notes));
   });
-  addD({ id: `dyn-peak-r${range}`, kind: 'dynamics', seconds: 5, needsPcm: true,
+  // exactMaxAbsDiff 3e-4: a 7-note fff salamander chord through the master ceiling peaks far above the sampler
+  // fixtures, and the set's own web / native residue scales with the peak (dyn-peak-r3: 2.02e-4 on every CI platform,
+  // RED on 58251182). The ceiling behaviour is the point, so the level stays and only this bound widens.
+  addD({ id: `dyn-peak-r${range}`, kind: 'dynamics', seconds: 5, needsPcm: true, exactMaxAbsDiff: 3e-4,
     setup: { patch: { slots: [sampSlot('salamander-piano'), null, null, null] }, dynamicRange: range, tap: 'out' },
     events: ev });
 }

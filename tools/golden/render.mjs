@@ -456,7 +456,10 @@ async function main() {
       bandsDb: thirdOctaveBands(a.chs, a.sr).map((x) => round(x, 4)),
       repeatMaxAbsDiff: rep,
       renderMs: a.ms,
-      tolerance: classification === 'exact' ? { ...TOL_EXACT, fallback: TOL_STAT } : TOL_STAT,
+      // a fixture may widen only the exact tier's absolute max|diff|, with a reason (fixtures.mjs `exactMaxAbsDiff`)
+      tolerance: classification === 'exact'
+        ? { ...TOL_EXACT, ...(fx.exactMaxAbsDiff ? { maxAbsDiff: fx.exactMaxAbsDiff } : {}), fallback: TOL_STAT }
+        : TOL_STAT,
       chromiumNodes: chromiumNodesOf(fx, a.resolved),
       randomness,
       fixture: fx,

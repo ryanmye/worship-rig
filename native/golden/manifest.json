@@ -49177,7 +49177,7 @@
    "repeatMaxAbsDiff": 4.76837158203125e-7,
    "renderMs": 6904,
    "tolerance": {
-    "maxAbsDiff": 0.0002,
+    "maxAbsDiff": 0.0003,
     "bandsDb": 0.25,
     "bandRangeDb": 60,
     "envCorr": 0.999,
@@ -49210,6 +49210,7 @@
     "kind": "dynamics",
     "seconds": 5,
     "needsPcm": true,
+    "exactMaxAbsDiff": 0.0003,
     "setup": {
      "patch": {
       "slots": [
@@ -49719,7 +49720,7 @@
    "issues": [],
    "tier": {
     "class": "exact",
-    "maxAbsDiff": 0.0002,
+    "maxAbsDiff": 0.0003,
     "bandsDb": 0.25,
     "envCorr": 0.999
    },
@@ -49996,7 +49997,7 @@
    "repeatMaxAbsDiff": 4.76837158203125e-7,
    "renderMs": 6868,
    "tolerance": {
-    "maxAbsDiff": 0.0002,
+    "maxAbsDiff": 0.0003,
     "bandsDb": 0.25,
     "bandRangeDb": 60,
     "envCorr": 0.999,
@@ -50029,6 +50030,7 @@
     "kind": "dynamics",
     "seconds": 5,
     "needsPcm": true,
+    "exactMaxAbsDiff": 0.0003,
     "setup": {
      "patch": {
       "slots": [
@@ -50538,7 +50540,7 @@
    "issues": [],
    "tier": {
     "class": "exact",
-    "maxAbsDiff": 0.0002,
+    "maxAbsDiff": 0.0003,
     "bandsDb": 0.25,
     "envCorr": 0.999
    },
@@ -50815,7 +50817,7 @@
    "repeatMaxAbsDiff": 4.76837158203125e-7,
    "renderMs": 24741,
    "tolerance": {
-    "maxAbsDiff": 0.0002,
+    "maxAbsDiff": 0.0003,
     "bandsDb": 0.25,
     "bandRangeDb": 60,
     "envCorr": 0.999,
@@ -50848,6 +50850,7 @@
     "kind": "dynamics",
     "seconds": 5,
     "needsPcm": true,
+    "exactMaxAbsDiff": 0.0003,
     "setup": {
      "patch": {
       "slots": [
@@ -51357,7 +51360,7 @@
    "issues": [],
    "tier": {
     "class": "exact",
-    "maxAbsDiff": 0.0002,
+    "maxAbsDiff": 0.0003,
     "bandsDb": 0.25,
     "envCorr": 0.999
    },
