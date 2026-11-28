@@ -10680,4 +10680,5 @@ What changed (review: the UI skeptic's B1, S1–S9, N1, N2, N4, N5, N9, N10):
   /api/pair for a wrong code plus 6 keys (was 6); ≤ 2 /api/state requests in 3 s with no state (was 63); a black-holed
   WebSocket reads "Reconnecting…" and is replaced within ~27 s (was "Connected" after 45 s); a 4.5 s Wi-Fi drop is
   green again on the WebSocket ~6 s after it ends (was stuck polling); PANIC after a 24-tap burst arrives < 800 ms
-  over WebSocket and HTTP (was 1,521 ms). hostkit-* 61 cases / 1,264 assertions (+3 cases), test/phase2/remote 23/23 (+12).
+  over WebSocket and HTTP (was 1,521 ms). hostkit-* 61 cases / 1,264 assertions (+3 cases), test/phase2/remote
+  23/23 (+12 tests).
