@@ -1926,6 +1926,23 @@ std::string newcomer(std::uint16_t port, const char *ip) {
   close(fd);
   return r.substr(0, r.find("\r\n"));
 }
+/** A static GET from `ip` (closing): its status line, or "" when closed unanswered. */
+std::string staticNewcomer(std::uint16_t port, const char *ip) {
+  const int fd = dialBuf(port, ip, 0);
+  sendAll(fd, "GET /v/b1/js/store.js HTTP/1.1\r\nHost: 127.0.0.1:8450\r\nConnection: close\r\n\r\n");
+  std::string r;
+  char b[2048];
+  const std::int64_t end = msNow() + 800;
+  while (msNow() < end) {
+    pollfd p{fd, POLLIN, 0};
+    if (poll(&p, 1, 20) <= 0) continue;
+    const ssize_t n = recv(fd, b, sizeof b, 0);
+    if (n <= 0) break;
+    r.append(b, static_cast<std::size_t>(n));
+  }
+  close(fd);
+  return r.substr(0, r.find("\r\n"));
+}
 }  // namespace
 
 TEST_SUITE("hostkit-remote-round6") {
@@ -1953,15 +1970,17 @@ TEST_SUITE("hostkit-remote-round6") {
                                                                           256 * 1024));
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(1500));  // past every response's first second
-    // 12 unpaired, all healthy: the newcomer is refused (closed unanswered), nobody's transfer is cut
-    CHECK(newcomer(f.port(), "127.0.0.5").empty());
+    // 12 unpaired, all healthy: a static newcomer gets no normal slot (round 7: the reserve answers it 503), a
+    // pairing gets in through the reserve, nobody's transfer is cut
+    CHECK(staticNewcomer(f.port(), "127.0.0.5") == "HTTP/1.1 503 Service Unavailable");
+    CHECK(!newcomer(f.port(), "127.0.0.5").empty());
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     for (auto &r : phone) CHECK(!r->eof);
     for (auto &r : others) CHECK(!r->eof);
     // one of the other readers stops reading: after kStallMs it is the one to go, and the newcomer gets in
     others[0]->pause = true;
     std::this_thread::sleep_for(std::chrono::milliseconds(Server::kStallMs + 500));
-    CHECK(!newcomer(f.port(), "127.0.0.5").empty());
+    CHECK(staticNewcomer(f.port(), "127.0.0.5") == "HTTP/1.1 200 OK");  // a normal slot, the stalled one's
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     others[0]->pause = false;
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
@@ -2025,5 +2044,82 @@ TEST_SUITE("hostkit-remote-round6") {
     CHECK(!w.waitFor("{\"t\":\"tier\",\"tier\":\"control\"}", 1500).empty());
     CHECK(f.server.deviceTier("d1") == v2::Tier::Control);
     CHECK(v2::V2Limits{}.trustedMaxMs == 24LL * 60 * 60 * 1000);
+  }
+}
+
+// ---- round 7: the control-plane reserve. Under 12 healthy static readers from 3 addresses (normal unpaired room
+// full, nothing evictable, nothing forcible: round 6 S6-1) plus reserve squatters re-opening partial heads from 4
+// addresses as fast as they can, a pairing from a fresh address and a band phone's v1 / v2 reconnects with PANIC get
+// in through the reserve, and no healthy transfer is cut.
+TEST_SUITE("hostkit-remote-round7") {
+  TEST_CASE("reserve: pairing within 2 s and v1 / v2 reconnects with PANIC within 2.5 s under 12 healthy readers and "
+            "reserve squatters; no transfer is cut") {
+    for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.5", "127.0.0.6"}) {
+      if (!canBind(ip)) {
+        MESSAGE("no " << ip << ": skipped");
+        return;
+      }
+    }
+    SmallApp a;
+    ServerTimeouts to;
+    to.sendBufferBytes = 4096;  // loopback drains like Wi-Fi
+    V2Fixture f(true, relaxed(), false, a.app, to);
+    const std::string v1tok = f.token(), v2tok = f.token();  // a band phone, paired before (127.0.0.1)
+    std::vector<std::unique_ptr<Reader>> readers;
+    for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4"}) {
+      for (int i = 0; i < 4; ++i) readers.push_back(std::make_unique<Reader>(f.port(), ip, "/v/b1/js/huge6.js",
+                                                                           256 * 1024));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));  // all healthy, past the first second
+    // the squatters: from 4 addresses, a socket with half a head every 50 ms each (the newest replaces the last)
+    std::atomic<bool> stop{false};
+    std::vector<std::thread> squat;
+    for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.5"}) {
+      squat.emplace_back([&, ip] {
+        int prev = -1;
+        while (!stop) {
+          const int fd = dialBuf(f.port(), ip, 0);
+          sendAll(fd, "GET /v/b1/js/st");
+          if (prev >= 0) close(prev);
+          prev = fd;
+          std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        if (prev >= 0) close(prev);
+      });
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    // a phone pairing from a fresh address
+    std::int64_t t0 = msNow();
+    const std::string tok = pairToken(f.port(), f.code(), "127.0.0.6");
+    CHECK(tok.size() == 32);
+    CHECK(msNow() - t0 < 2000);
+    // the band phone's basic page reconnects and sends PANIC
+    t0 = msNow();
+    {
+      Ws w(f.port(), v1tok);
+      CHECK(!w.waitFor("\"ready\"", 2000).empty());
+      w.send(R"({"cmd":"panic","id":"p7"})");
+      CHECK(!w.waitFor("\"id\":\"p7\",\"ok\":true", 2000).empty());
+    }
+    CHECK(msNow() - t0 < 2500);
+    // and its full page (v2)
+    t0 = msNow();
+    {
+      Ws w(f.port(), v2tok);
+      w.waitFor("\"ready\"", 2000);
+      w.send(R"({"t":"hello","v":2,"name":"Band phone"})");
+      CHECK(!w.waitFor("\"welcome\"", 2000).empty());
+      w.send(R"({"t":"cmd","id":"x7","cmd":"panic"})");
+      CHECK(!f.pageWait("\"x7\"", 2000).first.empty());
+    }
+    CHECK(msNow() - t0 < 2500);
+    // a static GET newcomer is not let into the reserve's control plane: 503 Retry-After: 2 (or no room at all)
+    const std::string s = staticNewcomer(f.port(), "127.0.0.6");
+    CHECK((s.empty() || s == "HTTP/1.1 503 Service Unavailable"));
+    stop = true;
+    for (auto &th : squat) th.join();
+    for (auto &r : readers) CHECK(!r->eof);  // no healthy transfer was cut
+    CHECK(Server::kReserve == 4);
+    CHECK(Server::kReservePerIp == 1);
   }
 }

@@ -162,6 +162,14 @@ class Server {
   // evictable like stalled ones.
   static constexpr std::int64_t kHealthyBps = 16 * 1024;
   static constexpr std::int64_t kHealthyGraceMs = 1000;
+  // round 7 (control-plane reserve): kReserve of the 24 slots never hold unpaired static GETs. When normal room is
+  // full (and nothing may go), a newcomer is admitted into the reserve (at most kReservePerIp per address); its
+  // request head must be whole within kFirstByteMs, and only a pairing POST, a /ws upgrade or a v1 /api/* call is
+  // served there (a static GET gets 503 Retry-After: 2). An authed WebSocket or a long poll leaves the reserve (it
+  // counts as paired); an unauthed WebSocket has kGraceMs to authenticate. A full reserve gives up its oldest socket
+  // that has not sent a whole head yet, so it can't be held by idle connections.
+  static constexpr int kReserve = 4;
+  static constexpr int kReservePerIp = 1;
   // round 6 N6-1: end reasons kept for the service: evicted (the newest 64), removed / forgotten (the newest 256)
   static constexpr std::size_t kEndedMax = 64;
   static constexpr std::size_t kEndedFinalMax = 256;
@@ -224,6 +232,7 @@ class Server {
   void serveStatic(Client &c, const HttpRequest &req, const StaticTarget &t, const std::string &host);
   bool staticBudget(const std::string &ip);
   bool fullVictim(const std::string &key, std::int64_t now, Client **victim);
+  bool reserveAdmit(const std::string &key, Client **victim);
   void respond(Client &c, int code, std::string_view type, std::string_view body, std::string_view extra = {});
   void wsSend(Client &c, std::string_view text);
   void wsClose(Client &c, std::uint16_t code, std::string_view why);

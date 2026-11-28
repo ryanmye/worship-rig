@@ -191,6 +191,8 @@ struct Server::Client {
   std::int64_t progressAt = 0;
   std::int64_t reqAt = 0;
   std::uint64_t session = 0;  // round 5 B5-2: this socket's v2 session (its first hello), in `from` for dedupe
+  bool reserve = false;   // round 7: admitted into the control-plane reserve (see Server::kReserve)
+  bool headSeen = false;  // round 7: a whole request head arrived on this socket
   /** A kept-alive socket with nothing in flight: it may be evicted like an unproven one, and times out at 5 s. */
   bool idle() const { return keepAlive && !responding && fileFd < 0 && out.empty() && in.empty(); }
   bool busy() const { return fileFd >= 0 || (keepAlive && responding); }
@@ -628,7 +630,8 @@ void Server::loopOnce() {
         continue;
       }
       if (c->ws) {
-        if (c->overflow && !c->authed && t - c->openedAt > kGraceMs) wsClose(*c, 1013, "full");  // round 3 N3-4
+        // round 3 N3-4; round 7: an unauthed WebSocket in the reserve has the same grace
+        if ((c->overflow || c->reserve) && !c->authed && t - c->openedAt > kGraceMs) wsClose(*c, 1013, "full");
         else if (!c->authed && t - c->openedAt > to_.wsAuthMs) wsClose(*c, kCloseAuthTimeout, "auth timeout");
         else if (t - c->since > to_.wsIdleMs) wsClose(*c, 1001, "idle");
       } else if (c->polling) {
@@ -650,7 +653,8 @@ void Server::loopOnce() {
           c->dead = true;
         }
       } else if (t - c->since > to_.httpMs || (c->in.empty() && t - c->openedAt > kFirstByteMs)
-                 || (c->overflow && t - c->openedAt > kGraceMs)) {  // round 4 N4-1: an overflow not upgraded yet
+                 || (c->overflow && t - c->openedAt > kGraceMs)  // round 4 N4-1: an overflow not upgraded yet
+                 || (c->reserve && !c->headSeen && t - c->openedAt > kFirstByteMs)) {  // round 7: a whole head in 3 s
         c->dead = true;  // slow, or connected and silent (skeptic-2 F8)
       }
     }
@@ -793,6 +797,25 @@ void Server::acceptAll() {
       // authenticates as that trusted device, the oldest socket of a non-trusted one makes room (v2Admit), else it
       // closes 1013. Every slot can be held by paired sockets (8 tokens × 2), but never against Ryan's own phone.
       bool overflow = false;
+      bool reserve = false;
+      Client *reserveVictim = nullptr;
+      if (!victim && fullOn()) reserve = reserveAdmit(key, &reserveVictim);  // round 7: the control-plane reserve
+      if (reserveVictim) {
+        reserveVictim->dead = true;
+        close(reserveVictim->fd);
+        reserveVictim->fd = -1;
+      }
+      if (reserve) {
+        setNonBlocking(fd);
+        auto c = std::make_unique<Client>();
+        c->fd = fd;
+        c->ip = ip;
+        c->key = key;
+        c->reserve = true;
+        c->since = c->openedAt = nowMs();
+        clients_.push_back(std::move(c));
+        continue;
+      }
       if (!victim) {
         const auto extra = std::count_if(clients_.begin(), clients_.end(),
                                          [](const auto &c) { return !c->dead && c->overflow; });
@@ -855,7 +878,7 @@ bool Server::fullVictim(const std::string &key, std::int64_t now, Client **victi
   std::map<std::string, int> unpairedAt;
   int perIp = 0, total = 0, unpaired = 0;
   for (const auto &c : clients_) {
-    if (c->dead) continue;
+    if (c->dead || c->reserve) continue;  // round 7: the reserve has its own rules (reserveAdmit)
     ++total;
     if (c->key == key) ++perIp;
     if (!paired(*c)) {
@@ -864,7 +887,8 @@ bool Server::fullVictim(const std::string &key, std::int64_t now, Client **victi
     }
   }
   const bool ipFull = perIp >= maxClientsPerIp();
-  if (!ipFull && total < maxClients() && unpaired < kMaxUnpairedFull) return false;
+  // round 7: the normal sockets have the 24 less the reserve
+  if (!ipFull && total < maxClients() - kReserve && unpaired < kMaxUnpairedFull) return false;
   auto evictable = [&](const Client &c) {
     // a reply nobody reads (HTTP/1.0 after a file, …), or one dripping under kHealthyBps (round 6 S6-1)
     if (c.closing) return c.stalled(now, kStallMs) || c.slow(now);
@@ -879,7 +903,7 @@ bool Server::fullVictim(const std::string &key, std::int64_t now, Client **victi
   const int own = unpairedAt[key];
   Client *forced = nullptr;
   for (auto &c : clients_) {
-    if (c->dead || c->fd < 0 || paired(*c) || (ipFull && c->key != key)) continue;
+    if (c->dead || c->fd < 0 || c->reserve || paired(*c) || (ipFull && c->key != key)) continue;
     if (evictable(*c)) {
       if (!*victim || better(c.get(), *victim)) *victim = c.get();
       continue;
@@ -892,6 +916,43 @@ bool Server::fullVictim(const std::string &key, std::int64_t now, Client **victi
     if (!forced || better(c.get(), forced)) forced = c.get();
   }
   if (!*victim) *victim = forced;
+  return true;
+}
+
+/**
+ * Round 7: may a newcomer from `key` enter the control-plane reserve (normal room is full and nothing there may go)?
+ * Within kReserve sockets in all and kReservePerIp per address, and only while the server holds fewer than its 24.
+ * When the address already has its reserve socket, or the reserve is full, the oldest reserve socket that has not
+ * sent a whole head yet (the address's own first, then any) makes room (`*victim`); one already being served never
+ * does. A pairing POST or a reconnect is a few hundred bytes sent at once, so idle reserve sockets churn out.
+ */
+bool Server::reserveAdmit(const std::string &key, Client **victim) {
+  *victim = nullptr;
+  int inReserve = 0, ownReserve = 0, total = 0;
+  for (const auto &c : clients_) {
+    if (c->dead) continue;
+    ++total;
+    if (!c->reserve) continue;
+    ++inReserve;
+    if (c->key == key) ++ownReserve;
+  }
+  auto pick = [&](bool own) {
+    Client *v = nullptr;
+    for (auto &c : clients_) {
+      if (c->dead || c->fd < 0 || !c->reserve || c->headSeen || c->closing || c->ws) continue;
+      if (own && c->key != key) continue;
+      if (!v || c->openedAt < v->openedAt) v = c.get();
+    }
+    return v;
+  };
+  if (ownReserve >= kReservePerIp) {
+    *victim = pick(true);
+    return *victim != nullptr;
+  }
+  if (inReserve >= kReserve || total >= maxClients()) {
+    *victim = pick(false);
+    return *victim != nullptr;
+  }
   return true;
 }
 
@@ -1037,6 +1098,7 @@ void Server::onHttp(Client &c) {
     case HeadStatus::Ok: break;
   }
   if (c.in.size() < headLen + req.contentLength) return;  // the body is still coming
+  c.headSeen = true;  // round 7
   const std::string body = c.in.substr(headLen, req.contentLength);
   c.in.erase(0, headLen + req.contentLength);  // §4.12: a kept-alive socket may already hold the next request
   // REMOTE-FULL §4.12 (step 4): with the full page on, `/`, `/basic/`, `/full/` and `/v/<build>/…` are the static
@@ -1063,6 +1125,10 @@ void Server::onHttp(Client &c) {
   const std::string &p = req.path;
   // round 4 N4-1: an overflow connection (past the caps, for a trusted device's reconnect) is only for its WebSocket
   if (c.overflow && p != "/ws") return respond(c, 503, "text/plain", "full", "Retry-After: 2\r\n");
+  // round 7: the reserve is for the control plane only: pairing, a WebSocket, v1's /api/* (a long poll included)
+  if (c.reserve && p != "/ws" && p.rfind("/api/", 0) != 0) {
+    return respond(c, 503, "text/plain", "busy", "Retry-After: 2\r\n");
+  }
   if (staticReq) {
     if (!originOk) return respond(c, 403, "text/plain", "origin not allowed");  // v1's rule, for GETs too
     return serveStatic(c, req, st, host);
@@ -1159,6 +1225,7 @@ void Server::onHttp(Client &c) {
     const auto since = queryNumber(req.query, "since");
     if (since && *since == seq) {  // nothing new yet: hold the request until something changes (long poll)
       c.polling = true;
+      c.reserve = false;  // round 7: a long poll counts as paired, out of the reserve
       c.pollSince = seq;
       c.pollDeadline = nowMs() + to_.longPollMs;
       c.token = token;
@@ -1345,6 +1412,7 @@ void Server::onWs(Client &c) {
           if (!valid) return wsClose(c, kCloseNotPaired, why);
           c.authed = true;
           c.token = tok;
+          c.reserve = false;  // round 7: an authed WebSocket counts as paired, out of the reserve
           if (c.overflow) {  // round 3 N3-4
             Client *victim = nullptr;
             if (!v2Admit(c, &victim)) return wsClose(c, 1013, "full");

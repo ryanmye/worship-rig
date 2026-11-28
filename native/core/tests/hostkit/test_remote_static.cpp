@@ -606,9 +606,12 @@ TEST_SUITE("hostkit-remote-static-server") {
         fds.push_back(fd);
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(400));
+      // round 7: the 7th goes into the control-plane reserve, where a static GET gets 503 Retry-After: 2
       const int seventh = dialLoop(f.port(), "127.0.0.8");
       sendAll(seventh, getReq("/v/b1/js/store.js", "Connection: close\r\n"));
-      CHECK(readAll(seventh, 800).empty());
+      const std::string r7 = readAll(seventh, 800);
+      CHECK(status(r7) == 503);
+      CHECK(has(r7, "Retry-After: 2\r\n"));
       close(seventh);
       for (std::size_t i = 1; i < fds.size(); ++i) close(fds[i]);
       const std::string r = readResponse(fds[0], false, 30000);
