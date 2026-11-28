@@ -1486,3 +1486,102 @@ TEST_SUITE("hostkit-remote-v2-review3") {
     CHECK(open == 15);
   }
 }
+
+// ---- busv2-review round 4 (REVIEW-4.md; PoCs in /home/claude/scratch/busv2-review/round4/poc4.cpp)
+
+TEST_SUITE("hostkit-remote-v2-review4") {
+  TEST_CASE("S4-1: cmd nextSong / prevSong take the heavy bucket at both tiers; snapshot steps don't") {
+    V2Fixture f(true, relaxed(), true);
+    Ws c(f.port(), f.token());
+    liveDevice(f, c);
+    Ws t(f.port(), f.token());
+    liveDevice(f, t);
+    makeTrusted(f, t, "d2");
+    for (Ws *w : {&c, &t}) {
+      const std::string tag = w == &c ? "c" : "t";
+      for (int i = 0; i < 10; ++i) {
+        w->send("{\"t\":\"cmd\",\"id\":\"" + tag + "n" + std::to_string(i) + "\",\"cmd\":\""
+                + (i % 2 ? "prevSong" : "nextSong") + "\"}");
+      }
+      CHECK(!w->waitFor("\"" + tag + "n9\",\"ok\":false,\"error\":\"rate-limited\"").empty());
+      w->pump(100);
+      CHECK(w->count("\"error\":\"rate-limited\"") == 6);  // 4 of 10 (the act forms share this bucket)
+      w->send("{\"t\":\"act\",\"id\":\"" + tag + "a\",\"fn\":\"go\",\"args\":[]}");
+    }
+    CHECK(!t.waitFor("\"ta\",\"ok\":false,\"error\":\"rate-limited\"").empty());
+    CHECK(f.pageCount("Song\"}") == 8);
+    for (int i = 0; i < 10; ++i) c.send("{\"t\":\"cmd\",\"id\":\"s" + std::to_string(i) + "\",\"cmd\":\"nextSnapshot\"}");
+    CHECK(!f.pageWait("\"s9\"").second.empty());
+    f.advance(1000);  // 2 more a second
+    c.send(R"({"t":"cmd","id":"late1","cmd":"nextSong"})");
+    c.send(R"({"t":"cmd","id":"late2","cmd":"nextSong"})");
+    c.send(R"({"t":"cmd","id":"late3","cmd":"nextSong"})");
+    CHECK(!c.waitFor("\"late3\",\"ok\":false,\"error\":\"rate-limited\"").empty());
+    CHECK(!f.pageWait("\"late2\"").second.empty());
+  }
+
+  TEST_CASE("N4-2: PANICs past their bucket still leave a PANIC last (12 drone / PANIC pairs in one write)") {
+    V2Fixture f(true, relaxed(), true);
+    Ws w(f.port(), f.token());
+    liveDevice(f, w);
+    std::string burst;
+    for (int i = 0; i < 12; ++i) {
+      burst += frame("{\"t\":\"cmd\",\"id\":\"d" + std::to_string(i) + "\",\"cmd\":\"droneOn\"}");
+      burst += frame("{\"t\":\"cmd\",\"id\":\"p" + std::to_string(i) + "\",\"cmd\":\"panic\"}");
+    }
+    sendAll(w.fd, burst);
+    REQUIRE(!f.pageWait("\"d11\"").second.empty());
+    w.pump(200);
+    CHECK(w.count("\"error\":\"rate-limited\"") == 2);  // PANIC's burst is 10
+    std::lock_guard<std::mutex> g(f.mu);
+    std::string last;
+    for (const auto &p : f.page) {
+      if (p.first.find("\"device\":\"d1\"") != std::string::npos) last = p.second;
+    }
+    CHECK(last == R"({"t":"cmd","cmd":"panic"})");
+  }
+
+  TEST_CASE("N4-1: an overflow connection is only for a WebSocket: HTTP gets 503, a silent one closes at 1.5 s") {
+    V2Fixture f(true, relaxed(), true);
+    const char *ips[] = {"127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.5", "127.0.0.6"};
+    for (const char *ip : ips) {
+      if (!canDial(f.port(), ip)) {
+        MESSAGE("no " << ip << ": skipped");
+        return;
+      }
+    }
+    const std::string tt = f.token("127.0.0.6");
+    {
+      Ws r(f.port(), tt, "127.0.0.6");
+      liveDevice(f, r);
+      makeTrusted(f, r, "d1");
+    }
+    std::vector<std::string> toks;
+    for (int i = 0; i < 7; ++i) toks.push_back(f.token(ips[i % 4]));
+    std::vector<std::unique_ptr<Ws>> held;
+    for (int i = 0; i < 16; ++i) {
+      f.advance(100);
+      held.push_back(std::make_unique<Ws>(f.port(), toks[i % 7], ips[i / 4]));
+      REQUIRE(!held.back()->waitFor("\"ready\"").empty());
+    }
+    f.advance(5000);
+    const std::string r = httpOnce(f.port(), "GET /api/state HTTP/1.1\r\nHost: 127.0.0.1:8450\r\n\r\n", "127.0.0.6");
+    CHECK(r.rfind("HTTP/1.1 503", 0) == 0);
+    const int fd = dial(f.port(), "127.0.0.6");  // connected, says nothing
+    REQUIRE(fd >= 0);
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    f.advance(2000);
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    char b[16];
+    pollfd p{fd, POLLIN, 0};
+    REQUIRE(poll(&p, 1, 1000) > 0);
+    CHECK(recv(fd, b, sizeof b, 0) == 0);  // closed
+    close(fd);
+    int open = 0;
+    for (auto &h : held) {
+      h->pump(10);
+      open += h->closes.empty() ? 1 : 0;
+    }
+    CHECK(open == 16);  // nobody was pushed out for it
+  }
+}

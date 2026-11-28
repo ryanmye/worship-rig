@@ -561,7 +561,8 @@ void Server::loopOnce() {
           }
           respond(*c, 200, "application/json", view);
         }
-      } else if (t - c->since > to_.httpMs || (c->in.empty() && t - c->openedAt > kFirstByteMs)) {
+      } else if (t - c->since > to_.httpMs || (c->in.empty() && t - c->openedAt > kFirstByteMs)
+                 || (c->overflow && t - c->openedAt > kGraceMs)) {  // round 4 N4-1: an overflow not upgraded yet
         c->dead = true;  // slow, or connected and silent (skeptic-2 F8)
       }
     }
@@ -600,6 +601,13 @@ void Server::loopOnce() {
         emit(v2Pending_[i], v2Pending_[i].msg);
         if (i == lastBefore) emit(v2Pending_[lastPanic], kPanicAgain);
       }
+      // round 4 N4-2: a device whose PANIC its bucket refused gets one canonical PANIC after everything handed out
+      // now (at most one per device per turn), so a drone sent between mashed PANICs can't be the last word
+      registry_.forEach([&](v2::Device &d) {
+        if (!d.panicOwed) return;
+        d.panicOwed = false;
+        v2msgs.emplace_back(v2From(d), kPanicAgain);
+      });
       v2Pending_.clear();
       svc_.panicHandedOut();  // whatever was queued goes to the host now
       const bool pairing = svc_.pairingMs() > 0, paused = svc_.pausedMs() > 0;
@@ -851,6 +859,8 @@ void Server::onHttp(Client &c) {
   const bool originOk = originAllowed(req.header("origin"), host);
   const std::string token = req.header("x-rig-token");
   const std::string &p = req.path;
+  // round 4 N4-1: an overflow connection (past the caps, for a trusted device's reconnect) is only for its WebSocket
+  if (c.overflow && p != "/ws") return respond(c, 503, "text/plain", "full", "Retry-After: 2\r\n");
 
   if ((req.method == "GET" || req.method == "HEAD") && (p == "/" || p == "/index.html")) {
     std::string page;
@@ -1583,14 +1593,24 @@ void Server::v2Message(Client &c, const std::string &payload) {
             forward = true;
           } else {
             ackErr = "rate-limited";
+            if (panic) d->panicOwed = true;  // N4-2: it still comes last
+          }
+          // round 4 S4-1: a song change in cmd form takes the heavy bucket, as its act form
+          if (forward && !panic && v2::heavyOp(m) && !registry_.take(d->heavy, L.heavyPerSec, L.heavyBurst)) {
+            forward = false;
+            ackErr = "rate-limited";
           }
           break;
         }
         case v2::Kind::Op:
         case v2::Kind::Act:
           if (panic) {  // S2-2: act panic is PANIC: its own bucket, never the op bucket or the in-flight cap
-            if (registry_.take(d->panic, L.panicPerSec, L.panicBurst)) forward = true;
-            else ackErr = "rate-limited";
+            if (registry_.take(d->panic, L.panicPerSec, L.panicBurst)) {
+              forward = true;
+            } else {
+              ackErr = "rate-limited";
+              d->panicOwed = true;  // round 4 N4-2: a refused PANIC still comes last
+            }
           } else if (!registry_.take(d->op, L.opPerSec, L.opBurst)) {
             ackErr = "rate-limited";
           } else if (v2::heavyOp(m) && !registry_.take(d->heavy, L.heavyPerSec, L.heavyBurst)) {

@@ -180,6 +180,9 @@ bool heavyOp(const Message &m) {
                                        "tryBankSong", "keepTrial",     "backFromTrial", "selectSong",
                                        "cueSong",     "go",            "nextSong",     "prevSong",
                                        "cueNext",     "cuePrev",       "restartAudio", "record"};
+  // round 4 S4-1: and the D34 page commands that change the song (cmd nextSong / prevSong), at both tiers; the
+  // snapshot steps only move levels
+  if (m.kind == Kind::Cmd) return m.cmd == "nextSong" || m.cmd == "prevSong";
   if (m.kind != Kind::Op && m.kind != Kind::Act) return false;
   return std::any_of(std::begin(kHeavy), std::end(kHeavy), [&](const char *h) { return m.fn == h; });
 }

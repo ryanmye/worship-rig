@@ -86,7 +86,7 @@ struct Message {
 /**
  * busv2-review round 2 N2-7: an op / act whose cost on the Mac grows with the library (a whole song copied, written
  * or dropped, a pack song read), and (round 3 S3-3) one that changes the song or restarts audio: the heavy bucket.
- * Mirrors remote-ops.js HEAVY_OPS (a node test reads this table).
+ * Mirrors remote-ops.js HEAVY_OPS (a node test reads this table). Round 4 S4-1: cmd nextSong / prevSong too.
  */
 bool heavyOp(const Message &m);
 
@@ -135,6 +135,7 @@ struct Device {
   std::int64_t cooldownUntil = 0;  // S3: after Not now / expiry, no new request until then
   std::int64_t cooldownMs = 0;     // the next cooldown (doubles)
   Bucket any, op, cmd, panic, big, snap, get, trust, heavy;
+  bool panicOwed = false;  // round 4 N4-2: a PANIC its bucket refused: one is handed out at the end of the batch
   // B2.5: messages handed to the page and not answered yet: (id, bytes, when)
   struct Inflight {
     std::string id;
@@ -170,6 +171,10 @@ class Registry {
   Device *hello(const std::string &token, const std::string &key, const std::string &pairedKey,
                 const std::string &name, std::string *error);
   Device *byToken(std::string_view token);
+  /** Every device, in registry order (round 4 N4-2). */
+  void forEach(const std::function<void(Device &)> &f) {
+    for (Device &d : devices_) f(d);
+  }
   /** Round 3 N3-4: a trusted device is bound to this address (its reconnect gets a socket past the caps). */
   bool trustedAt(std::string_view address) const;
   Device *byId(std::string_view id);
