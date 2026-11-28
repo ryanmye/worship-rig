@@ -432,6 +432,11 @@ try {
       }
     });
 
+  // every page here comes from 127.0.0.1, one address for the server's 6-per-address cap (a phone and a laptop on a
+  // real network are two): the laptop and the Control phone leave before the next pages load
+  await laptop.context().close();
+  await ctlPage.context().close();
+
   // ======================================================================== the core's last cases
   await T('dropped to Control under the Mac’s Lock: Next is refused, PANIC gets through', async () => {
     await select(page, 'device');
@@ -494,21 +499,46 @@ try {
       const c2 = await browser.newContext({ viewport: { width: 390, height: 844 } });
       const p2 = await c2.newPage();
       let blocked = 0;
-      await p2.route('**/remote/full/remote-store.js', (route) => {
-        // a socket the Mac closed mid page load: the warm-up's fetch (steps 6–7, boot.js) and the module load itself
-        // (routing turns the HTTP cache off, so the module is asked for again)
-        if (blocked++ < 2) return route.abort('connectionreset');
-        return route.continue();
-      });
+      // a socket the Mac closed mid page load: the warm-up's fetch (steps 6–7, boot.js) and the module load itself
+      // (routing turns the HTTP cache off, so the module is asked for again); then the route goes, so the reloaded
+      // page has its cache for the views' warm-up (preload.js)
+      const pat = '**/remote/full/remote-store.js';
+      const fail = (route) => route.abort('connectionreset')
+        .then(() => (++blocked === 2 ? p2.unroute(pat, fail) : null));
+      await p2.route(pat, fail);
       const loads = [];
       p2.on('load', () => loads.push(p2.url()));
       const { code } = await mac.info();
       await p2.goto(`${origin}/full/#p=${code}`);
       await until(() => p2.textContent(tid('rf-tier')).then((t) => t === 'Control'), 8000, 'paired after the reload');
-      assert.ok(blocked >= 3, `asked ${blocked} times: the failed load (warm-up + module) and the reload`);
+      assert.equal(blocked, 2, 'the failed load (warm-up + module), then the reload from the network');
       assert.ok(loads.length >= 2, `reloaded (${loads.length} loads)`);
       assert.equal(await p2.evaluate(() => sessionStorage.getItem('worship-rig.remote.full.reloaded')), null);
       await c2.close();
+    });
+
+  await T('steps 6–7: a view module that fails to load (warm-up and import) reloads the page once; the views mount',
+    async () => {
+      const c3 = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const p3 = await c3.newPage();
+      let blocked = 0;
+      const pat = '**/js/views/v6/perform.js';
+      // the warm-up's fetch and the import's fail; then the route goes (routing turns the HTTP cache off, and the
+      // reloaded page's warm-up needs it: without it ~110 modules load 6 wide next to the WebSocket and the server
+      // refuses sockets, which is what preload.js is for)
+      const fail = (route) => route.abort('connectionreset')
+        .then(() => (++blocked === 2 ? p3.unroute(pat, fail) : null));
+      await p3.route(pat, fail);
+      const loads = [];
+      p3.on('load', () => loads.push(p3.url()));
+      const { code } = await mac.info();
+      await p3.goto(`${origin}/full/#p=${code}`);
+      await until(() => loads.length >= 2, 15000, 'the one reload');
+      await viewsUp(p3);
+      assert.equal(blocked, 2);
+      assert.equal(loads.length, 2, 'one reload, not a loop');
+      assert.equal(await p3.evaluate(() => sessionStorage.getItem('worship-rig.remote.full.views-reloaded')), null);
+      await c3.close();
     });
 
   await T('zero console errors, no HTTP ≥ 400 on any page; the Mac side saw no refused publish', async () => {

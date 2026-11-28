@@ -930,7 +930,8 @@ steps:
 
 Interface and numbers: CONTRACT_CHANGES "Full remote: views and layouts (steps 6, 7)". Nothing on the Mac changed:
 no view, no `app/js/**` module, no C++ / Swift; the files are `app/remote/full/{views,layout,panels,theme,preload,
-view-css,boot}.js`, the core's `shell.js` / `main.js` / `remote-store.js` / `remote.css` / `index.html`, and the tests.
+view-css}.js`, the core's `shell.js` / `main.js` / `boot.js` (round 6's, plus the warm-up) / `remote-store.js` /
+`remote.css` / `index.html`, and the tests.
 Done against §3:
 - §3.1 Perform, §3.2 Quick sheet + wheel, §3.3 sidebar modules, §3.4 Song bank, §3.5–3.6 Edit (down to EQ bands),
   §3.7 charts (view, write, import a file through the chart editor's own path) and notes: the real v6 views over the
@@ -957,9 +958,11 @@ Choices where the plan left one, and deviations:
   My Pads folder, computer-key letters; the v6 bottom row's Lock and PANIC (the header's are the real ones).
 - **Page load (risk 5, a server limit; not changed)**: the server's 6 sockets per address count the page's WebSocket,
   and a browser loads a module graph 6 wide; the views' first load failed with connection resets. The page now warms
-  every file 3 at a time first (preload.js, boot.js). Ryan / the server lane may still want the per-address cap to
-  leave the authenticated WebSocket out, or raise it to 8: two tabs on one laptop, or a phone and a laptop behind one
-  NAT address, share it.
+  every file 3 at a time first (preload.js, in boot.js and main.js); a views load that still fails reloads once
+  (round 6's rule, its own flag). Ryan / the server lane may still want the per-address cap to leave the
+  authenticated WebSocket out, or raise it to 8: two tabs on one laptop, or a phone and a laptop behind one NAT
+  address, share it (the e2e suite closes its laptop and Control pages before the reload cases: all its pages come
+  from 127.0.0.1).
 - **WebKit**: not installed under /home/claude/pw; the suite runs a WebKit smoke case when it is. The Safari 17.5
   parse / API lint now covers the whole graph from boot.js (109 modules + the dynamic chart editor).
 Not done / later: step 9's meter feed (blank meters, no spectrum); CSV song lists through the chart editor make one

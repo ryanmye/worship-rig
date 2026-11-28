@@ -77,7 +77,14 @@ function onMessage(m) {
   if (store.seq !== null) loadViews();
 }
 
-/** The v6 views, once: after the first base (an empty mirror would show the empty-library card first). */
+/** Steps 6–7: the page reloads once when the views' modules would not load (round 6 S6-1's rule for boot.js). */
+const VIEWS_RELOAD_KEY = 'worship-rig.remote.full.views-reloaded';
+/**
+ * The v6 views, once: after the first base (an empty mirror would show the empty-library card first). Their files
+ * are warmed first (preload.js). A failed load reloads the page once (round 6: "a failed dynamic import after boot is
+ * theirs to retry"; a second import() can't: Chromium keeps the failed module in the page's module map, measured in
+ * test/phase2/remote-full), then the Device panel says so.
+ */
 function loadViews() {
   if (views || viewsPending) return;
   const entries = [new URL('./views.js', import.meta.url).href, ...VIEW_CSS.map(([href]) => new URL(href, BASE).href)];
@@ -93,10 +100,27 @@ function loadViews() {
     views = v;
     layout.attach(v);
     shell.render();
+    try {
+      sessionStorage.removeItem(VIEWS_RELOAD_KEY);
+    } catch {
+      /* storage blocked */
+    }
   }, (err) => {
-    viewsPending = null;
     console.warn('[remote] the views did not load', err);
-    shell.toast('The full page did not load: the Device panel still works.', 'warn');
+    let reloaded = '1';
+    try {
+      reloaded = sessionStorage.getItem(VIEWS_RELOAD_KEY);
+      if (!reloaded) sessionStorage.setItem(VIEWS_RELOAD_KEY, '1');
+    } catch {
+      reloaded = '1'; // storage blocked: never risk a loop
+    }
+    if (!reloaded) {
+      location.reload();
+      return;
+    }
+    viewsPending = null;
+    shell.toast('The full page did not load completely (the Mac may be busy): the Device panel still works. '
+      + 'Reload to try again.', 'warn', { ms: 10000 });
   });
 }
 

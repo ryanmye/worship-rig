@@ -11618,72 +11618,76 @@ rest of the full remote (nothing changes on the Mac: no file outside `app/remote
   served. views.js links them first from the build root (`/v/<build>/…`) under the attribute each loader looks for
   (`data-v6-css`, `data-v6-edit-css`, `data-chart-css`, `data-v6-chart-css`; list: `view-css.js` `VIEW_CSS`), so the
   loaders find them and add nothing. `index.html` links `styles.css` (the components) before `remote.css`.
-- **Warm-up (risk 5)**: `preload.js` fetches files into the HTTP cache three at a time (`WARM_CONCURRENCY`) before
-  the module loader asks for them: `boot.js` (index.html's one script now) for the page core, main.js for the views
-  and their CSS, theme.js for a theme's fonts and images. Why: the views are 84 more modules (1.5 MB on disk) and
-  22 stylesheets (354 KB) over the core's 25 modules (472 KB), and a browser loads a graph on 6 sockets at once. The
-  server allows 6 sockets per address and counts this page's WebSocket among them (`maxClientsPerIp`, round 5
-  B5-1). Measured before the warm-up: the views' first load next to the open WebSocket got
-  `net::ERR_CONNECTION_RESET` / `ERR_SOCKET_NOT_CONNECTED` on 10–16 modules and never mounted. After it: none, on 3
-  pages from one address too. The scan follows `import … from` / `export … from` lines and CSS `@import url()`, never a
-  JSDoc `import()` type (full-views.test.mjs: it finds exactly acorn's static graph, 109 modules). Loopback times
-  here: a cold phone page paired and its views mounted in 0.7 s; a reload 4.5–5 s, of which ~4 s is the server's
-  1-per-5-s snapshot token (B2).
+- **Warm-up (risk 5)**: `preload.js` fetches files into the HTTP cache three at a time (`WARM_CONCURRENCY`) before the
+  module loader asks for them: round 6's `boot.js` for the page core (before its `import('./main.js')`; its reload-once
+  rule is unchanged), main.js for the views and their CSS, theme.js for a theme's fonts and images. Why: the views are
+  84 more modules (1.5 MB on disk) and 22 stylesheets (354 KB) over the core's 25 modules (472 KB), and a browser loads
+  a graph on 6 sockets at once. The server allows 6 sockets per address and counts this page's WebSocket among them
+  (`maxClientsPerIp`, round 5 B5-1; round 6 S6-1 refuses a newcomer rather than cut a healthy transfer). Measured before
+  the warm-up: the views' first load next to the open WebSocket got `net::ERR_CONNECTION_RESET` /
+  `ERR_SOCKET_NOT_CONNECTED` on 10–16 modules and never mounted. After it: none. (A page whose HTTP cache is off, e.g.
+  Playwright routing, still fails that way: the cache is what makes it work.) A views load that fails anyway reloads the
+  page once (sessionStorage `worship-rig.remote.full.views-reloaded`, cleared by a good load), then says so: a second
+  `import()` cannot help, Chromium keeps the failed module in the page's module map (measured). The scan follows `import
+  … from` / `export … from` lines and CSS `@import url()`, never a JSDoc `import()` type (full-views.test.mjs: it finds
+  exactly acorn's static graph, 109 modules). Loopback times here: a cold phone page paired and its views mounted in 0.7
+  s; a reload 4.5–5 s, of which ~4 s is the server's 1-per-5-s snapshot token (B2).
 - **Theme (§3.2 local)**: the Mac's theme files name fonts and textures from the root (`url('/fonts/…')`), which the
   static route never serves. `theme.js` fetches the theme's sheet and puts it in `<style id="theme-css">` with those
-  URLs moved under `/v/<build>/` (CSP `style-src 'unsafe-inline'`). It sets the attributes main.js sets
-  (`themeAttrs`) and the `cvd-rg` / `cvd-by` class. The Mac's files are unchanged. Every font and image the themes
-  name exists under `fonts/` or `themes/` (test).
-- **Lock overlay (§4.3, changed)**: a **control** device's views now see `performLock: true`. The views' Lock look
-  is their read-only look: faders, Add, Arrange and library changes are frozen, while the song, snapshot and drone
-  controls stay live (D34's set). Writes are still refused by remote-store (`not-trusted`). Trusted: `false` as
-  before. Offline: the Mac's. A tier change notifies every view.
-- **remote-store fix**: a value the store keeps as absent (an optional field at its default, e.g. a slot's
-  `muted: false`) was sent as `undefined`, which JSON leaves out. The Mac then refused it and kept the old value: a
-  strip's ON tile turned off on the remote and never back on at the Mac. It now goes as given, and the Mac's store
-  drops it the same way. Also new: `store.pending(path)` (a coalesced edit not sent yet).
-- **Layouts (§4.13; `layout.js`, `remote.css`)**: `.rf[data-layout]` is phone < 700 px, tablet 700–1099 px or laptop
-  ≥ 1100 px. It carries `[data-module]` and `[data-place]` (play | side | edit | bank | panel).
+  URLs moved under `/v/<build>/` (CSP `style-src 'unsafe-inline'`). It sets the attributes main.js sets (`themeAttrs`)
+  and the `cvd-rg` / `cvd-by` class. The Mac's files are unchanged. Every font and image the themes name exists under
+  `fonts/` or `themes/` (test).
+- **Lock overlay (§4.3, changed)**: a **control** device's views now see `performLock: true`. The views' Lock look is
+  their read-only look: faders, Add, Arrange and library changes are frozen, while the song, snapshot and drone controls
+  stay live (D34's set). Writes are still refused by remote-store (`not-trusted`). Trusted: `false` as before. Offline:
+  the Mac's. A tier change notifies every view.
+- **remote-store fix**: a value the store keeps as absent (an optional field at its default, e.g. a slot's `muted:
+  false`) was sent as `undefined`, which JSON leaves out. The Mac then refused it and kept the old value: a strip's ON
+  tile turned off on the remote and never back on at the Mac. It now goes as given, and the Mac's store drops it the
+  same way. Also new: `store.pending(path)` (a coalesced edit not sent yet).
+- **Layouts (§4.13; `layout.js`, `remote.css`)**: `.rf[data-layout]` is phone < 700 px, tablet 700–1099 px or laptop ≥
+  1100 px. It carries `[data-module]` and `[data-place]` (play | side | edit | bank | panel).
   - Phone: header · module · tab bar Play · Setlist · Chart · Edit · More (Drone, Click, Notes, Song bank, Record,
-    Settings, Device). A module is one region of the mounted v6 Perform: Play is the song bar, snapshots and strips
-    plus a Previous / Next row (the v6 song bar has no arrows); Setlist, Chart, Drone and Click are that sidebar
-    module, full width; Song bank is the browser alone. Edit is the v6 Edit as one scrolling column with Revert and
-    Fade out pinned. A phone never chose a chart placement, so it gets `placement: 'side'` (the chart is a module).
-  - Tablet / laptop: the v6 layout (its own iPad CSS on a tablet) plus a left rail of every module. A remote panel
-    is a card beside the rail with ✕.
-  - Header on every layout: connection, Control / Full access (a tap opens Device), "Mac locked" / "Mac screen
-    locked", "Edited from <device>" (ctl.edited, not this device's own), Lock / Unlock (trusted; the Mac's real
-    Lock) and PANIC. The v6 bottom row's own Lock and PANIC are hidden on the remote: the header has them.
-  - Phone Edit's friendly subset: `FRIENDLY_HIDDEN` hides Tone EQ, Touch, Sustain and Advanced (instrument), My
-    Pads and Behaviour (drone), Chorus and Sends (effects), Tape, Glue and Wheels (master). "More…" shows the whole
-    panel. A category the subset hides that was open gives way to the first shown one after a rig-tab switch;
-    Sound's "More tone shaping ▸" opens the whole panel.
-  - Mac-only controls hidden on every remote (`MAC_ONLY_HIDDEN`): Quick › This Mac (Touch, pedal), Range's Set
-    lowest / highest by playing, the EQ's A / B and Copy as text, the drone's My Pads folder, and the computer-key
-    letters. The chart's Stage / Sidebar switch is hidden on a phone (`PHONE_HIDDEN`). Each list is drawn into one
-    `<style>`, and the e2e suite fails if a selector stops matching the real views.
-  - Shortcuts (window keydown, never note keys): ⌘. / Ctrl+. PANIC; Esc as main.js `escPanicKey` (panics on Perform,
-    not while typing, over a modal or in Edit; with this device's `escPanics` the press also panics while something
-    is open); ← / → songs; [ / ] snapshots; ⌘E Perform / Edit; ⌘L Lock (trusted); 1–9 the first nine modules.
+    Settings, Device). A module is one region of the mounted v6 Perform: Play is the song bar, snapshots and strips plus
+    a Previous / Next row (the v6 song bar has no arrows); Setlist, Chart, Drone and Click are that sidebar module, full
+    width; Song bank is the browser alone. Edit is the v6 Edit as one scrolling column with Revert and Fade out pinned.
+    A phone never chose a chart placement, so it gets `placement: 'side'` (the chart is a module).
+  - Tablet / laptop: the v6 layout (its own iPad CSS on a tablet) plus a left rail of every module. A remote panel is a
+    card beside the rail with ✕.
+  - Header on every layout: connection, Control / Full access (a tap opens Device), "Mac locked" / "Mac screen locked",
+    "Edited from <device>" (ctl.edited, not this device's own), Lock / Unlock (trusted; the Mac's real Lock) and PANIC.
+    The v6 bottom row's own Lock and PANIC are hidden on the remote: the header has them.
+  - Phone Edit's friendly subset: `FRIENDLY_HIDDEN` hides Tone EQ, Touch, Sustain and Advanced (instrument), My Pads and
+    Behaviour (drone), Chorus and Sends (effects), Tape, Glue and Wheels (master). "More…" shows the whole panel. A
+    category the subset hides that was open gives way to the first shown one after a rig-tab switch; Sound's "More tone
+    shaping ▸" opens the whole panel.
+  - Mac-only controls hidden on every remote (`MAC_ONLY_HIDDEN`): Quick › This Mac (Touch, pedal), Range's Set lowest /
+    highest by playing, the EQ's A / B and Copy as text, the drone's My Pads folder, and the computer-key letters. The
+    chart's Stage / Sidebar switch is hidden on a phone (`PHONE_HIDDEN`). Each list is drawn into one `<style>`, and the
+    e2e suite fails if a selector stops matching the real views.
+  - Shortcuts (window keydown, never note keys): ⌘. / Ctrl+. PANIC; Esc as main.js `escPanicKey` (panics on Perform, not
+    while typing, over a modal or in Edit; with this device's `escPanics` the press also panics while something is
+    open); ← / → songs; [ / ] snapshots; ⌘E Perform / Edit; ⌘L Lock (trusted); 1–9 the first nine modules.
 - **The remote's own panels (`panels.js`)**: Notes (the current song's notes in a text box, song-bound
-  `songs.<id>.notes`, 300 ms coalescing, "Saving…" / "Saved on the Mac", read-only for control; the v6 sidebar's
-  Notes module only reads). Record (`controller.record`, the time counted from `status.recording`). Settings: Theme,
-  Colour-blind colours, Chord charts (live), Esc always panics (this device's); Mono output and Restart audio
-  (trusted); Export library (a download of the mirror); this device's name (next hello); About. Device is the core's
-  song card. Settings is the remote's own card, **not** `views/settings.js` with a `remote` profile (§3.9): the Mac
-  view reaches `/api/health`, MIDI, folders, backups and the native shell nearly everywhere, and §3.9 leaves the
-  remote ten rows of it.
-- **Degrading (§4.5)**: spy pass (`?spy=1`, views.js `spyOn`). Driving Perform, every sidebar module, every Edit tab
-  and category (EQ included) and the Quick sheet, on a phone and a laptop, read no controller or engine member the
-  remote lacks except the feature-detected ones (`ENGINE_DETECTED`: getEqResponse, getSlotPlayRange, eqAudition, ctx
-  …; `CONTROLLER_DETECTED`). Learn mode never starts (only Settings enters it, and that is Mac-only). The KBD lane's
+  `songs.<id>.notes`, 300 ms coalescing, "Saving…" / "Saved on the Mac", read-only for control; the v6 sidebar's Notes
+  module only reads). Record (`controller.record`, the time counted from `status.recording`). Settings: Theme,
+  Colour-blind colours, Chord charts (live), Esc always panics (this device's); Mono output and Restart audio (trusted);
+  Export library (a download of the mirror); this device's name (next hello); About. Device is the core's song card.
+  Settings is the remote's own card, **not** `views/settings.js` with a `remote` profile (§3.9): the Mac view reaches
+  `/api/health`, MIDI, folders, backups and the native shell nearly everywhere, and §3.9 leaves the remote ten rows of
+  it.
+- **Degrading (§4.5)**: spy pass (`?spy=1`, views.js `spyOn`). Driving Perform, every sidebar module, every Edit tab and
+  category (EQ included) and the Quick sheet, on a phone and a laptop, read no controller or engine member the remote
+  lacks except the feature-detected ones (`ENGINE_DETECTED`: getEqResponse, getSlotPlayRange, eqAudition, ctx …;
+  `CONTROLLER_DETECTED`). Learn mode never starts (only Settings enters it, and that is Mac-only). The KBD lane's
   "Played from" builds nothing here (no source routing). Meters and the EQ spectrum stay blank until step 9 (no
   `analyserL/R`, `slotLevel` null).
-- Tests: `test/unit/remote/full-views.test.mjs` (9). `test/phase2/remote-full/run.mjs` now has 22 cases (fake Mac in
-  `fake-mac.mjs`, real instrument list) on a phone 390 × 844, a laptop 1440 × 900 and a Control phone: module
-  switcher, Perform (play bar Next, a strip's ON tile), Edit down to an EQ band's dB (phone, More…), the friendly and
-  Mac-only lists matching the real views, a chart file imported on the phone (`setChart`), notes typed, laptop rail
-  and shortcuts, Chord charts off / on and panel ✕, "Edited from", Revert held on the remote, the Lock overlay, Control
-  view-only, the spy pass, zero console errors and no HTTP ≥ 400 on every page. Every edit is checked on the Mac's
-  store. The suite has a WebKit project when Playwright has WebKit (not on the cloud box). Its run-all timeout is now
-  10 min.
+- Tests: `test/unit/remote/full-views.test.mjs` (9). `test/phase2/remote-full/run.mjs` now has 24 cases (fake Mac in
+  `fake-mac.mjs`, real instrument list) on a phone 390 × 844, a laptop 1440 × 900 and a Control phone: module switcher,
+  Perform (play bar Next, a strip's ON tile), Edit down to an EQ band's dB (phone, More…), the friendly and Mac-only
+  lists matching the real views, a chart file imported on the phone (`setChart`), notes typed, laptop rail and
+  shortcuts, Chord charts off / on and panel ✕, "Edited from", Revert held on the remote, the Lock overlay, Control
+  view-only, the spy pass, a views load failing once (one reload), round 6's boot reload (now unrouting after its two
+  failures, so the reloaded page has its HTTP cache), zero console errors and no HTTP ≥ 400 on every page. Every edit is
+  checked on the Mac's store. The suite has a WebKit project when Playwright has WebKit (not on the cloud box). Its
+  run-all timeout is now 10 min.
