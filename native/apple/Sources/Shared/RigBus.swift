@@ -371,7 +371,7 @@ final class RigBus: NSObject, RigShellFeature {
             let wantV2: Int32 = v2On ? 1 : 0
             if rig_remote_set_v2(r, wantV2, Self.onV2, ctx) != 1 { NSLog("rig remote: rig_remote_set_v2 refused") }
             // REMOTE-FULL §4.12 (step 4): the full page's static route over the bundle's app/ folder, its files under
-            // /v/<build>/ (immutable for a year: CFBundleVersion, so a new build is a new URL). Inert with v2 off.
+            // /v/<build>/ (immutable for a year: version + core sha, staticBuild). Inert with v2 off.
             let appDir: String = RigPaths.appDir.path
             let build: String = Self.staticBuild
             let staticOK: Int32 = appDir.withCString { dir in build.withCString { rig_remote_set_static(r, dir, $0) } }
@@ -403,16 +403,31 @@ final class RigBus: NSObject, RigShellFeature {
         return nil
     }
 
-    /// The id the static route caches the full page's files under (`/v/<build>/…`): the bundle's CFBundleVersion
-    /// when it is 1–32 of [A-Za-z0-9._-] not starting with '.', else the short version, else "dev"
-    /// (rig_remote_set_static's rule).
+    /// The id the static route caches the full page's files under (`/v/<build>/…`, immutable for a year), so it must
+    /// change whenever a served file can (round 5 follow-up: CFBundleVersion stays "1" in project.yml, which would
+    /// never bust the cache). The marketing version plus the core's git sha from rig_version_string
+    /// ("worship-rig-core 2.0.0 (abc1234)" → "2.0.0-abc1234"; the release script rebuilds the core from the same
+    /// commit as app/); without a sha the marketing version alone; else "dev". Each candidate must pass
+    /// rig_remote_set_static's rule (1–32 of [A-Za-z0-9._-], not starting with '.').
     static var staticBuild: String {
         let info: [String: Any] = Bundle.main.infoDictionary ?? [:]
-        let version: String = (info["CFBundleVersion"] as? String) ?? ""
         let short: String = (info["CFBundleShortVersionString"] as? String) ?? ""
-        let candidates: [String] = [version, short]
+        let sha: String = coreGitSha(String(cString: rig_version_string()))
+        var candidates: [String] = []
+        if !short.isEmpty && !sha.isEmpty { candidates.append(short + "-" + sha) }
+        candidates.append(short)
         for c in candidates where isBuildId(c) { return c }
         return "dev"
+    }
+
+    /// The sha in rig_version_string's "(…)", at most 7 characters; "" when absent or "nogit".
+    static func coreGitSha(_ version: String) -> String {
+        guard let open = version.lastIndex(of: "("), let close = version.lastIndex(of: ")"), open < close else {
+            return ""
+        }
+        let inner: String = String(version[version.index(after: open)..<close])
+        if inner.isEmpty || inner == "nogit" { return "" }
+        return String(inner.prefix(7))
     }
 
     static func isBuildId(_ s: String) -> Bool {

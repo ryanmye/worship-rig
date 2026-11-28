@@ -11514,3 +11514,15 @@ not touched.
   partial head closed at 3 s; S5-1 `removed` / `forgotten` / `not-paired`; N5-4; B5-2 sessions). The reviewer's
   poc5 on this tree: every mode answers a newcomer at once (was 14.8 s), case variants 404, the removed token's
   close says `removed`. Node: test/unit/remote 101 (round5.test.mjs 6); remote-full 9/9.
+- **Follow-ups (coordinator, after step 8):**
+  - `act revert` on the H-v2 Perform: `views/perform.js` (H-v2, the Mac's default) now calls
+    `ctx.onBaselineChange()` whenever it takes its Revert snapshot, and returns `revert()` → boolean. So
+    `ctx.macBaseline` (get, onChange, revert) follows either Perform. remote-host acks `act revert` `failed` unless
+    the baseline's `revert()` returned true or a promise: never a silent ok.
+  - The static build id (RigBus.swift `staticBuild`): the marketing version plus the core's git sha, taken from
+    `rig_version_string`'s "(…)" (7 characters), as `2.0.0-abc1234`. Without a sha it is the marketing version alone,
+    and an invalid id becomes "dev"; each candidate is checked against `rig_remote_set_static`'s rule.
+    `CFBundleVersion` is "1" in project.yml (CURRENT_PROJECT_VERSION), so `/v/1/` would never have busted the
+    year-long immutable cache. The sha is the commit the core was built from: package-release.sh builds the core and
+    copies app/ from the same tree, so a release gets a new URL. A dev build with uncommitted app/ edits keeps its
+    URL, so reload with the cache cleared.
