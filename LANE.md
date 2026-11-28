@@ -19,13 +19,11 @@ IO-2.0.md "Lane TOUCH2". Gates: shell-unit, unit, settings, ui-core, ui-v6, ui-v
 - [x] UI: layer Fixed value (old Edit slot panel + v6 instrument Touch)
 - [x] release velocity check recorded
 - [x] CONTRACT_CHANGES "TOUCH2 (D48)", MAC_CHECK step 4 item 23
-- [ ] gates
-- [ ] report
+- [x] gates
+- [x] report
 
 ## Next step
-gates after the rebase: shell-unit, unit, settings, native-shell, ui-v6 (files both sides touched), ui-v6-edit
-(its purity check failed once on 64e0f47f; probe .probe/purity.mjs found the DOM identical: suspected load flake),
-edit-v2 (never run). ui-core and migration-1x passed on 64e0f47f (pre-rebase tree, files not touched by the rebase).
+Done: hand back. A skeptic review is next (store.js changed: no migration, but new validated fields).
 
 ## Findings / decisions
 - Heavier/Lighter = a power bend of the output keeping 0 and 127 (64 → 64·(1 − w/100)), not an input scale: an input
@@ -49,3 +47,40 @@ edit-v2 (never run). ui-core and migration-1x passed on 64e0f47f (pre-rebase tre
 - settings suite (app, fixture, v6) passed once before the CSS fix (125 ✓, zero console.error).
 
 ## Open questions
+
+## Report (builder, TOUCH2 / D48)
+
+**Built** (controller-side only; `git diff origin/v2-native...HEAD -- app/js/engine native/core app/js/shared/params.js`
+is empty; golden / fixture folders untouched; no contract change):
+1. Shape sliders (`settings.keyboards[n].adjust`: heavier ±25 %, spread ±50 %, silentBelow 0..64, loudest 1..127),
+   pure in `shared/velocity-cal.js` (`adjustCurve` → one shaped curve, monotone by construction; `simplifyCurve` for
+   Pianoteq export ≤ 12 points). The graph draws the shaped curve over the dashed saved points; Reset shape.
+2. Key balance (`balance: {black?, keys?}`, ±20 velocity steps), by the physical MIDI note on the raw velocity before
+   the curve, clamped 1..127; `evenOut` assistant (Keep / Discard / Undo); `components/key-balance.js` (88-key strip,
+   roving focus, play-to-pick). Not on the computer keys.
+3. Curve library `settings.touchCurves` (device-local, ≤ 24, per keyboard only): Use, Save this curve, Save the
+   pasted text, Copy as text, Delete; summaries name the curve a keyboard plays.
+4. Fixed: per keyboard (`fixed` 1..127; curve/balance kept underneath; replaces the Fixed preset button) and per
+   layer (`slots.<i>.fixedVelocity`, absent = 100; sent to the engine as velocityCurve 'custom' with touch
+   min = max = v/127 via `engineSlot` in `enginePatch` / `applyParamDiff`; "Plays at" in old Edit Response and v6
+   Touch, built only while Fixed).
+5. Release velocity left out: no instrument (web or native) takes note-off velocity; recorded in CONTRACT_CHANGES.
+
+**Evidence** (tree 80a5f575, rebased on 6ab8baf9): gates PASS shell-unit, settings (app + fixture + v6, incl. the new
+TOUCH2 tests: cvd rg/by and Daylight Day, zero console.error), native-shell, ui-v6, ui-v6-edit, edit-v2; ui-core
+and migration-1x PASS on the pre-rebase tree 64e0f47f (untouched by the rebase). `unit`: every file passes except
+upstream's test/unit/remote/full-page + full-views, which can't import `acorn` (declared in package.json, missing
+from the shared node_modules after the outage; not this lane's files); all other unit files pass (node --test on the
+rest: exit 0). ui-v6 / ui-v6-edit run with UI6_PURITY_BASE=origin/v2-native: the default base, `merge-base HEAD
+v2-native`, uses the stale local v2-native (0967fcbf) and fails on upstream's `remoteMac` key, not on this lane.
+New tests: unit velocity-cal-touch2 (9), shell-unit touch2 (8), settings/touch2.mjs (2 × 3 modes),
+ui-v6-edit/touch2.tests.mjs (1), edit-v2 slot "TOUCH2 Fixed › Plays at" (real web engine: 70/127 at every velocity).
+
+**Decisions**: see Findings above (power bend for Heavier, velocity steps for balance, Fixed as its own field, layer
+Fixed through 'custom', library not in the 1.1.1 device block, the cut-off still silences a Fixed layer).
+
+**Only Ryan's FP-10 can verify**: MAC_CHECK step 4 item **23** (N7 took 22 meanwhile; OUT 21): how the sliders feel,
+whether the FP-10 needs key balance (Even out with real hands), Pianoteq reading a copied curve, a Fixed layer
+under a touch-following piano.
+
+**Tip**: see `git log -1` on lane-touch2 (this commit).
