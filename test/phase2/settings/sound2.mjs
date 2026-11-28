@@ -263,6 +263,47 @@ export async function runBridge({ browser, createServer, ROOT, SHOTS, results })
       });
       await until(() => globalThis.__bridgeMock.droneFreeze === true && globalThis.__bridgeMock.dynamicRange === 1);
     });
+
+    await T('OUT (D42): an 8-channel interface → Click output lists its pairs (click config {output: n}), Output '
+      + 'names per interface (settings.outputNames); 2 channels → the 2-way switch again', async () => {
+      const toInterface = (channels, deviceId) => ev(([c, d]) => {
+        const m = globalThis.__bridgeMock;
+        m.channels = c;
+        m._emit('state', { state: 'running', sleep: 'awake', latencyMs: 10, sampleRate: m.sampleRate, deviceId: d,
+          channels: c });
+      }, [channels, deviceId]);
+      await ev(() => window.__rig.ctx.openSettings({ section: 'click' }));
+      await until(() => window.__rig.views.settings.isOpen);
+      const pairSel = page.locator('[data-testid="setting-click-pair"]');
+      assert.equal(await pairSel.isHidden(), false, 'the core has outputs: the pair list replaces the switch');
+      await toInterface(8, 'mock-8');
+      await until(() => document.querySelectorAll('[data-testid="setting-output-names"] input').length === 3);
+      const labels = await ev(() => [...document.querySelector('[data-testid="setting-click-pair"]').options]
+        .map((o) => o.textContent));
+      assert.deepEqual(labels, ['With the music', 'Out 3–4', 'Out 5–6', 'Out 7–8']);
+      const n0 = await mark();
+      await pairSel.selectOption('3');
+      await until(() => window.__rig.store.get().settings.click?.output === 3);
+      await until((k) => globalThis.__bridgeLog.toNative.slice(k).some((m) => m.op === 'click' && m.output === 3),
+        n0);
+      // names: one row per extra pair of this interface, kept under its device id
+      const first = page.locator('[data-testid="setting-output-names"] input').first();
+      await first.fill('Pads to FOH');
+      await first.dispatchEvent('change');
+      await until(() => window.__rig.store.get().settings.outputNames?.['mock-8']?.['2'] === 'Pads to FOH');
+      await until(() => [...document.querySelector('[data-testid="setting-click-pair"]').options]
+        .some((o) => o.textContent === 'Out 3–4: Pads to FOH'));
+      await page.screenshot({ path: path.join(SHOTS, 'settings-outputs-bridge.png') });
+      // back on a 2-channel output: no name rows; the click's Out 5–6 is kept and said to be missing
+      await toInterface(2, 'default');
+      await until(() => document.querySelector('[data-testid="setting-output-names"]').closest('.st-row').hidden);
+      assert.match(await page.textContent('[data-testid="setting-click-output-hint"]'), /no Out 5–6/);
+      await ev(() => {
+        window.__rig.store.setClick({ output: null });
+        window.__rig.store.set('settings.outputNames', null);
+      });
+      await close();
+    });
   } finally {
     await T('zero console.error', async () => {
       assert.deepEqual(errors, []);
