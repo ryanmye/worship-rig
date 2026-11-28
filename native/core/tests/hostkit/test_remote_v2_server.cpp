@@ -234,14 +234,15 @@ struct V2Fixture {
   std::atomic<std::int64_t> clock;
   std::atomic<int> infos{0};
   Server server;
-  explicit V2Fixture(bool on = true, v2::V2Limits lim = relaxed(), bool fake = false, const std::string &app = "")
+  explicit V2Fixture(bool on = true, v2::V2Limits lim = relaxed(), bool fake = false, const std::string &app = "",
+                     ServerTimeouts to = {})
       : clock(fake ? 1000000 : -1),
         server(ServerHooks{[this](const std::string &c) {
                              std::lock_guard<std::mutex> g(mu);
                              busCommands.push_back(c);
                            },
                            [this] { ++infos; }},
-               Limits{}, ServerTimeouts{}, [this] {
+               Limits{}, to, [this] {
                  const std::int64_t c = clock.load();
                  return c >= 0 ? c : msNow();
                }) {
@@ -1735,7 +1736,9 @@ TEST_SUITE("hostkit-remote-round5") {
           fds.push_back(fd);
         }
       }
-      std::this_thread::sleep_for(std::chrono::milliseconds(300));
+      // round 6 S6-1: a response's first second counts as healthy (never forced out); past it, a reader that moves
+      // nothing is a drip and evictable
+      std::this_thread::sleep_for(std::chrono::milliseconds(300 + Server::kHealthyGraceMs));
       // a phone pairing gets in at once (its POST is answered)
       std::int64_t t0 = msNow();
       const std::string tok = pairToken(f.port(), f.code());
@@ -1859,5 +1862,168 @@ TEST_SUITE("hostkit-remote-round5") {
     helloWithBase(w2);
     w2.send(R"({"t":"cmd","id":"c1","cmd":"panic"})");
     CHECK(f.pageWait("panic").first.find("\"session\":2}") != std::string::npos);
+  }
+}
+
+// ---- round 6 (REVIEW-6): S6-1 a healthy page load is never forced out, N6-1 removed / forgotten survive an eviction
+// flood, N6-3 the absolute trust limit.
+namespace {
+/** A reader for one static GET: reads at about `bps` (16 KB chunks), can be paused; counts what arrived. */
+struct Reader {
+  int fd = -1;
+  std::atomic<std::size_t> got{0};
+  std::atomic<bool> pause{false}, stop{false}, eof{false};
+  std::thread th;
+  Reader(std::uint16_t port, const char *ip, const std::string &path, std::size_t bps) {
+    fd = dialBuf(port, ip, 4096);
+    sendAll(fd, staticGet(path));
+    th = std::thread([this, bps] {
+      char buf[16384];
+      std::int64_t tick = msNow();
+      std::size_t inTick = 0;
+      while (!stop) {
+        if (pause || inTick >= bps / 10) {
+          std::this_thread::sleep_for(std::chrono::milliseconds(5));
+          if (msNow() - tick >= 100) {
+            tick = msNow();
+            inTick = 0;
+          }
+          continue;
+        }
+        pollfd p{fd, POLLIN, 0};
+        if (poll(&p, 1, 20) <= 0) continue;
+        const ssize_t n = recv(fd, buf, sizeof buf, 0);
+        if (n <= 0) {
+          eof = true;
+          return;
+        }
+        got += static_cast<std::size_t>(n);
+        inTick += static_cast<std::size_t>(n);
+      }
+    });
+  }
+  ~Reader() {
+    stop = true;
+    if (th.joinable()) th.join();
+    close(fd);
+  }
+};
+/** A pairing POST from `ip` (a wrong code is fine): the status line, or "" when the server closed it unanswered. */
+std::string newcomer(std::uint16_t port, const char *ip) {
+  const int fd = dialBuf(port, ip, 0);
+  sendAll(fd, "POST /api/pair HTTP/1.1\r\nHost: 127.0.0.1:8450\r\nContent-Type: application/json\r\n"
+              "Content-Length: 17\r\nConnection: close\r\n\r\n{\"code\":\"000000\"}");
+  std::string r;
+  char b[2048];
+  const std::int64_t end = msNow() + 800;
+  while (msNow() < end) {
+    pollfd p{fd, POLLIN, 0};
+    if (poll(&p, 1, 20) <= 0) continue;
+    const ssize_t n = recv(fd, b, sizeof b, 0);
+    if (n <= 0) break;
+    r.append(b, static_cast<std::size_t>(n));
+  }
+  close(fd);
+  return r.substr(0, r.find("\r\n"));
+}
+}  // namespace
+
+TEST_SUITE("hostkit-remote-round6") {
+  TEST_CASE("S6-1: a page load moving at a healthy rate is never forced out; the newcomer is refused, and gets in "
+            "once a transfer stalls") {
+    for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.5"}) {
+      if (!canBind(ip)) {
+        MESSAGE("no " << ip << ": skipped");
+        return;
+      }
+    }
+    SmallApp a;
+    ServerTimeouts to;
+    to.sendBufferBytes = 4096;  // loopback drains like Wi-Fi: the server's rate is the reader's
+    V2Fixture f(true, relaxed(), false, a.app, to);
+    const std::size_t size = 6u << 20;
+    // the phone's page load first (the oldest sockets of the busiest addresses: the old forced victims), then two
+    // addresses of readers that keep moving; all read at ~256 KB/s (16 times the healthy floor)
+    std::vector<std::unique_ptr<Reader>> phone, others;
+    for (int i = 0; i < 4; ++i) phone.push_back(std::make_unique<Reader>(f.port(), "127.0.0.2", "/v/b1/js/huge6.js",
+                                                                        256 * 1024));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    for (const char *ip : {"127.0.0.3", "127.0.0.4"}) {
+      for (int i = 0; i < 4; ++i) others.push_back(std::make_unique<Reader>(f.port(), ip, "/v/b1/js/huge6.js",
+                                                                          256 * 1024));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));  // past every response's first second
+    // 12 unpaired, all healthy: the newcomer is refused (closed unanswered), nobody's transfer is cut
+    CHECK(newcomer(f.port(), "127.0.0.5").empty());
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    for (auto &r : phone) CHECK(!r->eof);
+    for (auto &r : others) CHECK(!r->eof);
+    // one of the other readers stops reading: after kStallMs it is the one to go, and the newcomer gets in
+    others[0]->pause = true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(Server::kStallMs + 500));
+    CHECK(!newcomer(f.port(), "127.0.0.5").empty());
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    others[0]->pause = false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    CHECK(others[0]->eof);  // it was the victim
+    // the page load finishes whole
+    const std::int64_t end = msNow() + 60000;
+    for (auto &r : phone) {
+      while (r->got < size + 100 && !r->eof && msNow() < end) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+      }
+      CHECK(r->got > size);  // the head + 6 MB
+      CHECK(r->got < size + 1024);
+    }
+    others.clear();
+    phone.clear();
+  }
+
+  TEST_CASE("N6-1: a Remove's reason survives a 90-pairing eviction flood (removed / forgotten have their own log)") {
+    V2Fixture f;
+    const std::string removed = f.token();
+    {
+      Ws w(f.port(), removed);
+      helloWithBase(w);
+      REQUIRE(f.server.removeDevice("d1"));
+      CHECK(!w.waitFor("\"reason\":\"removed\"").empty());
+    }
+    for (int i = 0; i < 90; ++i) {  // each pairing past the 8th evicts the least recent ("evicted" ×82)
+      f.token();
+      std::this_thread::sleep_for(std::chrono::milliseconds(40));  // under v1's 30/s per address
+    }
+    Ws w(f.port(), removed);
+    for (int k = 0; k < 50 && w.closes.empty(); ++k) w.pump(20);
+    REQUIRE(!w.closes.empty());
+    CHECK(w.closes[0] == 4001);
+    CHECK(w.closeWhy[0] == "removed");
+    CHECK(Server::kEndedFinalMax == 256);
+  }
+
+  TEST_CASE("N6-3: trust ends trustedMaxMs after Allow however busy the device is; the device is told") {
+    v2::V2Limits lim = relaxed();
+    lim.trustedIdleMs = 0;      // only the absolute limit here
+    lim.trustedMaxMs = 10000;
+    V2Fixture f(true, lim, true);  // fake clock
+    Ws w(f.port(), f.token());
+    helloWithBase(w);
+    w.send(R"({"t":"trust","want":true})");
+    REQUIRE(!w.waitFor("\"pending\":true").empty());
+    REQUIRE(f.server.allowDevice("d1", lastCheck(w)));
+    REQUIRE(!w.waitFor("{\"t\":\"tier\",\"tier\":\"trusted\"}").empty());
+    for (int k = 0; k < 9; ++k) {  // 9 s, a ping each second: still trusted
+      f.advance(1000);
+      w.send(R"({"t":"ping"})");
+      w.pump(20);
+    }
+    CHECK(f.server.deviceTier("d1") == v2::Tier::Trusted);
+    for (int k = 0; k < 3; ++k) {  // past 10 s: dropped, however busy
+      f.advance(1000);
+      w.send(R"({"t":"ping"})");
+      w.pump(20);
+    }
+    CHECK(!w.waitFor("{\"t\":\"tier\",\"tier\":\"control\"}", 1500).empty());
+    CHECK(f.server.deviceTier("d1") == v2::Tier::Control);
+    CHECK(v2::V2Limits{}.trustedMaxMs == 24LL * 60 * 60 * 1000);
   }
 }

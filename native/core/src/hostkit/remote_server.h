@@ -54,6 +54,8 @@ struct ServerTimeouts {
   double acceptPerSec = 8;
   double acceptBurst = 30;
   bool limitLoopback = false;
+  // tests (round 6 S6-1): SO_SNDBUF for accepted sockets, so loopback drains like Wi-Fi (0 = the system's)
+  int sendBufferBytes = 0;
 };
 
 class Server {
@@ -155,6 +157,14 @@ class Server {
   static constexpr int kMaxUnpairedFull = 12;
   static constexpr int kMaxUnpairedPerIpFull = 4;
   static constexpr std::int64_t kStallMs = 2000;
+  // round 6 S6-1: a response moving at ≥ kHealthyBps (measured over its last 1–2 s; its first kHealthyGraceMs are
+  // free) is a healthy transfer: it is never forced out, and the newcomer is refused instead. Slower ones are
+  // evictable like stalled ones.
+  static constexpr std::int64_t kHealthyBps = 16 * 1024;
+  static constexpr std::int64_t kHealthyGraceMs = 1000;
+  // round 6 N6-1: end reasons kept for the service: evicted (the newest 64), removed / forgotten (the newest 256)
+  static constexpr std::size_t kEndedMax = 64;
+  static constexpr std::size_t kEndedFinalMax = 256;
   // §4.9 (R8): static GETs, per address, have their own budget (the page is ~150–200 files): 120/s, burst 400
   static constexpr double kStaticPerSec = 120;
   static constexpr double kStaticBurst = 400;
@@ -263,6 +273,9 @@ class Server {
   // round 5 S5-1: why a token ended, kept for the service's life (sha1 of the token → reason, the 64 newest), so a
   // phone that slept through a Remove is told "removed" when it comes back, not "not-paired" (server thread + mu_)
   std::vector<std::pair<std::string, std::string>> endedLog_;
+  // round 6 N6-1: "removed" / "forgotten" in their own, bigger log (kEndedFinalMax), so a pairing flood that evicts
+  // (each eviction logs "evicted") can never push out the reason that blocks auto-pairing
+  std::vector<std::pair<std::string, std::string>> endedFinalLog_;
   std::uint64_t sessionSeq_ = 0;  // round 5 B5-2 (server thread)
   void noteEnded(const std::string &token, const std::string &reason);
   std::map<std::string, v2::Bucket> v2IpBuckets_;  // busv2-review B2.6: trusted devices' messages per address

@@ -60,6 +60,9 @@ struct V2Limits {
   // round 5 N5-4: a trusted device not heard from (no hello, no message, no ping) for this long drops to control
   // (0 = never). A phone left in a bag or lent out stops being Full access; asking again needs Allow again.
   std::int64_t trustedIdleMs = 12LL * 60 * 60 * 1000;
+  // round 6 N6-3: and at the latest this long after Allow, however busy (a page left open on a music stand pings
+  // every 10 s): the device drops to control and is told; Full access again needs Allow again (0 = no limit)
+  std::int64_t trustedMaxMs = 24LL * 60 * 60 * 1000;
 };
 
 // ---- messages from a device
@@ -140,6 +143,7 @@ struct Device {
   Bucket any, op, cmd, panic, big, snap, get, trust, heavy;
   bool panicOwed = false;  // round 4 N4-2: a PANIC its bucket refused: one is handed out at the end of the batch
   std::int64_t lastSeen = 0;  // round 5 N5-4: its last hello or message (trusted devices idle past trustedIdleMs drop)
+  std::int64_t trustedSince = 0;  // round 6 N6-3: when Allow made it trusted (past trustedMaxMs it drops)
   // B2.5: messages handed to the page and not answered yet: (id, bytes, when)
   struct Inflight {
     std::string id;
@@ -208,7 +212,10 @@ class Registry {
   void clear();
   /** Pending requests that expired since the last call (their devices are told; a cooldown starts, S3). */
   std::vector<std::string> expire();
-  /** Round 5 N5-4: trusted devices idle past trustedIdleMs, now control (their sockets are told). */
+  /**
+   * Round 5 N5-4 / round 6 N6-3: trusted devices idle past trustedIdleMs, or trusted for longer than trustedMaxMs,
+   * now control (their sockets are told).
+   */
   std::vector<std::string> dropIdleTrust();
   /** Round 5 N5-4: `d` was heard from now. */
   void seen(Device &d) { d.lastSeen = now_(); }

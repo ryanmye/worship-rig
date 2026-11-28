@@ -200,6 +200,32 @@ struct Server::Client {
   bool stalled(std::int64_t now, std::int64_t ms) const {
     return (fileFd >= 0 || !out.empty()) && now - progressAt >= ms;
   }
+  // round 6 S6-1: how fast the response now going out moves (bytes sent, sampled about once a second)
+  std::uint64_t sentTotal = 0, markBytes = 0, prevBytes = 0;
+  std::int64_t respAt = 0, markAt = 0, prevAt = 0;
+  void startResponse(std::int64_t now) {
+    respAt = prevAt = markAt = now;
+    prevBytes = markBytes = sentTotal;
+  }
+  void noteSent(std::size_t n, std::int64_t now) {
+    sentTotal += n;
+    if (now - markAt >= 1000) {
+      prevAt = markAt;
+      prevBytes = markBytes;
+      markAt = now;
+      markBytes = sentTotal;
+    }
+  }
+  bool inFlight() const { return fileFd >= 0 || !out.empty(); }
+  /** Round 6 S6-1: in flight at ≥ kHealthyBps over its last 1–2 s (or still in its first kHealthyGraceMs). */
+  bool healthy(std::int64_t now) const {
+    if (!inFlight()) return false;
+    if (now - respAt < Server::kHealthyGraceMs) return true;
+    const std::int64_t span = std::max<std::int64_t>(1, now - prevAt);
+    return static_cast<std::int64_t>(sentTotal - prevBytes) * 1000 >= Server::kHealthyBps * span;
+  }
+  /** Round 6 S6-1: in flight, past its grace, slower than kHealthyBps: a drip, evictable like a stall. */
+  bool slow(std::int64_t now) const { return inFlight() && now - respAt >= Server::kHealthyGraceMs && !healthy(now); }
   Client() = default;
   Client(const Client &) = delete;
   Client &operator=(const Client &) = delete;
@@ -368,6 +394,7 @@ void Server::stop() {
     v2Pending_.clear();
     ended_.clear();  // the sockets are closed above, with bye "remote-off"
     endedLog_.clear();  // round 5 S5-1: per service: a new one knows none of the old tokens
+    endedFinalLog_.clear();
     v2IpBuckets_.clear();
     svc_.newCode(true);
     pending_.clear();  // nothing from before the switch-off runs after a restart; no PANIC left "queued" (Q3)
@@ -795,6 +822,9 @@ void Server::acceptAll() {
       }
     }
     setNonBlocking(fd);
+    if (to_.sendBufferBytes > 0) {  // tests (round 6 S6-1): drain like Wi-Fi, not like loopback
+      setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &to_.sendBufferBytes, sizeof to_.sendBufferBytes);
+    }
     auto c = std::make_unique<Client>();
     c->fd = fd;
     c->ip = ip;
@@ -813,8 +843,11 @@ void Server::acceptAll() {
  *   1. an evictable one: never proved anything (v1's rule), a WebSocket past its auth grace, a kept-alive socket
  *      between responses (idle, or holding only part of its next request), or any reply stalled kStallMs (N5-5);
  *      from the address with the most unpaired sockets first (N5-3), then the oldest;
+ *      (round 6 S6-1: also a reply dripping under kHealthyBps past its first second);
  *   2. else, forced: the oldest of the busiest address when it holds more than kMaxUnpairedPerIpFull, or more than
- *      one above the newcomer's address (so no set of addresses can keep a new one out).
+ *      one above the newcomer's address, unless its transfer is healthy (round 6 S6-1: a live page load is never
+ *      cut; with only healthy ones left the newcomer is refused, so holding newcomers out costs an attacker ≥ 16 KB/s
+ *      of real reading per socket).
  */
 bool Server::fullVictim(const std::string &key, std::int64_t now, Client **victim) {
   *victim = nullptr;
@@ -833,9 +866,10 @@ bool Server::fullVictim(const std::string &key, std::int64_t now, Client **victi
   const bool ipFull = perIp >= maxClientsPerIp();
   if (!ipFull && total < maxClients() && unpaired < kMaxUnpairedFull) return false;
   auto evictable = [&](const Client &c) {
-    if (c.closing) return c.stalled(now, kStallMs);  // a reply nobody reads (HTTP/1.0 after a file, …)
+    // a reply nobody reads (HTTP/1.0 after a file, …), or one dripping under kHealthyBps (round 6 S6-1)
+    if (c.closing) return c.stalled(now, kStallMs) || c.slow(now);
     if (c.ws) return now - c.openedAt >= kGraceMs;   // not authed yet (paired ones never get here)
-    if (c.keepAlive) return c.between() || c.stalled(now, kStallMs);
+    if (c.keepAlive) return c.between() || c.stalled(now, kStallMs) || c.slow(now);
     return true;  // v1's unproven: nothing served yet
   };
   auto better = [&](const Client *a, const Client *b) {  // a before b: busiest address, then oldest
@@ -852,6 +886,9 @@ bool Server::fullVictim(const std::string &key, std::int64_t now, Client **victi
     }
     const int n = unpairedAt[c->key];
     if (ipFull || (n <= kMaxUnpairedPerIpFull && n <= own + 1)) continue;
+    // round 6 S6-1: a transfer moving at a healthy rate is never cut (a page load's module would fail to load):
+    // with nothing else to give, the newcomer is refused instead
+    if (c->healthy(now)) continue;
     if (!forced || better(c.get(), forced)) forced = c.get();
   }
   if (!*victim) *victim = forced;
@@ -939,6 +976,7 @@ void Server::closeLater(Client &c) {
 void Server::respond(Client &c, int code, std::string_view type, std::string_view body, std::string_view extra) {
   c.out += httpResponse(code, type, body, extra);
   c.progressAt = nowMs();  // round 5 N5-5: a reply nobody reads becomes evictable once stalled (fullOn only)
+  c.startResponse(c.progressAt);
   closeLater(c);
   flush(c);
 }
@@ -968,6 +1006,7 @@ void Server::flush(Client &c) {
     if (n > 0) {
       c.out.erase(0, static_cast<std::size_t>(n));
       c.progressAt = nowMs();
+      c.noteSent(static_cast<std::size_t>(n), c.progressAt);
       continue;
     }
     if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) break;
@@ -1178,6 +1217,7 @@ void Server::serveStatic(Client &c, const HttpRequest &req, const StaticTarget &
     c.keepAlive = keep;
     c.responding = keep;
     c.since = c.progressAt = nowMs();
+    c.startResponse(c.progressAt);
     if (!keep) closeLater(c);
     flush(c);
   };
@@ -1219,6 +1259,7 @@ void Server::serveStatic(Client &c, const HttpRequest &req, const StaticTarget &
       c.keepAlive = keep;
       c.responding = keep;
       c.since = c.progressAt = nowMs();
+      c.startResponse(c.progressAt);
       if (!keep) closeAfter();
       flush(c);
       return;
@@ -1609,8 +1650,10 @@ std::string Server::endedReason(const std::string &token, const char *fallback) 
   if (it != ended_.end()) return it->second;
   if (!token.empty()) {  // round 5 S5-1: a token that ended while its phone slept
     const std::string h = sha1Hex(token);
-    for (const auto &e : endedLog_) {
-      if (e.first == h) return e.second;
+    for (const auto *log : {&endedFinalLog_, &endedLog_}) {  // round 6 N6-1
+      for (const auto &e : *log) {
+        if (e.first == h) return e.second;
+      }
     }
   }
   return std::string(fallback);
@@ -1620,10 +1663,12 @@ std::string Server::endedReason(const std::string &token, const char *fallback) 
 void Server::noteEnded(const std::string &token, const std::string &reason) {
   ended_[token] = reason;
   const std::string h = sha1Hex(token);
-  endedLog_.erase(std::remove_if(endedLog_.begin(), endedLog_.end(), [&](const auto &e) { return e.first == h; }),
-                  endedLog_.end());
-  endedLog_.emplace_back(h, reason);
-  if (endedLog_.size() > 64) endedLog_.erase(endedLog_.begin());
+  // round 6 N6-1: removed / forgotten apart from evicted, so evictions can't flush them
+  const bool final = reason != "evicted";
+  auto &log = final ? endedFinalLog_ : endedLog_;
+  log.erase(std::remove_if(log.begin(), log.end(), [&](const auto &e) { return e.first == h; }), log.end());
+  log.emplace_back(h, reason);
+  if (log.size() > (final ? kEndedFinalMax : kEndedMax)) log.erase(log.begin());
 }
 
 /** busv2-review S5: the end of a v2 device's pairing: bye with the reason, then close 4001 with it. */

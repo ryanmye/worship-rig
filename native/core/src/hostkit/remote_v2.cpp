@@ -368,6 +368,7 @@ bool Registry::allow(std::string_view id, int check) {
   decidedAt_ = t;
   d->tier = Tier::Trusted;
   d->lastSeen = t;  // round 5 N5-4: the idle clock starts at Allow
+  d->trustedSince = t;  // round 6 N6-3: and so does the absolute one
   d->pendingUntil = 0;
   d->cooldownMs = 0;
   d->cooldownUntil = 0;
@@ -416,10 +417,12 @@ void Registry::clear() {
 
 std::vector<std::string> Registry::dropIdleTrust() {
   std::vector<std::string> out;
-  if (lim_.trustedIdleMs <= 0) return out;
+  if (lim_.trustedIdleMs <= 0 && lim_.trustedMaxMs <= 0) return out;
   const std::int64_t t = now_();
   for (Device &d : devices_) {
-    if (d.tier == Tier::Trusted && t - d.lastSeen > lim_.trustedIdleMs) {
+    const bool idle = lim_.trustedIdleMs > 0 && t - d.lastSeen > lim_.trustedIdleMs;
+    const bool old = lim_.trustedMaxMs > 0 && t - d.trustedSince > lim_.trustedMaxMs;  // round 6 N6-3
+    if (d.tier == Tier::Trusted && (idle || old)) {
       d.tier = Tier::Control;
       out.push_back(d.id);
       ++version_;
