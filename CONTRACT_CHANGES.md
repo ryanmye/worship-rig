@@ -12022,10 +12022,11 @@ app/js/engine` is empty, and the Chrome version never builds the pickers.
   switch moves the new song's layers at the switch and the old song's tails stay where they were.
 - `song {outputs: {slots: [n|null] (index = slot), drone: n|null}}` = `engine.setOutputs(o, {when})` (native-only):
   live edits and the drone. Reply `{pairs, channels}` of the device.
-- `click {action:'config', output: 'main'|'aux'|n}`: n = a pair number (1 = main, 2 = 'aux'); the reply is still
+- `click {action:'config', output: 'main'|'aux'|n}`: n = a pair number 2..8 (2 = 'aux'); the reply is still
   `{output: 'main'|'aux', auxAvailable}` (auxAvailable = the device has that pair).
-- `engine.outputsAvailable` / `engine.outputPairs()` → `{available, channels, pairs, deviceId}` (native-only,
-  shim-local: the hello capability and the state's `channels` / `deviceId`).
+- `engine.outputsAvailable` (property) / `engine.outputPairs()` → `{available, channels, pairs, deviceId}`
+  (native-only, shim-local: the hello capability and the state's `channels` / `deviceId`). engine-api.json: 72
+  methods (+ setOutputs, outputsAvailable, outputPairs).
 - `get state` has `outputs: {channels, pairs, slots: [16 pair numbers], drone, banks: [pair numbers], bankMissed}`
   **only** while a > 2-channel device is open or something asks for a pair, so the default state is unchanged.
 - `warn {code:'output'}`: "This audio output has no Out 5–6, so what is routed there plays on Main." once per change
@@ -12072,3 +12073,33 @@ app/js/engine` is empty, and the Chrome version never builds the pickers.
 
 **Measurements** (Linux cloud box, 2 slow CPUs shared with another lane; native/core/tests/test_outputs.cpp,
 `unit.outputs`)
+- **Everything on Main = today**: the 117 golden fixtures rendered by this lane's `rig_render` are `cmp`-identical
+  to 58251182's (g++ release: 117/117; clang++-20: see LANE.md). `unit.outputs`: an 8-channel engine renders
+  channels 1–2 `memcmp`-identical to a 2-channel one (1.5 s, two test voices with reverb / delay / chorus sends, a
+  slot with an explicit `output: 1`), channels 3–8 exactly 0, no bank, no warning; `get state` has no `outputs`.
+- **Outputs summed = the normal mix**: slot 1 on Out 3–4, slot 0 on Main, both sending to reverb / delay / chorus,
+  3 s incl. the tails: max |Main + Out 3–4 − the 2-channel render| = **4.79e-7** (L) / **4.80e-7** (R), peaks 0.040
+  (normal), 0.015 (Main), 0.028 (Out 3–4); the tolerance is 1e-5. The identity holds while the master chain is
+  linear (here: quiet levels, glue off): with the glue or the ceiling working, each pair compresses on its own,
+  which is what separate outputs mean. First attempt was 1e-2 off: a bank built at the commit missed the commit's
+  FX ramps; banks are now provisioned at `prepare`.
+- **Fallback**: a 2-channel device with slots on Out 3–4 and Out 5–6 plays bit-exact the all-Main render and warns
+  once ("no Out 3–4, Out 5–6"); the same request re-committed does not warn again; a 4-channel device plays Out 3–4
+  and warns for Out 5–6 only. Click: `output: 3` on 8 channels = channels 5–6 only (peak 0.5, L = R); on 4 channels
+  main + "no outputs 5–6". Live `song {outputs}` moves a sounding strip to Out 7–8; back on Main the bank is
+  detached after its tails (12 s rendered; `banks: []`).
+- **CPU per extra pair** (8 test-voice saw slots, one note each, every slot sending to reverb / delay / chorus,
+  16-channel engine, 4 s rendered after 0.5 s warm-up, g++ release; slots spread over k extra pairs): Main only
+  **27 ms** per audio second, 1 pair 54 ms, 3 pairs 119 ms, 7 pairs 228 ms → **≈ 29 ms per extra pair ≈ 2.9 % of one
+  core** on this box (a second, more loaded run: 39 → 59 / 186 / 320 ms, ≈ 40 ms per pair). An extra pair costs
+  about one more FX chain (reverb convolution dominates); a pair not in use costs nothing (no bank).
+- **Memory per extra pair**: its reverb copy holds one convolver state of the active space (the kernel is shared):
+  3.7 MB (size 0.3, 3.7 s IR), 5.8 MB (0.5, 6.6 s), 8.7 MB (1.0, 10.6 s), plus the delay / chorus / lofi lines
+  (small next to it; not measured). Freed when the bank is detached.
+- Contract checks: `unit.bridge-conformance` (the schema's click `output` enum = main|aux|2..8; 1 is the
+  wrong-value probe), `test/unit/engine-bridge/outputs.test.mjs`, `test/phase1/shell/outputs.test.mjs`, the
+  edit-v2 slot test "OUT (D42) Output" and the settings bridge test "OUT (D42): an 8-channel interface …".
+- Only Ryan's interface can check: AUHAL with N > 4 channels (`kAudioUnitProperty_StreamFormat` N channels,
+  default channel map), multi-stream interfaces, a hot-plug between interfaces with different channel counts, and
+  the CPU on the Mac (MAC_CHECK step 4 item 19).
+
