@@ -415,7 +415,8 @@ export function adjustCurve(curve, adjust) {
 /**
  * The same curve in at most `max` points (a library curve exported as Pianoteq text, which Rig reads back with at
  * most CAL_MAX_POINTS). Drops, one at a time, the inner point whose removal moves the curve least (measured at
- * every original point it spans). Removing points of a never-falling curve keeps it never falling.
+ * every original point it spans), but never the last silent point, so the same key velocities stay silent (a
+ * cut-off survives). Removing points of a never-falling curve keeps it never falling.
  * @param {VelocityCurve} curve
  * @param {number} [max]
  * @returns {{curve:VelocityCurve, error:number}} error = the largest change at any whole velocity 1..127
@@ -430,6 +431,9 @@ export function simplifyCurve(curve, max = CAL_MAX_POINTS) {
     let best = -1;
     let bestErr = Infinity;
     for (let i = 1; i < xs.length - 1; i++) {
+      // touch2-skeptic F1: the last silent point (where the curve leaves 0) stays, so exactly the same key velocities
+      // are silent: dropping it (a 1-step "error") made the keys under a cut-off sound at 1 in the export
+      if (ys[i] === 0 && ys[i + 1] > 0) continue;
       let e = 0;
       for (let j = 0; j < ox.length; j++) {
         if (ox[j] <= xs[i - 1] || ox[j] >= xs[i + 1]) continue;
@@ -440,6 +444,7 @@ export function simplifyCurve(curve, max = CAL_MAX_POINTS) {
         best = i;
       }
     }
+    if (best < 0) break; // only the kept silent point is left inside (max < 3)
     xs.splice(best, 1);
     ys.splice(best, 1);
   }

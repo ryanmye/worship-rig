@@ -23,7 +23,7 @@ import {
   checkCurve, parseVelocity, formatVelocity, compileCurve, calAt, calVelocity, curveFromTouch, CAL_PRESETS,
   CAL_PRESET_LABELS, presetOfCurve, CAL_MAX_POINTS, CAL_MIN_POINTS, CAL_STEPS, CAL_TARGETS, CAL_NOTES, fitCalibration,
   sameCurve, VEL_MAX, ADJUST_RANGE, ADJUST_KEYS, normalizeAdjust, adjustCurve, compileKeyboard, balanceVelocity,
-  validFixed, FIXED_DEFAULT, normalizeLibrary, validCurveName, curveText, LIBRARY_MAX,
+  validFixed, FIXED_DEFAULT, normalizeLibrary, validCurveName, curveText, LIBRARY_MAX, compileBalance,
 } from '../../shared/velocity-cal.js';
 import { COMPUTER_KEYBOARD } from '../../shared/touch-curve.js';
 import { keyBalance, keyName } from './key-balance.js';
@@ -439,6 +439,7 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
     return lib.find((it) => sameCurve(it.velocity, e.velocity) && sameAdjust(it.adjust, e.adjust)) || null;
   }
   let libPick = '';
+  let libText = null; // touch2-skeptic F2: the last shaped text "Copy as text" put in the Pianoteq box
   function renderLibrary() {
     const lib = library();
     const playing = playingItem(lib);
@@ -477,6 +478,7 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
     const t = it && curveText(it);
     if (!t) return;
     text.value = t.text;
+    libText = t.text;
     const approx = t.error > 0 ? ` (in ${CAL_MAX_POINTS} points: within ${t.error} of the shaped curve)` : '';
     try {
       if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') throw new Error('no clipboard');
@@ -534,13 +536,18 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
   }
 
   // ---- edits
-  function commit(curve) {
+  /**
+   * Save points (the shape sliders stay on top of them, unless `shaped`: the curve already has its shape in it).
+   * @param {{in:number[], out:number[]}} curve
+   * @param {{shaped?:boolean}} [o]
+   */
+  function commit(curve, { shaped = false } = {}) {
     const r = checkCurve(curve);
     if (!r.ok) {
       say(r.error, 'error');
       return false;
     }
-    if (!store.setKeyboard(name, { velocity: r.curve, touch: null, adjust: adj })) {
+    if (!store.setKeyboard(name, { velocity: r.curve, touch: null, adjust: shaped ? null : adj })) {
       say('That curve could not be saved.', 'error');
       return false;
     }
@@ -679,7 +686,10 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
       return;
     }
     text.removeAttribute('aria-invalid');
-    if (commit(r.curve)) toast(`${label}: pasted curve in use`);
+    // touch2-skeptic F2: a saved curve's "Copy as text" (still in the box) is the shaped curve: its shape is in the
+    // points, so the sliders go back to the middle instead of bending it a second time
+    const shaped = libText !== null && text.value.trim() === libText;
+    if (commit(r.curve, { shaped })) toast(`${label}: pasted curve in use`);
   }
 
   async function copyText() {
@@ -786,7 +796,9 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
         stopCapture = controller.captureTouch((n) => {
           if (n.device !== name) return;
           last = { raw: n.velocity, note: Number.isInteger(n.note) ? n.note : null };
-          if (fit) onFitNote(n.velocity); // one assistant at a time hears the notes
+          // one assistant at a time hears the notes; touch2-skeptic F3: Calibrate fits what reaches the curve, so
+          // the key balance (which plays before it) is applied first, as the controller does
+          if (fit) onFitNote(isPc ? n.velocity : balanceVelocity(compileBalance(entry().balance), n.note, n.velocity));
           else if (balance) balance.onNote(n);
           drawLive();
           drawHist();

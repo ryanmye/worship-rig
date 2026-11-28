@@ -162,8 +162,10 @@ export function layerFixed(ctx, { i, slotOf, anchor } = {}) {
       });
       ws.input.dataset.testid = `fixed-velocity-${i}`;
       row = h('div.layer-fixed', { dataset: { fixed: String(i) } }, ws.el,
+        // touch2-skeptic O1: a press the keyboard's curve makes silent (Silent below, a curve that starts at 0)
+        // sends no note at all, so it stays silent here too: said, not hidden
         h('small.layer-fixed-note', { text: 'Every note of this sound plays at this strength, whatever your keyboard '
-          + 'sends (its touch curve doesn’t apply).' }));
+          + 'sends (its touch curve doesn’t apply; a press its Silent below makes silent stays silent).' }));
       anchor.after(row);
     }
     if (ws.get() !== valueOf(sl)) ws.set(valueOf(sl));

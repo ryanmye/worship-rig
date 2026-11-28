@@ -254,3 +254,30 @@ test('calAt on a shaped curve (> 12 points, searched by halving) = the linear wa
     for (let v = -1; v <= 128; v += 0.01) assert.equal(C.calAt(k, v), walk(k, v), `${v}`);
   }
 });
+
+test('touch2-skeptic F1: the export keeps exactly the silent key velocities (12-point curves under every slider)', () => {
+  // before the fix the simplification could drop the last silent point (a 1-step "error"), so keys under a cut-off
+  // played 1 in the exported text: 27 of these 4000 cases (seed 7), and 0.2 % of a wider fuzz
+  const rnd = mulberry32(7);
+  const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+  for (let t = 0; t < 1500; t++) {
+    const n = ri(2, 12);
+    const xs = new Set();
+    while (xs.size < n) xs.add(ri(0, 127));
+    const ins = [...xs].sort((a, b) => a - b);
+    const outs = ins.map(() => ri(0, 127)).sort((a, b) => a - b);
+    const base = C.checkCurve({ in: ins, out: outs }).curve;
+    const adj = { heavier: ri(-25, 25), spread: ri(-50, 50), silentBelow: ri(0, 64), loudest: ri(1, 127) };
+    const shaped = C.compileKeyboard({ velocity: base, adjust: adj }).cal;
+    const t2 = C.curveText({ velocity: base, adjust: adj });
+    const p = C.compileCurve(C.parseVelocity(t2.text).curve);
+    for (let v = 1; v <= 127; v++) {
+      const a = C.calVelocity(shaped, v);
+      const b = C.calVelocity(p, v);
+      assert.equal(a === 0, b === 0, `${JSON.stringify(adj)} ${t2.text}: ${v} plays ${a} in Rig, ${b} exported`);
+    }
+  }
+  // a max below 3: the silent point stays (3 points) instead of an endless loop
+  const r = C.simplifyCurve({ in: [0, 10, 11, 127], out: [0, 0, 5, 127] }, 2);
+  assert.equal(r.curve.in.length, 3);
+});

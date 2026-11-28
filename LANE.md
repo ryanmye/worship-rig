@@ -84,3 +84,14 @@ whether the FP-10 needs key balance (Even out with real hands), Pianoteq reading
 under a touch-following piano.
 
 **Tip**: see `git log -1` on lane-touch2 (this commit).
+
+## Skeptic (touch2-skeptic, 2026-11-28)
+- [x] rebase onto origin/v2-native 9b00ba9e (D50 docs only; clean)
+- [x] maths review + fuzz (/home/claude/scratch/touch2-skeptic/fuzz.mjs, 393 600 curve × setting pairs)
+- [ ] controller / store / UI review; gates; report native/docs/reviews/touch2-skeptic.md
+Findings so far:
+- F1 (fixed): simplifyCurve could drop the last silent point → keys under a cut-off played 1 in the exported text.
+- F2 (fixed): a saved curve's "Copy as text" (shaped) then "Use pasted" bent it a second time with the sliders.
+- F3 (fixed): Calibrate fitted raw velocities while play puts the key balance before the curve.
+- O1 (text fixed, question for Ryan): the keyboard's cut-off still silences a Fixed layer.
+- export error claim "< 3 steps" is not a bound: worst 5.2 on random 12-point curves (presets / FP-10 < 1).
