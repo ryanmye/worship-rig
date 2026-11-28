@@ -277,8 +277,10 @@ final class RigBus: NSObject, RigShellFeature {
     /// What Settings shows changed (the server's on_info, or a change made here): the tier map first, then the info
     /// (with `fullRemote` and `screenLocked`), so remote-host's tierOf never lags Settings.
     private func deliverInfo() {
-        guard remote != nil, let text = Self.jsonText(info()) else { return }
-        pushTiers()
+        guard remote != nil else { return }
+        let obj: [String: Any] = (info() as? [String: Any]) ?? [:]
+        guard let text = Self.jsonText(obj) else { return }
+        pushTiers(obj)
         host?.webView.evaluateJavaScript(
             "window.__rigShell && window.__rigShell.remoteInfo && window.__rigShell.remoteInfo(\(Self.jsString(text)))",
             completionHandler: nil)
@@ -427,10 +429,10 @@ final class RigBus: NSObject, RigShellFeature {
         return rc == 1
     }
 
-    /// The device → tier map remote-host's tierOf reads (round 2 N2-5), from the registry as it is now.
-    func tierMap() -> [String: String] {
+    /// The device → tier map remote-host's tierOf reads (round 2 N2-5), from an info object (the registry then).
+    static func tierMap(_ obj: [String: Any]) -> [String: String] {
         var map: [String: String] = [:]
-        guard let obj = info() as? [String: Any], let list = obj["devices"] as? [[String: Any]] else { return map }
+        guard let list = obj["devices"] as? [[String: Any]] else { return map }
         for dev in list {
             guard let id = dev["id"] as? String, let tier = dev["tier"] as? String else { continue }
             map[id] = tier
@@ -438,8 +440,8 @@ final class RigBus: NSObject, RigShellFeature {
         return map
     }
 
-    private func pushTiers() {
-        guard let text = Self.jsonText(tierMap()) else { return }
+    private func pushTiers(_ obj: [String: Any]) {
+        guard let text = Self.jsonText(Self.tierMap(obj)) else { return }
         let call = "window.__rigShell && window.__rigShell.remoteTiers && window.__rigShell.remoteTiers("
             + Self.jsString(text) + ")"
         host?.webView.evaluateJavaScript(call, completionHandler: nil)
@@ -466,9 +468,9 @@ final class RigBus: NSObject, RigShellFeature {
         default: // remoteRemovePairing
             rc = id.withCString { rig_remote_remove_pairing(r, $0) }
         }
-        pushTiers()
         let ok: Bool = rc == 1
         var obj: [String: Any] = (info() as? [String: Any]) ?? [:]
+        pushTiers(obj)
         obj["ok"] = ok
         reply(obj, nil)
     }

@@ -82,11 +82,13 @@ function fakeWindow({ handler = true } = {}) {
 
 test('the Swift file has no interpolation or escapes inside the JS (raw strings only)', () => {
   for (const name of ['pageHook', 'bootProbe', 'importProbe', 'packsProbe', 'shellProbe', 'filesProbe',
-    'samplesProbe', 'appProbe', 'menubarProbe', 'miniProbe']) {
+    'samplesProbe', 'appProbe', 'menubarProbe', 'miniProbe', 'remoteV2Probe']) {
     const body = rawString(name);
     assert.ok(!body.includes('"""'), name);
-    const phased = ['packsProbe', 'samplesProbe', 'appProbe', 'menubarProbe', 'miniProbe'].includes(name);
-    const extra = name === 'menubarProbe' ? ['since'] : name === 'miniProbe' ? ['id'] : [];
+    const phased = ['packsProbe', 'samplesProbe', 'appProbe', 'menubarProbe', 'miniProbe', 'remoteV2Probe']
+      .includes(name);
+    const extra = name === 'menubarProbe' ? ['since'] : name === 'miniProbe' ? ['id']
+      : name === 'remoteV2Probe' ? ['device', 'check', 'want'] : [];
     const compile = () => (name === 'pageHook' ? new Function('window', body)
       : new AsyncFunction('timeoutMs', 'marker', ...(phased ? ['phase'] : []), ...extra, body));
     assert.doesNotThrow(compile, name);
@@ -550,4 +552,37 @@ test('miniProbe (lane N7): the popover page waits for a state, selects through i
     assert.deepEqual(forged.reply, { error: 'via is set by the relay only' });
     const none = JSON.parse(await probe('miniProbe', { phase: 'wait', timeoutMs: 30, id: '' })({}));
     assert.equal(none.state, false);
+  });
+
+test('remoteV2Probe (full remote, step 8): the page’s remote-host, the tier map, the screen lock, Settings calls',
+  async () => {
+    let host = null;
+    const { win, handler } = loadShell({ handlers: {
+      remoteAllow: (b) => ({ on: true, v2: true, ok: b.check === 47,
+        devices: [{ id: 'd1', tier: b.check === 47 ? 'trusted' : 'control' }] }),
+      remoteSetControl: () => ({ on: true, v2: true, ok: true, devices: [{ id: 'd1', tier: 'control' }] }),
+      remoteRemove: () => ({ on: true, v2: true, ok: true, devices: [] }),
+    } });
+    win.__rig = { remoteMac: { get host() { return host; }, on: true },
+      store: { get: () => ({ settings: { monoOutput: true } }) } };
+    const run = (args) => probe('remoteV2Probe', { phase: '', device: '', check: 0, want: false, ...args })(win)
+      .then(JSON.parse);
+    setTimeout(() => { host = {}; }, 120); // remote-mac.js starts it a moment after the info push
+    const up = await run({ phase: 'host', want: true });
+    assert.deepEqual(up, { phase: 'host', mac: true, host: true, on: true, members: true });
+    assert.equal((await run({ phase: 'allow', device: 'd1', check: 12 })).ok, false);
+    assert.deepEqual(await run({ phase: 'allow', device: 'd1', check: 47 }),
+      { phase: 'allow', ok: true, error: null, tier: 'trusted' });
+    assert.deepEqual(handler.calls.map((c) => [c.m, c.check]), [['remoteAllow', 12], ['remoteAllow', 47]]);
+    assert.deepEqual(await run({ phase: 'tier', device: 'd1' }),
+      { phase: 'tier', tier: 'trusted', screenLocked: false, mono: true });
+    assert.equal((await run({ phase: 'control', device: 'd1' })).tier, 'control');
+    setTimeout(() => win.__rigShell.remoteScreenLocked(true), 60);
+    assert.equal((await run({ phase: 'locked', want: true })).screenLocked, true, 'waits for the push');
+    assert.deepEqual(await run({ phase: 'remove', device: 'd1' }), { phase: 'remove', ok: true, error: null,
+      tier: null });
+    host = null;
+    assert.equal((await run({ phase: 'host', want: false })).host, false);
+    const bare = await probe('remoteV2Probe', { phase: 'tier', device: 'd1', check: 0, want: false })({});
+    assert.deepEqual(JSON.parse(bare), { phase: 'tier', tier: null, screenLocked: null, mono: null });
   });
