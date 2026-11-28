@@ -146,10 +146,10 @@ Rebased onto origin/v2-native 853ebd11 (CONTRACT_CHANGES conflict: kept both). R
 - [x] rebase
 - [x] own tanh old-vs-new probe (/home/claude/scratch/small2-skeptic/probe: 1.07e8 inputs, g++/clang, + contract=fast)
 - [x] num_tanh_test: pinned special values + both sides of each threshold
-- [ ] Chromium per-file notices (WebKit-era Google/Apple/Intel texts) in the shipped Licenses folder
-- [ ] stage-licenses.sh parser robustness
-- [ ] gates: ctest g++ / clang++-20 / ASan, fixtures, unit, shell-unit, native-shell, settings
-- [ ] report
+- [x] Chromium per-file notices (WebKit-era Google/Apple/Intel texts) in the shipped Licenses folder
+- [x] stage-licenses.sh parser robustness
+- [x] gates: ctest g++ / clang++-20 / ASan, fixtures, unit, shell-unit, native-shell, settings (all pass; ASan core3 flake passed on rerun)
+- [x] report: native/docs/reviews/small2-skeptic.md, verdict MERGE
 
 Findings so far:
 - F1 (licence completeness): the shipped notices carry Chromium's LICENSE (Chromium Authors) only; the WebKit-era files

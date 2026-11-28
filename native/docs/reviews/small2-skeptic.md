@@ -88,7 +88,19 @@ listed at the end.
 
 ## Gates (rebased tree)
 
-GATES-PLACEHOLDER
+All on tree ccc6b349 (rebased; later commits are this report and LANE.md only). The lane changes `native/core/src`
+(version, tanh, a comment), so the full set ran, one at a time.
+
+| gate | result | notes |
+|---|---|---|
+| ctest g++ 13 Release | 97/98, 0 failed | `golden.touch` skipped (as on base); `unit.num` (digest + F4 table), `unit.version` pass |
+| ctest clang++-20 Release (-Werror) | 97/98, 0 failed | `golden.touch` skipped; no warnings |
+| ctest ASan+UBSan (g++, RelWithDebInfo) | 96/98 first run, then `unit.core3` passed alone | core3 failed its wall-clock tick-gap bound (`765.63 < 250` ms) at load ~6 with another agent's build running; rerun at load ~1: pass (known timing flake, SESSIONS.md). No sanitizer reports. |
+| fixtures | byte-identical | base renders: origin/v2-native 853ebd11, g++ `rig_render`, all 117 golden-out files the 13 golden lists produce; `diff -rq` against the lane's g++, clang and ASan golden-out: identical. `git status --porcelain native/golden native/core/tests/fixtures test/fixtures` empty |
+| `gates.mjs unit,shell-unit,native-shell,settings` | PASS / PASS / PASS / PASS | unit 790 pass (31 skip, as usual) incl. native-notices 7/7; native-shell 27/27 (About row); settings 119/119; `PLAYWRIGHT_BROWSERS_PATH=/root/.cache/rig-pw` |
+
+Build dirs and the base worktree were deleted afterwards. ccache is not installed on this box, so the builds ran
+without it (RESUMABLE asks for it; nothing to point it at).
 
 ## Questions for Ryan (not legal advice)
 
