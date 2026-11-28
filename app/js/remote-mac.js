@@ -13,8 +13,9 @@
 //   "…: Settings › Mac › Remote" with Open. Names go in as text (setBanner renders textContent).
 // Timers only, no rAF (a hidden window's rAF stops).
 
-/** The Revert buttons: today's Perform (`revert-song`) and v6's bottom bar (`<pre>-revert`). */
-export const REVERT_SELECTOR = '[data-testid="revert-song"], [data-testid$="-revert"]';
+/** The Revert buttons: today's Perform (`revert-song`) and v6's bottom bar (`v6-revert`; remote-mac-skeptic N6: by
+ *  name, so a future `*-revert` hold button doesn't get the line). */
+export const REVERT_SELECTOR = '[data-testid="revert-song"], [data-testid="v6-revert"]';
 /** The attribute styles.css draws under the Revert button (R6). */
 export const EDITED_ATTR = 'data-edited-from';
 /** Messages kept while remote-host.js loads (the server retries a `need` after 5 s anyway). */
@@ -24,6 +25,88 @@ export const LINE_CHECK_MS = 250;
 export const BANNER_ID = 'remote-request';
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * PANIC in either form (busv2-review S3-1: `cmd panic`, or `act panic` with no args). remote-mac-skeptic N1: the
+ * load queue never drops one.
+ * @param {string} msg the message's JSON
+ * @returns {boolean}
+ */
+export function isPanicMessage(msg) {
+  let m;
+  try {
+    m = typeof msg === 'string' ? JSON.parse(msg) : msg;
+  } catch {
+    return false;
+  }
+  if (!isObj(m)) return false;
+  if (m.t === 'cmd') return m.cmd === 'panic';
+  const noArgs = m.args === undefined || m.args === null || (Array.isArray(m.args) && !m.args.length);
+  return m.t === 'act' && m.fn === 'panic' && noArgs;
+}
+
+/**
+ * remote-mac-skeptic N5: Perform's Revert snapshot read late. main.js may wire ctx.baseline after remote-host
+ * started (the wt-fullpage lane), so remote-host gets this stand-in: every get() reads ctx.baseline again, a new one is
+ * subscribed to (its onChange reaches remote-host's), and revert() throws while there is none (acked 'failed').
+ * @param {() => (object|null)} read
+ * @returns {{get:Function, onChange:Function, revert:Function, dispose:Function}}
+ */
+export function lateBaseline(read) {
+  let cbs = [];
+  let cur = null;
+  let off = null;
+  const fire = () => cbs.slice().forEach((f) => {
+    try {
+      f();
+    } catch {
+      /* remote-host's own */
+    }
+  });
+  function sync() {
+    let b = null;
+    try {
+      b = read();
+    } catch {
+      b = null;
+    }
+    if (!isObj(b)) b = null;
+    if (b === cur) return cur;
+    if (off) off();
+    off = null;
+    cur = b;
+    if (cur && typeof cur.onChange === 'function') {
+      const o = cur.onChange(fire);
+      off = typeof o === 'function' ? o : null;
+    }
+    fire(); // another baseline: remote-host moves its rev
+    return cur;
+  }
+  return {
+    get() {
+      const b = sync();
+      return b && typeof b.get === 'function' ? b.get() : null;
+    },
+    onChange(cb) {
+      if (typeof cb === 'function') cbs.push(cb);
+      sync();
+      return () => {
+        cbs = cbs.filter((f) => f !== cb);
+      };
+    },
+    revert() {
+      const b = sync();
+      if (!b || typeof b.revert !== 'function') throw new Error('no Revert snapshot yet');
+      return b.revert();
+    },
+    dispose() {
+      if (off) off();
+      off = null;
+      cur = null;
+      cbs = [];
+    },
+  };
+}
 const cleanName = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 80) : '');
 
 /**
@@ -77,6 +160,7 @@ export function startRemoteMac(o) {
   let loading = null;
   let wantOn = false;
   let queue = [];
+  let baseline = null; // lateBaseline over o.baseline, while remote-host runs
   let disposed = false;
   let lineText = '';
   let lineTimer = null;
@@ -106,14 +190,14 @@ export function startRemoteMac(o) {
         return;
       }
       if (!wantOn || disposed || host) return;
-      const baseline = typeof o.baseline === 'function' ? o.baseline() : null;
+      baseline = typeof o.baseline === 'function' ? lateBaseline(o.baseline) : null;
       host = mod.createRemoteHost({
         store, controller, engine: o.engine || null,
         publish: (json) => remote.remotePublish(json),
         reply: (device, json) => remote.remoteReply(device, json),
         tierOf: (device) => remote.tier(device),
         screenLocked: () => !!remote.screenLocked(),
-        baseline: isObj(baseline) ? baseline : undefined,
+        baseline: baseline || undefined,
         onEdited,
         macVersion: o.macVersion,
       });
@@ -135,14 +219,23 @@ export function startRemoteMac(o) {
       }
       host = null;
     }
+    if (baseline) baseline.dispose();
+    baseline = null;
     renderLine();
   }
   function deliver(from, msg) {
     Promise.resolve(host.receive(from, msg)).catch((err) => console.warn('[remote] a remote message failed', err));
   }
   cleanups.push(remote.onRemote((from, msg) => {
-    if (host) deliver(from, msg);
-    else if (wantOn && queue.length < QUEUE_MAX) queue.push([from, msg]);
+    if (host) return deliver(from, msg);
+    if (!wantOn) return undefined;
+    if (queue.length < QUEUE_MAX) return queue.push([from, msg]);
+    // N1: full: a PANIC takes the place of the newest message that isn't one (order kept; S3-2's trailing copy too)
+    if (!isPanicMessage(msg)) return undefined;
+    let i = queue.length - 1;
+    while (i >= 0 && isPanicMessage(queue[i][1])) i--;
+    if (i >= 0) queue.splice(i, 1);
+    return queue.push([from, msg]); // (all PANICs: one more; the server's PANIC bucket bounds them)
   }));
   cleanups.push(remote.onInfo(takeInfo));
   if (typeof remote.onScreenLocked === 'function') {

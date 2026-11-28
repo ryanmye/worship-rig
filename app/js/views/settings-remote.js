@@ -298,7 +298,7 @@ export function mountRemote(d) {
           h('p.st-remote-req-ask', { text: 'Does the phone show this number?' }), h('div.st-inline', {}, yes, notNow)];
       }
       return h('div.st-remote-req', { 'data-testid': 'remote-request', 'data-device': c.device, role: 'group',
-        'aria-label': `${c.name} asks for full access` }, title, from, ...body);
+        tabindex: '-1', 'aria-label': `${c.name} asks for full access` }, title, from, ...body);
     }));
     requestsEl.hidden = !list.length;
   }
@@ -315,11 +315,14 @@ export function mountRemote(d) {
       if (dv.tier === 'control') {
         const req = reqs.find((c) => c.device === dv.id);
         const up = btn('Make trusted', () => {
-          // R2: only Allow (with its check number) raises a tier: take the person to the card
+          // R2: only Allow (with its check number) raises a tier: take the person to the card. remote-mac-skeptic
+          // N2: the card itself gets the focus, never Allow or a number (one Enter must not skip reading the
+          // number), and its buttons wait the 1 s lock
+          lockDecisions();
+          render();
           const card = [...requestsEl.children].find((n) => n.dataset && n.dataset.device === dv.id);
-          const first = card && card.querySelector('button:not([disabled])');
           if (card && card.scrollIntoView) card.scrollIntoView({ block: 'nearest' });
-          if (first) first.focus();
+          if (card) card.focus();
         }, { 'data-testid': 'remote-device-trust', title: req ? 'Check the number on its request above, then Allow'
           : 'On the phone, ask for full access first; then allow its request here' });
         up.disabled = !req;
@@ -362,16 +365,20 @@ export function mountRemote(d) {
       return;
     }
     const reqs = requestCards(info);
-    // S2: the list changed (a new request, one gone, a new number): nothing on it can be pressed for a moment
-    const sig = reqs.map((c) => `${c.device}:${c.check}`).join(',');
+    const devs = deviceRows(info);
+    const basic = basicRows(info);
+    // S2: a list changed (a new request, one gone, a new number; remote-mac-skeptic N3: a new name or address on a
+    // card, a device row added, gone or changed, a basic-page row): nothing on them can be pressed for a moment
+    const sig = JSON.stringify([reqs.map((c) => [c.device, c.check, c.name, c.address]),
+      devs.map((d) => [d.id, d.tier, d.name, d.address, d.pending]), basic.map((b) => [b.id, b.address])]);
     if (sig !== lastReqSig) {
       lastReqSig = sig;
-      if (sig) lockDecisions();
+      if (reqs.length || devs.length || basic.length) lockDecisions();
     }
     for (const k of [...choices.keys()]) if (!reqs.some((c) => `${c.device}:${c.check}` === k)) choices.delete(k);
     renderRequests(reqs);
-    renderDevices(deviceRows(info), reqs);
-    renderBasic(basicRows(info));
+    renderDevices(devs, reqs);
+    renderBasic(basic);
   }
 
   function render() {

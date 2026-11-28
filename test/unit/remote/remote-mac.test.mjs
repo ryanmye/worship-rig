@@ -5,8 +5,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createStore, memoryStorage } from '../../../app/js/store.js';
-import { startRemoteMac, requestBanner, REVERT_SELECTOR, EDITED_ATTR, QUEUE_MAX, LINE_CHECK_MS, BANNER_ID }
-  from '../../../app/js/remote-mac.js';
+import {
+  startRemoteMac, requestBanner, REVERT_SELECTOR, EDITED_ATTR, QUEUE_MAX, LINE_CHECK_MS, BANNER_ID, isPanicMessage,
+  lateBaseline,
+} from '../../../app/js/remote-mac.js';
 import * as realHost from '../../../app/js/remote-host.js';
 import { loadShell, plain } from '../native-shell/fake-shell.mjs';
 import { tick } from '../../phase1/shell/helpers.mjs';
@@ -157,7 +159,7 @@ test('Full remote on: loads once, queues what arrives meanwhile; tierOf, publish
   const calls = s.shell.handler.calls.filter((c) => /^remote(Publish|Reply)$/.test(c.m)).map((c) => [c.m, c.json]);
   assert.deepEqual(calls, [['remotePublish', '{"t":"patch","seq":1}'],
     ['remoteReply', '{"t":"ack","id":"c1","ok":true}']]);
-  assert.equal(typeof h.opts.baseline.revert, 'function', 'ctx.baseline is passed when main.js has one');
+  assert.equal(typeof h.opts.baseline.revert, 'function', 'a late-read ctx.baseline (N5)');
   // R12: the screen lock reads RigBus's state and republishes the ctl at once
   assert.equal(h.opts.screenLocked(), false);
   s.shell.win.__rigShell.remoteScreenLocked(true);
@@ -290,4 +292,48 @@ test('end to end with the real remote-host: a trusted set reaches the store, its
 
 test('needs rig.remote.onRemote', () => {
   assert.throws(() => startRemoteMac({ store: {}, controller: {}, rig: { remote: {} } }), /onRemote/);
+});
+
+test('N1: a full load queue never drops a PANIC (it takes the newest other message\'s place, order kept)', async () => {
+  const s = setup({ slowLoad: true });
+  await s.rm.ready;
+  s.push(ON);
+  const ctl = { device: 'd2', tier: 'control', now: 'control' };
+  for (let i = 0; i < QUEUE_MAX; i++) v2(s, ctl, { t: 'cmd', id: `x${i}` });
+  v2(s, { device: 'd2', tier: 'control', now: 'control' }, { t: 'cmd', id: 'late' }); // dropped: full
+  v2(s, { device: 'd2', tier: 'control', now: 'control' }, { t: 'cmd', id: 'p1', cmd: 'panic' });
+  v2(s, { device: 'd2', tier: 'control', now: 'control' }, { t: 'act', fn: 'panic' }); // the server's trailing copy
+  s.release();
+  await s.rm.loaded();
+  const ids = s.mod.made[0].got.map((g) => JSON.parse(g[1]).id ?? JSON.parse(g[1]).fn);
+  assert.equal(ids.length, QUEUE_MAX);
+  assert.deepEqual(ids.slice(-3), [`x${QUEUE_MAX - 3}`, 'p1', 'panic'], 'both PANICs, last, in order');
+  assert.ok(!ids.includes('late'));
+  assert.equal(isPanicMessage('{"t":"cmd","cmd":"panic"}'), true);
+  assert.equal(isPanicMessage('{"t":"act","fn":"panic","args":[]}'), true);
+  assert.equal(isPanicMessage('{"t":"act","fn":"panic","args":[1]}'), false);
+  assert.equal(isPanicMessage('{"t":"cmd","cmd":"nextSong"}'), false);
+  assert.equal(isPanicMessage('nope'), false);
+  s.rm.dispose();
+});
+
+test('N5: lateBaseline reads ctx.baseline on each use; a later one is subscribed; revert throws while none', () => {
+  let ctxBaseline = null;
+  const lb = lateBaseline(() => ctxBaseline);
+  let n = 0;
+  lb.onChange(() => (n += 1));
+  assert.equal(lb.get(), null);
+  assert.throws(() => lb.revert(), /no Revert snapshot/);
+  let fire = null;
+  let reverted = 0;
+  ctxBaseline = { get: () => ({ id: 'a', song: {} }), onChange: (cb) => ((fire = cb), () => (fire = null)),
+    revert: () => (reverted += 1) };
+  assert.deepEqual(lb.get(), { id: 'a', song: {} });
+  assert.equal(n, 1, 'a new baseline counts as a change');
+  fire();
+  assert.equal(n, 2, 'its own changes reach remote-host');
+  lb.revert();
+  assert.equal(reverted, 1);
+  lb.dispose();
+  assert.equal(fire, null, 'unsubscribed');
 });

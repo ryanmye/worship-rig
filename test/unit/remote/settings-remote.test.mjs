@@ -10,7 +10,7 @@ import {
   FULL_REMOTE_HINT,
 } from '../../../app/js/views/settings-remote.js';
 import { loadShell, plain } from '../native-shell/fake-shell.mjs';
-import { helpers } from './mini-dom.mjs';
+import { helpers, El } from './mini-dom.mjs';
 
 const EVIL = 'Ryan’s <img src=x onerror=alert(1)> iPhone';
 
@@ -258,8 +258,13 @@ test('devices: name · tier · address; Make trusted only leads to a request; Ma
     assert.equal(trust3.disabled, true, 'no request: the phone has to ask first (R2)');
     trust1.click();
     assert.equal(s.calls().length, 0, 'Make trusted never raises a tier by itself');
+    // remote-mac-skeptic N2: the card gets the focus (not Allow), and its buttons wait the lock
+    assert.equal(El.focused, s.q('remote-request'));
+    assert.equal(El.focused.getAttribute('tabindex'), '-1');
+    assert.equal(s.q('remote-req-allow').disabled, true);
+    s.clock.advance(DECISION_LOCK_MS + 30);
     assert.equal(rows[1].querySelector('[data-testid="remote-device-trust"]'), null, 'trusted: no Make trusted');
-    rows[1].querySelector('[data-testid="remote-device-control"]').click();
+    s.qa('remote-device')[1].querySelector('[data-testid="remote-device-control"]').click();
     await settle();
     assert.deepEqual(s.calls(), [{ device: 'd2', m: 'remoteSetControl' }]);
     assert.equal(s.qa('remote-device')[1].dataset.tier, 'control');
@@ -294,4 +299,22 @@ test('the full-remote lists hide with the server off; destroy stops the lock tim
   assert.equal(s.q('remote-full').hidden, true);
   s.view.destroy();
   assert.equal(s.clock.q.size, 0, 'no timer left');
+});
+
+test('N3: a new name on a card, or a device row changing, locks the buttons again', async () => {
+  const s = await setup();
+  s.clock.advance(DECISION_LOCK_MS + 30);
+  assert.equal(s.q('remote-req-allow').disabled, false);
+  s.server.st.devices[0].name = 'Someone else';
+  s.push();
+  assert.equal(s.q('remote-req-allow').disabled, true, 'the same device and number, another name');
+  assert.ok(s.qa('remote-request')[0].textContent.includes('Someone else asks'));
+  s.clock.advance(DECISION_LOCK_MS + 30);
+  assert.equal(s.qa('remote-device')[1].querySelector('[data-testid="remote-device-remove"]').disabled, false);
+  s.server.st.devices.splice(2, 1); // a row goes (Remove from elsewhere): the rows under the cursor move
+  s.push();
+  assert.equal(s.qa('remote-device')[1].querySelector('[data-testid="remote-device-remove"]').disabled, true);
+  s.clock.advance(DECISION_LOCK_MS + 30);
+  s.push(); // nothing changed: no new lock
+  assert.equal(s.qa('remote-device')[1].querySelector('[data-testid="remote-device-remove"]').disabled, false);
 });

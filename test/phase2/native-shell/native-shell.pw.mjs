@@ -536,7 +536,7 @@ test('full remote (step 8): Full remote switch, request card, devices, a v2 op e
           assert.equal(patch.by, 'd2');
           await a.until(() => [...document.querySelectorAll('.toast')].some((x) => x.textContent.includes(
             'Edited from iPad')));
-          await a.until(() => [...document.querySelectorAll('[data-testid="revert-song"], [data-testid$="-revert"]')]
+          await a.until(() => [...document.querySelectorAll('[data-testid="revert-song"], [data-testid="v6-revert"]')]
             .some((b) => b.getAttribute('data-edited-from') === 'Last change from iPad'));
           // a device removed meanwhile (not in the map): dropped, no ack
           await a.ev(({ path: p }) => {
