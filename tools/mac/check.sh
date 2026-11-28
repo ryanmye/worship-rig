@@ -767,7 +767,10 @@ if want selftest; then
     line="$(grep -F '"tool":"worship-rig-selftest"' "$out/selftest.stdout" | tail -n 1 || true)"
     # every check, as the app logged it, in this run's own output (the CI log)
     grep '^selftest: ' "$log" | sed 's/^/  /' || true
-    grep -E '^selftest: FAIL ' "$log" | sed 's/^selftest: FAIL //' | head -n 40 > "$errs" || true
+    # one line per failed required check (the JSON's `failed`), not the closing "selftest: FAIL in N s" (N7 CI: a run
+    # with one failure said "2 required check(s) failed")
+    grep -E '^selftest: FAIL ' "$log" | grep -vE '^selftest: (PASS|FAIL) in [0-9.]+ s$' | sed 's/^selftest: FAIL //' \
+      | head -n 40 > "$errs" || true
     warns="$(grep -E '^selftest: warn ' "$log" | sed -E 's/^selftest: warn ([^:]+):.*/\1/' | tr '\n' ' ' \
       | sed 's/ *$//' || true)"
     extra=""
