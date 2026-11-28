@@ -6,6 +6,7 @@
 
 #include "js_json.h"
 #include "patches.h"
+#include "samples.h"
 #include "rig/rig_hostkit.h"
 
 namespace {
@@ -74,6 +75,55 @@ int rig_hostkit_has_patches(const char *roots_json) {
     return hasUserPatches(roots(roots_json)) ? 1 : 0;
   } catch (...) {
     return 0;
+  }
+}
+
+char *rig_hostkit_scan_samples(const char *roots_json, const char *manifest_path) {
+  try {
+    const std::vector<std::string> r = roots(roots_json);
+    const SampleScan s = scanUserSamples(r);
+    std::string out = userSamplesSummaryJson(s, r);
+    out.pop_back();  // the closing '}': the manifest fields follow
+    if (manifest_path && *manifest_path) {
+      std::string err;
+      const bool ok = writeFileAtomic(manifest_path, coreSafeJson(userSamplesManifestJson(s, r)), &err);
+      std::string q;
+      jsonQuote(manifest_path, q);
+      out += ",\"manifest\":" + q + ",\"written\":" + (ok ? "true" : "false");
+      if (!ok) {
+        std::string e;
+        jsonQuote(err, e);
+        out += ",\"writeError\":" + e;
+      }
+    } else {
+      out += ",\"manifest\":null,\"written\":false";
+    }
+    out.push_back('}');
+    return dup(out);
+  } catch (...) {
+    return nullptr;
+  }
+}
+
+char *rig_hostkit_user_samples_manifest_json(const char *roots_json) {
+  try {
+    const std::vector<std::string> r = roots(roots_json);
+    return dup(userSamplesManifestJson(scanUserSamples(r), r));
+  } catch (...) {
+    return nullptr;
+  }
+}
+
+char *rig_hostkit_user_patches_checked_json(const char *roots_json) {
+  try {
+    const std::vector<std::string> r = roots(roots_json);
+    ScanOptions o;
+    o.checkUserIds = true;  // server.js rescanUserPatches: the refs of a fresh My Samples scan of the same roots
+    for (std::string &id : userSampleRefs(scanUserSamples(r))) o.userIds.insert(std::move(id));
+    const std::string scan = scanUserPatchesJson(r, o);
+    return dup(R"({"app":"worship-rig","kind":"user-patches","enabled":true,)" + scan.substr(1));
+  } catch (...) {
+    return nullptr;
   }
 }
 

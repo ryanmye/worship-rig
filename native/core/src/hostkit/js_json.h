@@ -59,6 +59,15 @@ ParseResult jsonParse(std::string_view text, int maxDepth = 512);
 void jsonStringify(const JVal &v, std::string &out);
 /** JSON.stringify of a string. */
 void jsonQuote(std::string_view s, std::string &out);
+/**
+ * JS [[Set]] on a plain object being built (lane N2, the My Samples rewrite): an existing key takes the new value in
+ * its place, a new key goes last. Call jsObjOrder once the object is complete.
+ */
+void jsObjSet(JVal &o, std::string key, JVal val);
+/** JS own-key order: array-index keys ("0".."4294967294") first, ascending; the others keep insertion order. */
+void jsObjOrder(JVal &o);
+/** `String(v)` / `${v}` of a JSON value: arrays joined by ',' (null as ''), objects "[object Object]". */
+std::string jsToString(const JVal &v);
 /** Number.prototype.toString() (JSON.stringify writes "null" for a non-finite number instead). */
 std::string jsNumberToString(double d);
 

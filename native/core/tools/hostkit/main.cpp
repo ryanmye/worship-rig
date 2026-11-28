@@ -2,6 +2,11 @@
 //   rig-hostkit scan '<roots json>' ['<user ids json>']    rig_hostkit_scan_patches, printed as is (no newline)
 //   rig-hostkit user-patches '<roots json>' ['<ids>']      rig_hostkit_user_patches_json
 //   rig-hostkit has '<roots json>'                         true | false
+//   rig-hostkit samples-raw '<roots json>'                 scanUserSamples as {instruments, packs: [[slug, {dir, root,
+//                                                          count}]], errors} (the parity test's comparison form)
+//   rig-hostkit samples '<roots json>'                     rig_hostkit_user_samples_manifest_json
+//   rig-hostkit samples-scan '<roots json>' ['<manifest>'] rig_hostkit_scan_samples
+//   rig-hostkit user-patches-checked '<roots json>'        rig_hostkit_user_patches_checked_json
 //   rig-hostkit json < cases                               JSON.parse + JSON.stringify of each input line
 //   rig-hostkit text < cases                               decode, length, slice(0, 40), trim of each line
 //   rig-hostkit collate < cases                            the lines sorted with localeCompare (numeric, base)
@@ -19,7 +24,9 @@
 #include <vector>
 
 #include "js_json.h"
+#include "fs_node.h"
 #include "js_text.h"
+#include "samples.h"
 #include "rig/rig_bus.h"
 #include "rig/rig_hostkit.h"
 
@@ -46,7 +53,9 @@ std::string hex(const std::string &s) {
 }
 
 int usage() {
-  std::fprintf(stderr, "usage: rig-hostkit scan|user-patches|has <roots json> [<user ids json>] | json|text|collate|bus-state|bus-command\n");
+  std::fprintf(stderr,
+               "usage: rig-hostkit scan|user-patches|has|samples|samples-raw|samples-scan|user-patches-checked "
+               "<roots json> [<user ids json> | <manifest path>] | json|text|collate|bus-state|bus-command\n");
   return 2;
 }
 
@@ -65,6 +74,19 @@ int main(int argc, char **argv) {
   const char *ids = argc > 3 ? argv[3] : nullptr;
   if (cmd == "scan" && argc >= 3) return print(rig_hostkit_scan_patches(argv[2], ids));
   if (cmd == "user-patches" && argc >= 3) return print(rig_hostkit_user_patches_json(argv[2], ids));
+  if (cmd == "samples-raw" && argc >= 3) {
+    std::vector<std::string> roots;
+    const ParseResult r = jsonParse(argv[2], 4);
+    if (r.ok && r.value.type == JVal::Arr) {
+      for (const JVal &v : r.value.arr) roots.push_back(jsPathResolve(v.str));
+    }
+    const std::string out = sampleScanRawJson(scanUserSamples(roots));
+    std::fwrite(out.data(), 1, out.size(), stdout);
+    return 0;
+  }
+  if (cmd == "samples" && argc >= 3) return print(rig_hostkit_user_samples_manifest_json(argv[2]));
+  if (cmd == "samples-scan" && argc >= 3) return print(rig_hostkit_scan_samples(argv[2], ids));
+  if (cmd == "user-patches-checked" && argc >= 3) return print(rig_hostkit_user_patches_checked_json(argv[2]));
   if (cmd == "has" && argc >= 3) {
     std::fputs(rig_hostkit_has_patches(argv[2]) ? "true" : "false", stdout);
     return 0;

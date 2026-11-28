@@ -601,6 +601,47 @@ void jsonQuote(std::string_view s, std::string &out) {
   out.push_back('"');
 }
 
+void jsObjSet(JVal &o, std::string key, JVal val) {
+  for (auto &kv : o.obj) {
+    if (kv.first == key) {
+      kv.second = std::move(val);
+      return;
+    }
+  }
+  o.obj.push_back(JMember{std::move(key), std::move(val)});
+}
+
+void jsObjOrder(JVal &o) {
+  ObjBuilder b;
+  b.v.type = JVal::Obj;
+  b.v.obj = std::move(o.obj);  // keys are unique already: finish() only reorders
+  o.obj = b.finish().obj;
+}
+
+std::string jsToString(const JVal &v) {
+  switch (v.type) {
+    case JVal::Null:
+      return "null";
+    case JVal::Bool:
+      return v.b ? "true" : "false";
+    case JVal::Num:
+      return jsNumberToString(v.num);
+    case JVal::Str:
+      return v.str;
+    case JVal::Arr: {
+      std::string out;
+      for (std::size_t i = 0; i < v.arr.size(); ++i) {
+        if (i) out.push_back(',');
+        if (v.arr[i].type != JVal::Null) out += jsToString(v.arr[i]);
+      }
+      return out;
+    }
+    case JVal::Obj:
+      break;
+  }
+  return "[object Object]";
+}
+
 void jsonStringify(const JVal &v, std::string &out) {
   switch (v.type) {
     case JVal::Null:

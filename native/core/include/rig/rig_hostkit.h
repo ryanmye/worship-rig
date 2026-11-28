@@ -2,7 +2,7 @@
  * rig_hostkit.h: host-side helpers shared by the Apple shell (RigSchemeHandler) and rig-devhost (lane N1, D35).
  *
  * Not part of the audio core: a separate static library (rig_hostkit) with no dependency on rig_core, so the engine
- * stays as it is. Today it holds the patch-pack scanner, a port of server.js `scanUserPatches` / `hasUserPatches`
+ * stays as it is. It holds the My Samples scanner (lane N2, below) and the patch-pack scanner, a port of server.js `scanUserPatches` / `hasUserPatches`
  * (DECISIONS O-AW-PP, docs/patch-packs.md): every <root>/<slug>/songs/<file>.json under the My Samples roots, with
  * server.js's caps, messages, ordering (localeCompare numeric/base), pack ids and hashes (sha1 of
  * JSON.stringify([schema, song, bank]), JSON.stringify reproduced byte for byte). Output is the JSON server.js sends,
@@ -44,6 +44,29 @@ RIG_HOSTKIT_API char *rig_hostkit_user_patches_json(const char *roots_json, cons
 /** 1 when some pack under the roots has a songs/<name>.json (server.js hasUserPatches: the /api/health flag), else 0.
  */
 RIG_HOSTKIT_API int rig_hostkit_has_patches(const char *roots_json);
+
+/* ---- My Samples (lane N2) -------------------------------------------------------------------------------------- */
+
+/**
+ * Scan the My Samples roots (server.js `scanUserSamples`: every <root>/<slug>/manifest.json, earlier roots win a pack
+ * name and an instrument id; the same caps, messages and order) and, when `manifest_path` is not NULL, write the
+ * merged manifest the core reads (rig_config.user_manifest / rig_set_paths) there, through a temp file and a rename
+ * (the folder is created). The manifest is the /api/user-samples/manifest.json body with ABSOLUTE FILE PATHS where
+ * server.js writes /user-samples/<token>/... URLs: layer `dir` = `<pack folder>/<rel>`, `files` values likewise.
+ * Returns 1.x's rescanUserSamples answer plus the write's outcome:
+ *   {"count":n,"instruments":[{"id","name","pack"}],"packs":[{"slug","dir","count"}],"roots":[...],"errors":[...],
+ *    "manifest":"<manifest_path>"|null,"written":true|false[,"writeError":"<what>: <strerror>"]}
+ * Never NULL except on allocation failure.
+ */
+RIG_HOSTKIT_API char *rig_hostkit_scan_samples(const char *roots_json, const char *manifest_path);
+
+/** The body of GET /api/user-samples/manifest.json: {"app","kind":"user-samples","instruments","roots","packs":
+ *  [{"slug","count"}],"errors"}, with file paths as above (no file is written). */
+RIG_HOSTKIT_API char *rig_hostkit_user_samples_manifest_json(const char *roots_json);
+
+/** GET /api/user-patches as server.js sends it (rescanUserPatches): rig_hostkit_user_patches_json with the `user:`
+ *  refs of a fresh My Samples scan of the same roots, so a pack song naming a missing sample gets its warning. */
+RIG_HOSTKIT_API char *rig_hostkit_user_patches_checked_json(const char *roots_json);
 
 /** Release a string returned above (NULL is fine). */
 RIG_HOSTKIT_API void rig_hostkit_free(char *s);

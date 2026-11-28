@@ -209,5 +209,10 @@ if(RIG_BUILD_TESTS)
              COMMAND ${NODE_EXECUTABLE} --test ${RIG_REPO_ROOT}/test/unit/hostkit/bus-parity.test.mjs)
     set_tests_properties(unit.hostkit-bus-parity PROPERTIES LABELS unit TIMEOUT 300
                          ENVIRONMENT "RIG_HOSTKIT_CLI=$<TARGET_FILE:rig-hostkit>")
+    # lane N2: the My Samples scanner, server.js's scanUserSamples vs hostkit (URL vs path normalised)
+    add_test(NAME unit.hostkit-samples-parity
+             COMMAND ${NODE_EXECUTABLE} --test ${RIG_REPO_ROOT}/test/unit/hostkit/samples-parity.test.mjs)
+    set_tests_properties(unit.hostkit-samples-parity PROPERTIES LABELS unit TIMEOUT 300
+                         ENVIRONMENT "RIG_HOSTKIT_CLI=$<TARGET_FILE:rig-hostkit>")
   endif()
 endif()
