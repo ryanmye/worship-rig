@@ -714,6 +714,16 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     - **Screen lock** (the notifications are [U]): with a control phone (paired, not allowed) lock the screen
       (⌃⌘Q): within a second its Next is refused (Mac locked) and PANIC still works; unlock: Next works again. With a
       trusted phone both keep working. Note any delay.
+      - remote-mac-skeptic B1: with Full remote on, a phone on the **basic page** (`/basic/`, or today's `/`) shows
+        "Mac locked" while the screen is locked, its Next and drone are refused and PANIC works. With Full remote off
+        the basic page is exactly as before (D34): it keeps working under the screen lock.
+      - S1: the same with **another app in front** (click Finder, then ⌃⌘Q) and in **menu-bar mode with the window
+        closed**: the phone's Next is refused within a second, not only after the unlock. Note any delay.
+      - S2: **launch while locked**: lock the screen, then over ssh `open -a "Worship Rig"` (Remote and Full remote left
+        on): a control phone that pairs is refused Next until you unlock. Also run `python3 -c 'import Quartz;
+        print(Quartz.CGSessionCopyCurrentDictionary())'` over ssh once locked and once unlocked: the key
+        `CGSSessionScreenIsLocked` should be 1 while locked and absent while unlocked (what RigBus assumes; note what
+        it prints). The self-test's `remote-session-lock` line reports what the app read at launch.
     - **Edited from**: move a fader on the trusted phone: one "Edited from <phone>" toast (not again within 30 s for
       that song), and "Last change from <phone>" over Revert. Hold Revert on the Mac, or change songs: the line goes.
     - Quit with a trusted phone, relaunch: the phone has to pair (and be allowed) again: trust is never saved (D49).
@@ -941,6 +951,7 @@ Checks, in order (`required: false` ones are reported, not gated):
 | `remote` (remote lane, D45) | `RigBus.startForTest()` starts `rig_remote` (8450–8459, the setting untouched); over `http://127.0.0.1:<port>`: `/` is the remote page, `/api/pair` with the code gives a 32-hex token, `/api/state` says `ready:true` (the controller's bus state reached the server through `rig.busPublish`), `/api/cmd` PANIC answers `ok:true` and reaches the page's `rig.onBusCommand` with `via:"remote"`; then switched off. A failure on the HTTP calls first suspects ATS for `http://127.0.0.1` |
 | `remote-v2` (full remote, REMOTE-FULL step 8) | `RigBus.setV2ForTest(true)` + `startForTest()`: info says `v2` and `fullRemote`; the page's remote-host is up (`__rig.remoteMac.host`, the `rig.remote` v2 members there); a fake phone (`RigSelfTestSocket`, URLSessionWebSocketTask on `ws://127.0.0.1:<port>/ws`, Origin set to the Host) pairs over `/api/pair`, sends `{"auth"}`, gets the v1 view, says `hello` and gets `welcome` (tier control) and a `snap` the page built; `trust` → `pending` with a check number, listed in `info.requests`; `rig.remote.allow` with another number answers `ok:false`, with the card's number `ok:true`, the phone gets `tier trusted` and the page's map says trusted; a trusted `op set settings.monoOutput` is acked ok with its patch (and set back); `rig.remote.remove` → `bye` "removed", tier null; `setV2ForTest(false)` restarts without v2 and the page's remote-host is gone. A failure at the WebSocket first suspects ATS or the Origin check |
 | `remote-v2-lock` | Make control (`rig.remote.setControl`) → `tier control`; `RigBus.screenLockChanged(true)` (the DistributedNotificationCenter handler, called directly; the real notifications are MAC_CHECK item 19): `rig.remote.screenLocked()` true in the page, a `ctl` with `screenLocked:true` reaches the phone, a control `cmd droneOff` is acked `locked`; unlocked again |
+| `remote-session-lock` (not required) | remote-mac-skeptic S2: what `CGSessionCopyCurrentDictionary()`'s `CGSSessionScreenIsLocked` said at launch (locked / unlocked / unreadable, which RigBus treats as locked until the app is active or an unlock arrives); the remote-v2 steps then start from unlocked (`screenLockChanged(false)`) |
 | `remote-v2-power` | RigPower's `remote` count is 1 with Full remote on, after the Remove and after the v2-off restart, and 0 once the remote is off |
 | `power` (lane N5) | RigPower: the `display` reason has been held since launch (its IOPM assertion created), the `remote` one only while `startForTest()` runs the remote and not after `setEnabled(false)`; the web view's `inactiveSchedulingPolicy` is `.none` |
 | `power-os` (not required) | the same through the OS: IOPMCopyAssertionsByProcess lists "Worship Rig" throughout and "Worship Rig remote" only while the remote runs (what `pmset -g assertions` prints) |

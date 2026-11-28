@@ -873,3 +873,17 @@ Choices where the plan left one, and deviations:
   ack; it retries on its own timeout).
 Not done (other lanes / later): `ctx.baseline` (wt-fullpage); the full page itself and the 24 / 6 caps (static
 route); N7's popover needs no v2. Swift risk areas: CONTRACT_CHANGES "Full remote: Mac wiring (step 8)".
+
+### Step 8 review fixes (remote-mac-skeptic, 2026-11-29)
+
+Review: `native/docs/reviews/remote-mac-skeptic.md` (MERGE-AFTER-FIXES: B1, S1, S2, N1–N10). Interface and numbers:
+CONTRACT_CHANGES "Full remote: Mac wiring review fixes (remote-mac-skeptic)".
+- **R12 on the v1 paths** (B1): while v2 is on, the screen lock refuses v1 `/api/cmd` and v1 WebSocket commands but
+  PANIC ('locked'), and the basic page's view says `locked`. With v2 off, D34 unchanged (the lock isn't applied to
+  v1 then). Ryan may still prefer the basic page unblocked under the screen lock: then this goes back and R12 says so.
+- **The lock signal** (S1, S2): selector observers with `.deliverImmediately`; at the first watch the session's
+  `CGSSessionScreenIsLocked` [U key] is read; unreadable counts as locked until the app becomes active or an unlock
+  arrives (fail closed).
+- **§4.10 note** (N9): `rig.remote.allow` is callable by any script in the Mac's main page, so an HTML-injection
+  sink there would be a trust escalation. Keep the Mac page free of them (names, addresses and numbers go in with
+  textContent / setAttribute / CSS `attr()` only, as today).
