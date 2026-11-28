@@ -11060,3 +11060,21 @@ for minors 2..5; engine-api.json regenerated: 71 methods)
   Nothing parses the string (the JS only shows it; tests matched the `worship-rig-core` prefix).
 - **js_tanh.cpp** rewritten from fdlibm (LIC-F2), output bits unchanged: 0 of 4.0e8 inputs differ from the previous
   port (g++ 13, clang 20); `tests/num_tanh_test.cpp` pins a digest. Details in `native/core/src/num/README.md`.
+
+## small2-skeptic: Web Audio per-file notices, the licence table's format, tanh pins
+
+- **`native/core/third_party/chromium/NOTICE.webaudio`** (new, shipped in the apps' `Licenses` folder): the
+  WebKit-era Chromium files the Web Audio ports come from carry their own copyright lines and BSD texts, not
+  Chromium's `LICENSE` (Chromium Authors): Google 2010 (biquad, delay, reverb, audio_param, audio_utilities,
+  audio_buffer_source_node), Google 2011 (dynamics_compressor), Google 2012 (periodic_wave, oscillator_node), Google
+  2013 (up/down_sampler), Intel 2012 (direct_convolver), under three texts (BSD-2 "Apple Inc.", BSD-2 / BSD-3 "Apple",
+  BSD-3 "Google Inc."). Copied from Chromium 157.0.8103.78, comment markers removed. The licence folder now holds 13
+  files.
+- **LICENSES.md "Third-party code" table**: `stage-licenses.sh` ships every backticked path in a row's last cell (it
+  took only the first), accepts a row without the closing pipe, CRLF and aligned separators (`|:---|`). A shipped row
+  with no backticked file, or naming a file that is not in the checkout, still fails the script.
+- **`tests/num_tanh_test.cpp`**: a second case pins ±0, ±inf, NaN-in → NaN-out, and the bits on both sides of every
+  branch threshold (2^-55, 2^-54, 0.25 ln2, 0.75 ln2, 1, two k cuts, 22) plus subnormals and DBL_MAX, measured on the
+  previous port. The skeptic's own old-vs-new probe: 0 of 106,800,160 inputs differ (exact bits, NaN payloads
+  included; g++ 13 and clang 20 at `-O3 -ffp-contract=off`, and g++ with `-ffp-contract=fast -march=haswell`), and
+  this box's glibc `::tanh` agrees on all of them.
