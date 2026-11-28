@@ -1,0 +1,183 @@
+{
+ "about": "Bus v1 messages for the menu-bar relay (lane N7; test/unit/native-shell/menubar.test.mjs). `error` is the reason rig_bus_check_* and app/js/shared/bus-relay.js give (\"too large ...\" compared by prefix); null = valid. An entry with `build` is made by the test: entry `build.from` of the same list with a field `pad` of `build.pad` \"x\"s.",
+ "states": [
+  {
+   "note": "the contract example",
+   "json": "{\"v\":1,\"current\":{\"id\":\"factory:sunday\",\"name\":\"Sunday Pad + Piano\",\"key\":\"D\"},\"modes\":[{\"id\":\"factory:sunday\",\"name\":\"Sunday Pad + Piano\",\"key\":\"D\",\"index\":0},{\"id\":\"factory:still\",\"name\":\"Still Waters\",\"key\":\"G\",\"index\":1}],\"master\":0.5,\"masterDb\":-6,\"droneOn\":true,\"droneKey\":\"D\",\"audio\":\"running\",\"latencyMs\":12,\"midi\":{\"connected\":true,\"name\":\"Keystation 49es\"},\"lowResource\":false,\"recording\":false,\"windowVisible\":false,\"memoryMB\":417,\"locked\":false}",
+   "error": null
+  },
+  {
+   "note": "no song selected, master at 0 (masterDb null), nothing connected",
+   "json": "{\"v\":1,\"current\":null,\"modes\":[{\"id\":\"factory:sunday\",\"name\":\"Sunday Pad + Piano\",\"key\":\"D\",\"index\":0},{\"id\":\"factory:still\",\"name\":\"Still Waters\",\"key\":\"G\",\"index\":1}],\"master\":0,\"masterDb\":null,\"droneOn\":true,\"droneKey\":\"D\",\"audio\":\"running\",\"latencyMs\":12,\"midi\":{\"connected\":false,\"name\":null},\"lowResource\":false,\"recording\":false,\"windowVisible\":false,\"memoryMB\":417,\"locked\":false}",
+   "error": null
+  },
+  {
+   "note": "optional scene, theme and locked",
+   "json": "{\"v\":1,\"current\":{\"id\":\"factory:sunday\",\"name\":\"Sunday Pad + Piano\",\"key\":\"D\"},\"modes\":[{\"id\":\"factory:sunday\",\"name\":\"Sunday Pad + Piano\",\"key\":\"D\",\"index\":0},{\"id\":\"factory:still\",\"name\":\"Still Waters\",\"key\":\"G\",\"index\":1}],\"master\":0.5,\"masterDb\":-6,\"droneOn\":true,\"droneKey\":\"D\",\"audio\":\"running\",\"latencyMs\":12,\"midi\":{\"connected\":true,\"name\":\"Keystation 49es\"},\"lowResource\":false,\"recording\":false,\"windowVisible\":false,\"memoryMB\":417,\"locked\":true,\"scene\":{\"n\":0,\"count\":3,\"name\":\"Verse\"},\"theme\":\"daylight-day\"}",
+   "error": null
+  },
+  {
+   "note": "audio asleep (lowres2)",
+   "json": "{\"v\":1,\"current\":{\"id\":\"factory:sunday\",\"name\":\"Sunday Pad + Piano\",\"key\":\"D\"},\"modes\":[{\"id\":\"factory:sunday\",\"name\":\"Sunday Pad + Piano\",\"key\":\"D\",\"index\":0},{\"id\":\"factory:still\",\"name\":\"Still Waters\",\"key\":\"G\",\"index\":1}],\"master\":0.5,\"masterDb\":-6,\"droneOn\":true,\"droneKey\":\"D\",\"audio\":\"asleep\",\"latencyMs\":12,\"midi\":{\"connected\":true,\"name\":\"Keystation 49es\"},\"lowResource\":true,\"recording\":false,\"windowVisible\":false,\"memoryMB\":417,\"locked\":false}",
+   "error": null
+  },
+  {
+   "note": "wrong version",
+   "json": "{\"v\":2,\"current\":{\"id\":\"factory:sunday\",\"name\":\"Sunday Pad + Piano\",\"key\":\"D\"},\"modes\":[{\"id\":\"factory:sunday\",\"name\":\"Sunday Pad + Piano\",\"key\":\"D\",\"index\":0},{\"id\":\"factory:still\",\"name\":\"Still Waters\",\"key\":\"G\",\"index\":1}],\"master\":0.5,\"masterDb\":-6,\"droneOn\":true,\"droneKey\":\"D\",\"audio\":\"running\",\"latencyMs\":12,\"midi\":{\"connected\":true,\"name\":\"Keystation 49es\"},\"lowResource\":false,\"recording\":false,\"windowVisible\":false,\"memoryMB\":417,\"locked\":false}",
+   "error": "v must be 1"
+  },
+  {
+   "note": "master over 2",
+   "json": "{\"v\":1,\"current\":{\"id\":\"factory:sunday\",\"name\":\"Sunday Pad + Piano\",\"key\":\"D\"},\"modes\":[{\"id\":\"factory:sunday\",\"name\":\"Sunday Pad + Piano\",\"key\":\"D\",\"index\":0},{\"id\":\"factory:still\",\"name\":\"Still Waters\",\"key\":\"G\",\"index\":1}],\"master\":2.5,\"masterDb\":-6,\"droneOn\":true,\"droneKey\":\"D\",\"audio\":\"running\",\"latencyMs\":12,\"midi\":{\"connected\":true,\"name\":\"Keystation 49es\"},\"lowResource\":false,\"recording\":false,\"windowVisible\":false,\"memoryMB\":417,\"locked\":false}",
+   "error": "master"
+  },
+  {
+   "note": "unknown audio state",
+   "json": "{\"v\":1,\"current\":{\"id\":\"factory:sunday\",\"name\":\"Sunday Pad + Piano\",\"key\":\"D\"},\"modes\":[{\"id\":\"factory:sunday\",\"name\":\"Sunday Pad + Piano\",\"key\":\"D\",\"index\":0},{\"id\":\"factory:still\",\"name\":\"Still Waters\",\"key\":\"G\",\"index\":1}],\"master\":0.5,\"masterDb\":-6,\"droneOn\":true,\"droneKey\":\"D\",\"audio\":\"paused\",\"latencyMs\":12,\"midi\":{\"connected\":true,\"name\":\"Keystation 49es\"},\"lowResource\":false,\"recording\":false,\"windowVisible\":false,\"memoryMB\":417,\"locked\":false}",
+   "error": "audio"
+  },
+  {
+   "note": "a mode without an index",
+   "json": "{\"v\":1,\"current\":{\"id\":\"factory:sunday\",\"name\":\"Sunday Pad + Piano\",\"key\":\"D\"},\"modes\":[{\"id\":\"a\",\"name\":\"A\",\"key\":\"C\"}],\"master\":0.5,\"masterDb\":-6,\"droneOn\":true,\"droneKey\":\"D\",\"audio\":\"running\",\"latencyMs\":12,\"midi\":{\"connected\":true,\"name\":\"Keystation 49es\"},\"lowResource\":false,\"recording\":false,\"windowVisible\":false,\"memoryMB\":417,\"locked\":false}",
+   "error": "modes"
+  },
+  {
+   "note": "windowVisible missing",
+   "json": "{\"v\":1,\"current\":{\"id\":\"factory:sunday\",\"name\":\"Sunday Pad + Piano\",\"key\":\"D\"},\"modes\":[{\"id\":\"factory:sunday\",\"name\":\"Sunday Pad + Piano\",\"key\":\"D\",\"index\":0},{\"id\":\"factory:still\",\"name\":\"Still Waters\",\"key\":\"G\",\"index\":1}],\"master\":0.5,\"masterDb\":-6,\"droneOn\":true,\"droneKey\":\"D\",\"audio\":\"running\",\"latencyMs\":12,\"midi\":{\"connected\":true,\"name\":\"Keystation 49es\"},\"lowResource\":false,\"recording\":false,\"memoryMB\":417,\"locked\":false}",
+   "error": "windowVisible"
+  },
+  {
+   "note": "scene.name too long",
+   "json": "{\"v\":1,\"current\":{\"id\":\"factory:sunday\",\"name\":\"Sunday Pad + Piano\",\"key\":\"D\"},\"modes\":[{\"id\":\"factory:sunday\",\"name\":\"Sunday Pad + Piano\",\"key\":\"D\",\"index\":0},{\"id\":\"factory:still\",\"name\":\"Still Waters\",\"key\":\"G\",\"index\":1}],\"master\":0.5,\"masterDb\":-6,\"droneOn\":true,\"droneKey\":\"D\",\"audio\":\"running\",\"latencyMs\":12,\"midi\":{\"connected\":true,\"name\":\"Keystation 49es\"},\"lowResource\":false,\"recording\":false,\"windowVisible\":false,\"memoryMB\":417,\"locked\":false,\"scene\":{\"n\":0,\"count\":1,\"name\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}}",
+   "error": "scene.name"
+  },
+  {
+   "note": "not JSON",
+   "json": "{\"v\":1,",
+   "error": "not JSON"
+  },
+  {
+   "note": "an array",
+   "json": "[1,2,3]",
+   "error": "not an object"
+  },
+  {
+   "note": "nested deeper than 16",
+   "json": "{\"v\":1,\"current\":{\"id\":\"factory:sunday\",\"name\":\"Sunday Pad + Piano\",\"key\":\"D\"},\"modes\":[{\"id\":\"factory:sunday\",\"name\":\"Sunday Pad + Piano\",\"key\":\"D\",\"index\":0},{\"id\":\"factory:still\",\"name\":\"Still Waters\",\"key\":\"G\",\"index\":1}],\"master\":0.5,\"masterDb\":-6,\"droneOn\":true,\"droneKey\":\"D\",\"audio\":\"running\",\"latencyMs\":12,\"midi\":{\"connected\":true,\"name\":\"Keystation 49es\"},\"lowResource\":false,\"recording\":false,\"windowVisible\":false,\"memoryMB\":417,\"locked\":false,\"extra\":[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]}",
+   "error": "too deep"
+  },
+  {
+   "note": "over 64 KB",
+   "build": {
+    "from": 0,
+    "pad": 65536
+   },
+   "error": "too large"
+  }
+ ],
+ "commands": [
+  {
+   "note": "hello",
+   "json": "{\"v\":1,\"type\":\"hello\"}",
+   "error": null
+  },
+  {
+   "note": "selectMode",
+   "json": "{\"v\":1,\"type\":\"selectMode\",\"id\":\"factory:still\"}",
+   "error": null
+  },
+  {
+   "note": "nextMode",
+   "json": "{\"v\":1,\"type\":\"nextMode\"}",
+   "error": null
+  },
+  {
+   "note": "master 1.2",
+   "json": "{\"v\":1,\"type\":\"master\",\"value\":1.2}",
+   "error": null
+  },
+  {
+   "note": "droneKey 11",
+   "json": "{\"v\":1,\"type\":\"droneKey\",\"pc\":11}",
+   "error": null
+  },
+  {
+   "note": "droneToggle on",
+   "json": "{\"v\":1,\"type\":\"droneToggle\",\"on\":true}",
+   "error": null
+  },
+  {
+   "note": "lowResource on",
+   "json": "{\"v\":1,\"type\":\"lowResource\",\"on\":true}",
+   "error": null
+  },
+  {
+   "note": "record off",
+   "json": "{\"v\":1,\"type\":\"record\",\"on\":false}",
+   "error": null
+  },
+  {
+   "note": "openMain",
+   "json": "{\"v\":1,\"type\":\"openMain\"}",
+   "error": null
+  },
+  {
+   "note": "nextScene",
+   "json": "{\"v\":1,\"type\":\"nextScene\"}",
+   "error": null
+  },
+  {
+   "note": "prevSong",
+   "json": "{\"v\":1,\"type\":\"prevSong\"}",
+   "error": null
+  },
+  {
+   "note": "unknown type",
+   "json": "{\"v\":1,\"type\":\"reboot\"}",
+   "error": "unknown type \"reboot\""
+  },
+  {
+   "note": "selectMode without id",
+   "json": "{\"v\":1,\"type\":\"selectMode\"}",
+   "error": "selectMode.id"
+  },
+  {
+   "note": "master over 2",
+   "json": "{\"v\":1,\"type\":\"master\",\"value\":3}",
+   "error": "master.value (0..2)"
+  },
+  {
+   "note": "droneKey 12",
+   "json": "{\"v\":1,\"type\":\"droneKey\",\"pc\":12}",
+   "error": "droneKey.pc (0..11)"
+  },
+  {
+   "note": "lowResource not boolean",
+   "json": "{\"v\":1,\"type\":\"lowResource\",\"on\":1}",
+   "error": "lowResource.on"
+  },
+  {
+   "note": "via other than remote",
+   "json": "{\"v\":1,\"type\":\"panic\",\"via\":\"phone\"}",
+   "error": "via"
+  },
+  {
+   "note": "wrong version",
+   "json": "{\"v\":2,\"type\":\"panic\"}",
+   "error": "v must be 1"
+  },
+  {
+   "note": "over 4 KB",
+   "build": {
+    "from": 0,
+    "pad": 4096
+   },
+   "error": "too large"
+  }
+ ],
+ "remoteCommand": {
+  "note": "a page never sets via (the relay marks the browser remote only)",
+  "json": "{\"v\":1,\"type\":\"panic\",\"via\":\"remote\"}",
+  "error": "via is set by the relay only"
+ }
+}

@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 export const SHELL_DIR = path.join(ROOT, 'app/js/native-shell');
+/** Lane N7: the menu-bar popover's own document-start files (RigMenuBar.swift injects only these into it). */
+export const MINI_DIR = path.join(ROOT, 'app/js/native-mini');
 export const SWIFT_ROUTER = path.join(ROOT, 'native/apple/Sources/Shared/RigShellRouter.swift');
 /** RigShellScripts.separator: between the config line and each file. */
 export const SEPARATOR = '\n;\n';
@@ -16,6 +18,16 @@ export const SEPARATOR = '\n;\n';
 /** The shell's script files in injection order (RigShellScripts: `*.js`, sorted by name). @returns {string[]} */
 export function shellFiles() {
   return fs.readdirSync(SHELL_DIR).filter((n) => n.endsWith('.js')).sort();
+}
+
+/** The popover's files in injection order (`*.js`, sorted by name), lane N7. @returns {string[]} */
+export function miniFiles() {
+  return fs.readdirSync(MINI_DIR).filter((n) => n.endsWith('.js')).sort();
+}
+
+/** The popover's document-start script: its files joined as RigShellScripts joins them, no config line. */
+export function miniScript() {
+  return miniFiles().map((n) => `// ${n}\n${fs.readFileSync(path.join(MINI_DIR, n), 'utf8')}`).join(SEPARATOR);
 }
 
 /**
@@ -75,3 +87,27 @@ export function loadShell({ config, handlers, handler, pre } = {}) {
 
 /** A JSON copy (drops the vm realm's prototypes, so deepStrictEqual compares shapes). @param {*} v */
 export const plain = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+
+/**
+ * Lane N7: run the popover's script in a fresh vm context (a window with listeners: keydown for Esc).
+ * @param {{handlers?:Record<string, Function>, handler?:object, pre?:(win:object)=>void}} [o]
+ * @returns {{win:object, handler:object, run:()=>void, warns:any[][], fire:(type:string, ev:object)=>void}}
+ */
+export function loadMini({ handlers, handler, pre } = {}) {
+  const h = handler || fakeHandler(handlers);
+  const warns = [];
+  const listeners = {};
+  const win = {
+    console: { warn: (...a) => warns.push(a), error: (...a) => warns.push(a), log: () => {} },
+    addEventListener: (type, fn) => (listeners[type] ||= []).push(fn),
+    webkit: { messageHandlers: { rigShell: h } },
+  };
+  win.window = win;
+  const ctx = vm.createContext(win);
+  if (pre) pre(win);
+  const src = miniScript();
+  const run = () => vm.runInContext(src, ctx, { filename: 'native-mini-document-start.js' });
+  run();
+  const fire = (type, ev) => (listeners[type] || []).forEach((fn) => fn(ev));
+  return { win, handler: h, run, warns, fire };
+}
