@@ -137,6 +137,7 @@ bool Model::attachUnit(UnitSlot slot, std::string_view kind, double when, int ch
   Attached &a = attached_[idx(slot)];
   a.kind = std::string(kind);
   a.module = e->priority > kBuiltinPriority;
+  a.at = timeFor(when);
   for (auto it = tracked_.begin(); it != tracked_.end();)  // a new unit starts from its own defaults
     it = paramUnit(it->first) == slot ? tracked_.erase(it) : std::next(it);
   ++stats_.unitsAttached;
@@ -144,7 +145,7 @@ bool Model::attachUnit(UnitSlot slot, std::string_view kind, double when, int ch
     for (auto it = fxParamLast_.begin(); it != fxParamLast_.end();)
       it = paramUnit(it->first) == slot ? fxParamLast_.erase(it) : std::next(it);
     for (unsigned p = 1; p < kOutputPairs; ++p)
-      if (bankOn_[p]) attachBankCopy(p, slot, when);
+      if (bankOn_[p]) attachBankCopy(p, slot, when, true);
   }
   return true;
 }

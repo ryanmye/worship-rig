@@ -258,7 +258,7 @@ class Model {
   bool sendOne(Command c);  // INTERFACE-CHANGE(OUT): the gate + sink, no FX-bank fan-out
   void applyOutputs(double when);                              // INTERFACE-CHANGE(OUT) (model/outputs.cpp)
   void provisionBank(unsigned pair, double when);              // INTERFACE-CHANGE(OUT)
-  bool attachBankCopy(unsigned pair, UnitSlot fx, double when);  // INTERFACE-CHANGE(OUT)
+  bool attachBankCopy(unsigned pair, UnitSlot fx, double when, bool withPrimary = false);  // INTERFACE-CHANGE(OUT)
   void scheduleBankCheck(unsigned pair);                       // INTERFACE-CHANGE(OUT)
   void ensureGlobalUnits(double when);
   bool builtinSet(const ParamRow &row, std::string_view path, int slot, double v, double glide, double when);
@@ -267,6 +267,7 @@ class Model {
   struct Attached {
     std::string kind;
     bool module = false;
+    double at = 0;  // out-skeptic F3: engine time of the attach (an FX bank copy made later starts settled)
   };
   friend class SongGraph;  // INTERFACE-CHANGE(T13): attaches prebuilt units, owns the plan (was plans_ here)
   friend class Perform;    // INTERFACE-CHANGE(T14): sends its commands through the gate (send)

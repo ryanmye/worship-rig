@@ -32,6 +32,13 @@ class DynamicsCompressor {
   void process(const float *const *src, unsigned srcChannels, float *const *dst, std::size_t n);
   /** Fresh state (DynamicsCompressor::Reset). */
   void reset();
+  /** out-skeptic F3 (lane OUT): the state a running kernel reaches after silence (detector and gain released to 1),
+   *  for a copy made mid-session (an output pair's FX bank). A fresh kernel starts at detector 0, i.e. fully
+   *  compressing, and releases over ~0.25 s: the bank's first notes were ducked by up to ~20 %. */
+  void settle() {
+    detectorAverage_ = 1;
+    compressorGain_ = 1;
+  }
   /** A new kernel at another rate (a native rate change; Chromium builds a new context): state is reset. */
   void setSampleRate(double sampleRate);
   /** Look-ahead in frames (LatencyTime() * rate): 256 before the first quantum, then floor(0.006 * rate). */

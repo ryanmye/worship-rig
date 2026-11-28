@@ -127,3 +127,14 @@ the Mac (MAC_CHECK step 4 item 21 after the rebase).
 - [ ] S7. Gates (full ctest 3 configs + fixtures; JS suites)
 - [ ] S8. Report native/docs/reviews/out-skeptic.md
 Findings (F = must fix, O = open):
+- F1 (fixed): a bank's reverb copy held only the active space; the pool brings back an idle space with Reactivate
+  (no kernel), which the copy ignored: song A, B, then A again with a layer on Out 3-4 played B's space on 3-4
+  (sum error 0.017). buildReplica now parks every space the pool holds (ReverbUnit::installIdle).
+- F2 (fixed): a layer reused across a song switch that changes its pair jumped with its ringing note to the new pair
+  (MAC_CHECK item said the tail stays). Reuse now also needs the same effective pair.
+- F3 (fixed): a bank built mid-session got fresh master compressors (Chromium kernel starts at detector 0 = fully
+  compressing, releases over ~0.25 s): the bank's first notes were ducked up to ~20 % (sum error 0.0037 / 0.018
+  peak). A copy of a primary that has run >= 1 s starts released (DynamicsCompressor::settle, UnitSpec.settled).
+- O1: a bank made after its primaries' ramps started (the drone's pair, sent after the commit) steps to the ramp
+  targets: <= 0.3 % of that pair's level for <= 0.8 s, exact after.
+- O2: a bank built mid-session runs its own chorus LFO phase (sound equivalent; sum identity off by the chorus).

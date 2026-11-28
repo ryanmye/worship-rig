@@ -122,7 +122,7 @@ bool Model::send(Command c) {
 
 // ---- banks -----------------------------------------------------------------------------------------------------
 
-bool Model::attachBankCopy(unsigned pair, UnitSlot fx, double when) {
+bool Model::attachBankCopy(unsigned pair, UnitSlot fx, double when, bool withPrimary) {
   const std::string &kind = attachedKind(fx);
   if (kind.empty() || pair == 0 || pair >= kOutputPairs) return false;
   const UnitSlot to = bankSlot(pair, fx);
@@ -135,6 +135,9 @@ bool Model::attachBankCopy(unsigned pair, UnitSlot fx, double when) {
     spec.slot = to;
     spec.patch = &active_;
     spec.song = &song_;
+    // out-skeptic F3: a primary that has run past its compressors' start-up release (~0.25 s; 1 s to be safe) is
+    // copied settled; a copy made with its primary (or right after) starts fresh like it
+    spec.settled = !withPrimary && timeFor(when) - attached_[idx(fx)].at >= 1.0;
     env_.sampleRate = sink_.timeBase().sampleRate;
     u = e->factory(env_, spec);
   }

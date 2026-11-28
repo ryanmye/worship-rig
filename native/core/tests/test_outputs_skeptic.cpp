@@ -82,14 +82,16 @@ struct Eng {
   }
 };
 
+const char *gChorus = "0.3";  // F1 sets 0: a bank built mid-session has its own chorus LFO phase (review O2)
 std::string slot(const char *id, int lo, int hi, const std::string &out, const char *rel = "0.2") {
   return std::string(R"({"instrument":{"type":"test","id":")") + id + R"("},"gain":0.12,"pan":0.3,"lowNote":)" +
          std::to_string(lo) + R"(,"highNote":)" + std::to_string(hi) +
-         R"(,"sends":{"reverb":0.5,"delay":0.4,"chorus":0.3},"params":{"attack":0.01,"decay":0.1,"sustain":0.7,)" +
+         R"(,"sends":{"reverb":0.5,"delay":0.4,"chorus":)" + gChorus +
+         R"(},"params":{"attack":0.01,"decay":0.1,"sustain":0.7,)" +
          R"("release":)" + rel + "}" + (out.empty() ? "" : R"(,"output":)" + out) + "}";
 }
-std::string patch2(const std::string &out0, const std::string &out1, double size = 0.3) {
-  return R"({"slots":[)" + slot("sine", 0, 63, out0) + "," + slot("saw", 64, 127, out1) +
+std::string patch2(const std::string &out0, const std::string &out1, double size = 0.3, const char *rel1 = "0.2") {
+  return R"({"slots":[)" + slot("sine", 0, 63, out0) + "," + slot("saw", 64, 127, out1, rel1) +
          R"(,null,null],"fx":{"reverb":{"size":)" + std::to_string(size) + R"(},"delay":{"feedback":0.3}}})";
 }
 
@@ -162,6 +164,7 @@ TEST_SUITE("outputs-skeptic") {
   TEST_CASE("F1: song A, B, then A's space again with a layer on Out 3-4 (pool Reactivate): the bank plays A's") {
     Eng two(2), four(4);
     std::vector<std::vector<float>> a, b;
+    gChorus = "0";  // the bank is built at song C's prepare, mid-session: its chorus LFO would start then (O2)
     for (Eng *e : {&two, &four}) {
       auto &o = e == &two ? a : b;
       e->start();
@@ -172,13 +175,41 @@ TEST_SUITE("outputs-skeptic") {
       notes(*e, 4.05, 4.4);
       e->render(static_cast<std::size_t>(std::lround(5.0 * kSr / 128)) * 128, o);
       o.assign(e->ch, {});
-      e->song(patch2("", e == &four ? "2" : "", 0.3));  // A's space again: an idle render slot of the pool
+      // A's space again (an idle render slot of the pool); slot 1 is a new instance in both engines (another release),
+      // so the 4-channel one's move to Out 3-4 (no reuse across pairs, F2) is not the difference measured
+      e->song(patch2("", e == &four ? "2" : "", 0.3, "0.25"));
       notes(*e, 9.05, 9.4);
       e->render(static_cast<std::size_t>(std::lround(3.0 * kSr / 128)) * 128, o);
     }
     const double dl = pairSumDiff(b, a, 0), dr = pairSumDiff(b, a, 1);
+    gChorus = "0.3";
     MESSAGE("reactivated space: max |main + out34 - normal| L " << dl << " R " << dr << "; out34 peak "
                                                                 << peak(b[2]));
+    CHECK(peak(b[2]) > 1e-3);
+    CHECK(dl <= 1e-5);
+    CHECK(dr <= 1e-5);
+  }
+
+  TEST_CASE("F3: a bank built mid-session (song 2 puts a layer on Out 3-4): Main + Out 3-4 = the mix from its start") {
+    // A fresh master compressor starts fully compressing (Chromium: detector 0) and releases over ~0.25 s; the
+    // bank's copy is built next to a primary that has run for seconds, so it must start released (F3)
+    Eng two(2), four(4);
+    std::vector<std::vector<float>> a, b;
+    gChorus = "0";  // O2: a bank built mid-session has its own chorus LFO phase
+    for (Eng *e : {&two, &four}) {
+      auto &o = e == &two ? a : b;
+      e->start();
+      e->song(patch2("", ""));
+      notes(*e, 0.05, 0.4);
+      e->render(static_cast<std::size_t>(std::lround(3.0 * kSr / 128)) * 128, o);
+      o.assign(e->ch, {});
+      e->song(patch2("", e == &four ? "2" : "", 0.3, "0.25"));  // a new instance in both engines
+      notes(*e, 3.02, 3.4);
+      e->render(static_cast<std::size_t>(std::lround(2.0 * kSr / 128)) * 128, o);
+    }
+    gChorus = "0.3";
+    const double dl = pairSumDiff(b, a, 0), dr = pairSumDiff(b, a, 1);
+    MESSAGE("mid-session bank: max |main + out34 - normal| L " << dl << " R " << dr << "; out34 peak " << peak(b[2]));
     CHECK(peak(b[2]) > 1e-3);
     CHECK(dl <= 1e-5);
     CHECK(dr <= 1e-5);
@@ -195,7 +226,8 @@ TEST_SUITE("outputs-skeptic") {
     e.song(patch2("", "2"));  // same instrument, same params, another pair
     e.render(static_cast<std::size_t>(std::lround(0.1 * kSr / 128)) * 128, o);
     const std::size_t dry = static_cast<std::size_t>(0.04 * kSr);  // before the bank's delay / reverb come in
-    MESSAGE("after the switch: Main peak " << peak(o[0], sw, sw + dry) << ", Out 3-4 peak " << peak(o[2], sw, sw + dry));
+    MESSAGE("after the switch: Main peak " << peak(o[0], sw, sw + dry) << ", Out 3-4 peak "
+                                           << peak(o[2], sw, sw + dry));
     CHECK(peak(o[0], sw, sw + dry) > 1e-3);  // the old note's release on Main
     CHECK(peak(o[2], sw, sw + dry) < 1e-6);  // nothing of it jumped to 3-4
     e.call(R"({"v":1,"op":"play","e":"on","n":77,"vel":90})");  // a new note plays on 3-4
