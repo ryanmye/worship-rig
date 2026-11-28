@@ -301,6 +301,10 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
         setText($('pairNote'), 'Pairing is closed. On the Mac, press New code in Settings › Mac › Remote, '
           + 'then try again.');
       }
+      else if (err === 'too-many-phones') { // busv2-review S1 (full remote on): every slot is in use
+        setText($('pairNote'), 'Eight phones are paired and in use. On the Mac, remove one in Settings › Mac › '
+          + 'Remote, then try again.');
+      }
       else if (st === 0) setText($('pairNote'), 'Can’t reach the Mac. Is the phone on the same Wi-Fi?');
       else setText($('pairNote'), 'Pairing failed (' + st + ').');
     }, REQ_MS);
