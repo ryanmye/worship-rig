@@ -26,6 +26,7 @@ import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.
 import { runMac } from './mac.mjs';
 import { runBridge } from './sound2.mjs';
 import { runV6 } from './v6.mjs';
+import { touch2SettingsTests } from './touch2.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -626,6 +627,10 @@ async function runMode(mode, browser) {
         assert.deepEqual(await ev(() => window.__rig.midi.remembered), []);
         await page.click(`${row} .st-kb-touch`); // close the editor again
       });
+
+    // TOUCH2 (D48): Shape sliders, Fixed, Saved curves, Key balance + Even out (test/phase2/settings/touch2.mjs)
+    await touch2SettingsTests({ T, page, ev, until, cat, assert, mode,
+      shot: (name) => page.locator('.st-kbs').screenshot({ path: path.join(SHOTS, `${name}.png`) }) });
 
     await T('settings: MIDI Learn refuses the sustain pedal with a plain message', async () => {
       await cat('keyboards');

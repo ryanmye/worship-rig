@@ -29,6 +29,7 @@ import { snaplineEditTests } from './snapline.tests.mjs';
 import { snapresEditTests } from './snapres.tests.mjs';
 import { layoutFu2Tests } from './layout-fu2.tests.mjs';
 import { kbdEditTests } from './kbd.tests.mjs';
+import { touch2EditTests } from './touch2.tests.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1159,6 +1160,8 @@ try {
   await snaplineEditTests({ T, page, ev, until, tid, toEdit, assert, settled });
   // ---------------------------------------------------------------- KBD (kbd.tests.mjs, D42): Range › Played from
   await kbdEditTests({ T, page, ev, until, tid, toEdit, assert, settled });
+  // ---------------------------------------------------------------- TOUCH2 (touch2.tests.mjs, D48): Fixed's value
+  await touch2EditTests({ T, page, ev, until, tid, toEdit, assert, settled });
   await snapresEditTests({ T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors });
   await layoutFu2Tests({ T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors });
 
