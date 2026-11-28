@@ -188,7 +188,7 @@ skip() { record "$1" SKIPPED 0 "$2"; }
 # first 80 distinct compiler/linker errors of a log, paths relative to the exported tree (= repo paths)
 extract_errors() {
   local log="$1" dest="$2"
-  grep -E ':[0-9]+:([0-9]+:)? (fatal )?error: |^ld: |^Undefined symbols|^xcodebuild: error|^error: |clang: error|^CMake Error|FAILED: ' \
+  grep -E ':[0-9]+:([0-9]+:)? (fatal )?error: |^ld: |^Undefined symbols|^xcodebuild: error|^error: |clang: error|^CMake Error|FAILED: |^stage-licenses: ' \
     "$log" 2>/dev/null | sed -e "s#$src/##g" -e "s#$work/##g" | awk '!seen[$0]++' | head -n 80 > "$dest" || true
 }
 
@@ -414,8 +414,9 @@ fi
 
 # ---- export the revision (read-only git) -------------------------------------------------------------------------
 # only what the builds and tests read: the native tree, the web app (bundled by Xcode, read by tests), docs (bundled),
-# test/ (fixtures the core tests load), the golden tools
-EXPORT_PATHS="native app docs test tools/golden package.json"
+# test/ (fixtures the core tests load), the golden tools, and the root LICENSE / LICENSES.md that build-core.sh's
+# stage-licenses.sh reads (LIC-F1, SMALL2): without them every apple stage died in 0 s
+EXPORT_PATHS="native app docs test tools/golden package.json LICENSE LICENSES.md"
 if [ -z "$cache_root" ]; then
   if [ "$IS_MAC" -eq 1 ]; then cache_root="$HOME/Library/Caches/worship-rig-check"
   else cache_root="${XDG_CACHE_HOME:-$HOME/.cache}/worship-rig-check"; fi
