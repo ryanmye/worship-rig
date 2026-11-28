@@ -462,6 +462,18 @@ Total [E]: N1 2.0 + N0 1.5 + N10 1.0 + N2 2.0 + N3 1.5 + N5 1.5 + N4 1.5 + N8 1.
   - Ryan: Tray menu items, the popover under the icon, close hides with sound on, the Dock icon goes, a full menu bar
     (tray-hidden toast), Open at login after a reboot, an hour hidden with no drift or missed commands (finding 9).
 - **Acceptance:** menubar-mode.md contract v1 holds for the native shell; quitting from the menu runs N5's quit path.
+- **Status (lane-n7, 2026-11-29):** built (CONTRACT_CHANGES "N7", docs/menubar-mode.md "Native side: as built",
+  MAC_CHECK step 4 item 22, self-test `menubar` / `menubar-tray` / `menubar-hidden` / `menubar-latency` /
+  `login-item` / `menubar-off`). Where it differs: no RigBus.swift of its own (the remote lane's RigBus is the hub:
+  local fan-out with `seq`, `localCommand`); the page side is `app/js/native-shell/90-menubar.js` and the popover's
+  script `app/js/native-mini/00-mini.js` (N0 put the shell files in app/; native-shell may hold only `NN-*.js`); the
+  relay's validate / seq logic is `app/js/shared/bus-relay.js` with fixtures in `test/phase2/mini/fixtures`; no
+  WorshipRigApp.swift change. Close-to-hide is SwiftUI's close (the web view lives on in RigHost; reopening takes it),
+  not orderOut; the Dock icon goes only while the window is closed. Hidden-page throttling (finding 9): commands by
+  evaluateJavaScript, the trailing state pulled by a shell pump (`__rigShell.busPump`, controller
+  `publishState({immediate})` now flushes a held send), RigPower `menubar` adds `.latencyCritical` while on. The menu's
+  memory line is the app process only. Also `getLoginItem` (Settings reads `openAtLogin`) and Rig › Show Worship Rig /
+  Open menu-bar panel. Swift unbuilt until CI mac-check.
 
 ### MIDI clock out
 

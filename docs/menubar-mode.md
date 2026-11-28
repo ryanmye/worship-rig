@@ -248,3 +248,104 @@ is throttled to ≤ 4/s); after 1.5 s the published state counts again.
 - **Self-test** (`RIG_SELFTEST=1`, `v11` in the JSON line): real registration with ⌃⌥⇧F9–F12,
   `RIG_FAKE_TAKEN_HOTKEY` makes one "taken", presses via the registrar's `fire()` (the function the accelerator
   callback calls), including a press under test (reported, no bus command) and a cancelled test.
+
+## Native side: as built (2.0 Mac shell, lane N7)
+
+Contract v1 is unchanged: the same messages, caps and ids as the Electron side above. What differs is how the native
+Mac app (`native/apple`, WKWebView) carries them. Swift was written on Linux and is compiled only by CI `mac-check`.
+
+**Files.** `native/apple/Sources/Shared/RigMenuBar.swift` (status item, its menu, the popover, the window, the Dock
+icon, the pump), `RigLoginItem.swift` (SMAppService, the login launch), `RigBus.swift` (the one hub: local fan-out
+and `localCommand`), `RigPower.swift` (`menubar` reason), `RigApp.swift` / `RigAppDelegate.swift` / `RigMenus.swift` /
+`RigHost.swift` / `RigShellRouter.swift` (hooks). Page side: `app/js/native-shell/90-menubar.js` (main page) and
+`app/js/native-mini/00-mini.js` (the popover's own document-start script). The relay's rules are
+`app/js/shared/bus-relay.js`, a pure model of the Swift, tested under node against
+`test/phase2/mini/fixtures/bus-messages.json` (`test/unit/native-shell/menubar.test.mjs`).
+
+**`window.rig` on the main page (macOS only; the iPad has none, so Settings shows no menu-bar rows there).**
+`setMenuBarMode(on)`, `getMenuBarState()`, `setLoginItem(on)`, `onMenuBarState(cb)` as in 1.x, plus
+`getLoginItem()` → `{openAtLogin, status}` (what Settings › Open at login reads when Settings opens; 1.x's Settings
+looked for that shape too). Non-booleans answer `{error:'expected a boolean'}` before reaching Swift.
+`getMenuBarState()` is 1.x's `{on, popoverOpen, loginItem, windowVisible, tray, menuBarMode, windowDestroyed,
+trayBounds, trayHidden}` plus `loginItemStatus` (`enabled` | `notRegistered` | `requiresApproval` | `notFound`).
+`trayBounds` is the status item's window frame in AppKit screen coordinates (origin bottom left), not Electron's.
+`busPublish` answers `{ok, seq}` like 1.x (it answered `{ok}` before N7).
+
+**The popover's page.** `rig://app/mini.html` in a second WKWebView: the main view's website data store (so
+localStorage, the theme mirror, is shared) and scheme handler, `inactiveSchedulingPolicy .none`, and its own user
+content controller holding only `app/js/native-mini/*.js` and a `rigShell` router for four methods (`miniCommand`,
+`miniLastState`, `getMenuBarState`, `miniClose`). It has no `rig` handler (it cannot reach the core) and no
+`busPublish`. Its `window.rig` is `{isElectron:false, shell:'native', platform:'macos', mini:true, miniSubscribe,
+miniCommand, getMenuBarState, onMenuBarState}`; `miniSubscribe` keeps preload.js's seq rule (a state is taken only
+when its seq is newer than the last one that subscriber took; the last state is asked for on subscribe). Esc that the
+page left alone (mini.js takes it while its key sheet is open) closes the popover. Only rig://app/mini.html loads in
+it; http(s) links open in the browser; a WebContent crash reloads it (not after 3 in 60 s).
+
+**The hub.** `RigBus` stays the one hub (REMOTE-FULL §4.16). Every valid publish still goes to the browser remote;
+a publish that differs from the last one also bumps `seq` and goes to the status menu and, while the popover is on
+screen, to the popover (`__rigShell.miniState(json, seq)`); a hidden popover gets the newest state when it is shown.
+A state equal to the last one costs no seq and no push. Commands from the popover and the status menu go through
+`RigBus.localCommand`: `rig_bus_check_command` (bus.js's rules, 4 KB), then a command carrying `via` is refused
+(`via is set by the relay only`: the relay marks the browser remote's commands, a page never does), `openMain` is the
+shell's (show + focus the window, Dock icon back), everything else goes to the page as `__rigShell.bus(json)`, the
+same path the remote's commands take, and so to `rig.onBusCommand` and the controller.
+
+**A hidden page (finding 9).** CI mac-check measured a hidden page's 100 ms timer at 6 of 20 ticks in 2 s. In
+menu-bar mode the main page is usually hidden, so nothing here waits on one of its timers:
+- commands go in by `evaluateJavaScript`, which a throttled page still runs at once;
+- the page's leading-edge publish is a message (no timer); the trailing one that bus.js holds back for its 250 ms
+  throttle is pulled by the shell: `__rigShell.busPump()` → `controller.publishState({immediate: true})`, which now
+  flushes a held send even when the state is unchanged (and sends nothing when nothing is held). The shell pumps 50 ms
+  and 300 ms after every local command, and every 250 ms while the popover or the status menu is open, on its own
+  run loop (in `.common` mode, so it also runs during menu tracking);
+- while the mode is on, RigPower's `menubar` reason adds `.latencyCritical` to the app's activity, so the shell's own
+  timers are not coalesced. It does not reach the WebContent processes; that is why the two points above exist.
+The self-test step `menubar-hidden` measures this with the main window ordered out (MAC_CHECK "Self-test").
+
+**Status item and menu.** A square `NSStatusItem` with 1.x's `build/trayTemplate{,@2x}.png` (bundled by project.yml;
+a template image, so it follows the menu bar's appearance; SF Symbol `pianokeys` if missing). Left click toggles the
+popover; right click, ⌃-click or ⌘-click shows the menu. The menu is 1.x's `trayMenuTemplate`: "Now: <name>  (<key>)"
+(or "Worship Rig is starting…" / "No song selected"), "Memory: N MB", the modes (≤ 12, the current one checked),
+Previous, Next, Panic (all notes off), Low-resource mode (checked when on), Open Worship Rig, Quit Worship Rig. It is
+rebuilt only when what it shows changes. Memory is the app process's own footprint (it holds the core and the
+samples), rounded to 5 MB; WebKit's processes cannot be read from the app, unlike Electron's renderers. Quit is
+`NSApp.terminate`: N5's quit path (the recording question, the last backup).
+
+**Popover.** `NSPopover`, 320×440, `.transient` (an outside click closes it, as 1.x's hide on blur; a click on the
+icon that just closed it does not reopen it, 0.3 s), under the icon; with the icon hidden (below) or the mode off
+(Rig › Open menu-bar panel) it hangs from an invisible 1 pt window at the top right of the screen under the pointer.
+NSPopover draws its own frame and arrow around mini.html's card (1.x's window was transparent). Shown / closed send
+the menu ids `popoverShown` / `popoverHidden` (status only, never `windowShown`), in every mode, as 1.x.
+
+**The window.** SwiftUI owns the main window and its delegate, so close-to-hide is SwiftUI's close: in menu-bar mode
+the window closes (`rig:window-visible` false, `windowHidden`), `applicationShouldTerminateAfterLastWindowClosed`
+says no (N5's `keepsRunningWithoutWindow`), the page and its web view stay in RigHost (audio is native and keeps
+playing), a library backup is written as on a real close (M5), and the Dock icon goes (activation policy
+`.accessory`). Open Worship Rig, `openMain`, a Dock click, a second launch and Rig › Show Worship Rig bring the Dock
+icon back and open a window that takes the same web view (N5's `openWindow(id: "main")` path), or restore a
+minimised one. The Dock icon goes only while the window is closed: a minimised window keeps its tile (1.x hid the
+Dock icon on hide-to-menu-bar only). Turning the mode off removes the status item and the popover's page and opens a
+closed window again. Window ids: `windowShown` / `windowHidden` while the mode is on (deduped; the current one, forced,
+on every `setMenuBarMode(true)`), `windowFollowDocument` on `setMenuBarMode(false)`, and `rig:window-visible` sent
+again (forced) on every `setMenuBarMode`.
+
+**Persistence and launch.** The mode is kept in UserDefaults `rig.menuBarMode.v1` (1.x `rig-shell.json`), so the status
+item comes up before the page boots; the page's `setMenuBarMode` at start is the truth. Open at login is
+`SMAppService.mainApp.register()` / `unregister()`; when macOS answers `requiresApproval` (the user switched Worship Rig
+off in System Settings › General › Login Items), System Settings opens there and the call answers an error (Settings
+flips its switch back). A login launch (`keyAELaunchedAsLogInItem` on the open-application event) or `--hidden`, with
+the mode on, closes the first window once, so the app starts in the menu bar. Whether SMAppService launches still carry
+that event on an ad-hoc signed app is [U] (MAC_CHECK step 4 item 22).
+
+**Tray hidden (L-30).** `RigMenuBar.trayIsHidden(frame, screens)`: hidden when the status item's window has no frame,
+an empty one, is on no screen, is not at the top of its screen, or sits at the screen's left edge (where macOS parks an
+item with no slot; the Apple menu is there, so a real item never is); also when the item is not visible. Checked 0.5 s
+and 3 s after the item is made, on screen changes, on app activation and on every menu-bar state change; `trayHidden`
+/ `trayShown` go out only for a change that still holds 1 s later. Main.js's toast and Settings' note are unchanged.
+
+**Low-resource** is the controller's, unchanged: menu-bar mode plus a hidden window turns it on; the popover opening
+does not end it.
+
+**Self-test** (`RIG_SELFTEST=1`, no status item, Dock or login-item changes, the setting never read or written):
+`menubar`, `menubar-tray`, `menubar-hidden`, `menubar-latency` (not required), `login-item` (not required, read
+only), `menubar-off`. See MAC_CHECK "Self-test".

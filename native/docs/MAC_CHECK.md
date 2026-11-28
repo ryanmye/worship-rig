@@ -718,6 +718,40 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   - Settings › Keyboards & MIDI back on **First**: Rig says it listens to one keyboard and the layer set to the
     other plays from any keyboard (the song is never silent).
   - A song with every layer on Any sounds and holds exactly as before (2.0 without KBD).
+- [ ] 22. **Menu-bar mode and Open at login** (lane N7; docs/menubar-mode.md "Native side: as built"; CONTRACT_CHANGES
+  "N7"). Item 21 is lane OUT's.
+  - Settings › Mac › Menu bar shows Menu-bar mode, Menu-bar songs, Low-resource and Open at login (no "mini panel").
+    **Keep in the menu bar** on: the Worship Rig icon appears in the menu bar (the 1.x icon, light or dark with the
+    bar).
+  - **The menu**: right click (or ⌃-click) the icon: "Now: <song>  (<key>)", "Memory: N MB", the menu-bar songs with
+    the current one checked, Previous, Next, Panic (all notes off), Low-resource mode, Open Worship Rig, Quit Worship
+    Rig. Click a song: the app switches to it; Next / Previous step the songs (they wrap); Low-resource mode toggles
+    (the check mark follows). Open the menu again: it shows the new song.
+  - **The popover**: left click the icon: the panel opens right under it (320×440, with macOS's popover frame
+    around the card; note anything clipped). Mode buttons, master fader, drone and key, Fade, Panic (hold), Rec, Eco,
+    Open all act at once; the status line shows audio and MIDI. Click elsewhere, press Esc, or click the icon again:
+    it closes. The theme follows Settings › Look.
+  - **Close hides, sound on**: hold a pad, close the window (red button or ⌘W): the sound keeps playing, the
+    **Dock icon goes**, and a new `rig-*.json` is in the backups folder (after an edit). Open Worship Rig (menu, the
+    popover's Open, or open the app again from Finder): the window and the Dock icon come back. Minimise the window:
+    the Dock tile stays.
+  - **Hidden for an hour** (finding 9): close the window with a song playing and the popover closed; after an hour,
+    open the popover: it shows the right song at once; switch modes from it and from the menu several times, press
+    the global shortcuts if N8 is in: every press acts once and at once, nothing missed or doubled, no audio drift.
+    Note any delay you can feel.
+  - **Quit from the menu while recording**: REC, close the window, Quit Worship Rig: "A recording is in progress."
+    (the alert may come up without the window); Cancel keeps recording; Quit again › Stop Recording and Quit: the WAV
+    plays to the end.
+  - **A full menu bar** (L-30): with many menu-bar items (or a narrow screen), turn the mode on: if the icon has no
+    room, one toast says the icon is hidden and Settings › Menu bar shows the note; Rig › Show Worship Rig and Rig ›
+    Open menu-bar panel still work (the panel then opens at the top right). ⌘-drag the icon into view once: it stays
+    there after a relaunch.
+  - **Open at login**: switch it on (if macOS asks, allow Worship Rig in System Settings › General › Login Items; the
+    switch flips back and says it could not be changed until you do). Log out and in, or restart: the app starts
+    **with no window and no Dock icon**, only the menu-bar icon (with the mode on), and the sound is ready. Report
+    whether the window flashed up first. With the mode off it starts with its window. Switch Open at login off: the
+    item is gone from Login Items.
+  - Turn Keep in the menu bar off: the icon goes, the window stays; closing it now quits the app (N5).
 
 ### Step 5: iPad install (Ryan; needs his Apple ID)
 
@@ -886,6 +920,12 @@ Checks, in order (`required: false` ones are reported, not gated):
 | `menu` (lane N5) | the page has `menuOwnsShortcuts` and `keepsAwake` true and the quit hooks (`quitQuery`, `quitStop`, `windowVisible`, the controller's `stopRecording`); the compiled `RigMenus` table binds ⌘. ⌘⇧F ⌘E ⌘R ⌘, and not ⌘→; `RigMenus.perform("panic")` (Rig › Panic) reaches the page's `rig.onMenu` and the page posts `play panic` to the core. The SwiftUI menu bar itself is only built in the app (step 4 item 19) |
 | `quit` (lane N5; required when the recording started) | with a recording from `controller.record()`: `RigApp.prepareQuit` answered Cancel does not proceed and the take keeps running; answered "Stop Recording and Quit" it proceeds, the page's recorder stops (a new WAV > 44 bytes in `<temp>/Recordings`) and the last library backup is written into `<temp>`. Nothing quits |
 | `window`, `window-timers` (not required) | the self-test window ordered out: the page gets `rig:window-visible` false and its 100 ms timer keeps at least 70 % of its ticks over 2 s (`inactiveSchedulingPolicy .none`); ordered in again: true. A warn on the first may only mean the transparent test window counts as occluded from the start |
+| `menubar` (lane N7) | `RigMenuBar.apply(true)` (no status item, Dock or window change in the self-test): the popover's web view loads `rig://app/mini.html` in a transparent 320×440 stand-in window; its page has the popover shell (`rig.mini`, no `rig` core handler, no `busPublish`, bus transport `rig` both ways) and took a state with seq > 0; a `selectMode` sent by the popover's own bus reaches the controller (`bus-command`) and the new song comes back to the popover; `popoverShown` set the controller's `status.popoverOpen`; the status menu was built from the state ("Now: …", one mode checked, Panic, Quit) and its Next item reached the controller as `nextMode`; a command with `via` from the popover is refused; RigPower holds `menubar` with `.latencyCritical` |
+| `menubar-tray` (lane N7) | `RigMenuBar.trayIsHidden` on seven fixed frames (none, empty, parked at the left edge, below the screens, mid-screen: hidden; in either screen's menu bar: shown) |
+| `menubar-hidden` (lane N7) | the main window ordered out, the popover shown: 20 `hello` commands 100 ms apart from the app's own clock through `RigBus.localCommand` all reach the controller and each is answered by a publish; two `master` commands 30 ms apart (bus.js holds the second for its throttle) and the second value reaches RigBus within 3 s through the shell's pump. `menubarHidden` in the JSON has the latencies and the page's own 100 ms timer ticks over the same span (finding 9's number) |
+| `menubar-latency` (not required) | from the same run: command p95 ≤ 250 ms, round trip p95 ≤ 300 ms, the trailing state ≤ 400 ms |
+| `login-item` (not required) | `SMAppService.mainApp.status` reads as a known value. Read only: nothing is registered or unregistered |
+| `menubar-off` (lane N7) | `RigMenuBar.apply(false)`: the `menubar` reason is released (the activity stays, without `.latencyCritical`) and the popover's page is dropped |
 | `migration` (with `RIG_ELECTRON_BACKUPS`) | `RigLibrary.offerFirstLaunchImport` (newest backup there that parses: the fixture's newer truncated file is skipped, review E5 item 3; pristine library, auto Yes) staged the file, `controller.onMenu('importLatestBackup')` imported it, and a song named the marker is in the library with schema 2 within 10 s |
 | `midi` (not required) | `MIDIClientCreateWithBlock` returned 0 |
 | `webcontent` | no WebContent process termination |
