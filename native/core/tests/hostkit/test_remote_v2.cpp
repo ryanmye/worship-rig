@@ -232,9 +232,26 @@ TEST_SUITE("hostkit-remote-v2") {
     CHECK(!r.pending());
     CHECK(r.requestTrust(*d) == 0);  // already trusted
     CHECK(r.devicesJson().find("\"tier\":\"trusted\"") != std::string::npos);
+    // Ryan 2026-11-29: last seen, full access since, and when it ends (idle or absolute, whichever first)
+    CHECK(r.devicesJson().find(",\"lastSeenSec\":0,\"trustedSinceSec\":0,\"trustEndsSec\":"
+                               + std::to_string(std::min(lim.trustedIdleMs, lim.trustedMaxMs) / 1000) + "}")
+          != std::string::npos);
+    c.t += 3600 * 1000;
+    {
+      const std::int64_t idleLeft = lim.trustedIdleMs - 3600 * 1000;
+      const std::int64_t maxLeft = lim.trustedMaxMs - 3600 * 1000;
+      CHECK(r.devicesJson().find(",\"lastSeenSec\":3600,\"trustedSinceSec\":3600,\"trustEndsSec\":"
+                                 + std::to_string(std::min(idleLeft, maxLeft) / 1000) + "}")
+            != std::string::npos);
+      r.seen(*d);  // a message: the idle clock restarts, the absolute one doesn't
+      CHECK(r.devicesJson().find(",\"lastSeenSec\":0,\"trustedSinceSec\":3600,\"trustEndsSec\":"
+                                 + std::to_string(std::min(lim.trustedIdleMs, maxLeft) / 1000) + "}")
+            != std::string::npos);
+    }
     // drop to control (the device, or "Make control")
     CHECK(r.setControl("d1"));
     CHECK(d->tier == Tier::Control);
+    CHECK(r.devicesJson().find(",\"trustedSinceSec\":null,\"trustEndsSec\":null}") != std::string::npos);
     CHECK_FALSE(r.setControl("d1"));
     // S3: asking again keeps the session's number (no re-roll), also after dropping a pending request
     CHECK(r.requestTrust(*d) == check);

@@ -518,7 +518,25 @@ std::string Registry::devicesJson() const {
     const bool waiting = d.pending(t);
     j += "{\"id\":" + quote(d.id) + ",\"name\":" + quote(d.name) + ",\"tier\":\"" + tierName(d.tier)
          + "\",\"address\":" + quote(d.bindKey) + ",\"check\":" + (waiting ? std::to_string(d.check) : "null")
-         + ",\"pendingSec\":" + std::to_string(waiting ? (d.pendingUntil - t + 999) / 1000 : 0) + "}";
+         + ",\"pendingSec\":" + std::to_string(waiting ? (d.pendingUntil - t + 999) / 1000 : 0);
+    // Ryan 2026-11-29 (read-only, for Settings › Mac › Remote): seconds since the device's last hello or message;
+    // for a trusted device, seconds since Allow and until its full access ends (trustedIdleMs unused or trustedMaxMs
+    // after Allow, whichever comes first; the sweep above ends it then). null for a control device.
+    j += ",\"lastSeenSec\":" + std::to_string(std::max<std::int64_t>(0, t - d.lastSeen) / 1000);
+    if (d.tier == Tier::Trusted) {
+      std::int64_t ends = -1;  // -1: neither limit is on
+      if (lim_.trustedIdleMs > 0) ends = d.lastSeen + lim_.trustedIdleMs;
+      if (lim_.trustedMaxMs > 0) {
+        const std::int64_t cap = d.trustedSince + lim_.trustedMaxMs;
+        ends = ends < 0 ? cap : std::min(ends, cap);
+      }
+      j += ",\"trustedSinceSec\":" + std::to_string(std::max<std::int64_t>(0, t - d.trustedSince) / 1000);
+      j += ",\"trustEndsSec\":";
+      j += ends < 0 ? std::string("null") : std::to_string(std::max<std::int64_t>(0, ends - t) / 1000);
+    } else {
+      j += ",\"trustedSinceSec\":null,\"trustEndsSec\":null";
+    }
+    j += "}";
   }
   return j + "]";
 }
