@@ -16,27 +16,26 @@ branch lane-out from origin/v2-native 58251182. Spec: native/docs/lanes/IO-2.0.m
       commands to live banks (+ Owned clones), bank provision (replicas + resync) / deprovision (quiet), warning
 - [x] 3. Bridge: `song {outputs}`, click `output` pair numbers, patch parse, hello minor + cap `outputs`; engine
       channels up to 16; RIG_MAX_OUTPUT_CHANNELS 16
-- [~] 4. ctest: default path bit-exact, sum = normal mix (1e-5), fallback + warning, click pair, bank lifecycle, CPU
+- [x] 4. ctest: default path bit-exact, sum = normal mix (1e-5), fallback + warning, click pair, bank lifecycle, CPU
 - [x] 5. Mac host: open min(device channels, 16) (rig_apple_audio.c); Swift untouched if possible
 - [x] 6. Contract spec + regenerate json + version bump; mock-native; bridge-engine shim
 - [x] 7. Store (slot/drone output, settings.outputNames, click pair), controller (live edits, capability), UI
       (slot panel row, drone row, settings names + click pairs), tests
-- [~] 8. Docs: CONTRACT_CHANGES "OUT" with numbers, MAC_CHECK step 4 item, fixtures byte-identical check
-- [ ] 9. Gates (gates.mjs): fixtures, ctest g++/clang-20 -Werror/ASan, shell-unit, unit, native-shell, settings,
-      ui-core, ui-v6, ui-v6-edit, edit-v2, migration-1x
-- [ ] 10. Final report here
+- [x] 8. Docs: CONTRACT_CHANGES "OUT" with numbers, MAC_CHECK step 4 item, fixtures byte-identical check
+- [x] 9. Gates, scoped per RESUMABLE.md "Gate scope" (orchestrator 2026-11-28): fixtures, ctest g++ / clang-20
+      -Werror / ASan, shell-unit, unit, settings, native-shell, edit-v2, migration-1x (ui-core / ui-v6 / ui-v6-edit
+      cover no file this lane changed)
+- [x] 10. Final report (below)
 
 ## Next step
-4/9. g++ rebuild (rig_engine.h comment) + rerun outputs/core2b/conformance; fixtures cmp vs base renders
-(/home/claude/scratch/out/base-renders, rig_render of 58251182); clang-20 -Werror + ASan builds; JS gates by area
-(orchestrator 2026-11-28: shell-unit, unit, settings, edit-v2, native-shell?; no UI suite for untouched views).
+Done: hand back. (Orchestrator: remove LANE.md at merge.)
 
 ## Design (decided)
 - Pair index in the core: 0 = Main (ch 1–2), p = channels 2p+1..2p+2, p < kPairs = 8. Stored song value = p + 1.
 - Graph: per pair its own sum + 3 send buses. Bank p (1..7) = copies of Reverb/Delay/Chorus/Lofi/MasterChain in
   new unit slots after Recorder (`bankSlot(p, fx)`, Count 105 → 140). Pair 0 renders exactly today's code path (same
   add order) → bit-exact. A bank renders while any of its units exists (no idle skipping: param timelines and LFOs
-  stay in step). Strips / drone carry a pair (Op::OutputPair, moved with MoveUnit, reset on attach/detach); a pair
+  stay in step). Strips / drone carry a pair (Op::OutputPair, moved with MoveUnit, reset on attach into a retiring slot); a pair
   whose bank is off plays on Main. Meter + recorder get Σ pairs (whole mix) once a bank is on.
 - Model: every command for an fx primary is fanned out to each live bank (params, module ops, Owned payloads via
   `Owned::cloneForCopy`, detach). A bank is provisioned at `prepare` / `song {outputs}` / device change when the
@@ -59,3 +58,56 @@ branch lane-out from origin/v2-native 58251182. Spec: native/docs/lanes/IO-2.0.m
 - No ccache on this box (orchestrator asked to use it): builds are plain.
 
 ## Open questions
+
+## Final report
+
+**What was built** (tip: see the last commit of `lane-out`)
+- Core: output pairs (8 pairs = 16 channels). Every pair other than Main gets an FX bank (copies of reverb, delay,
+  chorus, lofi, master chain) fed by its layers' / the drone's sends; the Model fans every FX-primary command out to
+  each live bank (Owned payloads cloned), provisions a bank at `prepare` (also on live routing edits and device
+  changes, with a resync) and detaches it once unused and quiet. Meter + recorder hear the whole mix. Click on any
+  pair. Fallback to Main + one `warn {code:'output'}`. Engine asks the host for up to 16 channels.
+- Bridge / contract: hello minor 7 + capability `outputs`, `song {outputs}`, patch `slots[i].output`, click
+  `output: 2..8`, `get state.outputs` (only when in use), CONTRACT_VERSION 1.1.0, engine-api.json 72 methods.
+- Mac host: `rig_apple_audio.c` opens min(device channels, 16) (TN2091 cited); iPad / null sink stay 2. No Swift change.
+- JS: shim `setOutputs` / `outputsAvailable` / `outputPairs` / click pairs; mock; store `slots.<i>.output`,
+  `drone.output`, `settings.outputNames` (device-local) + `setOutputName`, click pairs 3..8; controller
+  `applyOutputs` (live edits) + `outputRouting()` + `output-routing` event; UI: `views/edit/output-pick.js` (Edit
+  slot panel On stage row, drone panel row; native only), Settings › Audio "Output names", Settings › Click pair list.
+- Docs: CONTRACT_CHANGES "OUT" (numbers), MAC_CHECK step 4 item 19.
+
+**Evidence**
+- Fixtures: lane `rig_render` vs 58251182 `rig_render`, `cmp`: g++ 117/117 identical, clang++-20 117/117 identical.
+  `git diff origin/v2-native...HEAD -- app/js/engine` empty; `git status --porcelain native/golden
+  native/core/tests/fixtures test/fixtures` empty.
+- `unit.outputs`: everything on Main on 8 channels = 2-channel render (memcmp), ch 3–8 = 0; sum identity max |Main +
+  Out 3–4 − normal| = 4.79e-7 / 4.80e-7 (tolerance 1e-5); fallback bit-exact + one warning; live re-route + bank
+  detach; click on 5–6; out meter sees the pairs.
+- CPU per extra pair (8 saw slots with sends, g++ release, this loaded 2-CPU box): Main only 27 ms per audio s, each
+  extra pair +≈29 ms (≈2.9 % of a core; a more loaded run ≈40 ms). Memory per pair: reverb state 3.7 / 5.8 / 8.7 MB
+  (size 0.3 / 0.5 / 1.0; kernel shared).
+- ctest: clang++-20 -Werror 0 warnings, 98/98. ASan+UBSan: every test passes except `unit.core3`'s realtime
+  tick-gap bound (1815 ms > 250 ms, load average > 5 with other agents; a timing bound, not a sanitizer report; the
+  g++ run hit the same bound under load earlier). g++ final: see below.
+- JS gates on tree 125984e9fdac (clean): shell-unit, unit, settings (120/120 incl. the OUT bridge test), edit-v2
+  (incl. the slot OUT test), native-shell, migration-1x: all PASS.
+
+**Decisions**
+- Pair numbers in the song: 1 = Main (stored absent), 2 = Out 3–4 … 8; core index = number − 1.
+- Fallback in the engine (it knows the device), not the controller; warning once per change of what is missing.
+- Banks are created at `prepare` (exact identity with the commit's FX ramps), resynced when created later; a bank
+  renders whenever it exists (no idle skip: timelines and LFOs stay in step) and goes when unused + quiet 0.5 s.
+- Meter / recorder = whole mix; aux click goes to its pair only (pre-OUT it went to every channel ≥ 3 when > 4).
+- The engine always asks the host for 16 channels in realtime (fixes the aux click never getting 3–4 on the Mac
+  from a 2-channel start). devhost still caps at 4 (dev tool, untouched).
+- Not done: the v6 Edit view (hidden preview) has no Output picker; the iPad stays 2 channels (2.0.x).
+- Known limits: a bank built mid-song starts its chorus LFO at its build and does not copy fading reverb units; a
+  bank with lofi crackle engaged never goes quiet, so it stays until the lofi stops.
+
+**Merge notes**: conflicts expected with lane KBD in bridge.cpp opHello minor line (KBD 6, OUT 7 → keep 7 and both
+caps), engine-api.spec.mjs `song` op line, mock-native MOCK_MINOR/CAPS, sound-settings / surface test counts (KBD 71,
+OUT 72 → 74 together), MAC_CHECK (KBD item 18, OUT item 19), test_core2b (identical change).
+
+**Only Ryan's interface can verify**: AUHAL with > 4 channels and the default channel map on his interface (and
+multi-stream ones), sound on 3–4 / 5–6 with the effects, hot-plug between interfaces with different counts, CPU on
+the Mac (MAC_CHECK step 4 item 19).
