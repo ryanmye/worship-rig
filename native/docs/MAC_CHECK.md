@@ -663,6 +663,32 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     the text back out (paste it into a note to check it reads the same).
   - Back to standard: the keyboard plays as before.
 
+- [ ] 19. **Menus, quit and keep-awake** (lane N5; CONTRACT_CHANGES "N5"). Supersedes item 16's "⌘. ⌘E ⌘R ⌘⇧F still
+  work" line: the menu owns them now.
+  - Every menu item once: Worship Rig › Settings… (⌘,) opens Settings; **Rig** › Panic, Fade Out All, Next / Previous
+    Song (the titles only show ⌘→ / ⌘←), Perform / Edit, Record, Restart Audio, Open My Samples Folder (Finder),
+    Rescan My Samples (the toast), Import Latest Backup… (names a `rig-*.json` and its date; Import replaces the
+    library, Cancel changes nothing); **View** › Reload Window (while recording it asks first), Enter Full Screen;
+    **Help** › Open README (GitHub), Importing GarageBand Sounds, Open Recordings / Backups Folder (Finder);
+    File › Import Library Backup… (⇧⌘I).
+  - **No shortcut acts twice**: ⌘R once starts and once stops a recording; ⌘E once toggles Perform / Edit (also with
+    the cursor in a text field: the menu acts, as 1.x); ⌘. panics; ⌘⇧F fades out; ⌘→ / ⌘← change the song but move the
+    cursor inside a text field. Note whether the Edit menu still has a Find submenu (it was removed so ⌘E is ours) and
+    whether Cut / Copy / Paste / Undo work in a song name.
+  - **Quit while recording**: REC, then ⌘Q: "A recording is in progress." Cancel keeps recording; ⌘Q again › Stop
+    Recording and Quit: the app quits, the WAV in Music › Worship Rig plays to the end, and a new `rig-*.json` is in
+    `~/Library/Application Support/Worship Rig Native/backups` (after an edit; a pristine library writes none). The
+    same with the window's red close button (the window may go first; Cancel brings it back).
+  - Close the window (not recording): the app quits. Minimise it, click the Dock icon: it comes back.
+  - **Display stays on**: `pmset -g assertions | grep -i "worship"` shows "Worship Rig" (PreventUserIdleDisplaySleep)
+    while the app runs; Settings › Remote on adds "Worship Rig remote" (PreventUserIdleSystemSleep), off removes it.
+    Leave the app open 15 minutes with no input (Energy settings shorter than that): the display does not sleep.
+  - Minimise the window for a minute while a song plays: the sound is unaffected; restored, the meters move again
+    (rig:window-visible). With the remote on, phone commands keep working while minimised and with the screen locked.
+  - With the 1.x Chrome page open (`npm run serve`), launch the app: "Worship Rig is also open in Google Chrome."
+  - Release build only: `defaults write com.ryanmye.worshiprig.native RigInspectable -bool true`, relaunch: Safari ›
+    Develop › this Mac lists the page.
+
 ### Step 5: iPad install (Ryan; needs his Apple ID)
 
 - [ ] `native/apple/README.md` steps 7–10: `./scripts/build-core.sh` (with the iOS slice), `xcodegen`, team = his
@@ -682,6 +708,9 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
 - [ ] Landscape in the new layout (U9 items 39–40). The app doesn't turn to portrait: Info-iPad allows landscape
   only, full screen (`project.yml`); U9 item 51 decides whether it should (then items 35, 41 apply).
 - [ ] Settings › About says `(iPad app)`; no Mac category; no Chrome wording (lane N0, as step 4 item 16).
+- [ ] **Screen and background** (lane N5): with the app in front and no touches for longer than Auto-Lock, the screen
+  does not dim. A hardware keyboard: hold ⌘ to see the Rig commands; ⌘. / ⌘E / ⌘R act once (the page's own keys). Edit
+  a song, swipe home: a new `rig-*.json` is in Files › On My iPad › Worship Rig › Backups.
 - [ ] Note the free-account limits for the release notes (7-day expiry, data kept on re-install).
 - [ ] The iPad memory budget and its Auto voice limit (Lane E6) stay for 2.0.x unless Ryan wants them first.
 - [ ] **Patch packs on the iPad** (lane N1): Files › On My iPad › Worship Rig shows a **Samples** folder after the
@@ -821,6 +850,11 @@ Checks, in order (`required: false` ones are reported, not gated):
 | `files-recording` (required when the recording started) | the recording is still running after the exports (n0-skeptic O1: a commit would have sent `rec stop`) |
 | `files-download` (not required) | a detached `<a download>` (its click never reaches the page's listener) arrives as a WKDownload in `<temp>/Saves` with the exact bytes; a warn here means WebKit did not turn that click into a download (nothing navigates either way) |
 | `remote` (remote lane, D45) | `RigBus.startForTest()` starts `rig_remote` (8450–8459, the setting untouched); over `http://127.0.0.1:<port>`: `/` is the remote page, `/api/pair` with the code gives a 32-hex token, `/api/state` says `ready:true` (the controller's bus state reached the server through `rig.busPublish`), `/api/cmd` PANIC answers `ok:true` and reaches the page's `rig.onBusCommand` with `via:"remote"`; then switched off. A failure on the HTTP calls first suspects ATS for `http://127.0.0.1` |
+| `power` (lane N5) | RigPower: the `display` reason has been held since launch (its IOPM assertion created), the `remote` one only while `startForTest()` runs the remote and not after `setEnabled(false)`; the web view's `inactiveSchedulingPolicy` is `.none` |
+| `power-os` (not required) | the same through the OS: IOPMCopyAssertionsByProcess lists "Worship Rig" throughout and "Worship Rig remote" only while the remote runs (what `pmset -g assertions` prints) |
+| `menu` (lane N5) | the page has `menuOwnsShortcuts` and `keepsAwake` true and the quit hooks (`quitQuery`, `quitStop`, `windowVisible`, the controller's `stopRecording`); the compiled `RigMenus` table binds ⌘. ⌘⇧F ⌘E ⌘R ⌘, and not ⌘→; `RigMenus.perform("panic")` (Rig › Panic) reaches the page's `rig.onMenu` and the page posts `play panic` to the core. The SwiftUI menu bar itself is only built in the app (step 4 item 19) |
+| `quit` (lane N5; required when the recording started) | with a recording from `controller.record()`: `RigApp.prepareQuit` answered Cancel does not proceed and the take keeps running; answered "Stop Recording and Quit" it proceeds, the page's recorder stops (a new WAV > 44 bytes in `<temp>/Recordings`) and the last library backup is written into `<temp>`. Nothing quits |
+| `window`, `window-timers` (not required) | the self-test window ordered out: the page gets `rig:window-visible` false and its 100 ms timer keeps at least 70 % of its ticks over 2 s (`inactiveSchedulingPolicy .none`); ordered in again: true. A warn on the first may only mean the transparent test window counts as occluded from the start |
 | `migration` (with `RIG_ELECTRON_BACKUPS`) | `RigLibrary.offerFirstLaunchImport` (newest backup there that parses: the fixture's newer truncated file is skipped, review E5 item 3; pristine library, auto Yes) staged the file, `controller.onMenu('importLatestBackup')` imported it, and a song named the marker is in the library with schema 2 within 10 s |
 | `midi` (not required) | `MIDIClientCreateWithBlock` returned 0 |
 | `webcontent` | no WebContent process termination |

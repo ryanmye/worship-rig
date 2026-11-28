@@ -10713,3 +10713,55 @@ What changed (review: the UI skeptic's B1, S1–S9, N1, N2, N4, N5, N9, N10):
 - `unit.hostkit-samples-parity` on macos-15: APFS refuses folder names that aren't valid UTF-8 (EILSEQ). The edge
   corpus now builds those entries only where the file system accepts them, so the parity check compares the tree that
   was built.
+
+## N5: the Mac menu bar, quit / window lifecycle, keep-awake (native shell; NATIVE-GAPS §N5, REMOTE-FULL §4.14)
+
+Files: `app/js/native-shell/35-app.js` (new), `app/js/controller.js` (quit hook), native `RigMenus.swift`, `RigApp.swift`,
+`RigAppDelegate.swift`, `RigPower.swift` (new), `WorshipRigApp.swift`, `RigHost.swift` / `RigLibrary.swift` /
+`RigBus.swift` / `RigSelfTest.swift` (additive). Swift unbuilt until CI mac-check.
+
+- **`__rigShellConfig` flips** (RigHost.shellConfig): Mac `{menuOwnsShortcuts: true, keepsAwake: true}`, iPad
+  `{menuOwnsShortcuts: false, keepsAwake: true}`. The controller (unchanged, lane N0's gates) then leaves ⌘. ⌘E ⌘R
+  ⌘⇧F to the native menu on the Mac and asks for no `navigator.wakeLock` on either.
+- **Menu bar** (`RigMenus` table → SwiftUI `RigCommands`): App › Settings… ⌘,; File › Import Library Backup… ⇧⌘I
+  (kept); **Rig**: Panic ⌘., Fade Out All ⌘⇧F | Next Song / Previous Song (titles show ⌘→ / ⌘←, nothing bound: the
+  page handles them, text fields keep their arrows, as 1.x `registerAccelerator:false`) | Perform / Edit ⌘E, Record ⌘R |
+  Restart Audio | Open My Samples Folder, Rescan My Samples | Import Latest Backup…; **View**: Reload Window (after
+  AppKit's Enter Full Screen); **Help**: Open README, Importing GarageBand Sounds, Open Recordings Folder, Open Backups
+  Folder (replacing SwiftUI's empty "Worship Rig Help"). `page` items send the 1.x id through
+  `RigLibrary.emitMenu` → `__rigShell.menu(id)` → `controller.onMenu` (no new ids); `shell` items call the existing
+  RigSamples / RigLibrary members. SwiftUI's `.textEditing` group (Find › Use Selection for Find ⌘E) is removed so ⌘E
+  is Perform / Edit's; Cut / Copy / Paste / Undo stay. The iPad gets the Rig commands without the four page-handled
+  shortcuts and without the Mac-only items. n/a: Show Worship Rig / Open menu-bar panel (N7), Toggle DevTools (no
+  WebKit API; `defaults write com.ryanmye.worshiprig.native RigInspectable -bool true` makes a Release build
+  inspectable from Safari › Develop).
+- **Import Latest Backup…** (`RigLibrary.confirmLatestBackup`, 1.x confirmImportBackup's words): an alert names
+  `latestAnywhere()`'s file, date and origin; Import stages that file (`via: 'backups'`, D11) and sends
+  `importLatestBackup`, so the file imported is the one named although the controller first writes a newer rotation
+  file. No backup: "No library backup found yet."
+- **Quit** (`RigAppDelegate.applicationShouldTerminate` → `RigApp.prepareQuit`, 1.x finishClose): `.terminateLater`;
+  `__rigShell.quitQuery()` (1.5 s) → `{hooked, recording, library}`; recording → alert "A recording is in progress."
+  [Cancel (default)] [Stop Recording and Quit] → `__rigShell.quitStop(3000)`, which awaits the controller's new
+  **`__rigShell.stopRecording()`** (native shell only; Electron's hook keeps exactly `recording` / `library`) →
+  `RigBackups.write(library)` (M5) → reply. No page answer or a failed stop: the core's `rec stop` is posted and the
+  reply waits 0.3 s (the control thread closes the WAV). Last window closed → quit (`…AfterLastWindowClosed` true
+  unless N7's `RigAppDelegate.keepsRunningWithoutWindow`); Cancel then reopens the window (`openWindow(id: "main")`).
+  Reopen from the Dock restores a minimised window. A second ⌘Q while asking is `.terminateCancel`.
+- **`rig:window-visible`** (`RigApp`, `windowState` shell method; `__rigShell.windowVisible(v, force)`): NSWindow
+  occlusion / miniaturize / willClose and app hide, coalesced 150 ms, sent on change; the page starts visible and a
+  (re)loaded page asks `windowState` on `load`. iPad: background / foreground. `RigApp.onVisibility` is N7's hook for
+  windowShown / windowHidden.
+- **RigPower** (refcounted reasons): `display` (taken in RigHost.init for the app's life: IOPM
+  PreventUserIdleDisplaySleep "Worship Rig"; iPad `isIdleTimerDisabled`), `remote` (RigBus while the server runs:
+  PreventUserIdleSystemSleep "Worship Rig remote"), and while any is held `ProcessInfo.beginActivity([.userInitiated,
+  .latencyCritical])` (no App Nap). The web view gets `inactiveSchedulingPolicy = .none`.
+- iPad background: the same query without a prompt, `RigBackups.write` under a background task (skipped when the
+  library equals the last one written this way). Chrome window check (tier 2): 4 s after launch, `GET
+  http://127.0.0.1:8437/api/health` (RIG_CHROME_PORT), `clientSeenMsAgo < 45000` → 1.x's warning.
+- Self-test (`RigSelfTest`): new checks `power` (+ `power-os`, not required: IOPMCopyAssertionsByProcess names),
+  `menu` (flags, quit hooks, the compiled shortcut table, Rig › Panic → onMenu → `play panic` to the core), `quit`
+  (Cancel keeps the take; Stop Recording and Quit stops it, a new WAV > 44 bytes, the backup file exists), `window` /
+  `window-timers` (not required: orderOut → `rig:window-visible` false, 100 ms timer cadence while hidden).
+- Numbers (Linux, node 22): test/unit/native-shell 7 new tests (`app.test.mjs`), 2 new controller tests
+  (`test/phase1/shell/native-shell.test.mjs`), `appProbe` in `test/unit/selftest`; files.test's listener count now
+  ignores 35-app.js's `load` listener.

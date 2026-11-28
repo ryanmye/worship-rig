@@ -118,6 +118,10 @@ recordTap, reloadManifests, sleepBlockers, volumeCC (need MIDI, pads, recorder, 
   (Mac, S6), openDoc. The launch scan runs before the first page load (cap 3 s). The menu items (Rig › Open My Samples
   Folder / Rescan My Samples) are lane N5's; the menu id `rescanUserSamples` already works. CONTRACT_CHANGES "N2".
 - garageBandScan / garageBandImport (Mac only).
+- (done, lane N5) the menu bar (`RigMenus` → SwiftUI commands, 1.x ids through `__rigShell.menu`), quit (recording
+  question, last backup: `RigApp` / `RigAppDelegate`, `native-shell/35-app.js`), `rig:window-visible`, keep-awake
+  (`RigPower`: `display` for the app's life, `remote` while the browser remote runs), `inactiveSchedulingPolicy .none`;
+  `menuOwnsShortcuts` / `keepsAwake` are true on the Mac (iPad: keepsAwake only). CONTRACT_CHANGES "N5".
 - onMenu ids: panic, fadeOutAll, nextSong, prevSong, toggleView, record, restartAudio, openSettings.
 - bus: busPublish, onBusCommand, miniSubscribe, miniCommand; menu-bar mode; global hotkeys; update check.
 - (done, lane NMA) Web MIDI polyfill over the `midi` op/event: `app/js/engine-bridge/native-midi.js`, installed by

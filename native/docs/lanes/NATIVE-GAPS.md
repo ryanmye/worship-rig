@@ -363,6 +363,16 @@ Total [E]: N1 2.0 + N0 1.5 + N10 1.0 + N2 2.0 + N3 1.5 + N5 1.5 + N4 1.5 + N8 1.
     minutes with no input.
   - iPad: the screen doesn't dim during a set.
 - **Acceptance:** every 1.x Rig / Help / App menu item exists or is listed as n/a with a reason; no shortcut acts twice.
+- **Status (lane-n5, 2026-11-28):** built as planned (CONTRACT_CHANGES "N5", MAC_CHECK step 4 item 19, step 5,
+  self-test `power` / `menu` / `quit` / `window`). Where it differs: the page side is `app/js/native-shell/35-app.js`
+  (no window.rig member: `__rigShell.windowVisible` / `quitQuery` / `quitStop`, plus the `windowState` method), the
+  Swift is `RigMenus.swift` (one table feeds the SwiftUI commands, the self-test and a node test), `RigApp.swift`
+  (visibility, quit, iPad background backup, Chrome check), `RigAppDelegate.swift`, `RigPower.swift` (REMOTE-FULL
+  §4.14 reasons `display` / `remote`; RigBus takes `remote` while the server runs). The controller's quit hook gains
+  `stopRecording` (native only). n/a with reasons: Show Worship Rig / Open menu-bar panel (N7), Toggle DevTools (no
+  WebKit API: the `RigInspectable` default instead), `pmset` in check.sh (the self-test reads the OS list itself).
+  Left open for N7: `RigAppDelegate.keepsRunningWithoutWindow`, `RigApp.onVisibility` (windowShown / windowHidden ids),
+  `applicationShouldHandleReopen` (shows a minimised window; a hidden one is N7's). Swift unbuilt until CI mac-check.
 
 ### N4: My Pads (1.5 d)
 
