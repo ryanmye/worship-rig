@@ -4,7 +4,7 @@
 // Served from the Mac at /full/ (index.html); every module comes from /v/<build>/… (the static route, §4.12).
 // Plain ES modules for Safari / iOS 17.5+ (O3): no bundler, nothing past what Safari 17.5 parses and has
 // (test/unit/remote/full-page.test.mjs checks the whole module graph).
-import { createTransport, NO_AUTO_PAIR } from './transport.js';
+import { createTransport, armQrCode } from './transport.js';
 import { createRemoteStore } from './remote-store.js';
 import { createRemoteController } from './remote-controller.js';
 import { createRemoteEngine } from './remote-engine.js';
@@ -70,7 +70,8 @@ transport = createTransport({
   WebSocket: globalThis.WebSocket,
   fetch: (...a) => globalThis.fetch(...a),
   name: () => name,
-  have: () => store.seq,
+  // round 5 S5-2: after an edit failed offline / timed out, the next hello asks for a whole base (no `have`)
+  have: () => (store.needsBase ? null : store.seq),
   onMessage,
 });
 const syncTier = () => {
@@ -84,18 +85,9 @@ transport.addEventListener('state', syncTier);
 
 const code = codeFromHash();
 shell = mountShell(document.getElementById('app'), { store, controller, transport, pairCode: code });
-// busv2-review S5 / Q3: a code in the link pairs by itself only when this device has no pairing and was not removed
-// or forgotten at the Mac; then it is only offered (the field is filled, a person taps Pair)
-let autoCode = code;
-transport.addEventListener('state', (e) => {
-  const d = e.detail || {};
-  if (d.state !== 'unpaired' || !autoCode) return;
-  const c = autoCode;
-  autoCode = null;
-  if (NO_AUTO_PAIR.includes(d.reason) || transport.blocked) return;
-  if (d.reason === 'evicted' || d.reason === 'address-changed') return; // offered (shell), not sent
-  transport.pair(c);
-});
+// busv2-review S5 / Q3, round 5 S5-1: a code in the link pairs by itself only when this device has no pairing and
+// was not removed or forgotten at the Mac, and only before its first welcome; else it is only offered (filled in)
+armQrCode(transport, code);
 transport.start();
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') transport.reconnect();

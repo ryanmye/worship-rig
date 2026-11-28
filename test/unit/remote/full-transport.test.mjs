@@ -68,7 +68,7 @@ test('requests get ids and their acks; offline and timeout resolve; PANIC may ca
   const p1 = s.tr.request({ t: 'cmd', cmd: 'panic' });
   const p2 = s.tr.request({ t: 'op', op: 'set', path: 'songs.a.name', value: 'x' });
   const [m1, m2] = ws.sent.slice(-2);
-  assert.match(m1.id, /^c\d+$/);
+  assert.match(m1.id, /^c[a-z0-9]{8}-\d+$/); // round 5 B5-2: the load prefix
   assert.notEqual(m1.id, m2.id);
   assert.deepEqual({ ...m1, id: 0 }, { t: 'cmd', cmd: 'panic', id: 0 });
   ws.recv({ t: 'ack', id: m2.id, ok: false, error: 'not-trusted' });

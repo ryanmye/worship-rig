@@ -12,6 +12,8 @@ export const REFUSAL_TEXT = Object.freeze({
   locked: 'The Mac is locked: only PANIC works from here.',
   'mac-only': 'That is only at the Mac.',
   offline: 'Not connected to the Mac.',
+  // round 5 S5-2: an edit lost to the network; the phone takes the Mac's version back as soon as it can
+  'not-saved': 'Not saved: the Mac did not get that change. Showing the Mac’s version; try again.',
   'rate-limited': 'The Mac is busy. Try again in a moment.',
   timeout: 'The Mac did not answer.',
   invalid: 'That did not work.',

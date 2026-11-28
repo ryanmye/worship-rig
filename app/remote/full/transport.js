@@ -30,6 +30,16 @@ export const T = Object.freeze({
   LATER_MS: 3000, // 1013 / 1008: at least this long before the next try (Retry-After 2 s, plus a margin)
 });
 
+/**
+ * Round 5 B5-2: a prefix for this page load's request ids (`c<prefix>-<n>`), so a reloaded page (the same device)
+ * never reuses the last page's ids: base 36, 8 characters. Math.random is enough (uniqueness, not secrecy).
+ */
+export function loadPrefix(random = Math.random) {
+  let s = '';
+  for (let i = 0; i < 8; i++) s += Math.floor(random() * 36).toString(36);
+  return s;
+}
+
 /** Pairing errors (POST /api/pair) in the words the person reads (as the basic page). */
 export function pairMessage(error, status, retryAfter) {
   switch (error) {
@@ -111,6 +121,7 @@ export function createTransport(o) {
   let openTimer = null;
   let heard = 0;
   let seq = 0;
+  const prefix = o.idPrefix || loadPrefix(); // round 5 B5-2
   let stopped = false;
   let lastClose = null;
   const pending = new Map(); // id → {resolve, timer}
@@ -314,14 +325,15 @@ export function createTransport(o) {
   }
 
   /**
-   * Send a message that wants an answer: gets an id (c1, c2, …), resolves with its ack (or {ok:false, error:
-   * 'offline' | 'timeout'}). Every message but PANIC must have one (busv2-review round 2), and PANIC may.
+   * Send a message that wants an answer: gets an id (c<load prefix>-1, -2, …), resolves with its ack (or
+   * {ok:false, error:'offline' | 'timeout'}). Every message but PANIC must have one (busv2-review round 2), and
+   * PANIC may.
    * @param {object} msg without id
    * @returns {Promise<{t:'ack', id:string, ok:boolean, error?:string, ret?:*}>}
    */
   api.request = (msg) => {
     seq += 1;
-    const id = `c${seq}`;
+    const id = `c${prefix}-${seq}`; // ≤ 32 of [A-Za-z0-9_-] (the server's id rule) for 10^20 requests
     return new Promise((resolve) => {
       if (!welcome || !rawSend({ ...msg, id })) {
         resolve({ t: 'ack', id, ok: false, error: 'offline' });
@@ -384,6 +396,7 @@ export function createTransport(o) {
     setState('idle');
   };
   Object.defineProperties(api, {
+    idPrefix: { get: () => prefix },
     state: { get: () => state },
     welcome: { get: () => welcome },
     tier: { get: () => (welcome ? welcome.tier : null) },
@@ -394,4 +407,35 @@ export function createTransport(o) {
     lastClose: { get: () => lastClose },
   });
   return api;
+}
+
+/**
+ * The QR link's pairing code (REMOTE-FULL §4.12; busv2-review S5 / Q3; round 5 S5-1): it may pair this device once,
+ * by itself, only if the device has no pairing now and was not removed or forgotten at the Mac. It is disarmed by the
+ * first welcome (the device was paired already: an old pairing that later ends must never be undone by a code that
+ * sat in this page) and by the first unpaired state (used, or only offered: evicted / address-changed / blocked).
+ * @param {object} transport
+ * @param {string|null} code
+ * @returns {{readonly armed:boolean}}
+ */
+export function armQrCode(transport, code) {
+  let armed = !!code;
+  const disarm = () => {
+    armed = false;
+    transport.removeEventListener('welcome', disarm);
+    transport.removeEventListener('state', onState);
+  };
+  function onState(e) {
+    const d = e.detail || {};
+    if (d.state !== 'unpaired' || !armed) return;
+    disarm();
+    if (NO_AUTO_PAIR.includes(d.reason) || transport.blocked) return;
+    if (d.reason === 'evicted' || d.reason === 'address-changed') return; // offered (the shell fills it in)
+    transport.pair(code);
+  }
+  if (armed) {
+    transport.addEventListener('welcome', disarm);
+    transport.addEventListener('state', onState);
+  }
+  return { get armed() { return armed; } };
 }

@@ -257,6 +257,15 @@ try {
     await until(async () => !(await page.isVisible(tid('rf-lock'))), 3000, 'unlocked');
   });
 
+  await T('round 5 B5-2: after a reload (the same device, a new socket and new ids) PANIC runs on the Mac', async () => {
+    const n = mac.actions.filter((a) => a === 'panic').length;
+    await page.click(tid('rf-next')); // an id from the first load…
+    await page.reload();
+    await until(() => text('rf-tier').then((t) => t === 'Control'), 6000, 'back');
+    await page.click(tid('rf-panic')); // …and the reloaded page's first ids
+    await until(() => mac.actions.filter((a) => a === 'panic').length > n, 3000, 'PANIC on the Mac');
+  });
+
   await T('/basic/ is the D34 page; `/` with the full page on is the detector', async () => {
     const basic = await (await fetch(`${origin}/basic/`)).text();
     assert.equal(basic, fs.readFileSync(BASIC, 'utf8'));

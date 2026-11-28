@@ -110,6 +110,10 @@ export function createRemoteStore(o) {
   });
   let seq = null; // the seq of the base and patches applied (null = no base yet)
   let tier = null;
+  // round 5 S5-2: an edit (or a resync) failed 'offline' / 'timeout': the Mac may or may not have it, and a catch-up
+  // from `have` would not say. The next hello asks for a whole base (main.js: have → null); a live socket resyncs.
+  let needsBase = false;
+  const lost = (err) => err === 'offline' || err === 'timeout';
 
   // ---- this device's own settings (R13)
   const local = {};
@@ -203,6 +207,11 @@ export function createRemoteStore(o) {
       }
       if (ack && ack.ok) return;
       const err = (ack && ack.error) || 'failed';
+      if (lost(err)) { // round 5 S5-2: not saved (or not known to be): the Mac's library again, now or at the welcome
+        needsBase = true;
+        resync();
+        return refuse('not-saved', path);
+      }
       // the Mac's value back (a refused set sends no patch): busv2 "a refused set carries ret:{value}"
       if (!inflight.has(path) && !(out.get(path) || {}).unsent) {
         if (ack && isObj(ack.ret) && 'value' in ack.ret) {
@@ -248,6 +257,7 @@ export function createRemoteStore(o) {
     resyncing = true;
     o.request({ t: 'get', what: 'snapshot' }).then((ack) => {
       resyncing = false;
+      if (ack && lost(ack.error)) needsBase = true; // round 5 S5-2: the next welcome asks for a whole base
       if (ack && ack.error === 'rate-limited' && resyncTimer === null) {
         resyncTimer = timers.setTimeout(() => {
           resyncTimer = null;
@@ -308,8 +318,10 @@ export function createRemoteStore(o) {
     if (ids.length) msg.ids = ids;
     o.request(msg).then((ack) => {
       if (ack && ack.ok) return;
+      const err = (ack && ack.error) || 'failed';
+      if (lost(err)) needsBase = true; // round 5 S5-2
       resync(); // the mirror ran it; the Mac did not: take the Mac's library again
-      refuse((ack && ack.error) || 'failed', name);
+      refuse(lost(err) ? 'not-saved' : err, name);
     });
     return ret;
   }
@@ -340,6 +352,7 @@ export function createRemoteStore(o) {
     if (fix.length) mirror.applyMirror(fix);
     applyLocal();
     seq = snap.seq;
+    needsBase = false; // round 5 S5-2: the Mac's library as it is
     return true;
   }
   /**
@@ -422,5 +435,7 @@ export function createRemoteStore(o) {
   });
   Object.defineProperty(api, 'seq', { get: () => seq, enumerable: true });
   Object.defineProperty(api, 'tier', { get: () => tier, enumerable: true });
+  /** Round 5 S5-2: an edit may be lost; the next hello must ask for a whole base. */
+  Object.defineProperty(api, 'needsBase', { get: () => needsBase, enumerable: true });
   return api;
 }

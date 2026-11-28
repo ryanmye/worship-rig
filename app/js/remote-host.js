@@ -764,6 +764,9 @@ export function createRemoteHost(o) {
     }
     const device = String(from.device);
     const name = typeof from.name === 'string' ? from.name : device;
+    // round 5 B5-2: dedupe is per socket session (the server's `from.session`) and id, so a reloaded page's ids
+    // (a new socket) are never answered from the last page's acks
+    const dkey = `${device}\u0000${Number.isInteger(from.session) ? from.session : ''}`;
     let tier = from.tier;
     { // busv2-review S6: the tier now, never above the stamp
       const nowTier = safe(() => o.tierOf(device));
@@ -778,7 +781,7 @@ export function createRemoteHost(o) {
     const answer = (a) => {
       if (id) {
         // busv2-review S9: only what ran is remembered (REMOTE.md §2.3): a refusal retried later is a new try
-        if (a.ok) remember(device, id, a);
+        if (a.ok && !panic) remember(dkey, id, a); // round 5 B5-2: PANIC is never answered from dedupe
         reply(device, JSON.stringify(a));
       }
       return a;
@@ -790,7 +793,7 @@ export function createRemoteHost(o) {
       return null;
     }
     if (!id && !panic) return null; // op / act / cmd / get need an id to be answered (PANIC runs anyway)
-    const again = id ? seenAck(device, id) : null;
+    const again = id && !panic ? seenAck(dkey, id) : null; // round 5 B5-2: PANIC always runs
     if (again) {
       reply(device, JSON.stringify(again));
       return again;
