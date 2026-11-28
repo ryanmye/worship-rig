@@ -10595,3 +10595,32 @@ read, so packs made by 1.x or the CLI did not play in 2.0, and bank songs with `
   controller's request without window.rig) rescans, rewrites, `rig_set_paths` and answers the manifest;
   `/api/user-samples` and `/api/user-patches` as above.
 - Not built: the iPad extra folder by bookmark (tier 2 [E]); Rig menu items Open My Samples Folder / Rescan (N5).
+- Tests (Linux; measured on this 2-CPU box at ca2aa6b / 43455d5):
+  - parity (`test/unit/hostkit/samples-parity.test.mjs`, ctest `unit.hostkit-samples-parity`, generated trees in
+    `samples-corpus.mjs`, server.js's URLs mapped to paths): "main" (two roots, hand-made cases + 160 seeded random
+    manifests: 88 instruments, 146 packs, 409 errors, 135 sample locations), "caps" (500-pack cap, a 4 MiB manifest
+    read and one byte more refused: 500 / 500 / 1 error), "edge" (a root that is a link, a non-UTF-8 folder, 200-deep
+    JSON, quote / backslash / tab / new-line / NFC + NFD names, an unreadable manifest: 19 / 19 / 41): identical byte
+    for byte; the three routes over HTTP and 1.x's rescan answer identical. Mutation check: letting
+    `files.__proto__` through fails 3 of 5;
+  - ctest `unit.hostkit-samples` (4 cases: paths with spaces / non-ASCII, server.js's message texts, lone
+    surrogates, the write failure) and `unit.hostkit-core` (2: the core reads hostkit's manifest under
+    `…/Music/Worship Rig/Samples 漢/Keys Ü/piano soft/C4.wav`, lists `user:keys-ü` in the catalogue shape after the
+    factory samplers, a generated sine sounds offline (peak 0.168); a pack added later is listed after rescan +
+    rig_set_paths + `get instruments {reload}` and sounds; a lone-surrogate name does not lose the manifest);
+  - devhost `devhost-relay` +1 case (launch scan listed, `/api/user-samples`, checked `/api/user-patches`, a live
+    rescan through the manifest route, the temp folder removed at close): devhost_tests 22/22;
+  - Playwright on rig-devhost (`samples-devhost.test.mjs`, the real UI v6 on the native core, generated WAVs):
+    launch list and the pickers' "My Samples" group, Settings' count, Rescan live (no Reload), C4 / A4 on each new
+    sampler peak 0.22–0.24 on the meter over a 0.02–0.09 floor, a bank song with a `user:` slot sounds in Try it with
+    no pack error; 9 s, 0 console errors, 0 HTTP ≥ 400. songbank-devhost, engine-bridge/devhost and
+    native-midi-devhost still pass;
+  - unit `test/unit/native-shell/samples.test.mjs` (5), polyfill's method list, selftest `samplesProbe` (its WAV
+    checked sample by sample, its pack through server.js, the check phase against the real store); native-shell
+    Playwright +1 test (Settings › My Samples through the shell, openDoc, Open backups folder, the iPad's members);
+  - ctest g++ Release 91/91 and clang++-20 Release (-Werror) 91/91 with the golden comparisons live (the reference
+    WAVs linked in): 112 renders byte-identical across g++, clang++-20 and g++ ASan. g++ ASan + UBSan 90/91: only
+    `unit.core3`'s wall-clock tick-gap bounds (346–752 ms vs 250 at load 3.6–7.9); the base's own ASan build fails
+    the same bounds at the same load, and the Release builds pass it.
+  - Swift: tree-sitter-swift 0.7.4 parses all 14 `Shared/*.swift` files with 0 ERROR nodes (compiled only by CI
+    mac-check).
