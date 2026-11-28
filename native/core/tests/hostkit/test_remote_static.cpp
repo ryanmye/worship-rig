@@ -12,7 +12,9 @@
 #include <unistd.h>
 
 #include <chrono>
+#include <cerrno>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <random>
 #include <string>
@@ -99,6 +101,24 @@ std::string readFd(int fd) {
   }
   ::close(fd);
   return s;
+}
+
+/**
+ * Whether this machine can bind `ip` (another loopback address than 127.0.0.1). Linux has all of 127/8 on lo;
+ * macOS's lo0 has only 127.0.0.1 (bind fails EADDRNOTAVAIL), so the parts of a test that need a second address are
+ * skipped there with a MESSAGE, and Linux keeps the full coverage.
+ */
+bool extraLoopback(const char *ip) {
+  const int fd = socket(AF_INET, SOCK_STREAM, 0);
+  if (fd < 0) return false;
+  sockaddr_in s{};
+  s.sin_family = AF_INET;
+  inet_pton(AF_INET, ip, &s.sin_addr);
+  const bool ok = bind(fd, reinterpret_cast<sockaddr *>(&s), sizeof s) == 0;
+  const int err = errno;
+  ::close(fd);
+  if (!ok) MESSAGE("no " << ip << " on this machine (bind: " << std::strerror(err) << "): that part is skipped");
+  return ok;
 }
 
 int dialLoop(std::uint16_t port, const char *from = nullptr, int rcvbuf = 0) {
@@ -528,45 +548,49 @@ TEST_SUITE("hostkit-remote-static-server") {
     CHECK(f.server.maxClientsPerIp() == Server::kMaxClientsPerIpFull);
     CHECK(Server::kMaxClientsFull == 24);
     CHECK(Server::kMaxClientsPerIpFull == 6);
-    // six kept-alive sockets from one address, each served once and idle now
-    std::vector<int> fds;
-    for (int i = 0; i < 6; ++i) {
-      const int fd = dialLoop(f.port(), "127.0.0.7");
-      sendAll(fd, getReq("/v/b1/js/store.js"));
-      CHECK(status(readResponse(fd)) == 200);
-      fds.push_back(fd);
+    // six kept-alive sockets from one address, each served once and idle now (a second loopback address)
+    if (extraLoopback("127.0.0.7")) {
+      std::vector<int> fds;
+      for (int i = 0; i < 6; ++i) {
+        const int fd = dialLoop(f.port(), "127.0.0.7");
+        sendAll(fd, getReq("/v/b1/js/store.js"));
+        CHECK(status(readResponse(fd)) == 200);
+        fds.push_back(fd);
+      }
+      // a 7th from the same address is served: the oldest idle one made room
+      int seventh = dialLoop(f.port(), "127.0.0.7");
+      sendAll(seventh, getReq("/v/b1/js/store.js", "Connection: close\r\n"));
+      CHECK(status(readAll(seventh, 2000)) == 200);
+      close(seventh);
+      CHECK(readAll(fds[0], 300).empty());  // evicted (closed, nothing sent)
+      for (int fd : fds) close(fd);
+      std::this_thread::sleep_for(std::chrono::milliseconds(400));  // reaped
     }
-    // a 7th from the same address is served: the oldest idle one made room
-    int seventh = dialLoop(f.port(), "127.0.0.7");
-    sendAll(seventh, getReq("/v/b1/js/store.js", "Connection: close\r\n"));
-    CHECK(status(readAll(seventh, 2000)) == 200);
-    close(seventh);
-    CHECK(readAll(fds[0], 300).empty());  // evicted (closed, nothing sent)
-    for (int fd : fds) close(fd);
-    std::this_thread::sleep_for(std::chrono::milliseconds(400));  // reaped
-    // six sockets each mid-way through a 6 MB file (past any kernel send buffer: tcp_wmem tops out at 4 MB; tiny
-    // receive buffers, nobody reading): none is evicted, so the 7th is refused (closed without a reply), and the
-    // first file still arrives whole once it is read
-    std::string huge;
-    huge.reserve(6u << 20);
-    for (std::size_t i = 0; i < (6u << 20); ++i) huge += static_cast<char>('A' + (i * 13 + i / 4093) % 26);
-    t.write("js/huge6.js", huge);
-    fds.clear();
-    for (int i = 0; i < 6; ++i) {
-      const int fd = dialLoop(f.port(), "127.0.0.8", 4096);
-      sendAll(fd, getReq("/v/b1/js/huge6.js"));
-      fds.push_back(fd);
+    if (extraLoopback("127.0.0.8")) {
+      // six sockets each mid-way through a 6 MB file (past any kernel send buffer: tcp_wmem tops out at 4 MB; tiny
+      // receive buffers, nobody reading): none is evicted, so the 7th is refused (closed without a reply), and the
+      // first file still arrives whole once it is read
+      std::string huge;
+      huge.reserve(6u << 20);
+      for (std::size_t i = 0; i < (6u << 20); ++i) huge += static_cast<char>('A' + (i * 13 + i / 4093) % 26);
+      t.write("js/huge6.js", huge);
+      std::vector<int> fds;
+      for (int i = 0; i < 6; ++i) {
+        const int fd = dialLoop(f.port(), "127.0.0.8", 4096);
+        sendAll(fd, getReq("/v/b1/js/huge6.js"));
+        fds.push_back(fd);
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(400));
+      const int seventh = dialLoop(f.port(), "127.0.0.8");
+      sendAll(seventh, getReq("/v/b1/js/store.js", "Connection: close\r\n"));
+      CHECK(readAll(seventh, 800).empty());
+      close(seventh);
+      for (std::size_t i = 1; i < fds.size(); ++i) close(fds[i]);
+      const std::string r = readResponse(fds[0], false, 30000);
+      CAPTURE(bodyOf(r).size());
+      CHECK((bodyOf(r) == huge));
+      close(fds[0]);
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(400));
-    seventh = dialLoop(f.port(), "127.0.0.8");
-    sendAll(seventh, getReq("/v/b1/js/store.js", "Connection: close\r\n"));
-    CHECK(readAll(seventh, 800).empty());
-    close(seventh);
-    for (std::size_t i = 1; i < fds.size(); ++i) close(fds[i]);
-    const std::string r = readResponse(fds[0], false, 30000);
-    CAPTURE(bodyOf(r).size());
-    CHECK((bodyOf(r) == huge));
-    close(fds[0]);
   }
 
   TEST_CASE("on: static GETs have their own budget (a page load), the API keeps v1's 30/s") {
