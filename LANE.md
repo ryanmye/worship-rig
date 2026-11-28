@@ -14,18 +14,22 @@ Worktree /home/claude/wt-small2, branch lane-small2 from origin/v2-native 9e58e7
 native/core/build-s2-{gcc,clang} (+ asan), deleted at the end. Probe logs: .probe/.
 
 ## Checklist
-- [ ] 0. Read brief docs; base g++ build + golden renders saved as the byte-identical baseline (.probe/base-golden-gcc)
+- [x] 0. Read brief docs; base g++ build + golden renders saved as the byte-identical baseline (.probe/base-golden-gcc,
+      117 files from 12 golden.* tests at base 9e58e73a; golden.touch skipped there too)
 - [x] 1. Version: native/VERSION, CMake reads it, rig_version_string, project.yml/release-native.yml/package-release
       agree, MAC_CHECK note, tests (ctest unit.version, unit native-notices, devhost e2e) — built/run in step 4
 - [x] 2. LIC-F1: project.yml Licenses folder for both targets, package-release.sh check, Linux lint test, About row
-- [ ] 3. LIC-F2: re-derived js_tanh.cpp + old-vs-new bit test (old copy in tests), run it, then drop the old copy and
-      keep a pinned digest test; LICENSES.md + src/num/README.md notes
+- [x] 3. LIC-F2: re-derived js_tanh.cpp + old-vs-new bit test (old copy in tests), run it, then drop the old copy and
+      keep a pinned digest test; LICENSES.md + src/num/README.md notes (0782b99f: stride-1 0 of 384,239,887 differ;
+      e06a73d7 drops the copy)
 - [ ] 4. Gates: goldens byte-identical vs base (g++, clang), ctest g++ / clang++-20 / ASan, shell-unit, unit
 - [ ] 5. Report below, tip SHA; delete build dirs
 
 ## Next step
-0. (base build running: native/core/build-s2-gcc, log .probe/base-gcc.log; then `ctest -R golden` there and copy
-   build-s2-gcc/golden-out to .probe/base-golden-gcc before rebuilding the lane tree)
+4. Box restarted 06:17 during the g++ ctest of 0782b99f (1-80 passed except unit.core3, the known load-dependent
+   tick-gap bound: 54 ms > 50 ms at load ~5). Now: full g++ ctest on the final tree (log .probe/final-gcc-ctest.log),
+   golden-out vs .probe/base-golden-gcc (cmp), then clang++-20 build + ctest + golden cmp, ASan, gates.mjs
+   shell-unit,unit, build-lint if feasible.
 
 ## Findings / notes
 - LIC-F2 probe (/home/claude/scratch/small2/probe.cpp, logs in .probe/probe-{gcc,clang}-1.log): 400,239,884 inputs
