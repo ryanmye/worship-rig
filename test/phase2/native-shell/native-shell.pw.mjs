@@ -7,6 +7,9 @@
 // lane's Settings › Mac › Remote, D45, is the first), Back
 // up now through the shell, the v6 summaries; iPad wording; the shell's files are never requested; zero
 // console.error, no HTTP >= 400. Chrome (no window.rig) keeps its copy.
+// Lane N2: Settings › My Samples with the shell's members: the folder from getInfo, Open folder and Rescan through
+// the shell (no /api/user-samples route request), the GarageBand guide through rig.openDoc, Open backups folder;
+// revealFile on the Mac only.
 // Lane N3 (B2, n0-skeptic O1): every export goes through rig.saveText (or the <a download> listener), never a
 // download or a page load, and a recording running meanwhile is not stopped; Import… reads a picked file; Chrome
 // still downloads.
@@ -47,7 +50,7 @@ after(async () => {
 
 /** The fake rigShell handler (page side): records calls; getInfo / backupNow / latestBackup as RigInfo / RigLibrary. */
 function fakeShell(info) {
-  window.__shell = { calls: [], backups: [], saves: [],
+  window.__shell = { calls: [], backups: [], saves: [], opened: [], rescans: 0,
     remote: { on: false, port: 0, code: '123456', paired: 0, pausedSec: 0, addresses: [], url: null, pairUrl: null,
       qr: null } };
   const handlers = {
@@ -72,6 +75,25 @@ function fakeShell(info) {
     },
     remoteNewCode: () => Object.assign(window.__shell.remote, { code: '654321' }),
     remoteForgetAll: () => Object.assign(window.__shell.remote, { paired: 0 }),
+    // lane N2: RigSamples (the folder members answer as Finder would; the rescan as hostkit + rig_set_paths)
+    userSamplesDir: () => ({ path: info.userSamplesDir, exists: true, roots: info.userSampleRoots }),
+    rescanUserSamples: () => {
+      window.__shell.rescans += 1;
+      return { count: 0, instruments: [], packs: [], roots: info.userSampleRoots, errors: [] };
+    },
+    openUserSamplesFolder: () => {
+      window.__shell.opened.push('userSamples');
+      return { ok: true, path: info.userSamplesDir };
+    },
+    openFolder: (b) => {
+      window.__shell.opened.push(b.kind);
+      return { ok: true };
+    },
+    revealFile: (b) => (String(b.path).startsWith(info.recordingsDir) ? { ok: true } : { error: 'not allowed' }),
+    openDoc: (b) => {
+      window.__shell.opened.push(`doc:${b.name}`);
+      return { ok: true };
+    },
     // lane N3: RigFiles (the Mac's save panel; here the user always picks the suggested name)
     saveFile: (b) => {
       window.__shell.saves.push(b);
@@ -91,7 +113,7 @@ function fakeShell(info) {
 }
 
 /** A page of the real app. `platform`: the native shell's ('macos' | 'ipados'), or null for plain Chrome. */
-async function openApp({ platform = 'macos' } = {}) {
+async function openApp({ platform = 'macos', info = {} } = {}) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await pinTheme(context, 'classic');
   await context.grantPermissions([...MIDI_PERMISSIONS], { origin });
@@ -107,7 +129,7 @@ async function openApp({ platform = 'macos' } = {}) {
         body: src.replace(NEEDLE, "import { AudioEngine } from './engine-bridge/select.js';") });
     });
     await context.addInitScript(() => { delete Navigator.prototype.requestMIDIAccess; });
-    await context.addInitScript(fakeShell, { ...INFO, platform });
+    await context.addInitScript(fakeShell, { ...INFO, ...info, platform });
     await context.addInitScript({ content: documentStartScript({ platform, menuOwnsShortcuts: false,
       keepsAwake: false }) });
   }
@@ -332,6 +354,61 @@ test('Chrome (no window.rig) keeps its copy: Mode Chrome, the mini panel, the Op
       assert.deepEqual(a.errors, []);
     } finally {
       await a.context.close();
+    }
+  });
+
+test('My Samples (lane N2): the folder, Open folder, Rescan through the shell, the GarageBand guide, the folders',
+  { timeout: 180000 }, async (t) => {
+    const samplesDir = '/Users/ryan/Music/Worship Rig/Samples';
+    const a = await openApp({ platform: 'macos', info: { userSamplesDir: samplesDir, userSampleRoots: [samplesDir] } });
+    try {
+      await t.test('the members exist (revealFile on the Mac only)', async () => {
+        const has = await a.ev(() => ['userSamplesDir', 'rescanUserSamples', 'openUserSamplesFolder', 'openFolder',
+          'revealFile', 'openDoc'].filter((m) => typeof window.rig[m] === 'function'));
+        assert.equal(has.length, 6, String(has));
+      });
+      await t.test('Settings › My Samples: the folder from getInfo, Open folder and Rescan through the shell', async () => {
+        await openSettings(a);
+        await cat(a, 'samples');
+        await a.until((d) => document.querySelector('.st-samples-path')?.textContent === `Folder: ${d}`, samplesDir);
+        assert.equal(await a.page.isHidden('.st-samples-note'), true, 'no "isn’t in this version of the app" note');
+        await a.page.click('.st-samples-open');
+        await a.until(() => window.__shell.opened.includes('userSamples'));
+        const before = a.requests.filter((x) => x.includes('/api/user-samples')).length;
+        await a.page.click('.st-samples-rescan');
+        await a.until(() => window.__shell.rescans === 1 && !document.querySelector('.st-samples-rescan')?.disabled);
+        // the shell's answer, then engine.reloadManifests: no route request (Chrome's path), no Reload button
+        assert.equal(a.requests.filter((x) => x.includes('/api/user-samples')).length, before);
+        assert.equal(await a.page.isVisible('.st-samples-reload'), false);
+      });
+      await t.test('the GarageBand guide opens through rig.openDoc (no window.open, the page stays)', async () => {
+        const url = a.page.url();
+        // the link sits in the "Bringing GarageBand instruments over" disclosure: a click as the user's would land
+        await a.ev(() => document.querySelector('#view-settings .st-doc-link').click());
+        await a.until(() => window.__shell.opened.includes('doc:garageband-import'));
+        assert.equal(a.page.url(), url);
+        assert.equal(a.context.pages().length, 1, 'no new window');
+      });
+      await t.test('Library & Backup: Open backups folder through the shell', async () => {
+        await cat(a, 'library');
+        await a.page.getByRole('button', { name: 'Open backups folder' }).click();
+        await a.until(() => window.__shell.opened.includes('backups'));
+      });
+      await t.test('zero console errors, no HTTP >= 400', async () => {
+        await a.page.waitForTimeout(300);
+        assert.deepEqual(a.errors, []);
+      });
+    } finally {
+      await a.context.close();
+    }
+    const ipad = await openApp({ platform: 'ipados' });
+    try {
+      const r = await ipad.ev(() => ({ reveal: typeof window.rig.revealFile,
+        open: typeof window.rig.openUserSamplesFolder }));
+      assert.deepEqual(r, { reveal: 'undefined', open: 'function' });
+      assert.deepEqual(ipad.errors, []);
+    } finally {
+      await ipad.context.close();
     }
   });
 
