@@ -11078,3 +11078,52 @@ for minors 2..5; engine-api.json regenerated: 71 methods)
   previous port. The skeptic's own old-vs-new probe: 0 of 106,800,160 inputs differ (exact bits, NaN payloads
   included; g++ 13 and clang 20 at `-O3 -ffp-contract=off`, and g++ with `-ffp-contract=fast -march=haswell`), and
   this box's glibc `::tanh` agrees on all of them.
+
+## busv2-review round 2 (full remote)
+
+The re-review of the fixes (REVIEW-2: 0 blockers, S2-1–S2-3, N2-1–N2-8), on lane-busv2-fix2 from daaacb5. Still off
+by default; v1 and the basic page unchanged except a v1 PANIC over the per-IP budget, which now goes (N2-1).
+- **Pairing lockout** (S2-1): with v2 on, pairing never evicts a trusted device or a v2 device with an open socket;
+  everything else, including a basic-page token with a live v1 socket, is LRU-evictable again (round 1 kept any
+  token with an open socket, so 8 code holders could block every new phone, unlisted). Pairings get an id ("p1"…);
+  `rig_remote_info_json` adds `"basic":[{"id","address","usedSec"}]` (pairings that never said hello: no device), and
+  `rig_remote_remove_pairing(r, id)` / `Server::removePairing` ends one (its sockets close 4001; a v2 one gets bye
+  "removed"). rig-remote-dev `unpair <id>`. `'too-many-phones'` now needs 8 trusted / connected v2 devices.
+- **act panic** (S2-2): `{"t":"act","fn":"panic"}` with no args is PANIC exactly as `cmd panic` (`Message::isPanic`):
+  the panic bucket only, never the op bucket, the in-flight cap, the per-IP budget or remote-host's time budget, and
+  no id needed. PANICs are handed to the page ahead of the messages queued with them.
+- **Catch-up and the baseline** (S2-3): the free catch-up's 64 KB counts the ctl too. `ctl.baseline` is `{id, rev}`
+  (rev changes with the song); the song is `{"t":"get","what":"baseline"}`, trusted only (C++ gate and
+  `GETS_BY_TIER`), answered `{id, rev, song}` (≤ 400 K characters). A 200 KB baseline no longer rides every ctl.
+- **PANIC and the per-IP budget** (N2-1): a v2 message over the per-address budget is refused 'rate-limited' (up to
+  twice the budget; then the socket closes 1008) instead of closing at once; PANIC skips that budget. v1: an authed
+  WebSocket's PANIC over the per-IP budget goes from a socket allowance (5/s, burst 10); everything else closes 1008
+  as before.
+- **Returns** (N2-2): every HELPERS / ACTIONS row has `ret` ('none' | 'bool' | 'int' | 'id' | 'scalar' | 'result' |
+  'record'); `shapeReturn` builds the ack's `ret` from it. `record` → `{ok, recording?, cancelled?, error?}` (no
+  path, no filename); 'result' → `{ok, id?, existing?, selected?, empty?, notified?, error?}`; an error that is not a
+  code (`^[a-z][a-z0-9-]*$`) is 'failed'; strings elsewhere only when id-like. `scrubPaths` remains on the snapshot's
+  `inst` and `get bankSong` only, now case-insensitive and catching file:, UNC and %-encoded paths.
+- **Names** (N2-3): kDropped / kMarks / kFold are generated from the UCD (`tools/hostkit/gen_name_tables.py` →
+  `remote_v2_names.inc`, Unicode 15.1): all Cc / Cf / Zl / Zp / Co / Cs, the default-ignorables and U+2800; every
+  Mn / Me mark (capped at 3 per base); NFKC-to-one-ASCII-letter folding in the skeleton; Armenian look-alikes and
+  more apostrophes. Not UTS 39.
+- **Allow** (N2-4): unchanged C API; `rig_remote_allow(r, device, check)` already takes whatever number Settings got
+  from the person, so a "type / pick the number on the phone" Settings needs no core change (Ryan's call).
+- **tierOf** (N2-5): `createRemoteHost` throws without `tierOf`.
+- **Feed head** (N2-6): remote-host writes snap / patch through `feedFrame` (`{"t":…,"seq":n,` first); a snap /
+  patch the server refuses for its head sends the page `{"t":"refused","what":"publish"}` once per page, which
+  remote-host warns about once.
+- **Cost** (N2-7): per device, heavy helpers / actions (`heavyOp` = `HEAVY_OPS`: addSong, duplicateSong, deleteSong,
+  resetToFactory, addSetlist, deleteSetlist, setChart, addFromBank, tryBankSong, keepTrial, backFromTrial) 2/s, burst
+  4, in C++; remote-host's `BUDGET`: remote messages may take 100 ms of main thread per second per device (burst 200)
+  and 200 ms per second in all (burst 400), else 'rate-limited' before they run: the Mac keeps ≥ 80 %.
+- **In flight** (N2-8): an entry older than 10 s stops counting only once the page answered one handed out after it;
+  clearState drops them all. A page that answers nothing gets at most 32 messages per device, ever (round 1: 32 more
+  every 10 s).
+- Numbers (Linux, g++ release): hostkit-remote-v2 16 / 253, -server 13 / 281, -review 15 / 1088, -review2 7 / 243,
+  -service 19 / 530; all hostkit 120 / 3363; node test/unit/remote 57. The reviewer's poc2: 0 ctl frames for 50 free
+  hellos with a 200 KB ctl (was 50), the new phone pairs past 8 held v1 sockets (was too-many-phones), PANIC after 70
+  subs reaches the page (was closed 1008), every look-alike folds and the Tibetan stack keeps 3 marks, act panic
+  reaches the page past a full cap (was 0), 32 ops at the page after 10 s unanswered (was 64); its scrub PoC: all ten
+  record() spellings come back `{"ok":true}`. cost.mjs: 58 ms for 80 heavy ops; the heavy bucket allows 2/s.

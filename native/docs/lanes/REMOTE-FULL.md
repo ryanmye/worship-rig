@@ -719,3 +719,23 @@ design above, and what the pages still to come must do:
   keys dropped. A snapshot the feed can't use as a base goes to nobody.
 - Not done: N8 (the RTA runs for a control device's `sub` too, by D49's design; "rta only while trusted, or while a
   Mac EQ panel is open" is Ryan's call). S7 has no IPv6 test (this box has one loopback v6 address).
+
+### busv2-review round 2 (lane-busv2-fix2, 2026-11-28)
+
+REVIEW-2's S2-1–S2-3 and N2-1–N2-8 (CONTRACT_CHANGES "busv2-review round 2 (full remote)"). What the pages and the
+wiring still to come must do:
+- **Settings › Remote** (S2-1, N2-4): besides `devices` and `requests`, list `info.basic` (phones on the basic page:
+  "basic page · 192.168.1.20", with Remove → `rig_remote_remove_pairing(id)`). Pairing eviction keeps only trusted
+  devices and v2 devices with an open socket. Allow passes whatever check number Settings has: today the card's;
+  if Ryan wants the person to type or pick the number the phone shows (N2-4), only Settings changes.
+- **Wiring tierOf** (N2-5): `createRemoteHost` throws without it. A WKWebView page can't call Swift synchronously, so
+  `rig.remote.tier(device)` reads a device → tier map RigBus keeps in the page, pushed with every registry change, and
+  RigBus re-stamps `from` with `rig_remote_v2_tier` when it delivers each message (the last native hop). What is left
+  is the WebContent's own queue between that delivery and the message running.
+- **The full page** (S2-2, S2-3): RemoteController may send `controller.panic()` as `act panic` (no args) or `cmd
+  panic`: both are PANIC everywhere. It reads the baseline song with `get baseline` (trusted) when `ctl.baseline.rev`
+  changes; a control device sees `{id, rev}` only. It must give every message but PANIC an id.
+- **Budgets** (N2-1, N2-7, N2-8): over the per-address budget a message is refused, not closed (PANIC passes);
+  heavy helpers 2/s per device; remote-host refuses work past 100 ms/s per device and 200 ms/s in all; a stalled
+  page gets at most 32 unanswered messages per device. The page should back off on 'rate-limited'.
+- remote-host writes snap / patch heads itself (`feedFrame`); keep it that way (N2-6).
