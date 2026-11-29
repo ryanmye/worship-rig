@@ -43,8 +43,9 @@ Rebased onto bc64702b (clean). Own base render bb399738 (the builder's was 29cd4
       S4 (packs failure -> pads); watch list W1-W9
 - [x] D54: adopt only for an unset + untouched padFolder (test added); router guard covers it
 - [x] g++ cmp 117/0, ctest 121/121; clang++-20 0 warnings, cmp 117/0, ctest 121/121
-- [ ] ASan+UBSan ctest
-- [ ] JS gates
-- [ ] report native/docs/reviews/n4-skeptic.md (draft: /home/claude/scratch/n4-skeptic/n4-skeptic.md)
+- [x] ASan+UBSan ctest 121/121, 0 reports
+- [x] JS gates (ui-v6 97/98: the known purity race, also on a base control)
+- [x] rebased onto cd45bceb (logs only; hostkit ctest 32/32)
+- [x] report native/docs/reviews/n4-skeptic.md
 Findings / questions: Q1 Forget does not clear the shell's folder (also 1.x); Q2 Settings' import of another Mac's
 backup can adopt its folder; O3 a block at / walks a capped tree while D11 waits; O6 fs_node vs Node on DT_UNKNOWN.
