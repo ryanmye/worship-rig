@@ -8,8 +8,8 @@
 //            (window.rig, lane N0: the JS is app/js/native-shell/*.js, injected at document start by RigShellScripts)
 //
 // What this deliberately does not do yet (native/docs/lanes/NATIVE-GAPS.md lanes N1-N9): the rest of
-// window.rig (backupNow / latestBackup / onMenu / getInfo / saveText / My Samples + folders exist), importer, pads,
-// update check. The menu bar, quit path and keep-awake are lane N5's (RigMenus, RigApp, RigAppDelegate, RigPower);
+// window.rig (backupNow / latestBackup / onMenu / getInfo / saveText / My Samples + folders / My Pads exist),
+// importer, update check. The menu bar, quit path and keep-awake are lane N5's (RigMenus, RigApp, RigAppDelegate, RigPower);
 // menu-bar mode, the popover and Open at login lane N7's (RigMenuBar, RigLoginItem); global shortcuts lane N8's
 // (RigHotkeys).
 import Foundation
@@ -30,6 +30,8 @@ final class RigHost: NSObject, ObservableObject {
     let bus: RigBus
     /// My Samples (the launch scan, rescanUserSamples) and the folder members (lane N2, RigSamples.swift).
     let samples: RigSamples
+    /// My Pads: the pad folder, choosePadFolder / listPads (lane N4, RigPads.swift).
+    let pads: RigPads
     /// The window's visibility, the quit path and Reload Window (lane N5, RigApp.swift).
     let app: RigApp
     #if os(macOS)
@@ -76,6 +78,7 @@ final class RigHost: NSObject, ObservableObject {
         let filesHandler = RigFiles()
         let busHandler = RigBus()
         let samplesHandler = RigSamples()
+        let padsHandler = RigPads()
         let appHandler = RigApp()
         #if os(macOS)
         let menuBarHandler = RigMenuBar()
@@ -83,10 +86,13 @@ final class RigHost: NSObject, ObservableObject {
         #endif
         let router = RigShellRouter()
         router.register(libraryHandler)
-        router.register(RigInfo())
+        let infoHandler = RigInfo()
+        infoHandler.padsRoot = { [weak padsHandler] in padsHandler?.root?.path } // lane N4: the D11 pad check
+        router.register(infoHandler)
         router.register(filesHandler)
         router.register(busHandler)
         router.register(samplesHandler)
+        router.register(padsHandler)
         router.register(appHandler)
         #if os(macOS)
         router.register(menuBarHandler)
@@ -107,6 +113,8 @@ final class RigHost: NSObject, ObservableObject {
         bus = busHandler
         if selfTest != nil { busHandler.persist = false } // the self-test never reads or writes the remote setting
         samples = samplesHandler
+        pads = padsHandler
+        if selfTest != nil { padsHandler.persist = false } // the self-test never reads or writes the saved folder
         app = appHandler
         #if os(macOS)
         let updateHandler = RigUpdate()
@@ -165,6 +173,7 @@ final class RigHost: NSObject, ObservableObject {
         files.host = self
         bus.host = self
         samples.host = self
+        pads.host = self
         app.host = self
         app.start()
         #if os(macOS)
@@ -178,6 +187,7 @@ final class RigHost: NSObject, ObservableObject {
         audio = RigAudio(host: self)
         midi = RigMIDI(host: self)
         createEngine()
+        pads.restore() // lane N4: RIG_PADS_DIR or the saved folder, to the core before the page's first listPads
         lifecycle = RigLifecycle(host: self)
         // lane N2: the core gets the My Samples manifest before the page's first `get instruments` (RigSamples waits
         // at most launchWait, then the page loads anyway and is asked to rescan when the scan lands)

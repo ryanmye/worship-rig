@@ -8,6 +8,7 @@
 //   rig-hostkit samples-scan '<roots json>' ['<manifest>'] rig_hostkit_scan_samples
 //   rig-hostkit samples-info '<roots json>' ['<dir>']     rig_hostkit_user_samples_info_json
 //   rig-hostkit user-patches-checked '<roots json>'        rig_hostkit_user_patches_checked_json
+//   rig-hostkit pads '<dir>'                               rig_hostkit_list_pads (lane N4)
 //   rig-hostkit json < cases                               JSON.parse + JSON.stringify of each input line
 //   rig-hostkit text < cases                               decode, length, slice(0, 40), trim of each line
 //   rig-hostkit collate < cases                            the lines sorted with localeCompare (numeric, base)
@@ -56,7 +57,7 @@ std::string hex(const std::string &s) {
 int usage() {
   std::fprintf(stderr,
                "usage: rig-hostkit scan|user-patches|has|samples|samples-raw|samples-scan|samples-info|"
-               "user-patches-checked <roots json> [<user ids json> | <manifest path> | <dir>] | "
+               "user-patches-checked <roots json> [<user ids json> | <manifest path> | <dir>] | pads <dir> | "
                "json|text|collate|bus-state|bus-command\n");
   return 2;
 }
@@ -90,6 +91,7 @@ int main(int argc, char **argv) {
   if (cmd == "samples-scan" && argc >= 3) return print(rig_hostkit_scan_samples(argv[2], ids));
   if (cmd == "samples-info" && argc >= 3) return print(rig_hostkit_user_samples_info_json(argv[2], ids));
   if (cmd == "user-patches-checked" && argc >= 3) return print(rig_hostkit_user_patches_checked_json(argv[2]));
+  if (cmd == "pads" && argc >= 3) return print(rig_hostkit_list_pads(argv[2]));
   if (cmd == "has" && argc >= 3) {
     std::fputs(rig_hostkit_has_patches(argv[2]) ? "true" : "false", stdout);
     return 0;

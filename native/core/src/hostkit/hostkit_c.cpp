@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "js_json.h"
+#include "pads.h"
 #include "patches.h"
 #include "samples.h"
 #include "rig/rig_hostkit.h"
@@ -131,6 +132,14 @@ char *rig_hostkit_user_patches_checked_json(const char *roots_json) {
     for (std::string &id : userSampleRefs(scanUserSamples(r))) o.userIds.insert(std::move(id));
     const std::string scan = scanUserPatchesJson(r, o);
     return dup(R"({"app":"worship-rig","kind":"user-patches","enabled":true,)" + scan.substr(1));
+  } catch (...) {
+    return nullptr;
+  }
+}
+
+char *rig_hostkit_list_pads(const char *dir) {
+  try {
+    return dup(listPadsJson(dir ? dir : ""));
   } catch (...) {
     return nullptr;
   }

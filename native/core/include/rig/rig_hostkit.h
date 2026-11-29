@@ -2,7 +2,8 @@
  * rig_hostkit.h: host-side helpers shared by the Apple shell (RigSchemeHandler) and rig-devhost (lane N1, D35).
  *
  * Not part of the audio core: a separate static library (rig_hostkit) with no dependency on rig_core, so the engine
- * stays as it is. It holds the My Samples scanner (lane N2, below) and the patch-pack scanner, a port of server.js `scanUserPatches` / `hasUserPatches`
+ * stays as it is. It holds the My Samples scanner (lane N2), the pad-folder listing (lane N4) and the patch-pack
+ * scanner, a port of server.js `scanUserPatches` / `hasUserPatches`
  * (DECISIONS O-AW-PP, docs/patch-packs.md): every <root>/<slug>/songs/<file>.json under the My Samples roots, with
  * server.js's caps, messages, ordering (localeCompare numeric/base), pack ids and hashes (sha1 of
  * JSON.stringify([schema, song, bank]), JSON.stringify reproduced byte for byte). Output is the JSON server.js sends,
@@ -72,6 +73,18 @@ RIG_HOSTKIT_API char *rig_hostkit_user_samples_info_json(const char *roots_json,
 /** GET /api/user-patches as server.js sends it (rescanUserPatches): rig_hostkit_user_patches_json with the `user:`
  *  refs of a fresh My Samples scan of the same roots, so a pack song naming a missing sample gets its warning. */
 RIG_HOSTKIT_API char *rig_hostkit_user_patches_checked_json(const char *roots_json);
+
+/* ---- My Pads (lane N4) ---------------------------------------------------------------------------------------- */
+
+/**
+ * window.rig.listPads in the native shell: server.js `listPads()` (its `walkPads`: pad extensions, dot names skipped,
+ * symlinks followed only when they resolve inside the folder, each real folder once, depth <= 4, at most 2000 files
+ * and 5000 folders, localeCompare numeric/base order) without the `url`. `dir`: the pad folder (resolved like
+ * server.js setPadsRoot). Returns `[{"name":"<basename>","path":"<rel, '/'-separated>"}]`, `{"error":"missing"}`
+ * when `dir` is not a folder (an unplugged drive), or `[]` when `dir` is NULL or empty (no folder chosen). The core
+ * opens `<pads_dir>/<path>` (rig_set_paths). Never NULL except on allocation failure.
+ */
+RIG_HOSTKIT_API char *rig_hostkit_list_pads(const char *dir);
 
 /** Release a string returned above (NULL is fine). */
 RIG_HOSTKIT_API void rig_hostkit_free(char *s);

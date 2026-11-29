@@ -246,5 +246,10 @@ if(RIG_BUILD_TESTS)
              COMMAND ${NODE_EXECUTABLE} --test ${RIG_REPO_ROOT}/test/unit/hostkit/samples-parity.test.mjs)
     set_tests_properties(unit.hostkit-samples-parity PROPERTIES LABELS unit TIMEOUT 300
                          ENVIRONMENT "RIG_HOSTKIT_CLI=$<TARGET_FILE:rig-hostkit>")
+    # lane N4: the pad-folder listing, server.js's listPads / walkPads vs hostkit (no `url`)
+    add_test(NAME unit.hostkit-pads-parity
+             COMMAND ${NODE_EXECUTABLE} --test ${RIG_REPO_ROOT}/test/unit/hostkit/pads-parity.test.mjs)
+    set_tests_properties(unit.hostkit-pads-parity PROPERTIES LABELS unit TIMEOUT 300
+                         ENVIRONMENT "RIG_HOSTKIT_CLI=$<TARGET_FILE:rig-hostkit>")
   endif()
 endif()

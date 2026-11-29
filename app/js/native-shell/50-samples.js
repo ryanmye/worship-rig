@@ -10,7 +10,8 @@
 //   rig.openUserSamplesFolder()   → {ok:true, path} | {error, path}
 //       creates the folder (+ README.txt the first time, as 1.x) and shows it in Finder / Files
 //   rig.openFolder(kind)          → {ok:true} | {error}
-//       kind: recordings | backups | userSamples | pads (pads: {error:'no folder'} until lane N4)
+//       kind: recordings | backups | userSamples | pads (pads: the folder RigPads uses, lane N4; {error:'no folder'}
+//       before one is chosen)
 //   rig.revealFile(path)          → {ok:true} | {error}
 //       Mac only (S6: a file inside Recordings or Backups); the iPad has no Finder (the file is in Files › Recordings)
 //   rig.openDoc(name)             → {ok:true} | {error}

@@ -135,7 +135,13 @@ final class RigSamples: RigShellFeature {
         case "openFolder":
             let kind = body["kind"] as? String ?? ""
             if kind == "userSamples" { return openSamplesFolder(reply) }
-            if kind == "pads" { return reply(["error": "no folder"], nil) } // the pad folder is lane N4's
+            if kind == "pads" { // lane N4: the folder RigPads uses (1.x: server.padsRoot), none before one is chosen
+                guard let dir = host?.pads.root else { return reply(["error": "no folder"], nil) }
+                return Self.show(dir) { ok in
+                    let out: [String: Any] = ok ? ["ok": true] : ["error": "could not open \(dir.path)"]
+                    reply(out, nil)
+                }
+            }
             // 1.x: any other kind is the recordings folder
             let dir = kind == "backups" ? RigPaths.backupsDir : RigPaths.recordingsDir
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

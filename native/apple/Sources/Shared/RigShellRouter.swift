@@ -84,14 +84,18 @@ enum RigShellScripts {
 
 /// window.rig.getInfo (Settings › About, the D11 pad check, the self-test's `shell` step): the 1.x shape (main.js
 /// 'rig:getInfo') without `electron`. The rig://app origin never changes, so port 0 and no other library (M5).
-/// padsRoot stays null until lane N4 owns the pad folder. userSamplesDir (lane N2): the Mac's My Samples home, as
+/// padsRoot (lane N4): the folder RigPads hands the core, or null. userSamplesDir (lane N2): the Mac's My Samples home, as
 /// 1.x; null on the iPad on purpose, so Settings › My Samples reads the folder from /api/user-samples, which gives
 /// the Files name, not the container path (n1-skeptic O3); userSampleRoots are RigPaths' (n0-skeptic).
 final class RigInfo: RigShellFeature {
     let methods: [String] = ["getInfo"]
+    /// The pad folder in use (RigPads.root), set by RigHost; nil = none.
+    var padsRoot: () -> String? = { nil }
 
     func handle(_ m: String, _ body: [String: Any], reply: @escaping (Any?, String?) -> Void) {
-        reply(Self.info(), nil)
+        var i = Self.info()
+        if let p = padsRoot() { i["padsRoot"] = p }
+        reply(i, nil)
     }
 
     static var userSamplesDir: Any {
