@@ -202,9 +202,12 @@ final class RigPads: NSObject, RigShellFeature {
         return nil
     }
 
-    /// Keep `url`'s scope open (if it opened) and close the previous folder's.
+    /// Keep `url`'s scope open (if it opened) and close the previous one, also when it is the same folder: a second
+    /// pick or a re-resolve (Rescan while the folder is gone) is a new URL whose start was counted, so the old start
+    /// must be balanced (n4-skeptic: with `old != url` the same folder picked again leaked one start each time).
+    /// Callers have started `url` already, so the folder's access never drops to zero in between.
     private func hold(_ url: URL, opened: Bool) {
-        if let old = scoped, old != url { old.stopAccessingSecurityScopedResource() }
+        if let old = scoped { old.stopAccessingSecurityScopedResource() }
         scoped = opened ? url : nil
     }
 

@@ -393,6 +393,7 @@ enum RigSelfTestScripts {
         song.patch.slots.forEach((sl, i) => { if (sl) store.set(`songs.${song.id}.patch.slots.${i}.gain`, 0); });
         store.set(`songs.${song.id}.hearIn`, 0);
         store.set(`songs.${song.id}.minor`, false);
+        store.set(`songs.${song.id}.drone.fade`, 1); // n4-skeptic: the shortest key fade (default 4 s), as devhost
       }
       store.set(`songs.${song.id}.drone.mode`, phase === 'play' ? 'files' : 'off');
       return JSON.stringify({ mode: store.currentSong().drone.mode });
@@ -1589,7 +1590,7 @@ final class RigSelfTestRunner {
             guard ok else { return stepFiles() }
             js(RigSelfTestScripts.padsProbe, ["phase": "play", "timeoutMs": 2000]) { [self] _, _ in
                 _ = host.nullSinkPeak(reset: true)
-                // the drone's fade in (song default) is about 1.5 s; read the second after it
+                // the play phase set the key fade to 1 s (the song default is 4 s, n4-skeptic): read after it
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [self] in
                     _ = host.nullSinkPeak(reset: true)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
