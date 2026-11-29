@@ -12606,3 +12606,68 @@ when `rig.setUpdateCheck` exists, as in Electron. The iPad gets no members (it i
   release is "latest", 1.1.x installs are offered it (U9 item 3; release-native.yml's `latest` input decides that).
   The line rule would only reach 1.x users if it were ported to main's update-check.js for 1.1.2 or later. Shipped
   1.1.0 / 1.1.1 can't change.
+
+## N9 review fixes (n9-skeptic, native/docs/reviews/n9-skeptic.md)
+
+Rebased onto origin/v2-native 4b48bdd (N8 and D52). The four conflicts were additive; I kept both sides of each.
+N8's RigShellRouter frame check (rig://app main frame only) now covers N9's methods.
+- **S1, open (release workflow, not this lane): a 2.x update is seen only if the release is a non-pre-release.**
+  - The 2.x check skips GitHub pre-releases, as 1.x does. release-native.yml publishes a 2.x release as a
+    pre-release unless "latest" is ticked, and "latest" also offers it to every 1.1 install (U9 item 3).
+  - Until the workflow can publish a plain `vX.Y.Z` as `--prerelease=false --latest=false`, a 2.0.x install hears
+    about the next 2.x only when that release is "latest". MAC_CHECK item 25 says so.
+- **N3: Swift holds the switch and a floor.**
+  - New method `updateSetEnabled {on}` → `{ok, enabled}`. 70-update.js sends it in `rig.setUpdateCheck` before the
+    checker changes.
+  - RigUpdate starts with the switch off and answers `updateFetch` with `{error:'off'}` until the page says on. So
+    off = no request holds in Swift too, not only in the page.
+  - Network requests: at most 1 a minute and 10 an hour, whatever the page does. Inside those limits the last
+    answer is replayed, with no request. The feed file is exempt from the floor.
+  - Self-test `update-off` now also sends `updateFetch` past the page while the switch is off and requires `off`.
+- **N1:** redirects are followed only to `https://api.github.com`, through `RigUpdateRedirects`, a
+  URLSessionTaskDelegate whose `willPerformHTTPRedirection` passes nil for any other target. The 30x then ends the
+  request, and the page reads it as bad-response.
+- **N2 (docs corrected):** Swift's URL allowlist guards the feed → open path. It is defence in depth, not a boundary
+  against page script: a main-frame navigation or `window.open` to http(s) goes to the browser through
+  RigNavigation / RigExternal unfiltered. The "N9: update check" section's "opens … only what safeOpenUrl accepts"
+  is true of `updateOpen` alone. RigUpdate.swift's header now says this.
+- **N4 (kept fail-safe):** Swift's copy refuses what the page's accepts in two cases: an empty query or fragment
+  (`…/tag/v1?`, `…/tag/v1#`), and `|`, `^`, `[`, `]`. A feed with such a URL gets a "What's new" that answers
+  "refused", and nothing unsafe is opened. `update-urls` now has these 5 as required "Swift refuses" cases.
+- **Runtime risk 4:** `safeOpenUrl` no longer uses `removingPercentEncoding` or `URLComponents`.
+  - It decodes `%XX` byte by byte; a malformed escape refuses, as `decodeURIComponent` throws.
+  - It checks UTF-8 by a `String(decoding:)` round trip, so `%ff` refuses on every Foundation.
+  - The exact prefix and the RFC 3986 character set already fix the scheme, host, port, user and query.
+  - `URL(string:)` is used only to open, and a new non-required `update-url-parse` reports whether it takes every
+    accepted href.
+- **N5: `RIG_UPDATE_FEED` is honoured in a Debug build, in the self-test, or in a Release build with
+  `defaults write com.ryanmye.worshiprig.native RigUpdateFeedAllowed -bool true`.**
+  - Without one of those it is ignored, with an NSLog line. When it is used, NSLog names it.
+  - The file is checked with `attributesOfItem` before it is read: it must be a regular file of at most 1 MB, or it
+    answers 404. That rules out `/dev/zero` and FIFOs.
+  - MAC_CHECK item 25 gives Ryan the `defaults` line.
+- **N6:** the page now waits 20 s (`GIVE_UP_MS`; 1.x waits 15), and Swift times out at 15 s, so Swift's answer
+  decides. A request still running answers `a check is already running`, not `busy`.
+- **N8: the first launch on a Mac holds its check 5 minutes.**
+  - "First launch" means no `RigUpdateCheck` cache yet and no `RIG_UPDATE_DELAY_MS`; `updateInfo` then sends
+    `launchDelayMs: 300000`.
+  - This lets the first-launch 1.x import land first. Its D11 device block can carry `updateCheck: false`, which
+    then cancels the check.
+  - I chose a delay over a hook into RigLibrary's offer: the offer has no public state, and the delay also covers
+    an import done by hand.
+- **N9:** `Accept-Language: en` instead of the user's locale list. GitHub still sees the IP and
+  `User-Agent: Worship-Rig/<version>`.
+- **N7 (documented in MAC_CHECK):** an rc build reports its final version, so rc testers aren't told when the final
+  ships. An `-rc` tag published as a normal release is offered as an update.
+- **N10: no budget change.** CI mac-check on the merged chain (N8 hotkeys and D52 included, before N9) passed in
+  37.68 s of the 60 s budget (scratch/ci/mac-check11.log).
+  - The `update` step adds a file read, about 6 `callAsyncJavaScript` and shell round trips, and two
+    store-to-mirror waits (50 ms polls). That is well under 2 s [E].
+  - Re-read the timing in the first mac-check after the merge.
+- **N11:** noted. Electron's Check now is hidden while off, and Electron main's `rig:checkForUpdate` still ignores
+  the switch, so the Electron guarantee is UI-only.
+- **Tests:**
+  - update.test.mjs: 13 cases; the fake RigUpdate holds the switch like Swift; the probe's `offDirect` and stricter
+    cases; Swift text checks for every fix above.
+  - polyfill.test.mjs: `updateSetEnabled`.
+  - native-shell.pw.mjs: Swift is told off.

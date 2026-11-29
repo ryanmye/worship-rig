@@ -898,14 +898,20 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   - Off: the shortcuts do nothing, and the keys reach the app in front again.
   - Reload Window (View menu) with shortcuts on: they still work after the reload.
 
-- [ ] 25. **Update check** (lane N9; CONTRACT_CHANGES "N9: update check (native shell)"). On the Release app from step
-  2 (a Debug build says "Update checks run in the installed Mac app."). If another lane took 25 by merge time,
-  renumber this one.
-  - Settings › Mac › **Updates** is on. Settings › About › **Check now**: with no 2.x release on GitHub yet it says
-    "You have the latest version (2.0.0), checked today", although 1.1.x releases exist (a 1.x release is never
-    offered to the 2.0 app).
-  - **Fake feed**: in Terminal, quit the app, then
+- [ ] 25. **Update check** (lane N9; CONTRACT_CHANGES "N9: update check (native shell)" and "N9 review fixes"). On the
+  Release app from step 2 (a Debug build says "Update checks run in the installed Mac app."). If another lane took
+  25 by merge time, renumber this one.
+  - **What 2.x users are told about (n9-skeptic S1, open):** the 2.x check skips GitHub pre-releases, and
+    release-native.yml publishes a 2.x release as a **pre-release unless "latest" is ticked**. Ticking "latest" also
+    offers it to every 1.1 install (U9 item 3). So until the workflow can publish a 2.x release as a normal,
+    non-latest release, a 2.0.x install hears about the next 2.x only when that release is "latest".
+  - Settings › Mac › **Updates** › **Check for updates** is on. Settings › About › **Check now**: with no 2.x
+    (non-pre-)release on GitHub yet it says "You have the latest version (2.0.0), checked today", although 1.1.x
+    releases exist (a 1.x release is never offered to the 2.0 app).
+  - **Fake feed**: a Release build reads `RIG_UPDATE_FEED` only with a default set (n9-skeptic N5). In Terminal,
+    quit the app, then
     ```sh
+    defaults write com.ryanmye.worshiprig.native RigUpdateFeedAllowed -bool true
     R=https://github.com/ryanmye/worship-rig/releases
     printf '[{"tag_name":"v1.9.9","html_url":"%s/tag/v1.9.9","assets":[]},{"tag_name":"v2.0.9","html_url":"%s","assets":[{"name":"Worship-Rig-arm64.dmg","browser_download_url":"%s/download/v2.0.9/Worship-Rig-arm64.dmg"}]}]' "$R" "$R" "$R" > /tmp/feed.json
     RIG_UPDATE_FEED=/tmp/feed.json "/Applications/Worship Rig.app/Contents/MacOS/Worship Rig"
@@ -913,12 +919,18 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     About › Check now says "Version 2.0.9 is available. You have 2.0.0." **Download** opens the browser at
     `…/releases/download/v2.0.9/Worship-Rig-arm64.dmg` (GitHub's 404 page is expected: there is no such release),
     and the "When the download has finished…" line appears. **What's new** opens the releases page. Nothing
-    installs, the app doesn't quit, no dialog appears.
+    installs, the app doesn't quit, no dialog appears. Terminal shows "reading the test feed /tmp/feed.json".
   - Switch **Check for updates** off (Settings › Mac › Updates): About's Check now goes. Relaunch the same way and
     wait a minute: no "available" line appears (no request is made while it is off). Say if the About line or its
-    buttons read oddly.
-  - Once a day, without the fake feed (Updates on): launch, wait 30 s, quit, launch again.
-    `defaults read com.ryanmye.worshiprig.native RigUpdateCheck` shows the same `attemptAt` both times.
+    buttons read oddly. Afterwards: `defaults delete com.ryanmye.worshiprig.native RigUpdateFeedAllowed`.
+  - **Once a day**, without the fake feed (Updates on). The very first launch on a Mac (no `RigUpdateCheck` yet)
+    holds its check 5 minutes, so the first-launch 1.x import lands first (n9-skeptic N8). Launch, wait 6 minutes,
+    quit; `defaults read com.ryanmye.worshiprig.native RigUpdateCheck` shows an `attemptAt`. Launch again, wait
+    30 s: the same `attemptAt`. Check now twice within a minute: the second answers at once with the same result
+    (Swift sends at most one request a minute, 10 an hour).
+  - Release candidates (n9-skeptic N7): an rc build reports its final version (v2.0.0-rc.1 builds as 2.0.0), so rc
+    testers are not told when v2.0.0 ships. An `-rc` tag published as a normal release is offered to 2.0.x users
+    as an update.
 
 ### Step 5: iPad install (Ryan; needs his Apple ID)
 
@@ -1090,8 +1102,9 @@ Checks, in order (`required: false` ones are reported, not gated):
 | `remote-v2-held` (not required) | D52: with the current song playing, B's (charts) `setChart` for it is acked `ret {pending:true}`, the Mac's chart is unchanged, `#view-perform` shows the `chart-chip`, `host.applyPendingChart` writes it and the chip goes. Not required: it needs the runner's song to be playing |
 | `remote-v2-power` | RigPower's `remote` count is 1 with Full remote on, after the Remove and after the v2-off restart, and 0 once the remote is off |
 | `update` (lane N9) | The update check against a fake release list in `<temp>/update-feed.json` (`RigUpdate.feedURL`; no network, and no browser: `opensBrowser` false, the cache in memory, no launch check during the run). The list holds `<major+1>.0.0`, a pre-release `<major>.1000.0`, `<major>.999.0` and `<major-1>.999.0`. Through `window.rig` (70-update.js): `checkForUpdate()` reaches state `update` with latest `<major>.999.0` (the other majors and the pre-release are skipped), current = `CFBundleShortVersionString` and the download URL of `Worship-Rig-arm64.dmg`, and `checking` was seen. The cache is saved. `openUpdate('download')` answers ok and RigUpdate recorded exactly that URL. `updateOpen` of another host and of a github.com path outside the releases is refused |
-| `update-urls` (lane N9) | `RigUpdate.safeOpenUrl` (Swift) against the page's `safeOpenUrl` on the probe's 40 URL vectors (R-5's escapes, other hosts / repos / ports, credentials, a query, non-ASCII): it accepts the page's `href` of each of the 7 the page accepts and refuses each of the other 33 |
-| `update-off` (lane N9) | The off switch: `settings.updateCheck` set false through the store (shell-mirror → `rig.setUpdateCheck(false)`), then `checkForUpdate()` answers `enabled: false`, and `RigUpdate.fetchCount` shows exactly 1 request for the whole `update` step (the Check now while on). Switched on again after |
+| `update-urls` (lane N9) | `RigUpdate.safeOpenUrl` (Swift) against the page's `safeOpenUrl` on the probe's 40 URL vectors (R-5's escapes, other hosts / repos / ports, credentials, a query, non-ASCII): it accepts the page's `href` of each of the 7 the page accepts and refuses each of the other 33; and it refuses 5 the page accepts (n9-skeptic N4: `…/tag/v1?`, `…/tag/v1#` and the characters `\|`, `^`, `[`, `]`). The percent-decoding and UTF-8 check are Swift's own (no `removingPercentEncoding`) |
+| `update-off` (lane N9) | The off switch: `settings.updateCheck` set false through the store (shell-mirror → `rig.setUpdateCheck(false)` → `updateSetEnabled`), then `checkForUpdate()` answers `enabled: false`, an `updateFetch` sent past the page is refused by Swift (`off`), and `RigUpdate.fetchCount` shows exactly 1 request for the whole `update` step (the Check now while on). Switched on again after (Swift's `enabled` true) |
+| `update-url-parse` (lane N9, not required) | Foundation's `URL(string:)` takes every href `RigUpdate.safeOpenUrl` accepts (updateOpen needs it to open the browser; safeOpenUrl itself uses no Foundation parser) |
 | `power` (lane N5) | RigPower: the `display` reason has been held since launch (its IOPM assertion created), the `remote` one only while `startForTest()` runs the remote and not after `setEnabled(false)`; the web view's `inactiveSchedulingPolicy` is `.none` |
 | `power-os` (not required) | the same through the OS: IOPMCopyAssertionsByProcess lists "Worship Rig" throughout and "Worship Rig remote" only while the remote runs (what `pmset -g assertions` prints) |
 | `menu` (lane N5) | the page has `menuOwnsShortcuts` and `keepsAwake` true and the quit hooks (`quitQuery`, `quitStop`, `windowVisible`, the controller's `stopRecording`); the compiled `RigMenus` table binds ⌘. ⌘⇧F ⌘E ⌘R ⌘, and not ⌘→; `RigMenus.perform("panic")` (Rig › Panic) reaches the page's `rig.onMenu` and the page posts `play panic` to the core. The SwiftUI menu bar itself is only built in the app (step 4 item 19) |

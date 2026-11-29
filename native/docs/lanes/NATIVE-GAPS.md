@@ -439,6 +439,10 @@ Total [E]: N1 2.0 + N0 1.5 + N10 1.0 + N2 2.0 + N3 1.5 + N5 1.5 + N4 1.5 + N8 1.
     releases of the running major count, so 2.x is never offered 1.x and 1.x never 2.x. `/releases/latest` would be a
     1.1.2 published after 2.0 (D44). No `If-None-Match`: one request a day needs none.
   - `supported` is off in a Debug build (1.x: from source), as well as in the self-test without a feed.
+  - n9-skeptic fixes (CONTRACT_CHANGES "N9 review fixes"): Swift holds the off switch (`updateSetEnabled`) and a
+    request floor (1/min, 10/h); redirects only on api.github.com; `RIG_UPDATE_FEED` stat'ed, Release builds only
+    with the `RigUpdateFeedAllowed` default; the first launch holds its check 5 minutes. Open: S1, the release
+    workflow publishes non-latest 2.x releases as pre-releases, which the check skips.
   - Swift unbuilt until CI mac-check.
 
 ### N6: GarageBand / Logic importer (5.0 d)
