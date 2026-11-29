@@ -531,7 +531,7 @@ export function mountShell(root, ctx) {
     tierBadge.dataset.tier = live ? tier : '';
     tierBadge.hidden = !live;
     lockBadge.hidden = !(live && locked);
-    // D52: below full access a locked Mac takes PANIC only; D54 (Ryan 2026-11-29): Charts & notes keeps its charts and
+    // D52: below full access a locked Mac takes PANIC only; D55 (Ryan 2026-11-29): Charts & notes keeps its charts and
     // notes there
     lockBadge.textContent = (c && c.screenLocked && !c.locked ? 'Mac screen locked' : 'Mac locked')
       + (tier === 'trusted' ? '' : tier === 'charts' ? ' · charts, notes and PANIC' : ' · PANIC only');

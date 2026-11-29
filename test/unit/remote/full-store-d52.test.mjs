@@ -112,7 +112,7 @@ test('a chart write the Mac holds: the mirror shows the Mac’s chart again and 
   assert.deepEqual(r.heldFor, [id, id, other]);
 });
 
-test('D54 (Ryan 2026-11-29): under either of the Mac’s Locks the Charts & notes level still writes charts and notes '
+test('D55 (Ryan 2026-11-29): under either of the Mac’s Locks the Charts & notes level still writes charts and notes '
   + '(its views see no Lock; the Mac’s gate decides); everything else stays refused; control writes nothing',
   () => {
     const { mac, id } = withChart();
@@ -137,7 +137,7 @@ test('D54 (Ryan 2026-11-29): under either of the Mac’s Locks the Charts & note
     assert.equal(r.refusals.at(-1)[0], 'not-trusted');
   });
 
-test('D54: chartHistory / notesHistory from a remote go to the Mac as they are (no run on the mirror); the Charts & '
+test('D55: chartHistory / notesHistory from a remote go to the Mac as they are (no run on the mirror); the Charts & '
   + 'notes level may send them, under Lock too; a held one tells the shell; a refusal says why', async () => {
   const { mac, id } = withChart();
   mac.setChart(id, { v: 1, text: 'two' });

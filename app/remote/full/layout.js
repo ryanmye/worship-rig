@@ -75,7 +75,7 @@ export const CONTROL_HIDDEN = Object.freeze([
 /** Control only: Add a chart (the Charts & notes level keeps it). */
 // switch-on review S4: and the chart header's "Add a chart…" / "Edit chart…" (Control can't write a chart, and the
 // views' Lock look showed it live-looking and dead, its title saying "Perform lock is on")
-// D54: and the chart's History (its Undo / Redo / Restore are chart writes)
+// D55: and the chart's History (its Undo / Redo / Restore are chart writes)
 export const CONTROL_ONLY_HIDDEN = Object.freeze(['[data-testid="v6-chart-add"]', '[data-testid="v6-chart-edit"]',
   '[data-testid="v6-chart-history"]']);
 /**

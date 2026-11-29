@@ -232,7 +232,7 @@ bool heavyOp(const Message &m) {
 
 bool chartsOp(const Message &m) {
   if (m.kind != Kind::Op) return false;
-  if (m.fn == "setChart" || m.fn == "chartHistory" || m.fn == "notesHistory") return true;  // D54: + history steps
+  if (m.fn == "setChart" || m.fn == "chartHistory" || m.fn == "notesHistory") return true;  // D55: + history steps
   if (m.fn != "set") return false;
   // songs.<id>.chart | songs.<id>.notes, the id as remote-ops.js SEG_RE ([A-Za-z0-9_:-]+), not a reserved name
   const std::string &p = m.path;

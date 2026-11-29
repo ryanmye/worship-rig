@@ -868,7 +868,7 @@ try {
   });
 
   await T('D52: a Charts & notes phone can’t change a fader or open Edit; it writes notes; under the Mac’s Lock it '
-    + 'keeps charts, notes and PANIC (D54, Ryan 2026-11-29), and says so', async () => {
+    + 'keeps charts, notes and PANIC (D55, Ryan 2026-11-29), and says so', async () => {
     await select(chartsPage, 'play');
     const i = firstSlot();
     const fader = chartsPage.locator(`${tid(`v6-strip-${i}`)} input[type="range"]`).first();
@@ -897,7 +897,7 @@ try {
     await until(async () => await visible(chartsPage, tid('rf-lock'))
       && /Mac locked · charts, notes and PANIC/.test(await text('rf-lock', chartsPage)), 3000, 'said');
     try {
-      // D54 (Ryan 2026-11-29): the notes box stays writable under Lock (the Mac's gate decides what it takes)
+      // D55 (Ryan 2026-11-29): the notes box stays writable under Lock (the Mac's gate decides what it takes)
       assert.equal(await chartsPage.getAttribute(tid('rf-notes-text'), 'readonly'), null, 'notes stay writable');
       const g1 = await chartsPage.evaluate(([p, g]) => window.__remote.store.set(p, g),
         [`songs.${id}.patch.slots.${i}.gain`, 0.1]);
@@ -911,7 +911,7 @@ try {
     await until(async () => !(await visible(chartsPage, tid('rf-lock'))), 3000, 'unlocked');
   });
 
-  await T('switch-on review S4, D54: on Charts & notes the chart’s own “Add a chart…” / “Edit chart…” opens the '
+  await T('switch-on review S4, D55: on Charts & notes the chart’s own “Add a chart…” / “Edit chart…” opens the '
     + 'editor, under the Mac’s Lock too (Ryan 2026-11-29)', async () => {
     await select(chartsPage, 'chart');
     await until(() => visible(chartsPage, tid('v6-chart-edit')), 3000, 'the button');
@@ -1075,10 +1075,10 @@ try {
       'on the Mac');
   });
 
-  // ======================================================================== D54: chart history (Ryan 2026-11-29)
+  // ======================================================================== D55: chart history (Ryan 2026-11-29)
   const histTexts = (id) => (mac.store.getSong(id).chartHistory?.list || [])
     .map((e) => (e.chart ? e.chart.text : null));
-  await T('D54: a helper’s chart edit is a version with their name; the Mac undoes it, then redoes it', async () => {
+  await T('D55: a helper’s chart edit is a version with their name; the Mac undoes it, then redoes it', async () => {
     const id = curId();
     const nameOf = async (p) => {
       const dev = await p.evaluate(() => window.__remote.transport.device);
@@ -1102,7 +1102,7 @@ try {
     await until(() => visible(chartsPage, tid('v6-chart-history')), 3000, 'History on the helper’s phone');
   });
 
-  await T('D54: a full-access phone restores an old version under the Mac’s Lock (History › a version › Restore): a '
+  await T('D55: a full-access phone restores an old version under the Mac’s Lock (History › a version › Restore): a '
     + 'new version, its name; held on the playing song as any chart write', async () => {
     const id = curId();
     await select(page, 'chart');
@@ -1129,7 +1129,7 @@ try {
     }
   });
 
-  await T('D54 (Ryan 2026-11-29): a Charts & notes phone under the Mac’s Lock: its chart editor, Save and History stay '
+  await T('D55 (Ryan 2026-11-29): a Charts & notes phone under the Mac’s Lock: its chart editor, Save and History stay '
     + 'on; the chart is saved (the server’s gate permitting)', async () => {
     const id = curId();
     mac.store.set('settings.performLock', true);
@@ -1145,7 +1145,7 @@ try {
         return /locked/.test(t || '') ? 'locked' : null;
       }, 4000, 'held, or refused by the Mac');
       if (out === 'locked') {
-        skip('D54: a Charts & notes chart write under Lock', 'the Mac’s gate still refuses it (`locked`): the server '
+        skip('D55: a Charts & notes chart write under Lock', 'the Mac’s gate still refuses it (`locked`): the server '
           + 'agent’s lane-switchon-a-fix changes remote_v2 gate / remote-ops tierError; the page side is ready');
         await chartsPage.click(tid('v6-ce-cancel'));
         return;

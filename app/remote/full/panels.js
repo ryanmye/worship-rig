@@ -36,7 +36,7 @@ export function mountPanels(o) {
   const { shell, store, controller } = o;
   const offs = [];
   const trusted = () => o.tier() === 'trusted';
-  /** D52: notes are the Charts & notes level's too; D54 (Ryan 2026-11-29): under the Mac's Lock as well. */
+  /** D52: notes are the Charts & notes level's too; D55 (Ryan 2026-11-29): under the Mac's Lock as well. */
   const notesOk = () => trusted() || o.tier() === 'charts';
   const needTrust = (what) => {
     shell.needAccess(what); // switch-on review B1: with an Ask button

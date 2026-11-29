@@ -34,7 +34,7 @@ const SECTIONS = Object.freeze([
  * @param {{store:object, toast?:Function}} ctx
  * @param {string} songId
  * @param {{host:HTMLElement, mode:() => 'hear'|'play', onClose?:() => void, opener?:Element|null,
- *   onHistory?:() => void}} o  onHistory (D54): a History… button that opens the chart's versions
+ *   onHistory?:() => void}} o  onHistory (D55): a History… button that opens the chart's versions
  *   host: inside the v6 view (its styles are scoped under .v6); opener: focus goes back to it on close
  * @returns {{el:HTMLElement, close():void, state():object}}
  */
@@ -88,7 +88,7 @@ export function openChartEditor(ctx, songId, o) {
   const removeBtn = h('button.btn.ghost.warn.v6-ce-remove', { type: 'button', text: 'Remove chart',
     'data-testid': 'v6-ce-remove', hidden: !had });
   const cancelBtn = h('button.btn.ghost', { type: 'button', text: 'Cancel', 'data-testid': 'v6-ce-cancel' });
-  // D54: the chart's versions (o.onHistory: chart.js opens History; the editor closes first, never with unsaved text)
+  // D55: the chart's versions (o.onHistory: chart.js opens History; the editor closes first, never with unsaved text)
   const hist0 = s0 && s0.chartHistory;
   const histBtn = h('button.btn.ghost.v6-ce-hist', { type: 'button', text: 'History…', 'data-testid': 'v6-ce-history',
     hidden: !(o.onHistory && hist0 && Array.isArray(hist0.list) && hist0.list.length > 1) });

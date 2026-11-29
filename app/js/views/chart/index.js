@@ -79,7 +79,7 @@ export function mountChartView(ctx, mounts) {
   const pageDown = btn('', '▼', { 'aria-label': 'Scroll down', 'data-testid': 'chart-page-down' });
   const addBtn = btn('', 'Add chart…', { 'data-testid': 'chart-add' });
   const removeBtn = btn('', 'Remove', { 'data-testid': 'chart-remove' });
-  // D54: the chart's versions (history.js), once the song has more than one; loaded on first use
+  // D55: the chart's versions (history.js), once the song has more than one; loaded on first use
   // (in the DOM only then, so today's page with no history is the DOM it was: ui-v6's flag-off purity)
   const histBtn = btn('', 'History', { 'data-testid': 'chart-history-open',
     title: 'Undo, redo or restore an earlier version of this chart' });
@@ -148,7 +148,7 @@ export function mountChartView(ctx, mounts) {
     removeBtn.hidden = !has;
     removeBtn.disabled = locked();
     setText(removeBtn, removeArmed ? 'Remove? Tap again' : 'Remove');
-    const hist = s && s.chartHistory; // D54 (history.js hasHistory, inline: that module loads on use)
+    const hist = s && s.chartHistory; // D55 (history.js hasHistory, inline: that module loads on use)
     const showHist = !!(hist && Array.isArray(hist.list) && hist.list.length > 1);
     if (showHist && !histBtn.isConnected) removeBtn.after(histBtn);
     else if (!showHist && histBtn.isConnected) histBtn.remove();
@@ -215,7 +215,7 @@ export function mountChartView(ctx, mounts) {
   // a keyboard-opened dialog gives focus back on close; a tapped one doesn't (a focused button would hold off Space =
   // sustain and Esc = Panic, main.js)
   d.listen(addBtn, 'click', (e) => openImport(e.detail === 0 ? addBtn : null));
-  // D54: History (Undo / Redo / Restore), loaded on first use
+  // D55: History (Undo / Redo / Restore), loaded on first use
   let historyDlg = null;
   async function openHistory(opener = null) {
     const s = song();
@@ -272,7 +272,7 @@ export function mountChartView(ctx, mounts) {
     open: () => setOpen(true),
     close: () => setOpen(false),
     openImport: () => openImport(),
-    /** D54: the chart's History. */
+    /** D55: the chart's History. */
     openHistory: () => openHistory(),
     /** Test/debug: what the panel shows. */
     state() {

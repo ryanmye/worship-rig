@@ -112,7 +112,7 @@ export function mountChartV6(ctx, mounts) {
     setPlacement,
     closeStage,
     openEdit,
-    openHistory: (opener) => openHistory(opener), // D54 (hoisted function below)
+    openHistory: (opener) => openHistory(opener), // D55 (hoisted function below)
   };
   // Heard / Hands and the speed are one setting for both places: the other panel (if any) follows on its next render
 
@@ -225,12 +225,12 @@ export function mountChartV6(ctx, mounts) {
     if (editor || destroyed || locked() || store.currentSong()?.id !== s.id) return editor;
     editor = openChartEditor(ctx, s.id, {
       host: v.host, mode: () => prefs.mode, opener, onClose: () => (editor = null),
-      onHistory: () => openHistory(), // D54
+      onHistory: () => openHistory(), // D55
     });
     return editor;
   }
 
-  // ---------------------------------------------------------------- D54: History (dialog, loaded on first use)
+  // ---------------------------------------------------------------- D55: History (dialog, loaded on first use)
   let history = null;
   let historyPending = null;
   async function openHistory(opener = null) {
@@ -305,7 +305,7 @@ export function mountChartV6(ctx, mounts) {
     setPlacement,
     closeStage,
     openEdit: () => openEdit(),
-    /** D54: the chart's History (Undo / Redo / Restore). */
+    /** D55: the chart's History (Undo / Redo / Restore). */
     openHistory: (opener) => openHistory(opener),
     get history() {
       return history;

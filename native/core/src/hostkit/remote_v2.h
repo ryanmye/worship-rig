@@ -133,7 +133,7 @@ Message parseMessage(std::string_view payload);
 std::optional<std::string> gate(Tier tier, const Message &m, bool locked);
 /**
  * D52: what the charts level may write: `set` of `songs.<id>.chart` or `songs.<id>.notes` (exactly; the chart is
- * written whole) and the setChart helper; D54: and chartHistory / notesHistory (undo, redo, restore). Mirrors
+ * written whole) and the setChart helper; D55: and chartHistory / notesHistory (undo, redo, restore). Mirrors
  * remote-ops.js chartsOpError (a node test compares them).
  */
 bool chartsOp(const Message &m);

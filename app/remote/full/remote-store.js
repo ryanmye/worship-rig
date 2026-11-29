@@ -58,7 +58,7 @@ export const READ_METHODS = Object.freeze(['get', 'onInfo', 'onNotice', 'keptLib
 /** Mutating methods a remote never runs (Mac-only rows, nav without the controller, the mirror's own plumbing). */
 export const REFUSED_METHODS = Object.freeze([...new Set([...MAC_ONLY_HELPERS, 'withIds', 'applyMirror', 'next',
   'prev', 'selectSongId', 'addPackSong', 'startTrial', 'endTrial', 'rememberMachineMarker',
-  'withAuthor'])]); // D54: the Mac names a remote's versions itself (remote-host)
+  'withAuthor'])]); // D55: the Mac names a remote's versions itself (remote-host)
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -135,7 +135,7 @@ const failValue = (name, err) => {
 export function createRemoteStore(o) {
   /**
    * D52: either of the Mac's Locks (Perform Lock or the screen Lock, ctl `locked` / `screenLocked` through
-   * o.macLocked), for the header's badge and the shell; before any ctl it is the mirror's performLock. D54 (Ryan
+   * o.macLocked), for the header's badge and the shell; before any ctl it is the mirror's performLock. D55 (Ryan
    * 2026-11-29): it no longer stops the Charts & notes level's chart and notes writes (the Mac's gate decides).
    */
   const macLocked = () => {
@@ -220,7 +220,7 @@ export function createRemoteStore(o) {
   function view(st) {
     if (!st || !st.settings) return st;
     const t = tier || known;
-    // D52, D54 (Ryan 2026-11-29): the Charts & notes level writes charts and notes under Lock too, so its views see
+    // D52, D55 (Ryan 2026-11-29): the Charts & notes level writes charts and notes under Lock too, so its views see
     // no Lock (the chart editor, Save, Undo, Redo stay on); layout.js keeps everything else view-only, the header says
     // the Mac is locked. Before a tier, the Mac's.
     const want = t === 'trusted' || t === 'charts' ? false : t === 'control' ? true : !!st.settings.performLock;
@@ -506,7 +506,7 @@ export function createRemoteStore(o) {
     return true;
   }
   /**
-   * D54: an undo / redo / restore goes to the Mac as it is (no run on the mirror first): the Mac's patch brings the
+   * D55: an undo / redo / restore goes to the Mac as it is (no run on the mirror first): the Mac's patch brings the
    * version back and the history moved, or, for the song it plays, the Mac holds it (D52: onChartHeld says so).
    * @returns {{ok:true, changed:false, sent:true}}
    */
@@ -529,7 +529,7 @@ export function createRemoteStore(o) {
   function helper(name, args) {
     const t = tierNow();
     if (!t) return refuse('offline', name) || failValue(name, 'offline');
-    // D52, D54: the Charts & notes level runs the chart helpers (setChart, the history steps), under Lock too (Ryan)
+    // D52, D55: the Charts & notes level runs the chart helpers (setChart, the history steps), under Lock too (Ryan)
     if (t !== 'trusted' && !(t === 'charts' && CHARTS_HELPERS.includes(name))) {
       return refuse('not-trusted', name) || failValue(name, 'not-trusted');
     }

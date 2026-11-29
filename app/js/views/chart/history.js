@@ -1,11 +1,11 @@
-// D54 (Ryan 2026-11-29): a song's chart history: Undo / Redo / the versions ("<who> · <when>", a preview, Restore this
+// D55 (Ryan 2026-11-29): a song's chart history: Undo / Redo / the versions ("<who> · <when>", a preview, Restore this
 // version). One dialog for the chart views on the Mac (H-v2's views/chart/index.js, v6's chart panel and editor) and
 // on the full remote (the same v6 views over its mirror). It reads song.chartHistory (store.js normalizeHistory) and
 // writes only through store.chartHistory(id, op, n): on the Mac that changes the library at once; on a remote the
 // RemoteStore sends it and the Mac's patch brings the result (a held one, for the song the Mac plays, says so in the
 // remote's own line). Undo / Redo show another version without adding one; Restore adds one, so nothing is lost.
 // The Mac's Perform Lock freezes it here as it freezes chart edits (the views' `performLock`, which a full-access or
-// Charts & notes remote doesn't see: D49, D54).
+// Charts & notes remote doesn't see: D49, D55).
 import { h, setText } from '../components/util.js';
 import { openOverlay } from '../components/overlay.js';
 import { markDialog } from '../_fallback-components.js';

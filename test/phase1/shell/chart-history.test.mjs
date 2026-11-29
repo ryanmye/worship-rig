@@ -1,8 +1,8 @@
-// D54 (Ryan 2026-11-29): a song's chart and notes keep their last versions (song.chartHistory / song.notesHistory,
+// D55 (Ryan 2026-11-29): a song's chart and notes keep their last versions (song.chartHistory / song.notesHistory,
 // optional, absent until the first edit). Undo / Redo move along them without a new version, a save after an Undo is
 // appended (nothing lost), Restore appends a copy; caps by count and size; who (withAuthor, null = this Mac) and when;
 // migrate() idempotent with unknown fields kept; persisted and exported; Revert leaves it alone. CONTRACT_CHANGES
-// "Chart and notes history (D54)".
+// "Chart and notes history (D55)".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

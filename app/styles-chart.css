@@ -75,7 +75,7 @@
 .chv-dlg-foot { display: flex; justify-content: flex-end; gap: 8px; }
 .chv-btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .chv-btn.primary:disabled { opacity: .5; }
-/* D54: the chart's History dialog (views/chart/history.js): the versions newest first beside a preview */
+/* D55: the chart's History dialog (views/chart/history.js): the versions newest first beside a preview */
 .chv-hist { width: min(820px, 96vw); }
 .chv-hist-state { margin: 0; color: var(--muted); font-size: 13px; flex: 1; min-width: 160px; }
 .chv-hist-body { display: grid; grid-template-columns: minmax(180px, 2fr) 3fr; gap: 10px; min-height: 0; }

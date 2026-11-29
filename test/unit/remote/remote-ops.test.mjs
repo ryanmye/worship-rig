@@ -189,7 +189,7 @@ test('D52: tiers in rank order; the charts level writes charts and notes only, u
   assert.deepEqual(TIERS.map(tierRank), [0, 1, 2]);
   assert.equal(tierRank('admin'), -1);
   assert.ok(ERRORS.includes('wrong-pick') && ERRORS.includes('not-allowed'));
-  assert.deepEqual([...CHARTS_HELPERS], ['setChart', 'chartHistory', 'notesHistory']); // D54: + the history steps
+  assert.deepEqual([...CHARTS_HELPERS], ['setChart', 'chartHistory', 'notesHistory']); // D55: + the history steps
   assert.deepEqual([...CHARTS_FIELDS], ['chart', 'notes']);
   // the same cases as test_remote_v2.cpp "D52 gate" (remote_v2.cpp chartsOp)
   const ok = [

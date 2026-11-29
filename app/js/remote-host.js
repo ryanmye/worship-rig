@@ -458,7 +458,7 @@ export function createRemoteHost(o) {
     flushPatches();
     attributing = { device: x.by, name: x.name, by: x.by, cause: null };
     try {
-      const by = (fn) => (store.withAuthor ? store.withAuthor(x.name, fn) : fn()); // D54: the version is theirs
+      const by = (fn) => (store.withAuthor ? store.withAuthor(x.name, fn) : fn()); // D55: the version is theirs
       if (x.how === 'set') ok = by(() => store.set(`songs.${songId}.chart`, x.value)) !== false;
       else {
         const r = by(() => store.setChart(songId, x.value));
@@ -536,7 +536,7 @@ export function createRemoteHost(o) {
       if (!a.ok) return null;
       [songId, value] = a.args;
       how = 'setChart';
-    } else if (msg.op === 'chartHistory') { // D54: an undo / redo / restore is a chart write: held as one (a restore)
+    } else if (msg.op === 'chartHistory') { // D55: an undo / redo / restore is a chart write: held as one (a restore)
       const a = checkArgs(HELPERS.chartHistory, msg.args);
       if (!a.ok) return null;
       const t = hasOwn(store.get().songs, a.args[0]) ? historyTarget(store.getSong(a.args[0]), 'chart', a.args[1],
@@ -1084,7 +1084,7 @@ export function createRemoteHost(o) {
       // D52: a chart edit for the playing song is held until that song ends
       const held = msg.t === 'op' ? holdChart(msg, device, name, tier) : null;
       if (held) r = held;
-      else if (msg.t === 'op') { // D54: the chart / notes versions it records are this device's
+      else if (msg.t === 'op') { // D55: the chart / notes versions it records are this device's
         const run = () => (msg.op === 'set' ? runSet(msg) : runHelper(msg));
         r = store.withAuthor ? store.withAuthor(name, run) : run();
       }

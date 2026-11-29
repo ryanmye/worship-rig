@@ -898,7 +898,7 @@ Tier 2 (remote lane, Claude's proposals; each is one line in REMOTE-FULL.md):
   applying by themselves). An `'fsa'` folder is never adopted anywhere (its handle belongs to the Chrome origin).
 - Tests: test/phase2/migration-1x/device-settings.test.mjs "D54 (lane N4)"; CONTRACT_CHANGES "N4: My Pads (native)".
 
-## D54: Chart and notes history, with Undo, Redo and Restore (remote lane; Ryan, 2026-11-29)
+## D55: Chart and notes history, with Undo, Redo and Restore (remote lane; Ryan, 2026-11-29)
 
 - **Ask (Ryan):** chord-chart edits should be revertable, with undo and redo in general, especially for a helper's
   edits from a phone mid-service.

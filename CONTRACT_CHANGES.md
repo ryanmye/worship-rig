@@ -13659,7 +13659,7 @@ note" did while unrouted. (kbd3-skeptic F1: fixed, the unrouted lift now takes i
   and clang++-20 Release; that base is identical to the builder's); ctest g++ Release 122/122 and clang++-20 122/122
   (0 warnings); unit.core3 alone 5/5 (load 0.6-1.6). Not rerun: ASan + UBSan, JS suites (no JS in the lane).
 
-## Chart and notes history (D54)
+## Chart and notes history (D55)
 
 Ryan 2026-11-29 asked for chart edits to be revertable (undo, redo, restore), and for a Charts & notes device to keep
 its chart and notes writes under Lock (the page side here; the gate is the server lane's).
@@ -13719,5 +13719,5 @@ its chart and notes writes under Lock (the page side here; the gate is the serve
   - `full-store-d52.test.mjs` (the Lock case rewritten, plus a history-step case).
   - remote-ops' charts table.
   - `test_remote_v2.cpp`: 20/20 hostkit-remote ctests.
-  - remote-full gains 3 D54 cases, and the two Lock cases are rewritten for Ryan's decision. It is 50/50 with one SKIP
+  - remote-full gains 3 D55 cases, and the two Lock cases are rewritten for Ryan's decision. It is 50/50 with one SKIP
     line: the Charts & notes save under Lock waits for the server's gate change (`locked` today).
