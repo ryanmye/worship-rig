@@ -15,6 +15,8 @@ import {
   resolveThemeId, themeAttrs, THEME_MIRROR_KEY, effectiveThemeId, lightSiblings, LIGHT_AUTO_KEY,
 } from './shared/themes.js';
 import { mirrorShellSettings } from './shell-mirror.js';
+import { starterOffer, starterWrite, MODEL_CAVEAT } from './shared/keyboard-models.js';
+import { sameCurve } from './shared/velocity-cal.js';
 
 const $ = (id) => document.getElementById(id);
 const rig = globalThis.rig || null;
@@ -1000,6 +1002,37 @@ controller.addEventListener('warn', (e) => {
 controller.addEventListener('statechange', (e) => {
   if (e.detail?.state === 'restarted') toast(e.detail.auto ? 'Sound was restarted automatically.' : 'Sound restarted.', 'ok');
 });
+// TOUCH3 (D51): the first time a keyboard whose MIDI name names a model of shared/keyboard-models.js connects (and it
+// plays no curve of its own), one toast offers that model's starter curve. Shown once per device: `modelOffered` is
+// saved with the keyboard when the toast appears, so ignoring it is an answer too (Settings › Your keyboards › Touch…
+// keeps the model menu). Nothing under Perform lock or in a second window: the offer waits for the next connection.
+const modelOffersShown = new Set();
+function offerKeyboardModels() {
+  if (locked() || controller.status?.instance === 'secondary') return;
+  const kbs = store.get().settings.keyboards || {};
+  for (const i of midi.inputs || []) {
+    if (!i || !i.name || i.state === 'disconnected' || i.virtual || modelOffersShown.has(i.name)) continue;
+    const model = starterOffer(i.name, kbs[i.name], i.manufacturer);
+    if (!model) continue;
+    modelOffersShown.add(i.name);
+    store.setKeyboard(i.name, { modelOffered: true });
+    toast(`This looks like a ${model.name}: start from its touch curve?`, 'info', { ms: 20000,
+      action: { label: 'Use its curve', run: () => useStarterCurve(i.name, model) } });
+  }
+}
+function useStarterCurve(name, model) {
+  if (locked()) return;
+  const w = starterWrite((store.get().settings.keyboards || {})[name], model);
+  if (!store.setKeyboard(name, w.apply)) return;
+  toast(`${name} starts from the ${model.name} curve. ${MODEL_CAVEAT}`, 'ok', { ms: 12000, action: { label: 'Undo',
+    run: () => {
+      // only while that curve still plays (a later edit in Settings is not undone from here)
+      const now = (store.get().settings.keyboards || {})[name];
+      if (sameCurve(now?.velocity, w.apply.velocity)) store.setKeyboard(name, w.undo);
+    } } });
+}
+midi.addEventListener('devices', offerKeyboardModels);
+
 controller.addEventListener('pads-restored', (e) => {
   const n = e.detail?.count;
   if (Number.isFinite(n)) toast(`My Pads reconnected: ${n} key${n === 1 ? '' : 's'}.`, 'ok', { ms: 3000 });

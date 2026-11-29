@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
 import { touch2SettingsTests } from './touch2.mjs';
+import { touch3SettingsTests } from './touch3.mjs';
 
 /** Every control in the Settings dialog, tagged once (expando) so the same element can be found again. */
 function inventory(tag) {
@@ -709,6 +710,11 @@ export async function runV6({ browser, createServer, ROOT, SHOTS, results }) {
     // TOUCH2 (D48): the same parts in the v6 Settings, with the colour-blind modes and a Day theme
     await open();
     await touch2SettingsTests({ T, page, ev, until, cat, assert, mode: 'v6', look: true,
+      shot: (name) => page.locator('.st-kbs').screenshot({ path: path.join(OUT, `${name}.png`) }) });
+    await close();
+    // TOUCH3 (D51): starter curves, the first-connection offer and "Shape is on", colour-blind modes and Day
+    await open();
+    await touch3SettingsTests({ T, page, ev, until, cat, assert, mode: 'v6', look: true,
       shot: (name) => page.locator('.st-kbs').screenshot({ path: path.join(OUT, `${name}.png`) }) });
     await close();
 

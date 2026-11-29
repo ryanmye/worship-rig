@@ -27,6 +27,7 @@ import { runMac } from './mac.mjs';
 import { runBridge } from './sound2.mjs';
 import { runV6 } from './v6.mjs';
 import { touch2SettingsTests } from './touch2.mjs';
+import { touch3SettingsTests } from './touch3.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -630,6 +631,9 @@ async function runMode(mode, browser) {
 
     // TOUCH2 (D48): Shape sliders, Fixed, Saved curves, Key balance + Even out (test/phase2/settings/touch2.mjs)
     await touch2SettingsTests({ T, page, ev, until, cat, assert, mode,
+      shot: (name) => page.locator('.st-kbs').screenshot({ path: path.join(SHOTS, `${name}.png`) }) });
+    // TOUCH3 (D51): starter curves for keyboard models, the first-connection offer, "Shape is on" (touch3.mjs)
+    await touch3SettingsTests({ T, page, ev, until, cat, assert, mode,
       shot: (name) => page.locator('.st-kbs').screenshot({ path: path.join(SHOTS, `${name}.png`) }) });
 
     await T('settings: MIDI Learn refuses the sustain pedal with a plain message', async () => {
