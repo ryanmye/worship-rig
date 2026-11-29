@@ -12528,3 +12528,6 @@ numbers, poster, date and setting confirmed): `matchKeyboard` now
   say "Several <brand> models send the name …: pick yours", which isn't true; they now match nothing;
 - compares the name after NFKC and with typographic hyphens / dashes / minus as "-".
 The offer and the guess say "an Arturia KeyLab 88 MkII" (`aModel`). Forum wording in this section is paraphrased.
+Your keyboards no longer lists an unplugged keyboard whose entry holds only `modelOffered` (a guest's keyboard plugged
+in once would have stayed in the list; it's listed again while connected, and the entry still counts toward
+KEYBOARDS_MAX).

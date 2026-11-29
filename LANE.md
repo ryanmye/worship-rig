@@ -125,6 +125,7 @@ in the name.
       setting all match; nothing for another model
 - [x] S1 DAW/control ports matched (KeyLab "… DAW", "MIDIIN2 (…)") → fixed; S2 "KeyLab mkII 88" order → fixed;
       S3 family wording for unknown models of a known brand → fixed; S4 NFKC / dashes → fixed; S5 "a Arturia" → fixed
+- [x] S6 offer-only entries no longer listed while unplugged → fixed
 - [x] CONTRACT_CHANGES: forum quotes paraphrased, skeptic fixes logged
 - [ ] gates: shell-unit, unit, settings, ui-v6, ui-v6-edit, migration-1x
 - [ ] report native/docs/reviews/touch3-skeptic.md
