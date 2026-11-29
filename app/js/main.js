@@ -1630,6 +1630,7 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function') {
   Promise.all([import('./remote-mac.js'), Promise.resolve(rig.getInfo?.()).catch(() => null)]).then(([m, i]) => {
     remoteMac = m.startRemoteMac({
       store, controller, engine, rig, toast, setBanner, changedCount,
+      performRoot: els.perform, // D52: the "Chart updated" chip goes over whichever Perform is mounted
       openRemoteSettings: () => openSettings({ section: 'remote' }),
       baseline: () => ctx.macBaseline ?? null,
       macVersion: typeof i?.version === 'string' ? i.version : undefined,

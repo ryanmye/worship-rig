@@ -11,6 +11,11 @@
 //   ends and remote-host forgets the editor.
 // - A pending Allow request shows a banner (§4.11): under Lock "…: unlock, then Settings › Mac › Remote"; otherwise
 //   "…: Settings › Mac › Remote" with Open. Names go in as text (setBanner renders textContent).
+// - D52: "Allowed by <phone>" toast when info.lastApproval.n moves (a full-access phone approved another), and the
+//   "Chart updated" chip over Perform for a held chart (remote-host's onChartPending): "Chart updated by <name>",
+//   Peek, "Show new chart" (host.applyPendingChart) and "Keep until the song ends" (nothing sent). The chip is one
+//   element in o.performRoot (main.js's #view-perform, which holds either Perform), so neither Perform view is
+//   forked; it hides with Perform (Edit) and never exists while remote-host doesn't (the remote or Full remote off).
 // Timers only, no rAF (a hidden window's rAF stops).
 
 /** The Revert buttons: today's Perform (`revert-song`) and v6's bottom bar (`v6-revert`; remote-mac-skeptic N6: by
@@ -23,6 +28,24 @@ export const QUEUE_MAX = 64;
 /** How soon after a store change the Revert line is checked again (Perform's changed dots settle first). */
 export const LINE_CHECK_MS = 250;
 export const BANNER_ID = 'remote-request';
+/** D52: how much of a held chart the chip's peek shows. */
+export const PEEK_MAX_CHARS = 4000;
+
+/** D52: the toast for a phone's approval (info.lastApproval), or null. @param {object} la */
+export function approvalToast(la) {
+  if (!isObj(la)) return null;
+  const by = cleanName(la.byName) || 'a phone';
+  const who = cleanName(la.name) || 'a device';
+  const what = la.tier === 'charts' ? 'charts & notes' : la.tier === 'trusted' ? 'full access' : null;
+  return what ? `Allowed by ${by}: ${who} has ${what}` : `Allowed by ${by}: ${who}`;
+}
+
+/** D52: the peek's text for a held chart's value (a chart object, or null = the chart removed). */
+export function peekText(value) {
+  if (!isObj(value) || typeof value.text !== 'string') return 'The new chart is empty: Show removes this song’s chart.';
+  const t = value.text;
+  return t.length > PEEK_MAX_CHARS ? `${t.slice(0, PEEK_MAX_CHARS)}\n…` : t;
+}
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -166,6 +189,7 @@ export function startRemoteMac(o) {
   let lineText = '';
   let lineTimer = null;
   let lastSong = store.get().settings.currentSongId;
+  let approvalN = null; // D52: the lastApproval.n already seen (no toast for the first one read)
   let lastLock = !!store.get().settings.performLock;
 
   // ---- remote-host's lifetime
@@ -174,6 +198,14 @@ export function startRemoteMac(o) {
     if (disposed || !isObj(i) || i.error) return;
     info = i;
     renderBanner();
+    // D52: a full-access phone approved another device
+    const la = isObj(i.lastApproval) && Number.isInteger(i.lastApproval.n) ? i.lastApproval : null;
+    if (la && approvalN !== null && la.n > approvalN) {
+      const msg = approvalToast(la);
+      if (msg) toast(msg, 'info', { ms: 6000 });
+    }
+    if (la) approvalN = Math.max(approvalN ?? 0, la.n);
+    else if (approvalN === null) approvalN = 0;
     const w = wants(i);
     if (w === wantOn) return;
     wantOn = w;
@@ -200,6 +232,7 @@ export function startRemoteMac(o) {
         screenLocked: () => !!remote.screenLocked(),
         baseline: baseline || undefined,
         onEdited,
+        onChartPending,
         macVersion: o.macVersion,
       });
       const q = queue;
@@ -220,6 +253,7 @@ export function startRemoteMac(o) {
       }
       host = null;
     }
+    renderChip(); // D52: no host, no chip
     if (baseline) baseline.dispose();
     baseline = null;
     renderLine();
@@ -244,6 +278,76 @@ export function startRemoteMac(o) {
     cleanups.push(remote.onScreenLocked(() => host && host.flush()));
   }
   const ready = Promise.resolve(remote.info()).then(takeInfo, () => {});
+
+  // ---- D52: the "Chart updated" chip
+  const doc2 = doc;
+  let chip = null;
+  let chipPeek = false;
+  const kept = new Set(); // `${songId}\u0000${at}`: "Keep until the song ends" for that held copy
+  function onChartPending() {
+    chipPeek = false;
+    renderChip();
+  }
+  function chipEntry() {
+    if (!host || typeof host.pendingCharts !== 'function') return null;
+    const list = host.pendingCharts();
+    if (!Array.isArray(list) || !list.length) return null;
+    const cur = store.get().settings.currentSongId;
+    const e = list.find((x) => x.songId === cur) || list[0];
+    return kept.has(`${e.songId}\u0000${e.at}`) ? null : e;
+  }
+  function el(tag, cls, text) {
+    const n = doc2.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+  function chipButton(label, testid, run) {
+    const b = el('button', 'btn remote-chip-btn', label);
+    b.type = 'button';
+    b.dataset.testid = testid;
+    b.addEventListener('click', run);
+    return b;
+  }
+  function renderChip() {
+    const root = o.performRoot || null;
+    const e = root && doc2 ? chipEntry() : null;
+    if (!e) {
+      if (chip) chip.remove();
+      chip = null;
+      return;
+    }
+    if (!chip) {
+      chip = el('div', 'remote-chart-chip');
+      chip.dataset.testid = 'chart-chip';
+      chip.setAttribute('role', 'status');
+    }
+    if (chip.parentNode !== root) root.append(chip); // Perform re-rendered its root: back on it
+    const name = cleanName(e.name) || 'a phone';
+    const held = host.pendingChart(e.songId);
+    const line = el('span', 'remote-chip-text', `Chart updated by ${name}`);
+    line.dataset.testid = 'chart-chip-text';
+    const peek = chipButton(chipPeek ? 'Hide' : 'Peek', 'chart-chip-peek', () => {
+      chipPeek = !chipPeek;
+      renderChip();
+    });
+    peek.setAttribute('aria-expanded', String(chipPeek));
+    const show = chipButton('Show new chart', 'chart-chip-show', () => {
+      if (host) host.applyPendingChart(e.songId); // onChartPending('applied') takes the chip away
+      renderChip();
+    });
+    const keep = chipButton('Keep until the song ends', 'chart-chip-keep', () => {
+      kept.add(`${e.songId}\u0000${e.at}`); // still held: it is written when the song ends
+      renderChip();
+    });
+    const parts = [line, peek, show, keep];
+    if (chipPeek) {
+      const pre = el('pre', 'remote-chip-peek', peekText(held ? held.value : null));
+      pre.dataset.testid = 'chart-chip-peek-text';
+      parts.push(pre);
+    }
+    chip.replaceChildren(...parts);
+  }
 
   // ---- "Edited from" (R6)
   function onEdited({ name, songId }) {
@@ -292,6 +396,7 @@ export function startRemoteMac(o) {
       renderBanner();
     }
     if (lineText && lineTimer === null) lineTimer = timers.setTimeout(checkLine, LINE_CHECK_MS);
+    if (chip && o.performRoot && chip.parentNode !== o.performRoot) renderChip(); // D52: Perform swapped
   }));
 
   // ---- the pending-request banner (§4.11)
@@ -313,6 +418,10 @@ export function startRemoteMac(o) {
     },
     get info() {
       return info;
+    },
+    /** D52: the chip element while it shows (tests), else null. */
+    get chartChip() {
+      return chip;
     },
     ready,
     /** Resolves once a pending remote-host load has finished (tests). */

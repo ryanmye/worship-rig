@@ -37,6 +37,20 @@ export class El {
   get children() {
     return this.childNodes.filter((n) => n instanceof El);
   }
+  get parentNode() {
+    return this.parent;
+  }
+  get isConnected() {
+    return !!this.parent;
+  }
+  set className(v) {
+    String(v).split(/\s+/).filter(Boolean).forEach((c) => this.classList.add(c));
+  }
+  /** Out of its parent. */
+  remove() {
+    if (this.parent) this.parent.childNodes = this.parent.childNodes.filter((n) => n !== this);
+    this.parent = null;
+  }
   setAttribute(k, v) {
     this.attrs.set(k, String(v));
     if (k.startsWith('data-')) this.dataset[camel(k.slice(5))] = String(v);
@@ -55,11 +69,15 @@ export class El {
   append(...nodes) {
     for (const n of nodes) {
       const node = n instanceof El || n instanceof Text ? n : new Text(n);
-      if (node instanceof El) node.parent = this;
+      if (node instanceof El) {
+        if (node.parent) node.remove(); // moved, as the DOM does
+        node.parent = this;
+      }
       this.childNodes.push(node);
     }
   }
   replaceChildren(...nodes) {
+    for (const n of this.childNodes) if (n instanceof El) n.parent = null;
     this.childNodes = [];
     this.append(...nodes);
   }

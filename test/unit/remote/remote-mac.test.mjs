@@ -12,6 +12,8 @@ import {
 import * as realHost from '../../../app/js/remote-host.js';
 import { loadShell, plain } from '../native-shell/fake-shell.mjs';
 import { tick } from '../../phase1/shell/helpers.mjs';
+import { El } from './mini-dom.mjs';
+import { approvalToast, peekText } from '../../../app/js/remote-mac.js';
 
 const ON = { on: true, v2: true, fullRemote: true, screenLocked: false, devices: [], requests: [], basic: [] };
 
@@ -80,6 +82,7 @@ function setup(o = {}) {
   const store = createStore({ storage: memoryStorage(), requestIdle: null, warn: () => {}, autoFlush: false,
     debounceMs: 0 });
   const controller = new EventTarget();
+  if (o.playing) controller.songState = (id) => ({ state: id === o.playing() ? 'playing' : 'idle' }); // D52
   const mod = o.module || fakeHostModule();
   let release = null;
   const gate = o.slowLoad ? new Promise((r) => (release = r)) : null;
@@ -87,11 +90,13 @@ function setup(o = {}) {
   const toasts = [];
   const banners = [];
   const { doc, btn } = fakeDoc();
+  doc.createElement = (t) => new El(t); // D52: the chip
+  const performRoot = new El('div');
   const ck = clock();
   let changed = o.changed ?? 1;
   const opened = [];
   const rm = startRemoteMac({
-    store, controller, rig: shell.win.rig, doc, timers: ck.timers,
+    store, controller, rig: shell.win.rig, doc, timers: ck.timers, performRoot,
     toast: (m, k, x) => toasts.push([m, k, x && x.ms]),
     setBanner: (id, b) => banners.push([id, b && { ...b, actions: (b.actions || []).map((a) => a.label) }]),
     openRemoteSettings: () => opened.push('remote'),
@@ -108,7 +113,7 @@ function setup(o = {}) {
     shell.win.__rigShell.remoteInfo(JSON.stringify(i));
   };
   return {
-    shell, store, controller, mod, rm, toasts, banners, btn, doc, ck, push, opened,
+    shell, store, controller, mod, rm, toasts, banners, btn, doc, ck, push, opened, performRoot,
     loads: () => loads, release: () => release && release(), setChanged: (n) => (changed = n),
   };
 }
@@ -336,4 +341,68 @@ test('N5: lateBaseline reads ctx.baseline on each use; a later one is subscribed
   assert.equal(reverted, 1);
   lb.dispose();
   assert.equal(fire, null, 'unsubscribed');
+});
+
+// ---- D52
+
+test('D52: "Allowed by <phone>" toasts when lastApproval.n moves (not for the one already there at start)',
+  async () => {
+    const la = (n, extra = {}) => ({ ...ON, lastApproval: { n, device: 'd3', name: 'Guest', tier: 'charts', by: 'd1',
+      byName: 'Ryan’s iPhone', ...extra } });
+    const s = setup({ info: la(2) });
+    await s.rm.ready;
+    assert.equal(s.toasts.length, 0, 'the approval before this page loaded is not news');
+    s.push(la(2));
+    assert.equal(s.toasts.length, 0);
+    s.push(la(3, { name: 'Laptop', tier: 'trusted' }));
+    assert.deepEqual(s.toasts.at(-1), ['Allowed by Ryan’s iPhone: Laptop has full access', 'info', 6000]);
+    assert.equal(approvalToast({ n: 1, name: 'G', tier: 'charts', byName: '' }),
+      'Allowed by a phone: G has charts & notes');
+    s.rm.dispose();
+  });
+
+test('D52: the "Chart updated" chip: held chart of the playing song, Peek, Keep, Show (applyPendingChart); none '
+  + 'without a host', async () => {
+  const s = setup({ info: ON, module: realHost, playing: () => s.store.get().settings.currentSongId });
+  await s.rm.ready;
+  await s.rm.loaded();
+  const id = s.store.get().settings.currentSongId;
+  const before = JSON.stringify(s.store.get().songs[id].chart ?? null);
+  s.shell.win.__rigShell.remoteTiers('{"d7":"charts"}');
+  v2(s, { device: 'd7', tier: 'charts', name: 'Guest <b>', now: 'charts' }, { t: 'op', id: 'h1', op: 'setChart',
+    args: [id, { text: '[C]Amazing [G]grace', format: 'chordpro' }] });
+  await tick();
+  await tick();
+  assert.equal(JSON.stringify(s.store.get().songs[id].chart ?? null), before, 'held: the Mac keeps its chart');
+  const chip = s.rm.chartChip;
+  assert.ok(chip, 'the chip shows');
+  assert.equal(chip.parentNode, s.performRoot, 'over Perform');
+  const q = (t) => chip.querySelector(`[data-testid="${t}"]`);
+  assert.equal(q('chart-chip-text').textContent, 'Chart updated by Guest <b>', 'the name as text');
+  q('chart-chip-peek').click();
+  assert.equal(s.rm.chartChip.querySelector('[data-testid="chart-chip-peek-text"]').textContent,
+    '[C]Amazing [G]grace');
+  q('chart-chip-keep').click();
+  assert.equal(s.rm.chartChip, null, 'Keep: the chip goes, the chart stays held');
+  assert.equal(s.rm.host.pendingCharts().length, 1);
+  // a newer edit is a new held copy: the chip comes back; Show writes it at once
+  v2(s, { device: 'd7', tier: 'charts', name: 'Guest <b>', now: 'charts' }, { t: 'op', id: 'h2', op: 'setChart',
+    args: [id, { text: '[D]Amazing [A]grace', format: 'chordpro' }] });
+  await tick();
+  await tick();
+  assert.ok(s.rm.chartChip);
+  s.rm.chartChip.querySelector('[data-testid="chart-chip-show"]').click();
+  assert.equal(s.store.get().songs[id].chart.text, '[D]Amazing [A]grace');
+  assert.equal(s.rm.chartChip, null);
+  assert.equal(peekText(null), 'The new chart is empty: Show removes this song’s chart.');
+  // remote off: the host goes, and with it any chip
+  v2(s, { device: 'd7', tier: 'charts', name: 'Guest', now: 'charts' }, { t: 'op', id: 'h3', op: 'setChart',
+    args: [id, { text: 'x', format: 'chordpro' }] });
+  await tick();
+  await tick();
+  assert.ok(s.rm.chartChip);
+  s.push({ on: false });
+  assert.equal(s.rm.chartChip, null);
+  assert.equal(s.performRoot.children.length, 0);
+  s.rm.dispose();
 });
