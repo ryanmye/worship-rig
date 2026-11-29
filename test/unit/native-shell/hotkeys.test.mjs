@@ -371,7 +371,8 @@ test('n8-skeptic N1–N4: a bad swap lets go; no handler, no keys; one combinati
     // the compile fallbacks taken up front (n8-skeptic risks 1, 2, 4)
     assert.match(RH, /\nprivate func rigHotkeysCarbonHandler\(_ next: EventHandlerCallRef\?, _ event: EventRef\?,/);
     assert.match(RH, /InstallEventHandler\(GetEventDispatcherTarget\(\), rigHotkeysCarbonHandler, 1, &spec, nil,/);
-    assert.match(RH, /ByteCount\(MemoryLayout<EventHotKeyID>\.size\)/);
+    // CI 23ccee3 (97c4095): ByteCount isn't in scope through Carbon.HIToolbox; the buffer size is a plain Int
+    assert.match(RH, /let size: Int = MemoryLayout<EventHotKeyID>\.size/);
     assert.ok(!/EventHandlerUPP = \{/.test(RH), 'no closure literal as the C pointer');
     const cases = /let cases: \[\(String, Combo\?\)\] = \[([\s\S]*?)\n {8}\]/.exec(RH)[1];
     assert.ok(!/\|/.test(cases), 'no | expressions inside the table');
