@@ -46,6 +46,7 @@ const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
  * @param {() => ('control'|'trusted'|null)} o.tier
  * @param {object} o.store the RemoteStore (scenes.view reads songs; the baseline is taken against it)
  * @param {(error:string, what:string) => void} [o.onRefuse]
+ * @param {{slotLevel(i:number):object|null}} [o.meters] meters.js's feed (§9 step 9)
  * @returns {object} the controller
  */
 export function createRemoteController(o) {
@@ -244,7 +245,8 @@ export function createRemoteController(o) {
     patchPacks: () => null,
     bankSong: () => null,
     lastBackupAt: () => null,
-    slotLevel: () => null, // the meter feed is §9 step 9
+    // §9 step 9: a strip's level from the Mac's `m` frames (meters.js); null with no feed, no frame, or a stale one
+    slotLevel: (i) => (o.meters ? o.meters.slotLevel(i) : null),
     perform: Object.freeze({ noteOn() {}, noteOff() {}, sustain() {}, bend() {}, wheel() {}, nudgeWheel() {},
       expression() {}, releaseAll() {} }), // §3.1, §3.2: no notes, wheels or bend from a remote
     on(type, cb) {

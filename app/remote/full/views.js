@@ -17,6 +17,8 @@ import { mountPerformV6 } from '../../js/views/v6/perform.js';
 import { mountEditV6 } from '../../js/views/v6/edit/edit.js';
 import { mountChartV6 } from '../../js/views/v6/chart/chart.js';
 import { readStoredPrefs, writeStoredPrefs } from '../../js/views/chart/core.js';
+import { meter } from '../../js/views/components/meter.js';
+import { meterClockStats, wakeMeters } from '../../js/views/components/meterClock.js';
 import { VIEW_CSS } from './view-css.js';
 
 export { VIEW_CSS };
@@ -208,8 +210,20 @@ export async function mountViews(els, o) {
   const offChart = store.subscribe((st) => applyChart(st));
   applyView(store.get().settings.view === 'edit' && trusted() ? 'edit' : 'perform');
 
+  // §9 step 9: the Mac's output level in the remote's play bar (the Mac shows it in main.js's top bar, which the
+  // remote does not mount): the same stereo meter over engine.analyserL/R, fed by meters.js
+  const outMeter = meter({ engine, label: 'Mac output level', compact: true });
   return {
     ctx,
+    outMeter,
+    /** meters.js's hooks over the views' shared meter loop: what is on screen, and waking the sleeping ones. */
+    meters: {
+      visible() {
+        const s = meterClockStats();
+        return { level: s.level.visible > 0, meter: s.visible - s.level.visible > 0 };
+      },
+      wake: wakeMeters,
+    },
     get perform() {
       return perform;
     },
@@ -232,6 +246,7 @@ export async function mountViews(els, o) {
     },
     destroy() {
       offChart();
+      outMeter.destroy?.();
       chart?.destroy();
       edit?.destroy?.();
       perform?.destroy();

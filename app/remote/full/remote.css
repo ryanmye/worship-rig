@@ -45,6 +45,13 @@ body {
 .rf-body { grid-area: body; position: relative; min-width: 0; min-height: 0; overflow: hidden; display: flex;
   flex-direction: column; }
 .rf-status { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+/* §9 step 9: the Mac's output meter, with the stage only: Play, and beside a side module on a tablet or laptop (a
+   phone's side module replaces the stage); display:none reads nothing (meterClock) */
+.rf-out-meter { display: inline-flex; width: 72px; flex: none; }
+.rf-out-meter[hidden], .rf:not([data-place="play"]):not([data-place="side"]) .rf-out-meter,
+.rf[data-layout="phone"]:not([data-place="play"]) .rf-out-meter { display: none; }
+.rf-out-meter .meter { gap: 2px; }
+.rf-out-meter .meter-bar { height: 5px; }
 .rf-conn { color: var(--rf-dim); font-size: 14px; }
 .rf-conn[data-state="live"] { color: var(--rf-text); }
 .rf-tier {

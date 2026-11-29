@@ -105,6 +105,9 @@ export function mountShell(root, ctx) {
   const tierBadge = h('button.rf-tier', { type: 'button', 'data-testid': 'rf-tier',
     title: 'This device’s access: tap for the Device panel',
     onclick: () => root.dispatchEvent(new CustomEvent('rf-module', { detail: { id: 'device' } })) });
+  // §9 step 9: the Mac's output meter (views.js outMeter, mounted with the views), on Play in every layout (the Mac
+  // shows it in main.js's top bar, which the remote does not mount); hidden, it reads nothing (meterClock)
+  const outMeterSlot = h('span.rf-out-meter', { 'data-testid': 'rf-out-meter', hidden: true });
   const lockBadge = h('span.rf-lock', { 'data-testid': 'rf-lock', text: 'Mac locked', hidden: true });
   const editedTop = h('span.rf-edited-top', { 'data-testid': 'rf-edited-top', hidden: true });
   // §4.3 Lock overlay: a trusted device's views see no Lock; the header carries the Mac's real one, and its button
@@ -115,7 +118,7 @@ export function mountShell(root, ctx) {
     onclick: () => controller.panic(),
   });
   const header = h('header.rf-header', { 'data-testid': 'rf-header' },
-    h('div.rf-status', {}, conn, tierBadge, lockBadge, editedTop), lockBtn, panic);
+    h('div.rf-status', {}, conn, tierBadge, lockBadge, editedTop, outMeterSlot), lockBtn, panic);
 
   // ---- pairing
   const code = h('input.rf-code', {
@@ -628,6 +631,11 @@ export function mountShell(root, ctx) {
 
   return {
     el, render, refused, note, toast, setRequests, chartHeld, tierEnded,
+    /** §9 step 9: put the views' output meter in the play bar (once the views mounted). @param {HTMLElement} m */
+    setOutMeter(m) {
+      outMeterSlot.replaceChildren(m);
+      outMeterSlot.hidden = !m;
+    },
     els: { perform, edit: editEl, views, body, stage, header, panels, device: mainCard },
     /** Run `fn` after every render (layout.js, panels.js). @returns {Function} off */
     onRender(fn) {

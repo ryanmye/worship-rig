@@ -7,21 +7,23 @@
 //   from the ctl later).
 // - getEqResponse, getSlotPlayRange, eqAudition, auditionNote, slotAnalysers, reloadManifests: absent, so views that
 //   feature-detect them (eq-keyboard computes its curve and greyed zones from the store) do without.
-// - analyserL / analyserR / ctx / slotLevel (the meter + spectrum feed) come with §9 step 9: absent until then, as on
-//   an engine without analysers.
+// - analyserL / analyserR / ctx (§9 step 9): meters.js's facades over the Mac's `m` frames, when createRemoteEngine
+//   is given the feed (meter.js and eq-keyboard read them as on the native Mac; the spectrum is full access's only).
+//   slotLevel stays off the engine: views read controller.slotLevel (remote-controller.js, from the same feed).
 // Pure (no DOM, no Web Audio).
 
 /** Engine members a remote page never has (views must feature-detect them): §4.5. */
 export const ABSENT = Object.freeze(['getEqResponse', 'getSlotPlayRange', 'eqAudition', 'auditionNote',
-  'slotAnalysers', 'reloadManifests', 'analyserL', 'analyserR', 'ctx', 'slotLevel']);
+  'slotAnalysers', 'reloadManifests', 'slotLevel']);
 
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
 /**
+ * @param {{meters?:{analyserL:object, analyserR:object, ctx:object}}} [o] meters: meters.js's feed (§9 step 9)
  * @returns {EventTarget & {listInstruments:Function, setInstruments:Function, getRuntimeState:Function,
  *   wheelValues:Function, getParam:Function, drone:object, ready:boolean, remote:true}}
  */
-export function createRemoteEngine() {
+export function createRemoteEngine(o = {}) {
   const e = new EventTarget();
   let inst = [];
   Object.assign(e, {
@@ -49,5 +51,10 @@ export function createRemoteEngine() {
     getParam: () => null,
     drone: Object.freeze({ cfg: Object.freeze({ mode: null }) }),
   });
+  if (o.meters) {
+    e.analyserL = o.meters.analyserL;
+    e.analyserR = o.meters.analyserR;
+    e.ctx = o.meters.ctx;
+  }
   return e;
 }

@@ -10,6 +10,7 @@ import { createTransport, armQrCode } from './transport.js';
 import { createRemoteStore } from './remote-store.js';
 import { createRemoteController } from './remote-controller.js';
 import { createRemoteEngine } from './remote-engine.js';
+import { createMeterFeed } from './meters.js';
 import { mountShell } from './shell.js';
 import { mountLayout } from './layout.js';
 import { mountPanels, NAME_KEY } from './panels.js';
@@ -43,11 +44,19 @@ let layout = null;
 let views = null;
 let viewsPending = null;
 const refuse = (error, what, detail) => shell?.refused(error, what, detail);
-const engine = createRemoteEngine();
 // the store and the controller reach the Mac through the transport (created below; they only call it later)
 let transport = null;
 const request = (msg) => transport.request(msg);
 const tier = () => (transport && transport.state === 'live' ? transport.tier : null);
+// §9 step 9: the meter + spectrum feed; what the views read is what this device subscribes to
+const meters = createMeterFeed({
+  send: (msg) => transport && transport.state === 'live' && transport.send(msg),
+  tier,
+  visible: () => (views && views.meters ? views.meters.visible() : { level: false, meter: false }),
+  hidden: () => document.visibilityState === 'hidden',
+  wake: () => views?.meters?.wake(),
+});
+const engine = createRemoteEngine({ meters });
 /**
  * D34 for a Control device in the views' own words (steps 6–7): the v6 Drone module's ON tile writes the current
  * song's `drone.mode` ('off' or a source); for Control that is the page command droneOff / droneOn (a set, never a
@@ -74,7 +83,7 @@ function onProgress(p) {
 const store = createRemoteStore({ request, tier, onRefuse: refuse, warn: (m) => console.warn(`[remote] ${m}`),
   controlWrite, onProgress, onChartHeld: (songId) => shell?.chartHeld(songId),
   macLocked: () => (controller.ctl ? !!(controller.ctl.locked || controller.ctl.screenLocked) : null) });
-const controller = createRemoteController({ request, tier, store, onRefuse: refuse });
+const controller = createRemoteController({ request, tier, store, onRefuse: refuse, meters });
 
 function onMessage(m) {
   switch (m.t) {
@@ -95,6 +104,9 @@ function onMessage(m) {
     case 'ev':
       controller.onEv(m);
       break;
+    case 'm': // §9 step 9: levels (and, for full access, the spectrum); no render, the meters draw themselves
+      meters.onMeters(m);
+      return;
     case 'requests': // D52: the requests a full-access phone may answer (sent again whenever the list changes)
       shell?.setRequests(m.list);
       break;
@@ -194,6 +206,7 @@ function loadViews() {
     phone: layout.layout === 'phone',
   })).then((v) => {
     views = v;
+    if (v.outMeter) shell.setOutMeter(v.outMeter.el);
     layout.attach(v);
     shell.render();
     try {
@@ -238,6 +251,7 @@ transport = createTransport({
   onMessage,
 });
 const syncTier = () => {
+  meters.onTier();
   store.setTier(tier());
   controller.onTier();
   views?.onTier();
@@ -246,6 +260,7 @@ const syncTier = () => {
 };
 watchBuild();
 transport.addEventListener('welcome', syncTier);
+transport.addEventListener('welcome', () => meters.onWelcome()); // a new socket: the Mac forgot the sub
 transport.addEventListener('tier', syncTier);
 // D52 round 7: a lowering with a reason (approver-ended / approvals-off / expired) says why
 transport.addEventListener('tier', (e) => {
@@ -269,11 +284,12 @@ document.addEventListener('visibilitychange', () => {
   // views review B1: a live socket is pinged, not dropped; only a dead one reconnects (transport.check)
   if (document.visibilityState === 'visible') transport.check();
   else store.flushOut();
+  meters.onHidden(); // §9 step 9: hidden, no meters (sent at once); visible, the ones on screen again
 });
 
 // test and debug hook (as the Mac page's __rig)
 globalThis.__remote = {
-  store, controller, engine, transport, layout, panels, theme, spy: SPY, build: BUILD,
+  store, controller, engine, transport, layout, panels, theme, meters, spy: SPY, build: BUILD,
   get shell() {
     return shell;
   },
