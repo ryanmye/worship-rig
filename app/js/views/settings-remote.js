@@ -22,6 +22,10 @@
 export const REMOTE_HINT = 'Phones on this Wi-Fi can open a page that shows the song and snapshot, steps them, '
   + 'switches the drone and has PANIC. Nothing else. Lock blocks everything but PANIC.';
 
+/** D52, under "Phones can approve requests". */
+export const PHONES_APPROVE_HINT = 'A phone with full access that you allowed here can allow other phones (with the '
+  + 'number check) and show the pairing code. Phones it allows can’t allow others, and lose access when it does.';
+
 /** What Full remote adds (D49), under its switch. */
 export const FULL_REMOTE_HINT = 'Phones and laptops get the whole app. A paired phone can still only do what the '
   + 'basic remote does; one you allow here gets full access: it can edit everything, also while Lock is on or the '
@@ -53,8 +57,18 @@ export function requestCards(info) {
   return info.requests.filter((r) => isObj(r) && isId(r.device) && isCheck(r.check)).map((r) => ({
     device: r.device, name: text(r.name) || 'A device', address: text(r.address, 64), check: r.check,
     sec: Number.isFinite(r.sec) ? Math.max(0, Math.round(r.sec)) : 0,
+    // D52: what it asks for (absent = full, as before) and the server's three numbers (the check among them)
+    scope: r.scope === 'charts' ? 'charts' : 'full',
+    picks: validPicks(r.picks, r.check),
   }));
 }
+/** D52: the server's picks when they are three different two-digit numbers with the check among them, else null. */
+function validPicks(p, check) {
+  if (!Array.isArray(p) || p.length !== 3 || !p.includes(check)) return null;
+  if (!p.every((n) => Number.isInteger(n) && n >= 10 && n <= 99) || new Set(p).size !== 3) return null;
+  return p.slice();
+}
+const TIERS = ['control', 'charts', 'trusted']; // D52 rank order
 
 /**
  * The paired full-remote devices.
@@ -63,11 +77,19 @@ export function requestCards(info) {
  */
 export function deviceRows(info) {
   if (!isObj(info) || !info.on || !Array.isArray(info.devices)) return [];
-  return info.devices.filter((d) => isObj(d) && isId(d.id) && (d.tier === 'control' || d.tier === 'trusted'))
-    .map((d) => ({ id: d.id, name: text(d.name) || 'A device', tier: d.tier, address: text(d.address, 64),
-      pending: isCheck(d.check), lastSeenSec: secs(d.lastSeenSec),
-      trustedSinceSec: d.tier === 'trusted' ? secs(d.trustedSinceSec) : null,
-      trustEndsSec: d.tier === 'trusted' ? secs(d.trustEndsSec) : null }));
+  const list = info.devices.filter((d) => isObj(d) && isId(d.id) && TIERS.includes(d.tier));
+  const nameOf = (id) => {
+    const a = list.find((x) => x.id === id);
+    return a ? text(a.name) || 'a phone' : 'a phone';
+  };
+  return list.map((d) => ({ id: d.id, name: text(d.name) || 'A device', tier: d.tier, address: text(d.address, 64),
+    pending: isCheck(d.check), lastSeenSec: secs(d.lastSeenSec),
+    trustedSinceSec: d.tier !== 'control' ? secs(d.trustedSinceSec) : null,
+    trustEndsSec: d.tier !== 'control' ? secs(d.trustEndsSec) : null,
+    // D52: a pending request's scope, and the phone that allowed it (null: the Mac)
+    scope: isCheck(d.check) ? (d.scope === 'charts' ? 'charts' : 'full') : null,
+    approvedBy: isId(d.approvedBy) ? d.approvedBy : null,
+    approvedByName: isId(d.approvedBy) ? nameOf(d.approvedBy) : null }));
 }
 const secs = (v) => (Number.isFinite(v) && v >= 0 ? Math.round(v) : null);
 
@@ -100,10 +122,12 @@ export function deviceTimes(row, elapsed = 0) {
   const e = Math.max(0, Math.round(elapsed || 0));
   const parts = [];
   if (row.lastSeenSec !== null) parts.push(`last seen ${ago(row.lastSeenSec + e)}`);
-  if (row.tier === 'trusted') {
-    if (row.trustedSinceSec !== null) parts.push(`full access since ${ago(row.trustedSinceSec + e)}`);
+  if (row.tier === 'trusted' || row.tier === 'charts') { // D52: the charts level has the same limits
+    const what = row.tier === 'trusted' ? 'full access' : 'charts & notes';
+    if (row.trustedSinceSec !== null) parts.push(`${what} since ${ago(row.trustedSinceSec + e)}`);
     if (row.trustEndsSec !== null) parts.push(`ends ${inTime(Math.max(0, row.trustEndsSec - e))}`);
   }
+  if (row.approvedByName) parts.push(`allowed by ${row.approvedByName}`);
   return parts.join(' · ');
 }
 
@@ -119,7 +143,10 @@ export function basicRows(info) {
 }
 
 /** "Control" / "Full access" (§4.13's badge words). @param {string} tier */
-export const tierLabel = (tier) => (tier === 'trusted' ? 'Full access' : 'Control');
+export const tierLabel = (tier) => (tier === 'trusted' ? 'Full access' : tier === 'charts' ? 'Charts & notes'
+  : 'Control');
+/** D52: what a request asks for, in words. @param {'charts'|'full'} scope */
+export const scopeWords = (scope) => (scope === 'charts' ? 'charts & notes' : 'full access');
 
 /**
  * The 'pick' variant's three numbers: the check and two others (two digits, like the check), in a random order.
@@ -199,6 +226,12 @@ export function mountRemote(d) {
   const hasFull = typeof rig.remote.setFullRemote === 'function';
   const fullToggle = hasFull ? d.toggle({ label: 'Full remote (beta)', onChange: (v) => setFull(v) }) : null;
   if (fullToggle) fullToggle.el.dataset.testid = 'setting-remote-full';
+  // D52: "Phones can approve requests" (on by default; RigBus keeps it)
+  const hasApprove = hasFull && typeof rig.remote.setPhonesCanApprove === 'function';
+  const approveToggle = hasApprove ? d.toggle({ label: 'Phones can approve requests',
+    onChange: (v) => run(() => rig.remote.setPhonesCanApprove(v)) }) : null;
+  if (approveToggle) approveToggle.el.dataset.testid = 'setting-remote-phones-approve';
+  const chartsOnly = new Map(); // D52: request key → "Charts & notes only" chosen on a full-access request
   const url = h('p.st-remote-url', { 'data-testid': 'remote-url' });
   // S9: every address the Mac has (a wired Mac's en0 may be on another subnet than the phones' Wi-Fi)
   const addrs = h('ul.st-remote-addrs', { 'data-testid': 'remote-addresses' });
@@ -219,8 +252,9 @@ export function mountRemote(d) {
   const devicesEl = h('ul.st-remote-devices', { 'data-testid': 'remote-devices' });
   const basicH = h('h3.st-h3', { text: 'Basic page' });
   const basicEl = h('ul.st-remote-basic', { 'data-testid': 'remote-basic' });
-  const fullEl = h('div.st-remote-full', { 'data-testid': 'remote-full', hidden: true }, requestsEl, devicesH,
-    devicesEl, basicH, basicEl);
+  const fullEl = h('div.st-remote-full', { 'data-testid': 'remote-full', hidden: true },
+    approveToggle ? row('Phones can approve requests', approveToggle.el, PHONES_APPROVE_HINT) : null, requestsEl,
+    devicesH, devicesEl, basicH, basicEl);
   const details = h('div.st-remote-details', { 'data-testid': 'remote-details' }, url, addrs, qr, code, window_,
     h('div.st-inline', {}, newCode, forget), paired, fullEl);
   // the pairing window counts down here; the shell pushes an update when it (or a pause) ends
@@ -322,9 +356,15 @@ export function mountRemote(d) {
       return r;
     });
   }
-  const allow = (c, check) => decide(() => rig.remote.allow(c.device, check),
-    `Couldn’t allow ${c.name}: the request changed or ran out. Ask on the phone again.`,
-    `${c.name} has full access until the remote goes off.`);
+  /** D52: grant what was asked, or Charts & notes only on a full-access request when that was chosen. */
+  const grantOf = (c) => (c.scope === 'full' && chartsOnly.get(`${c.device}:${c.check}`) ? 'charts' : c.scope);
+  const allow = (c, check) => {
+    const g = grantOf(c);
+    const call = g === c.scope ? () => rig.remote.allow(c.device, check)
+      : () => rig.remote.allowScope(c.device, check, g);
+    return decide(call, `Couldn’t allow ${c.name}: the request changed or ran out. Ask on the phone again.`,
+      `${c.name} has ${scopeWords(g)} until the remote goes off.`);
+  };
   const deny = (c, why) => decide(() => rig.remote.deny(c.device), `${c.name}’s request is already gone.`, why || '');
   function pick(c, n) {
     if (n === c.check) return allow(c, n);
@@ -334,15 +374,34 @@ export function mountRemote(d) {
   function renderRequests(list) {
     const off = locked() || busy;
     requestsEl.replaceChildren(...list.map((c) => {
-      const title = h('p.st-remote-req-title', { text: `${c.name} asks for full access.` });
+      const title = h('p.st-remote-req-title', { text: `${c.name} asks for ${scopeWords(c.scope)}.` });
+      const key = `${c.device}:${c.check}`;
+      // D52: on a full-access request, "Charts & notes only" (a choice, not a decision: no lock, nothing sent)
+      let only = null;
+      if (c.scope === 'full' && typeof rig.remote.allowScope === 'function') {
+        if (variant === 'pick') {
+          only = btn('Charts & notes only', () => {
+            chartsOnly.set(key, !chartsOnly.get(key));
+            render();
+          }, { 'data-testid': 'remote-req-charts-only', 'aria-pressed': String(!!chartsOnly.get(key)),
+            title: 'Pressed: picking the number allows charts and notes only, not full access' });
+        } else {
+          only = btn('Allow charts & notes only', () => {
+            chartsOnly.set(key, true);
+            allow(c, c.check);
+          }, { 'data-testid': 'remote-req-charts-only',
+            title: 'Let it change charts and notes only, not everything' });
+          only.disabled = off;
+        }
+      }
       const from = h('p.st-hint.st-remote-req-from', { text: c.address ? `From ${c.address}.` : '' });
       const notNow = btn('Not now', () => deny(c), { 'data-testid': 'remote-req-deny',
         title: 'Turn the request down; the phone can ask again later' });
       notNow.disabled = off;
       let body;
       if (variant === 'pick') {
-        const k = `${c.device}:${c.check}`;
-        if (!choices.has(k)) choices.set(k, pickChoices(c.check, random));
+        const k = key;
+        if (!choices.has(k)) choices.set(k, c.picks || pickChoices(c.check, random)); // D52: the server's picks
         const nums = choices.get(k).map((n) => {
           const b = btn(String(n), () => pick(c, n), { 'data-testid': 'remote-req-pick', 'data-n': String(n),
             class: 'st-remote-pick', 'aria-label': `The phone shows ${n}` });
@@ -350,16 +409,21 @@ export function mountRemote(d) {
           return b;
         });
         body = [h('p.st-remote-req-ask', { text: 'Which number does the phone show?' }),
-          h('div.st-inline.st-remote-picks', {}, ...nums, notNow)];
+          h('div.st-inline.st-remote-picks', {}, ...nums, notNow), only ? h('div.st-inline', {}, only) : null];
       } else {
-        const yes = btn('Allow', () => allow(c, c.check), { 'data-testid': 'remote-req-allow',
-          title: 'Give this device full access until the remote goes off' });
+        const yes = btn('Allow', () => {
+          chartsOnly.delete(key);
+          allow(c, c.check);
+        }, { 'data-testid': 'remote-req-allow',
+          title: `Give this device ${scopeWords(c.scope)} until the remote goes off` });
         yes.disabled = off;
         body = [h('p.st-remote-check', { 'data-testid': 'remote-req-check', text: `Check number ${c.check}` }),
-          h('p.st-remote-req-ask', { text: 'Does the phone show this number?' }), h('div.st-inline', {}, yes, notNow)];
+          h('p.st-remote-req-ask', { text: 'Does the phone show this number?' }),
+          h('div.st-inline', {}, yes, only, notNow)];
       }
       return h('div.st-remote-req', { 'data-testid': 'remote-request', 'data-device': c.device, role: 'group',
-        tabindex: '-1', 'aria-label': `${c.name} asks for full access` }, title, from, ...body);
+        'data-scope': c.scope, tabindex: '-1', 'aria-label': `${c.name} asks for ${scopeWords(c.scope)}` },
+      title, from, ...body);
     }));
     requestsEl.hidden = !list.length;
   }
@@ -369,15 +433,15 @@ export function mountRemote(d) {
     devicesEl.replaceChildren(...list.map((dv) => {
       const label = h('span.st-remote-dev-name', { text: dv.name });
       const where = dv.address ? ` · ${dv.address}` : '';
-      const asks = dv.pending ? ' · asks for full access' : '';
+      const asks = dv.pending ? ` · asks for ${scopeWords(dv.scope || 'full')}` : '';
       const meta = h('span.st-hint.st-remote-dev-meta', { 'data-testid': 'remote-device-meta',
         text: ` · ${tierLabel(dv.tier)}${where}${asks}` });
       const times = h('span.st-hint.st-remote-dev-times', { 'data-testid': 'remote-device-times',
         text: deviceTimes(dv, (now() - infoAt) / 1000),
-        title: dv.tier === 'trusted' ? 'Full access ends after 12 h without use, or 24 h after Allow, whichever comes '
-          + 'first (and when the remote goes off)' : null });
+        title: dv.tier !== 'control' ? `${tierLabel(dv.tier)} ends after 12 h without use, or 24 h after Allow, `
+          + 'whichever comes first (and when the remote goes off)' : null });
       const actions = [];
-      if (dv.tier === 'control') {
+      if (dv.tier !== 'trusted') { // control or charts: up only through a request (R2)
         const req = reqs.find((c) => c.device === dv.id);
         const up = btn('Make trusted', () => {
           // R2: only Allow (with its check number) raises a tier: take the person to the card. remote-mac-skeptic
@@ -392,7 +456,14 @@ export function mountRemote(d) {
           : 'On the phone, ask for full access first; then allow its request here' });
         up.disabled = !req;
         actions.push(up);
-      } else {
+      }
+      if (dv.tier === 'trusted' && typeof rig.remote.setCharts === 'function') { // D52: lowering, no request
+        const mid = btn('Make charts', () => decide(() => rig.remote.setCharts(dv.id), `${dv.name} is already gone.`),
+          { 'data-testid': 'remote-device-charts', title: 'Down to charts and notes only; it stays paired' });
+        mid.disabled = off;
+        actions.push(mid);
+      }
+      if (dv.tier !== 'control') {
         const down = btn('Make control', () => decide(() => rig.remote.setControl(dv.id),
           `${dv.name} is already gone.`), { 'data-testid': 'remote-device-control',
           title: 'Back to what the basic remote can do; it stays paired' });
@@ -439,13 +510,15 @@ export function mountRemote(d) {
     const basic = basicRows(info);
     // S2: a list changed (a new request, one gone, a new number; remote-mac-skeptic N3: a new name or address on a
     // card, a device row added, gone or changed, a basic-page row): nothing on them can be pressed for a moment
-    const sig = JSON.stringify([reqs.map((c) => [c.device, c.check, c.name, c.address]),
-      devs.map((d) => [d.id, d.tier, d.name, d.address, d.pending]), basic.map((b) => [b.id, b.address])]);
+    const sig = JSON.stringify([reqs.map((c) => [c.device, c.check, c.name, c.address, c.scope, c.picks]),
+      devs.map((d) => [d.id, d.tier, d.name, d.address, d.pending, d.scope, d.approvedBy]),
+      basic.map((b) => [b.id, b.address])]);
     if (sig !== lastReqSig) {
       lastReqSig = sig;
       if (reqs.length || devs.length || basic.length) lockDecisions();
     }
     for (const k of [...choices.keys()]) if (!reqs.some((c) => `${c.device}:${c.check}` === k)) choices.delete(k);
+    for (const k of [...chartsOnly.keys()]) if (!reqs.some((c) => `${c.device}:${c.check}` === k)) chartsOnly.delete(k);
     watchTimes(devs.length > 0);
     renderRequests(reqs);
     renderDevices(devs, reqs);
@@ -456,6 +529,10 @@ export function mountRemote(d) {
     if (destroyed) return;
     onToggle.set(!!info.on);
     onToggle.setDisabled(busy);
+    if (approveToggle) {
+      approveToggle.set(info.phonesCanApprove !== false);
+      approveToggle.setDisabled(busy);
+    }
     if (fullToggle) {
       fullToggle.set(!!info.fullRemote);
       fullToggle.setDisabled(busy);
@@ -531,6 +608,7 @@ export function mountRemote(d) {
       off();
       onToggle.destroy();
       if (fullToggle) fullToggle.destroy();
+      if (approveToggle) approveToggle.destroy();
     },
   };
 }

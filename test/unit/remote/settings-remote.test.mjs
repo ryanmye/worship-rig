@@ -31,8 +31,12 @@ function fakeServer(clock) {
   };
   let decidedAt = -Infinity;
   const requests = () => st.devices.filter((d) => d.check !== null)
-    .map((d) => ({ device: d.id, name: d.name, address: d.address, check: d.check, sec: d.pendingSec }));
-  const info = (extra = {}) => ({ ...st, requests: requests(), pending: requests()[0] || null, ...extra });
+    .map((d) => ({ device: d.id, name: d.name, address: d.address, check: d.check, sec: d.pendingSec,
+      scope: d.want || 'full', ...(d.picks ? { picks: d.picks } : {}) }));
+  // D52: devices[] carry a pending request's scope, as the C++ does
+  const devices = () => st.devices.map((d) => ({ ...d, scope: d.check !== null ? d.want || 'full' : null }));
+  const info = (extra = {}) => ({ ...st, devices: devices(), requests: requests(), pending: requests()[0] || null,
+    ...extra });
   const dev = (id) => st.devices.find((d) => d.id === id);
   const handlers = {
     remoteInfo: () => info(),
@@ -42,10 +46,27 @@ function fakeServer(clock) {
       const d = dev(b.device);
       if (!d || d.check === null || d.check !== b.check || clock.t - decidedAt < 1000) return info({ ok: false });
       decidedAt = clock.t;
-      d.tier = 'trusted';
+      d.tier = d.want === 'charts' ? 'charts' : 'trusted'; // D52: grants what was asked
       d.check = null;
       return info({ ok: true });
     },
+    // D52
+    remoteAllowScope: (b) => {
+      const d = dev(b.device);
+      if (!d || d.check === null || d.check !== b.check || clock.t - decidedAt < 1000) return info({ ok: false });
+      if (b.scope === 'full' && d.want === 'charts') return info({ ok: false }); // never more than asked
+      decidedAt = clock.t;
+      d.tier = b.scope === 'charts' ? 'charts' : 'trusted';
+      d.check = null;
+      return info({ ok: true });
+    },
+    remoteSetCharts: (b) => {
+      const d = dev(b.device);
+      if (!d || d.tier !== 'trusted') return info({ ok: false });
+      d.tier = 'charts';
+      return info({ ok: true });
+    },
+    remoteSetPhonesCanApprove: (b) => ((st.phonesCanApprove = b.on), info()),
     remoteDeny: (b) => {
       const d = dev(b.device);
       if (!d || d.check === null) return info({ ok: false });
@@ -121,13 +142,13 @@ test('pure parts: the lists from info, tier words, pickChoices, usedAgo', () => 
   assert.deepEqual(requestCards({ on: true, requests: [
     { device: 'd1', name: 'A', address: '1.2.3.4', check: 47, sec: 9.6 },
     { device: '', check: 1 }, { device: 'd2', check: '47' }, null] }),
-  [{ device: 'd1', name: 'A', address: '1.2.3.4', check: 47, sec: 10 }]);
+  [{ device: 'd1', name: 'A', address: '1.2.3.4', check: 47, sec: 10, scope: 'full', picks: null }]);
   assert.deepEqual(deviceRows({ on: true, devices: [{ id: 'd1', name: '', tier: 'trusted', check: null },
     { id: 'd2', tier: 'admin' }, { id: 'd3', name: 'x', tier: 'control', check: 12, address: 'a' }] }),
   [{ id: 'd1', name: 'A device', tier: 'trusted', address: '', pending: false, lastSeenSec: null,
-    trustedSinceSec: null, trustEndsSec: null },
+    trustedSinceSec: null, trustEndsSec: null, scope: null, approvedBy: null, approvedByName: null },
   { id: 'd3', name: 'x', tier: 'control', address: 'a', pending: true, lastSeenSec: null, trustedSinceSec: null,
-    trustEndsSec: null }]);
+    trustEndsSec: null, scope: 'full', approvedBy: null, approvedByName: null }]);
   assert.deepEqual(basicRows({ on: true, basic: [{ id: 'p1', address: 'b', usedSec: 3.2 }, { id: 3 }] }),
     [{ id: 'p1', address: 'b', usedSec: 3 }]);
   assert.equal(tierLabel('trusted'), 'Full access');
@@ -365,4 +386,82 @@ test('Ryan 2026-11-29: devices show last seen, full access since and when it end
   s.push();
   assert.equal([...s.clock.iv.values()].filter((v) => v.ms === TIMES_REFRESH_MS).length, 0);
   s.view.destroy();
+});
+
+// ---- D52: Charts & notes level, scopes, phone approval
+
+test('D52: charts rows ("Charts & notes", Make control), Make charts on full access, "allowed by" a phone',
+  async () => {
+    const s = await setup({ edit: (st) => {
+      st.devices[2].tier = 'charts';
+      st.devices[2].trustedSinceSec = 60;
+      st.devices[2].trustEndsSec = 43190;
+      st.devices[2].approvedBy = 'd2';
+    } });
+    s.clock.advance(DECISION_LOCK_MS + 30);
+    const rows = s.qa('remote-device');
+    const meta = (r) => r.querySelector('[data-testid="remote-device-meta"]').textContent;
+    assert.equal(meta(rows[2]), ' · Charts & notes · 192.168.1.32');
+    assert.equal(rows[2].dataset.tier, 'charts');
+    assert.equal(rows[2].querySelector('[data-testid="remote-device-times"]').textContent,
+      'last seen 1 h ago · charts & notes since 1 min ago · ends in 11 h 59 min · allowed by iPad');
+    assert.ok(rows[2].querySelector('[data-testid="remote-device-control"]'), 'charts: Make control');
+    assert.equal(rows[2].querySelector('[data-testid="remote-device-charts"]'), null, 'charts: no Make charts');
+    assert.equal(rows[2].querySelector('[data-testid="remote-device-trust"]').disabled, true, 'up only by a request');
+    assert.equal(rows[0].querySelector('[data-testid="remote-device-charts"]'), null, 'control: no Make charts');
+    rows[1].querySelector('[data-testid="remote-device-charts"]').click();
+    await settle();
+    assert.deepEqual(s.calls(), [{ device: 'd2', m: 'remoteSetCharts' }]);
+    assert.equal(s.qa('remote-device')[1].dataset.tier, 'charts');
+    assert.match(s.qa('remote-device')[2].querySelector('[data-testid="remote-device-times"]').textContent,
+      /allowed by iPad$/, 'the approver by name');
+  });
+
+test('D52: a charts request says so and grants charts; the server\'s picks are used as they are', async () => {
+  const s = await setup({ edit: (st) => Object.assign(st.devices[0], { want: 'charts', picks: [80, 47, 12] }) });
+  const card = s.q('remote-request');
+  assert.equal(card.dataset.scope, 'charts');
+  assert.ok(card.textContent.includes(`${EVIL} asks for charts & notes.`));
+  assert.equal(s.q('remote-req-charts-only'), null, 'nothing less to offer');
+  assert.deepEqual(s.qa('remote-req-pick').map((b) => Number(b.dataset.n)), [80, 47, 12]);
+  assert.match(s.qa('remote-device')[0].querySelector('[data-testid="remote-device-meta"]').textContent,
+    /asks for charts & notes$/);
+  s.clock.advance(DECISION_LOCK_MS + 30);
+  s.qa('remote-req-pick').find((b) => b.dataset.n === '47').click();
+  await settle();
+  assert.deepEqual(s.calls(), [{ device: 'd1', check: 47, m: 'remoteAllow' }], 'grants what was asked');
+  assert.equal(s.qa('remote-device')[0].dataset.tier, 'charts');
+  assert.match(s.q('remote-status').textContent, /has charts & notes until the remote goes off/);
+});
+
+test('D52: on a full request, "Charts & notes only" makes the pick grant charts (allowScope); confirm has a button',
+  async () => {
+    const s = await setup();
+    const only = () => s.q('remote-req-charts-only');
+    assert.equal(only().getAttribute('aria-pressed'), 'false');
+    only().click(); // a choice, not a decision: no lock, nothing sent
+    assert.equal(only().getAttribute('aria-pressed'), 'true');
+    assert.equal(s.calls().length, 0);
+    s.clock.advance(DECISION_LOCK_MS + 30);
+    s.qa('remote-req-pick').find((b) => b.dataset.n === '47').click();
+    await settle();
+    assert.deepEqual(s.calls(), [{ device: 'd1', check: 47, scope: 'charts', m: 'remoteAllowScope' }]);
+    assert.equal(s.qa('remote-device')[0].dataset.tier, 'charts');
+    const c = await setup({ variant: 'confirm' });
+    c.clock.advance(DECISION_LOCK_MS + 30);
+    assert.equal(c.q('remote-req-charts-only').textContent, 'Allow charts & notes only');
+    c.q('remote-req-charts-only').click();
+    await settle();
+    assert.deepEqual(c.calls(), [{ device: 'd1', check: 47, scope: 'charts', m: 'remoteAllowScope' }]);
+  });
+
+test('D52: the "Phones can approve requests" switch (on unless info says off)', async () => {
+  const s = await setup();
+  const sw = s.q('setting-remote-phones-approve');
+  assert.ok(sw);
+  assert.equal(sw.getAttribute('aria-pressed'), 'true', 'on by default (Ryan)');
+  sw.click();
+  await settle();
+  assert.deepEqual(s.calls(), [{ on: false, m: 'remoteSetPhonesCanApprove' }]);
+  assert.equal(sw.getAttribute('aria-pressed'), 'false');
 });
