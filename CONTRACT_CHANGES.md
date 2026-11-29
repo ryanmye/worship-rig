@@ -12316,10 +12316,10 @@ Files:
   - `hotkeys-exists` (not required): a repeat → `taken`.
   - `hotkeys-synth` (not required): a CGEvent press, only with `CGPreflightPostEventAccess()`; never requested.
   - JSON section `hotkeys`. Adds about 1.5–3 s [E].
-- **Numbers (Linux, 2026-11-29, lane-n8 at 663895d)**:
+- **Numbers (Linux, 2026-11-29, lane-n8 rebased onto b586e36)**:
   - `test/unit/shell/global-hotkeys.test.mjs`: 33 tests, 14 of 1.x's cases × 2 modules, plus 1 constant check and
     4 port-only.
   - `test/unit/native-shell/hotkeys.test.mjs`: 13. `selftest-scripts.test.mjs`: 21, 1 new.
-  - Gates: suite `unit` 1014 pass / 0 fail / 16 skip. `native-shell` 38 pass (1 new test). `settings` 125/125.
-    `shell-unit` PASS. Fixtures clean.
+  - Gates: suite `unit` 1009 pass / 0 fail / 31 skip. `native-shell` 38 pass (1 new test). `settings` 126/126.
+    `shell-unit` PASS. Fixtures clean. Before the rebase, at 663895d: unit 1014 / 0 / 16, settings 125/125.
   - No key press was measured: there is no Mac here (MAC_CHECK step 4 item 24).
