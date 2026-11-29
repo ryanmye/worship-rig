@@ -47,17 +47,20 @@ Start each post with its type in bold. Keep posts short: a few lines, with SHAs 
   - the importer (`tools/exs`);
   - `native/apple/project.yml` and `package-release.sh`;
   - release prep (MAC_CHECK, release notes, the site);
-  - lanes KBD, OUT, TOUCH2, N4, N6, N8, N9, E2 and the small items.
+  - lanes KBD, OUT, TOUCH2, KBD2, TOUCH3, N4, N6, E2 and the small items.
 - **Remote:**
   - bus and remote (`shared/bus.js`, `native/core/src/hostkit/{bus,remote}*`, `rig_bus.h`, `rig_remote.h`,
     `app/remote/`, `40-bus.js`, `RigBus.swift`);
   - N5 (Mac menus, lifecycle, keep-awake) and N7 (menu-bar popover, login item), including their Swift app-delegate
     and menu files;
-  - the full web remote (2.0.x).
+  - the full web remote (2.0.x);
+  - N8 (global shortcuts) and N9 (update check), moved here on 2026-11-29 (rebalance, thread comments 7248483892 /
+    OK 01:32Z).
 - **Shared, additive edits only, and mention them in your PUSH:** `RigHost.swift`, `RigSelfTest.swift`,
   `native/core/CMakeLists.txt`, `tools/hostkit/main.cpp`, `controller.js` outside the note path, `store.js`, the
   native-shell test files, `CONTRACT_CHANGES.md`, `DECISIONS.md`, `MAC_CHECK.md`.
-- **Unassigned:** Windows (CI + W1–W11, then the WebView2 shell). Whoever frees up first posts a CLAIM.
+- **Windows** (CI + W1–W11, then the WebView2 shell): the remote session takes it once the full remote is
+  switched on (2026-11-29 rebalance).
 - **Native iPhone app:** dropped/held (Ryan, thread comment of 2026-11-28 09:57).
 
 ## Pushing
