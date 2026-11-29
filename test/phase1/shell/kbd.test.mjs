@@ -266,3 +266,50 @@ test('kbd-skeptic F1: the web engine still forgets held notes at a restart (its 
   assert.deepEqual(notes(engine), [['noteOn', 60, 70]]);
   ctl.dispose();
 });
+
+test('KBD2 (D50): a keyboard\'s first CC64 reaches the engine once even when it is "up" (it has a pedal)', async () => {
+  const { engine, midi, ctl } = await setup();
+  engine.clear();
+  const pb = { port: 'b', keyboard: KS };
+  ped(midi, 'b', false); // a pedal at rest that reports itself: nothing changes, but the engine learns it has one
+  ped(midi, 'b', false); // after that: only changes, as before
+  ped(midi, 'b', true);
+  ped(midi, 'b', false);
+  ped(midi, 'b', false);
+  assert.deepEqual(notes(engine), [['sustain', false, { from: pb }], ['sustain', true, { from: pb }],
+    ['sustain', false, { from: pb }]]);
+  // a first CC64 that is "down" goes out as itself, once
+  engine.clear();
+  ped(midi, 'a', true);
+  ped(midi, 'a', true);
+  assert.deepEqual(notes(engine), [['sustain', true, { from: { port: 'a', keyboard: FP } }]]);
+  assert.equal(ctl.status.pedal, true);
+  ctl.dispose();
+});
+
+test('KBD2 (D50): pedalInvert: the first CC64 is still sent once, inverted; a flip only releases', async () => {
+  const store = makeStore();
+  store.set('settings.pedalInvert', true);
+  const { engine, midi, ctl } = await setup({ store });
+  engine.clear();
+  const pb = { port: 'b', keyboard: KS };
+  ped(midi, 'b', true); // raw down = up when inverted: the first CC64, sent as "up"
+  ped(midi, 'b', false); // raw up = down
+  store.set('settings.pedalInvert', false); // raw up, not inverted: released
+  await tick();
+  assert.deepEqual(notes(engine), [['sustain', false, { from: pb }], ['sustain', true, { from: pb }],
+    ['sustain', false, { from: pb }]]);
+  // a keyboard that never sent a CC64 is never reported (so the engine's any-pedal rule holds its notes)
+  assert.equal(notes(engine).some((c) => c[2] && c[2].from && c[2].from.port === 'a'), false);
+  ctl.dispose();
+});
+
+test('KBD2 (D50): the web engine gets no extra pedal call (no first-CC64 "up")', async () => {
+  const engine = fakeEngine();
+  const { midi, ctl } = await setup({ engine });
+  engine.clear();
+  ped(midi, 'a', false);
+  ped(midi, 'a', true);
+  assert.deepEqual(notes(engine), [['sustain', true]]);
+  ctl.dispose();
+});

@@ -96,7 +96,10 @@ export function layerInput(ctx, { i, slotOf, ns = 'ev2', anchor = null } = {}) {
     else if (want && !heard.listened) {
       text = 'Rig listens to one keyboard: choose All inputs in Settings › Keyboards & MIDI to play this from '
         + `${want}. Until then it plays from any keyboard.`;
-    } else if (want || ch) text = `Only ${layerInputText(sl)} plays this sound.`;
+    } else if (want || ch) {
+      // KBD2 (D50): the on-screen and computer keys play every layer, so this one can be tried from here
+      text = `Only ${layerInputText(sl)} plays this sound (the on-screen keys play it too).`;
+    }
     setText(note, text);
     row.classList.toggle('warn', !!want && (!heard || !heard.listened));
   }

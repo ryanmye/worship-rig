@@ -1672,6 +1672,23 @@ export function createController(o) {
     }
   }
 
+  /**
+   * KBD2 (D50): MIDI keyboards (input id + device name) whose first CC64 the noteSources engine has had. Its pedal
+   * rule needs to know which keyboards have a pedal ("has sent a pedal message this session"), and updatePedal sends
+   * only changes, so a first CC64 that changes nothing (a pedal at rest that reports "up") goes out once as an "up".
+   * Kept for the app session, like the engine's own memory (by name: a re-plug with a new id sends it once more,
+   * which changes nothing). Never cleared by panic or an audio restart (it is about the hardware).
+   */
+  const pedalHeard = new Set();
+  function pedalHeardFrom(inputId) {
+    if (!srcMode) return;
+    const f = fromPort(inputId);
+    const key = `${inputId}\u001f${f.keyboard}`;
+    if (pedalHeard.has(key)) return;
+    pedalHeard.add(key);
+    if (!pedalSent.has(inputId)) call('sustain', false, { from: f }); // updatePedal sent nothing: say "up" once
+  }
+
   /** Release every note of a source; for a MIDI input id this covers all of its channels. */
   function releaseSource(src) {
     for (const key of [...heldBySrc.keys()]) {
@@ -1872,6 +1889,7 @@ export function createController(o) {
           pedalRaw.set(d.inputId, raw);
           pedalBySrc.set(d.inputId, settings().pedalInvert ? !raw : raw);
           updatePedal();
+          pedalHeardFrom(d.inputId);
           break;
         }
         case 1:
