@@ -88,7 +88,8 @@ under a touch-following piano.
 ## Skeptic (touch2-skeptic, 2026-11-28)
 - [x] rebase onto origin/v2-native 9b00ba9e (D50 docs only; clean)
 - [x] maths review + fuzz (/home/claude/scratch/touch2-skeptic/fuzz.mjs, 393 600 curve × setting pairs)
-- [ ] controller / store / UI review; gates; report native/docs/reviews/touch2-skeptic.md
+- [x] controller / store / UI review; gates PASS on e6011a5a (ui-core after one flake rerun); report
+      native/docs/reviews/touch2-skeptic.md. Verdict MERGE. Next: hand back to the orchestrator.
 Findings so far:
 - F1 (fixed): simplifyCurve could drop the last silent point → keys under a cut-off played 1 in the exported text.
 - F2 (fixed): a saved curve's "Copy as text" (shaped) then "Use pasted" bent it a second time with the sliders.

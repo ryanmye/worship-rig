@@ -11892,6 +11892,8 @@ change; the golden / fixture folders are untouched (the renders see nothing new)
 - Export: a shaped curve may have more points than Pianoteq text read back here (12), so `simplifyCurve` drops the
   inner point that moves the curve least until 12 are left (monotone stays monotone); the error is reported. Unit
   test, 1200 random shapes: the cut-off survives, worst error < 3 velocity steps; a curve that fits is unchanged.
+  (touch2-skeptic F1 / F4: the last silent point is never dropped; "< 3" holds on those curves but is no bound, see
+  "touch2-skeptic fixes" below.)
 
 **2. Key balance** (`settings.keyboards[<name>].balance` = `{black?, keys?: {<MIDI note>: n}}`, ±20 velocity steps,
 zero offsets absent)
@@ -11977,3 +11979,23 @@ lists allow the one new module (`components/key-balance.js`; the editor stays hi
 **Needs Ryan's FP-10** (MAC_CHECK step 4 item 23; N7 took 22, OUT 21): how the four sliders feel and which he keeps;
 whether the FP-10's keys need balancing at all (Even out with real playing: a ±1–2 suggestion is the playing's own
 noise); Pianoteq reading a copied curve; a Fixed layer under a touch-following piano.
+
+- **touch2-skeptic fixes** (native/docs/reviews/touch2-skeptic.md):
+  - F1: `simplifyCurve` never drops the last silent point (`out` 0 followed by > 0), so an exported curve is silent
+    for exactly the key velocities the shaped curve is silent for. Before, a crowded shaped curve lost `(cut − 1, 0)`
+    first (a 1-step "error") and every key under the cut-off played 1 in the text: 803 of 393 600 fuzzed curve ×
+    setting pairs, 27 of 4000 random 12-point curves. Unit test `touch2-skeptic F1` (1500 random 12-point curves ×
+    random sliders: silent ⇔ silent at every velocity 1..127; fails on the old code). A `max` < 3 stops instead of
+    looping.
+  - F2: a saved curve's Copy as text puts the shaped curve in the Pianoteq box; Use pasted of exactly that text now
+    saves it with the sliders cleared (it was bent a second time by the keyboard's sliders). Other pasted text keeps
+    the sliders on top, as before.
+  - F3: Calibrate fits the velocities the curve gets in play: the key balance is applied to each note first (it fitted
+    the raw velocities). Even out still hears raw velocities.
+  - F4: the export error has no "< 3 steps" bound: a 12-point saved curve under a slider can't fit in 12 points;
+    worst seen 5.2 steps on random 12-point curves (3.35 with F1's kept point), < 1 on the presets, the FP-10 curve
+    and the assistant's. The UI states the error with every copy.
+  - O1: "Plays at" (a Fixed layer) now says that a press the keyboard's Silent below makes silent stays silent (no
+    note is sent), instead of "its touch curve doesn't apply" alone.
+  - Measured: web engine (golden page, OfflineAudioContext) 'fixed' vs 'custom' flat 100/127: 808 Sub max|diff| 0,
+    Salamander piano 7.2e-7 (its own run-to-run 4.8e-7).

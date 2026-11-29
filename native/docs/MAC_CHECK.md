@@ -818,6 +818,10 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     (old) / Touch (new layout) › **Fixed** › **Plays at** 70: that layer stays at one level while the piano follows
     your touch. A song saved before this build with a Fixed layer sounds as it did (100).
   - Nothing set (a fresh keyboard): plays exactly as with item 17.
+  - (touch2-skeptic) With **Silent below** on and a Fixed pad layer: a graze under the cut-off is silent on the pad
+    too (no note is sent). Say if a Fixed layer should sound on every press instead. Pianoteq: the copied text can
+    have decimals (e.g. 33.73): check it reads them. With the FP-10's own Transpose on, the key balance follows the
+    note the FP-10 sends, not the key you press.
 
 ### Step 5: iPad install (Ryan; needs his Apple ID)
 
