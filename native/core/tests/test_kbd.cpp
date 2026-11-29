@@ -903,4 +903,48 @@ TEST_SUITE("kbd") {
     CHECK(k.perf().pedaledCount() == 0);
     CHECK(k.perf().soundingCount() == 0);
   }
+
+  // kbd3-skeptic: what the reference model in kbd-fuzz leaves out: a mono line and a numeric pedalHold
+  TEST_CASE("kbd3-skeptic: three keyboards on a mono Any layer; a pedalHold layer times from the last release") {
+    K k({probe(R"("highNote":127,"mono":"lowest")"), probe(R"("highNote":127,"mono":"off","pedalHold":2)"),
+         probe(R"("highNote":127,"mono":"off")")});
+    k.inputs(R"([null,null,{"keyboard":"Nobody"}])");  // routed; layers 0 and 1 on Any (the Nord: no pedal)
+    k.pedal(false, 0.01, KS);
+    k.pedal(true, 0.02, FP);
+    k.pedal(true, 0.03, KS);
+    k.on(48, 0.05, FP);
+    k.on(48, 0.06, KS);
+    k.on(48, 0.07, NORD);
+    k.off(48, 0.08, FP);    // the FP-10's pedal on both voices
+    k.off(48, 0.09, NORD);  // the Nord's: any pedal (the sustain as a whole)
+    k.off(48, 0.30, KS);    // the Keystation's (down): the mono line and the pedalHold voice wait for all three
+    k.e.until(0.32);
+    CHECK(log() == "N48@0 N48@1 ");
+    k.pedal(false, 0.33, FP);  // the Keystation's pedal and the sustain as a whole still hold them
+    k.e.until(0.35);
+    CHECK(log() == "N48@0 N48@1 ");
+    // pedalHold 2 s (its minimum) from the last release (0.30): the 25 % fade at 2.30, not 2.08 (the FP-10's)
+    k.e.until(2.25);
+    CHECK(log() == "N48@0 N48@1 ");
+    k.e.until(2.34);
+    CHECK(log() == "N48@0 N48@1 D48@1 ");
+    k.pedal(false, 2.40, KS);  // the last pedal up: the mono line goes
+    k.e.until(2.42);
+    CHECK(log() == "N48@0 N48@1 D48@1 F48@0 ");
+    CHECK(k.perf().pedaledCount() == 0);
+    t14::clear();
+    // the line moves to another keyboard's note: that note's own keyboard decides (its pedal is up: it goes)
+    k.pedal(true, 2.50, FP);
+    k.on(50, 2.51, FP);
+    k.on(55, 2.52, KS);
+    k.off(50, 2.53, FP);  // the line glides to the Keystation's 55 (the FP-10's pedal holds 50 on layer 1 only)
+    k.off(55, 2.54, KS);
+    k.e.until(2.56);
+    CHECK(log() == "N50@0 N50@1 N55@1 L50>55@0 F55@0 F55@1 ");
+    k.pedal(false, 2.57, FP);
+    k.e.until(2.59);
+    CHECK(log() == "N50@0 N50@1 N55@1 L50>55@0 F55@0 F55@1 F50@1 ");
+    CHECK(k.perf().pedaledCount() == 0);
+    CHECK(k.perf().soundingCount() == 0);
+  }
 }
