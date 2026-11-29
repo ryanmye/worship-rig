@@ -888,6 +888,7 @@ function normalizeMidiLearn(raw) {
  * TOUCH (D43): an entry's optional `velocity` {in, out} is a calibration curve (shared/velocity-cal.js); one that
  * fails validCurve is dropped (a hand-edited file), never repaired. Idempotent (validCurve of a valid curve is itself).
  * TOUCH2 (D48): optional `adjust` (shape sliders), `balance` (key balance) and `fixed` (1..127), see velocity-cal.js.
+ * TOUCH3 (D51): optional `modelOffered` (true, else dropped): the starter-curve offer was shown (keyboard-models.js).
  */
 export function normalizeKeyboards(raw) {
   const out = {};
@@ -915,6 +916,8 @@ export function normalizeKeyboards(raw) {
       else e[k] = v;
     }
     if (e.remember !== true) delete e.remember;
+    // TOUCH3 (D51): the starter-curve offer was shown for this device (keyboard-models.js starterOffer); only true
+    if (e.modelOffered !== true) delete e.modelOffered;
     if (Object.keys(e).length) out[name] = e;
   }
   return out;
@@ -3148,8 +3151,9 @@ export function createStore(opts = {}) {
      * @param {string} name  MIDI device name, or COMPUTER_KEYBOARD
      * TOUCH (D43): `velocity` is a calibration curve {in, out}; an invalid one refuses the whole call (false).
      * TOUCH2 (D48): `adjust` (shape sliders), `balance` (key balance), `fixed` (1..127); a wrong type refuses.
+     * TOUCH3 (D51): `modelOffered` true = the starter-curve offer was shown for this device (anything else removes it).
      * @param {{touch?:object|null, velocity?:{in:number[], out:number[]}|null, remember?:boolean|null,
-     *   adjust?:object|null, balance?:object|null, fixed?:number|null}|null} fields
+     *   adjust?:object|null, balance?:object|null, fixed?:number|null, modelOffered?:boolean|null}|null} fields
      * @returns {boolean} changed
      */
     setKeyboard(name, fields) {
@@ -3172,7 +3176,9 @@ export function createStore(opts = {}) {
       else if (isObj(fields)) {
         const e = { ...(next[name] || {}), ...fields };
         for (const k of Object.keys(e)) {
-          if (e[k] === null || e[k] === undefined || (k === 'remember' && e[k] !== true)) delete e[k];
+          if (e[k] === null || e[k] === undefined || ((k === 'remember' || k === 'modelOffered') && e[k] !== true)) {
+            delete e[k];
+          }
         }
         if (Object.keys(e).length) next[name] = e;
         else delete next[name];

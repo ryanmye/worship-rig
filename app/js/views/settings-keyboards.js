@@ -19,6 +19,7 @@ import {
 } from '../shared/velocity-cal.js';
 import { say } from './components/voice.js';
 import { velocityEditor } from './components/velocity-editor.js';
+import { modelOfCurve } from '../shared/keyboard-models.js';
 
 /** Display name of the on-screen + computer keys entry. */
 export const COMPUTER_KEYBOARD_LABEL = 'On-screen & computer keys';
@@ -126,7 +127,9 @@ export function mountKeyboards({ store, controller, midi, listen, toast = () => 
     }, { class: 'st-kb-forget', 'aria-label': `Forget ${labelOf(name)}` });
 
     // ---- editor (built once, shown while open; it listens to notes only while open)
-    const cal = velocityEditor({ name, label: labelOf(name), store, controller, toast });
+    // TOUCH3 (D51): the port's manufacturer helps the model menu's guess ("Digital Piano" from Yamaha)
+    const manufacturer = () => (((midi && midi.inputs) || []).find((i) => i.name === name) || {}).manufacturer || '';
+    const cal = velocityEditor({ name, label: labelOf(name), store, controller, toast, manufacturer });
     // TOUCH2 (D48): the curve's shape and Fixed go with it; the key balance has its own Clear all
     const stdBtn = btn('Back to standard', () => store.setKeyboard(name, { touch: null, velocity: null, adjust: null,
       fixed: null }), { class: 'st-kb-std' });
@@ -150,8 +153,11 @@ export function mountKeyboards({ store, controller, midi, listen, toast = () => 
         const lib = e.velocity ? normalizeLibrary(store.get().settings.touchCurves).find((it) => sameCurve(it.velocity,
           e.velocity) && JSON.stringify(normalizeAdjust(it.adjust)) === JSON.stringify(adj)) : null;
         const bal = normalizeBalance(e.balance);
+        // TOUCH3 (D51): a starter curve says whose model it is
+        const model = e.velocity && !lib && !p ? modelOfCurve(e.velocity) : null;
         const base = fixed !== null ? `Fixed ${fixed}` : e.velocity ? `Own curve · ${lib ? `“${lib.name}”` : p
-          ? CAL_PRESET_LABELS[p] : `${e.velocity.in.length} points`}${adj && !lib ? ' · shaped' : ''}`
+          ? CAL_PRESET_LABELS[p] : model ? `${model.name} start` : `${e.velocity.in.length} points`}`
+          + `${adj && !lib ? ' · shaped' : ''}`
           : t ? `Own touch · ${touchWord(t)}` : 'Standard touch';
         setText(summary, `${base}${bal ? ' · key balance' : ''}`);
         summary.classList.toggle('own', !!(t || e.velocity || fixed !== null || bal));

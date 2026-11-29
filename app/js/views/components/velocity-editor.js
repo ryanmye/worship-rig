@@ -18,6 +18,12 @@
 //   - the curve library (settings.touchCurves, this device): pick a saved curve, save this one by name, add pasted
 //     Pianoteq text, copy a saved curve as Pianoteq text, delete;
 //   - Key balance (MIDI keyboards: components/key-balance.js), fed the same notes.
+// TOUCH3 (D51) adds:
+//   - "Start from a keyboard model": a starter curve other players posted for their keyboard (shared/
+//     keyboard-models.js), preselected when the port name names the model; it writes the points only (Shape, Key
+//     balance and Fixed stay), says where the numbers come from and that they are unchecked, with Undo;
+//   - "Shape is on" next to Calibrate while a Shape slider is off its middle, so a fresh calibration (which keeps the
+//     sliders, D51) isn't mistaken for the whole curve.
 import { h, setText } from './util.js';
 import {
   checkCurve, parseVelocity, formatVelocity, compileCurve, calAt, calVelocity, curveFromTouch, CAL_PRESETS,
@@ -27,6 +33,9 @@ import {
 } from '../../shared/velocity-cal.js';
 import { COMPUTER_KEYBOARD } from '../../shared/touch-curve.js';
 import { keyBalance, keyName } from './key-balance.js';
+import {
+  KEYBOARD_MODELS, MODEL_BRANDS, keyboardModel, matchKeyboard, starterWrite, modelSourceText, modelAssumesText,
+} from '../../shared/keyboard-models.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const W = 260;
@@ -72,11 +81,12 @@ function svgEl(parent, name, attrs = {}) {
 
 /**
  * One keyboard's curve editor.
- * @param {{name:string, label:string, store:object, controller:object, toast?:(m:string, k?:string)=>void}} o
+ * @param {{name:string, label:string, store:object, controller:object, toast?:(m:string, k?:string)=>void,
+ *   manufacturer?:()=>string}} o  manufacturer: the port's (Web MIDI), for the model menu's guess (TOUCH3)
  * @returns {{el:HTMLElement, update():void, open():void, close():void, destroy():void,
  *   readonly draft:{in:number[], out:number[]}}}
  */
-export function velocityEditor({ name, label, store, controller, toast = () => {} }) {
+export function velocityEditor({ name, label, store, controller, toast = () => {}, manufacturer = () => '' }) {
   const entry = () => (store.get().settings.keyboards || {})[name] || {};
   /** The curve on show: the saved points, else the older curve as points, else Linear. */
   const shown = () => {
@@ -145,6 +155,9 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
   const copyBtn = h('button.ed-btn.st-cal-copy', { type: 'button', on: { click: () => copyText() } }, 'Copy');
   const useBtn = h('button.ed-btn.st-cal-use', { type: 'button', on: { click: () => usePasted() } }, 'Use pasted');
   const calBtn = h('button.ed-btn.st-cal-start', { type: 'button', on: { click: () => startFit() } }, 'Calibrate…');
+  // TOUCH3 (D51, mine): Calibrate keeps the Shape sliders, so say when they bend what it makes
+  const shapeOn = h('small.st-cal-shapeon', { hidden: true, dataset: { testid: 'cal-shape-on' } },
+    'Shape is on: the Shape sliders below bend this curve.');
   const fitBox = h('div.st-cal-fit', { 'aria-live': 'polite' });
 
   // ---- TOUCH2: Shape sliders, Fixed, the library, key balance
@@ -202,6 +215,35 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
     libNote);
 
   const isPc = name === COMPUTER_KEYBOARD;
+
+  // ---- TOUCH3 (D51): Start from a keyboard model (MIDI keyboards; the on-screen keys are no model)
+  const modelSel = h('select.select-input.st-cal-modelsel', { 'aria-label': `Keyboard model to start ${label} from`,
+    dataset: { testid: 'cal-model' } },
+  h('option', { value: '' }, 'Choose a model…'),
+  MODEL_BRANDS.map((b) => h('optgroup', { label: b },
+    KEYBOARD_MODELS.filter((m) => m.brand === b).map((m) => h('option', { value: m.id }, m.name)))));
+  const modelUse = h('button.ed-btn.st-cal-modeluse', { type: 'button', on: { click: () => useModel() } },
+    'Start from it');
+  const modelUndo = h('button.ed-btn.st-cal-modelundo', { type: 'button', hidden: true,
+    on: { click: () => undoModel() } }, 'Undo');
+  const modelGuess = h('small.st-hint.st-cal-modelguess', { dataset: { testid: 'cal-model-guess' } });
+  const modelNote = h('small.st-hint.st-cal-modelnote', { 'aria-live': 'polite',
+    dataset: { testid: 'cal-model-note' } });
+  const modelBox = isPc ? null : h('div.st-cal-models', { role: 'group', 'aria-label': 'Start from a keyboard model',
+    dataset: { testid: 'cal-models' } },
+  h('strong.st-cal-h', { text: 'Start from a keyboard model' }),
+  h('small.st-hint', { text: 'Curves other players posted for their own keyboard. Only the points change: Shape, '
+    + 'Key balance and Fixed stay as they are.' }),
+  modelGuess,
+  h('div.st-cal-row', {}, modelSel, modelUse, modelUndo),
+  modelNote);
+  let modelPick = null; // the id on show in the menu (null: not chosen yet, take the guess)
+  let modelUndoFields = null; // {fields, applied}: what Undo writes back, while the applied curve still plays
+  modelSel.addEventListener('change', () => {
+    modelPick = modelSel.value;
+    renderModels();
+  });
+
   // the computer / on-screen keys have no physical keys to balance (velocity-cal.js: the controller ignores it)
   const balance = isPc ? null : keyBalance({ name, label, store, toast, say: (m, k) => say(m, k) });
 
@@ -209,7 +251,8 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
     h('div.st-cal-left', {}, svg, readout, histNote),
     h('div.st-cal-right', {},
       origin,
-      h('div.st-cal-presets', { role: 'group', 'aria-label': 'Presets' }, presetBtns, calBtn),
+      h('div.st-cal-presets', { role: 'group', 'aria-label': 'Presets' }, presetBtns, calBtn, shapeOn),
+      modelBox,
       table,
       h('div.st-cal-row', {}, addBtn),
       h('label.st-cal-textrow', {}, h('span', { text: 'Pianoteq text' }), text),
@@ -361,7 +404,49 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
     renderAdjust();
     renderFixed();
     renderLibrary();
+    renderModels();
     if (balance) balance.update();
+  }
+
+  // ---- TOUCH3 (D51): keyboard models
+  function renderModels() {
+    if (!modelBox) return;
+    const m = matchKeyboard(name, manufacturer());
+    if (modelPick === null) modelPick = m && m.kind === 'model' ? m.model.id : '';
+    if (modelSel.value !== modelPick) modelSel.value = modelPick;
+    setText(modelGuess, m && m.kind === 'model' ? `This looks like a ${m.model.name}.`
+      : m && m.kind === 'family' ? `Several ${m.brand} models send the name “${name}”: pick yours.` : '');
+    const pick = keyboardModel(modelPick);
+    modelUse.disabled = !pick;
+    setText(modelNote, pick ? `${modelAssumesText(pick)}${pick.note ? ` ${pick.note}` : ''} ${modelSourceText(pick)} `
+      + `(${pick.source.url})` : '');
+    if (modelUndoFields && !sameCurve(entry().velocity, modelUndoFields.applied)) modelUndoFields = null;
+    modelUndo.hidden = !modelUndoFields;
+  }
+  function useModel() {
+    const pick = keyboardModel(modelSel.value);
+    if (!pick) return;
+    const w = starterWrite(entry(), pick);
+    if (!store.setKeyboard(name, w.apply)) {
+      say('That curve could not be saved.', 'error');
+      return;
+    }
+    modelUndoFields = { fields: w.undo, applied: w.apply.velocity };
+    draft = copyOf(w.apply.velocity);
+    adj = normalizeAdjust(entry().adjust);
+    say(validFixed(entry().fixed) !== null ? `Starts from the ${pick.name} curve. Fixed is on: turn it off to hear it.`
+      : `Starts from the ${pick.name} curve.`);
+    toast(`${label} starts from the ${pick.name} curve`);
+    draw();
+  }
+  function undoModel() {
+    if (!modelUndoFields) return;
+    const { fields } = modelUndoFields;
+    modelUndoFields = null;
+    store.setKeyboard(name, fields);
+    draft = shown();
+    say('Back to the curve it had before.');
+    draw();
   }
 
   // ---- TOUCH2: Shape sliders (saved next to the points; the curve that plays is drawn while one moves)
@@ -380,10 +465,12 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
     }
     adjReset.disabled = !adj;
     shapeBox.dataset.set = adj ? 'true' : 'false';
+    shapeOn.hidden = !adj;
   }
   function previewAdjust() {
     adj = readAdjust();
     for (const k of ADJUST_KEYS) setText(adjOut[k], ADJUST_UI[k].word(Number(adjIn[k].value)));
+    shapeOn.hidden = !adj;
     drawCurve(draft, shapedOf());
     drawLive();
   }

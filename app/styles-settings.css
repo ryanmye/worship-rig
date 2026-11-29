@@ -425,6 +425,17 @@
 .st-cal-libsel { flex: 1 1 160px; min-width: 0; }
 .st-cal-libname { flex: 1 1 140px; min-width: 0; }
 .st-cal-libname[aria-invalid="true"] { outline: 2px solid var(--warn, #ffb020); }
+/* TOUCH3 (D51): Start from a keyboard model; "Shape is on" next to Calibrate. Theme tokens only; the line is told
+   apart by its dashed border and its words, not by colour, so it reads in the colour-blind modes and on Day themes. */
+.st-cal-models { display: flex; flex-direction: column; gap: 6px; min-width: 0;
+  border-top: 1px solid var(--line, #2d333d); padding-top: 8px; }
+.st-cal-modelsel { flex: 1 1 180px; min-width: 0; }
+.st-cal-modelguess:empty, .st-cal-modelnote:empty { display: none; }
+.st-cal-modelguess { color: var(--text, #f1f4f8); font-weight: 600; }
+.st-cal-modelnote { overflow-wrap: anywhere; }
+.st-cal-shapeon { font-size: 12.5px; font-weight: 600; color: var(--text, #f1f4f8); line-height: 1.3;
+  border: 1px dashed var(--muted, #a3acb8); border-radius: 6px; padding: 2px 6px; }
+.st-cal-shapeon[hidden], .st-cal-modelundo[hidden] { display: none; }
 .st-kbal-strip { display: grid; grid-template-columns: repeat(88, minmax(0, 1fr)); gap: 1px; height: 64px;
   min-width: 0; }
 .st-kbal-key { position: relative; padding: 0; min-width: 0; border: 0; border-radius: 1px; cursor: pointer;
