@@ -12671,3 +12671,49 @@ N8's RigShellRouter frame check (rig://app main frame only) now covers N9's meth
     cases; Swift text checks for every fix above.
   - polyfill.test.mjs: `updateSetEnabled`.
   - native-shell.pw.mjs: Swift is told off.
+
+## Full remote: D52 review 7 fixes (held charts, revocation, Mac limits)
+
+REVIEW-7 (`/home/claude/scratch/busv2-review/REVIEW-7.md`) found 0 blockers, 2 should-fix and 6 nits. The plan
+section in REMOTE-FULL "Charts & notes level and phone approval (D52)" is updated to match, security analysis
+included.
+
+- **S7-1, held charts follow their author** (remote-host):
+  - A held chart is written (at the song's end, or on Show) only while its author is still at the charts level or
+    above. Otherwise ev `chartPending` is `dropped`, with `reason` `author-gone` / `author-lowered`.
+  - The native server now tells the page every tier change and device gone: the server notice
+    `{"t":"tier","device","tier"|null}` (device null = Forget all), from `Registry::takeTierChanges`. remote-host
+    drops a fallen author's held charts at once.
+  - Under Perform Lock or the screen lock, a non-full author's chart whose song ends is kept (ctl `chartPending.waiting`
+    `"unlock"`, `pendingCharts()[i].waiting`). It is written by Show, or at the first song change after the unlock.
+  - A Mac edit's drop now has `reason: "mac-edit"`. `act applyPendingChart` returns `false` when the author fell.
+- **S7-2, revocation** (native):
+  - `dropIdleTrust` cascades an approver's idle or 24 h drop to its admissions.
+  - "Phones can approve" off drops every phone admission to control (`Registry::dropPhoneApproved`).
+  - Those devices hear `{"t":"tier","tier":"control","reason":"approver-ended"|"approvals-off"}`, and their own expiry
+    now says `"reason":"expired"`.
+  - Info gains `lastRevocation {n, reason, devices:[{id, name}]}` (every cascade counts) and `devices[].admitted:[ids]`.
+- **Ryan:** a Mac Allow always starts a fresh 24 h and clears `approvedBy`, including when it raises charts to full.
+- **N7-1:** the decoy picks are drawn once per device session with the check, so every request shows the same three.
+- **N7-2:** `Device::macLimited`, set by a Mac grant of charts (`allow_scope` charts, Make charts) and cleared by a
+  Mac Allow to full. A phone's Allow to full for such a device is `not-allowed`. Info `devices[].macLimited`.
+- **N7-3:**
+  - `HELPERS.setChart` ret is now `'result'`. A refusal is an error ack (`invalid` / `too-large` / `failed`), and a
+    success is `ret {ok:true}`.
+  - store.js `setChart` checks own songs only (`hasOwn`) and adds `code` (`no-song` / `invalid` / `too-large`) to its
+    refusals, which is additive.
+  - A chart the store would refuse is refused before it is held.
+- **N7-4:** the "heard from within 60 s" approver rule is removed (`V2Limits::approveSeenMs` is gone). It never fired
+  on a live page. A user-action variant would be passed by one cmd. It was never a boundary.
+- **N7-5:**
+  - A held edit is replaced by its own author, or by another author at the same level or higher. The earlier author
+    gets ev `replaced` (`replacedBy`, `replacedByName`).
+  - A lower level gets the new ack error `held-by-other`, so a guest can't silently overwrite the edit Ryan's phone
+    holds.
+- **N7-6:** remote-host `BUDGET.chartsMsPerSec` 50 / `chartsBurstMs` 100, a pool of its own (it no longer spends
+  full access's), and control's lag threshold.
+- **Tests:**
+  - ctests `hostkit-remote-review7` (7 cases: the round-7 PoCs and the fixes).
+  - D52 ctests now expect the reasons; N5-4 / N6-3 expect `"reason":"expired"`.
+  - remote-host: 5 review-7 cases, including the reviewer's charts.test.mjs table.
+  - remote-host's held-chart ctl expects `waiting`.

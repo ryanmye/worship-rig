@@ -1044,11 +1044,23 @@ this section.
   - `rig_remote_allow(device, check)` grants what was asked.
   - `rig_remote_allow_scope(device, check, "charts")` grants less (Settings' "Charts & notes only" on a full-access
     request). It never grants more.
-  - Charts → full access keeps the device's 24 h clock.
+  - An Allow at the Mac always starts a fresh 24 h and makes the Mac the approver (`approvedBy` null), also when it
+    raises a charts device to full access (Ryan, review 7).
+  - A Mac grant of charts (`allow_scope` charts, or Make charts) sets `macLimited`. A phone can't raise that device
+    to full access; only the Mac's Allow to full lifts it (review 7 N7-2).
 - Lowering never needs a request: Make control (`rig_remote_set_control`), Make charts (`rig_remote_set_charts`, from
   full access only), or the device's own `trust` with less.
-- Info `requests[]` gain `"scope"` and `"picks":[a,b,c]`. `devices[]` gain `"scope"` (a pending request's, else null)
-  and `"approvedBy"` (the approving phone's id, or null for the Mac).
+- Info `requests[]` gain `"scope"` and `"picks":[a,b,c]`. `devices[]` gain:
+  - `"scope"` (a pending request's, else null);
+  - `"approvedBy"` (the approving phone's id, or null for the Mac);
+  - `"admitted":[ids]` (the devices it allowed that are still above control; Settings lists them under it);
+  - `"macLimited"` (review 7 N7-2).
+- A tier change the device didn't ask for carries a reason: `{"t":"tier","tier":"control","reason":…}`, where the
+  reason is `approver-ended` (its approving phone was removed, lowered, idle or past its 24 h), `approvals-off`
+  ("Phones can approve" off) or `expired` (its own idle or 24 h).
+- The page (remote-host) is told every tier change and device gone, as a server notice:
+  `{"t":"tier","device":"d3","tier":"charts"|"control"|"trusted"|null}`. A null device with a null tier means every
+  device (Forget all).
 
 ### Approval from a full-access phone
 
@@ -1060,8 +1072,9 @@ this section.
   ```
 
   It is sent again whenever the list changes, and an empty list is sent when it empties or the switch goes off.
-  - The three picks are drawn by the server when the request starts: the check number and two other two-digit
-    numbers, shuffled. The message never says which one is the check.
+  - The three picks are drawn by the server with the device's session check number: the check and two other
+    two-digit numbers, shuffled, the same three on every request of that session (review 7 N7-1: decoys redrawn per
+    request gave the check away). The message never says which one is the check.
   - Control and charts devices never get the list.
 - **The answer.** `{"t":"allow","id":"a1","device":"d3","check":47}`, optionally with `"scope":"charts"` to grant
   less, or `{"t":"deny","id":"a2","device":"d3"}`. The ack is `{"t":"ack","id":"a1","ok":true}`, or `ok:false` with
@@ -1070,9 +1083,9 @@ this section.
   - `not-allowed`: one of these:
     - the Mac's switch is off;
     - the sender was itself approved by a phone;
-    - the sender was silent for over 60 s before this message;
     - the request is the sender's own;
-    - the grant is more than was asked, or more than the sender's own level;
+    - the grant is more than was asked, or more than the sender's own level, or full access for a `macLimited`
+      device;
     - New code while two Removes keep pairing closed.
   - `invalid`: no such pending request.
   - `rate-limited`: within 1 s of another decision (S2's rule), or over 4 decisions or New codes an hour per approver.
@@ -1088,6 +1101,8 @@ this section.
     alone. Only the Mac's New code does those.
 - **The switch.** `rig_remote_set_phones_can_approve(r, on)`, on by default (Ryan). The setting lives in the Mac's
   settings; the UI lane persists it and calls this at start and on change. Info carries `"phonesCanApprove"`.
+  - Turning it off also drops every phone-approved device to control (`reason: approvals-off`).
+  - Info `lastRevocation` `{"n","reason","devices":[{"id","name"}]}` records that, and every cascade (n counts up).
 
 ### Security analysis (phone approval)
 
@@ -1100,19 +1115,24 @@ this section.
   - **The clock is inherited.** An admission's 24 h clock is its approver's (`trustedSince` copied), so admitting a
     second phone never buys more time. Everything a stolen token admitted ends when the original Allow at the Mac
     would.
-  - **Remove takes the admissions with it.** Remove, Remove pairing, Make control or Make charts of an approver, or
-    the approver lowering itself, drops every device it allowed to control. "My phone was stolen, Remove it" undoes
-    everything it did.
+  - **The approver's end is its admissions' end.** Remove, Remove pairing, Make control or Make charts of an approver,
+    the approver lowering itself, or its idle or 24 h drop (review 7 S7-2) drops every device it allowed to control.
+    "My phone was stolen, Remove it" undoes everything it did.
+  - **The switch revokes.** "Phones can approve" off ends every phone admission at once (review 7 S7-2).
+  - **Held charts follow their author.** A held chart is written only while its author is still at the charts level
+    or above, and is dropped the moment it falls (review 7 S7-1). A Remove therefore also takes the author's held
+    edit.
   - **4 decisions an hour** per approver (`approvalsPerHour`). Wrong picks and Not now count too.
   - **Never above itself, never itself.** The charts level can't approve at all.
   - **The Mac sees every approval** (toast and row), and its switch turns phone approval off at once.
   - **New code from a phone** can't undo two Removes. Removing the stolen phone twice in a row (or it plus one more)
     closes pairing against it.
-- **What is weak.** The 60 s rule ("heard from within 60 s before the message") only stops a tab woken in a bag, or a
-  replay from a page left idle. A thief with an active socket passes it. It is kept because it is cheap and stops
-  accidents, but it is not a security boundary.
+- **Dropped (review 7 N7-4).** The 60 s rule ("heard from within 60 s before the message") is gone. A live page pings
+  every 10 s, and a socket silent for 60 s is closed first, so it never fired. Counting only "user actions" instead
+  would be passed by one cmd from a thief. It was never a boundary, and the UI must not present it as one.
 - **What is not covered.** A stolen phone within its 24 h can admit up to 4 devices an hour at full access, and change
-  the library itself anyway. The answers are the Mac's toast, Remove, and the switch. If that is too much, the
+  the library itself anyway. The answers are the Mac's toast, Remove, and the switch, and each of them now revokes
+  what the phone admitted (review 7). If that is too much, the
   options are a lower cap, phones approving charts only, or the switch off by default. That is Ryan's call; the
   current state is "default on", per Ryan.
 
@@ -1125,19 +1145,32 @@ this section.
   - The ack is `{"ok":true,"ret":{"pending":true}}`.
   - The store keeps the real chart, so the Mac keeps showing its chart, and no patch goes out. The page must drop its
     optimistic chart for the Mac's and show "Waiting for this song to end".
-  - A newer edit replaces the held one.
-- **ctl.** `chartPending` is `{"songId","by","name"}` or null. Events are
-  `{"t":"ev","type":"chartPending","detail":{"songId","state":"held"|"applied"|"dropped"|"failed","by","name"}}`.
+  - A chart the store would refuse (`chartError`) is refused now (`invalid`), not held to fail later.
+  - A newer edit by the same author replaces the held one. Another author replaces it only from the same level or
+    higher; the earlier author hears ev `replaced` with `replacedBy` / `replacedByName`. A lower level gets
+    `held-by-other` (review 7 N7-5: Ryan's own phone's held edit can't be silently overwritten by a guest).
+- **ctl.** `chartPending` is `{"songId","by","name","waiting":"song"|"unlock"}` or null. Events are
+  `{"t":"ev","type":"chartPending","detail":{"songId","state","by","name",…}}`, with these states:
+  - `held`;
+  - `applied`;
+  - `replaced` (`replacedBy`, `replacedByName`);
+  - `dropped` (`reason`: `author-gone`, `author-lowered` or `mac-edit`);
+  - `failed` (`reason`: the store's code).
 - **The peek.** `{"t":"get","what":"pendingChart","arg":"<songId>"}` (charts and trusted) returns
   `{"songId","by","name","chart"}` or null.
 - **Applying.** On the next song change (any controller song or status event once the song no longer plays), the held
   chart is written, tagged with its author, and ev `applied` is sent. A store refusal sends `failed`.
+  - The author must still be at the charts level or above, then and on Show. Otherwise the held copy is dropped
+    (review 7 S7-1).
+  - **Under Lock** (Perform Lock or the screen lock), a non-full author's chart whose song ends is kept (`waiting:
+    "unlock"`). It is written by Show, or at the first song change after the unlock (to a song other than its own).
+    A full-access author's held chart passes the Lock, as its own edits do.
 - **The chooser** (Ryan's clarification: "we can wait, then choose to move there after pressing it on chooser"). The
   Mac's chip "Chart updated" offers "Show new chart" / "Keep current until the song ends", and so does the full-access
   remote's equivalent.
   - Show is `host.applyPendingChart(songId)` on the Mac (remote-mac / the chip), or `{"t":"act","fn":
-    "applyPendingChart","args":["<songId>"]}` from a full-access device. That act returns `true`, or `invalid` when
-    nothing is held.
+    "applyPendingChart","args":["<songId>"]}` from a full-access device. That act returns `true`; `false` when the
+    author fell meanwhile (the copy is dropped); `invalid` when nothing is held.
   - The charts-level device that made the edit can't send it (no `act`).
   - Keep is the default and needs no message.
   - `APPLY_NOW_FROM_REMOTE` in remote-host turns the remote's Show off if Ryan ever wants that.
@@ -1147,8 +1180,13 @@ this section.
   restart or Full remote off. Keeping it under `meta` would put a guest's unconfirmed draft into the library, the
   backups and every remote's snapshot, and a restart mid-song is rare. The chip says the copy is held, and Show writes
   it at once.
-- Mac side: `createRemoteHost({onChartPending})` gets `{songId, state, by, name, pending}`. `host.pendingCharts()` /
-  `host.pendingChart(id)` serve the chip's peek.
+- Mac side: `createRemoteHost({onChartPending})` gets `{songId, state, by, name, reason?, replacedBy?, pending}`.
+  `host.pendingCharts()` (each entry with `waiting`) and `host.pendingChart(id)` serve the chip's peek.
+- **setChart errors** (review 7 N7-3). `setChart`'s ret kind is `result`. A refusal is an error ack: `invalid` (no
+  such song, an inherited name, an empty or bad chart), `too-large` (the restore cap) or `failed`. A success is
+  `ret {ok:true}`. store.setChart checks own songs only and returns `code`.
+- **Time pools** (review 7 N7-6). The charts level has its own main-thread pool in remote-host (50 ms/s, burst 100)
+  and control's lag threshold, so chart helpers can't squeeze a full-access editor.
 
 ### For the UI lane (not done here)
 
@@ -1177,7 +1215,12 @@ this section.
   - `hostkit-remote-d52`: the charts level end to end with both locks, raising and lowering; phone approval (the
     list, success, wrong pick, self, over-scope, the 1 s rule, no chains, Remove cascades); the switch, the hourly cap
     and the silent approver; New code from a phone and the two-Removes rule.
+  - `hostkit-remote-review7`: the round-7 PoCs (same picks across requests, a stolen phone's first hour then Remove
+    leaves 0, the idle approver and the switch revoking, no 60 s rule, `macLimited`, the Mac's fresh 24 h, the
+    page's tier notices).
 - Node:
   - `remote-ops.test.mjs` "D52: tiers in rank order…".
   - `remote-host.test.mjs`, four D52 cases: the charts level, holding and applying, Show from the Mac and a
     full-access device but never the charts device, and a Mac edit winning.
+  - Five review-7 cases: the PoC's fence table with N7-3's errors, a fallen author's held chart dropped (by tierOf,
+    by the server's notice, on Show, on Forget all), the Lock rule, N7-5 and the charts pool.
