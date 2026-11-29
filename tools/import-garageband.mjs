@@ -286,7 +286,8 @@ export async function main(argv, log = console.log, err = console.error) {
   // EXSID: never overwrite another instrument's folder. An explicit --id is used as given, unless it holds another
   // instrument's pack (or anything that is not this instrument's own); otherwise each entry gets its own id.
   if (o.id && folderState(o.out, o.id, entries[0]) === 'taken') {
-    err(`--id ${o.id}: ${path.join(o.out, o.id)} already holds another instrument (or something that is not an import of "${entries[0].name}"). Pick another --id, or delete that folder first.`);
+    err(`--id ${o.id}: ${path.join(o.out, o.id)} already holds another instrument (or something that is not an `
+      + `import of "${entries[0].name}"). Pick another --id, or delete that folder first.`);
     return 2;
   }
   if (!o.id) assignIds(entries, o.out);

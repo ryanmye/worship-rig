@@ -261,7 +261,8 @@ function* folderStateG(A, out, id, entry, seen = new Map()) {
       st = { src: null };
       try {
         const list = JSON.parse(text(yield A.read(P.join(out, id, 'manifest.json')))).instruments;
-        if (Array.isArray(list) && list.length === 1 && typeof list[0]?.source === 'string') st.src = sourceKeyOf(list[0].source);
+        const one = Array.isArray(list) && list.length === 1 ? list[0] : null;
+        if (typeof one?.source === 'string') st.src = sourceKeyOf(one.source);
       } catch {
         /* no manifest or not ours: taken */
       }
