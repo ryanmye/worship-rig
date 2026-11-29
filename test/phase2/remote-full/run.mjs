@@ -799,8 +799,61 @@ try {
     await until(() => text('rf-approve-msg').then((t) => /Allowed/.test(t || '')), 2000, 'said on the approver');
     const row = (await mac.info()).devices.find((d) => d.id === dev2);
     assert.ok(row && row.approvedBy, `the Mac records who allowed it (${JSON.stringify(row)})`);
+    // d4f66dc (REVIEW-7 S7-2): "Phones can approve" off ends what phones allowed, and the page says why
+    mac.send('phonesapprove 0');
+    try {
+      await until(() => tierOf(second).then((t) => t === 'control'), 4000, 'control again');
+      await until(() => text('rf-toast', second).then((t) => /The Mac ended access given by phones/.test(t || '')),
+        3000, 'said on the phone');
+    } finally {
+      mac.send('phonesapprove 1');
+    }
     await second.context().close();
   });
+
+  // d4f66dc (REVIEW-7 N7-5 / S7-1): a lower level can't replace a held edit; a held edit goes with its author
+  const editChart = async (p, body) => {
+    await select(p, 'chart');
+    await p.evaluate(() => window.__remote.views.chart.openEdit());
+    await until(() => visible(p, tid('v6-ce-text')), 3000, 'the editor');
+    await p.fill(tid('v6-ce-text'), body);
+    await sleep(400); // the preview's debounce
+    await p.click(tid('v6-ce-save'));
+  };
+  await T('D52 round 7: a held edit from full access is not replaced by Charts & notes: held-by-other, the editor '
+    + 'stays open and says why', async () => {
+    const id = curId();
+    const trustedId = await page.evaluate(() => window.__remote.transport.device);
+    await editChart(page, '{title: Ryan}\n[G]From the full-access phone');
+    await until(() => mac.host.pendingCharts().some((x) => x.songId === id && x.by === trustedId), 4000, 'held');
+    await until(async () => !(await visible(page, tid('v6-ce-text'))), 3000, 'held: the editor closes');
+    await editChart(chartsPage, '{title: Guest}\n[G]From the guest');
+    await until(() => text('chart-error', chartsPage).then((t) => /someone with more access already has a change /
+      .test(t || '')), 4000, 'held-by-other, said in the editor');
+    assert.equal(await visible(chartsPage, tid('v6-ce-text')), true, 'the editor stays open');
+    assert.match(await chartsPage.inputValue(tid('v6-ce-text')), /From the guest/, 'with the text');
+    assert.equal(mac.host.pendingCharts().find((x) => x.songId === id).by, trustedId, 'the held edit is Ryan’s');
+    await chartsPage.click(tid('v6-ce-cancel'));
+    assert.equal(mac.host.applyPendingChart(id), true);
+    await until(() => /From the full-access phone/.test((mac.store.getSong(id).chart || {}).text || ''), 3000,
+      'on the Mac');
+  });
+
+  await T('D52 round 7: Remove the author while its chart is held: discarded, and the full-access phone says so',
+    async () => {
+      const id = curId();
+      await editChart(chartsPage, '{title: Guest again}\n[G]Held, then removed');
+      await until(() => mac.host.pendingCharts().some((x) => x.songId === id && x.by === chartsDevice), 4000,
+        'held');
+      await until(() => visible(page, tid('rf-held-show')), 3000, 'the chooser on the full-access phone');
+      const before = JSON.stringify(mac.store.getSong(id).chart);
+      mac.send(`remove ${chartsDevice}`);
+      await until(() => text('rf-held-text').then((t) => /waiting chart for .* was discarded: that device was removed/
+        .test(t || '')), 4000, 'discarded, and why');
+      assert.equal(mac.host.pendingCharts().length, 0);
+      await sleep(300);
+      assert.equal(JSON.stringify(mac.store.getSong(id).chart), before, 'never written');
+    });
 
   await T('D52: “Pairing code” on the full-access phone: a new code and its link; the Mac’s code is that one',
     async () => {
