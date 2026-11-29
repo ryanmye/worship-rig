@@ -8,8 +8,13 @@
 //   → {type:'cancel'}                                 the running import stops (current instrument discarded)
 //   ← {type:'log', line}                              CLI-style log lines, for main's log
 // SIGTERM (the app quitting) cancels like 'cancel' and exits after the clean-up.
+// N6a: both requests run tools/exs/core.mjs through its async driver (the one the native app's page uses), over the
+// Node adapter that importer.mjs binds (its checkOutDir guards app.asar's app/).
 import os from 'node:os';
-import { scanLibrary, importInstruments } from './importer.mjs';
+import { createImporterCore } from './core.mjs';
+import { NODE_ADAPTER } from './importer.mjs';
+
+const core = createImporterCore({ ...NODE_ADAPTER, sync: false });
 
 const port = process.parentPort || null; // Electron utilityProcess
 const post = (msg) => {
@@ -41,7 +46,7 @@ async function handle(msg) {
   if (msg.type === 'scan') {
     busy = 'scan';
     try {
-      const data = scanLibrary({ roots: msg.roots, out: msg.out, cache: msg.cache, reindex: !!msg.reindex, log });
+      const data = await core.scanLibrary({ roots: msg.roots, out: msg.out, cache: msg.cache, reindex: !!msg.reindex, log });
       post({ type: 'result', ok: true, data });
     } catch (e) {
       post({ type: 'result', ok: false, error: 'scan-failed', message: e.message });
@@ -51,7 +56,7 @@ async function handle(msg) {
   if (msg.type === 'import') {
     busy = 'import';
     try {
-      const data = await importInstruments({
+      const data = await core.importInstruments({
         exsPaths: msg.exsPaths, roots: msg.roots, out: msg.out, allowedOut: msg.allowedOut, cache: msg.cache,
         jobs: msg.jobs, signal: abort.signal, log, onProgress: (ev) => post({ type: 'progress', ...ev }),
       });
