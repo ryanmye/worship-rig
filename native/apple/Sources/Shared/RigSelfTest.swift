@@ -30,8 +30,8 @@
 //              errors, listed as user:n2-selftest-keys, and the core decodes its sample once slot 0 uses it.
 //              "samples-note" (not required): C4 on it peaks > -100 dBFS and 3 dB over the floor before it
 //   pads       (lane N4) My Pads: generated WAVs named by key under <temp>/Pads Ü (`RigSelfTestPads`, written before
-//              the host exists, with RIG_PADS_DIR set to it: RigPads.restore's launch path), a .txt and a link out of the
-//              folder beside them: getInfo().padsRoot is that folder, rig.listPads() lists the 4 pad files (not the
+//              the host exists, with RIG_PADS_DIR set to it: RigPads.restore's launch path), a .txt and a link out of
+//              the folder beside them: getInfo().padsRoot is that folder, rig.listPads() lists the 4 pad files (not the
 //              .txt, not the link) and the controller's start-up attach matched 3 (Ambience has no key), the bridge's
 //              drone files say so too, and a Rescan (controller.reloadPads) gives the same. "pads-note" (not
 //              required): drone files mode in C sounds on the null output (peak > -100 dBFS)
@@ -1455,12 +1455,13 @@ final class RigSelfTestRunner {
     private func stepPacks() {
         let t = Date()
         let before = patchRequests
-        guard let root = RigPaths.userSampleRoots.first else { return stepFiles() }
+        // n4-skeptic: a packs failure goes on to pads (not files): pads needs no packs root
+        guard let root = RigPaths.userSampleRoots.first else { return stepPads() }
         js(RigSelfTestScripts.packsProbe, ["phase": "export", "timeoutMs": 10000]) { [self] d, err in
             guard let files = d?["files"] as? [String: String] else {
                 let why = err ?? String(describing: d ?? [:])
                 report.check("packs", false, ms: ms(since: t), "export probe failed: \(why)")
-                return stepFiles()
+                return stepPads()
             }
             do {
                 for (rel, text) in files {
@@ -1472,7 +1473,7 @@ final class RigSelfTestRunner {
             } catch {
                 report.check("packs", false, ms: ms(since: t),
                              "could not write the packs under \(root.path): \(error.localizedDescription)")
-                return stepFiles()
+                return stepPads()
             }
             js(RigSelfTestScripts.packsProbe, ["phase": "check", "timeoutMs": 10000]) { [self] d, err in
                 let probe: [String: Any] = d ?? ["error": err ?? "?"]
