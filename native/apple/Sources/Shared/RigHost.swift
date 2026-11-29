@@ -40,6 +40,10 @@ final class RigHost: NSObject, ObservableObject {
     #endif
     /// window.rig's message handler (`rigShell`); WeakReplyHandler holds it weakly, so the host keeps it.
     private let shellRouter: RigShellRouter
+    #if os(macOS)
+    /// The update check: the fetch, the cache and opening a release in the browser (lane N9, RigUpdate.swift).
+    let update: RigUpdate
+    #endif
     private(set) var audio: RigAudio!
     private(set) var midi: RigMIDI!
     private var lifecycle: RigLifecycle?
@@ -104,6 +108,16 @@ final class RigHost: NSObject, ObservableObject {
         if selfTest != nil { busHandler.persist = false } // the self-test never reads or writes the remote setting
         samples = samplesHandler
         app = appHandler
+        #if os(macOS)
+        let updateHandler = RigUpdate()
+        if selfTest != nil { // lane N9: never Ryan's cached result, never a browser (the step points it at a file)
+            updateHandler.persist = false
+            updateHandler.opensBrowser = false
+            updateHandler.launchDelayMs = 600_000 // no automatic check during the run: the step's Check now is the one
+        }
+        router.register(updateHandler)
+        update = updateHandler
+        #endif
         conf.setURLSchemeHandler(schemeHandler, forURLScheme: RigSchemeHandler.scheme)
         let ucc = WKUserContentController()
         if let hooks = selfTest {
