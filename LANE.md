@@ -20,5 +20,13 @@ Base: origin/v2-native c4ca7442, rebased onto fa64ad9f (2026-11-29).
       (scratch/n4/native-gate.sh)
 - [ ] final rebase, report
 
+## Gate results so far
+- JS: shell-unit PASS; native-shell PASS 46/46; migration-1x PASS (after the browser fake got RigPads' methods);
+  settings 134/134; unit 1068 pass 0 fail 37 skip; ui-v6 97/98 and ui-v6-edit 50/51 in the full suites, the one
+  failure each = flag-off purity "DOM shape" at select[setting-midi-clock] > option (flips direction between runs;
+  the purity tests alone pass 2/2 each): a load / timing flake, not this lane's (Chrome paths unchanged).
+- native: base fa64ad9f rendered 117; g++ Release: cmp 117 / 0 differ; ctest 120: 107 pass + 13 golden skipped
+  (part1 log + part2 after the box restart).
+
 ## Next step
 Run the gates one at a time (logs in /home/claude/scratch/n4/, gates.mjs logs in the git dir).
