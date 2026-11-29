@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  dbToByte, byteToDb, linToByte, byteToLin, binsToBands, bandsToBins, binBands, toBase64, fromBase64, encodeMeters,
+  dbToByte, byteToDb, linToByte, byteToLin, binsToBands, bandsToBins, binBands, bytesToB64, b64ToBytes, encodeMeters,
   decodeMeters, cleanSub, BANDS, BINS, LEVEL_FLOOR_DB,
 } from '../../../app/js/shared/meter-feed.js';
 
@@ -57,11 +57,11 @@ test('silence is −120 everywhere', () => {
 test('base64 round trip; bad input → null', () => {
   for (const n of [0, 1, 2, 3, 4, 95, 96, 97]) {
     const b = Uint8Array.from({ length: n }, (_, i) => (i * 97 + 13) & 255);
-    const s = toBase64(b);
+    const s = bytesToB64(b);
     assert.equal(s, Buffer.from(b).toString('base64'));
-    assert.deepEqual(fromBase64(s), b);
+    assert.deepEqual(b64ToBytes(s), b);
   }
-  for (const bad of ['abc', '****', 'ab=c', 3, null]) assert.equal(fromBase64(bad), null, String(bad));
+  for (const bad of ['abc', '****', 'ab=c', 3, null]) assert.equal(b64ToBytes(bad), null, String(bad));
 });
 
 test('encodeMeters / decodeMeters: shape, size, malformed', () => {

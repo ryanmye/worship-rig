@@ -123,8 +123,10 @@ export function bandsToBins(bands, out, sampleRate) {
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
+// §9 step 9: not toBase64 / fromBase64, so the full page's Safari 17.5 lint (full-page.test.mjs) never mistakes them
+// for Safari 18.2's Uint8Array.fromBase64 / .toBase64()
 /** Bytes → base64 (no btoa: shared/ stays pure). @param {ArrayLike<number>} bytes @returns {string} */
-export function toBase64(bytes) {
+export function bytesToB64(bytes) {
   let s = '';
   for (let i = 0; i < bytes.length; i += 3) {
     const a = bytes[i], b = bytes[i + 1], c = bytes[i + 2];
@@ -136,7 +138,7 @@ export function toBase64(bytes) {
 }
 
 /** base64 → bytes, or null when it is not base64. @param {string} s @returns {Uint8Array|null} */
-export function fromBase64(s) {
+export function b64ToBytes(s) {
   if (typeof s !== 'string' || s.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(s)) return null;
   const pad = s.endsWith('==') ? 2 : s.endsWith('=') ? 1 : 0;
   const out = new Uint8Array((s.length / 4) * 3 - pad);
@@ -164,7 +166,7 @@ export function encodeMeters(r) {
     const floor = [FLOOR_BYTE, FLOOR_BYTE];
     m.s = r.slots.slice(0, SLOTS_MAX).map((l) => (l ? [linToByte(l.peak), linToByte(l.rms)] : floor.slice()));
   }
-  if (r.spectrum) m.f = toBase64(binsToBands(r.spectrum.left, r.spectrum.right || null, r.spectrum.sampleRate));
+  if (r.spectrum) m.f = bytesToB64(binsToBands(r.spectrum.left, r.spectrum.right || null, r.spectrum.sampleRate));
   return m;
 }
 
@@ -187,7 +189,7 @@ export function decodeMeters(m) {
     slots = m.s.map(([pk, rms]) => ({ peak: byteToLin(pk), rms: byteToLin(rms) }));
   }
   if (m.f !== undefined) {
-    bands = fromBase64(m.f);
+    bands = b64ToBytes(m.f);
     if (!bands || bands.length !== BANDS) return null;
   }
   return { out, slots, bands };
