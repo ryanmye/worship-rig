@@ -82,13 +82,14 @@ function fakeWindow({ handler = true } = {}) {
 
 test('the Swift file has no interpolation or escapes inside the JS (raw strings only)', () => {
   for (const name of ['pageHook', 'bootProbe', 'importProbe', 'packsProbe', 'shellProbe', 'filesProbe',
-    'samplesProbe', 'appProbe', 'menubarProbe', 'miniProbe', 'remoteV2Probe']) {
+    'samplesProbe', 'appProbe', 'menubarProbe', 'miniProbe', 'remoteV2Probe', 'hotkeysProbe']) {
     const body = rawString(name);
     assert.ok(!body.includes('"""'), name);
-    const phased = ['packsProbe', 'samplesProbe', 'appProbe', 'menubarProbe', 'miniProbe', 'remoteV2Probe']
-      .includes(name);
+    const phased = ['packsProbe', 'samplesProbe', 'appProbe', 'menubarProbe', 'miniProbe', 'remoteV2Probe',
+      'hotkeysProbe'].includes(name);
     const extra = name === 'menubarProbe' ? ['since'] : name === 'miniProbe' ? ['id']
-      : name === 'remoteV2Probe' ? ['device', 'check', 'want'] : [];
+      : name === 'remoteV2Probe' ? ['device', 'check', 'want']
+        : name === 'hotkeysProbe' ? ['cfg', 'on', 'id', 'acc'] : [];
     const compile = () => (name === 'pageHook' ? new Function('window', body)
       : new AsyncFunction('timeoutMs', 'marker', ...(phased ? ['phase'] : []), ...extra, body));
     assert.doesNotThrow(compile, name);
@@ -618,3 +619,41 @@ test('remoteV2Probe D52 phases: playing (waits), held (pending count, chip, char
       error: null, tier: 'charts' });
     assert.equal(handler.calls[0].scope, 'charts');
   });
+
+test('hotkeysProbe (lane N8): the members, a swap, a press into the bus, press-to-test, pause, the logs', async () => {
+  const swaps = [];
+  const { win } = loadShell({
+    config: { platform: 'macos', menuOwnsShortcuts: true, keepsAwake: true },
+    handlers: { hotkeysApply: (b) => {
+      swaps.push(b.accs);
+      return { states: b.accs.map((a) => (/Banana/.test(a) ? 'invalid' : 'ok')), codes: [], held: 0 };
+    } },
+  });
+  const args = { phase: '', cfg: {}, on: false, id: '', acc: '' };
+  const run = (a) => probe('hotkeysProbe', { ...args, ...a })(win).then(JSON.parse);
+  const l = await run({ phase: 'listen' });
+  assert.deepEqual(l.missing, []);
+  assert.equal(l.press, true);
+  assert.equal(l.doc, win.__rigShell.hotkeysDoc);
+  const keys = { nextSong: 'Control+Alt+Shift+F9', prevSong: 'Control+Alt+Shift+F10',
+    panic: 'Control+Alt+Shift+Banana', masterUp: 'A', masterDown: '', nextScene: '', prevScene: '' };
+  const set = await run({ phase: 'set', cfg: { on: true, keys } });
+  assert.deepEqual(set.status, { nextSong: 'ok', prevSong: 'ok', panic: 'invalid', masterUp: 'invalid',
+    masterDown: 'none', nextScene: 'none', prevScene: 'none' }, 'the self-test\'s `states` expectation');
+  assert.equal(win.__rigShell.hotkey(keys.nextSong), 'nextSong');
+  const armed = await run({ phase: 'test', id: 'prevSong', acc: keys.prevSong });
+  assert.equal(armed.result.ok, true);
+  assert.equal(win.__rigShell.hotkey(keys.prevSong), null);
+  const read = await run({ phase: 'read' });
+  assert.deepEqual(read.bus, ['nextSong']);
+  assert.deepEqual(read.tests.map((e) => [e.id, e.fired]), [['prevSong', true]]);
+  assert.equal(read.statuses, 1);
+  assert.equal((await run({ phase: 'pause', on: true })).status.nextSong, 'paused');
+  assert.deepEqual(plain(swaps.at(-1)), []);
+  const off = await run({ phase: 'set', cfg: { on: false, keys } });
+  assert.ok(Object.values(off.status).every((v) => v === 'off'));
+  // a page without the members says which are missing (and logs nothing)
+  const none = JSON.parse(await probe('hotkeysProbe', { ...args, phase: 'listen' })({}));
+  assert.equal(none.missing.length, 8);
+  assert.equal(none.press, false);
+});

@@ -85,6 +85,13 @@
 //   login-item (lane N7, not required) SMAppService.mainApp.status, read only
 //   menubar-off    (lane N7) menu-bar mode off: the power reason released, the popover's page dropped (and, reported,
 //              its web view released once the stand-in window lets go of it)
+//   hotkeys    (lane N8) RigHotkeys: the parse cases; a Carbon register, released and registered again; through the
+//              page's window.rig (60-hotkeys.js): one swap gives ok / ok / invalid (Swift) / invalid (page) / none, two
+//              hot keys held, a press (RigHotkeys.deliver, what the Carbon handler calls) reaches the page's bus as
+//              nextSong, a press under test reaches onHotkeyTest only, the commit check keeps this document's, pause
+//              and off hold none. "hotkeys-exists" (not required): the same combination twice gives
+//              eventHotKeyExistsErr (taken). "hotkeys-synth" (not required): a CGEvent key press reaches the Carbon
+//              handler, only when the process may post events (Accessibility; never asked for)
 //   midi       (not required) the CoreMIDI client was created
 //   webcontent the WebContent process did not terminate
 //   console    zero console.error / uncaught errors / unhandled rejections / resource or CSP errors on the page
@@ -680,6 +687,49 @@ enum RigSelfTestScripts {
       await new Promise((r) => setTimeout(r, 100));
     }
     """#
+
+    /// callAsyncJavaScript body (lane N8, the main page), arguments `phase` ('listen' | 'set' | 'pause' | 'test' |
+    /// 'read'), `cfg` (settings.hotkeys for 'set'), `on` ('pause'), `id` and `acc` ('test'). 'listen' logs the bus
+    /// commands the page's bus takes, the hotkey statuses pushed and the press-to-test events, and names the
+    /// window.rig members that are missing; 'set' / 'pause' / 'test' call window.rig; 'read' returns the logs.
+    /// Statuses come back as {id: state}. Returns a JSON string.
+    static let hotkeysProbe = #"""
+    const out = { phase };
+    try {
+      const r = window.rig || null;
+      const s = window.__rigShell || null;
+      const states = (x) => (x && x.keys
+        ? Object.fromEntries(Object.entries(x.keys).map(([k, v]) => [k, v.state])) : x);
+      if (phase === 'listen') {
+        const log = window.__n8Hk = { bus: [], statuses: 0, tests: [] };
+        out.missing = ['setHotkeys', 'pauseHotkeys', 'getHotkeyStatus', 'onHotkeyStatus', 'testHotkey',
+          'cancelHotkeyTest', 'onHotkeyTest', 'onBusCommand'].filter((m) => !(r && typeof r[m] === 'function'));
+        out.press = !!(s && typeof s.hotkey === 'function');
+        out.doc = s && typeof s.hotkeysDoc === 'string' ? s.hotkeysDoc : null;
+        if (!out.missing.length) {
+          r.onBusCommand((j) => {
+            try { log.bus.push(JSON.parse(j).type); } catch (e) { log.bus.push('?'); }
+          });
+          r.onHotkeyStatus(() => { log.statuses += 1; });
+          r.onHotkeyTest((e) => log.tests.push(e));
+        }
+      } else if (phase === 'set') {
+        out.status = states(await r.setHotkeys(cfg));
+      } else if (phase === 'pause') {
+        out.status = states(await r.pauseHotkeys(on));
+      } else if (phase === 'test') {
+        out.result = await r.testHotkey(id, acc);
+      } else if (phase === 'read') {
+        const log = window.__n8Hk || { bus: [], statuses: 0, tests: [] };
+        out.bus = log.bus;
+        out.statuses = log.statuses;
+        out.tests = log.tests;
+      }
+    } catch (err) {
+      out.probeError = String((err && err.message) || err);
+    }
+    return JSON.stringify(out);
+    """#
 }
 
 #if os(macOS)
@@ -894,6 +944,19 @@ final class RigSelfTestV2Run {
     func staticNote(_ name: String, _ good: Bool) {
         staticParts.append("\(name) \(good)")
         if !good { staticOK = false }
+    }
+}
+
+/// Lane N8: what the hotkeys step found so far (its parts run one after another on the main thread).
+final class RigSelfTestHotkeysRun {
+    var t = Date()
+    var parts: [String] = []
+    var ok = true
+
+    /// One finding: `name` ok or not, into the detail line.
+    func note(_ name: String, _ good: Bool, _ extra: String = "") {
+        parts.append(extra.isEmpty ? "\(name) \(good)" : "\(name) \(good) (\(extra))")
+        if !good { ok = false }
     }
 }
 
@@ -2488,7 +2551,147 @@ final class RigSelfTestRunner {
                 + "\(off["latencyCritical"] ?? "?"), activity \(off["activity"] ?? "?"); "
             let d2: String = "popover page dropped \(dropped), web view released \(released)"
             report.check("menubar-off", reasonOff && lcOff && activityOn && dropped, d1 + d2)
-            stepEnd()
+            stepHotkeys()
+        }
+    }
+
+    // MARK: lane N8: global shortcuts
+
+    /// The test combinations: ⌃⌥⇧F9 / F10 (1.x's self-test used ⌃⌥⇧F9–F12: nothing on a stock Mac uses them).
+    static let hkNext = "Control+Alt+Shift+F9"
+    static let hkPrev = "Control+Alt+Shift+F10"
+
+    private func hkJS(_ phase: String, cfg: [String: Any] = [:], on: Bool = false, id: String = "", acc: String = "",
+                      _ done: @escaping ([String: Any]?, String?) -> Void) {
+        let args: [String: Any] = ["phase": phase, "cfg": cfg, "on": on, "id": id, "acc": acc]
+        js(RigSelfTestScripts.hotkeysProbe, args, done)
+    }
+
+    private static func hkStates(_ d: [String: Any]?) -> [String: String] {
+        let raw: [String: Any] = (d?["status"] as? [String: Any]) ?? [:]
+        var out: [String: String] = [:]
+        for (k, v) in raw { out[k] = v as? String }
+        return out
+    }
+
+    /// RigHotkeys alone, then through the page: the parse cases; a register, the same combination again (Carbon's
+    /// eventHotKeyExistsErr → taken: `hotkeys-exists`, reported), released and registered again; then the page's
+    /// window.rig: a swap gives ok / ok / invalid (Swift refuses `Banana`) / invalid (the page refuses `A`) / none,
+    /// two hot keys held, a press (deliver: the function the Carbon handler calls) reaches the page's bus as
+    /// nextSong, a press under test reaches onHotkeyTest and not the bus, pause and off hold none, a commit-time
+    /// check keeps this document's. `hotkeys-synth` (not required): a real key press posted with CGEvent, only when
+    /// this process may post events (Accessibility); never asked for.
+    private func stepHotkeys() {
+        let run = RigSelfTestHotkeysRun()
+        let hk: RigHotkeys = host.hotkeys
+        let parseBad: [String] = RigHotkeys.parseFailures()
+        run.note("parse", parseBad.isEmpty, parseBad.isEmpty ? "" : "failed: \(parseBad)")
+        let dup = hk.apply([Self.hkNext, Self.hkNext], doc: nil)
+        let heldDup: Int = hk.heldCount
+        hk.releaseAll()
+        let heldReleased: Int = hk.heldCount
+        let again = hk.apply([Self.hkNext], doc: nil)
+        hk.releaseAll()
+        let firstOK: Bool = dup.states.first == "ok"
+        run.note("register", firstOK && heldDup >= 1, "\(dup.states.first ?? "?") \(dup.codes.first ?? 0)")
+        run.note("release", heldReleased == 0 && again.states == ["ok"] && hk.heldCount == 0)
+        let exists: Bool = dup.states.count == 2 && dup.states[1] == "taken"
+        let second: String = dup.states.count == 2 ? dup.states[1] : "?"
+        let secondCode: Int = dup.codes.count == 2 ? dup.codes[1] : 0
+        report.check("hotkeys-exists", exists, required: false,
+                     "the same combination twice in one process: second \(second) (OSStatus \(secondCode); "
+                        + "eventHotKeyExistsErr is -9878), held \(heldDup)")
+        hkJS("listen") { [self] l, err in
+            let missing: [String] = (l?["missing"] as? [String]) ?? ["probe: \(err ?? "?")"]
+            let press: Bool = (l?["press"] as? Bool) == true
+            run.note("members", missing.isEmpty && press, missing.isEmpty ? "" : "missing \(missing)")
+            let keys: [String: Any] = ["nextSong": Self.hkNext, "prevSong": Self.hkPrev,
+                                       "panic": "Control+Alt+Shift+Banana", "masterUp": "A", "masterDown": "",
+                                       "nextScene": "", "prevScene": ""]
+            let cfg: [String: Any] = ["on": true, "keys": keys]
+            hkJS("set", cfg: cfg) { [self] d, _ in
+                let st: [String: String] = Self.hkStates(d)
+                let want: [String: String] = ["nextSong": "ok", "prevSong": "ok", "panic": "invalid",
+                                              "masterUp": "invalid", "masterDown": "none", "nextScene": "none",
+                                              "prevScene": "none"]
+                run.note("states", st == want, "\(st)")
+                run.note("held", hk.heldCount == 2, "\(hk.heldCount)")
+                stepHotkeysPress(run, cfg)
+            }
+        }
+    }
+
+    private func stepHotkeysPress(_ run: RigSelfTestHotkeysRun, _ cfg: [String: Any]) {
+        let hk: RigHotkeys = host.hotkeys
+        var answers: [String: String] = [:]
+        hk.onDeliveredForTest = { acc, type in answers[acc] = type ?? "null" }
+        hk.deliver(Self.hkNext)
+        hkJS("test", id: "prevSong", acc: Self.hkPrev) { [self] tr, _ in
+            let result: [String: Any] = (tr?["result"] as? [String: Any]) ?? [:]
+            run.note("test-armed", (result["ok"] as? Bool) == true, "\(result)")
+            hk.deliver(Self.hkPrev)
+            poll(1.5, { answers.count >= 2 }) { [self] _ in
+                hkJS("read") { [self] rd, _ in
+                    let bus: [String] = (rd?["bus"] as? [String]) ?? []
+                    let tests: [[String: Any]] = (rd?["tests"] as? [[String: Any]]) ?? []
+                    let fired: Bool = tests.count == 1 && (tests[0]["fired"] as? Bool) == true
+                        && (tests[0]["id"] as? String) == "prevSong"
+                    let ours: [String] = bus.filter { $0 == "nextSong" || $0 == "prevSong" }
+                    run.note("press", ours == ["nextSong"] && answers[Self.hkNext] == "nextSong", "bus \(bus)")
+                    run.note("press-test", fired && answers[Self.hkPrev] == "null", "\(tests.count) test event(s)")
+                    stepHotkeysCommit(run, cfg)
+                }
+            }
+        }
+    }
+
+    /// pageCommitted asks the page for its token: this document made them, so they stay.
+    private func stepHotkeysCommit(_ run: RigSelfTestHotkeysRun, _ cfg: [String: Any]) {
+        let hk: RigHotkeys = host.hotkeys
+        hk.pageCommitted()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [self] in
+            run.note("commit-keeps-own", hk.heldCount == 2 && hk.owner != nil, "held \(hk.heldCount)")
+            stepHotkeysSynth(run, cfg)
+        }
+    }
+
+    private func stepHotkeysSynth(_ run: RigSelfTestHotkeysRun, _ cfg: [String: Any]) {
+        let hk: RigHotkeys = host.hotkeys
+        let carbon0: Int = hk.carbonPresses
+        guard let posted = hk.synthesizeForTest(Self.hkNext) else {
+            report.check("hotkeys-synth", true, required: false,
+                         "skipped: this process may not post events (Accessibility); registration is checked above")
+            return stepHotkeysOff(run, cfg)
+        }
+        poll(1.5, { hk.carbonPresses > carbon0 }) { [self] got in
+            report.check("hotkeys-synth", posted && got, required: false,
+                         "CGEvent ⌃⌥⇧F9 posted \(posted), the Carbon handler saw it \(got)")
+            stepHotkeysOff(run, cfg)
+        }
+    }
+
+    private func stepHotkeysOff(_ run: RigSelfTestHotkeysRun, _ cfg: [String: Any]) {
+        let hk: RigHotkeys = host.hotkeys
+        hkJS("pause", on: true) { [self] p, _ in
+            let paused: [String: String] = Self.hkStates(p)
+            run.note("pause", hk.heldCount == 0 && paused["nextSong"] == "paused", "held \(hk.heldCount)")
+            hkJS("pause", on: false) { [self] _, _ in
+                let back: Int = hk.heldCount
+                var off: [String: Any] = cfg
+                off["on"] = false
+                hkJS("set", cfg: off) { [self] d, _ in
+                    let st: [String: String] = Self.hkStates(d)
+                    let allOff: Bool = !st.isEmpty && st.values.allSatisfy { $0 == "off" }
+                    run.note("unpause", back == 2, "held \(back)")
+                    run.note("off", allOff && hk.heldCount == 0, "held \(hk.heldCount)")
+                    hk.onDeliveredForTest = nil
+                    let info: [String: Any] = ["parts": run.parts, "presses": hk.presses,
+                                               "carbonPresses": hk.carbonPresses]
+                    report.set("hotkeys", info)
+                    report.check("hotkeys", run.ok, ms: ms(since: run.t), run.parts.joined(separator: ", "))
+                    stepEnd()
+                }
+            }
         }
     }
 

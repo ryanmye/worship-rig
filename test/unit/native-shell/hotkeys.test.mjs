@@ -128,7 +128,8 @@ test('a press from Swift goes into the page\'s own bus; its answer is the comman
     assert.equal(win.__rigShell.hotkey(KEYS.panic), 'panic');
     assert.equal(win.__rigShell.hotkey(KEYS.prevScene), 'prevScene');
     assert.equal(win.__rigShell.hotkey(KEYS.masterUp), 'master');
-    assert.deepEqual(bus.slice(0, 3), [{ v: 1, type: 'nextSong' }, { v: 1, type: 'panic' }, { v: 1, type: 'prevScene' }]);
+    assert.deepEqual(bus.slice(0, 3), [{ v: 1, type: 'nextSong' }, { v: 1, type: 'panic' },
+      { v: 1, type: 'prevScene' }]);
     assert.equal(bus[3].type, 'master');
     assert.ok(Math.abs(20 * Math.log10(bus[3].value) - (20 * Math.log10(0.5) + 2)) < 0.02, JSON.stringify(bus[3]));
     // not ours / not a string / nothing registered: nothing
