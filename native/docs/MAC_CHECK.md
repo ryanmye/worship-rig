@@ -931,6 +931,15 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   - Release candidates (n9-skeptic N7): an rc build reports its final version (v2.0.0-rc.1 builds as 2.0.0), so rc
     testers are not told when v2.0.0 ships. An `-rc` tag published as a normal release is offered to 2.0.x users
     as an update.
+- [ ] 26. **Privacy: no Local Network prompt, and the policy link** (lane-privacy; native/docs/RELEASE-LEGAL.md).
+  - On macOS 15 or later: Settings › Mac › Remote on, pair a phone, press Next. macOS should **not** show "Allow
+    "Worship Rig" to find devices on local networks?" (listening needs no Local Network permission, Apple TN3179).
+    System Settings › Privacy & Security › Local Network: say whether Worship Rig is listed. If the prompt does
+    appear, say what you did just before it (the app's text is the `NSLocalNetworkUsageDescription` in project.yml).
+    The firewall's "accept incoming network connections?" (only with the macOS firewall on) is a different prompt:
+    allow it, as REMOTE.md says.
+  - Settings › About › Privacy › **Privacy policy** opens https://ryanmye.github.io/worship-rig/privacy.html in your
+    browser, and the app window stays where it was. Same in the iPad app (Safari opens).
 
 ### Step 5: iPad install (Ryan; needs his Apple ID)
 
