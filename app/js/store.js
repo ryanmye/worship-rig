@@ -2095,8 +2095,15 @@ export function createStore(opts = {}) {
    * @returns {number}
    */
   function chartLibrarySize(id, chart) {
-    const old = state.songs[id] && state.songs[id].chart;
-    return JSON.stringify(state).length - (old ? JSON.stringify(old).length : 0) + JSON.stringify(chart).length;
+    const song = state.songs[id];
+    const old = song && song.chart;
+    const next = JSON.stringify(chart).length;
+    // D55: the chart is also recorded in the song's history (the first time with the one before), which keeps at
+    // most CHART_HISTORY_MAX_CHARS, the newest always (an over-estimate by an entry's few keys refuses a hair early)
+    const hist = song && song.chartHistory ? JSON.stringify(song.chartHistory).length : 0;
+    const grow = next + 48 + (!hist && old ? JSON.stringify(old).length + 48 : 0);
+    const after = Math.min(hist + grow, Math.max(CHART_HISTORY_MAX_CHARS + 64, grow));
+    return JSON.stringify(state).length - (old ? JSON.stringify(old).length : 0) + next + (after - hist);
   }
 
   /**

@@ -87,7 +87,8 @@ test('CAP: a chart past 2 MB is saved with the D9 warning; past the restore cap 
   }
   assert.ok(pastCap >= 3, `charts past 2 MB go through (${pastCap})`);
   assert.ok(refused, 'one of them is refused');
-  assert.match(refused.error, /^The chart for “S\d+” was not saved: the library would be 2\.[5-9] MB, /);
+  // D55: each chart is also a history version (about twice the cost), so the cap may land on a factory song
+  assert.match(refused.error, /^The chart for “[^”]+” was not saved: the library would be 2\.[5-9] MB, /);
   assert.match(refused.error, /and a backup over 2\.5 MB cannot be restored/);
   assert.equal(store.getSong(refusedId).chart, undefined);
   const size = JSON.stringify(store.get()).length;
