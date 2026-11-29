@@ -850,6 +850,10 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     a pad chord on the Keystation stops when you let go of its keys, the FP-10's piano rings. Keystation pedal down
     too: the pad chord rings; lift **only the Keystation's** pedal: the pad stops, the FP-10's piano still rings;
     lift the FP-10's: the piano stops.
+  - **Two pedals, one shared note** (D50 amendment, lane KBD3): both pedals known as above, a pad on Any. FP-10
+    pedal down, Keystation pedal up; hold the same C on both, let go of the FP-10's C, then the Keystation's: **the
+    pad's C rings** (the FP-10's pedal still holds it) and stops when you lift the FP-10's pedal. Both pedals down,
+    the same C on both, let go of both: it rings until the **last** of the two pedals is up, in either lift order.
   - **Pedal memory over a re-plug** (D50): with the two pedals as above, unplug the Keystation's USB and plug it back
     in, then FP-10 pedal down and a Keystation chord: it is still not held by the FP-10's pedal (Rig remembers the
     Keystation has a pedal, by its name). Known: moving your one pedal from one keyboard to the other mid-session

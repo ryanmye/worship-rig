@@ -276,7 +276,10 @@ bool Perform::noteOff(int note, double when) {
   if (it != sounding_.end()) {
     std::vector<Entry> entries = std::move(it->second);
     sounding_.erase(it);
-    for (Entry &e : entries) releaseEntry(e, n, t, pedal_, 0);
+    for (Entry &e : entries) {
+      e.pedals.clear();  // KBD3: a source-less note-off is today's rule (the sustain as a whole holds it, or not)
+      releaseEntry(e, n, t, pedal_, 0);
+    }
   }
   ++m_.stats_.notesOff;
   notesChanged(t);
@@ -286,10 +289,10 @@ bool Perform::noteOff(int note, double when) {
 void Perform::releaseEntry(Entry &e, int n, double t, bool pedalDown, std::uint16_t by) {
   const SlotPatch *cfg = cfgOf(e.ch);
   if (!cfg) return;  // disposed with its instrument
+  if (pedalDown && std::find(e.pedals.begin(), e.pedals.end(), by) == e.pedals.end()) e.pedals.push_back(by);
   if (e.mono) {
-    monoOff(e.ch, n, t, pedalDown, by);
-  } else if (pedalDown && cfg->sustain) {
-    e.pedalBy = by;
+    monoOff(e.ch, n, t, e.pedals);
+  } else if (!e.pedals.empty() && cfg->sustain) {
     pedalHold(e, t);
   } else {
     release(e, t);
@@ -381,12 +384,20 @@ bool Perform::sustain(bool down, double when) {
 //
 // KBD2 (D50, Ryan 2026-11-29: "can we detect separate pedals or no? if not then C"): with a filter, a note let go goes
 // under its own keyboard's pedal if that keyboard has sent a pedal message (CC64, any value) since launch, else under
-// any pedal (the sustain as a whole, pedalBy 0). A one-pedal rig thus holds everything with its one pedal; a two-pedal
+// any pedal (the sustain as a whole, pedals 0). A one-pedal rig thus holds everything with its one pedal; a two-pedal
 // rig holds each keyboard's notes with its own. A keyboard is a pedal group: the inputs with one device name (a
 // re-plug gets a new input id but keeps its name, so it keeps the memory; two identical keyboards share a name, so
 // they share the pedal, as they share their layers: kbd-skeptic O4); an input without a name is its own group.
 // '@kb' and '@ui' (the computer and the on-screen keys) play every layer, so Edit can audition a layer set to a
 // keyboard ("Play every layer"); their pedal group is theirs ('@computer'), under the same rule.
+//
+// KBD3 (D50 amendment, Ryan 2026-11-29 on kbd2-skeptic question 2, "potentially this could be annoying"): a voice
+// that several sources hold (a layer that accepts both keyboards, the same note on both) keeps sounding while any of
+// its holders still holds it, by its key or by the pedal D50 gives that keyboard. A holder that lets go while that
+// pedal is down leaves the pedal on the voice (Entry::pedals, still in sounding_); the pedal's lift takes it off
+// again (releasePedaled), so a pedal pressed later never catches a note its keyboard already let go of. The last
+// holder's release puts the voice under every pedal left on it plus its own (if down), and the voice goes when the
+// last of those is up. With one pedal, or one keyboard per voice, that is D50 as before.
 
 namespace {
 constexpr std::size_t kMaxSources = 4096;  // interned (input, channel) pairs; past it a call plays source-less
@@ -593,15 +604,19 @@ bool Perform::releaseSrc(std::uint16_t s, int n, double when) {
   std::vector<Entry> &entries = snd->second;
   for (std::size_t k = 0; k < entries.size();) {
     Entry &e = entries[k];
+    const bool held = !e.own || has(e.holders, s);  // this source held this layer's voice
     if (e.own) drop(e.holders, s);
     // the last source of the note releases whatever is left (holders are always among the note's sources)
     const bool last = ns.empty() || (e.own && e.holders.empty());
     if (!last) {
+      // KBD3 (D50 amendment): another source still holds the voice; this keyboard's pedal, if down, holds it too
+      if (routed_ && held && down && !has(e.pedals, by)) e.pedals.push_back(by);
       ++k;
       continue;
     }
     Entry x = std::move(e);
     entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(k));
+    if (!routed_) x.pedals.clear();  // filters gone: today's rule, the sustain as a whole (the OR of every pedal)
     releaseEntry(x, n, t, down, by);
   }
   if (ns.empty()) {
@@ -642,16 +657,29 @@ bool Perform::sustainPort(std::uint16_t p, bool down, double when) {
     syncPedalSwell(t);
   }
   // D50: what this keyboard's pedal held goes once none of its inputs holds it down (two identical keyboards share
-  // one); with the sustain as a whole up, also what any pedal held (pedalBy 0)
+  // one); with the sustain as a whole up, also what any pedal held (pedals 0)
   if (!down && !groupDown(groupOf(p))) releasePedaled(groupOf(p), !any, t);
   return true;
 }
 
+namespace {
+/** KBD3: take the pedals `gone` says are up off `pedals`; true when that emptied it (the last pedal holding it). */
+template <class F>
+bool liftPedals(std::vector<std::uint16_t> &pedals, F gone) {
+  const std::size_t before = pedals.size();
+  pedals.erase(std::remove_if(pedals.begin(), pedals.end(), gone), pedals.end());
+  return pedals.size() != before && pedals.empty();
+}
+}  // namespace
+
 void Perform::releasePedaled(std::uint16_t group, bool sustainUp, double t) {
-  // this keyboard's pedaled notes; with the sustain as a whole up, also those under it (pedalBy 0)
+  // this keyboard's pedal is up; with the sustain as a whole up, also any pedal (pedals 0). KBD3: a voice goes when
+  // the last pedal holding it is up, so another holder's pedal still down keeps it
   auto mine = [&](std::uint16_t owner) { return (owner != 0 && owner == group) || (sustainUp && owner == 0); };
+  for (auto &[n, entries] : sounding_)  // KBD3: keyboards that let go of a still-held voice: their pedal holds no more
+    for (Entry &e : entries) liftPedals(e.pedals, mine);
   for (std::size_t k = 0; k < pedaled_.size();) {
-    if (!mine(pedaled_[k].pedalBy)) {
+    if (!liftPedals(pedaled_[k].pedals, mine)) {
       ++k;
       continue;
     }
@@ -660,7 +688,7 @@ void Perform::releasePedaled(std::uint16_t group, bool sustainUp, double t) {
     release(e, t);
   }
   for (auto &[ch, mo] : mono_) {
-    if (!(mo.pedalHold && mo.notes.empty() && mo.cur) || !mine(mo.pedalBy)) continue;
+    if (!(mo.pedalHold && mo.notes.empty() && mo.cur) || !liftPedals(mo.pedals, mine)) continue;
     sendOff(ch, mo.curSn, t);
     mo.cur = false;
     mo.pedalHold = false;
@@ -669,10 +697,14 @@ void Perform::releasePedaled(std::uint16_t group, bool sustainUp, double t) {
 
 void Perform::repedal(double t) {
   // filters came on: a note under a keyboard's pedal that is up now (it went up while the sustain as a whole held)
-  // would wait for that keyboard's next press; release it
+  // would wait for that keyboard's next press; release it (KBD3: once no pedal left on it is down)
+  auto up = [&](std::uint16_t o) { return o != 0 && !groupDown(o); };
+  // KBD3: the pedals left on still-held voices while filters were off (nothing lifted them then); 0 = the sustain
+  auto stale = [&](std::uint16_t o) { return o == 0 ? !pedal_ : !groupDown(o); };
+  for (auto &[n, entries] : sounding_)
+    for (Entry &e : entries) liftPedals(e.pedals, stale);
   for (std::size_t k = 0; k < pedaled_.size();) {
-    const std::uint16_t o = pedaled_[k].pedalBy;
-    if (o == 0 || groupDown(o)) {
+    if (!liftPedals(pedaled_[k].pedals, up)) {
       ++k;
       continue;
     }
@@ -681,7 +713,7 @@ void Perform::repedal(double t) {
     release(e, t);
   }
   for (auto &[ch, mo] : mono_) {
-    if (!(mo.pedalHold && mo.notes.empty() && mo.cur) || mo.pedalBy == 0 || groupDown(mo.pedalBy)) continue;
+    if (!(mo.pedalHold && mo.notes.empty() && mo.cur) || !liftPedals(mo.pedals, up)) continue;
     sendOff(ch, mo.curSn, t);
     mo.cur = false;
     mo.pedalHold = false;
@@ -773,7 +805,7 @@ void Perform::monoOn(const Channel &c, int phys, int sn, double v, int vel, doub
   if (!M.cur || M.curPhys != target.phys || M.pedalHold) monoSwitch(c.id, target, t);
 }
 
-void Perform::monoOff(std::uint32_t ch, int phys, double t, bool pedalDown, std::uint16_t by) {
+void Perform::monoOff(std::uint32_t ch, int phys, double t, const std::vector<std::uint16_t> &pedals) {
   Mono &M = mono(ch);
   M.notes.erase(std::remove_if(M.notes.begin(), M.notes.end(), [phys](const MonoNote &x) { return x.phys == phys; }),
                 M.notes.end());
@@ -786,9 +818,9 @@ void Perform::monoOff(std::uint32_t ch, int phys, double t, bool pedalDown, std:
     monoSwitch(ch, target, t);
     return;
   }
-  if (pedalDown && cfg->sustain) {
+  if (!pedals.empty() && cfg->sustain) {
     M.pedalHold = true;  // the pedal only defers the final release
-    M.pedalBy = by;  // KBD: whose pedal (D50: a keyboard's pedal group; 0 = the sustain as a whole)
+    M.pedals = pedals;   // KBD: whose pedals (D50: keyboards' pedal groups; 0 = the sustain as a whole; KBD3: all)
     const double hold = cfg->pedalHold;
     if (std::isfinite(hold) && hold > 0) {  // a numeric pedalHold fades the held mono note too
       const std::uint32_t gen = M.gen, cur = M.curId;

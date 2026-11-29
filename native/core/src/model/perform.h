@@ -204,10 +204,12 @@ class Perform {
     bool mono = false;
     std::uint32_t hold = 0;  // pedalHold timer token (0 = none)
     // KBD (D42): `own` = this layer's voice has its own holders (sources, made by a filtered note-on); otherwise every
-    // source holding the note holds it (note-level netting). pedalBy = the keyboard (pedal group, D50) whose pedal
-    // holds it (0 = the sustain as a whole: today's rule, and a keyboard that never sent a pedal message).
+    // source holding the note holds it (note-level netting). `pedals` = the keyboards (pedal groups, D50) whose
+    // pedals hold it (0 = the sustain as a whole: today's rule, and a keyboard that never sent a pedal message). In
+    // pedaled_ it goes when the last of them is up. KBD3 (D50 amendment): in sounding_, the pedals of the keyboards
+    // that let go of the voice while their pedal was down and another source still held it; they keep holding it.
     bool own = false;
-    std::uint16_t pedalBy = 0;
+    std::vector<std::uint16_t> pedals;
     std::vector<std::uint16_t> holders;
   };
   struct Src {  // KBD: one source = input + channel
@@ -228,7 +230,9 @@ class Perform {
     bool pedalHold = false;
     std::uint32_t gen = 0;    // a reset (allNotesOff / fadeOutAll) makes a fresh object: stale timers see a new gen
     std::uint32_t curId = 0;  // identity of `cur` (JS object identity: every switch makes a new one)
-    std::uint16_t pedalBy = 0;  // KBD: the keyboard (pedal group) whose pedal defers the final release (0 = sustain)
+    // KBD: the keyboards (pedal groups) whose pedals defer the final release (0 = the sustain as a whole); KBD3: all
+    // of them, released when the last is up
+    std::vector<std::uint16_t> pedals;
   };
   struct WheelGlide {
     double from = 0, to = 0, t0 = 0, dur = 0;
@@ -253,7 +257,8 @@ class Perform {
   void release(const Entry &e, double t);
   /** One slot of a note-on (audio.js noteOn's loop body after the split check): false = skipped (out of range). */
   bool startSlot(int i, const Channel &ch, const SlotPatch &c, int n, int vel, const Touch &kbd, double t, Entry &e);
-  /** One entry of a note-off (audio.js noteOff's loop body): mono, under the pedal, or released. */
+  /** One entry of a note-off (audio.js noteOff's loop body): mono, under the pedal, or released. `by` joins e.pedals
+   *  when `pedalDown`; the entry is held while e.pedals is not empty (KBD3: also by earlier releasers' pedals). */
   void releaseEntry(Entry &e, int n, double t, bool pedalDown, std::uint16_t by);
   // KBD (D42) internals; `src` / `port` are interned ids (1-based; 0 = none)
   std::uint16_t srcId(const NoteFrom &f, double when);
@@ -277,7 +282,7 @@ class Perform {
   void unpedalAll();
   Mono &mono(std::uint32_t ch);
   void monoOn(const Channel &c, int phys, int sn, double v, int vel, double t);
-  void monoOff(std::uint32_t ch, int phys, double t, bool pedalDown, std::uint16_t by);
+  void monoOff(std::uint32_t ch, int phys, double t, const std::vector<std::uint16_t> &pedals);
   void monoSwitch(std::uint32_t ch, const MonoNote &target, double t);
   bool monoTarget(std::uint32_t ch, const SlotPatch &cfg, MonoNote &out);
   void resetMono();

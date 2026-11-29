@@ -803,6 +803,10 @@ Tier 2 (remote lane, Claude's proposals; each is one line in REMOTE-FULL.md):
   - A one-pedal rig therefore behaves as option C: the pedal holds everything.
   - A two-pedal rig behaves as option A: each pedal holds its own keyboard's notes.
   - Layers on Any follow the keyboard the note came from.
+  - **D50 amendment (Ryan, 2026-11-29): a note shared on an Any layer is held while any of its keyboards still holds
+    it.** Ryan, on kbd2-skeptic question 2: "potentially this could be annoying". The same note held on two keyboards
+    keeps sounding while either still holds it, by its key or by the pedal this rule gives that keyboard, and goes
+    when none does. Before, the keyboard that let go last decided. Lane KBD3, CONTRACT_CHANGES "KBD3".
 - The on-screen keyboard and computer keys play every layer, so Edit can preview a layer assigned to a keyboard
   (Ryan: "Play every layer").
 - Remote, for the remote lane: two Removes in a row close the pairing window until New code (Ryan: "Two Removes close

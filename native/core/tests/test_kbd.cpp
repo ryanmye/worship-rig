@@ -575,4 +575,288 @@ TEST_SUITE("kbd") {
     k.e.until(0.25);
     CHECK(log() == "N62@1 N62@2 F62@1 F62@2 N64@1 N64@2 F64@1 F64@2 ");
   }
+
+  // KBD3 (D50 amendment, Ryan 2026-11-29: "potentially this could be annoying", kbd2-skeptic O1 / question 2): a voice
+  // on a layer that takes both keyboards, held on both, sounds while either still holds it (its key, or its pedal)
+  TEST_CASE("KBD3: the FP-10's pedal only: the shared note waits for it, in both release orders (pad and mono)") {
+    K k({probe(), probe(), probe(R"("highNote":127,"mono":"off")")});
+    k.inputs(R"([{"keyboard":"FP-10"},{"keyboard":"Keystation 49"},null])");
+    k.pedal(false, 0.01, KS);  // both keyboards have a pedal; only the FP-10's goes down
+    k.pedal(true, 0.02, FP);
+    k.on(60, 0.05, FP);
+    k.on(60, 0.06, KS);
+    k.e.until(0.08);
+    CHECK(log() == "N60@0 N60@2 N60@1 ");  // one Any voice, two holders
+    t14::clear();
+    // (a) the FP-10 lets go first (its pedal down), then the Keystation (its pedal up): the Any voice stays
+    k.off(60, 0.10, FP);
+    k.off(60, 0.11, KS);
+    k.e.until(0.13);
+    CHECK(log() == "F60@1 ");  // before KBD3: "F60@1 F60@2 " (the last releaser's pedal decided)
+    CHECK(k.perf().pedaledCount() == 2);
+    k.pedal(false, 0.15, FP);
+    k.e.until(0.17);
+    CHECK(log() == "F60@1 F60@0 F60@2 ");
+    t14::clear();
+    // (b) the Keystation first, then the FP-10: held by the FP-10's pedal (as before)
+    k.pedal(true, 0.20, FP);
+    k.on(62, 0.21, FP);
+    k.on(62, 0.22, KS);
+    k.off(62, 0.23, KS);
+    k.off(62, 0.24, FP);
+    k.e.until(0.26);
+    CHECK(log() == "N62@0 N62@2 N62@1 F62@1 ");
+    k.pedal(false, 0.28, FP);
+    k.e.until(0.30);
+    CHECK(log() == "N62@0 N62@2 N62@1 F62@1 F62@0 F62@2 ");
+    CHECK(k.perf().pedaledCount() == 0);
+    CHECK(k.perf().held().empty());
+    CHECK(k.perf().soundingCount() == 0);
+    // a mono Any layer: its final release waits for the FP-10's pedal too, in either order
+    t14::clear();
+    K m({probe(), probe(R"("highNote":127,"mono":"lowest")")});
+    m.inputs(R"([{"keyboard":"FP-10"},null])");
+    m.pedal(false, 0.01, KS);
+    m.pedal(true, 0.02, FP);
+    m.on(48, 0.05, FP);
+    m.on(48, 0.06, KS);
+    m.off(48, 0.07, FP);
+    m.off(48, 0.08, KS);
+    m.e.until(0.1);
+    CHECK(log() == "N48@0 N48@1 ");  // layer 0 under the pedal, the mono line held
+    m.pedal(false, 0.12, FP);
+    m.e.until(0.14);
+    CHECK(log() == "N48@0 N48@1 F48@0 F48@1 ");
+    t14::clear();
+    m.pedal(true, 0.20, FP);
+    m.on(50, 0.21, KS);
+    m.on(50, 0.22, FP);
+    m.off(50, 0.23, KS);
+    m.off(50, 0.24, FP);
+    m.pedal(false, 0.26, FP);
+    m.e.until(0.28);
+    CHECK(log() == "N50@1 N50@0 F50@0 F50@1 ");
+  }
+
+  TEST_CASE("KBD3: the Keystation's pedal only, and both pedals: the voice goes when its last pedal is up") {
+    K k({probe(), probe(), probe(R"("highNote":127,"mono":"off")")});
+    k.inputs(R"([{"keyboard":"FP-10"},{"keyboard":"Keystation 49"},null])");
+    k.pedal(false, 0.01, FP);
+    // pedal B only: the Keystation lets go first (its pedal down), the FP-10 last (its pedal up)
+    k.pedal(true, 0.02, KS);
+    k.on(60, 0.05, FP);
+    k.on(60, 0.06, KS);
+    k.off(60, 0.07, KS);
+    k.off(60, 0.08, FP);
+    k.e.until(0.1);
+    CHECK(log() == "N60@0 N60@2 N60@1 F60@0 ");  // the FP-10's own layer goes; the Any voice stays (the Keystation's)
+    k.pedal(false, 0.12, KS);
+    k.e.until(0.14);
+    CHECK(log() == "N60@0 N60@2 N60@1 F60@0 F60@1 F60@2 ");
+    t14::clear();
+    // both pedals, the FP-10's lifted first, then the Keystation's
+    k.pedal(true, 0.20, FP);
+    k.pedal(true, 0.21, KS);
+    k.on(62, 0.22, FP);
+    k.on(62, 0.23, KS);
+    k.off(62, 0.24, FP);
+    k.off(62, 0.25, KS);
+    k.pedal(false, 0.27, FP);
+    k.e.until(0.29);
+    CHECK(log() == "N62@0 N62@2 N62@1 F62@0 ");  // the Any voice: still the Keystation's pedal
+    k.pedal(false, 0.30, KS);
+    k.e.until(0.32);
+    CHECK(log() == "N62@0 N62@2 N62@1 F62@0 F62@2 F62@1 ");
+    t14::clear();
+    // both pedals, the Keystation's lifted first, then the FP-10's (before KBD3 the Any voice went with the first)
+    k.pedal(true, 0.40, FP);
+    k.pedal(true, 0.41, KS);
+    k.on(64, 0.42, FP);
+    k.on(64, 0.43, KS);
+    k.off(64, 0.44, FP);
+    k.off(64, 0.45, KS);
+    k.pedal(false, 0.47, KS);
+    k.e.until(0.49);
+    CHECK(log() == "N64@0 N64@2 N64@1 F64@1 ");  // the Any voice: still the FP-10's pedal
+    k.pedal(false, 0.50, FP);
+    k.e.until(0.52);
+    CHECK(log() == "N64@0 N64@2 N64@1 F64@1 F64@0 F64@2 ");
+    CHECK(k.perf().pedaledCount() == 0);
+    CHECK_FALSE(k.perf().pedal());
+    // a pedal that went up and down again while the other keyboard still held the key doesn't catch the note
+    t14::clear();
+    k.pedal(true, 0.60, FP);
+    k.on(65, 0.61, FP);
+    k.on(65, 0.62, KS);
+    k.off(65, 0.63, FP);  // the FP-10's pedal holds the Any voice too
+    k.pedal(false, 0.64, FP);  // ... not any more
+    k.pedal(true, 0.65, FP);   // pressed again: it holds what the FP-10 lets go of from now on
+    k.off(65, 0.66, KS);  // the Keystation's pedal is up: the Any voice goes
+    k.e.until(0.68);
+    CHECK(log() == "N65@0 N65@2 N65@1 F65@0 F65@2 F65@1 ");
+    k.pedal(false, 0.70, FP);
+    CHECK(k.perf().pedaledCount() == 0);
+  }
+
+  TEST_CASE("KBD3: a pedal-less keyboard and one with a pedal share a note: held by that pedal either way") {
+    K k({probe(), probe(R"("highNote":127,"mono":"off")")});
+    k.inputs(R"([{"keyboard":"FP-10"},null])");
+    k.pedal(true, 0.02, FP);  // the Nord never sends a pedal message: any pedal holds its notes
+    k.on(60, 0.05, FP);
+    k.on(60, 0.06, NORD);
+    k.off(60, 0.07, FP);
+    k.off(60, 0.08, NORD);
+    k.on(62, 0.10, NORD);
+    k.on(62, 0.11, FP);
+    k.off(62, 0.12, NORD);
+    k.off(62, 0.13, FP);
+    k.e.until(0.15);
+    CHECK(log() == "N60@0 N60@1 N62@1 N62@0 ");
+    CHECK(k.perf().pedaledCount() == 4);
+    k.pedal(false, 0.20, FP);
+    k.e.until(0.22);
+    CHECK(log() == "N60@0 N60@1 N62@1 N62@0 F60@0 F60@1 F62@1 F62@0 ");  // pedaled order
+    t14::clear();
+    // with the FP-10's pedal up the Nord's release isn't held, whatever the FP-10 did before
+    k.pedal(true, 0.30, FP);
+    k.on(64, 0.31, FP);
+    k.on(64, 0.32, NORD);
+    k.off(64, 0.33, FP);
+    k.pedal(false, 0.34, FP);
+    k.off(64, 0.35, NORD);
+    k.e.until(0.37);
+    CHECK(log() == "N64@0 N64@1 F64@0 F64@1 ");
+    CHECK(k.perf().pedaledCount() == 0);
+    // the on-screen keys (they play every layer) and the FP-10 on the FP-10's layer: one voice, the same rule
+    t14::clear();
+    k.pedal(true, 0.40, UI);
+    k.pedal(false, 0.41, UI);  // the on-screen pedal: '@computer' has its own (up)
+    k.pedal(true, 0.42, FP);
+    k.on(67, 0.43, FP);
+    k.on(67, 0.44, UI);
+    k.off(67, 0.45, FP);
+    k.off(67, 0.46, UI);
+    k.e.until(0.48);
+    CHECK(log() == "N67@0 N67@1 ");  // held: the FP-10 still holds it with its pedal
+    k.pedal(false, 0.50, FP);
+    k.e.until(0.52);
+    CHECK(log() == "N67@0 N67@1 F67@0 F67@1 ");
+  }
+
+  TEST_CASE("KBD3: a re-strike from the other keyboard joins or re-strikes as KBD did (no extra voice)") {
+    K k({probe(), probe(), probe(R"("highNote":127,"mono":"off")")});
+    k.inputs(R"([{"keyboard":"FP-10"},{"keyboard":"Keystation 49"},null])");
+    k.pedal(false, 0.01, KS);
+    k.pedal(true, 0.02, FP);
+    k.on(60, 0.05, FP);
+    k.on(60, 0.06, KS);
+    k.off(60, 0.07, FP);  // the Any voice: the Keystation's key and the FP-10's pedal
+    k.on(60, 0.08, FP);   // the FP-10 again: its own layer re-strikes its pedaled voice, the Any voice is joined
+    k.e.until(0.1);
+    CHECK(log() == "N60@0 N60@2 N60@1 D60@0 N60@0 ");
+    t14::clear();
+    k.off(60, 0.10, FP);
+    k.off(60, 0.11, KS);  // both let go: under the FP-10's pedal
+    k.on(60, 0.12, KS);   // a pedaled voice struck again: faded and started again (startSlot, as one keyboard)
+    k.e.until(0.14);
+    CHECK(log() == "F60@1 N60@1 D60@2 N60@2 ");
+    k.off(60, 0.15, KS);
+    k.pedal(false, 0.16, FP);
+    k.e.until(0.18);
+    CHECK(log() == "F60@1 N60@1 D60@2 N60@2 F60@1 F60@2 F60@0 ");
+    CHECK(k.perf().pedaledCount() == 0);
+    CHECK(k.perf().soundingCount() == 0);
+  }
+
+  TEST_CASE("KBD3: filters off and on while a pedal holds a shared note: nothing sticks, nothing is caught late") {
+    K k({probe(), probe(), probe(R"("highNote":127,"mono":"off")")});
+    const std::string F = R"([{"keyboard":"FP-10"},{"keyboard":"Keystation 49"},null])";
+    k.inputs(F);
+    k.pedal(false, 0.01, KS);
+    k.pedal(true, 0.02, FP);
+    k.on(60, 0.05, FP);
+    k.on(60, 0.06, KS);
+    k.off(60, 0.07, FP);  // the FP-10's pedal on the Any voice
+    k.inputs("[]");       // an Any-only song
+    k.pedal(false, 0.10, FP);  // the sustain as a whole up: the FP-10's pedaled layer-0 voice goes
+    k.inputs(F);  // filters back on: the pedal left on the Any voice while they were off is up
+    k.off(60, 0.12, KS);  // the Keystation's pedal is up: released
+    k.e.until(0.14);
+    CHECK(log() == "N60@0 N60@2 N60@1 F60@0 F60@2 F60@1 ");
+    CHECK(k.perf().pedaledCount() == 0);
+    t14::clear();
+    // the last holder lets go while filters are off: today's rule (the sustain as a whole)
+    k.pedal(true, 0.20, FP);
+    k.on(62, 0.21, FP);
+    k.on(62, 0.22, KS);
+    k.off(62, 0.23, FP);
+    k.inputs("[]");
+    k.off(62, 0.24, KS);  // the FP-10's pedal is down: held
+    k.e.until(0.26);
+    CHECK(log() == "N62@0 N62@2 N62@1 ");
+    k.inputs(F);
+    k.pedal(false, 0.30, FP);
+    k.e.until(0.32);
+    CHECK(log() == "N62@0 N62@2 N62@1 F62@0 F62@2 F62@1 ");
+    CHECK(k.perf().pedaledCount() == 0);
+    CHECK(k.perf().soundingCount() == 0);
+    CHECK(k.perf().held().empty());
+  }
+
+  TEST_CASE("KBD3: panic and unplug with a shared note held by one keyboard's pedal") {
+    K k({probe(), probe(), probe(R"("highNote":127,"mono":"off")")});
+    k.inputs(R"([{"keyboard":"FP-10"},{"keyboard":"Keystation 49"},null])");
+    k.pedal(false, 0.01, KS);
+    k.pedal(true, 0.02, FP);
+    k.on(60, 0.05, FP);
+    k.on(60, 0.06, KS);
+    k.off(60, 0.07, FP);
+    k.e.call(R"({"v":1,"id":22,"op":"play","e":"panic","when":0.08})");
+    CHECK(k.perf().soundingCount() == 0);
+    CHECK(k.perf().pedaledCount() == 0);
+    CHECK(k.perf().sourcesHolding(60) == 0);
+    k.off(60, 0.09, KS);  // the controller cleared it too; a stray one changes nothing
+    k.e.until(0.1);
+    t14::clear();
+    // the rule holds after the panic (the FP-10's next CC64 after the panic is a down)
+    k.pedal(true, 0.12, FP);
+    k.on(62, 0.13, FP);
+    k.on(62, 0.14, KS);
+    k.off(62, 0.15, FP);
+    k.off(62, 0.16, KS);
+    k.e.until(0.18);
+    CHECK(log() == "N62@0 N62@2 N62@1 F62@1 ");
+    k.pedal(false, 0.19, FP);
+    k.e.until(0.2);
+    t14::clear();
+    // unplug the FP-10 (its pedal down) while both hold 64: releaseSource sends its note-off, then its pedal up; the
+    // Keystation still holds the key, and its release (its pedal up) is not held by the gone FP-10's pedal
+    k.pedal(true, 0.30, FP);
+    k.on(64, 0.31, FP);
+    k.on(64, 0.32, KS);
+    k.off(64, 0.33, FP);
+    k.pedal(false, 0.33, FP);
+    k.e.until(0.35);
+    CHECK(log() == "N64@0 N64@2 N64@1 F64@0 ");
+    k.off(64, 0.36, KS);
+    k.e.until(0.38);
+    CHECK(log() == "N64@0 N64@2 N64@1 F64@0 F64@2 F64@1 ");
+    t14::clear();
+    // unplug the Keystation (pedal-up, the last key holder) while the FP-10's pedal holds the shared note: still
+    // held by the FP-10's pedal, which lets it go
+    k.pedal(true, 0.40, FP);
+    k.on(65, 0.41, FP);
+    k.on(65, 0.42, KS);
+    k.off(65, 0.43, FP);
+    k.off(65, 0.44, KS);
+    k.pedal(false, 0.44, KS);  // releaseSource's pedal up (here a no-op: its pedal was up)
+    k.e.until(0.46);
+    CHECK(log() == "N65@0 N65@2 N65@1 F65@1 ");
+    k.pedal(false, 0.50, FP);
+    k.e.until(0.52);
+    CHECK(log() == "N65@0 N65@2 N65@1 F65@1 F65@0 F65@2 ");
+    CHECK(k.perf().pedaledCount() == 0);
+    CHECK(k.perf().soundingCount() == 0);
+    CHECK_FALSE(k.perf().pedal());
+  }
 }
