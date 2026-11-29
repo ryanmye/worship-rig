@@ -788,7 +788,15 @@ if (host) {
       window.__wsDown = false;
       window.__socks = [];
       window.WebSocket = function (url) {
-        const s = new Real(window.__wsDown ? 'ws://127.0.0.1:9/' : url); // refused: never opens
+        let s;
+        try {
+          s = new Real(window.__wsDown ? 'ws://127.0.0.1:9/' : url); // refused: never opens
+        } catch {
+          // WebKit throws "WebSocket port 9 blocked" (a pageerror: CI remote-webkit) where Chromium fails the
+          // socket: the same refusal, as a socket closed before it opens
+          s = new Real(url);
+          s.close();
+        }
         window.__socks.push(s);
         return s;
       };
@@ -833,8 +841,11 @@ if (host) {
   await T('N1: PANIC right after a burst of taps reaches the Mac; a 429 is retried with the same id', async () => {
     host.state({ scene: { n: 0, count: 3, name: 'Verse' } });
     for (const noWebSocket of [false, true]) {
-      // a burst over HTTP opens more than 4 connections: the server resets the oldest (retried, same id)
-      const allow = /status of 429|ERR_CONNECTION_RESET|ERR_SOCKET_NOT_CONN/;
+      // a burst over HTTP opens more than 4 connections: the server resets the oldest (retried, same id). WebKit
+      // says it in its own words (CI remote-webkit): "WebSocket connection to … failed: The operation couldn’t be
+      // completed. Socket is not connected" and "Failed to load resource: The network connection was lost."
+      const allow = IS_WEBKIT ? /status of 429|Socket is not connected|network connection was lost/
+        : /status of 429|ERR_CONNECTION_RESET|ERR_SOCKET_NOT_CONN/;
       const { ctx, page } = await paired({ noWebSocket, allow });
       await waitText(page, 'status', /^Connected/);
       await sleep(2200); // a full bucket
@@ -961,6 +972,8 @@ if (host) {
     });
 
   await T('zero console errors across the suite', async () => {
+    // every one, in the log: the failure's stack shows only its first lines (CI remote-webkit cut the list at 4)
+    for (const e of errors) console.log(`      console error: ${e}`);
     assert.deepEqual(errors, []);
   });
 }

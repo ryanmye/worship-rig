@@ -460,12 +460,14 @@ try {
     await laptop.keyboard.press('2');
     await until(() => laptop.getAttribute(tid('rf'), 'data-module').then((m) => m === 'setlist'), 2000, '2 = Setlist');
     assert.equal(await laptop.evaluate(() => window.__remote.views.perform.sidebar.tab), 'setlist');
-    await laptop.keyboard.press('Control+e');
+    // ⌘ on a Mac host (layout.js APPLE reads the platform), Ctrl elsewhere: a fixed Control+e only worked off Apple
+    // (CI remote-webkit on macos-15: "timed out waiting for ⌘E = Edit")
+    await laptop.keyboard.press(`${MOD}+e`);
     await until(() => visible(laptop, tid('v6-edit')), 3000, '⌘E = Edit');
-    await laptop.keyboard.press('Control+e');
+    await laptop.keyboard.press(`${MOD}+e`);
     await until(() => visible(laptop, tid('v6-perform')), 3000, '⌘E = Perform');
     const n = mac.actions.filter((a) => a === 'panic').length;
-    await laptop.keyboard.press('Control+.');
+    await laptop.keyboard.press(`${MOD}+.`);
     await until(() => mac.actions.filter((a) => a === 'panic').length > n, 3000, '⌘. = PANIC on the Mac');
   });
 
@@ -1255,7 +1257,17 @@ try {
       p2.on('load', () => loads.push(p2.url()));
       const { code } = await mac.info();
       await p2.goto(`${origin}/full/#p=${code}`);
-      await until(() => p2.textContent(tid('rf-tier')).then((t) => t === 'Control'), 8000, 'paired after the reload');
+      // a short wait per look, so `until` keeps its 8 s (textContent's own 30 s wait hid what the page showed)
+      const tier = () => p2.textContent(tid('rf-tier'), { timeout: 250 }).catch(() => null);
+      try {
+        await until(() => tier().then((t) => t === 'Control'), 8000, 'paired after the reload');
+      } catch (err) {
+        const body = await p2.evaluate(() => document.body.innerText.slice(0, 300)).catch((e) => String(e));
+        const flag = await p2.evaluate(() => sessionStorage.getItem('worship-rig.remote.full.reloaded'))
+          .catch(() => '?');
+        throw new Error(`${err.message}: blocked ${blocked}, loads ${JSON.stringify(loads)}, reload flag `
+          + `${JSON.stringify(flag)}, page ${JSON.stringify(body)}`);
+      }
       assert.equal(blocked, 2, 'the failed load (warm-up + module), then the reload from the network');
       assert.ok(loads.length >= 2, `reloaded (${loads.length} loads)`);
       assert.equal(await p2.evaluate(() => sessionStorage.getItem('worship-rig.remote.full.reloaded')), null);
@@ -1295,6 +1307,8 @@ try {
     });
 
   await T('zero console errors, no HTTP ≥ 400 on any page; the Mac side saw no refused publish', async () => {
+    // every one, in the log: the failure's stack shows only its first lines
+    for (const e of watched.flatMap((w) => [...w.errors, ...w.bad])) console.log(`      page: ${e}`);
     assert.deepEqual(watched.flatMap((w) => w.errors), []);
     assert.deepEqual(watched.flatMap((w) => w.bad), []);
     assert.deepEqual(mac.errors, []);
