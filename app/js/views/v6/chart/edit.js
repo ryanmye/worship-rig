@@ -171,7 +171,15 @@ export function openChartEditor(ctx, songId, o) {
       refresh();
       return;
     }
-    if (rv.save(text.value).done) close();
+    const res = rv.save(text.value);
+    if (res.done) return close();
+    if (!res.wait) return;
+    // D52 page (round 7): the full remote waits for the Mac's answer; a refusal leaves the dialog open saying why
+    saveBtn.disabled = true;
+    res.wait.then((x) => {
+      if (x.done) close();
+      else saveBtn.disabled = !last.canSave;
+    });
   }
   function remove() {
     const s = song();

@@ -71,8 +71,10 @@ export function trialKeepsLibraryCopy(ctx, songId) {
  * @param {string} songId
  * @returns {{review:HTMLElement, error:HTMLElement, showError(msg?:string):void,
  *   update(src:string, o?:{fileName?:string, format?:string}):{canSave:boolean, label:string},
- *   save(src:string, o?:{fileName?:string, keepKey?:string|null}):{done:boolean, error?:string},
+ *   save(src:string, o?:{fileName?:string, keepKey?:string|null}):{done:boolean, error?:string,
+ *     wait?:Promise<{done:boolean, error?:string}>},
  *   readonly result:object|null}}
+ *   wait (the full remote's store only, D52 page): the Mac answers later; keep the dialog open until it settles
  */
 export function chartReview(ctx, songId) {
   const { store } = ctx;
@@ -211,6 +213,21 @@ export function chartReview(ctx, songId) {
       showError(r.error);
       return { done: false, error: r.error };
     }
+    // D52 page (round 7): the full remote's store answers at once and the Mac later (r.wait, absent on the Mac): the
+    // dialog stays open until the Mac's answer, and a refusal (invalid / too-large / failed / held-by-other) is shown
+    // here with the text still there; a held chart has its own message on the page, not "Chart saved."
+    if (r.wait && typeof r.wait.then === 'function') {
+      return { done: false, wait: r.wait.then((a) => {
+        if (a && a.ok) return finish(s, !!a.held);
+        const msg = (a && a.error) || 'The chart was not saved.';
+        showError(msg);
+        return { done: false, error: msg };
+      }) };
+    }
+    return finish(s, false);
+  }
+  /** The rest of a save once the chart is the song's: the ticked offers, and the toast (not for a held chart). */
+  function finish(s, held) {
     const ticked = offerBoxes.filter((x) => x.box.checked).map((x) => x.offer);
     const writes = offerWrites(ticked, s);
     const t = tempoIn && tempoIn.value.trim() ? Math.round(Number(tempoIn.value)) : null;
@@ -218,6 +235,7 @@ export function chartReview(ctx, songId) {
     for (const [p, v] of writes) store.set(`songs.${songId}.${p}`, v);
     // skeptic UI6-U7b F4: a trial song (Song bank Try it, D17) is never saved; Back drops the chart, Keep it keeps it.
     // UI6-U7b O3: unless that bank song is already in the library: Keep it then plays the library copy as it is
+    if (held) return { done: true };
     ctx.toast?.(!isTrialId(songId) ? 'Chart saved.' : trialKeepsLibraryCopy(ctx, songId)
       ? 'Chart set for this try only: this song is already in your library, and Keep it plays your copy as it is.'
       : 'Chart set for this try. Keep it to save it with the song.', 'ok', { ms: isTrialId(songId) ? 5000 : 2500 });
@@ -300,7 +318,17 @@ export function openChartImport(ctx, songId, o = {}) {
       renderReview();
       return;
     }
-    if (rv.save(text.value).done) close();
+    settle(rv.save(text.value));
+  }
+  /** Close on a save that is done; one the Mac still has to answer (r.wait, the full remote) keeps Save off. */
+  function settle(res) {
+    if (res.done) return close();
+    if (!res.wait) return;
+    saveBtn.disabled = true;
+    res.wait.then((x) => {
+      if (x.done) close();
+      else saveBtn.disabled = false;
+    });
   }
 
   // ---- wiring (every listener lives on the dialog's own nodes, so removing it releases them)
