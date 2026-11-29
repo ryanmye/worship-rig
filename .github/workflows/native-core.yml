@@ -17,6 +17,9 @@ on:
       - 'native/apple/**'
       - 'native/devhost/**'
       - 'tools/mac/**'
+      - 'test/phase2/remote/**'
+      - 'test/phase2/remote-full/**'
+      - 'test/phase2/pw-browser.mjs'
       - '.github/workflows/native-core.yml'
   pull_request:
     paths:
@@ -28,6 +31,9 @@ on:
       - 'native/apple/**'
       - 'native/devhost/**'
       - 'tools/mac/**'
+      - 'test/phase2/remote/**'
+      - 'test/phase2/remote-full/**'
+      - 'test/phase2/pw-browser.mjs'
       - '.github/workflows/native-core.yml'
 
 env:
@@ -192,4 +198,63 @@ jobs:
         with:
           name: mac-check
           path: check-out
+          retention-days: 14
+
+  # Full remote §9 step 10: the two remote suites (the D34 basic page and the full page, each against the real native
+  # server, rig-remote-dev) in WebKit, Safari's engine; the phones' browser floor is Safari / iOS 17.5 (O3). Its own
+  # job, not a build-test step, and not required yet (continue-on-error): it becomes required after two green runs.
+  # Playwright's browsers are not cached (no job here caches them; test.yml downloads its Chromium the same way).
+  # UNVERIFIED until pushed: written on a box whose Playwright CDN is blocked (the Chromium runs pass there).
+  remote-webkit:
+    runs-on: macos-15
+    timeout-minutes: 30
+    continue-on-error: true
+    env:
+      RIG_PW_BROWSER: webkit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Playwright WebKit
+        run: npx playwright install webkit
+      - name: Install ninja
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: brew install ninja
+      - name: Build rig-remote-dev (the release preset, as build-test)
+        run: |
+          cmake --preset release
+          cmake --build build/release --target rig-remote-dev
+          echo "RIG_REMOTE_DEV=$PWD/build/release/rig-remote-dev" >> "$GITHUB_ENV"
+        working-directory: native/core
+      # each suite exits 0 with "(skipped)" when it finds no server or no Playwright: that is a failure here, and so
+      # is a run that did not drive WebKit (its "(browser: webkit …)" line)
+      - name: test/phase2/remote/run.mjs (WebKit)
+        run: |
+          mkdir -p test/logs
+          set -o pipefail
+          node test/phase2/remote/run.mjs 2>&1 | tee test/logs/remote-webkit.log
+          grep -q '(browser: webkit' test/logs/remote-webkit.log
+          ! grep -q 'SKIPPED' test/logs/remote-webkit.log
+      - name: test/phase2/remote-full/run.mjs (WebKit)
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p test/logs
+          set -o pipefail
+          node test/phase2/remote-full/run.mjs 2>&1 | tee test/logs/remote-full-webkit.log
+          grep -q '(browser: webkit' test/logs/remote-full-webkit.log
+          ! grep -q 'passed (skipped)' test/logs/remote-full-webkit.log
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: remote-webkit-logs
+          path: |
+            test/logs
+            test/phase2/remote/screenshots
+          if-no-files-found: ignore
           retention-days: 14
