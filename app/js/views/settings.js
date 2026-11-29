@@ -597,9 +597,20 @@ export function mountSettings(el, ctx) {
   let pairNamesKey = '';
   const routingNow = () => (typeof controller.outputRouting === 'function' && controller.outputRouting())
     || { available: false, pairs: 1, names: {}, deviceId: 'default' };
+  // out-skeptic (ui-v6-edit flag-off purity): the OUT rows join the DOM only once the engine has output pairs, so
+  // the Chrome version's Settings DOM is exactly today's (they were built hidden before)
+  function placeOutputs() {
+    if (!pairNamesRow.isConnected && outputNote.parentNode) outputNote.after(pairNamesRow);
+    if (!clickPairSel.isConnected && clickOut.el.parentNode) {
+      const wrap = h('div.st-inline', {});
+      clickOut.el.replaceWith(wrap);
+      wrap.append(clickOut.el, clickPairSel);
+    }
+  }
   function renderOutputs() {
     const r = routingNow();
     const on = !!r.available;
+    if (on) placeOutputs();
     clickPairSel.hidden = !on;
     clickOut.el.hidden = on;
     if (on) {
@@ -705,7 +716,6 @@ export function mountSettings(el, ctx) {
       h('h2.st-h2', { text: 'Audio' }),
       row('Output', h('div.st-inline', {}, outputSelect, labelsBtn), null),
       outputNote,
-      pairNamesRow,
       row('Latency', h('div.st-inline', {}, seg('latency', LATENCY_OPTS, 'Latency').el, latencyInfo),
         'Lower is snappier. Raise it if you hear crackles.'),
       latencyWarn.el,
@@ -720,7 +730,7 @@ export function mountSettings(el, ctx) {
     ),
     h('section.st-section', { 'aria-label': 'Click', 'data-section': 'click' },
       h('h2.st-h2', { text: 'Click' }),
-      row('Click output', h('div.st-inline', {}, clickOut.el, clickPairSel), null),
+      row('Click output', clickOut.el, null),
       clickOutHint,
     ),
   );
