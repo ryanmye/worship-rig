@@ -395,3 +395,13 @@ details.fix li { margin-bottom: .6em; }
 details.fix pre { margin: .5em 0; padding: .6em .8em; background: var(--panel-2); border: 1px solid var(--line);
   border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
 details.fix pre code { background: none; padding: 0; font-size: .9em; }
+
+/* privacy.html (lane-privacy, 2026-11-29): one reading column; nothing else on the site uses .legal */
+.legal { padding-block: 3rem var(--gap-section); }
+.legal .wrap { max-width: calc(var(--measure) + 2 * var(--gutter)); }
+.legal h1 { margin-bottom: 0.3em; }
+.legal h2 { font-size: var(--fs-2); margin-top: 2.2em; }
+.legal ul { padding-left: 1.2rem; max-width: var(--measure); }
+.legal li { margin-bottom: 0.6rem; }
+.legal li::marker { color: var(--accent); }
+.legal-back a { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 600; }

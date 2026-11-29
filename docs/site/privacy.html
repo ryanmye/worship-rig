@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Privacy · Worship Rig</title>
+<meta name="description" content="Worship Rig's privacy policy: no accounts, no telemetry, no analytics. What stays on your device and the little that is sent.">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f1f7f5">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0d1513">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css?v=v200-privacy">
+</head>
+<body>
+<!-- Every statement here was checked against the code (lane-privacy, 2026-11-29; the file:line list is in
+     native/docs/RELEASE-LEGAL.md). Change the code, change this page. -->
+
+<main class="legal">
+  <div class="wrap">
+    <p class="legal-back"><a href="./"><img src="img/mark.svg" alt="" width="22" height="22">Worship Rig</a></p>
+    <h1>Privacy</h1>
+    <p class="muted">Effective 29 November 2026. Covers Worship Rig 2.0 for Mac and iPad, the 1.x Mac app, the Chrome
+      version and this website.</p>
+
+    <h2>The short version</h2>
+    <ul>
+      <li>Worship Rig has no accounts, no telemetry, no analytics, no ads and no crash reporting. The app sends its
+        maker, Ryan Ye, nothing at all.</li>
+      <li>Your songs, setlists, chord charts, notes, recordings, backups, sounds and settings stay on your Mac or
+        iPad.</li>
+      <li>The only thing the Mac app sends over the internet by itself is a once-a-day check for a new version, to
+        GitHub. You can turn it off.</li>
+      <li>The remote for phones and laptops works only on your local network, and it is off until you switch it on.</li>
+    </ul>
+
+    <h2>What stays on your device</h2>
+    <p>Everything you make in Worship Rig is kept on the device you made it on, in these places (Mac app 2.0):</p>
+    <ul>
+      <li><strong>Your library</strong> (songs, setlists, charts, notes and settings): in the app's own storage.</li>
+      <li><strong>Backups</strong>: <code>~/Library/Application Support/Worship Rig Native/backups/</code> (the newest
+        10). On the iPad: Files › On My iPad › Worship Rig › Backups.</li>
+      <li><strong>Recordings</strong>: <code>~/Music/Worship Rig/</code>. On the iPad: Worship Rig › Recordings.</li>
+      <li><strong>My Samples and patch packs</strong>: <code>~/Music/Worship Rig/Samples/</code>. On the iPad:
+        Worship Rig › Samples.</li>
+      <li><strong>A few app switches</strong> (whether the remote is on, menu-bar mode, the result of the last update
+        check): in the app's preferences.</li>
+      <li><strong>Exports</strong>: wherever you save them.</li>
+    </ul>
+    <p>On first launch the Mac app looks for the 1.x app's backups on the same Mac so it can offer to import your
+      library. That happens on your Mac; nothing is sent. Shortly after launch it also asks the Mac itself
+      (<code>127.0.0.1</code>) whether the Chrome version is open, so it can warn you about double notes; that request
+      never leaves the Mac.</p>
+    <p>The app does not use the microphone.</p>
+
+    <h2>The update check</h2>
+    <p>The Mac app checks whether a newer version of Worship Rig is out. It asks GitHub's API
+      (<code>api.github.com</code>) for the list of Worship Rig releases:</p>
+    <ul>
+      <li><strong>How often</strong>: at most once a day, starting about 20 seconds after launch. If a check fails
+        because you are offline, it tries again an hour later. Pressing <strong>Check now</strong> in Settings › About
+        checks straight away.</li>
+      <li><strong>What is sent</strong>: one HTTPS request with the app's version in it (for example
+        <code>Worship-Rig/2.0.0</code>). No cookies, no identifier, nothing about you or your songs.</li>
+      <li><strong>What GitHub sees</strong>: like any website, GitHub sees your IP address and the time of the
+        request. Its handling of that is described in the
+        <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub
+        General Privacy Statement</a>.</li>
+      <li><strong>Turning it off</strong>: switch off <strong>Check for updates</strong> in Settings › Mac ›
+        Updates. The app then contacts nothing on the internet by itself.</li>
+    </ul>
+    <p>Nothing is ever downloaded or installed by itself. <strong>Download</strong> opens the download in your
+      browser. The iPad app has no update check.</p>
+
+    <h2>The remote (phones and laptops)</h2>
+    <p>The Mac app can serve a small web page so a phone or laptop on the same network can control it. It is
+      <strong>off</strong> until you switch it on in Settings › Mac › Remote, and the larger
+      <strong>Full remote (beta)</strong> is off until you switch that on too. If you leave the remote on, it comes back
+      on the next time you open the app, with a new pairing code. The iPad app has no remote.</p>
+    <ul>
+      <li><strong>Local network only.</strong> The Mac answers only devices on your local network and closes any
+        connection from outside it. It does not advertise itself on the network: you open the address or scan the QR
+        code shown on the Mac.</li>
+      <li><strong>Pairing.</strong> A device pairs with the 6-digit code shown on the Mac, during the 5 minutes after
+        the remote is switched on or a new code is made. It then gets a random token. Pairings and tokens are held in
+        the Mac's memory only: quitting the app, switching the remote off, or Forget / Remove ends them.</li>
+      <li><strong>What the Mac knows about a paired device</strong>: the name it gives (its own choice, by default
+        from its browser, such as "iPhone"), its network address, its access level and when it was last heard from.
+        All of it is held in memory while the remote runs and is never saved.</li>
+      <li><strong>Access levels.</strong> A paired device can control the Mac (next song, snapshot, drone, PANIC).
+        With Full remote on, someone at the Mac (or a phone already given full access, if "Phones can approve
+        requests" is on) can raise a device to Charts &amp; notes or Full access. That trust is never saved,
+        either.</li>
+      <li><strong>What a paired device sees.</strong> The basic remote shows the current song and snapshot names and
+        the drone and lock state. With Full remote on, a paired device can read your whole library (songs, setlists,
+        charts and notes), and edit it if it has that access level. The device's browser keeps its token, the name you
+        typed and its own view choices; the library copy lives only in the open page.</li>
+      <li><strong>Plain HTTP.</strong> The remote is not encrypted. Someone else on the same network with the right
+        tools could read what passes between the Mac and a paired device, including its token. Use it on a network
+        you trust, and switch it off when you don't need it.</li>
+    </ul>
+
+    <h2>Links you click</h2>
+    <p>Links in the app (release notes, guides, this page) open in your web browser. What happens there is up to that
+      website and your browser.</p>
+
+    <h2>Worship Rig 1.x and the Chrome version</h2>
+    <p>The same rules apply: your library, backups and recordings stay on your Mac. The 1.x app runs a small web
+      server that listens only on <code>127.0.0.1</code>, so other devices can't reach it. Its update check works the
+      same way (GitHub's latest release, about once a day), and the <strong>Check for updates</strong> switch in
+      Settings turns it off. The Chrome version makes no update check; Chrome itself is Google's browser, with
+      Google's own privacy terms.</p>
+
+    <h2>This website</h2>
+    <p>This site is hosted on GitHub Pages. It has no scripts, no cookies, no analytics, no embeds and no third-party
+      fonts: everything on it comes from this site. GitHub logs visitors' IP addresses for security, as described in
+      <a href="https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages">About GitHub
+      Pages</a> and the
+      <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub
+      General Privacy Statement</a>.</p>
+
+    <h2>Children</h2>
+    <p>Worship Rig collects no personal information from anyone, so there is nothing that applies to children in
+      particular.</p>
+
+    <h2>Your songs and copyright</h2>
+    <p>Worship Rig ships no copyrighted worship songs, lyrics or chord charts. Its factory songs are sound presets,
+      with descriptions written for the app.</p>
+    <p>Charts and lyrics you import, type, or share with your band through the remote are your responsibility.
+      Churches usually license them through CCLI (for example its Church Copyright
+      License, and SongSelect for charts) or from the publisher. Check that your licence covers sharing copies with
+      your musicians, and the same for any recordings you make of copyrighted songs.</p>
+
+    <h2>Changes</h2>
+    <p>If this policy changes, the new version will be posted on this page with a new effective date. Earlier versions
+      are in the <a href="https://github.com/ryanmye/worship-rig/commits/main/docs/site/privacy.html">project's
+      history on GitHub</a>.</p>
+
+    <h2>Contact</h2>
+    <p>Questions about privacy: open an issue at
+      <a href="https://github.com/ryanmye/worship-rig/issues">github.com/ryanmye/worship-rig/issues</a>.</p>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <ul class="footer-links">
+      <li><a href="./">Worship Rig</a></li>
+      <li><a href="https://github.com/ryanmye/worship-rig">Source</a></li>
+      <li>Licence: <a href="https://github.com/ryanmye/worship-rig/blob/main/LICENSE">PolyForm Noncommercial 1.0.0</a>
+        + <a href="https://github.com/ryanmye/worship-rig/blob/main/LICENSES.md">LICENSES.md</a></li>
+    </ul>
+    <p class="foot-brand"><img src="img/mark.svg" alt="" width="22" height="22"><span>Made by <a href="https://ryanmye.github.io/">Ryan Ye</a>.</span></p>
+  </div>
+</footer>
+
+</body>
+</html>
