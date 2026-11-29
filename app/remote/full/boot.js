@@ -7,7 +7,7 @@
 // WARM_CONCURRENCY): a browser left to itself loads a graph on 6 sockets at once, and the Mac's server allows 6 per
 // address with this page's WebSocket among them (remote_server.cpp maxClientsPerIp), so a second tab or a reload next
 // to an open socket would get sockets refused. What the warm-up misses still loads (and a failure still reloads once).
-import { warmGraph, limiter, WARM_CONCURRENCY } from './preload.js';
+import { warmGraph, limiter, WARM_CONCURRENCY, WARMED } from './preload.js';
 
 /** The flag: set before the one reload, cleared once main.js has loaded. */
 export const RELOAD_KEY = 'worship-rig.remote.full.reloaded';
@@ -76,6 +76,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const base = new URL('../../', import.meta.url).href;
   const warm = () => warmGraph([new URL('./main.js', import.meta.url).href], {
     fetch: (...a) => globalThis.fetch(...a), limit: limiter(WARM_CONCURRENCY), same: (u) => u.startsWith(base),
+    seen: WARMED, // switch-on A: main.js's warm-ups skip what this one fetched
   }).catch(() => null);
   boot({ load: () => warm().then(() => import('./main.js')), storage, reload: () => location.reload(),
     fail: showFailure });

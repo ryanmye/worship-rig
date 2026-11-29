@@ -201,9 +201,18 @@ class Server {
   // round 6 N6-1: end reasons kept for the service: evicted (the newest 64), removed / forgotten (the newest 256)
   static constexpr std::size_t kEndedMax = 64;
   static constexpr std::size_t kEndedFinalMax = 256;
-  // §4.9 (R8): static GETs, per address, have their own budget (the page is ~150–200 files): 120/s, burst 400
+  // §4.9 (R8): static GETs, per address, have their own budget (the page is ~150–200 files): 120/s, burst 800
+  // switch-on A (WebKit CI): a page load with no HTTP cache (Private Browsing) is ~285 requests (every warmed file is
+  // fetched again by the module loader); two back to back must fit: burst 800 (it was 400). Squatters can't starve
+  // pairing with it: the reserve (round 7) never serves a static GET
   static constexpr double kStaticPerSec = 120;
-  static constexpr double kStaticBurst = 400;
+  static constexpr double kStaticBurst = 800;
+  /** switch-on A: what a document request over the budget gets (never raw JSON): it reloads itself after 2 s. */
+  static constexpr const char *kBusyPage =
+      "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" "
+      "content=\"width=device-width,initial-scale=1\"><meta http-equiv=\"refresh\" content=\"2\">"
+      "<title>Busy</title></head><body style=\"font:17px -apple-system,system-ui,sans-serif;margin:2em\">"
+      "<p>Busy, retrying…</p></body></html>";
   // §4.12: static GETs keep their socket (HTTP/1.1 keep-alive) for this long idle and at most this many requests
   static constexpr std::int64_t kKeepAliveMs = 5000;
   static constexpr int kKeepAliveMax = 1000;

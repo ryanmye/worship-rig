@@ -118,7 +118,7 @@ RIG_HOSTKIT_API void rig_remote_set_screen_locked(rig_remote *r, int locked);
  * (app/remote/detect.html: iOS 17.5+ / current browsers go to `/full/`, the rest to `/basic/`), `/basic/` the page
  * rig_remote_set_page holds, `/full/` app/remote/full/index.html, `/v/<build>/…` an allowlisted file (js/ but not
  * the engine or the native glue, themes/, fonts/, assets/, icons/, remote/full/, root styles*.css); the connection caps
- * are 24 total / 6 per address and static GETs have their own budget (120/s, burst 400). With v2 off, or app_dir
+ * are 24 total / 6 per address and static GETs have their own budget (120/s, burst 800). With v2 off, or app_dir
  * NULL / "", `/` is the basic page exactly as before. Only before rig_remote_start: 1 = taken, 0 = running, no folder
  * or a bad build id (the route is then off).
  */

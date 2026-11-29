@@ -1237,7 +1237,18 @@ void Server::onHttp(Client &c) {
     std::lock_guard<std::mutex> g(mu_);
     allowed = svc_.allowRequest(c.ip);
   }
-  if (!allowed) return respond(c, 429, "application/json", "{\"error\":\"rate-limited\"}", "Retry-After: 1\r\n");
+  if (!allowed) {
+    // switch-on A (WebKit CI): a document is never answered with raw JSON: a tiny page that says so and reloads
+    // after Retry-After (a meta refresh: no script, inside every CSP). Files and the API keep the plain 429
+    const bool doc = getLike && (st.kind == StaticKind::Detector || st.kind == StaticKind::Basic
+                                 || st.kind == StaticKind::FullIndex || st.kind == StaticKind::Redirect
+                                 || (!full && (req.path == "/" || req.path == "/index.html")));
+    if (doc) {
+      return respond(c, 429, "text/html; charset=utf-8",
+                     req.method == "HEAD" ? std::string() : std::string(kBusyPage), "Retry-After: 2\r\n");
+    }
+    return respond(c, 429, "application/json", "{\"error\":\"rate-limited\"}", "Retry-After: 1\r\n");
+  }
   const std::string host = req.header("host");
   if (!hostAllowed(host)) return respond(c, 403, "text/plain", "host not allowed");
   c.host = host;

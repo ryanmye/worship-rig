@@ -15,7 +15,7 @@ import { mountShell } from './shell.js';
 import { mountLayout } from './layout.js';
 import { mountPanels, NAME_KEY } from './panels.js';
 import { followTheme } from './theme.js';
-import { warmGraph, limiter, WARM_CONCURRENCY } from './preload.js';
+import { warmGraph, limiter, WARM_CONCURRENCY, WARMED } from './preload.js';
 import { VIEW_CSS } from './view-css.js';
 
 /** The build's root (/v/<build>/) and its id (§4.12). */
@@ -207,7 +207,7 @@ const VIEWS_RELOAD_KEY = 'worship-rig.remote.full.views-reloaded';
 function loadViews() {
   if (views || viewsPending) return;
   const entries = [new URL('./views.js', import.meta.url).href, ...VIEW_CSS.map(([href]) => new URL(href, BASE).href)];
-  viewsPending = warmGraph(entries, { fetch: (...a) => globalThis.fetch(...a), limit, same: sameBuild })
+  viewsPending = warmGraph(entries, { fetch: (...a) => globalThis.fetch(...a), limit, same: sameBuild, seen: WARMED })
     .then((w) => {
       if (w.notFound.length) buildChanged(); // views review S5: another build serves /v/ now
       return import('./views.js');
@@ -290,7 +290,7 @@ const panels = mountPanels({ shell, store, controller, transport, tier, build: B
 layout = mountLayout({ shell, store, controller, tier, panels });
 const theme = followTheme({ store, base: BASE, warn: (m) => console.warn(`[remote] ${m}`),
   fetch: (...a) => limit(() => globalThis.fetch(...a)), warm: (urls) => warmGraph(urls, {
-    fetch: (...a) => globalThis.fetch(...a), limit, same: sameBuild }) });
+    fetch: (...a) => globalThis.fetch(...a), limit, same: sameBuild, seen: WARMED }) });
 // busv2-review S5 / Q3, round 5 S5-1: a code in the link pairs by itself only when this device has no pairing and
 // was not removed or forgotten at the Mac, and only before its first welcome; else it is only offered (filled in)
 armQrCode(transport, code);

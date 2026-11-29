@@ -633,10 +633,10 @@ TEST_SUITE("hostkit-remote-static-server") {
     CHECK(ok == 300);
     close(fd);
     CHECK(status(get1(f.port(), "/api/state")) == 401);  // not 429: the static GETs did not spend v1's bucket
-    // past the static burst (400) they are refused 429 like any request
+    // past the static burst (800; switch-on A: it was 400) they are refused 429 like any request
     const int fd2 = dialLoop(f.port());
     int limited = 0;
-    for (int i = 0; i < 800; ++i) {
+    for (int i = 0; i < 2400; ++i) {
       sendAll(fd2, getReq("/v/b1/js/store.js"));
       const std::string r = readResponse(fd2);
       if (status(r) == 429) {
@@ -646,6 +646,51 @@ TEST_SUITE("hostkit-remote-static-server") {
     }
     CHECK(limited == 1);
     close(fd2);
+  }
+
+  TEST_CASE("switch-on A: two cache-less full page loads back to back fit the static budget; a document over it gets "
+            "a page that retries, never raw JSON") {
+    Tree t;
+    Fixture f(t, true, true);
+    // a page load with no HTTP cache (Private Browsing; WebKit CI): measured 285 requests (2 documents, 141 warm-up
+    // fetches, then 116 scripts, 23 stylesheets and 3 fonts from the module loader); twice, as fast as the server
+    // answers, over one kept-alive socket
+    const int fd = dialLoop(f.port());
+    int ok = 0, limited = 0;
+    for (int load = 0; load < 2; ++load) {
+      for (int i = 0; i < 285; ++i) {
+        sendAll(fd, getReq(i == 0 ? "/full/" : "/v/b1/js/store.js"));
+        const int st = status(readResponse(fd));
+        ok += st == 200 ? 1 : 0;
+        limited += st == 429 ? 1 : 0;
+      }
+    }
+    CHECK(ok == 570);
+    CHECK(limited == 0);
+    close(fd);
+    // spend the rest of the budget, then the document: an HTML page that says so and reloads, with Retry-After
+    const int fd2 = dialLoop(f.port());
+    for (int i = 0; i < 2400; ++i) {
+      sendAll(fd2, getReq("/v/b1/js/store.js"));
+      const std::string r = readResponse(fd2);
+      if (status(r) == 429) {
+        CHECK(r.find("application/json") != std::string::npos);  // a file keeps the plain 429
+        CHECK(r.find("Retry-After: 1") != std::string::npos);
+        break;
+      }
+    }
+    close(fd2);
+    for (const char *doc : {"/full/", "/", "/basic/"}) {
+      CAPTURE(doc);
+      const std::string r = get1(f.port(), doc);
+      CHECK(status(r) == 429);
+      CHECK(r.find("Content-Type: text/html") != std::string::npos);
+      CHECK(r.find("Retry-After: 2") != std::string::npos);
+      CHECK(r.find("<meta http-equiv=\"refresh\" content=\"2\">") != std::string::npos);
+      CHECK(r.find("Busy, retrying") != std::string::npos);
+      CHECK(r.find("rate-limited") == std::string::npos);
+    }
+    CHECK(Server::kStaticBurst == 800);
   }
 
   TEST_CASE("C API: rig_remote_set_static before start only; the route follows v2") {

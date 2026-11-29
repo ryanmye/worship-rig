@@ -11,6 +11,13 @@
 
 /** Requests in flight at once: 3 + the WebSocket stays inside the server's 6 per address with room to spare. */
 export const WARM_CONCURRENCY = 3;
+/**
+ * Switch-on A (WebKit CI): the files this page has warmed, shared by boot.js's warm-up (the core) and main.js's (the
+ * views, a theme's files): they import the same store, scenes, themes… modules, and each warm-up fetched them again
+ * (14 files twice per load). Without an HTTP cache (Private Browsing) every fetch is a request the Mac's static budget
+ * counts. A file whose fetch failed leaves the set, so a later warm-up may try it again.
+ */
+export const WARMED = new Set();
 
 const JS_IMPORT_RE = new RegExp(String.raw`^\s*(?:import|export)\b[^;]*?\bfrom\s*['"](\.{1,2}\/[^'"]+)['"]`
   + String.raw`|^\s*import\s*['"](\.{1,2}\/[^'"]+)['"]`, 'gm');
@@ -60,18 +67,21 @@ export function limiter(n) {
 /**
  * Fetch `entries` and everything they import (recursively, once each) through `limit`.
  * @param {string[]} entries absolute URLs
- * @param {{fetch:Function, limit:Function, same?:(url:string) => boolean}} o
+ * @param {{fetch:Function, limit:Function, same?:(url:string) => boolean, seen?:Set<string>}} o (`seen`: files
+ *   already warmed, shared across calls: WARMED on the page; default a new set)
  * @returns {Promise<{files:string[], failed:string[], notFound:string[]}>} notFound: 404s (views review S5: under
  *   /v/<build>/ that means the Mac runs another build now)
  */
 export async function warmGraph(entries, o) {
+  const shared = o.seen instanceof Set ? o.seen : null;
   const seen = new Set();
   const failed = [];
   const notFound = [];
   const same = o.same || (() => true);
   async function visit(url) {
-    if (seen.has(url) || !same(url)) return;
+    if (seen.has(url) || (shared && shared.has(url)) || !same(url)) return;
     seen.add(url);
+    if (shared) shared.add(url);
     let text = '';
     try {
       // the body is read inside the slot too: a socket is busy until its last byte
@@ -81,6 +91,7 @@ export async function warmGraph(entries, o) {
         return r.text();
       });
     } catch (err) {
+      if (shared) shared.delete(url);
       failed.push(url);
       if (err && err.status === 404) notFound.push(url);
       return;
