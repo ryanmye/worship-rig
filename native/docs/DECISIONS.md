@@ -872,3 +872,24 @@ Tier 2 (remote lane, Claude's proposals; each is one line in REMOTE-FULL.md):
 - D52, Ryan's answer (2026-11-29, switch-on S5): a Charts & notes device can save chart and notes edits under both
   Perform Lock and the screen lock. Everything else of it stays as it was under Lock: its other ops are refused and
   its commands are PANIC-only. A held chart for the playing song still waits for Show or for the song change.
+
+## D53: Native pad folders keep kind 'electron'; D11 adopts a found folder on the Mac (lane N4, tier 2, 2026-11-29)
+- **No new kind.** A pad folder chosen in the native Mac or iPad app is stored as `{kind: 'electron', path, name}`:
+  `'electron'` now means "a folder the app's shell opens by path" (Electron or the native shell), against `'fsa'`
+  (Chrome's handle). `name` is optional (the iPad shows it: its path is a container path). Why:
+  - the store's validator, `validDeviceSetting` and the D11 block format need no change, and 1.1.1 blocks already
+    carry `{kind: 'electron', path}`;
+  - `padFolder` is device-local (`DEVICE_LOCAL_SETTINGS`): it never travels between shells except in a D11 block, so a
+    second kind would only add a conversion on that one path;
+  - Settings, Perform and the v6 drone views already treat `'electron'` as "the shell lists and rescans it"
+    (Reload / Rescan), which is what the native app does.
+- **D11's device-block check** (controller `applyDeviceSettings`): the block's `'electron'` folder is carried when it
+  is the folder the shell uses now (`getInfo().padsRoot`, as before) or, in the native **Mac** app, when it is a folder
+  on this Mac: `rig.usePadFolder(path)` checks it (absolute path, an existing directory), makes it the shell's folder
+  (UserDefaults, `rig_set_paths`) and the controller lists and attaches it. So the first-launch import of this Mac's
+  1.1.1 backup brings the 1.x pad folder with it and its pads play without a Choose. A folder that is not there (an
+  unplugged drive) is skipped with D11's one "Not found on this computer" line, and the shell keeps no folder.
+- **The iPad never adopts one**: it can only open a folder the user picked (a security-scoped bookmark), so
+  `usePadFolder` exists on the Mac only and a block's folder is skipped there (DS2 already keeps iPad blocks from
+  applying by themselves). An `'fsa'` folder is never adopted anywhere (its handle belongs to the Chrome origin).
+- Tests: test/phase2/migration-1x/device-settings.test.mjs "D53 (lane N4)"; CONTRACT_CHANGES "N4: My Pads (native)".

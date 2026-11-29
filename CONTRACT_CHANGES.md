@@ -13493,3 +13493,61 @@ The re-check (`REVIEW-switchon-a-recheck.md`, PoC `recheck-a`) found two fixes p
 - **N1:** nothing edited. The correction is the appended `## D52 correction` section in DECISIONS (line 866);
   line 841 is left as it was (append-only).
 - **S5:** left as it is (the notes of the playing song under Lock), pending Ryan.
+
+## N4: My Pads (native)
+
+Lane N4 (NATIVE-GAPS row 1a pads, "### N4"): the drone's My Pads in the native Mac and iPad app. 1.x's
+`rig.choosePadFolder` / `rig.listPads` with 1.x's shapes, so Settings › My Pads, Perform's pad line, the v6 drone
+module and the controller work unchanged; the pad files are opened by the core itself.
+- **hostkit `rig_hostkit_list_pads(dir)`** (`native/core/src/hostkit/pads.{h,cpp}`, `rig_hostkit.h`): a port of
+  server.js `listPads` / `walkPads` (pad extensions, dot names skipped, symlinks followed only when they resolve inside
+  the folder, each real folder once, depth ≤ 4, at most 2000 files and 5000 folders, localeCompare numeric/base order)
+  through fs_node (Node's realpath / stat / readdir and name decoding). Answer: `[{"name","path"}]` (`path` relative,
+  '/'-separated), `{"error":"missing"}` when `dir` is not a folder, `[]` for NULL / "" (no folder). No `url`: the
+  bridge sends `{name, path}` and the core opens `<pads_dir>/<path>` (drone_service.cpp attachFiles, `pads_dir` from
+  `rig_set_paths(e, NULL, dir)`).
+  - Parity with server.js byte for byte (test/unit/hostkit/pads-parity.test.mjs, ctest `unit.hostkit-pads-parity`):
+    a 1.x-style tree (every key spelling, nesting, junk, links in / out / broken / looping / back to the root, the root
+    itself a link, odd names), both caps, missing / file / empty / unreadable folders, non-UTF-8 names where the file
+    system takes them (skipped on EILSEQ, as APFS refuses them). It reproduces two server.js quirks on purpose: the
+    file cap stops only the folder that reached it (2001 files when a parent has one more after), and the folder cap
+    stops folder walks but not the files of the loop it stopped in.
+  - Divergences: no listing cache (server.js keeps the last walk while every folder's mtime is unchanged; the shell
+    lists only at start, Choose and Rescan); extensions lowercased in ASCII (only U+212A KELVIN SIGN lowercases to
+    ASCII, and no pad extension has a k).
+  - ctest `hostkit-pads` (6 cases) and `hostkit-core` "round trip … play a pad file offline": the listing's path with
+    `rig_set_paths(e, NULL, dir)` plays a generated 1 kHz WAV (Goertzel 1 kHz / 1.1 kHz ≈ 1.2e5 with the folder, 0
+    without it). CLI: `rig-hostkit pads <dir>`.
+- **`app/js/native-shell/55-pads.js`** (new; 50 and 60 were taken): `rig.choosePadFolder()` → `{path, name}` | `null`
+  (cancel) | `{error}`; `rig.listPads()` → the listing (Swift answers `{json: text}`, parsed here so names arrive as
+  hostkit wrote them) | `{error}`; Mac only `rig.usePadFolder(path)` → `{path, name}` | `{error:'missing'}` (D53).
+- **Swift `RigPads.swift`** (new RigShellFeature; methods `choosePadFolder`, `listPads`, `usePadFolder`):
+  - Mac: NSOpenPanel for one folder (a sheet; starts at the current folder or ~/Music), the path in UserDefaults
+    `RigPadsRoot`. iPad: `UIDocumentPickerViewController(forOpeningContentTypes: [.folder])`, the bookmark in
+    `RigPadsBookmark` (+ `RigPadsLastPath`), `startAccessingSecurityScopedResource` kept for the app's life (the core
+    decodes pads on its worker threads), a stale bookmark rewritten, and listPads re-resolves when the folder is gone.
+  - `restore()` right after `rig_create`: `RIG_PADS_DIR` (never saved), else the saved folder; a saved folder that is
+    gone stays the folder (as 1.x), so the page's warning says "Pad folder not found — is the drive plugged in?".
+  - `getInfo().padsRoot` is RigPads' folder (RigInfo.padsRoot); `rig.openFolder('pads')` opens it (RigSamples).
+  - The self-test sets `persist = false` (no UserDefaults).
+- **JS:** the view gates were already member-presence (lane N0: `rig.isElectron || (rig.shell === 'native' && typeof
+  rig.listPads === 'function')`, Settings' `canPadFolder` on `choosePadFolder`); comments updated. Changes:
+  - `controller.attachPads` keeps `{name, path}` entries (it dropped entries without `url`);
+  - D11 / D53: a block's `'electron'` folder is carried when it is `getInfo().padsRoot`, or when `rig.usePadFolder`
+    adopts it (then `reloadPads()`); else skipped with the one line;
+  - Settings stores the shell's `name` with the folder and shows it on the iPad (`Folder: <name>`).
+- **rig-devhost `--pads DIR`**: `pads_dir` at launch, `/__devhost/pads/list` (rig_hostkit_list_pads) and
+  `/__devhost/pads/choose` (rig_set_paths, `{path, name}`).
+- **Tests:** test/unit/native-shell/pads.test.mjs (members and shapes, Mac-only usePadFolder, the gates with a fake
+  `choosePadFolder` / `listPads`, the controller's start-up attach of path-only entries and the "missing" warning,
+  the Swift method list); test/phase2/native-shell "My Pads (lane N4)" (the real app: Choose through the shell, no
+  file chooser; Reload; unplugged → "My Pads folder not found"; Perform's Rescan; the iPad shows the folder name);
+  test/phase2/migration-1x "D53 (lane N4)"; test/unit/hostkit/pads-devhost.test.mjs (opt-in RIG_DEVHOST: the real
+  00-core.js + 55-pads.js over the dev host, Chromium, the native core on the null backend: launch attach 3 of 4, a
+  link out of the folder not listed, Choose, and drone files mode plays the files: meter peak synth-in-D 0.106,
+  files-in-D (a silent pad) 0.0006, files-in-C 0.421).
+- **Self-test `pads`** (required; deterministic: no timing in it): generated WAVs under `<temp>/Pads Ü` written before
+  the host exists, `RIG_PADS_DIR` set to it; `getInfo().padsRoot`, `listPads` = the 4 pad files (not the .txt, not
+  the link out), the start-up attach and a Rescan both 3 matched of 4. `pads-note` (not required): files mode in C
+  peaks > -100 dBFS. MAC_CHECK step 4 item 27 and a step 5 bullet for Ryan.
+- Swift unbuilt until CI mac-check.

@@ -1033,6 +1033,21 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     allow it, as REMOTE.md says.
   - Settings › About › Privacy › **Privacy policy** opens https://ryanmye.github.io/worship-rig/privacy.html in your
     browser, and the app window stays where it was. Same in the iPad app (Safari opens).
+- [ ] 27. **My Pads in the app** (lane N4, D53; CONTRACT_CHANGES "N4: My Pads (native)"). Use your real 1.x pad
+  folder (one file per key, ideally on the USB drive you play from).
+  - First launch with this Mac's 1.1.1 backup (item 2/3): Settings › Sounds & Samples › My Pads already says
+    "Folder: <your 1.x pad folder>" and "n of m pad files matched to a key" (D53 adopted it; with the drive unplugged
+    at that moment the import says "Not found on this computer … the My Pads folder" instead, which is right).
+  - Otherwise: **Choose pad folder…** opens a **folder panel** (a sheet; folders only, no file picker), pick the
+    folder: the same two lines; a song on **My Pads** plays the pad of its key (a minor key without its own file plays
+    the relative major's when "Minor keys use the major pad" is on), switching songs crossfades between pads as in 1.x.
+  - **Unplug the drive** while the app runs, then Perform's pad line **Rescan** (or Settings › Reload): the warning
+    "Pad folder not found — is the drive plugged in? Using the synth drone." and Settings says "My Pads folder not
+    found — is the drive plugged in?"; the song plays the synth drone. Plug it back in, Rescan: the pads again, with
+    no Choose.
+  - Quit and reopen: the folder is still chosen and the pads play with no Rescan (UserDefaults `RigPadsRoot`).
+  - A folder with a space and an accent in its name, and a sub-folder of pads, both work; a pad that is a Finder
+    alias / symlink to a file outside the folder is not listed (1.x's rule).
 
 ### Step 5: iPad install (Ryan; needs his Apple ID)
 
@@ -1068,6 +1083,14 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   under My Samples and plays (m4a through the host decoder). Quit (swipe away) and reopen: still there without a
   Rescan (the launch scan). Settings › Open folder: does Files open at the Samples folder (`shareddocuments://`,
   unverified)? Note what happens if it does not. There is no "Show" on the recording toast on the iPad.
+- [ ] **My Pads on the iPad** (lane N4): Settings › Sounds & Samples › My Pads › **Choose pad folder…** opens the
+  Files **folder** picker; pick a folder of pad files (On My iPad, iCloud Drive, or a USB drive): "Folder: <name>"
+  and "n of m pad files matched to a key"; a My Pads song plays its pad. Then **quit (swipe away) and reopen**: still
+  "Folder: <name>", the pad still plays with no Choose (the security-scoped bookmark, kept open for the app's life).
+  Report: does an **iCloud Drive** folder whose files are not downloaded yet list them, and do they play (iCloud
+  placeholders are unverified)? A USB drive unplugged, then Rescan: "not found"; plugged back, Rescan: the pads again
+  (the bookmark is re-resolved). If a relaunch ever says "not found" for a folder that is there, note it (a stale
+  bookmark that did not refresh).
 
 ### Step 6: switch the new layout on by default (U9, tier 1: Ryan says when)
 
@@ -1192,6 +1215,8 @@ Checks, in order (`required: false` ones are reported, not gated):
 | `packs` (lane N1) | no `/api/user-patches` request before any pack exists; then the probe builds four files from the current song's export (an auto pack `N1 Auto Ä`, a bank pack `N1 Bank` with `pack.json` and two songs: spaces and non-ASCII on purpose), the shell writes them under `<temp>/Samples` (the self-test's My Samples root), and `controller.rescanPatchPacks()`: `/api/health` says `userPatches: true`, the auto song is in the library, the Song bank has 2 songs, Add to library works, no pack errors (`rig_hostkit` through `RigSchemeHandler`) |
 | `samples` (lane N2) | the probe generates a pack (`N2 Keys Ü`: a manifest and a 0.8 s sine WAV in `c 4/`, spaces and non-ASCII on purpose), the shell writes it under `<temp>/Samples`; `controller.rescanUserSamples()` goes through `window.rig.rescanUserSamples` (RigSamples: `rig_hostkit_scan_samples` writes `<temp>/user-samples.json` with file paths, `rig_set_paths`) then `engine.reloadManifests()`: count 1, reloaded, no errors, `user:n2-selftest-keys` listed with group `My Samples`, the manifest file exists, and after slot 0 of the current song takes it (the other slots at gain 0) the core has decoded its sample (`engine.cache.has`) |
 | `samples-note` (not required) | note 60 vel 110 on that sampler: the null output peaks > -100 dBFS and 3 dB over the floor measured just before it |
+| `pads` (lane N4) | before the host exists the runner writes generated WAVs named by key under `<temp>/Pads Ü` (`C pad`, `F# warm`, `Minor Ü/Am pad Ü`, `Ambience`: no key) beside a `.txt` and a link to a WAV outside the folder, and sets `RIG_PADS_DIR` to it (RigPads.restore's launch path). Then `getInfo().padsRoot` is that folder, `rig.listPads()` lists exactly the 4 pad files (rig_hostkit_list_pads: not the .txt, not the link), the controller's start-up attach and a Rescan (`controller.reloadPads()`) both put the 3 keyed files in the bridge's drone files, 3 of 4 matched. Nothing in it waits on timing |
+| `pads-note` (not required) | the current song's drone in files mode, key C, every slot at gain 0: the null output peaks > -100 dBFS after the fade-in (then the drone goes off again) |
 | `files` (lane N3, B2) | with a recording started by `controller.record()`: `rig.saveText` and an in-page `<a download>` blob click each write the exact UTF-8 bytes (`é ü — 💡`) into `<temp>/Saves` (`RigFiles.saveDir`: no panel), a plain `location.href = blob:` is cancelled (RigNavigation), and afterwards there was no main-frame commit, `webView.url` is unchanged and the page is the same page |
 | `files-recording` (required when the recording started) | the recording is still running after the exports (n0-skeptic O1: a commit would have sent `rec stop`) |
 | `files-download` (not required) | a detached `<a download>` (its click never reaches the page's listener) arrives as a WKDownload in `<temp>/Saves` with the exact bytes; a warn here means WebKit did not turn that click into a download (nothing navigates either way) |
