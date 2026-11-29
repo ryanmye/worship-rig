@@ -33,6 +33,9 @@ export const RETRY_MAX_MS = 3000;
 export const RETRY_TRIES = 40;
 /** A batch of this many heavy helpers (a CSV song list) reports its progress (onProgress). */
 export const PROGRESS_MIN = 3;
+/** D52: what the Charts & notes level may set (remote-ops chartsOp): a song's chart or notes, whole. */
+export const CHARTS_PATH_RE = /^songs\.[^.]+\.(?:chart|notes)$/;
+const CHART_PATH_RE = /^songs\.[^.]+\.chart$/;
 /** This device's own settings (R13), kept in localStorage under this key. */
 export const LOCAL_KEY = 'worship-rig.remote.full.local';
 /**
@@ -82,7 +85,16 @@ export function mintId(prefix, random = null) {
 }
 
 /** What a refused helper returns to the view (by its row's ret kind). */
-const failValue = (name) => {
+// D52 page: setChart answers {ok, error} on the Mac and the chart dialog reads r.ok, so a refusal here answers the
+// same shape (a charts phone under the screen Lock, or offline, used to get null and the dialog threw)
+const CHART_REFUSED = Object.freeze({
+  locked: 'Not saved: the Mac is locked (PANIC only).',
+  offline: 'Not saved: not connected to the Mac.',
+  'not-trusted': 'Not saved: ask for Charts & notes or Full access to change charts.',
+  invalid: 'Not saved: that chart can’t be sent to the Mac.',
+});
+const failValue = (name, err) => {
+  if (name === 'setChart') return { ok: false, error: CHART_REFUSED[err] || CHART_REFUSED.invalid };
   const ret = HELPERS[name] ? HELPERS[name].ret : 'scalar';
   return ret === 'bool' ? false : ret === 'int' ? -1 : null;
 };
@@ -90,7 +102,10 @@ const failValue = (name) => {
 /**
  * @param {object} o
  * @param {(msg:object) => Promise<object>} o.request send a message and get its ack (transport.request)
- * @param {() => ('control'|'trusted'|null)} o.tier this device's tier now (null = not connected)
+ * @param {() => ('control'|'charts'|'trusted'|null)} o.tier this device's tier now (null = not connected)
+ * @param {(songId:string) => void} [o.onChartHeld] D52: the Mac held a chart write for the song it is playing (ack
+ *   `ret.pending`); the mirror has already taken the Mac's chart back
+ * @param {() => (boolean|null)} [o.macLocked] D52: either of the Mac's Locks from ctl (null = no ctl yet)
  * @param {(error:string, what:string) => void} [o.onRefuse] a write refused here or by the Mac (the shell toasts)
  * @param {Storage|null} [o.localStorage] where this device keeps its own settings (R13)
  * @param {(prefix:string) => string} [o.mintId]
@@ -103,8 +118,18 @@ const failValue = (name) => {
  *   in a view's words (the v6 Drone tile writes the song's drone.mode; for Control that is droneOn / droneOff, steps
  *   6–7): true = sent as that command, nothing written here
  * @returns {object} a store with the real store's surface plus applySnap / applyPatch / seq / setTier / rawLocked
+ *   / macLocked
  */
 export function createRemoteStore(o) {
+  /**
+   * D52: either of the Mac's Locks (Perform Lock or the screen Lock, ctl `locked` / `screenLocked` through
+   * o.macLocked) makes the Charts & notes level PANIC only. The header's badge reads the same thing, so the notes
+   * box and the badge never disagree; before any ctl it is the mirror's performLock.
+   */
+  const macLocked = () => {
+    const v = o.macLocked ? o.macLocked() : null;
+    return typeof v === 'boolean' ? v : !!mirror.get().settings.performLock;
+  };
   const timers = o.timers || {
     setTimeout: (...a) => globalThis.setTimeout(...a),
     clearTimeout: (t) => globalThis.clearTimeout(t),
@@ -174,6 +199,8 @@ export function createRemoteStore(o) {
   function view(st) {
     if (!st || !st.settings) return st;
     const t = tier || known;
+    // D52: the Charts & notes level sees the Mac's real Lock (under it, PANIC only, as Control; unlocked, the chart
+    // editor and notes work, and layout.js keeps the rest view-only)
     const want = t === 'trusted' ? false : t === 'control' ? true : !!st.settings.performLock;
     if (!!st.settings.performLock === want) return st;
     let v = overlay.get(st);
@@ -283,6 +310,46 @@ export function createRemoteStore(o) {
   /** Ops still waiting in order (tests, the shell). */
   const queued = () => queue.length;
 
+  // ---- D52: chart writes the Mac holds (the song it is playing keeps its chart until it ends or "Show new chart")
+  // chart path → {before, n, pending}: the Mac's chart before this device's first optimistic write still out, the
+  // writes still out, and whether the last ack was held. Two Dones in a row keep the first one's "before" (the
+  // second's mirror already shows the first's optimistic chart).
+  const chartsOut = new Map();
+  /** A chart write (set or setChart) is made here: keep the Mac's chart from before the first one still out. */
+  function chartWritten(path, before) {
+    if (!chartsOut.has(path)) chartsOut.set(path, { before, n: 0, pending: false });
+  }
+  /** ... and leaves for the Mac. */
+  function chartOut(path) {
+    const e = chartsOut.get(path);
+    if (e) e.n += 1;
+  }
+  /**
+   * Its ack came. Once none is out and the last was held (`ret.pending`), the Mac's own chart stays on its screen
+   * and no patch comes, so the mirror shows that chart again. A refusal goes the usual way (rollback / resync).
+   */
+  function chartBack(path, ack) {
+    const e = chartsOut.get(path);
+    if (!e) return;
+    e.n -= 1;
+    e.pending = !!(ack && ack.ok && isObj(ack.ret) && ack.ret.pending);
+    if (e.n > 0) return;
+    chartsOut.delete(path);
+    if (e.pending) held(path.split('.')[1], e.before);
+  }
+  function held(songId, before) {
+    const path = `songs.${songId}.chart`;
+    if (mirror.getSong(songId)) {
+      if (before === undefined || before === null) mirror.applyMirror([], [path]);
+      else mirror.applyMirror([[path, before]]);
+    }
+    try {
+      if (o.onChartHeld) o.onChartHeld(songId);
+    } catch {
+      /* a note must not break the store */
+    }
+  }
+
   function sendSet(path) {
     const e = out.get(path);
     if (!e) return;
@@ -295,12 +362,14 @@ export function createRemoteStore(o) {
     f.n += 1;
     f.value = value;
     inflight.set(path, f);
+    if (CHART_PATH_RE.test(path)) chartOut(path);
     sendOp({ t: 'op', op: 'set', path, value }).then((ack) => {
       const g = inflight.get(path);
       if (g) {
         g.n -= 1;
         if (g.n <= 0) inflight.delete(path);
       }
+      if (CHART_PATH_RE.test(path)) chartBack(path, ack);
       if (ack && ack.ok) return;
       const err = (ack && ack.error) || 'failed';
       if (err === 'rate-limited' && !(out.get(path) || {}).unsent) { // views review S7: sent again, the newest value
@@ -393,8 +462,12 @@ export function createRemoteStore(o) {
     const t = tierNow();
     if (!t) return refuseSet('offline', canonical);
     if (t !== 'trusted' && o.controlWrite && o.controlWrite(canonical, value)) return true;
-    if (t !== 'trusted') return refuseSet('not-trusted', canonical);
+    if (t === 'charts' && macLocked()) return refuseSet('locked', canonical);
+    if (t === 'charts' && !CHARTS_PATH_RE.test(canonical)) return refuseSet('not-trusted', canonical);
+    if (t !== 'trusted' && t !== 'charts') return refuseSet('not-trusted', canonical);
+    const chartBefore = CHART_PATH_RE.test(canonical) ? clone(getIn(mirror.get(), segs)) : undefined;
     if (!mirror.set(canonical, value)) return false; // refused by the real validation (or no change)
+    if (CHART_PATH_RE.test(canonical)) chartWritten(canonical, chartBefore);
     // what the store kept (clamped); a value the store keeps as absent (an optional field set to its default, e.g.
     // a slot's `muted: false`) goes as given, and the Mac's store drops it the same way (steps 6–7: it used to go as
     // undefined, which JSON leaves out, and the Mac kept the old value)
@@ -404,19 +477,28 @@ export function createRemoteStore(o) {
   }
   function helper(name, args) {
     const t = tierNow();
-    if (!t) return refuse('offline', name) || failValue(name);
-    if (t !== 'trusted') return refuse('not-trusted', name) || failValue(name);
+    if (!t) return refuse('offline', name) || failValue(name, 'offline');
+    // D52: the Charts & notes level has one helper, setChart, and not under the Mac's Lock
+    if (t === 'charts' && name === 'setChart' && macLocked()) {
+      return refuse('locked', name) || failValue(name, 'locked');
+    }
+    if (t !== 'trusted' && !(t === 'charts' && name === 'setChart')) {
+      return refuse('not-trusted', name) || failValue(name, 'not-trusted');
+    }
     let plain;
     try {
       plain = clone(args);
     } catch {
-      return refuse('invalid', name) || failValue(name);
+      return refuse('invalid', name) || failValue(name, 'invalid');
     }
     const chk = checkArgs(HELPERS[name], plain);
-    if (!chk.ok) return refuse('invalid', name) || failValue(name);
+    if (!chk.ok) return refuse('invalid', name) || failValue(name, 'invalid');
     minted = [];
     let ret;
     let ids;
+    // D52: the chart as it was, for a write the Mac holds (it keeps showing its own chart)
+    const before = name === 'setChart' && typeof args[0] === 'string'
+      ? clone((mirror.getSong(args[0]) || {}).chart) : undefined;
     try {
       ret = mirror[name](...args);
     } finally {
@@ -425,7 +507,13 @@ export function createRemoteStore(o) {
     }
     const msg = { t: 'op', op: name, args: chk.args };
     if (ids.length) msg.ids = ids;
+    const chartPath = name === 'setChart' && typeof args[0] === 'string' ? `songs.${args[0]}.chart` : null;
+    if (chartPath) {
+      chartWritten(chartPath, before);
+      chartOut(chartPath);
+    }
     sendOp(msg).then((ack) => {
+      if (chartPath) chartBack(chartPath, ack);
       if (ack && ack.ok) return;
       const err = (ack && ack.error) || 'failed';
       if (lost(err)) needsBase = true; // round 5 S5-2
@@ -510,10 +598,10 @@ export function createRemoteStore(o) {
   }
   function setTier(t) {
     const was = tier || known;
-    tier = t === 'trusted' || t === 'control' ? t : null;
+    tier = t === 'trusted' || t === 'charts' || t === 'control' ? t : null;
     if (tier) known = tier;
     if (tier === 'control') mirror.setReadOnly(true, 'remote-control');
-    else if (tier === 'trusted') mirror.setReadOnly(false);
+    else if (tier === 'trusted' || tier === 'charts') mirror.setReadOnly(false); // charts: set() keeps it to charts
     // (null: reconnecting, the mirror stays as it was; every write is refused 'offline' anyway)
     if (was !== (tier || known)) notifyAll(['settings.performLock']); // the overlay changed for every view
   }
@@ -540,6 +628,7 @@ export function createRemoteStore(o) {
     applySnap, applyPatch, checkSeq, setTier, resync, flushOut,
     /** The Mac's real Perform Lock (the overlay hides it from a trusted device's views). */
     rawLocked: () => !!mirror.get().settings.performLock,
+    macLocked,
     /** Edits sent and not answered yet, by path (tests, the shell's "saving…"). */
     inflight: () => [...inflight.keys()],
     queued,
