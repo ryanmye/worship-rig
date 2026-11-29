@@ -108,7 +108,10 @@ const TOUCH_MODULES = ['/js/shared/velocity-cal.js', '/js/views/components/veloc
   // TOUCH2 (D48): the Key balance strip of the (hidden) Touch editor
   '/js/views/components/key-balance.js',
   // KBD (D42): the Edit views' Played from row (views/edit/layer-input.js); it builds nothing in Chrome
-  '/js/views/edit/layer-input.js'];
+  '/js/views/edit/layer-input.js',
+  // OUT (D42, out-skeptic): the Output row of the slot / drone panels and Settings' pair labels
+  // (views/edit/output-pick.js); it builds nothing in Chrome (no 'outputs' capability)
+  '/js/views/edit/output-pick.js'];
 /** Boot a page on `base` (an origin, + `q`) with the probes; returns what the purity check compares. */
 async function purityBoot(base, q = '') {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
