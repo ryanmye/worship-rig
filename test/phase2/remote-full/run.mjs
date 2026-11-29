@@ -12,7 +12,9 @@
 // view-only; Revert from the remote; "Edited from"; laptop rail and shortcuts; the friendly / Mac-only selectors
 // still match the real views; the spy pass (no controller / engine member a view reads is missing but the
 // feature-detected ones). Every edit is checked on the Mac's store. Zero console errors, no HTTP ≥ 400.
-// WebKit: a project when PLAYWRIGHT_BROWSERS_PATH has it (`webkit-*`), else noted as skipped (the cloud box has none).
+// WebKit: RIG_PW_BROWSER=webkit (§9 step 10, CI's remote-webkit job on macOS) runs the whole suite on WebKit; the
+// one Chromium-only part (S3's node and listener counts, CDP Memory.getDOMCounters) prints a SKIP line there
+// (../pw-browser.mjs). Under Chromium a WebKit smoke case still runs at the end when PLAYWRIGHT_BROWSERS_PATH has it.
 // Browsers: PLAYWRIGHT_BROWSERS_PATH (the cloud box: /home/claude/pw).
 import path from 'node:path';
 import net from 'node:net';
@@ -25,6 +27,7 @@ import {
   FRIENDLY_HIDDEN, MAC_ONLY_HIDDEN, PHONE_HIDDEN, CONTROL_HIDDEN, CONTROL_ONLY_HIDDEN,
 } from '../../../app/remote/full/layout.js';
 import { ENGINE_DETECTED, CONTROLLER_DETECTED } from '../../../app/remote/full/views.js';
+import { launch, skip, skippedNote, IS_CHROMIUM, IS_WEBKIT, BROWSER } from '../pw-browser.mjs';
 
 const VERBOSE = !!process.env.VERBOSE;
 const results = [];
@@ -55,7 +58,8 @@ if (!bin) {
 }
 const instruments = await realInstruments();
 const mac = await startMac(bin, { instruments });
-const browser = await pw.chromium.launch({ headless: true });
+const browser = await launch(pw);
+console.log(`  (browser: ${BROWSER} ${browser.version()})`);
 const origin = `http://127.0.0.1:${mac.port}`;
 const watched = [];
 const pairPosts = [];
@@ -400,6 +404,11 @@ try {
     await page.click(tid('rf-tab-play'));
     assert.equal(await page.evaluate(() => window.__remote.views.perform.bank.isOpen), false, 'closed on leaving');
     assert.equal(await visible(page, tid('v6-strips')), true, 'Play shows the strips');
+    if (!IS_CHROMIUM) {
+      skip('views review S3 (its 30-visit node / listener count)', 'CDP Memory.getDOMCounters and '
+        + 'HeapProfiler.collectGarbage: Chromium only (the Song bank closing on leaving ran above)');
+      return;
+    }
     const cdp = await page.context().newCDPSession(page);
     // D52 page (the S3 flake, 2 of 7 on the core branch: nodes 2978 → 3027): Memory.getDOMCounters counts a node
     // until Blink finalizes it, and under load that sweep lags the forced GC, so a reading could still hold ~48
@@ -1159,7 +1168,7 @@ try {
 {
   const port = await freePort();
   let m1 = await startMac(bin, { instruments, build: 'e2e1', port });
-  const b2 = await pw.chromium.launch({ headless: true });
+  const b2 = await launch(pw);
   try {
     await T('views review S5: the Mac comes back with another build: the page reloads once into it; a welcome naming '
       + 'another build reloads once per build, then says so', async () => {
@@ -1197,7 +1206,9 @@ try {
 // WebKit (Safari's engine; the remote's floor is Safari / iOS 17.5, O3): a smoke run when Playwright has it here
 const wkDir = process.env.PLAYWRIGHT_BROWSERS_PATH && fs.existsSync(process.env.PLAYWRIGHT_BROWSERS_PATH)
   ? fs.readdirSync(process.env.PLAYWRIGHT_BROWSERS_PATH).find((d) => d.startsWith('webkit')) : null;
-if (!wkDir) {
+if (IS_WEBKIT) {
+  console.log('  - WebKit smoke: not needed, the whole suite ran on WebKit');
+} else if (!wkDir) {
   console.log('  - WebKit: not installed under PLAYWRIGHT_BROWSERS_PATH (skipped; the Safari 17.5 parse / API lint '
     + 'is test/unit/remote/full-page.test.mjs)');
 } else {
@@ -1222,5 +1233,5 @@ if (!wkDir) {
 
 const failed = results.filter((r) => !r.ok);
 if (VERBOSE && failed.length) console.log(failed.map((f) => f.name).join('\n'));
-console.log(`\nremote-full: ${results.length - failed.length}/${results.length} passed`);
+console.log(`\nremote-full: ${results.length - failed.length}/${results.length} passed${skippedNote()}`);
 process.exit(failed.length ? 1 : 0);

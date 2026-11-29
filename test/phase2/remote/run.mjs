@@ -6,6 +6,8 @@
 // 2. Chromium (Playwright) against the real server: rig-remote-dev (native/core/tools/hostkit/remote_dev.cpp, the
 //    rig_remote server on stdin/stdout). Built on demand with CMake into native/core/build/remote-dev when
 //    RIG_REMOTE_DEV is not set; without CMake the browser part is skipped (reported, not failed).
+//    RIG_PW_BROWSER=webkit (full remote §9 step 10, CI's remote-webkit job) drives WebKit instead; the three cases
+//    that send raw touches through CDP (B1, R1 + R3, Q2) print a SKIP line there (../pw-browser.mjs).
 // Screenshots → test/phase2/remote/screenshots/ (git-ignored).
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -14,6 +16,7 @@ import readline from 'node:readline';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import * as acorn from 'acorn';
+import { launch, chromiumOnly, skippedNote, IS_WEBKIT, BROWSER } from '../pw-browser.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
@@ -150,18 +153,19 @@ function baseState() {
   };
 }
 
-let chromium = null;
+let pw = null;
 try {
-  ({ chromium } = await import('playwright'));
+  pw = await import('playwright');
 } catch {
-  chromium = null;
+  pw = null;
 }
-const host = chromium ? await startHost() : null;
+const host = pw ? await startHost() : null;
 let browser = null;
 if (!host) {
-  console.log(`  - browser tests SKIPPED: ${chromium ? 'rig-remote-dev not built and no cmake' : 'no playwright'}`);
+  console.log(`  - browser tests SKIPPED: ${pw ? 'rig-remote-dev not built and no cmake' : 'no playwright'}`);
 } else {
-  browser = await chromium.launch({ headless: true });
+  browser = await launch(pw);
+  console.log(`  (browser: ${BROWSER} ${browser.version()})`);
 }
 const origin = host ? `http://127.0.0.1:${host.port}` : '';
 const errors = [];
@@ -396,7 +400,8 @@ if (host) {
   }
   const LONG = 'What A Beautiful Name It Is (Hillsong Worship) – Live Extended Version With Spontaneous Worship';
 
-  await T('B1: a scroll drag that starts on a button sends nothing; a tap still does', async () => {
+  await chromiumOnly(T, 'B1: a scroll drag that starts on a button sends nothing; a tap still does',
+    'CDP Input.dispatchTouchEvent (raw multi-finger touches): Chromium only', async () => {
     host.state({ current: { id: 'a', name: LONG, key: 'A' }, scene: { n: 0, count: 3, name: 'Verse' } });
     const { ctx, page } = await paired({ viewport: { width: 320, height: 372 } });
     await waitText(page, 'snap', 'Verse');
@@ -508,7 +513,8 @@ if (host) {
     return { x: r.left + r.width / 2, y: r.top + r.height / 2, top: r.top, bottom: r.bottom };
   });
 
-  await T('R1 + R3: a resting thumb blocks no tap; PANIC survives a slide; a pinch on a button: nothing', async () => {
+  await chromiumOnly(T, 'R1 + R3: a resting thumb blocks no tap; PANIC survives a slide; a pinch on a button: nothing',
+    'CDP Input.dispatchTouchEvent (raw multi-finger touches): Chromium only', async () => {
     host.state({ scene: { n: 0, count: 3, name: 'Verse' } });
     const { ctx, page } = await paired({ viewport: { width: 375, height: 553 } });
     await waitText(page, 'status', 'Connected');
@@ -771,7 +777,12 @@ if (host) {
 
   await T('S4: Wi-Fi off for a few seconds: back on the WebSocket and green at once, never stuck polling', async () => {
     // the stand-in for a refused socket (port 9) is outside the CSP: it fails before opening, as a dead network does
-    const { ctx, page } = await newPage({ allow: /ERR_INTERNET_DISCONNECTED|WebSocket connection to|violates the/ });
+    // route.abort('internetdisconnected') is logged in each engine's own words: Chromium's
+    // net::ERR_INTERNET_DISCONNECTED, WebKit's "Failed to load resource: The Internet connection appears to be
+    // offline." (or "The network connection was lost."); a dropped WebSocket says "WebSocket connection to" in both
+    const offline = IS_WEBKIT ? 'ERR_INTERNET_DISCONNECTED|appears to be offline|network connection was lost'
+      : 'ERR_INTERNET_DISCONNECTED';
+    const { ctx, page } = await newPage({ allow: new RegExp(`${offline}|WebSocket connection to|violates the`) });
     await page.addInitScript(() => {
       const Real = window.WebSocket;
       window.__wsDown = false;
@@ -874,7 +885,8 @@ if (host) {
     await ctx.close();
   });
 
-  await T('Q2: a touch that stops a scroll of the controls, or that they scroll under, presses nothing', async () => {
+  await chromiumOnly(T, 'Q2: a touch that stops a scroll of the controls, or that they scroll under, presses nothing',
+    'CDP Input.dispatchTouchEvent (raw multi-finger touches): Chromium only', async () => {
     host.state({ current: { id: 'a', name: LONG, key: 'A' }, scene: { n: 0, count: 3, name: 'Verse' } });
     const { ctx, page } = await paired({ viewport: { width: 320, height: 372 } });
     await waitText(page, 'snap', 'Verse');
@@ -956,5 +968,5 @@ if (host) {
 if (browser) await browser.close();
 if (host) host.stop();
 const failed = results.filter((r) => !r.ok);
-console.log(`\nremote: ${results.length - failed.length}/${results.length} passed`);
+console.log(`\nremote: ${results.length - failed.length}/${results.length} passed${skippedNote()}`);
 process.exit(failed.length ? 1 : 0);
