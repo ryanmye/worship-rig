@@ -391,7 +391,7 @@ export function mountUpdates(d) {
     line.classList.toggle('st-update-new', update);
     download.hidden = !update;
     notes.hidden = !update;
-    check.hidden = s.state === 'unsupported' || !status;
+    check.hidden = s.state === 'unsupported' || !status || !on; // N9: off = no request, Check now included
     check.disabled = busy || s.state === 'checking';
     how.hidden = !(update && opened);
   }

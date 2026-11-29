@@ -193,16 +193,22 @@ test('members: unsupported (Debug build, self-test without a feed) never fetches
     assert.equal(e.st.fetches, 0);
     assert.equal(e.warns.length, 1);
     // the shell's request failing → Check now says offline; GitHub's rate limit → rate-limited
-    const off = rigUpdate({ fetch: () => ({ error: 'offline' }) });
+    const on = async (o) => {
+      const k = rigUpdate({ info: { launchDelayMs: 600000 }, ...o });
+      await k.rig.setUpdateCheck(true);
+      return k;
+    };
+    const off = await on({ fetch: () => ({ error: 'offline' }) });
     assert.equal((await off.rig.checkForUpdate()).error, 'offline');
-    const rl = rigUpdate({ fetch: () => ({ status: 403, body: '{}', rateRemaining: '0' }) });
+    const rl = await on({ fetch: () => ({ status: 403, body: '{}', rateRemaining: '0' }) });
     assert.equal((await rl.rig.checkForUpdate()).error, 'rate-limited');
-    const nf = rigUpdate({ fetch: () => ({ status: 404, body: '' }) });
+    const nf = await on({ fetch: () => ({ status: 404, body: '' }) });
     const nfs = await nf.rig.checkForUpdate();
     assert.equal(nfs.state, 'latest', 'no release (or no feed file) counts as up to date');
     assert.equal(nfs.error, null);
-    const junk = rigUpdate({ fetch: () => ({ status: 200, body: '<html>' }) });
+    const junk = await on({ fetch: () => ({ status: 200, body: '<html>' }) });
     assert.equal((await junk.rig.checkForUpdate()).error, 'bad-response');
+    for (const k of [off, rl, nf, junk]) await k.rig.setUpdateCheck(false);
   });
 
 test('members: a forged cache opens only the releases page; Swift refusing a URL is an error', async () => {
@@ -217,8 +223,35 @@ test('members: a forged cache opens only the releases page; Swift refusing a URL
   k.win.webkit.messageHandlers.rigShell.postMessage = ((post) => (b) => (b.m === 'updateOpen'
     ? Promise.resolve({ error: 'refused: only this app’s GitHub release pages and downloads are opened' })
     : post(b)))(k.win.webkit.messageHandlers.rigShell.postMessage.bind(k.handler));
-  await k.rig.checkForUpdate();
+  await k.rig.setUpdateCheck(true);
+  await until(() => k.st.fetches === 1); // the launch check (delay 0)
   assert.match((await k.rig.openUpdate('download')).error, /^refused/);
+  await k.rig.setUpdateCheck(false);
+});
+
+test('the off switch (settings.updateCheck false): zero requests with the fake feed, Check now included', async () => {
+  // shell-mirror's first mirror at boot is setUpdateCheck(false); the launch delay is 0, so a check would be at once
+  const k = rigUpdate({ info: { launchDelayMs: 0 } });
+  const s0 = await k.rig.setUpdateCheck(false);
+  assert.equal(s0.enabled, false);
+  await new Promise((r) => setTimeout(r, 50));
+  const s = await k.rig.checkForUpdate();
+  assert.equal(s.enabled, false);
+  assert.equal(s.state, 'idle');
+  await k.rig.getUpdateStatus();
+  await k.rig.openUpdate('page'); // the releases page in the browser, asked for by a click: not the app's request
+  assert.equal(k.st.fetches, 0, 'no updateFetch while off');
+  assert.deepEqual(k.handler.calls.map((c) => c.m).filter((m) => m !== 'updateOpen'), ['updateInfo']);
+  // on → the launch check; off again mid-day → the hourly tick and Check now stay quiet
+  await k.rig.setUpdateCheck(true);
+  await until(() => k.st.fetches === 1);
+  await k.rig.setUpdateCheck(false);
+  await k.rig.checkForUpdate();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(k.st.fetches, 1);
+  // 1.x's own Check now (Electron main) ignored the switch; Settings now hides the button while it is off, for both
+  const mac = fs.readFileSync(path.join(ROOT, 'app/js/views/settings-mac.js'), 'utf8');
+  assert.match(mac, /check\.hidden = s\.state === 'unsupported' \|\| !status \|\| !on;/);
 });
 
 test('the iPad gets no update members; the script installs once per document', () => {
@@ -270,6 +303,11 @@ test('updateProbe: Check now against the self-test feed, both opens, two refusal
   // the probe never runs a page without the members
   const none = JSON.parse(await new AsyncFunction('window', body)({}));
   assert.equal(none.error, 'no update members');
+  // the off switch inside the probe (no store here: straight through rig): Check now sent nothing
+  assert.equal(out.offVia, 'rig');
+  assert.equal(out.off.enabled, false);
+  assert.equal(out.onAgain, true);
+  assert.equal(k.st.fetches, 1, 'one request in the probe: Check now while on (stepUpdate: update-off)');
   await k.rig.setUpdateCheck(false); // the 10-minute launch timer
 });
 
@@ -309,6 +347,8 @@ test('Swift: RigUpdate answers the four methods, fetches the page’s fixed URL,
   assert.match(selftestSwift, /stepUpdate\(\)\n {4}\}/, 'remote-v2 hands on to the update step');
   assert.match(selftestSwift, /report\.check\("update", ok/);
   assert.match(selftestSwift, /report\.check\("update-urls"/);
+  assert.match(selftestSwift, /report\.check\("update-off", fetches == 1 && offDisabled && onAgain/);
+  assert.match(s, /fetching = true\n {8}fetchCount \+= 1/, 'counted after the guards: only requests that go out');
 });
 
 test('N10: the asset names the port offers are the ones package-release.sh and release-native.yml publish', () => {

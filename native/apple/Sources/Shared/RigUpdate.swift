@@ -55,6 +55,8 @@ final class RigUpdate: RigShellFeature {
     var launchDelayMs: Int? = RigUpdate.envLaunchDelayMs()
     /// What updateOpen would have opened with opensBrowser false (the self-test reads it).
     private(set) var opened: [String] = []
+    /// updateFetch calls that went out (the network or the feed); the self-test's `update-off` reads it.
+    private(set) var fetchCount = 0
     private var memoryCache: String?
     private var fetching = false
     private lazy var session: URLSession = {
@@ -165,6 +167,7 @@ final class RigUpdate: RigShellFeature {
         guard supported else { return reply(["error": "unsupported"], nil) }
         guard !fetching else { return reply(["error": "busy"], nil) }
         fetching = true
+        fetchCount += 1
         let done: ([String: Any]) -> Void = { [weak self] answer in
             DispatchQueue.main.async {
                 self?.fetching = false

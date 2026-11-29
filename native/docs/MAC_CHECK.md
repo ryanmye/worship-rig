@@ -914,8 +914,9 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     `…/releases/download/v2.0.9/Worship-Rig-arm64.dmg` (GitHub's 404 page is expected: there is no such release),
     and the "When the download has finished…" line appears. **What's new** opens the releases page. Nothing
     installs, the app doesn't quit, no dialog appears.
-  - Switch Updates off (Settings › Mac), relaunch the same way: no check runs by itself (About shows no "available"
-    line until Check now). Say if the About line or its buttons read oddly.
+  - Switch **Check for updates** off (Settings › Mac › Updates): About's Check now goes. Relaunch the same way and
+    wait a minute: no "available" line appears (no request is made while it is off). Say if the About line or its
+    buttons read oddly.
   - Once a day, without the fake feed (Updates on): launch, wait 30 s, quit, launch again.
     `defaults read com.ryanmye.worshiprig.native RigUpdateCheck` shows the same `attemptAt` both times.
 
@@ -1090,6 +1091,7 @@ Checks, in order (`required: false` ones are reported, not gated):
 | `remote-v2-power` | RigPower's `remote` count is 1 with Full remote on, after the Remove and after the v2-off restart, and 0 once the remote is off |
 | `update` (lane N9) | The update check against a fake release list in `<temp>/update-feed.json` (`RigUpdate.feedURL`; no network, and no browser: `opensBrowser` false, the cache in memory, no launch check during the run). The list holds `<major+1>.0.0`, a pre-release `<major>.1000.0`, `<major>.999.0` and `<major-1>.999.0`. Through `window.rig` (70-update.js): `checkForUpdate()` reaches state `update` with latest `<major>.999.0` (the other majors and the pre-release are skipped), current = `CFBundleShortVersionString` and the download URL of `Worship-Rig-arm64.dmg`, and `checking` was seen. The cache is saved. `openUpdate('download')` answers ok and RigUpdate recorded exactly that URL. `updateOpen` of another host and of a github.com path outside the releases is refused |
 | `update-urls` (lane N9) | `RigUpdate.safeOpenUrl` (Swift) against the page's `safeOpenUrl` on the probe's 40 URL vectors (R-5's escapes, other hosts / repos / ports, credentials, a query, non-ASCII): it accepts the page's `href` of each of the 7 the page accepts and refuses each of the other 33 |
+| `update-off` (lane N9) | The off switch: `settings.updateCheck` set false through the store (shell-mirror → `rig.setUpdateCheck(false)`), then `checkForUpdate()` answers `enabled: false`, and `RigUpdate.fetchCount` shows exactly 1 request for the whole `update` step (the Check now while on). Switched on again after |
 | `power` (lane N5) | RigPower: the `display` reason has been held since launch (its IOPM assertion created), the `remote` one only while `startForTest()` runs the remote and not after `setEnabled(false)`; the web view's `inactiveSchedulingPolicy` is `.none` |
 | `power-os` (not required) | the same through the OS: IOPMCopyAssertionsByProcess lists "Worship Rig" throughout and "Worship Rig remote" only while the remote runs (what `pmset -g assertions` prints) |
 | `menu` (lane N5) | the page has `menuOwnsShortcuts` and `keepsAwake` true and the quit hooks (`quitQuery`, `quitStop`, `windowVisible`, the controller's `stopRecording`); the compiled `RigMenus` table binds ⌘. ⌘⇧F ⌘E ⌘R ⌘, and not ⌘→; `RigMenus.perform("panic")` (Rig › Panic) reaches the page's `rig.onMenu` and the page posts `play panic` to the core. The SwiftUI menu bar itself is only built in the app (step 4 item 19) |

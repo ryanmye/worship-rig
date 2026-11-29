@@ -12571,6 +12571,19 @@ when `rig.setUpdateCheck` exists, as in Electron. The iPad gets no members (it i
     a Debug build (1.x: from source) → off, and then `updateFetch` answers `{error:'unsupported'}`.
   - The self-test sets `persist = false` (cache in memory), `opensBrowser = false` (records in `opened`) and
     `launchDelayMs = 600000`. `RIG_UPDATE_DELAY_MS` sets the launch delay in a normal run.
+- **The off switch (Ryan, 2026-11-29):** Settings › Mac › **Updates**, the toggle "Check for updates" (hint "Once a
+  day, from GitHub. Nothing installs by itself."), persisted as `settings.updateCheck`. Absent = on, 1.x's default
+  (shell-mirror.js `s.updateCheck !== false`). It already existed for 1.x; what N9 adds is that off now means no
+  request at all:
+  - `rig.checkForUpdate()` in 70-update.js sends nothing while the checker is off, and answers the status instead.
+    1.x's Check now ignored the switch.
+  - settings-mac.js hides About's **Check now** while the switch is off (one condition; this changes Electron too).
+  - shell-mirror sends the stored value first at boot, so an app started with it off never schedules a check.
+  - **Download** / **What's new** stay. They open a page in the browser when clicked, and the app itself makes no
+    request.
+  - Self-test `update-off`: RigUpdate counts its requests (`fetchCount`), and the whole `update` step makes exactly
+    1. The probe switches `settings.updateCheck` off through the store, presses Check now (0 requests), then switches
+    it on again.
 - **Not done from the spec:** no `If-None-Match` / ETag. At most one automatic request a day is far below GitHub's
   60 an hour, and a 304 would need the body cached too.
 - **Self-test** (RigSelfTest.swift, after `remote-v2`):

@@ -18,7 +18,8 @@
 //
 //   rig.setUpdateCheck(on)   → Promise<UpdateStatus | {error}>   shell-mirror.js mirrors settings.updateCheck (absent
 //                              = on); turning on schedules the launch check if one is due (≤ 1 a day)
-//   rig.checkForUpdate()     → Promise<UpdateStatus>             Check now (ignores the once-a-day limit)
+//   rig.checkForUpdate()     → Promise<UpdateStatus>             Check now (ignores the once-a-day limit; nothing
+//                              while the switch is off: no request at all then)
 //   rig.getUpdateStatus()    → Promise<UpdateStatus>             {enabled, supported, current, state, latest, pageUrl,
 //                              downloadUrl, asset, checkedAt, error}; state unsupported | checking | update | latest |
 //                              idle (1.x's shape)
@@ -390,7 +391,12 @@
     return checker().then(function (c) { return c.setEnabled(on); });
   };
   rig.getUpdateStatus = function () { return checker().then(function (c) { return c.status(); }); };
-  rig.checkForUpdate = function () { return checker().then(function (c) { return c.checkNow(); }); };
+  // N9 (Ryan, 2026-11-29: an off switch that means no request): with Settings › Mac › Updates off (setUpdateCheck
+  // false, settings.updateCheck) Check now sends nothing either and answers the status. 1.x's Check now ignored the
+  // switch; Settings hides the button while it is off (settings-mac.js)
+  rig.checkForUpdate = function () {
+    return checker().then(function (c) { return c.status().enabled ? c.checkNow() : c.status(); });
+  };
   rig.onUpdateStatus = function (cb) {
     if (typeof cb !== 'function') return function () {};
     statusCbs.push(cb);

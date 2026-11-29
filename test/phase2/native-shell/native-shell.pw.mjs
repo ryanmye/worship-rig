@@ -454,6 +454,10 @@ test('native Mac app: flags, merged __rigShell, Settings without Chrome wording,
           await a.page.click(sw);
           await a.until(async () => (await window.rig.getUpdateStatus()).enabled === false);
           assert.equal(await a.ev(() => window.__rig.store.get().settings.updateCheck), false);
+          // off means no request: About's Check now is hidden, and rig.checkForUpdate sends nothing
+          assert.equal(await a.ev((q) => document.querySelector(q).hidden, now), true);
+          assert.equal((await a.ev(() => window.rig.checkForUpdate())).enabled, false);
+          assert.equal(await a.ev(() => window.__shell.updateFetches), 1);
           await a.page.click(sw);
           await a.until(async () => (await window.rig.getUpdateStatus()).enabled === true);
           const calls = (await a.ev(() => window.__shell.calls)).filter((m) => /^update/.test(m));

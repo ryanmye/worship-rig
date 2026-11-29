@@ -61,7 +61,8 @@
 //              ('download') answers ok and RigUpdate recorded exactly that URL; updateOpen of another host and of a
 //              github.com path outside the releases is refused. "update-urls": RigUpdate.safeOpenUrl agrees with the
 //              page's copy on every vector of the probe (accepts the page's href of each accepted one, refuses
-//              each refused one)
+//              each refused one). "update-off": settings.updateCheck off (the Settings switch, through shell-mirror):
+//              Check now sends no request (RigUpdate.fetchCount: 1 in the whole step), then on again
 //   power      (lane N5) RigPower: the `display` reason is held from launch, the `remote` one only while the remote
 //              runs (started and stopped again here), the IOPM assertions exist exactly then, and the web view's
 //              inactiveSchedulingPolicy is .none. "power-os" (not required): the same names in the OS's own list
@@ -641,7 +642,8 @@ enum RigSelfTestScripts {
     /// callAsyncJavaScript body (lane N9), no arguments: Check now through window.rig (70-update.js) against the fake
     /// feed, waits out a launch check already running (state `checking`, at most 5 s), then openUpdate('download') and
     /// 'page', two updateOpen calls Swift must refuse, and the URL vectors with the page's safeOpenUrl verdict on
-    /// each (`js`: its href, or null). Returns a JSON string.
+    /// each (`js`: its href, or null); then settings.updateCheck off, Check now (must send nothing), on again.
+    /// Returns a JSON string.
     static let updateProbe = #"""
     const out = {};
     try {
@@ -684,6 +686,22 @@ enum RigSelfTestScripts {
         'https://github.com/ryanmye/worship-rig/archive/main.zip', 'https://github.com//ryanmye/worship-rig/releases',
         'file:///etc/passwd', 'javascript:alert(1)', R + '/' + 'a'.repeat(3000), ''];
       out.urls = vectors.map((u) => ({ u, js: core.safeOpenUrl(u) }));
+      // the off switch (Settings › Mac › Updates, settings.updateCheck): shell-mirror turns the checker off, and
+      // Check now then sends no request (Swift counts them); switched on again afterwards
+      const store = window.__rig && window.__rig.store;
+      const setOn = async (on) => {
+        if (store) store.set('settings.updateCheck', on);
+        else await r.setUpdateCheck(on);
+        const until = Date.now() + 3000;
+        while ((await r.getUpdateStatus()).enabled !== on && Date.now() < until) {
+          await new Promise((res) => setTimeout(res, 50));
+        }
+      };
+      out.offVia = store ? 'store' : 'rig';
+      await setOn(false);
+      out.off = await r.checkForUpdate();
+      await setOn(true);
+      out.onAgain = (await r.getUpdateStatus()).enabled;
     } catch (err) {
       out.probeError = String((err && err.message) || err);
     }
@@ -2038,6 +2056,7 @@ final class RigSelfTestRunner {
     /// Check now against the fake feed (see the header); then RigUpdate.safeOpenUrl against the page's verdicts.
     private func stepUpdate() {
         let t = Date()
+        let fetches0: Int = host.update.fetchCount
         js(RigSelfTestScripts.updateProbe, [:]) { [self] d, err in
             guard let d else {
                 report.check("update", false, "probe failed: \(err ?? "?")")
@@ -2088,6 +2107,15 @@ final class RigSelfTestRunner {
             report.check("update-urls", urls.count >= 40 && accepted >= 7 && mismatches.isEmpty,
                          "\(urls.count) vectors, \(accepted) accepted by the page, \(mismatches.count) disagree "
                          + (mismatches.isEmpty ? "" : "(first: \(first))"))
+
+            // the off switch: one request in the whole step (the Check now while on), none after switching off
+            let fetches: Int = host.update.fetchCount - fetches0
+            let off: [String: Any] = (d["off"] as? [String: Any]) ?? [:]
+            let offDisabled: Bool = (off["enabled"] as? Bool) == false
+            let onAgain: Bool = (d["onAgain"] as? Bool) == true
+            report.check("update-off", fetches == 1 && offDisabled && onAgain,
+                         "requests in the step \(fetches) (want 1: Check now while on, none while off), off via "
+                         + "\(d["offVia"] ?? "?"): enabled \(off["enabled"] ?? "?"), on again \(onAgain)")
             stepPower()
         }
     }
