@@ -2257,44 +2257,63 @@ final class RigSelfTestRunner {
                 report.check("quit", false, required: false, "no recording started (\(why)): not checked")
                 return stepWindow()
             }
-            host.app.autoAnswer = false
-            host.app.prepareQuit { [self] cancel in
-                js(RigSelfTestScripts.appProbe, ["phase": "recording"]) { [self] still, _ in
-                    let kept: Bool = (still?["recording"] as? Bool) == true
-                    host.app.autoAnswer = true
-                    host.app.prepareQuit { [self] quit in
-                        host.app.autoAnswer = nil
-                        js(RigSelfTestScripts.appProbe, ["phase": "recording"]) { [self] after, _ in
-                            let stoppedNow: Bool = (after?["recording"] as? Bool) == false
-                            let fm = FileManager.default
-                            let wavs = ((try? fm.contentsOfDirectory(atPath: recDir.path)) ?? [])
-                                .filter { $0.lowercased().hasSuffix(".wav") && !wavs0.contains($0) }
-                            let size: Int = wavs.compactMap {
-                                (try? fm.attributesOfItem(atPath: recDir.appendingPathComponent($0).path))?[.size]
-                                    as? Int
-                            }.max() ?? 0
-                            let backup = quit.backupPath ?? ""
-                            let backupOK: Bool = !backup.isEmpty && fm.fileExists(atPath: backup)
-                            // n5-skeptic S4: Swift knew of the take from the core's own `rec` events too; S1: the
-                            // core's `rec stop` went out anyway, and the core said stopped before the reply
-                            let cancelOK: Bool = !cancel.proceed && cancel.asked && cancel.recording && kept
-                                && cancel.coreRecording
-                            let quitOK: Bool = quit.proceed && quit.asked && quit.stopped == true && stoppedNow
-                                && size > 44 && quit.coreStopPosted && !quit.coreRecordingAtExit
-                            let quitInfo: [String: Any] = ["cancel": cancel.dict, "quit": quit.dict, "wavs": wavs,
-                                                           "wavBytes": size]
-                            report.set("quit", quitInfo)
-                            let stoppedWord: String = quit.stopped.map { $0 ? "true" : "false" } ?? "no answer"
-                            let backupWord: String = backupOK ? backup : "missing"
-                            var detail = "Cancel: stays \(!cancel.proceed), asked \(cancel.asked), still recording "
-                            detail += "\(kept); Stop Recording and Quit: proceeds \(quit.proceed), stopped "
-                            detail += "\(stoppedWord), page idle \(stoppedNow), "
-                            detail += "new WAV \(size) bytes, last backup \(backupWord); core: recording seen "
-                            detail += "\(cancel.coreRecording), rec stop posted \(quit.coreStopPosted), still "
-                            detail += "recording at the reply \(quit.coreRecordingAtExit)"
-                            report.check("quit", cancelOK && quitOK && backupOK, ms: ms(since: t), detail)
-                            stepWindow()
-                        }
+            // CI 5d6994c: a 44-byte WAV (no frames). The take lasted only the Cancel / Quit round trips (WAVs of 44 to
+            // 20524 bytes across runs), and the null output's late blocks can leave it empty. Quit once the new WAV
+            // holds audio: the core's writer has drained frames to disk (its header refresh flushes within 1 s)
+            let newWavBytes: () -> Int = {
+                let fm = FileManager.default
+                let names: [String] = ((try? fm.contentsOfDirectory(atPath: recDir.path)) ?? [])
+                    .filter { $0.lowercased().hasSuffix(".wav") && !wavs0.contains($0) }
+                let sizes: [Int] = names.compactMap {
+                    (try? fm.attributesOfItem(atPath: recDir.appendingPathComponent($0).path))?[.size] as? Int
+                }
+                return sizes.max() ?? 0
+            }
+            poll(3, every: 0.05, { newWavBytes() > 44 }) { [self] audio in quitWhileRecording(t, recDir, wavs0, audio) }
+        }
+    }
+
+    /// stepQuit's two quits (Cancel, then Stop Recording and Quit) on a take that already holds audio (`audio`:
+    /// the WAV had frames within 3 s; reported).
+    private func quitWhileRecording(_ t: Date, _ recDir: URL, _ wavs0: Set<String>, _ audio: Bool) {
+        host.app.autoAnswer = false
+        host.app.prepareQuit { [self] cancel in
+            js(RigSelfTestScripts.appProbe, ["phase": "recording"]) { [self] still, _ in
+                let kept: Bool = (still?["recording"] as? Bool) == true
+                host.app.autoAnswer = true
+                host.app.prepareQuit { [self] quit in
+                    host.app.autoAnswer = nil
+                    js(RigSelfTestScripts.appProbe, ["phase": "recording"]) { [self] after, _ in
+                        let stoppedNow: Bool = (after?["recording"] as? Bool) == false
+                        let fm = FileManager.default
+                        let wavs = ((try? fm.contentsOfDirectory(atPath: recDir.path)) ?? [])
+                            .filter { $0.lowercased().hasSuffix(".wav") && !wavs0.contains($0) }
+                        let size: Int = wavs.compactMap {
+                            (try? fm.attributesOfItem(atPath: recDir.appendingPathComponent($0).path))?[.size]
+                                as? Int
+                        }.max() ?? 0
+                        let backup = quit.backupPath ?? ""
+                        let backupOK: Bool = !backup.isEmpty && fm.fileExists(atPath: backup)
+                        // n5-skeptic S4: Swift knew of the take from the core's own `rec` events too; S1: the
+                        // core's `rec stop` went out anyway, and the core said stopped before the reply
+                        let cancelOK: Bool = !cancel.proceed && cancel.asked && cancel.recording && kept
+                            && cancel.coreRecording
+                        let quitOK: Bool = quit.proceed && quit.asked && quit.stopped == true && stoppedNow
+                            && size > 44 && quit.coreStopPosted && !quit.coreRecordingAtExit
+                        let quitInfo: [String: Any] = ["cancel": cancel.dict, "quit": quit.dict, "wavs": wavs,
+                                                       "wavBytes": size]
+                        report.set("quit", quitInfo)
+                        let stoppedWord: String = quit.stopped.map { $0 ? "true" : "false" } ?? "no answer"
+                        let backupWord: String = backupOK ? backup : "missing"
+                        var detail = "Cancel: stays \(!cancel.proceed), asked \(cancel.asked), still recording "
+                        detail += "\(kept); Stop Recording and Quit: proceeds \(quit.proceed), stopped "
+                        detail += "\(stoppedWord), page idle \(stoppedNow), "
+                        detail += "new WAV \(size) bytes, last backup \(backupWord); core: recording seen "
+                        detail += "\(cancel.coreRecording), rec stop posted \(quit.coreStopPosted), still "
+                        detail += "recording at the reply \(quit.coreRecordingAtExit); audio in the take before "
+                        detail += "quitting \(audio)"
+                        report.check("quit", cancelOK && quitOK && backupOK, ms: ms(since: t), detail)
+                        stepWindow()
                     }
                 }
             }
