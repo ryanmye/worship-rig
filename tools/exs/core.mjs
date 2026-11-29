@@ -16,6 +16,7 @@ import { sha1Hex } from './sha1.mjs';
 import { parseExs, ExsFormatError } from './parser.mjs';
 import {
   planInstrument, manifestEntry, estimateBytes, sourceKey, zoneSlice, planSegments, autoMaxSeconds, PIANO_RE,
+  slugify, legacySlug, slugLoses, nameHash, withSuffix,
 } from './mapping.mjs';
 
 // EXSID: sha1Hex moved to sha1.mjs (mapping.mjs's slugify needs it too); re-exported unchanged
@@ -211,15 +212,106 @@ export function select(found, o) {
   return found.filter((f) => pick.has(f));
 }
 
-/** Same instrument name in several places (GarageBand + Logic copies) → keep the one with most resolved samples. */
+/** EXSID: the instrument's identity: its .exs name, NFC, case-folded (APFS and --import ignore case). */
+export const nameKey = (name) => String(name || '').normalize('NFC').toLowerCase();
+
+/**
+ * Same instrument name in several places (GarageBand + Logic copies) → keep the one with most resolved samples.
+ * EXSID: keyed by nameKey, not by id. 1.x keyed by id, so different names with one id ("Piano!" / "Piano?", or every
+ * all-Japanese name → "instrument") silently kept only one; those now all stay and assignIds gives each its own id.
+ */
 export function dedupe(entries) {
   const by = new Map();
   for (const e of entries) {
-    const k = e.plan.id;
+    const k = nameKey(e.name);
     const prev = by.get(k);
     if (!prev || e.resolvedCount > prev.resolvedCount) by.set(k, e);
   }
   return [...by.values()];
+}
+
+/** The .exs name a pack's manifest `source` label ends with (sourceLabel: "<origin> <…/>Name.exs"), as a nameKey. */
+const sourceKeyOf = (label) => nameKey(String(label).replace(/^\S+ /, '').split('/').pop().replace(/\.exs$/i, ''));
+
+/**
+ * EXSID: the ids an entry may take, in order. `legacy` (the 1.x slug, when it differs) is only ever adopted, never
+ * allocated; then the id slugify gives; then, for a name that kept 1.x's id, that id + `-<nameHash>`; then `-2` …
+ */
+export function idCandidates(name) {
+  const primary = slugify(name);
+  const legacy = legacySlug(name);
+  const hashed = slugLoses(name) ? primary : withSuffix(primary, nameHash(name));
+  const ids = [primary];
+  if (hashed !== primary) ids.push(hashed);
+  const numberedFrom = ids.length;
+  for (let n = 2; n <= 99; n++) ids.push(withSuffix(hashed, String(n)));
+  return { legacy: legacy !== primary ? legacy : null, ids, numberedFrom };
+}
+
+/**
+ * EXSID: what <out>/<id>/ holds for `entry`: 'free' (nothing), 'own' (an importer pack whose single instrument came
+ * from an .exs of the same name: a re-import, also of the GarageBand / Logic twin dedupe treats as the same) or
+ * 'taken' (another instrument's pack, a hand-made pack, a patch-pack folder, anything unreadable). Never overwrite
+ * 'taken'. `seen` caches one read per folder.
+ */
+function* folderStateG(A, out, id, entry, seen = new Map()) {
+  if (!seen.has(id)) {
+    let st = null;
+    if (yield* existsG(A, P.join(out, id))) {
+      st = { src: null };
+      try {
+        const list = JSON.parse(text(yield A.read(P.join(out, id, 'manifest.json')))).instruments;
+        if (Array.isArray(list) && list.length === 1 && typeof list[0]?.source === 'string') st.src = sourceKeyOf(list[0].source);
+      } catch {
+        /* no manifest or not ours: taken */
+      }
+    }
+    seen.set(id, st);
+  }
+  const st = seen.get(id);
+  return !st ? 'free' : st.src !== null && st.src === nameKey(entry.name) ? 'own' : 'taken';
+}
+
+/**
+ * EXSID: give every entry of one run its own id (`entry.id`), so no import overwrites another instrument's folder:
+ *   1. adopt: an entry whose own pack is already at one of its ids keeps that folder (a re-import updates it in
+ *      place, so songs that use `user:<id>` keep working). That includes the 1.x id of a name that now gets a hash
+ *      (a pack 1.x put at "instrument" stays there on re-import);
+ *   2. allocate, in run order: the first candidate no other entry of this run took whose folder is free.
+ * Without `out` (no folder to look at) only the in-run rule applies.
+ */
+function* assignIdsG(A, entries, out) {
+  const claimed = new Set();
+  const seen = new Map();
+  const state = (id, e) => (out ? folderStateG(A, out, id, e, seen) : (function* () { return 'free'; })());
+  const cands = new Map(entries.map((e) => [e, idCandidates(e.name)]));
+  for (const e of entries) {
+    e.id = undefined;
+    const { legacy, ids, numberedFrom } = cands.get(e);
+    const all = legacy ? [legacy, ...ids] : ids;
+    for (let i = 0; i < all.length; i++) {
+      const st = yield* state(all[i], e);
+      if (st === 'own' && !claimed.has(all[i])) {
+        e.id = all[i];
+        claimed.add(all[i]);
+        break;
+      }
+      // the numbered ids are handed out in order, so the first free one ends the search
+      if (st === 'free' && i - (legacy ? 1 : 0) >= numberedFrom) break;
+    }
+  }
+  for (const e of entries) {
+    if (e.id) continue;
+    for (const id of cands.get(e).ids) {
+      if (!claimed.has(id) && (yield* state(id, e)) === 'free') {
+        e.id = id;
+        claimed.add(id);
+        break;
+      }
+    }
+    if (!e.id) throw new Error(`no free id for ${e.name} under ${out} (100 tried)`);
+  }
+  return entries;
 }
 
 export const estOpts = (st) => ({ bitrate: st.bitrate, rate: st.rate, maxSeconds: st.maxSeconds });
@@ -546,8 +638,10 @@ function* scanLibraryG(A, o) {
     yield* withRes();
   }
   const entries = dedupe(found);
+  const listed = entries.slice(0, APP_LIMITS.maxListed);
+  yield* assignIdsG(A, listed, o.out); // EXSID: the ids an import of the whole list would use
   const list = [];
-  for (const e of entries.slice(0, APP_LIMITS.maxListed)) {
+  for (const e of listed) {
     fitToBudget(e, st, () => {});
     e.resolved = yield* resolvePlanG(A, e, index, allowed);
     const srcFiles = new Set([...e.resolved.values()].filter(Boolean).map((v) => v.path));
@@ -557,7 +651,7 @@ function* scanLibraryG(A, o) {
     list.push({
       exsPath: e.exsPath,
       name: e.name,
-      id: e.plan.id,
+      id: e.id,
       origin: e.origin,
       category: e.plan.category,
       source: sourceLabel(e.exsPath, e.origin),
@@ -569,7 +663,7 @@ function* scanLibraryG(A, o) {
       sourceBytes,
       estBytes: notes ? estimateBytes(e.plan.layers, e.parsed.samples, st.format, estOpts(st)) : 0,
       consolidated: e.parsed.samples.length === 1 && e.parsed.zones.length > 1,
-      installed: yield* existsG(A, P.join(o.out, e.plan.id, 'manifest.json')),
+      installed: yield* existsG(A, P.join(o.out, e.id, 'manifest.json')), // EXSID: only this instrument's own pack
     });
   }
   list.sort((a, b) => a.name.localeCompare(b.name));
@@ -688,7 +782,7 @@ export async function importOne(A, entry, o, st, log) {
   const pid = envOf(A).pid ?? 0;
   const exists = (p) => go(existsG(A, p));
   const missing = [...res.values()].filter((v) => !v).length;
-  const id = o.id || plan.id;
+  const id = o.id || entry.id || plan.id; // EXSID: entry.id from assignIds (a free folder or this instrument's own)
   const finalDir = P.join(o.out, id);
   const displayPlan = { ...plan, id, name: o.name || plan.name };
   if (!o.dry) await probeFormat(A, entry, o, st, log);
@@ -854,18 +948,19 @@ export async function importInstruments(A, o) {
     e.neededCount = c.total;
   }
   const chosen = dedupe(entries);
+  await go(assignIdsG(A, chosen, outDir));
   const total = chosen.reduce((s, e) => s + estimateBytes(e.plan.layers, e.parsed.samples, st.format, estOpts(st)), 0);
   if (total > APP_LIMITS.maxTotalMb * 1048576) return refuse('too-big', { estBytes: total });
   const free = o.freeBytes !== undefined ? o.freeBytes : await A.freeBytes(outDir);
   if (free != null && total + APP_LIMITS.spareMb * 1048576 > free) {
     return refuse('no-space', { estBytes: total, freeBytes: free });
   }
-  emit({ event: 'start', items: chosen.map((e) => ({ exsPath: e.exsPath, name: e.name, id: e.plan.id })) });
+  emit({ event: 'start', items: chosen.map((e) => ({ exsPath: e.exsPath, name: e.name, id: e.id })) });
   const results = [];
   for (let i = 0; i < chosen.length; i++) {
     const e = chosen[i];
     if (o.signal?.aborted) {
-      results.push({ exsPath: e.exsPath, name: e.name, id: e.plan.id, ok: false, cancelled: true });
+      results.push({ exsPath: e.exsPath, name: e.name, id: e.id, ok: false, cancelled: true });
       emit({ event: 'instrumentDone', index: i, ok: false, cancelled: true });
       continue;
     }
@@ -884,7 +979,7 @@ export async function importInstruments(A, o) {
     }
     const inst = r.manifest?.instruments?.[0];
     const out = {
-      exsPath: e.exsPath, name: e.name, id: e.plan.id, ok: !!r.ok, cancelled: !!r.cancelled, reason: r.reason,
+      exsPath: e.exsPath, name: e.name, id: e.id, ok: !!r.ok, cancelled: !!r.cancelled, reason: r.reason,
       missing: r.missing || 0, failed: r.failures ? r.failures.length : 0,
       notes: inst ? inst.layers.reduce((s, L) => s + L.notes.length, 0) : 0, layers: inst ? inst.layers.length : 0,
       message: r.message || (r.failures && r.failures[0]) || undefined,
@@ -918,6 +1013,8 @@ export function createImporterCore(A) {
     checkOutDir: op(checkOutDirG),
     insideDir: op(insideDirG),
     entryFor: op(entryForG),
+    assignIds: op(assignIdsG),
+    folderState: op(folderStateG),
     discover: op(discoverG),
     resolvePlan: op(resolvePlanG),
     appEncoder: op(appEncoderG),

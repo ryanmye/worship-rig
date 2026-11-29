@@ -22,7 +22,7 @@ const core = C.createImporterCore(NODE_ADAPTER);
 export const DEFAULT_OUT = C.defaultLocations(os.homedir()).out;
 export const { EXIT_INCOMPLETE, LOSSY_HEADROOM_DB, APP_LIMITS } = C;
 export { FFMPEG_DIRS, findFfmpeg, freeBytes };
-export const { mb, sourceLabel, counts, select, dedupe, estOpts, fitToBudget } = C;
+export const { mb, sourceLabel, counts, select, dedupe, estOpts, fitToBudget, idCandidates, nameKey } = C;
 
 /**
  * security S7: --out must not be inside <repo>/app (electron-builder would package personal Apple content).
@@ -58,6 +58,19 @@ export function discover(roots, o = {}) {
 /** Resolve every sample the plan needs. Returns Map(sampleIndex → {path,how}|null). */
 export function resolvePlan(entry, index, roots) {
   return core.resolvePlan(entry, index, roots);
+}
+
+/**
+ * EXSID: give each entry of one run its own folder id (`entry.id`): its own pack's folder if one exists, else the first
+ * free candidate (core.mjs assignIds). Synchronous, like the rest of the scan side.
+ */
+export function assignIds(entries, out) {
+  return core.assignIds(entries, out);
+}
+
+/** EXSID: what <out>/<id>/ holds for `entry`: 'free', 'own' (its own pack, a re-import) or 'taken'. */
+export function folderState(out, id, entry) {
+  return core.folderState(out, id, entry);
 }
 
 /**

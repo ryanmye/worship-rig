@@ -19,7 +19,7 @@ import { DEFAULT_INSTRUMENT_ROOTS, DEFAULT_SAMPLE_ROOTS, DEFAULT_CACHE, loadOrBu
 import { HEADER_SIZE } from './exs/layout.mjs';
 import {
   DEFAULT_OUT, EXIT_INCOMPLETE, checkOutDir, chooseEncoder, discover, resolvePlan, counts, select, dedupe, estOpts,
-  fitToBudget, importOne, mb,
+  fitToBudget, importOne, mb, assignIds, folderState,
 } from './exs/importer.mjs';
 
 // v11-importer: the work itself lives in tools/exs/importer.mjs (shared with the Mac app's in-app importer); this file
@@ -283,6 +283,13 @@ export async function main(argv, log = console.log, err = console.error) {
     err(`--id/--name apply to one instrument, but ${entries.length} matched: ${entries.map((e) => e.name).join(', ')}`);
     return 2;
   }
+  // EXSID: never overwrite another instrument's folder. An explicit --id is used as given, unless it holds another
+  // instrument's pack (or anything that is not this instrument's own); otherwise each entry gets its own id.
+  if (o.id && folderState(o.out, o.id, entries[0]) === 'taken') {
+    err(`--id ${o.id}: ${path.join(o.out, o.id)} already holds another instrument (or something that is not an import of "${entries[0].name}"). Pick another --id, or delete that folder first.`);
+    return 2;
+  }
+  if (!o.id) assignIds(entries, o.out);
   let okCount = 0;
   let incomplete = 0;
   for (const e of entries) {

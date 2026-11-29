@@ -1,5 +1,5 @@
 // N6a: the importer core loads and runs in a browser page (Chromium here; WKWebView in the native app), with only
-// the files the native page will whitelist: tools/exs/{core,posix-path,parser,layout,mapping,buffer-shim}.mjs. The
+// the files the native page will whitelist: tools/exs/{core,posix-path,parser,layout,mapping,buffer-shim,sha1}.mjs. The
 // page has no Node (no Buffer, no process: buffer-shim.mjs supplies the Buffer slice parser.mjs uses). A scan and an
 // import over the in-memory adapter give the same result in the page as in Node, every request is a 200 and the
 // console stays clean. Skipped when Playwright's Chromium is not installed (PLAYWRIGHT_BROWSERS_PATH).
@@ -19,7 +19,9 @@ import { memoryAdapter } from './memory-adapter.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
 /** What the native page's scheme handler serves for the importer (NATIVE-GAPS N6 step 2), plus two test files. */
-const PAGE_MODULES = ['core', 'posix-path', 'parser', 'layout', 'mapping', 'buffer-shim'].map((n) => `/tools/exs/${n}.mjs`);
+// EXSID: + sha1 (mapping.mjs's slugify hashes names that lose letters)
+const PAGE_MODULES = ['core', 'posix-path', 'parser', 'layout', 'mapping', 'buffer-shim', 'sha1']
+  .map((n) => `/tools/exs/${n}.mjs`);
 const TEST_MODULES = ['/test/unit/exs/memory-adapter.mjs', '/test/unit/exs/core-browser-scenario.mjs'];
 
 let chromium = null;

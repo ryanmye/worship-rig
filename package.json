@@ -40,6 +40,7 @@
       "tools/exs/importer.mjs",
       "tools/exs/core.mjs",
       "tools/exs/posix-path.mjs",
+      "tools/exs/sha1.mjs",
       "tools/exs/node-adapter.mjs",
       "tools/exs/import-worker.mjs",
       "tools/exs/parser.mjs",
