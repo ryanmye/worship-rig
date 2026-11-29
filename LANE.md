@@ -93,14 +93,16 @@ Tip: see `git log -1` of lane-kbd2 (the commit carrying this report).
 Scratch / logs: /home/claude/scratch/kbd2-skeptic/. Report: native/docs/reviews/kbd2-skeptic.md.
 
 - [x] read docs, diff, controller pedal path, sleep replay, build worker hook
-- [x] origin/v2-native still 1cc65654 (no rebase needed so far)
+- [x] origin/v2-native moved to 29cd4709 mid-review (D52 review 7, TOUCH3, N8, N9, privacy): rebased; only
+      CONTRACT_CHANGES.md / MAC_CHECK.md conflicted (appends: both kept, lane last; lane sections unchanged)
 - [x] new unit.kbd cases (kbd2-skeptic: A then B orders, first CC64 while held, unplug of the pedal's keyboard,
       filters off/on under two pedals, one name twice, panic)
 - [x] core3: lane-1 "has claimed a job" as a condition (`testPrebuildDelayedJobs`) instead of the 100 ms sleep
-- [ ] own base build 1cc65654 + renders; lane g++ build, fixtures cmp, ctest
-- [ ] clang++-20 -Werror build + cmp + ctest; ASan+UBSan ctest
-- [ ] unit.core3 alone 10x
-- [ ] JS gates (shell-unit, unit, native-midi, native-shell, settings, edit-v2, ui-v6-edit, migration-1x)
+- [x] own base build 1cc65654 + renders; lane g++ build, fixtures cmp 117/117, ctest 117/117
+- [x] clang++-20 -Werror cmp 117/117 + ctest 117/117; ASan+UBSan 116/117 (core3 tick-gap bound under load)
+- [x] unit.core3 alone 10x: 10/10
+- [x] JS gates pre-rebase (78f89768): all PASS but ui-v6-edit (purity vs a moved origin/v2-native: keyboard-models.js)
+- [ ] post-rebase: g++ incremental + cmp + kbd/core3; shell-unit, unit, native-shell, settings, ui-v6-edit
 - [ ] report, delete build dirs
 
 Findings so far:
