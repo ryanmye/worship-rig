@@ -88,6 +88,10 @@ targets:
         LSApplicationCategoryType: public.app-category.music
         NSHighResolutionCapable: true
         NSMicrophoneUsageDescription: Worship Rig does not record from a microphone.
+        # lane-privacy: the remote's server only listens and accepts, which needs no Local Network permission (Apple
+        # TN3179), so this text should never show; it is here in case macOS asks anyway (RELEASE-LEGAL.md, MAC_CHECK)
+        NSLocalNetworkUsageDescription: >-
+          Worship Rig uses your local network so phones and laptops you pair can control it (the remote).
         CFBundleDocumentTypes:
           - CFBundleTypeName: Worship Rig library backup
             CFBundleTypeRole: Viewer
@@ -157,3 +161,7 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         ITSAppUsesNonExemptEncryption: false
         NSMicrophoneUsageDescription: Worship Rig does not record from a microphone.
+        # lane-privacy: the iPad app serves no remote today (40-bus.js is macOS-only) and makes no local-network
+        # connection, so iPadOS never shows this; kept with the Mac's text for when it does
+        NSLocalNetworkUsageDescription: >-
+          Worship Rig uses your local network so phones and laptops you pair can control it (the remote).
