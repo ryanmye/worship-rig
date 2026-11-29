@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createStore, memoryStorage, DEVICE_LOCAL_SETTINGS } from '../../../app/js/store.js';
 import {
   createRemoteHost, mirrorState, PATCH_MIN_MS, METER_MS, EDITED_TOAST_MS, BUDGET, feedFrame, LAG_TICK_MS, LAG_MAX_MS,
-  SERIAL_MIN_MS, LAG_CONTROL_MS, SERIAL_CMDS,
+  SERIAL_MIN_MS, LAG_CONTROL_MS, SERIAL_CMDS, APPLY_NOW_FROM_REMOTE,
 } from '../../../app/js/remote-host.js';
 import { ACTIONS, PAGE_COMMANDS } from '../../../app/js/shared/remote-ops.js';
 import { decodeMeters } from '../../../app/js/shared/meter-feed.js';
@@ -563,7 +563,7 @@ test('real controller: every ACTIONS name exists; trusted cmd passes Lock, contr
   await ctl.start();
   await tick();
   for (const name of Object.keys(ACTIONS)) {
-    if (name === 'revert') continue;
+    if (name === 'revert' || name === 'applyPendingChart') continue; // remote-host's own (baseline, D52 held charts)
     const fn = name.startsWith('scenes.') ? ctl.scenes[name.slice(7)] : ctl[name];
     assert.equal(typeof fn, 'function', name);
   }
@@ -1019,3 +1019,132 @@ test('round 4 S4-1: a D34 cmd song change is held until its switch settles, per 
   await tick();
   assert.equal((await host.receive(trusted, { t: 'cmd', id: 'e', cmd: 'nextSong' })).ok, true, 'settled: free again');
 });
+
+// ---- D52 (Ryan 2026-11-29): the charts level, and a held chart for the song the Mac is playing
+function playingSetup(o = {}) {
+  let playingId = null;
+  const ref = {};
+  const r = setup({
+    ...o,
+    controller: (store) => {
+      const c = fakeController(store);
+      c.songState = (id) => ({ state: id === playingId ? 'playing' : 'ready', load: 'ready', cued: false,
+        going: false });
+      ref.c = c;
+      return c;
+    },
+  });
+  r.play = (id) => {
+    playingId = id;
+    ref.c.dispatchEvent(new Event('statechange'));
+  };
+  r.charts = { device: 'd3', tier: 'charts', name: 'Guest', session: 3 };
+  return r;
+}
+const chart = (text) => ({ text, format: 'chordpro' });
+
+test('D52: the charts level sets charts and notes only; under Lock nothing but PANIC; tierOf never raises it',
+  async () => {
+    const { store, host, id, charts } = playingSetup({ tierOf: (d) => (d === 'd3' ? 'charts' : 'trusted') });
+    let a = await host.receive(charts, { t: 'op', id: 'k1', op: 'set', path: `songs.${id}.notes`, value: 'Capo 2' });
+    assert.equal(a.ok, true);
+    assert.equal(store.get().songs[id].notes, 'Capo 2');
+    a = await host.receive(charts, { t: 'op', id: 'k2', op: 'setChart', args: [id, chart('{title: X}\n[G]Hi')] });
+    assert.equal(a.ok, true);
+    assert.equal(store.get().songs[id].chart.text, '{title: X}\n[G]Hi');
+    for (const [k, msg] of [['k3', { op: 'set', path: `songs.${id}.name`, value: 'x' }],
+      ['k4', { op: 'addSong', args: [null, {}], ids: ['song_x000000000001'] }],
+      ['k5', { op: 'set', path: `songs.${id}.patch.slots.0.gain`, value: 0.1 }]]) {
+      a = await host.receive(charts, { t: 'op', id: k, ...msg });
+      assert.equal(a.error, 'not-trusted', k);
+    }
+    assert.equal((await host.receive(charts, { t: 'act', id: 'k6', fn: 'go', args: [] })).error, 'not-trusted');
+    store.set('settings.performLock', true);
+    a = await host.receive(charts, { t: 'op', id: 'k7', op: 'set', path: `songs.${id}.notes`, value: 'locked' });
+    assert.equal(a.error, 'locked');
+    assert.equal(store.get().songs[id].notes, 'Capo 2');
+    // a message stamped trusted whose device is charts now runs as charts (never above the tier now)
+    store.set('settings.performLock', false);
+    a = await host.receive({ ...charts, tier: 'trusted' }, { t: 'op', id: 'k8', op: 'set', path: `songs.${id}.name`,
+      value: 'x' });
+    assert.equal(a.error, 'not-trusted');
+  });
+
+test('D52: a chart edit for the playing song is held (the Mac keeps its chart); it applies when the song changes',
+  async () => {
+    const { store, host, id, out, charts, play } = playingSetup({
+      tierOf: (d) => (d === 'd3' ? 'charts' : 'trusted') });
+    store.setChart(id, chart('old'));
+    play(id);
+    const a = await host.receive(charts, { t: 'op', id: 'p1', op: 'setChart', args: [id, chart('new')] });
+    assert.deepEqual(a, { t: 'ack', id: 'p1', ok: true, ret: { pending: true } });
+    assert.equal(store.get().songs[id].chart.text, 'old', 'the Mac keeps showing its chart');
+    assert.deepEqual(host.pendingCharts().map((x) => [x.songId, x.by, x.name]), [[id, 'd3', 'Guest']]);
+    const ev = out.filter((m) => m.t === 'ev' && m.type === 'chartPending');
+    assert.deepEqual(ev.at(-1).detail, { songId: id, state: 'held', by: 'd3', name: 'Guest' });
+    const ctl = host.flush();
+    assert.deepEqual(ctl.chartPending, { songId: id, by: 'd3', name: 'Guest' });
+    // the peek
+    const g = await host.receive(charts, { t: 'get', id: 'g1', what: 'pendingChart', arg: id });
+    assert.equal(g.ret.chart.text, 'new');
+    assert.equal(g.ret.by, 'd3');
+    // a newer edit replaces the held one (a `set` too)
+    await host.receive(charts, { t: 'op', id: 'p2', op: 'set', path: `songs.${id}.chart`, value: chart('newer') });
+    assert.equal(host.pendingChart(id).value.text, 'newer');
+    // notes are never held
+    await host.receive(charts, { t: 'op', id: 'p3', op: 'set', path: `songs.${id}.notes`, value: 'n' });
+    assert.equal(store.get().songs[id].notes, 'n');
+    // the song ends (another one plays): the held chart is written, tagged with its author
+    const before = patches(out).length;
+    play('another');
+    assert.equal(store.get().songs[id].chart.text, 'newer');
+    assert.deepEqual(host.pendingCharts(), []);
+    const p = patches(out).slice(before);
+    assert.ok(p.some((x) => x.by === 'd3' && x.set.some(([path]) => path === `songs.${id}.chart`)));
+    assert.equal(out.filter((m) => m.t === 'ev' && m.type === 'chartPending').at(-1).detail.state, 'applied');
+    assert.equal(host.flush()?.chartPending ?? null, null);
+    // a song that is not playing is written at once
+    const a2 = await host.receive(charts, { t: 'op', id: 'p4', op: 'setChart', args: [id, chart('direct')] });
+    assert.equal(a2.ret, null);
+    assert.equal(store.get().songs[id].chart.text, 'direct');
+  });
+
+test('D52: "Show new chart" applies at once: the Mac (host) and a full-access device; never the charts device',
+  async () => {
+    const { store, host, id, charts, trusted, play } = playingSetup({
+      tierOf: (d) => (d === 'd3' ? 'charts' : 'trusted') });
+    assert.equal(APPLY_NOW_FROM_REMOTE, true);
+    store.setChart(id, chart('old'));
+    play(id);
+    await host.receive(charts, { t: 'op', id: 'q1', op: 'setChart', args: [id, chart('new')] });
+    // the charts device that made the edit can't switch the Mac's chart
+    const r1 = await host.receive(charts, { t: 'act', id: 'q2', fn: 'applyPendingChart', args: [id] });
+    assert.equal(r1.error, 'not-trusted');
+    assert.equal(store.get().songs[id].chart.text, 'old');
+    // a full-access device's chooser: Show new chart
+    const r2 = await host.receive(trusted, { t: 'act', id: 'q3', fn: 'applyPendingChart', args: [id] });
+    assert.equal(r2.ok, true);
+    assert.equal(r2.ret, true);
+    assert.equal(store.get().songs[id].chart.text, 'new');
+    assert.equal((await host.receive(trusted, { t: 'act', id: 'q4', fn: 'applyPendingChart', args: [id] })).error,
+      'invalid', 'nothing held any more');
+    // the Mac's chip
+    await host.receive(charts, { t: 'op', id: 'q5', op: 'setChart', args: [id, chart('again')] });
+    assert.equal(host.applyPendingChart(id), true);
+    assert.equal(store.get().songs[id].chart.text, 'again');
+    assert.equal(host.applyPendingChart(id), false);
+  });
+
+test('D52: the Mac editing the held song\'s chart wins (the held copy is dropped); a full-access edit is held too',
+  async () => {
+    const { store, host, id, trusted, play } = playingSetup();
+    store.setChart(id, chart('old'));
+    play(id);
+    const a = await host.receive(trusted, { t: 'op', id: 'm1', op: 'setChart', args: [id, chart('remote')] });
+    assert.equal(a.ret.pending, true);
+    store.setChart(id, chart('mac')); // Ryan fixes it on the Mac meanwhile
+    store.flush();
+    assert.deepEqual(host.pendingCharts(), []);
+    play('another');
+    assert.equal(store.get().songs[id].chart.text, 'mac');
+  });

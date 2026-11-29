@@ -89,6 +89,18 @@ RIG_HOSTKIT_API int rig_remote_v2_reply(rig_remote *r, const char *device, const
  * (the device may ask again after a cooldown); set_control: "Make control"; remove: unpair one device. 1 = done.
  */
 RIG_HOSTKIT_API int rig_remote_allow(rig_remote *r, const char *device, int check);
+/**
+ * D52: Allow granting at most `scope` ("charts" | "full"; NULL / "" = what the request asks for): Settings' "Charts &
+ * notes only" on a full-access request. Never more than the request asks. The same rules as rig_remote_allow. 1 = done.
+ */
+RIG_HOSTKIT_API int rig_remote_allow_scope(rig_remote *r, const char *device, int check, const char *scope);
+/** D52: "Make charts": lower a full-access device to Charts & notes (raising needs a request and Allow). 1 = done. */
+RIG_HOSTKIT_API int rig_remote_set_charts(rig_remote *r, const char *device);
+/**
+ * D52 "Phones can approve" (Settings › Mac › Remote; on by default, Ryan 2026-11-29): with it on a full-access device
+ * gets the request list and may Allow / Not now and ask for New code; off, it may not. Any time, any thread.
+ */
+RIG_HOSTKIT_API void rig_remote_set_phones_can_approve(rig_remote *r, int on);
 RIG_HOSTKIT_API int rig_remote_deny(rig_remote *r, const char *device);
 RIG_HOSTKIT_API int rig_remote_set_control(rig_remote *r, const char *device);
 RIG_HOSTKIT_API int rig_remote_remove(rig_remote *r, const char *device);
@@ -112,7 +124,8 @@ RIG_HOSTKIT_API void rig_remote_set_screen_locked(rig_remote *r, int locked);
  */
 RIG_HOSTKIT_API int rig_remote_set_static(rig_remote *r, const char *app_dir, const char *build);
 /**
- * A device's tier now: 2 = trusted, 1 = control, 0 = gone (removed, forgotten, unknown). remote-host reads it when a
+ * A device's tier now: 2 = trusted, 1 = control, 3 = charts (D52: Charts & notes; an older caller that knows only 2
+ * treats it as control, the safe side), 0 = gone (removed, forgotten, unknown). remote-host reads it when a
  * device's message runs, so a Make control / Remove clicked after the message was queued still counts (busv2-review
  * S6). Any thread.
  */

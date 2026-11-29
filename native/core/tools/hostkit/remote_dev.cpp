@@ -11,7 +11,10 @@
 //   in:  v2pub <json>             snap / patch / ctl / ev / m   out: v2 {"from":{…},"msg":{…}}  a device message
 //        v2reply <device> <json>  to one device                      or a server notice (from.device null)
 //        allow <device> <check> | deny | control | remove <device>   Settings › Remote (busv2-review S2)
-//        tier <device>            prints "tier <device> control|trusted|gone" (rig_remote_v2_tier, S6)
+//        allow <device> <check> charts|full   D52: Allow granting at most that scope
+//        charts <device>          D52: Make charts (lower full access)
+//        phonesapprove 0|1        D52: Settings' "Phones can approve"
+//        tier <device>            prints "tier <device> control|charts|trusted|gone" (rig_remote_v2_tier, S6)
 //        unpair <pairing id>      a "basic" pairing (round 2 S2-1, rig_remote_remove_pairing)
 //        screenlock 0|1           the Mac's screen lock
 // Usage: rig-remote-dev --page app/remote/index.html [--bind 127.0.0.1] [--port N | --any-port]
@@ -117,7 +120,15 @@ int main(int argc, char **argv) {
       const std::string rest = line.substr(6);
       const auto sp = rest.find(' ');
       const int check = sp == std::string::npos ? -1 : std::atoi(rest.c_str() + sp + 1);
-      if (!server.allowDevice(rest.substr(0, sp), check)) out("error allow refused");
+      const auto sp2 = sp == std::string::npos ? std::string::npos : rest.find(' ', sp + 1);
+      std::optional<v2::Tier> grant;  // D52: "allow d1 47 charts"
+      if (sp2 != std::string::npos) grant = v2::scopeTier(rest.substr(sp2 + 1));
+      if (sp2 != std::string::npos && !grant) out("error allow refused");
+      else if (!server.allowDeviceAs(rest.substr(0, sp), check, grant)) out("error allow refused");
+    } else if (line.rfind("charts ", 0) == 0) {
+      if (!server.setDeviceCharts(line.substr(7))) out("error charts refused");
+    } else if (line.rfind("phonesapprove ", 0) == 0) {
+      server.setPhonesCanApprove(line.substr(14) == "1");
     } else if (line.rfind("unpair ", 0) == 0) {
       if (!server.removePairing(line.substr(7))) out("error unpair refused");
     } else if (line.rfind("tier ", 0) == 0) {

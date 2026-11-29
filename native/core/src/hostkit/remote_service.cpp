@@ -78,6 +78,7 @@ void Service::newCode(bool byUser) {
     rotations_ = 0;
     pairingUntil_ = now_() + lim_.pairWindowMs;
     removesInRow_ = 0;  // Ryan 2026-11-29: New code starts the Remove count over
+    closedByRemoves_ = false;
   }
   std::uint32_t limit = 1;
   for (int i = 0; i < lim_.codeDigits; ++i) limit *= 10;
@@ -102,6 +103,7 @@ void Service::newCode(bool byUser) {
 void Service::openPairing() {
   pairingUntil_ = now_() + lim_.pairWindowMs;
   removesInRow_ = 0;  // switched on: a fresh window, a fresh count
+  closedByRemoves_ = false;
   ++infoVersion_;
 }
 
@@ -110,8 +112,16 @@ bool Service::noteRemove() {
   removesInRow_ = 0;
   const bool wasOpen = pairingMs() > 0;
   pairingUntil_ = 0;
+  closedByRemoves_ = true;
   if (wasOpen) ++infoVersion_;
   return wasOpen;
+}
+
+bool Service::newCodeFromPhone() {
+  if (closedByRemoves_ || pausedUntil_ > now_()) return false;
+  newCode(false);  // a new code (bumps infoVersion), the pause and the rotation backoff left alone
+  pairingUntil_ = now_() + lim_.pairWindowMs;
+  return true;
 }
 
 std::int64_t Service::pairingMs() const {

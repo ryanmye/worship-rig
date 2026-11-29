@@ -108,6 +108,19 @@ class Server {
    * card showed (busv2-review S2) and not within 1 s of another decision (a double click on a card that changed).
    */
   bool allowDevice(const std::string &device, int check);
+  /**
+   * D52: Allow granting at most `grant` (nullopt = the scope the request asks for; Settings' "Charts & notes only" on
+   * a full-access request passes Charts). The same rules as allowDevice.
+   */
+  bool allowDeviceAs(const std::string &device, int check, std::optional<v2::Tier> grant);
+  /** D52: "Make charts" (lowering full access to Charts & notes; raising needs a request and Allow). */
+  bool setDeviceCharts(const std::string &device);
+  /**
+   * D52 "Phones can approve" (Settings › Mac › Remote, default on per Ryan): off, no phone is sent the request list,
+   * and a phone's allow / deny / newCode answer 'not-allowed'. Any time, any thread.
+   */
+  void setPhonesCanApprove(bool on);
+  bool phonesCanApprove() const { return phonesApprove_.load(); }
   /** busv2-review S6: a device's tier now (remote-host reads it when a message runs), or nullopt when it is gone. */
   std::optional<v2::Tier> deviceTier(const std::string &device);
   bool denyDevice(const std::string &device);
@@ -289,6 +302,18 @@ class Server {
   // (each eviction logs "evicted") can never push out the reason that blocks auto-pairing
   std::vector<std::pair<std::string, std::string>> endedFinalLog_;
   std::uint64_t sessionSeq_ = 0;  // round 5 B5-2 (server thread)
+  // D52 phone approval: the switch, the last approval for Settings' toast ("Allowed by <device>"; its n counts up),
+  // and the pending-request list as last sent to approving sockets (Client::reqKey)
+  std::atomic<bool> phonesApprove_{true};
+  std::uint64_t approvalSeq_ = 0;
+  std::string lastApproval_ = "null";
+  /** D52: a full-access device's allow / deny / newCode (under mu_): the ack error, "" = done; `*ret` the ack's ret. */
+  std::string phoneDecision(Client &c, v2::Device &d, const v2::Message &m, std::int64_t prevSeen,
+                            std::string *ret);
+  /** D52: send the request list to sockets that may approve, when it changed for them (server thread). */
+  void v2PushRequests();
+  /** D52: Tier items for the devices `approver` allowed, dropped to control with it (under mu_). */
+  void dropApprovedBy(const std::string &approver);
   void noteEnded(const std::string &token, const std::string &reason);
   std::map<std::string, v2::Bucket> v2IpBuckets_;  // busv2-review B2.6: trusted devices' messages per address
   std::int64_t needAskedAt_ = -1000000;  // when the page was last asked for a snapshot (server thread)

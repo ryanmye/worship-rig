@@ -9,7 +9,24 @@
 
 namespace rig::hostkit::remote::v2 {
 
-const char *tierName(Tier t) { return t == Tier::Trusted ? "trusted" : "control"; }
+const char *tierName(Tier t) {
+  switch (t) {
+    case Tier::Trusted:
+      return "trusted";
+    case Tier::Charts:
+      return "charts";
+    default:
+      return "control";
+  }
+}
+
+std::optional<Tier> scopeTier(std::string_view scope) {
+  if (scope.empty() || scope == "full") return Tier::Trusted;  // a request from before D52 asks for full access
+  if (scope == "charts") return Tier::Charts;
+  return std::nullopt;
+}
+
+const char *scopeName(Tier t) { return t == Tier::Charts ? "charts" : "full"; }
 
 namespace {
 
@@ -133,10 +150,34 @@ Message parseMessage(std::string_view payload) {
     }
   } else if (m.t == "trust") {
     const JVal *w = o.get("want");
+    const JVal *sc = o.get("scope");
     if (w && w->type == JVal::Bool) {
       m.kind = Kind::Trust;
       m.want = w->b;
     }
+    // D52: the scope asked for; absent = full (as before); anything but "charts" / "full" is invalid
+    if (sc && sc->type != JVal::Null) {
+      if (sc->type == JVal::Str && scopeTier(sc->str) && !sc->str.empty()) m.scope = sc->str;
+      else m.kind = Kind::Bad;
+    }
+  } else if (m.t == "allow" || m.t == "deny") {  // D52: a full-access phone answers an Allow request
+    const JVal *dv = o.get("device");
+    const JVal *ck = o.get("check");
+    const JVal *sc = o.get("scope");
+    const bool devOk = dv && dv->type == JVal::Str && validId(dv->str);
+    if (m.t == "deny") {
+      if (devOk) m.kind = Kind::Deny;
+    } else if (const auto n = wholeNumber(ck); devOk && n && *n <= 999) {
+      m.kind = Kind::Allow;
+      m.check = static_cast<int>(*n);
+      if (sc && sc->type != JVal::Null) {
+        if (sc->type == JVal::Str && !sc->str.empty() && scopeTier(sc->str)) m.scope = sc->str;
+        else m.kind = Kind::Bad;
+      }
+    }
+    if (m.kind != Kind::Bad) m.device = dv->str;
+  } else if (m.t == "newCode") {  // D52: a full-access phone asks for a new pairing code
+    m.kind = Kind::NewCode;
   } else if (m.t == "sub") {
     const JVal *mt = o.get("meters");
     m.subOk = true;
@@ -163,6 +204,8 @@ Message parseMessage(std::string_view payload) {
     m.kind = m.t == "op" ? Kind::Op : Kind::Act;
     const JVal *f = o.get(m.t == "op" ? "op" : "fn");
     if (f && f->type == JVal::Str && f->str.size() <= 32) m.fn = f->str;
+    const JVal *pth = o.get("path");  // D52: the charts level's gate reads a set's path
+    if (m.kind == Kind::Op && pth && pth->type == JVal::Str && pth->str.size() <= 240) m.path = pth->str;
     if (m.kind == Kind::Act && m.fn == "panic") {  // S2-2: the same PANIC as cmd panic, when it has no arguments
       const JVal *a = o.get("args");
       m.panicAct = !a || a->type == JVal::Null || (a->type == JVal::Arr && a->arr.empty());
@@ -187,6 +230,25 @@ bool heavyOp(const Message &m) {
   return std::any_of(std::begin(kHeavy), std::end(kHeavy), [&](const char *h) { return m.fn == h; });
 }
 
+bool chartsOp(const Message &m) {
+  if (m.kind != Kind::Op) return false;
+  if (m.fn == "setChart") return true;
+  if (m.fn != "set") return false;
+  // songs.<id>.chart | songs.<id>.notes, the id as remote-ops.js SEG_RE ([A-Za-z0-9_:-]+), not a reserved name
+  const std::string &p = m.path;
+  if (p.rfind("songs.", 0) != 0) return false;
+  const std::size_t dot = p.find('.', 6);
+  if (dot == std::string::npos || dot == 6) return false;
+  const std::string id = p.substr(6, dot - 6);
+  const std::string field = p.substr(dot + 1);
+  if (field != "chart" && field != "notes") return false;
+  if (id == "__proto__" || id == "constructor" || id == "prototype") return false;
+  return std::all_of(id.begin(), id.end(), [](char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == ':'
+           || c == '-';
+  });
+}
+
 std::optional<std::string> gate(Tier tier, const Message &m, bool locked) {
   // busv2-review round 3 S3-1: PANIC, cmd or act, passes at every tier, under Lock and the screen lock too (D34's one
   // rule that always holds; REMOTE-FULL lets the page send either form)
@@ -196,14 +258,28 @@ std::optional<std::string> gate(Tier tier, const Message &m, bool locked) {
       return std::string("invalid");
     case Kind::Op:
     case Kind::Act:
-      if (tier != Tier::Trusted) return std::string("not-trusted");
-      return std::nullopt;
+      if (tier == Tier::Trusted) return std::nullopt;
+      // D52: the charts level writes charts and notes only; under Perform Lock or the screen lock it is Control
+      // (PANIC only), as Ryan's Lock means "nothing changes but PANIC" for anyone he hasn't given full access
+      if (tier == Tier::Charts && chartsOp(m)) {
+        if (locked) return std::string("locked");
+        return std::nullopt;
+      }
+      return std::string("not-trusted");
     case Kind::Cmd:
       if (tier != Tier::Trusted && locked && m.cmd != "panic") return std::string("locked");
+      return std::nullopt;
+    case Kind::Allow:  // D52: answering requests and New code are full access only (the server checks the rest)
+    case Kind::Deny:
+    case Kind::NewCode:
+      if (tier != Tier::Trusted) return std::string("not-trusted");
       return std::nullopt;
     case Kind::Get:  // busv2-review B1 / Q2: the Song bank list and previews are trusted-only (REMOTE-FULL §3.4);
                      // round 2 S2-3: so is the Revert baseline song
       if (m.what == "snapshot") return std::nullopt;
+      // D52: the held copy of a playing song's chart (remote-host), for the charts level and full access
+      if (m.what == "pendingChart") return tier == Tier::Control ? std::optional<std::string>("not-trusted")
+                                                                 : std::nullopt;
       if (m.what != "packs" && m.what != "bankSong" && m.what != "baseline") return std::string("invalid");
       if (tier != Tier::Trusted) return std::string("not-trusted");
       return std::nullopt;
@@ -326,10 +402,16 @@ Device *Registry::hello(const std::string &token, const std::string &key, const 
   return d;
 }
 
-int Registry::requestTrust(Device &d, std::int64_t *waitMs) {
-  if (d.tier == Tier::Trusted) return 0;
+int Registry::requestTrust(Device &d, std::int64_t *waitMs, Tier want) {
+  if (want == Tier::Control || d.tier >= want) return 0;  // D52: has it already (or more: the server lowers it)
   const std::int64_t t = now_();
-  if (d.pending(t)) return d.check;  // one request at a time
+  if (d.pending(t)) {  // one request at a time; D52: asking again may change its scope (the same number)
+    if (d.want != want) {
+      d.want = want;
+      ++version_;
+    }
+    return d.check;
+  }
   if (d.cooldownUntil > t) {         // S3: Not now / expiry: not again at once
     if (waitMs) *waitMs = d.cooldownUntil - t;
     return -1;
@@ -343,6 +425,24 @@ int Registry::requestTrust(Device &d, std::int64_t *waitMs) {
     } while (c < 10 || c > 99);
     d.check = c;
   }
+  // D52: the three numbers an approving phone is shown: the check and two other two-digit numbers, shuffled (drawn
+  // here, so a phone is never told which one is the check; the same for the whole request)
+  d.picks[0] = d.check;
+  for (int k = 1; k < 3; ++k) {
+    std::uint8_t b[2];
+    int c;
+    do {
+      random_(b, 2);
+      c = 10 + (b[0] | b[1] << 8) % 90;
+    } while (c == d.picks[0] || (k == 2 && c == d.picks[1]));
+    d.picks[k] = c;
+  }
+  for (int k = 2; k > 0; --k) {
+    std::uint8_t b = 0;
+    random_(&b, 1);
+    std::swap(d.picks[k], d.picks[b % (k + 1)]);
+  }
+  d.want = want;
   d.pendingUntil = t + lim_.trustPendingMs;
   ++version_;
   return d.check;
@@ -357,23 +457,65 @@ void Registry::dropTrust(Device &d) {
   if (d.tier == Tier::Control && !d.pendingUntil) return;
   d.tier = Tier::Control;
   d.pendingUntil = 0;
+  d.approvedBy.clear();
   ++version_;
 }
 
+bool Registry::lower(Device &d, Tier to) {
+  if (to >= d.tier) return false;
+  if (to == Tier::Control) {
+    dropTrust(d);
+    return true;
+  }
+  d.tier = to;  // its clocks (idle, absolute) and approvedBy go on as they were
+  d.pendingUntil = 0;
+  ++version_;
+  return true;
+}
+
 bool Registry::allow(std::string_view id, int check) {
+  return decide(id, check, std::nullopt, nullptr) == Decision::Allowed;
+}
+
+Decision Registry::decide(std::string_view id, int check, std::optional<Tier> grant, const Device *approver) {
   Device *d = byId(id);
   const std::int64_t t = now_();
-  if (!d || !d->pending(t) || check != d->check) return false;  // S2: the number on the card, or nothing
-  if (t - decidedAt_ < lim_.decisionGapMs) return false;        // S2: a double click on a re-rendered card
+  if (!d || !d->pending(t)) return Decision::NoRequest;
+  Tier to = d->want;
+  if (grant) {
+    if (*grant > d->want || *grant == Tier::Control) return Decision::OverTier;  // never more than was asked
+    to = *grant;
+  }
+  // D52: a phone approves at most its own level, never itself
+  if (approver && (approver == d || to > approver->tier)) return Decision::OverTier;
+  if (t - decidedAt_ < lim_.decisionGapMs) return Decision::TooSoon;  // S2: a double click on a re-rendered card
+  if (check != d->check) return Decision::WrongPick;                   // S2: the number on the card, or nothing
   decidedAt_ = t;
-  d->tier = Tier::Trusted;
+  const bool fresh = d->tier == Tier::Control;
+  d->tier = to;
   d->lastSeen = t;  // round 5 N5-4: the idle clock starts at Allow
-  d->trustedSince = t;  // round 6 N6-3: and so does the absolute one
+  // round 6 N6-3: and so does the absolute one; D52: from a phone, the approver's (its admissions end with it), and
+  // raising Charts to Trusted keeps the clock it had
+  if (approver) d->trustedSince = fresh ? approver->trustedSince : std::min(d->trustedSince, approver->trustedSince);
+  else if (fresh || d->approvedBy.size()) d->trustedSince = t;
+  d->approvedBy = approver ? approver->id : std::string();
   d->pendingUntil = 0;
   d->cooldownMs = 0;
   d->cooldownUntil = 0;
   ++version_;
-  return true;
+  return Decision::Allowed;
+}
+
+std::vector<std::string> Registry::dropApprovedBy(std::string_view approver) {
+  std::vector<std::string> out;
+  if (approver.empty()) return out;
+  for (Device &d : devices_) {
+    if (d.approvedBy == approver && d.tier != Tier::Control) {
+      dropTrust(d);
+      out.push_back(d.id);
+    }
+  }
+  return out;
 }
 
 bool Registry::deny(std::string_view id) {
@@ -389,9 +531,14 @@ bool Registry::deny(std::string_view id) {
 bool Registry::setControl(std::string_view id) {
   Device *d = byId(id);
   if (!d) return false;
-  const bool was = d->tier == Tier::Trusted || d->pendingUntil;
+  const bool was = d->tier != Tier::Control || d->pendingUntil;
   dropTrust(*d);
   return was;
+}
+
+bool Registry::setCharts(std::string_view id) {
+  Device *d = byId(id);
+  return d && lower(*d, Tier::Charts);
 }
 
 std::string Registry::remove(std::string_view id) {
@@ -422,8 +569,9 @@ std::vector<std::string> Registry::dropIdleTrust() {
   for (Device &d : devices_) {
     const bool idle = lim_.trustedIdleMs > 0 && t - d.lastSeen > lim_.trustedIdleMs;
     const bool old = lim_.trustedMaxMs > 0 && t - d.trustedSince > lim_.trustedMaxMs;  // round 6 N6-3
-    if (d.tier == Tier::Trusted && (idle || old)) {
+    if (d.tier != Tier::Control && (idle || old)) {  // D52: the charts level has the same limits
       d.tier = Tier::Control;
+      d.approvedBy.clear();
       out.push_back(d.id);
       ++version_;
     }
@@ -502,7 +650,10 @@ std::vector<Pending> Registry::pendingAll() const {
   const std::int64_t t = now_();
   std::vector<Pending> out;
   for (const Device &d : devices_) {
-    if (d.pending(t)) out.push_back(Pending{d.id, d.name, d.bindKey, d.check, d.pendingUntil - t});
+    if (d.pending(t)) {
+      out.push_back(Pending{d.id, d.name, d.bindKey, d.check, d.pendingUntil - t, d.want,
+                            {d.picks[0], d.picks[1], d.picks[2]}});
+    }
   }
   std::stable_sort(out.begin(), out.end(), [](const Pending &a, const Pending &b) { return a.msLeft < b.msLeft; });
   return out;
@@ -523,7 +674,7 @@ std::string Registry::devicesJson() const {
     // for a trusted device, seconds since Allow and until its full access ends (trustedIdleMs unused or trustedMaxMs
     // after Allow, whichever comes first; the sweep above ends it then). null for a control device.
     j += ",\"lastSeenSec\":" + std::to_string(std::max<std::int64_t>(0, t - d.lastSeen) / 1000);
-    if (d.tier == Tier::Trusted) {
+    if (d.tier != Tier::Control) {  // D52: the charts level has the same limits
       std::int64_t ends = -1;  // -1: neither limit is on
       if (lim_.trustedIdleMs > 0) ends = d.lastSeen + lim_.trustedIdleMs;
       if (lim_.trustedMaxMs > 0) {
@@ -536,6 +687,9 @@ std::string Registry::devicesJson() const {
     } else {
       j += ",\"trustedSinceSec\":null,\"trustEndsSec\":null";
     }
+    // D52: the scope a pending request asks for, and which phone allowed it (null = the Mac)
+    j += std::string(",\"scope\":") + (waiting ? std::string("\"") + scopeName(d.want) + "\"" : "null");
+    j += ",\"approvedBy\":" + (d.approvedBy.empty() ? std::string("null") : quote(d.approvedBy));
     j += "}";
   }
   return j + "]";

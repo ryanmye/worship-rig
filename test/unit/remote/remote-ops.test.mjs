@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   TIERS, setPathError, HELPERS, MAC_ONLY_HELPERS, ACTIONS, checkArgs, busCommandOf, PAGE_COMMANDS, tierError,
   NAV_SETTINGS, SETTINGS_WRITABLE, TIER_TYPES, cleanValue, setValueOf, DEPTH_MAX, GETS_BY_TIER, shapeReturn,
-  HEAVY_OPS,
+  HEAVY_OPS, chartsOp, tierRank, CHARTS_HELPERS, CHARTS_FIELDS, ERRORS,
 } from '../../../app/js/shared/remote-ops.js';
 import { readFileSync } from 'node:fs';
 import { DEVICE_LOCAL_SETTINGS, DEFAULT_SETTINGS, createStore, memoryStorage } from '../../../app/js/store.js';
@@ -87,7 +87,7 @@ test('page commands map to D34 bus commands with via remote', () => {
 });
 
 test('tierError: control sends hello/cmd/get/trust/sub only; Lock refuses its cmd but panic; trusted passes', () => {
-  assert.deepEqual([...TIERS], ['control', 'trusted']);
+  assert.deepEqual([...TIERS], ['control', 'charts', 'trusted']); // D52
   for (const t of TIER_TYPES.control) {
     assert.equal(tierError('control', { t, cmd: 'nextSong', what: 'snapshot' }), null, t);
   }
@@ -182,4 +182,62 @@ test('round 3 S3-1: tierError passes PANIC at every tier and Lock, both forms; o
   assert.equal(tierError('control', { t: 'act', fn: 'panic', args: {} }), 'not-trusted');
   assert.equal(tierError('control', { t: 'act', fn: 'go' }, { locked: true }), 'not-trusted');
   assert.equal(tierError('control', { t: 'cmd', cmd: 'nextSong' }, { locked: true }), 'locked');
+});
+
+// ---- D52 (Ryan 2026-11-29): the charts level ("Charts & notes")
+test('D52: tiers in rank order; the charts level writes charts and notes only; under Lock it is Control', () => {
+  assert.deepEqual(TIERS.map(tierRank), [0, 1, 2]);
+  assert.equal(tierRank('admin'), -1);
+  assert.ok(ERRORS.includes('wrong-pick') && ERRORS.includes('not-allowed'));
+  assert.deepEqual([...CHARTS_HELPERS], ['setChart']);
+  assert.deepEqual([...CHARTS_FIELDS], ['chart', 'notes']);
+  // the same cases as test_remote_v2.cpp "D52 gate" (remote_v2.cpp chartsOp)
+  const ok = [
+    { t: 'op', op: 'set', path: 'songs.song_a1.chart', value: null },
+    { t: 'op', op: 'set', path: 'songs.factory:way-maker.notes', value: 'x' },
+    { t: 'op', op: 'setChart', args: ['song_a1', { text: 'x' }] },
+  ];
+  const no = [
+    { t: 'op', op: 'set', path: 'songs.song_a1.name', value: 'x' },
+    { t: 'op', op: 'set', path: 'songs.song_a1.chart.text', value: 'x' },
+    { t: 'op', op: 'set', path: 'songs.__proto__.chart', value: 1 },
+    { t: 'op', op: 'set', path: 'settings.monoOutput', value: true },
+    { t: 'op', op: 'set', path: 'songs..chart', value: 1 },
+    { t: 'op', op: 'set' },
+    { t: 'op', op: 'addSong', args: [] },
+  ];
+  for (const m of ok) {
+    assert.ok(chartsOp(m), JSON.stringify(m));
+    assert.equal(tierError('charts', m), null, JSON.stringify(m));
+    assert.equal(tierError('charts', m, { locked: true }), 'locked', JSON.stringify(m));
+    assert.equal(tierError('control', m), 'not-trusted');
+    assert.equal(tierError('trusted', m, { locked: true }), null);
+  }
+  for (const m of no) {
+    assert.ok(!chartsOp(m), JSON.stringify(m));
+    assert.equal(tierError('charts', m), 'not-trusted', JSON.stringify(m));
+  }
+  assert.equal(tierError('charts', { t: 'act', fn: 'go' }), 'not-trusted');
+  assert.equal(tierError('charts', { t: 'act', fn: 'applyPendingChart', args: ['s'] }), 'not-trusted');
+  assert.equal(tierError('trusted', { t: 'act', fn: 'applyPendingChart', args: ['s'] }), null);
+  assert.equal(tierError('charts', { t: 'act', fn: 'panic' }, { locked: true }), null);
+  assert.equal(tierError('charts', { t: 'cmd', cmd: 'nextSong' }), null);
+  assert.equal(tierError('charts', { t: 'cmd', cmd: 'nextSong' }, { locked: true }), 'locked');
+  assert.equal(tierError('charts', { t: 'cmd', cmd: 'panic' }, { locked: true }), null);
+  assert.equal(tierError('charts', { t: 'get', what: 'pendingChart', arg: 's' }), null);
+  assert.equal(tierError('control', { t: 'get', what: 'pendingChart', arg: 's' }), 'not-trusted');
+  assert.equal(tierError('charts', { t: 'get', what: 'packs' }), 'not-trusted');
+  assert.equal(tierError('charts', { t: 'get', what: 'baseline' }), 'not-trusted');
+  // allow / deny / newCode are the native server's: never a remote-host message at any tier
+  for (const t of ['allow', 'deny', 'newCode']) {
+    for (const tier of TIERS) assert.equal(tierError(tier, { t }), 'invalid');
+  }
+  // every charts-level path is one the store writes whole (setPathError passes it)
+  assert.equal(setPathError('songs.song_a1.chart'), null);
+  assert.equal(setPathError('songs.song_a1.notes'), null);
+  // the C++ gate has the same case table
+  const src = readFileSync(new URL('../../../native/core/tests/hostkit/test_remote_v2.cpp', import.meta.url), 'utf8');
+  for (const m of [...ok, ...no]) {
+    if (m.path) assert.ok(src.includes(`"path":"${m.path}"`), `ctest has ${m.path}`);
+  }
 });

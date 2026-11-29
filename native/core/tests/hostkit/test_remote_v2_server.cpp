@@ -2316,3 +2316,264 @@ TEST_SUITE("hostkit-remote-fix8") {
     CHECK(t.count("\"f\":") == 2);  // the two from before, none since
   }
 }
+
+// ---- D52 (Ryan 2026-11-29): the charts level, request scopes, approval from a full-access phone, New code from it
+namespace {
+/** The ack for `id` on `w` ("" after the wait). */
+std::string ackOf(Ws &w, const std::string &id) { return w.waitFor("\"t\":\"ack\",\"id\":\"" + id + "\""); }
+/** Ask for `scope` on `w` and return the check number. */
+int requestScope(Ws &w, const char *scope) {
+  std::size_t at = w.texts.size();
+  w.send(std::string(R"({"t":"trust","want":true,"scope":")") + scope + "\"}");
+  REQUIRE(!w.waitFor("\"pending\":true", 2000, &at).empty());
+  return lastCheck(w);
+}
+/** A pick that is not the check (one of the three when `list` has them). */
+int wrongPick(int check) { return check == 99 ? 98 : check + 1; }
+}  // namespace
+
+TEST_SUITE("hostkit-remote-d52") {
+  TEST_CASE("charts level: Allow a charts request; chart and notes go to the page, nothing else; Lock is Control") {
+    V2Fixture f(true, relaxed());
+    Ws w(f.port(), f.token());
+    liveDevice(f, w);
+    const std::string dev = deviceOf(w);
+    const int check = requestScope(w, "charts");
+    CHECK(!w.waitFor("\"scope\":\"charts\"").empty());
+    CHECK(f.server.infoJson().find("\"scope\":\"charts\"") != std::string::npos);
+    REQUIRE(f.server.allowDevice(dev, check));
+    REQUIRE(!w.waitFor("{\"t\":\"tier\",\"tier\":\"charts\"}").empty());
+    CHECK(f.server.deviceTier(dev) == v2::Tier::Charts);
+    CHECK(f.server.infoJson().find("\"tier\":\"charts\"") != std::string::npos);
+    // a chart (10 KB: past a control device's 4 KB) and notes reach the page, stamped charts
+    const std::string text(10000, 'C');
+    w.send(R"({"t":"op","id":"c1","op":"set","path":"songs.a.chart","value":{"text":")" + text + "\"}}");
+    auto m = f.pageWait("\"c1\"");
+    REQUIRE(!m.first.empty());
+    CHECK(m.first.find("\"tier\":\"charts\"") != std::string::npos);
+    w.send(R"({"t":"op","id":"c2","op":"set","path":"songs.a.notes","value":"Capo 2"})");
+    CHECK(!f.pageWait("\"c2\"").first.empty());
+    w.send(R"({"t":"op","id":"c3","op":"setChart","args":["a",{"text":"G C D"}]})");
+    CHECK(!f.pageWait("\"c3\"").first.empty());
+    // nothing else
+    w.send(R"({"t":"op","id":"x1","op":"set","path":"songs.a.name","value":"x"})");
+    CHECK(ackOf(w, "x1").find("\"error\":\"not-trusted\"") != std::string::npos);
+    w.send(R"({"t":"op","id":"x2","op":"set","path":"songs.a.patch.slots.0.gain","value":0.5})");
+    CHECK(ackOf(w, "x2").find("\"error\":\"not-trusted\"") != std::string::npos);
+    w.send(R"({"t":"act","id":"x3","fn":"go"})");
+    CHECK(ackOf(w, "x3").find("\"error\":\"not-trusted\"") != std::string::npos);
+    w.send(R"({"t":"get","id":"x4","what":"packs"})");
+    CHECK(ackOf(w, "x4").find("\"error\":\"not-trusted\"") != std::string::npos);
+    w.send(R"({"t":"allow","id":"x5","device":"d9","check":10})");
+    CHECK(ackOf(w, "x5").find("\"error\":\"not-trusted\"") != std::string::npos);
+    w.send(R"({"t":"get","id":"g1","what":"pendingChart","arg":"a"})");
+    CHECK(!f.pageWait("\"g1\"").first.empty());
+    // Perform Lock: Control again (PANIC only)
+    REQUIRE(f.server.publishState(busState(true)));
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    w.send(R"({"t":"op","id":"l1","op":"setChart","args":["a",{"text":"x"}]})");
+    CHECK(ackOf(w, "l1").find("\"error\":\"locked\"") != std::string::npos);
+    w.send(R"({"t":"cmd","id":"l2","cmd":"nextSong"})");
+    CHECK(ackOf(w, "l2").find("\"error\":\"locked\"") != std::string::npos);
+    w.send(R"({"t":"cmd","id":"l3","cmd":"panic"})");
+    CHECK(!f.pageWait("\"l3\"").first.empty());
+    REQUIRE(f.server.publishState(busState(false)));
+    // the screen lock too
+    f.server.setScreenLocked(true);
+    w.send(R"({"t":"op","id":"l4","op":"set","path":"songs.a.notes","value":"y"})");
+    CHECK(ackOf(w, "l4").find("\"error\":\"locked\"") != std::string::npos);
+    f.server.setScreenLocked(false);
+    // raising to full access needs a request and Allow; lowering does not
+    const int again = requestScope(w, "full");
+    CHECK(again == check);
+    CHECK(f.server.deviceTier(dev) == v2::Tier::Charts);
+    REQUIRE(f.server.allowDevice(dev, again));
+    REQUIRE(!w.waitFor("{\"t\":\"tier\",\"tier\":\"trusted\"}").empty());
+    std::size_t at = w.texts.size();
+    w.send(R"({"t":"trust","want":true,"scope":"charts"})");  // the device lowers itself
+    CHECK(!w.waitFor("{\"t\":\"tier\",\"tier\":\"charts\"}", 2000, &at).empty());
+    CHECK(f.server.deviceTier(dev) == v2::Tier::Charts);
+    CHECK_FALSE(f.server.setDeviceCharts(dev));  // already
+    REQUIRE(f.server.setDeviceControl(dev));
+    CHECK(f.server.deviceTier(dev) == v2::Tier::Control);
+    CHECK_FALSE(f.server.setDeviceCharts(dev));  // raising: never without Allow
+    // Settings may grant less than asked ("Charts & notes only")
+    const int c3 = requestScope(w, "full");
+    CHECK_FALSE(f.server.allowDeviceAs(dev, c3, v2::Tier::Trusted) == false);
+    CHECK(f.server.deviceTier(dev) == v2::Tier::Trusted);
+    REQUIRE(f.server.setDeviceCharts(dev));
+    CHECK(f.server.deviceTier(dev) == v2::Tier::Charts);
+  }
+
+  TEST_CASE("phone approval: the list (picks, never the check), Allow from a phone, wrong pick, self, over-scope, "
+            "the 1 s rule, no chains, Remove takes its admissions") {
+    v2::V2Limits lim = relaxed();
+    lim.approvalsPerHour = 100;
+    lim.decisionGapMs = 1000;
+    V2Fixture f(true, lim, true);  // fake clock: the 1 s rule without sleeping
+    Ws a(f.port(), f.token());     // Ryan's phone, allowed at the Mac
+    liveDevice(f, a);
+    const std::string da = deviceOf(a);
+    makeTrusted(f, a, da);
+    f.advance(1100);
+    Ws b(f.port(), f.token());  // the guest who fixes a chart
+    liveDevice(f, b);
+    const std::string db = deviceOf(b);
+    const int cb = requestScope(b, "charts");
+    const std::string list = a.waitFor("\"device\":\"" + db + "\"");
+    REQUIRE(!list.empty());
+    CHECK(list.rfind("{\"t\":\"requests\",\"list\":[", 0) == 0);
+    CHECK(list.find("\"scope\":\"charts\"") != std::string::npos);
+    CHECK(list.find("\"check\"") == std::string::npos);  // never which one is the answer
+    const auto pk = list.find("\"picks\":[");
+    REQUIRE(pk != std::string::npos);
+    const std::string picks = list.substr(pk + 9, list.find(']', pk) - pk - 9);
+    CHECK(("," + picks + ",").find("," + std::to_string(cb) + ",") != std::string::npos);
+    b.pump(100);
+    CHECK(b.count("\"t\":\"requests\"") == 0);  // a control device is never sent the list
+    // never itself; never more than was asked
+    a.send(R"({"t":"allow","id":"s1","device":")" + da + R"(","check":10})");
+    CHECK(ackOf(a, "s1").find("\"error\":\"not-allowed\"") != std::string::npos);
+    a.send(R"({"t":"allow","id":"o1","device":")" + db + R"(","check":)" + std::to_string(cb) + R"(,"scope":"full"})");
+    CHECK(ackOf(a, "o1").find("\"error\":\"not-allowed\"") != std::string::npos);
+    // the right pick: b gets the charts level; the Mac is told who allowed it
+    a.send(R"({"t":"allow","id":"ok1","device":")" + db + R"(","check":)" + std::to_string(cb) + "}");
+    CHECK(ackOf(a, "ok1").find("\"ok\":true") != std::string::npos);
+    CHECK(!b.waitFor("{\"t\":\"tier\",\"tier\":\"charts\"}").empty());
+    CHECK(f.server.deviceTier(db) == v2::Tier::Charts);
+    std::string info = f.server.infoJson();
+    CHECK(info.find("\"lastApproval\":{\"n\":1,\"device\":\"" + db + "\"") != std::string::npos);
+    CHECK(info.find("\"by\":\"" + da + "\"") != std::string::npos);
+    CHECK(info.find("\"approvedBy\":\"" + da + "\"") != std::string::npos);
+    CHECK(!a.waitFor("{\"t\":\"requests\",\"list\":[]}").empty());  // the list is empty again
+    // a third device: within 1 s of the last decision → rate-limited; then a wrong pick ends it as Not now
+    Ws c(f.port(), f.token());
+    liveDevice(f, c);
+    const std::string dc = deviceOf(c);
+    const int cc = requestScope(c, "full");
+    a.send(R"({"t":"allow","id":"r1","device":")" + dc + R"(","check":)" + std::to_string(cc) + "}");
+    CHECK(ackOf(a, "r1").find("\"error\":\"rate-limited\"") != std::string::npos);
+    f.advance(1100);
+    std::size_t at = c.texts.size();
+    a.send(R"({"t":"allow","id":"w1","device":")" + dc + R"(","check":)" + std::to_string(wrongPick(cc)) + "}");
+    CHECK(ackOf(a, "w1").find("\"error\":\"wrong-pick\"") != std::string::npos);
+    CHECK(!c.waitFor("{\"t\":\"trust\",\"pending\":false}", 2000, &at).empty());
+    CHECK(f.server.deviceTier(dc) == v2::Tier::Control);
+    // asked again (no cooldown in these limits): a phone may also say Not now
+    f.advance(1100);
+    requestScope(c, "full");
+    a.send(R"({"t":"deny","id":"n1","device":")" + dc + "\"}");
+    CHECK(ackOf(a, "n1").find("\"ok\":true") != std::string::npos);
+    // full access from a phone: allowed, but it may not approve (no chains) and gets no list
+    f.advance(1100);
+    const int cc2 = requestScope(c, "full");
+    a.send(R"({"t":"allow","id":"ok2","device":")" + dc + R"(","check":)" + std::to_string(cc2) + "}");
+    CHECK(ackOf(a, "ok2").find("\"ok\":true") != std::string::npos);
+    CHECK(!c.waitFor("{\"t\":\"tier\",\"tier\":\"trusted\"}").empty());
+    f.advance(1100);
+    Ws d(f.port(), f.token());
+    liveDevice(f, d);
+    const std::string dd = deviceOf(d);
+    const int cd = requestScope(d, "charts");
+    a.waitFor("\"device\":\"" + dd + "\"");
+    c.pump(200);
+    CHECK(c.count("\"device\":\"" + dd + "\"") == 0);
+    c.send(R"({"t":"allow","id":"ch1","device":")" + dd + R"(","check":)" + std::to_string(cd) + "}");
+    CHECK(ackOf(c, "ch1").find("\"error\":\"not-allowed\"") != std::string::npos);
+    c.send(R"({"t":"newCode","id":"ch2"})");
+    CHECK(ackOf(c, "ch2").find("\"error\":\"not-allowed\"") != std::string::npos);
+    // Remove the approver (a lost phone): what it allowed drops to control
+    std::size_t atb = b.texts.size(), atc = c.texts.size();
+    REQUIRE(f.server.removeDevice(da));
+    CHECK(!b.waitFor("{\"t\":\"tier\",\"tier\":\"control\"}", 2000, &atb).empty());
+    CHECK(!c.waitFor("{\"t\":\"tier\",\"tier\":\"control\"}", 2000, &atc).empty());
+    CHECK(f.server.deviceTier(db) == v2::Tier::Control);
+    CHECK(f.server.deviceTier(dc) == v2::Tier::Control);
+  }
+
+  TEST_CASE("phone approval: the Mac's switch off, the hourly cap, an approver silent for approveSeenMs") {
+    v2::V2Limits lim = relaxed();
+    lim.approvalsPerHour = 2;
+    lim.approveSeenMs = 5000;
+    V2Fixture f(true, lim, true);
+    Ws a(f.port(), f.token());
+    liveDevice(f, a);
+    const std::string da = deviceOf(a);
+    makeTrusted(f, a, da);
+    Ws b(f.port(), f.token());
+    liveDevice(f, b);
+    const std::string db = deviceOf(b);
+    const int cb = requestScope(b, "charts");
+    REQUIRE(!a.waitFor("\"device\":\"" + db + "\"").empty());
+    // off at the Mac: an empty list, every answer not-allowed
+    CHECK(f.server.infoJson().find("\"phonesCanApprove\":true") != std::string::npos);
+    std::size_t at = a.texts.size();
+    f.server.setPhonesCanApprove(false);
+    CHECK(f.server.infoJson().find("\"phonesCanApprove\":false") != std::string::npos);
+    CHECK(!a.waitFor("{\"t\":\"requests\",\"list\":[]}", 2000, &at).empty());
+    const std::string ok = R"({"t":"allow","id":"ID","device":")" + db + R"(","check":)" + std::to_string(cb) + "}";
+    auto allowAs = [&](const std::string &id) {
+      std::string s = ok;
+      s.replace(s.find("ID"), 2, id);
+      a.send(s);
+      return ackOf(a, id);
+    };
+    CHECK(allowAs("off1").find("\"error\":\"not-allowed\"") != std::string::npos);
+    a.send(R"({"t":"newCode","id":"off2"})");
+    CHECK(ackOf(a, "off2").find("\"error\":\"not-allowed\"") != std::string::npos);
+    CHECK(f.server.deviceTier(db) == v2::Tier::Control);
+    at = a.texts.size();
+    f.server.setPhonesCanApprove(true);
+    CHECK(!a.waitFor("\"device\":\"" + db + "\"", 2000, &at).empty());
+    // silent for 60 s (a phone in a bag): its first message can't approve; the next one, right after, can
+    f.advance(6000);  // (approveSeenMs 5 s here: a socket silent for a minute would be closed by the fake clock)
+    CHECK(allowAs("idle1").find("\"error\":\"not-allowed\"") != std::string::npos);
+    // the hourly cap (2 here): two decisions, then rate-limited until the bucket refills
+    a.send(R"({"t":"newCode","id":"h1"})");
+    CHECK(ackOf(a, "h1").find("\"ok\":true") != std::string::npos);
+    CHECK(allowAs("h2").find("\"ok\":true") != std::string::npos);
+    CHECK(f.server.deviceTier(db) == v2::Tier::Charts);
+    a.send(R"({"t":"newCode","id":"h3"})");
+    CHECK(ackOf(a, "h3").find("\"error\":\"rate-limited\"") != std::string::npos);
+    CHECK(v2::V2Limits{}.approvalsPerHour == 4);
+    CHECK(v2::V2Limits{}.approveSeenMs == 60000);
+  }
+
+  TEST_CASE("New code from a phone: the code and link to it only; never past two Removes (the Mac's New code)") {
+    V2Fixture f(true, relaxed());
+    Ws a(f.port(), f.token());
+    liveDevice(f, a);
+    const std::string da = deviceOf(a);
+    makeTrusted(f, a, da);
+    Ws other(f.port(), f.token());
+    liveDevice(f, other);
+    const std::string before = f.code();
+    a.send(R"({"t":"newCode","id":"n1"})");
+    const std::string ack = ackOf(a, "n1");
+    REQUIRE(ack.find("\"ok\":true") != std::string::npos);
+    const std::string code = f.code();
+    CHECK(code != before);
+    CHECK(ack.find("\"code\":\"" + code + "\"") != std::string::npos);
+    CHECK(ack.find("\"url\":\"http://127.0.0.1:8450/#p=" + code + "\"") != std::string::npos);
+    CHECK(f.server.infoJson().find("\"pairingSec\":0,") == std::string::npos);
+    other.pump(200);
+    CHECK(other.count(code) == 0);  // to that phone only
+    CHECK(pairToken(f.port(), code).size() == 32);  // it works
+    // two Removes in a row close pairing; a phone can't reopen it, the Mac can
+    f.token();  // two phones on the basic page
+    f.token();
+    for (int k = 0; k < 2; ++k) {
+      const std::string j = f.server.infoJson();
+      const auto bi = j.find("\"basic\":[{\"id\":\"");
+      REQUIRE(bi != std::string::npos);
+      REQUIRE(f.server.removePairing(j.substr(bi + 16, j.find('"', bi + 16) - bi - 16)));
+    }
+    REQUIRE(f.server.infoJson().find("\"pairingSec\":0,") != std::string::npos);
+    a.send(R"({"t":"newCode","id":"n2"})");
+    CHECK(ackOf(a, "n2").find("\"error\":\"not-allowed\"") != std::string::npos);
+    CHECK(f.server.infoJson().find("\"pairingSec\":0,") != std::string::npos);
+    f.server.newCode();
+    a.send(R"({"t":"newCode","id":"n3"})");
+    CHECK(ackOf(a, "n3").find("\"ok\":true") != std::string::npos);
+  }
+}

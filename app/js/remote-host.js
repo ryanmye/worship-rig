@@ -13,7 +13,7 @@
 // before the Mac's arrives (§4.3 rebase).
 import {
   setPathError, setValueOf, HELPERS, MAC_ONLY_HELPERS, ACTIONS, checkArgs, busCommandOf, tierError, GETS,
-  shapeReturn,
+  shapeReturn, TIERS, tierRank,
 } from './shared/remote-ops.js';
 import { encodeMeters, cleanSub } from './shared/meter-feed.js';
 import { DEVICE_LOCAL_SETTINGS } from './store.js';
@@ -69,6 +69,16 @@ export const SERIAL_CMDS = Object.freeze(['nextSong', 'prevSong']);
  * it is charged as this much (about 2 a second per device at 100 ms/s, as the native heavy bucket).
  */
 export const SERIAL_MIN_MS = 40;
+/**
+ * D52 (Ryan 2026-11-29: "we can wait, then choose to move there after pressing it on chooser"): a remote's chart edit
+ * for the song the Mac is playing is held (not written) until that song ends; the Mac keeps showing its chart, with a
+ * "Chart updated" chip whose chooser offers "Show new chart" / "Keep current until the song ends". Show applies it at
+ * once: on the Mac (host.applyPendingChart) and from a full-access device (`act applyPendingChart`, trusted only, so
+ * never the charts-level device that made the edit). This switch turns the remote's Show off again if Ryan wants.
+ */
+export const APPLY_NOW_FROM_REMOTE = true;
+/** D52: a held chart is at most this big (JSON), as a `set` from a remote may be. */
+export const PENDING_CHART_MAX_CHARS = 400000;
 const ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -263,6 +273,9 @@ export function mirrorState(state) {
  *   S6). null = the device is gone (the message is dropped). Never raises a message above its stamped tier.
  *   Required (round 2 N2-5): createRemoteHost throws without it, so the wiring can't forget it.
  * @param {(e:{device:string, name:string, songId:string}) => void} [o.onEdited] "Edited from" toast (R6)
+ * @param {(e:{songId:string, state:'held'|'applied'|'dropped'|'failed', by:string|null, name:string|null,
+ *   pending:Array}) => void} [o.onChartPending] D52: a held chart changed (the Mac's "Chart updated — applies after
+ *   this song" chip)
  * @param {string} [o.macVersion]
  * @param {(cb:Function) => void} [o.probe] run `cb` as a new main-thread task soon (default: a MessageChannel
  *   message; tests use their clock): the lag governor's busy-time measurement (round 4 S4-2)
@@ -330,6 +343,7 @@ export function createRemoteHost(o) {
   cleanups.push(store.subscribe((_st, paths) => {
     for (const p of paths) queued.add(p);
     noteEdits(paths);
+    noteMacChartEdits(paths);
     if (!attributing) schedulePatches();
     scheduleCtl();
   }));
@@ -363,6 +377,112 @@ export function createRemoteHost(o) {
     if (lastEditor.delete(songId)) scheduleCtl();
   };
 
+  // ---- D52: held charts (a remote's edit of the playing song's chart waits until that song ends)
+  // songId → {songId, how:'set'|'setChart', value, by, name, at}. In memory only: lost with the Mac page (a restart,
+  // Full remote off); REMOTE-FULL "Charts & notes level and phone approval" says why it is not kept under meta.
+  const pendingCharts = new Map();
+  let applyingPending = false;
+  const playing = (songId) => safe(() => controller.songState(songId), null)?.state === 'playing';
+  function pendingList() {
+    return [...pendingCharts.values()].map((x) => ({ songId: x.songId, by: x.by, name: x.name, at: x.at }));
+  }
+  function pendingChanged(songId, state, x) {
+    const ev = { t: 'ev', type: 'chartPending', detail: { songId, state, by: x ? x.by : null,
+      name: x ? x.name : null } };
+    publish(JSON.stringify(ev));
+    scheduleCtl();
+    if (o.onChartPending) {
+      try {
+        o.onChartPending({ songId, state, by: x ? x.by : null, name: x ? x.name : null, pending: pendingList() });
+      } catch {
+        /* the Mac's chip must not break the host */
+      }
+    }
+  }
+  /** Write a held chart now (song change, the Mac's "show now"). @returns {boolean} */
+  function applyPending(songId) {
+    const x = pendingCharts.get(songId);
+    if (!x) return false;
+    pendingCharts.delete(songId);
+    let ok = false;
+    applyingPending = true;
+    flushPatches();
+    attributing = { device: x.by, name: x.name, by: x.by, cause: null };
+    try {
+      if (x.how === 'set') ok = store.set(`songs.${songId}.chart`, x.value) !== false;
+      else {
+        const r = store.setChart(songId, x.value);
+        ok = !!(r && r.ok);
+      }
+    } catch {
+      ok = false;
+    }
+    store.flush?.();
+    attributing = null;
+    applyingPending = false;
+    flushPatches({ by: x.by, cause: null });
+    pendingChanged(songId, ok ? 'applied' : 'failed', x);
+    return ok;
+  }
+  /** On every song / status change: held charts whose song no longer plays are written. */
+  function checkPending() {
+    if (!pendingCharts.size || disposed) return;
+    for (const songId of [...pendingCharts.keys()]) if (!playing(songId)) applyPending(songId);
+  }
+  /** The Mac's own edit of a song's chart while one is held: the Mac wins, the held copy goes. */
+  function noteMacChartEdits(paths) {
+    if (attributing || applyingPending || !pendingCharts.size) return;
+    for (const p of paths) {
+      const segs = p.split('.');
+      const songId = segs[0] === 'songs' ? segs[1] : null;
+      const whole = p === 'songs' || (songId && (segs.length === 2 || segs[2] === 'chart'));
+      if (songId && whole && pendingCharts.has(songId)) {
+        const x = pendingCharts.get(songId);
+        pendingCharts.delete(songId);
+        pendingChanged(songId, 'dropped', x);
+      }
+    }
+  }
+  /**
+   * D52: an op that writes a chart for the song the Mac is playing: hold it (ack ok with ret {pending:true}) instead
+   * of running it. null = not such an op (run it as usual).
+   */
+  function holdChart(msg, device, name) {
+    let songId = null;
+    let how = null;
+    let value;
+    if (msg.op === 'set' && typeof msg.path === 'string') {
+      const m = /^songs\.([^.]+)\.chart$/.exec(msg.path);
+      if (!m) return null;
+      songId = m[1];
+      how = 'set';
+      value = msg.value;
+    } else if (msg.op === 'setChart') {
+      const a = checkArgs(HELPERS.setChart, msg.args);
+      if (!a.ok) return null;
+      [songId, value] = a.args;
+      how = 'setChart';
+    } else return null;
+    if (!store.get().songs[songId] || !playing(songId)) return null;
+    if (how === 'set') {
+      if (setPathError(msg.path) || store.canonicalPath(msg.path) !== msg.path) return null; // runSet refuses it
+      const v = setValueOf(msg.path, value);
+      if (!v.ok) return null;
+      value = v.value;
+    }
+    let size = Infinity;
+    try {
+      size = JSON.stringify(value ?? null).length;
+    } catch {
+      /* refused below */
+    }
+    if (size > PENDING_CHART_MAX_CHARS) return { ok: false, error: 'too-large' };
+    const x = { songId, how, value: value === undefined ? null : value, by: device, name, at: now() };
+    pendingCharts.set(songId, x); // the newest edit wins
+    pendingChanged(songId, 'held', x);
+    return { ok: true, ret: { pending: true } };
+  }
+
   // ---- ctl
   let ctlTimer = null;
   let lastCtlAt = -Infinity;
@@ -379,6 +499,7 @@ export function createRemoteHost(o) {
   if (typeof controller.onStatus === 'function') {
     const off = controller.onStatus((s) => {
       status = s;
+      checkPending();
       scheduleCtl();
     });
     if (typeof off === 'function') cleanups.push(off);
@@ -408,6 +529,8 @@ export function createRemoteHost(o) {
       screenLocked: !!safe(screenLocked, false),
       baseline: baselineView(b),
       edited: ed ? { songId: cur, device: ed.device, name: ed.name } : null,
+      // D52: the held chart of the playing song (the Mac's chip), or null
+      chartPending: pendingCharts.size ? (({ songId, by, name }) => ({ songId, by, name }))(pendingList()[0]) : null,
       mac: str(o.macVersion, 40),
     };
   }
@@ -446,7 +569,10 @@ export function createRemoteHost(o) {
     }, Math.max(0, CTL_MIN_MS - (now() - lastCtlAt)));
   }
   for (const type of ['scene', 'trial', 'song', 'songSelected', 'song-loading', 'action', 'statechange']) {
-    const fn = () => scheduleCtl();
+    const fn = () => {
+      checkPending(); // D52: the held chart's song ended: write it
+      scheduleCtl();
+    };
     controller.addEventListener?.(type, fn);
     cleanups.push(() => controller.removeEventListener?.(type, fn));
   }
@@ -496,7 +622,8 @@ export function createRemoteHost(o) {
     trusted: { ms: BUDGET.trustedBurstMs, at: now(), perSec: BUDGET.trustedMsPerSec, burst: BUDGET.trustedBurstMs },
     control: { ms: BUDGET.controlBurstMs, at: now(), perSec: BUDGET.controlMsPerSec, burst: BUDGET.controlBurstMs },
   };
-  const poolOf = (tier) => refillPool(tier === 'trusted' ? pools.trusted : pools.control);
+  // D52: the charts level edits like full access (an editor, not a band phone pressing Next)
+  const poolOf = (tier) => refillPool(tier !== 'control' ? pools.trusted : pools.control);
   const refillPool = (p) => refill(p, p.perSec, p.burst);
   const serial = new Set(); // round 3 S3-3: devices with a SERIAL_ACTIONS promise not settled yet
   // round 3 S3-3 / round 4 S4-2: the lag governor (busy time through a MessageChannel), while remote messages arrive
@@ -538,7 +665,7 @@ export function createRemoteHost(o) {
     if (lagTimer === null && !disposed) lagTimer = timers.setTimeout(lagTick, LAG_TICK_MS);
   }
   const lagging = (tier) => now() - lagAt <= LAG_FRESH_MS
-    && lagMs > (tier === 'trusted' ? LAG_MAX_MS : LAG_CONTROL_MS);
+    && lagMs > (tier !== 'control' ? LAG_MAX_MS : LAG_CONTROL_MS);
   let refusedWarned = false;
   function refill(b, perSec, burst) {
     const t = now();
@@ -692,7 +819,11 @@ export function createRemoteHost(o) {
     const a = checkArgs(ACTIONS[name], msg.args);
     if (!a.ok) return { ok: false, error: 'invalid' };
     let fn;
-    if (name === 'revert') {
+    if (name === 'applyPendingChart') { // D52: the chooser's "Show new chart" from a full-access device
+      if (!APPLY_NOW_FROM_REMOTE) return { ok: false, error: 'not-allowed' };
+      if (!pendingCharts.has(a.args[0])) return { ok: false, error: 'invalid' }; // nothing held (applied, dropped)
+      fn = () => applyPending(a.args[0]);
+    } else if (name === 'revert') {
       if (!o.baseline || typeof o.baseline.revert !== 'function') return { ok: false, error: 'failed' };
       fn = () => o.baseline.revert();
     } else if (name.startsWith('scenes.')) {
@@ -739,6 +870,11 @@ export function createRemoteHost(o) {
       if (typeof msg.arg !== 'string' || msg.arg.length > 200) return { ok: false, error: 'invalid' };
       return { ok: true, ret: scrubPaths(jsonRet(safe(() => controller.bankSong(msg.arg)))) };
     }
+    if (msg.what === 'pendingChart') { // D52: charts / trusted (tierError): the held copy, for a remote's peek
+      if (typeof msg.arg !== 'string' || msg.arg.length > 200) return { ok: false, error: 'invalid' };
+      const x = pendingCharts.get(msg.arg);
+      return { ok: true, ret: x ? { songId: x.songId, by: x.by, name: x.name, chart: x.value } : null };
+    }
     if (msg.what === 'baseline') { // round 2 S2-3: trusted only (tierError); the song the ctl's {id, rev} names
       const b = o.baseline ? safe(() => o.baseline.get()) : null;
       const v = baselineView(b);
@@ -784,10 +920,10 @@ export function createRemoteHost(o) {
     // the same socket, so a message without a session simply runs.
     const dkey = Number.isInteger(from.session) ? `${device}\u0000${from.session}` : null;
     let tier = from.tier;
-    { // busv2-review S6: the tier now, never above the stamp
+    { // busv2-review S6: the tier now, never above the stamp (D52: by rank, with charts between)
       const nowTier = safe(() => o.tierOf(device));
-      if (nowTier !== 'control' && nowTier !== 'trusted') return null; // removed / forgotten meanwhile
-      if (nowTier === 'control' && tier === 'trusted') tier = 'control';
+      if (!TIERS.includes(nowTier)) return null; // removed / forgotten meanwhile
+      if (TIERS.includes(tier) && tierRank(nowTier) < tierRank(tier)) tier = nowTier;
     }
     // S2-2: act panic is PANIC, as cmd panic: no id needed, never over budget
     const panic = (msg.t === 'cmd' && msg.cmd === 'panic') || (msg.t === 'act' && msg.fn === 'panic'
@@ -836,7 +972,10 @@ export function createRemoteHost(o) {
     let r;
     let later = null; // an action's promise: awaited after this device's attribution ends
     try {
-      if (msg.t === 'op') r = msg.op === 'set' ? runSet(msg) : runHelper(msg);
+      // D52: a chart edit for the playing song is held until that song ends
+      const held = msg.t === 'op' ? holdChart(msg, device, name) : null;
+      if (held) r = held;
+      else if (msg.t === 'op') r = msg.op === 'set' ? runSet(msg) : runHelper(msg);
       else if (msg.t === 'cmd') r = runCmd(msg, tier);
       else if (msg.t === 'act') {
         const x = prepareAction(msg, tier);
@@ -895,6 +1034,12 @@ export function createRemoteHost(o) {
       flushPatches();
       return flushCtl();
     },
+    /** D52: the held charts (the Mac's chip): [{songId, by, name, at}]. */
+    pendingCharts: () => pendingList(),
+    /** D52: a held chart's text for the chip's peek, or null. @param {string} songId */
+    pendingChart: (songId) => (pendingCharts.has(songId) ? { ...pendingCharts.get(songId) } : null),
+    /** D52: the Mac's "show now": write a held chart at once. @param {string} songId @returns {boolean} */
+    applyPendingChart: (songId) => applyPending(songId),
     /** The last remote writer of a song (R6 "last change from …"), or null. */
     lastEditor: (songId) => lastEditor.get(songId) || null,
     /**

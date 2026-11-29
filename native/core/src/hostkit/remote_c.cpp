@@ -180,9 +180,33 @@ extern "C" int rig_remote_v2_tier(rig_remote *r, const char *device) {
   try {
     const auto t = r->server.deviceTier(device);
     if (!t) return 0;
-    return *t == rig::hostkit::remote::v2::Tier::Trusted ? 2 : 1;
+    using rig::hostkit::remote::v2::Tier;
+    return *t == Tier::Trusted ? 2 : *t == Tier::Charts ? 3 : 1;
   } catch (...) {
     return 0;
+  }
+}
+
+extern "C" int rig_remote_allow_scope(rig_remote *r, const char *device, int check, const char *scope) {
+  using rig::hostkit::remote::v2::Tier;
+  std::optional<Tier> grant;
+  if (scope && *scope) {
+    grant = rig::hostkit::remote::v2::scopeTier(scope);
+    if (!grant) return 0;
+  }
+  return deviceCall(r, device, [r, check, grant](const std::string &d) {
+    return r->server.allowDeviceAs(d, check, grant);
+  });
+}
+
+extern "C" int rig_remote_set_charts(rig_remote *r, const char *device) {
+  return deviceCall(r, device, [r](const std::string &d) { return r->server.setDeviceCharts(d); });
+}
+
+extern "C" void rig_remote_set_phones_can_approve(rig_remote *r, int on) {
+  try {
+    if (r) r->server.setPhonesCanApprove(on != 0);
+  } catch (...) {
   }
 }
 

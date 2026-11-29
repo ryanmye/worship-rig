@@ -16,8 +16,8 @@
 //                                     re-stamped by RigBus with rig_remote_v2_tier on delivery (never above the
 //                                     server's stamp; round 2 N2-5). Server notices have device null.
 //   rig.remote.remotePublish(json) / remoteReply(device, json)   remote-host's publish / reply
-//   rig.remote.tier(device)           'trusted' | 'control' | null, synchronous (remote-host's tierOf; busv2-review
-//                                     S6): a map RigBus keeps here, pushed on every registry change
+//   rig.remote.tier(device)           'trusted' | 'charts' | 'control' | null, synchronous (remote-host's tierOf;
+//                                     busv2-review S6): a map RigBus keeps here, pushed on every registry change
 //                                     (__rigShell.remoteTiers), taken from every info's `devices` and from each
 //                                     delivered message's `now` (rig_remote_v2_tier as RigBus delivered it), so it is
 //                                     never older than the message
@@ -51,9 +51,11 @@
   var infoCbs = [];
   var v2Cbs = [];
   var lockCbs = [];
-  var tiers = {}; // device id → 'trusted' | 'control' (REMOTE-FULL round 2 N2-5)
+  var tiers = {}; // device id → 'trusted' | 'charts' | 'control' (REMOTE-FULL round 2 N2-5, D52)
   var screenLocked = false;
-  var isTier = function (t) { return t === 'trusted' || t === 'control'; };
+  // D52: 'charts' (Charts & notes) too; until RigBus stamps it (rig_remote_v2_tier 3), its messages come stamped
+  // control, so remote-host runs them as control (never above the stamp): the safe side
+  var isTier = function (t) { return t === 'trusted' || t === 'charts' || t === 'control'; };
   var isId = function (d) { return typeof d === 'string' && d.length > 0 && d.length <= 64; };
   // the tier map from an info object: its `devices` is the whole registry (absent while v2 is off: no devices)
   function takeInfo(info) {

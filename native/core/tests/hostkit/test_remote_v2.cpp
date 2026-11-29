@@ -1,5 +1,6 @@
 // Bus v2's pure pieces (D49; REMOTE-FULL §4.7, §4.9, §4.10): message parsing and the tier / Lock gate, names, the
 // device registry and trust machine (fake clock and RNG), rate buckets, the feed (snapshot cache + patch ring).
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -234,24 +235,24 @@ TEST_SUITE("hostkit-remote-v2") {
     CHECK(r.devicesJson().find("\"tier\":\"trusted\"") != std::string::npos);
     // Ryan 2026-11-29: last seen, full access since, and when it ends (idle or absolute, whichever first)
     CHECK(r.devicesJson().find(",\"lastSeenSec\":0,\"trustedSinceSec\":0,\"trustEndsSec\":"
-                               + std::to_string(std::min(lim.trustedIdleMs, lim.trustedMaxMs) / 1000) + "}")
+                               + std::to_string(std::min(lim.trustedIdleMs, lim.trustedMaxMs) / 1000) + ",")
           != std::string::npos);
     c.t += 3600 * 1000;
     {
       const std::int64_t idleLeft = lim.trustedIdleMs - 3600 * 1000;
       const std::int64_t maxLeft = lim.trustedMaxMs - 3600 * 1000;
       CHECK(r.devicesJson().find(",\"lastSeenSec\":3600,\"trustedSinceSec\":3600,\"trustEndsSec\":"
-                                 + std::to_string(std::min(idleLeft, maxLeft) / 1000) + "}")
+                                 + std::to_string(std::min(idleLeft, maxLeft) / 1000) + ",")
             != std::string::npos);
       r.seen(*d);  // a message: the idle clock restarts, the absolute one doesn't
       CHECK(r.devicesJson().find(",\"lastSeenSec\":0,\"trustedSinceSec\":3600,\"trustEndsSec\":"
-                                 + std::to_string(std::min(lim.trustedIdleMs, maxLeft) / 1000) + "}")
+                                 + std::to_string(std::min(lim.trustedIdleMs, maxLeft) / 1000) + ",")
             != std::string::npos);
     }
     // drop to control (the device, or "Make control")
     CHECK(r.setControl("d1"));
     CHECK(d->tier == Tier::Control);
-    CHECK(r.devicesJson().find(",\"trustedSinceSec\":null,\"trustEndsSec\":null}") != std::string::npos);
+    CHECK(r.devicesJson().find(",\"trustedSinceSec\":null,\"trustEndsSec\":null,") != std::string::npos);
     CHECK_FALSE(r.setControl("d1"));
     // S3: asking again keeps the session's number (no re-roll), also after dropping a pending request
     CHECK(r.requestTrust(*d) == check);
@@ -482,5 +483,170 @@ TEST_SUITE("hostkit-remote-v2") {
     CHECK(withoutSpectrum(R"({"t":"m","o":[1,2],"f":[1,2]})").empty());  // a form the page never writes: no copy
     CHECK(withoutSpectrum(R"({"t":"m","o":[1,2],"f":"A\"B"})").empty());
     CHECK(withoutSpectrum(R"({"t":"m","o":[1,2],"f":"AA","f":"BB"})").empty());
+  }
+}
+
+// ---- D52 (Ryan 2026-11-29): the charts level ("Charts & notes"), request scopes, phone approval in the registry
+TEST_SUITE("hostkit-remote-v2-d52") {
+  TEST_CASE("D52 parse: trust scope, allow / deny / newCode; a bad scope or check is Bad") {
+    Message m = parseMessage(R"({"t":"trust","want":true,"scope":"charts"})");
+    CHECK(m.kind == Kind::Trust);
+    CHECK(m.scope == "charts");
+    CHECK(parseMessage(R"({"t":"trust","want":true})").scope.empty());  // full, as before D52
+    CHECK(parseMessage(R"({"t":"trust","want":true,"scope":"admin"})").kind == Kind::Bad);
+    CHECK(parseMessage(R"({"t":"trust","want":true,"scope":""})").kind == Kind::Bad);
+    m = parseMessage(R"({"t":"allow","id":"a1","device":"d3","check":47})");
+    CHECK(m.kind == Kind::Allow);
+    CHECK(m.device == "d3");
+    CHECK(m.check == 47);
+    CHECK(parseMessage(R"({"t":"allow","device":"d3","check":47,"scope":"charts"})").scope == "charts");
+    CHECK(parseMessage(R"({"t":"allow","device":"d3","check":47,"scope":"root"})").kind == Kind::Bad);
+    CHECK(parseMessage(R"({"t":"allow","device":"d3"})").kind == Kind::Bad);
+    CHECK(parseMessage(R"({"t":"allow","device":"d3","check":1000})").kind == Kind::Bad);
+    CHECK(parseMessage(R"({"t":"allow","device":"d 3","check":4})").kind == Kind::Bad);
+    CHECK(parseMessage(R"({"t":"deny","device":"d3"})").kind == Kind::Deny);
+    CHECK(parseMessage(R"({"t":"deny"})").kind == Kind::Bad);
+    CHECK(parseMessage(R"({"t":"newCode","id":"n1"})").kind == Kind::NewCode);
+    CHECK(std::string(tierName(Tier::Charts)) == "charts");
+    CHECK(scopeTier("charts") == Tier::Charts);
+    CHECK(scopeTier("full") == Tier::Trusted);
+    CHECK(!scopeTier("trusted"));
+  }
+
+  TEST_CASE("D52 gate: charts writes charts and notes only; under Lock it is Control; answering is full access") {
+    auto g = [](Tier t, const char *json, bool locked) {
+      auto r = gate(t, parseMessage(json), locked);
+      return r ? *r : std::string("ok");
+    };
+    const Tier C = Tier::Charts;
+    CHECK(g(C, R"({"t":"op","op":"set","path":"songs.song_a1.chart","value":null})", false) == "ok");
+    CHECK(g(C, R"({"t":"op","op":"set","path":"songs.factory:way-maker.notes","value":"x"})", false) == "ok");
+    CHECK(g(C, R"({"t":"op","op":"setChart","args":["song_a1",{"text":"x"}]})", false) == "ok");
+    CHECK(g(C, R"({"t":"op","op":"set","path":"songs.song_a1.name","value":"x"})", false) == "not-trusted");
+    CHECK(g(C, R"({"t":"op","op":"set","path":"songs.song_a1.chart.text","value":"x"})", false) == "not-trusted");
+    CHECK(g(C, R"({"t":"op","op":"set","path":"songs.__proto__.chart","value":1})", false) == "not-trusted");
+    CHECK(g(C, R"({"t":"op","op":"set","path":"settings.monoOutput","value":true})", false) == "not-trusted");
+    CHECK(g(C, R"({"t":"op","op":"set","path":"songs..chart","value":1})", false) == "not-trusted");
+    CHECK(g(C, R"({"t":"op","op":"set"})", false) == "not-trusted");
+    CHECK(g(C, R"({"t":"op","op":"addSong","args":[]})", false) == "not-trusted");
+    CHECK(g(C, R"({"t":"act","fn":"go"})", false) == "not-trusted");
+    CHECK(g(C, R"({"t":"act","fn":"applyPendingChart","args":["s"]})", false) == "not-trusted");
+    CHECK(g(C, R"({"t":"act","fn":"panic"})", true) == "ok");
+    CHECK(g(C, R"({"t":"cmd","cmd":"panic"})", true) == "ok");
+    CHECK(g(C, R"({"t":"cmd","cmd":"nextSong"})", false) == "ok");
+    CHECK(g(C, R"({"t":"cmd","cmd":"nextSong"})", true) == "locked");
+    CHECK(g(C, R"({"t":"op","op":"setChart","args":["s",{}]})", true) == "locked");  // Lock: PANIC only
+    CHECK(g(C, R"({"t":"op","op":"set","path":"songs.s.notes","value":""})", true) == "locked");
+    CHECK(g(C, R"({"t":"get","what":"pendingChart","arg":"s"})", false) == "ok");
+    CHECK(g(Tier::Control, R"({"t":"get","what":"pendingChart","arg":"s"})", false) == "not-trusted");
+    CHECK(g(C, R"({"t":"get","what":"packs"})", false) == "not-trusted");
+    CHECK(g(C, R"({"t":"get","what":"baseline"})", false) == "not-trusted");
+    CHECK(g(Tier::Control, R"({"t":"op","op":"setChart","args":["s",{}]})", false) == "not-trusted");
+    for (const char *j : {R"({"t":"allow","device":"d2","check":40})", R"({"t":"deny","device":"d2"})",
+                          R"({"t":"newCode"})"}) {
+      CHECK(g(Tier::Control, j, false) == "not-trusted");
+      CHECK(g(C, j, false) == "not-trusted");
+      CHECK(g(Tier::Trusted, j, true) == "ok");
+    }
+  }
+
+  TEST_CASE("D52 registry: a charts request, three picks with the check, lowering needs no Allow, limits apply") {
+    Clock c;
+    V2Limits lim;
+    Registry r(lim, c.now(), c.rnd());
+    std::string err;
+    Device *d = r.hello("tokA", "10.0.0.5", "10.0.0.5", "iPad", &err);
+    REQUIRE(d);
+    CHECK(r.requestTrust(*d, nullptr, Tier::Control) == 0);  // nothing to ask for
+    const int check = r.requestTrust(*d, nullptr, Tier::Charts);
+    REQUIRE(check >= 10);
+    auto p = r.pending();
+    REQUIRE(p);
+    CHECK(p->want == Tier::Charts);
+    std::vector<int> picks(p->picks, p->picks + 3);
+    CHECK(std::count(picks.begin(), picks.end(), check) == 1);
+    for (int n : picks) CHECK((n >= 10 && n <= 99));
+    CHECK(picks[0] != picks[1]);
+    CHECK(picks[1] != picks[2]);
+    CHECK(picks[0] != picks[2]);
+    CHECK(r.devicesJson().find("\"scope\":\"charts\"") != std::string::npos);
+    CHECK(r.requestTrust(*d, nullptr, Tier::Trusted) == check);  // asking again changes the scope, same number
+    CHECK(r.pending()->want == Tier::Trusted);
+    CHECK(r.requestTrust(*d, nullptr, Tier::Charts) == check);
+    // the Mac grants no more than was asked
+    CHECK(r.decide("d1", check, Tier::Trusted, nullptr) == Decision::OverTier);
+    CHECK(r.decide("d1", check, Tier::Charts, nullptr) == Decision::Allowed);
+    CHECK(d->tier == Tier::Charts);
+    CHECK(d->approvedBy.empty());
+    CHECK(r.devicesJson().find("\"tier\":\"charts\"") != std::string::npos);
+    CHECK(r.requestTrust(*d, nullptr, Tier::Charts) == 0);  // has it
+    // raising Charts to full access is a new request and Allow; lowering is at once
+    c.t += 2000;
+    const int again = r.requestTrust(*d, nullptr, Tier::Trusted);
+    CHECK(again == check);
+    CHECK(r.allow("d1", check));
+    CHECK(d->tier == Tier::Trusted);
+    CHECK(r.setCharts("d1"));
+    CHECK(d->tier == Tier::Charts);
+    CHECK_FALSE(r.setCharts("d1"));  // only ever down
+    CHECK(r.setControl("d1"));
+    CHECK_FALSE(r.setCharts("d1"));  // raising needs a request and Allow
+    // the idle and absolute limits apply to the charts level
+    c.t += 2000;
+    r.requestTrust(*d, nullptr, Tier::Charts);
+    REQUIRE(r.allow("d1", check));
+    c.t += lim.trustedIdleMs + 1;
+    const auto dropped = r.dropIdleTrust();
+    CHECK(dropped.size() == 1);
+    CHECK(d->tier == Tier::Control);
+  }
+
+  TEST_CASE("D52 registry: a phone approves at most its level, never itself; its admissions end with it") {
+    Clock c;
+    V2Limits lim;
+    Registry r(lim, c.now(), c.rnd());
+    std::string err;
+    Device *a = r.hello("tokA", "10.0.0.5", "10.0.0.5", "Ryan's iPhone", &err);
+    Device *b = r.hello("tokB", "10.0.0.6", "10.0.0.6", "Guest", &err);
+    Device *ch = r.hello("tokC", "10.0.0.7", "10.0.0.7", "Charts", &err);
+    REQUIRE(a);
+    REQUIRE(b);
+    REQUIRE(ch);
+    const int ca = r.requestTrust(*a);
+    REQUIRE(r.allow(a->id, ca));
+    const std::int64_t since = a->trustedSince;
+    c.t += 60LL * 60 * 1000;  // an hour later
+    const int cb = r.requestTrust(*b, nullptr, Tier::Trusted);
+    CHECK(r.decide(a->id, ca, std::nullopt, a) == Decision::NoRequest);  // itself: nothing pending
+    CHECK(r.decide(b->id, cb, std::nullopt, b) == Decision::OverTier);   // never itself
+    // a charts-level approver can't grant full access
+    const int cc = r.requestTrust(*ch, nullptr, Tier::Charts);
+    c.t += 2000;
+    REQUIRE(r.allow(ch->id, cc));
+    c.t += 2000;
+    CHECK(r.decide(b->id, cb, std::nullopt, ch) == Decision::OverTier);
+    CHECK(r.decide(b->id, cb == 99 ? 98 : cb + 1, std::nullopt, a) == Decision::WrongPick);
+    CHECK(r.decide(b->id, cb, std::nullopt, a) == Decision::Allowed);
+    CHECK(b->tier == Tier::Trusted);
+    CHECK(b->approvedBy == a->id);
+    CHECK(b->trustedSince == since);  // its trust ends when its approver's would (no fresh 24 h)
+    CHECK(r.devicesJson().find("\"approvedBy\":\"" + a->id + "\"") != std::string::npos);
+    CHECK(r.decide(b->id, cb, std::nullopt, a) == Decision::NoRequest);
+    // the approver made control (or removed): what it allowed drops to control
+    const auto gone = r.dropApprovedBy(a->id);
+    REQUIRE(gone.size() == 1);
+    CHECK(gone[0] == b->id);
+    CHECK(b->tier == Tier::Control);
+    CHECK(b->approvedBy.empty());
+    // the absolute limit: an admission's clock is its approver's
+    c.t += 2000;
+    const int cb2 = r.requestTrust(*b, nullptr, Tier::Charts);
+    REQUIRE(r.decide(b->id, cb2, std::nullopt, a) == Decision::Allowed);
+    c.t = since + lim.trustedMaxMs + 1;
+    r.seen(*a);
+    r.seen(*b);
+    const auto expired = r.dropIdleTrust();
+    CHECK(std::count(expired.begin(), expired.end(), a->id) == 1);
+    CHECK(std::count(expired.begin(), expired.end(), b->id) == 1);
   }
 }

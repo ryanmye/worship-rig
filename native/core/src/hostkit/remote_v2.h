@@ -3,8 +3,9 @@
 // (tests/hostkit/test_remote_v2.cpp):
 // - message classification and the tier / Lock gate (the page checks again: shared/remote-ops.js tierError);
 // - the device registry: one device per paired token, its name, the address it paired from (R3), its tier and the
-//   trust machine (control → pending with a 2-digit check number → trusted, only through allow(), which only the
-//   Mac's Settings click reaches: R2), rate buckets per message kind (R8);
+//   trust machine (control → pending with a 2-digit check number and a scope → charts or trusted, only through
+//   allow(): the Mac's Settings click, or D52 a full-access phone's answer with the pick, never a device itself),
+//   rate buckets per message kind (R8);
 // - the feed: the last snapshot, a ring of recent patches for `hello.have` catch-up, the last ctl;
 // - meter subscriptions and their union (the page reads only what some remote shows).
 // Nothing is saved: tiers live with the token in memory (D45, D49). Single-threaded: Server calls it under its lock.
@@ -21,8 +22,17 @@
 
 namespace rig::hostkit::remote::v2 {
 
-enum class Tier : std::uint8_t { Control, Trusted };
+/**
+ * The access levels, in rank order (a higher one can do everything a lower one can): Control (code pairing, D34's
+ * page commands), Charts (D52, Ryan 2026-11-29: Control plus chord charts and song notes), Trusted ("Full access").
+ */
+enum class Tier : std::uint8_t { Control, Charts, Trusted };
+/** "control" / "charts" / "trusted" (from, welcome, tier, the info JSON). */
 const char *tierName(Tier t);
+/** A trust request's scope: "charts" → Charts, "full" (or absent: before D52) → Trusted; anything else nullopt. */
+std::optional<Tier> scopeTier(std::string_view scope);
+/** "charts" / "full": a request's scope as the wire writes it. */
+const char *scopeName(Tier t);
 
 /** Limits (REMOTE-FULL §4.9, R8). Defaults are the shipped values; tests shrink some. */
 struct V2Limits {
@@ -68,11 +78,18 @@ struct V2Limits {
   // round 6 N6-3: and at the latest this long after Allow, however busy (a page left open on a music stand pings
   // every 10 s): the device drops to control and is told; Full access again needs Allow again (0 = no limit)
   std::int64_t trustedMaxMs = 24LL * 60 * 60 * 1000;
+  // D52 phone approval (Ryan 2026-11-29; REMOTE-FULL "Charts & notes level and phone approval"): a full-access device
+  // may answer Allow requests and ask for New code only if it was heard from within this long before the message
+  // (an idle tab can't), at most approvalsPerHour decisions / New codes per approver (a stolen token can't open the
+  // door for a crowd)
+  std::int64_t approveSeenMs = 60000;
+  double approvalsPerHour = 4;
 };
 
 // ---- messages from a device
 
-enum class Kind : std::uint8_t { Hello, Cmd, Get, Trust, Sub, Op, Act, Ping, Bad };
+// D52: Allow / Deny / NewCode are a full-access device's answers to Allow requests and its New code (the server's own)
+enum class Kind : std::uint8_t { Hello, Cmd, Get, Trust, Sub, Op, Act, Ping, Allow, Deny, NewCode, Bad };
 
 struct Message {
   Kind kind = Kind::Bad;
@@ -84,6 +101,10 @@ struct Message {
   bool panicAct = false;    // act panic with no arguments: PANIC, exactly as cmd panic (round 2 S2-2)
   std::string what;         // get
   bool want = false;        // trust
+  std::string scope;        // trust (D52): "charts" | "full" ("" = full); allow: the level granted ("" = as asked)
+  std::string path;         // op set: the store path (D52: the charts level may set only a chart or notes path)
+  std::string device;       // allow / deny (D52): the requesting device's id
+  int check = -1;           // allow (D52): the number picked (0..999)
   std::optional<std::uint64_t> have;  // hello
   std::string name;         // hello (raw; see cleanName)
   // sub
@@ -112,6 +133,11 @@ Message parseMessage(std::string_view payload);
  * panic with no args) passes at every tier and under every Lock (round 3 S3-1).
  */
 std::optional<std::string> gate(Tier tier, const Message &m, bool locked);
+/**
+ * D52: what the charts level may write: `set` of `songs.<id>.chart` or `songs.<id>.notes` (exactly; the chart is
+ * written whole) and the setChart helper. Mirrors remote-ops.js chartsOpError (a node test compares them).
+ */
+bool chartsOp(const Message &m);
 
 /**
  * A device name for Settings and "Edited from": invisible characters removed (controls, format characters Cf, line /
@@ -150,6 +176,13 @@ struct Device {
   bool panicOwed = false;  // round 4 N4-2: a PANIC its bucket refused: one is handed out at the end of the batch
   std::int64_t lastSeen = 0;  // round 5 N5-4: its last hello or message (trusted devices idle past trustedIdleMs drop)
   std::int64_t trustedSince = 0;  // round 6 N6-3: when Allow made it trusted (past trustedMaxMs it drops)
+  // D52: the scope its request asks for (Charts or Trusted), the three numbers an approving phone is shown (the check
+  // and two others, in a random order: never which is the check), and who allowed it ("" = the Mac; else the
+  // approving device's id: such a device can't approve others, and its trust ends with its approver's)
+  Tier want = Tier::Trusted;
+  int picks[3] = {0, 0, 0};
+  std::string approvedBy;
+  Bucket approvals;  // D52: its own decisions / New codes as an approver (approvalsPerHour)
   // B2.5: messages handed to the page and not answered yet: (id, bytes, when)
   struct Inflight {
     std::string id;
@@ -168,7 +201,12 @@ struct Pending {
   std::string device, name, address;
   int check = 0;
   std::int64_t msLeft = 0;
+  Tier want = Tier::Trusted;  // D52: the scope asked for
+  int picks[3] = {0, 0, 0};   // D52: what an approving phone is shown
 };
+
+/** D52: how an Allow decision came out (Registry::decide). */
+enum class Decision : std::uint8_t { Allowed, NoRequest, WrongPick, TooSoon, OverTier };
 
 class Registry {
  public:
@@ -194,23 +232,44 @@ class Registry {
   Device *byId(std::string_view id);
 
   /**
-   * The device asks for full access: pending for trustPendingMs. Returns 0 when already trusted, -1 while a cooldown
+   * The device asks for `want` (D52: Charts or Trusted): pending for trustPendingMs. Returns 0 when it already has
+   * that level or more (the server lowers it when it asked for less: lowering never needs Allow), -1 while a cooldown
    * runs (`*waitMs` = what is left; busv2-review S3), else the device's check number: drawn at its first request and
-   * the same for the rest of its session, so asking again never re-rolls it (S3).
+   * the same for the rest of its session, so asking again never re-rolls it (S3). Asking again while pending changes
+   * the scope (the same number).
    */
-  int requestTrust(Device &d, std::int64_t *waitMs = nullptr);
+  int requestTrust(Device &d, std::int64_t *waitMs = nullptr, Tier want = Tier::Trusted);
   /** The device (or "Make control" at the Mac) drops full access; a pending request ends too (no cooldown). */
   void dropTrust(Device &d);
+  /**
+   * D52: lower `d` to `to` (only ever down: "Make charts" from full access, the device's own request for less); a
+   * pending request ends. Returns true when the tier changed.
+   */
+  bool lower(Device &d, Tier to);
   /**
    * Settings › Remote › Allow: raises a pending, unexpired request to trusted, only when `check` is the number the
    * card showed (busv2-review S2: a stale or swapped card can't approve another device) and no other Allow or Not now
    * was decided in the last decisionGapMs (a double click on a card that re-rendered). The only way to trust a device.
    */
   bool allow(std::string_view id, int check);
+  /**
+   * D52: allow with the level granted (`grant`: at most what the request asks; nullopt = as asked) and the approver
+   * (nullptr = the Mac). A phone approver grants at most its own tier, never to itself; the device's trust then ends
+   * when the approver's would (trustedSince is the approver's: approving a second device never resets the clock) and
+   * it records approvedBy. The same check-number and decisionGapMs rules as allow().
+   */
+  Decision decide(std::string_view id, int check, std::optional<Tier> grant, const Device *approver);
+  /**
+   * D52: devices `approver` allowed that are above control (Remove / Make control of the approver, or it lowering
+   * itself, ends what it granted: a stolen phone removed takes its admissions with it). They drop to control.
+   */
+  std::vector<std::string> dropApprovedBy(std::string_view approver);
   /** Settings › Remote › Not now: ends the request; the device may ask again after a cooldown (S3). */
   bool deny(std::string_view id);
   /** "Make control" from the Mac. */
   bool setControl(std::string_view id);
+  /** D52: "Make charts" from the Mac (lowering from full access only; raising needs a request and Allow). */
+  bool setCharts(std::string_view id);
   /** Remove one device: returns its token (the server unpairs it), or "" when unknown. */
   std::string remove(std::string_view id);
   /** Drop devices whose token is gone (Forget all, the 9th phone evicting one). */
@@ -247,7 +306,10 @@ class Registry {
   std::optional<Pending> pending() const;
   /** busv2-review S2: every pending request, earliest expiry first, with its address (Settings lists them all). */
   std::vector<Pending> pendingAll() const;
-  /** [{"id","name","tier","address","check":n|null,"pendingSec":n}] for Settings. */
+  /**
+   * [{"id","name","tier","address","check":n|null,"pendingSec":n,…,"scope":"charts"|"full"|null,"approvedBy":id|null}]
+   * for Settings.
+   */
   std::string devicesJson() const;
   std::size_t size() const { return devices_.size(); }
   /** Changes whenever Settings should refresh. */

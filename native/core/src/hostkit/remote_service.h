@@ -90,6 +90,13 @@ class Service {
    * when this one closed it. Bumps infoVersion() when it closes.
    */
   bool noteRemove();
+  /**
+   * D52: a full-access phone's New code (Ryan 2026-11-29): a new code and an open window, like the Mac's, but it never
+   * reopens a window that kRemovesToClose Removes closed (only the Mac's New code does: the two-Removes rule still
+   * applies), ends no brute-force pause and leaves the Remove count as it is. false = refused (closed by Removes, or
+   * paused). Bumps infoVersion().
+   */
+  bool newCodeFromPhone();
   /** ms left in the pairing window, 0 = closed. */
   std::int64_t pairingMs() const;
   /**
@@ -203,6 +210,7 @@ class Service {
   std::int64_t lastFailure_ = 0;
   std::int64_t pairingUntil_ = 0;
   int removesInRow_ = 0;  // Removes since the last successful pairing / New code / switch on (kRemovesToClose)
+  bool closedByRemoves_ = false;  // D52: the window was closed by kRemovesToClose Removes (the Mac's New code reopens)
   std::int64_t pausedUntil_ = 0;
   std::vector<Token> tokens_;
   std::uint64_t nextTokenId_ = 1;

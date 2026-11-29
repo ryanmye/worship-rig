@@ -3,18 +3,30 @@
 // uses it to fail fast). Pure: no DOM, no store instance. The native server stamps each message's tier; nothing here
 // reads a tier from a message.
 //
-// Tiers: 'control' = code pairing (D34's set: page commands only; under Lock only PANIC); 'trusted' = Allow at the Mac
-// (edits, helpers and controller actions, also under Lock). Mac-only (R9): every DEVICE_LOCAL_SETTINGS key, nav
+// Tiers: 'control' = code pairing (D34's set: page commands only; under Lock only PANIC); 'charts' (D52, "Charts &
+// notes") = Control plus chord charts (setChart, `set songs.<id>.chart`) and song notes (`set songs.<id>.notes`), and
+// under Lock Control again; 'trusted' = Allow at the Mac or by a full-access phone (edits, helpers and controller
+// actions, also under Lock). Mac-only (R9): every DEVICE_LOCAL_SETTINGS key, nav
 // settings (only through actions), settings.view (each device's own), MIDI Learn, keyboards, imports, backups, folders.
 // Settings are an allowlist (SETTINGS_WRITABLE), so no DEVICE_LOCAL_SETTINGS key can pass at any tier (tested against
 // store.js's list).
 
-/** @type {ReadonlyArray<'control'|'trusted'>} */
-export const TIERS = Object.freeze(['control', 'trusted']);
+/** @type {ReadonlyArray<'control'|'charts'|'trusted'>} in rank order (each can do what the ones before it can) */
+export const TIERS = Object.freeze(['control', 'charts', 'trusted']);
+/**
+ * A tier's rank (TIERS order); -1 for anything else.
+ * @param {string} tier
+ * @returns {number}
+ */
+export const tierRank = (tier) => TIERS.indexOf(tier);
 
-/** Ack errors (REMOTE-FULL §4.7). */
+/**
+ * Ack errors (REMOTE-FULL §4.7). D52: 'wrong-pick' (a phone's Allow named another number: the request ended as Not
+ * now) and 'not-allowed' (phone approval off at the Mac, a phone-approved approver, self or above its level, New code
+ * while two Removes keep pairing closed).
+ */
 export const ERRORS = Object.freeze(['not-trusted', 'locked', 'invalid', 'mac-only', 'rate-limited', 'too-large',
-  'failed']);
+  'failed', 'wrong-pick', 'not-allowed']);
 
 /**
  * The page commands (D34, as the basic page sends them) → bus v1 commands. droneOn / droneOff set, never flip
@@ -281,6 +293,9 @@ export const ACTIONS = Object.freeze({
   'scenes.adjust': { args: ['str', 'any'] },
   'scenes.take': { args: ['str', 'any'] },
   revert: { args: [] },
+  // D52: the chooser's "Show new chart": write the held chart of the playing song now (full access only; the
+  // charts level never sends act)
+  applyPendingChart: { args: ['id'], ret: 'bool' },
 });
 
 const RET_ID_RE = /^[A-Za-z0-9_:#.-]{1,96}$/;
@@ -355,16 +370,42 @@ export function checkArgs(row, args) {
  */
 export const GETS_BY_TIER = Object.freeze({
   control: Object.freeze(['snapshot']),
-  trusted: Object.freeze(['snapshot', 'packs', 'bankSong', 'baseline']), // round 2 S2-3: the Revert song
+  // D52: the held copy of the playing song's chart (remote-host's pending chart), for the Mac chip's peek on a remote
+  charts: Object.freeze(['snapshot', 'pendingChart']),
+  trusted: Object.freeze(['snapshot', 'packs', 'bankSong', 'baseline', 'pendingChart']), // S2-3: the Revert song
 });
 /** Every `get` there is (the trusted list). */
 export const GETS = GETS_BY_TIER.trusted;
 
-/** Message types per tier (the native server checks the same first, REMOTE-FULL §4.7). */
+/**
+ * Message types per tier (the native server checks the same first, REMOTE-FULL §4.7). D52: `allow` / `deny` /
+ * `newCode` (a full-access phone answering requests) are the native server's own and never reach remote-host.
+ */
 export const TIER_TYPES = Object.freeze({
   control: Object.freeze(['hello', 'cmd', 'get', 'trust', 'sub']),
+  charts: Object.freeze(['hello', 'cmd', 'get', 'trust', 'sub', 'op']),
   trusted: Object.freeze(['hello', 'cmd', 'get', 'trust', 'sub', 'op', 'act']),
 });
+
+/** D52: the helpers the charts level may run (as remote_v2.cpp chartsOp). */
+export const CHARTS_HELPERS = Object.freeze(['setChart']);
+/** D52: the song fields the charts level may `set` (written whole: `songs.<id>.<field>`, nothing deeper). */
+export const CHARTS_FIELDS = Object.freeze(['chart', 'notes']);
+const CHARTS_PATH_RE = /^songs\.([A-Za-z0-9_:-]+)\.(chart|notes)$/;
+
+/**
+ * D52: may the charts level run this op? `set` of `songs.<id>.chart` / `songs.<id>.notes` exactly, or setChart
+ * (remote_v2.cpp chartsOp; a node test runs both on the same cases).
+ * @param {{op?:string, path?:string}} msg
+ * @returns {boolean}
+ */
+export function chartsOp(msg) {
+  if (!isObj(msg)) return false;
+  if (CHARTS_HELPERS.includes(msg.op)) return true;
+  if (msg.op !== 'set' || typeof msg.path !== 'string' || msg.path.length > PATH_MAX) return false;
+  const m = CHARTS_PATH_RE.exec(msg.path);
+  return !!m && !RESERVED.has(m[1]);
+}
 
 /**
  * The first reason a message from a device of `tier` is refused, before its content is looked at (null = go on).
@@ -384,7 +425,12 @@ export function tierError(tier, msg, mac = {}) {
   if (!TIER_TYPES[tier].includes(msg.t)) {
     return TIER_TYPES.trusted.includes(msg.t) ? 'not-trusted' : 'invalid';
   }
-  if (tier === 'control' && msg.t === 'cmd' && mac.locked && msg.cmd !== 'panic') return 'locked';
+  if (tier !== 'trusted' && msg.t === 'cmd' && mac.locked && msg.cmd !== 'panic') return 'locked';
+  // D52: the charts level writes charts and notes only; under Lock it is Control (PANIC only)
+  if (tier === 'charts' && msg.t === 'op') {
+    if (!chartsOp(msg)) return 'not-trusted';
+    if (mac.locked) return 'locked';
+  }
   if (msg.t === 'get' && !GETS_BY_TIER[tier].includes(msg.what)) {
     return GETS.includes(msg.what) ? 'not-trusted' : 'invalid';
   }

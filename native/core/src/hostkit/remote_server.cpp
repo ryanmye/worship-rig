@@ -172,6 +172,7 @@ struct Server::Client {
   bool waiting = false;    // waits for a snapshot from the page
   v2::Sub sub;
   bool trusted = false;    // N8: the device's tier as this socket last heard it (welcome, tier): the spectrum gate
+  std::string reqKey;      // D52: the pending-request list this socket was last sent ("" = none / not an approver)
   std::string pendingM;    // the newest meter message, held while more than kMeterQueue bytes are queued
   std::size_t outCap = 0;  // 0 = kMaxOut; raised while a snapshot is queued
   // busv2-review B2.1: a base the device's snap bucket can't pay for yet: retried each turn until it can
@@ -499,11 +500,17 @@ std::string Server::infoJson() {
   j += "],\"url\":" + (url.empty() ? std::string("null") : quote(url));
   if (v2On_.load()) {  // bus v2 (D49): the devices and a pending Allow request; absent while v2 is off
     std::lock_guard<std::mutex> g(mu_);
-    j += ",\"v2\":true,\"devices\":" + registry_.devicesJson() + ",\"pending\":";
+    j += ",\"v2\":true,\"devices\":" + registry_.devicesJson();
     auto card = [](const v2::Pending &p) {
+      // D52: the scope asked for and the server's three picks (Settings' 'pick' variant may show these)
       return "{\"device\":" + quote(p.device) + ",\"name\":" + quote(p.name) + ",\"address\":" + quote(p.address)
-             + ",\"check\":" + std::to_string(p.check) + ",\"sec\":" + std::to_string((p.msLeft + 999) / 1000) + "}";
+             + ",\"check\":" + std::to_string(p.check) + ",\"sec\":" + std::to_string((p.msLeft + 999) / 1000)
+             + ",\"scope\":\"" + v2::scopeName(p.want) + "\",\"picks\":[" + std::to_string(p.picks[0]) + ","
+             + std::to_string(p.picks[1]) + "," + std::to_string(p.picks[2]) + "]}";
     };
+    // D52: the "Phones can approve" switch and the last phone approval (Settings toasts "Allowed by …" when n moves)
+    j += std::string(",\"phonesCanApprove\":") + (phonesApprove_.load() ? "true" : "false")
+         + ",\"lastApproval\":" + lastApproval_ + ",\"pending\":";
     const auto all = registry_.pendingAll();
     j += all.empty() ? std::string("null") : card(all.front());
     j += ",\"requests\":[";  // busv2-review S2: Settings lists every request (with its address), not one card
@@ -605,6 +612,7 @@ void Server::loopOnce() {
     }
     dropStaleTokens();
     pushViews();
+    if (v2On_.load()) v2PushRequests();  // D52: the request list for phones that may approve
     // timeouts
     const std::int64_t t = nowMs();
     if (v2On_.load()) {
@@ -1527,8 +1535,14 @@ void Server::setScreenLocked(bool on) {
 }
 
 std::size_t Server::v2MaxFor(v2::Tier t) const {
-  return t == v2::Tier::Trusted ? v2lim_.trustedMessageMax : v2lim_.controlMessageMax;
+  // D52: the charts level sends whole charts (≤ ~200 KB), as full access does
+  return t != v2::Tier::Control ? v2lim_.trustedMessageMax : v2lim_.controlMessageMax;
 }
+
+namespace {
+/** {"t":"tier","tier":"<name>"} (the sockets of a device whose tier changed). */
+std::string tierMsg(v2::Tier t) { return std::string("{\"t\":\"tier\",\"tier\":\"") + v2::tierName(t) + "\"}"; }
+}  // namespace
 
 /** `from` for the page: built here from the registry, never from anything the device sent (R2). */
 std::string Server::v2From(const v2::Device &d, std::uint64_t session) const {
@@ -1613,13 +1627,16 @@ bool Server::replyV2(const std::string &device, std::string_view json) {
   return true;
 }
 
-bool Server::allowDevice(const std::string &device, int check) {
+bool Server::allowDevice(const std::string &device, int check) { return allowDeviceAs(device, check, std::nullopt); }
+
+bool Server::allowDeviceAs(const std::string &device, int check, std::optional<v2::Tier> grant) {
   bool ok;
   {
     std::lock_guard<std::mutex> g(mu_);
-    ok = registry_.allow(device, check);
+    ok = registry_.decide(device, check, grant, nullptr) == v2::Decision::Allowed;
     if (ok) {
-      outbox_.push_back({OutItem::Tier, device, "{\"t\":\"tier\",\"tier\":\"trusted\"}", 0, v2::Tier::Trusted, {}});
+      const v2::Tier t = registry_.byId(device)->tier;
+      outbox_.push_back({OutItem::Tier, device, tierMsg(t), 0, t, {}});
     }
   }
   if (ok) {
@@ -1627,6 +1644,35 @@ bool Server::allowDevice(const std::string &device, int check) {
     notifyInfo();
   }
   return ok;
+}
+
+bool Server::setDeviceCharts(const std::string &device) {
+  bool ok;
+  {
+    std::lock_guard<std::mutex> g(mu_);
+    ok = registry_.setCharts(device);
+    if (ok) {
+      outbox_.push_back({OutItem::Tier, device, tierMsg(v2::Tier::Charts), 0, v2::Tier::Charts, {}});
+      dropApprovedBy(device);  // D52: a lowered approver's admissions end with its full access
+    }
+  }
+  if (ok) {
+    wake();
+    notifyInfo();
+  }
+  return ok;
+}
+
+void Server::setPhonesCanApprove(bool on) {
+  if (phonesApprove_.exchange(on) == on) return;
+  wake();  // v2PushRequests: approving sockets get the list, or an empty one
+  notifyInfo();
+}
+
+void Server::dropApprovedBy(const std::string &approver) {
+  for (const std::string &id : registry_.dropApprovedBy(approver)) {
+    outbox_.push_back({OutItem::Tier, id, tierMsg(v2::Tier::Control), 0, v2::Tier::Control, {}});
+  }
 }
 
 std::optional<v2::Tier> Server::deviceTier(const std::string &device) {
@@ -1657,7 +1703,10 @@ bool Server::setDeviceControl(const std::string &device) {
     ok = registry_.setControl(device);
     // S6: queued messages are not dropped here: they go out stamped control at hand-out, so the page answers them
     // 'not-trusted'; remote-host's tierOf covers those already handed out
-    if (ok) outbox_.push_back({OutItem::Tier, device, "{\"t\":\"tier\",\"tier\":\"control\"}", 0, {}, {}});
+    if (ok) {
+      outbox_.push_back({OutItem::Tier, device, tierMsg(v2::Tier::Control), 0, v2::Tier::Control, {}});
+      dropApprovedBy(device);  // D52: what it allowed from its phone ends too
+    }
   }
   if (ok) {
     wake();
@@ -1677,6 +1726,7 @@ bool Server::removeDevice(const std::string &device) {
       noteEnded(tok, "removed");  // busv2-review S5: the token sweep sends bye "removed", then closes 4001
       purgePending(device);     // S6: nothing it sent runs after this
       svc_.noteRemove();        // Ryan 2026-11-29: two Removes in a row close the window until New code
+      dropApprovedBy(device);   // D52: a removed (stolen?) phone's admissions drop to control
     }
   }
   if (ok) {
@@ -1697,6 +1747,7 @@ bool Server::removePairing(const std::string &pairingId) {
         const std::string id = d->id;
         registry_.remove(id);
         purgePending(id);
+        dropApprovedBy(id);  // D52
       }
       noteEnded(tok, "removed");  // S5: the sweep tells a v2 socket why; a v1 socket gets 4001 as before
       svc_.noteRemove();          // Ryan 2026-11-29: counts with removeDevice (kRemovesToClose in a row)
@@ -1920,7 +1971,8 @@ std::string trustJson(const v2::Device &d, std::int64_t now, const char *error, 
   std::string j = "{\"t\":\"trust\",\"pending\":";
   if (d.pending(now)) {
     j += "true,\"check\":" + std::to_string(d.check)
-         + ",\"sec\":" + std::to_string((d.pendingUntil - now + 999) / 1000);
+         + ",\"sec\":" + std::to_string((d.pendingUntil - now + 999) / 1000) + ",\"scope\":\"" + v2::scopeName(d.want)
+         + "\"";
   } else {
     j += "false";
   }
@@ -1940,6 +1992,7 @@ void Server::v2Message(Client &c, const std::string &payload) {
     std::lock_guard<std::mutex> g(mu_);
     // S1: tokenValid, not hasToken: v2 traffic keeps the token recently used (pair eviction is LRU)
     v2::Device *d = svc_.tokenValid(c.token) ? registry_.byToken(c.token) : nullptr;
+    const std::int64_t prevSeen = d ? d->lastSeen : 0;  // D52: an approver must have been heard from just before
     if (d) registry_.seen(*d);  // round 5 N5-4: any message (the page pings every 10 s) keeps trust alive
     const v2::V2Limits &L = v2lim_;
     const std::int64_t now = nowMs();
@@ -1991,16 +2044,34 @@ void Server::v2Message(Client &c, const std::string &payload) {
             sends.push_back(trustJson(*d, now, "rate-limited", 0));
             break;
           }
-          if (m.want) {
+          // D52: the scope asked for ("charts" | "full"; absent = full, as before)
+          const v2::Tier want = *v2::scopeTier(m.scope);
+          if (m.want && want < d->tier) {
+            // asking for less than it has lowers it at once (lowering never needs Allow); its admissions end
+            registry_.lower(*d, want);
+            outbox_.push_back({OutItem::Tier, d->id, tierMsg(want), 0, want, {}});
+            dropApprovedBy(d->id);
+          } else if (m.want) {
             std::int64_t wait = 0;
-            const int check = registry_.requestTrust(*d, &wait);
-            if (check == 0) sends.push_back("{\"t\":\"tier\",\"tier\":\"trusted\"}");
+            const int check = registry_.requestTrust(*d, &wait, want);
+            if (check == 0) sends.push_back(tierMsg(d->tier));
             else if (check < 0) sends.push_back(trustJson(*d, now, "wait", wait));  // S3: after Not now / expiry
             else sends.push_back(trustJson(*d, now, nullptr, 0));
           } else {
             registry_.dropTrust(*d);  // "Drop full access" on the device: every socket of it goes back to control
-            outbox_.push_back({OutItem::Tier, d->id, "{\"t\":\"tier\",\"tier\":\"control\"}", 0, v2::Tier::Control,
-                               {}});
+            outbox_.push_back({OutItem::Tier, d->id, tierMsg(v2::Tier::Control), 0, v2::Tier::Control, {}});
+            dropApprovedBy(d->id);
+          }
+          break;
+        }
+        case v2::Kind::Allow:  // D52: a full-access phone answers a request / asks for New code
+        case v2::Kind::Deny:
+        case v2::Kind::NewCode: {
+          std::string ret;
+          ackErr = phoneDecision(c, *d, m, prevSeen, &ret);
+          if (ackErr.empty() && !m.id.empty()) {
+            sends.push_back("{\"t\":\"ack\",\"id\":" + quote(m.id) + ",\"ok\":true"
+                            + (ret.empty() ? std::string() : ",\"ret\":" + ret) + "}");
           }
           break;
         }
@@ -2072,6 +2143,93 @@ void Server::v2Message(Client &c, const std::string &payload) {
   if (subs) v2UpdateSubs();
   if (base && !v2Base(c, m.kind == v2::Kind::Hello ? m.have : std::nullopt, !getSnap)) {
     v2Ack(c, m.id, "rate-limited");  // get snapshot is refused at once; a hello waits for the bucket instead
+  }
+}
+
+std::string Server::phoneDecision(Client &c, v2::Device &d, const v2::Message &m, std::int64_t prevSeen,
+                                  std::string *ret) {
+  const v2::V2Limits &L = v2lim_;
+  const std::int64_t now = nowMs();
+  // D52 (REMOTE-FULL "Charts & notes level and phone approval", the security analysis): the Mac's switch; never a
+  // device a phone allowed (no chains: one stolen token admits at most approvalsPerHour devices, none of which can
+  // admit more); an approver heard from within approveSeenMs before this message (not a tab woken in a bag)
+  if (!phonesApprove_.load()) return "not-allowed";
+  if (!d.approvedBy.empty()) return "not-allowed";
+  if (L.approveSeenMs > 0 && now - prevSeen > L.approveSeenMs) return "not-allowed";
+  if (m.kind != v2::Kind::NewCode) {
+    if (m.device == d.id) return "not-allowed";  // never itself
+    const v2::Device *t = registry_.byId(m.device);
+    if (!t || !t->pending(now)) return "invalid";
+  }
+  if (!registry_.take(d.approvals, L.approvalsPerHour / 3600.0, L.approvalsPerHour)) return "rate-limited";
+  if (m.kind == v2::Kind::NewCode) {
+    if (!svc_.newCodeFromPhone()) return "not-allowed";  // closed by two Removes (the Mac's New code), or paused
+    const std::string code = svc_.code();
+    // to this phone only: the address it reached the Mac at (Host, checked against DNS rebinding) is one it can share
+    *ret = "{\"code\":" + quote(code) + ",\"url\":" + quote("http://" + c.host + "/#p=" + code)
+           + ",\"sec\":" + std::to_string((svc_.pairingMs() + 999) / 1000) + "}";
+    return "";
+  }
+  if (m.kind == v2::Kind::Deny) {
+    if (!registry_.deny(m.device)) return "invalid";
+    outbox_.push_back({OutItem::TrustEnded, m.device, "{\"t\":\"trust\",\"pending\":false}", 0, {}, {}});
+    return "";
+  }
+  const std::optional<v2::Tier> grant = m.scope.empty() ? std::nullopt : v2::scopeTier(m.scope);
+  switch (registry_.decide(m.device, m.check, grant, &d)) {
+    case v2::Decision::Allowed: {
+      v2::Device *t = registry_.byId(m.device);
+      outbox_.push_back({OutItem::Tier, t->id, tierMsg(t->tier), 0, t->tier, {}});
+      // Settings' toast "Allowed by <device>" (its n moves) and the device row's approvedBy
+      lastApproval_ = "{\"n\":" + std::to_string(++approvalSeq_) + ",\"device\":" + quote(t->id)
+                      + ",\"name\":" + quote(t->name) + ",\"tier\":\"" + v2::tierName(t->tier) + "\",\"by\":"
+                      + quote(d.id) + ",\"byName\":" + quote(d.name) + "}";
+      return "";
+    }
+    case v2::Decision::WrongPick:  // as the Mac's pick variant: a wrong pick is Not now (a cooldown starts)
+      registry_.deny(m.device);
+      outbox_.push_back({OutItem::TrustEnded, m.device, "{\"t\":\"trust\",\"pending\":false}", 0, {}, {}});
+      return "wrong-pick";
+    case v2::Decision::TooSoon:
+      return "rate-limited";
+    case v2::Decision::OverTier:
+      return "not-allowed";
+    default:
+      return "invalid";
+  }
+}
+
+void Server::v2PushRequests() {
+  std::string key, list;
+  bool on;
+  {
+    std::lock_guard<std::mutex> g(mu_);
+    on = phonesApprove_.load();
+    if (on) {
+      const auto all = registry_.pendingAll();
+      list = "[";
+      for (std::size_t i = 0; i < all.size(); ++i) {
+        const v2::Pending &p = all[i];
+        const std::string picks = std::to_string(p.picks[0]) + "," + std::to_string(p.picks[1]) + ","
+                                  + std::to_string(p.picks[2]);
+        // never the check itself: which of the three it is stays with the requesting device's screen
+        list += std::string(i ? "," : "") + "{\"device\":" + quote(p.device) + ",\"name\":" + quote(p.name)
+                + ",\"address\":" + quote(p.address) + ",\"scope\":\"" + v2::scopeName(p.want) + "\",\"picks\":["
+                + picks + "],\"sec\":" + std::to_string((p.msLeft + 999) / 1000) + "}";
+        key += p.device + ":" + picks + ":" + v2::scopeName(p.want) + ";";
+      }
+      list += "]";
+    }
+    for (auto &cp : clients_) {
+      Client &c = *cp;
+      if (!c.v2 || c.dead || c.closing) continue;
+      const v2::Device *d = registry_.byId(c.device);
+      const bool approver = on && d && d->tier == v2::Tier::Trusted && d->approvedBy.empty();
+      const std::string want = approver && !key.empty() ? key : std::string();
+      if (want == c.reqKey) continue;
+      c.reqKey = want;
+      wsSend(c, "{\"t\":\"requests\",\"list\":" + (want.empty() ? std::string("[]") : list) + "}");
+    }
   }
 }
 
