@@ -137,7 +137,7 @@ export async function touch3SettingsTests(x) {
         assert.deepEqual(after.adjust, before.adjust, 'Shape untouched');
         assert.deepEqual(after.balance, before.balance, 'Key balance untouched');
         assert.match(await page.textContent(`${row} .st-kb-sum`),
-          /Own curve · Roland FP-10 start · shaped · key balance/);
+          /Own curve · from Roland FP-10 · shaped · key balance/);
         assert.match(await page.textContent(`${row} [data-testid="cal-status"]`), /Starts from the Roland FP-10 curve/);
         assert.equal(await page.inputValue(`${row} [data-testid="cal-text"]`),
           'Velocity = [0, 15, 30, 50, 70, 90, 127; 0, 27, 47, 62, 75, 90, 127]');

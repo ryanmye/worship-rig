@@ -508,7 +508,9 @@ async function runMode(mode, browser) {
         await until(() => !!window.__rig.store.get().settings.keyboards?.['@computer']?.velocity);
         assert.deepEqual(await curveOf(), { in: [0, 1, 18, 32, 50, 108, 127], out: [0, 0, 30, 57, 84, 127, 127] });
         assert.equal(await page.inputValue(`${row} [data-testid="cal-text"]`), FP10);
-        await until((r) => /Own curve · 7 points/.test(document.querySelector(`${r} .st-kb-sum`).textContent), row);
+        // TOUCH3 (D51): this community curve is a starter curve of the table, so the summary names its model
+        await until((r) => /Own curve · from Roland FP-10 \(second curve\)/
+          .test(document.querySelector(`${r} .st-kb-sum`).textContent), row);
         assert.equal(await page.locator(`${row} .st-cal-pt`).count(), 7);
         // played notes reach the engine with the calibrated velocity, on the linear curve (no {touch}); 1 is silent
         const calls = await ev(() => {

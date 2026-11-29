@@ -156,7 +156,7 @@ export function mountKeyboards({ store, controller, midi, listen, toast = () => 
         // TOUCH3 (D51): a starter curve says whose model it is
         const model = e.velocity && !lib && !p ? modelOfCurve(e.velocity) : null;
         const base = fixed !== null ? `Fixed ${fixed}` : e.velocity ? `Own curve · ${lib ? `“${lib.name}”` : p
-          ? CAL_PRESET_LABELS[p] : model ? `${model.name} start` : `${e.velocity.in.length} points`}`
+          ? CAL_PRESET_LABELS[p] : model ? `from ${model.name}` : `${e.velocity.in.length} points`}`
           + `${adj && !lib ? ' · shaped' : ''}`
           : t ? `Own touch · ${touchWord(t)}` : 'Standard touch';
         setText(summary, `${base}${bal ? ' · key balance' : ''}`);
