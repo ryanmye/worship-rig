@@ -92,8 +92,10 @@ try {
   for (const f of shippedFromBuild) if (f !== 'build') check(`packaged: ${f}`, has(f));
   // v11-importer: the in-app GarageBand importer's worker and the .exs modules it imports are the one part of tools/
   // that ships (code only: no fixtures, writer, validator or CLI)
+  // (N6a: + the injected-fs core, its path helper and its Node adapter)
   const shippedFromTools = new Set(['tools', 'tools/exs', ...['importer', 'import-worker', 'parser', 'layout',
-    'mapping', 'sample-index', 'convert', 'wav'].map((n) => `tools/exs/${n}.mjs`)]);
+    'mapping', 'sample-index', 'convert', 'wav', 'core', 'posix-path', 'node-adapter']
+    .map((n) => `tools/exs/${n}.mjs`)]);
   for (const f of shippedFromTools) if (f.endsWith('.mjs')) check(`packaged: ${f}`, has(f));
   check('packaged: importer-host.js', has('importer-host.js'));
   const leaked = [...list].filter((p) => !shippedFromBuild.has(p) && !shippedFromTools.has(p)).filter((p) => /^(test|tools|audition|reviews|dist|build)(\/|$)/.test(p) || /^node_modules\/(electron|electron-builder|playwright)(\/|$)/.test(p) || /^(SPEC|REVIEW|VERIFY|CONTRACT_CHANGES)\.md$/.test(p));

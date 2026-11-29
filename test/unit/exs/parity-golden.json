@@ -1,0 +1,4275 @@
+{
+ "base": "43620c13",
+ "scenarios": {
+  "scan": {
+   "first": {
+    "roots": [
+     {
+      "path": "<T>/lib",
+      "exists": true
+     }
+    ],
+    "encoder": {
+     "encoder": "ffmpeg",
+     "format": "mp3",
+     "ffmpeg": true,
+     "afconvert": false,
+     "error": null
+    },
+    "out": "<T>/My Samples",
+    "instruments": [
+     {
+      "exsPath": "<T>/lib/Sampler Instruments/Test Grand Piano.exs",
+      "name": "Test Grand Piano",
+      "id": "test-grand-piano",
+      "origin": "EXS",
+      "category": "piano",
+      "source": "EXS Sampler Instruments/Test Grand Piano.exs",
+      "zones": 31,
+      "layers": 3,
+      "notes": 27,
+      "found": 27,
+      "needed": 27,
+      "sourceBytes": 477468,
+      "estBytes": 540000,
+      "consolidated": false,
+      "installed": false
+     },
+     {
+      "exsPath": "<T>/lib/Sampler Instruments/Test Strings Ensemble.exs",
+      "name": "Test Strings Ensemble",
+      "id": "test-strings-ensemble",
+      "origin": "EXS",
+      "category": "strings",
+      "source": "EXS Sampler Instruments/Test Strings Ensemble.exs",
+      "zones": 7,
+      "layers": 1,
+      "notes": 7,
+      "found": 7,
+      "needed": 7,
+      "sourceBytes": 247268,
+      "estBytes": 260000,
+      "consolidated": false,
+      "installed": false
+     }
+    ],
+    "parseErrors": 1,
+    "truncated": false
+   },
+   "again": {
+    "roots": [
+     {
+      "path": "<T>/lib",
+      "exists": true
+     }
+    ],
+    "encoder": {
+     "encoder": "ffmpeg",
+     "format": "mp3",
+     "ffmpeg": true,
+     "afconvert": false,
+     "error": null
+    },
+    "out": "<T>/My Samples",
+    "instruments": [
+     {
+      "exsPath": "<T>/lib/Sampler Instruments/Test Grand Piano.exs",
+      "name": "Test Grand Piano",
+      "id": "test-grand-piano",
+      "origin": "EXS",
+      "category": "piano",
+      "source": "EXS Sampler Instruments/Test Grand Piano.exs",
+      "zones": 31,
+      "layers": 3,
+      "notes": 27,
+      "found": 27,
+      "needed": 27,
+      "sourceBytes": 477468,
+      "estBytes": 540000,
+      "consolidated": false,
+      "installed": false
+     },
+     {
+      "exsPath": "<T>/lib/Sampler Instruments/Test Strings Ensemble.exs",
+      "name": "Test Strings Ensemble",
+      "id": "test-strings-ensemble",
+      "origin": "EXS",
+      "category": "strings",
+      "source": "EXS Sampler Instruments/Test Strings Ensemble.exs",
+      "zones": 7,
+      "layers": 1,
+      "notes": 7,
+      "found": 7,
+      "needed": 7,
+      "sourceBytes": 247268,
+      "estBytes": 260000,
+      "consolidated": false,
+      "installed": false
+     }
+    ],
+    "parseErrors": 1,
+    "truncated": false
+   },
+   "noLib": {
+    "roots": [
+     {
+      "path": "<T>/nope",
+      "exists": false
+     }
+    ],
+    "encoder": {
+     "encoder": "ffmpeg",
+     "format": "mp3",
+     "ffmpeg": true,
+     "afconvert": false,
+     "error": null
+    },
+    "out": "<T>/My Samples",
+    "instruments": [],
+    "parseErrors": 0,
+    "truncated": false
+   },
+   "noEnc": {
+    "roots": [
+     {
+      "path": "<T>/lib",
+      "exists": true
+     }
+    ],
+    "encoder": {
+     "encoder": null,
+     "format": null,
+     "ffmpeg": false,
+     "afconvert": false,
+     "error": "no-encoder"
+    },
+    "out": "<T>/My Samples",
+    "instruments": [
+     {
+      "exsPath": "<T>/lib/Sampler Instruments/Test Grand Piano.exs",
+      "name": "Test Grand Piano",
+      "id": "test-grand-piano",
+      "origin": "EXS",
+      "category": "piano",
+      "source": "EXS Sampler Instruments/Test Grand Piano.exs",
+      "zones": 31,
+      "layers": 3,
+      "notes": 27,
+      "found": 27,
+      "needed": 27,
+      "sourceBytes": 477468,
+      "estBytes": 540000,
+      "consolidated": false,
+      "installed": false
+     },
+     {
+      "exsPath": "<T>/lib/Sampler Instruments/Test Strings Ensemble.exs",
+      "name": "Test Strings Ensemble",
+      "id": "test-strings-ensemble",
+      "origin": "EXS",
+      "category": "strings",
+      "source": "EXS Sampler Instruments/Test Strings Ensemble.exs",
+      "zones": 7,
+      "layers": 1,
+      "notes": 7,
+      "found": 7,
+      "needed": 7,
+      "sourceBytes": 247268,
+      "estBytes": 260000,
+      "consolidated": false,
+      "installed": false
+     }
+    ],
+    "parseErrors": 1,
+    "truncated": false
+   },
+   "logs": [
+    "indexing audio files under 1 folder(s)…"
+   ],
+   "cache": {
+    "version": 2,
+    "builtAt": "<t>",
+    "roots": [
+     {
+      "root": "<T>/lib",
+      "mtimeMs": "<m>"
+     }
+    ],
+    "count": 38,
+    "files": {
+     "str 43.caf": [
+      "<T>/lib/EXS Factory Samples/Test Strings/Str 43.caf"
+     ],
+     "str 49.caf": [
+      "<T>/lib/EXS Factory Samples/Test Strings/Str 49.caf"
+     ],
+     "str 55.caf": [
+      "<T>/lib/EXS Factory Samples/Test Strings/Str 55.caf"
+     ],
+     "str 61.caf": [
+      "<T>/lib/EXS Factory Samples/Test Strings/Str 61.caf"
+     ],
+     "str 67.caf": [
+      "<T>/lib/EXS Factory Samples/Test Strings/Str 67.caf"
+     ],
+     "str 73.caf": [
+      "<T>/lib/EXS Factory Samples/Test Strings/Str 73.caf"
+     ],
+     "str 79.caf": [
+      "<T>/lib/EXS Factory Samples/Test Strings/Str 79.caf"
+     ],
+     "tp 48 v1.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 48 v1.wav"
+     ],
+     "tp 48 v2.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 48 v2.wav"
+     ],
+     "tp 48 v3.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 48 v3.wav"
+     ],
+     "tp 51 v1.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 51 v1.wav"
+     ],
+     "tp 51 v2.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 51 v2.wav"
+     ],
+     "tp 51 v3.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 51 v3.wav"
+     ],
+     "tp 54 v1.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 54 v1.wav"
+     ],
+     "tp 54 v2.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 54 v2.wav"
+     ],
+     "tp 54 v3.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 54 v3.wav"
+     ],
+     "tp 57 v1.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 57 v1.wav"
+     ],
+     "tp 57 v2.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 57 v2.wav"
+     ],
+     "tp 57 v3.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 57 v3.wav"
+     ],
+     "tp 60 v1.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 60 v1.wav"
+     ],
+     "tp 60 v2 rr2.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 60 v2 rr2.wav"
+     ],
+     "tp 60 v2.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 60 v2.wav"
+     ],
+     "tp 60 v3.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 60 v3.wav"
+     ],
+     "tp 63 v1.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 63 v1.wav"
+     ],
+     "tp 63 v2.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 63 v2.wav"
+     ],
+     "tp 63 v3.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 63 v3.wav"
+     ],
+     "tp 66 v1.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 66 v1.wav"
+     ],
+     "tp 66 v2.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 66 v2.wav"
+     ],
+     "tp 66 v3.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 66 v3.wav"
+     ],
+     "tp 69 v1.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 69 v1.wav"
+     ],
+     "tp 69 v2.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 69 v2.wav"
+     ],
+     "tp 69 v3.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 69 v3.wav"
+     ],
+     "tp 72 v1.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 72 v1.wav"
+     ],
+     "tp 72 v2.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 72 v2.wav"
+     ],
+     "tp 72 v3.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP 72 v3.wav"
+     ],
+     "tp rel 48.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP rel 48.wav"
+     ],
+     "tp rel 60.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP rel 60.wav"
+     ],
+     "tp rel 72.wav": [
+      "<T>/lib/Sampler Files/Test Piano/TP rel 72.wav"
+     ]
+    }
+   },
+   "out": []
+  },
+  "scan-missing-strings": {
+   "r": {
+    "roots": [
+     {
+      "path": "<T>/lib",
+      "exists": true
+     }
+    ],
+    "encoder": {
+     "encoder": "ffmpeg",
+     "format": "mp3",
+     "ffmpeg": true,
+     "afconvert": false,
+     "error": null
+    },
+    "out": "<T>/My Samples",
+    "instruments": [
+     {
+      "exsPath": "<T>/lib/Sampler Instruments/Test Grand Piano.exs",
+      "name": "Test Grand Piano",
+      "id": "test-grand-piano",
+      "origin": "EXS",
+      "category": "piano",
+      "source": "EXS Sampler Instruments/Test Grand Piano.exs",
+      "zones": 31,
+      "layers": 3,
+      "notes": 27,
+      "found": 27,
+      "needed": 27,
+      "sourceBytes": 477468,
+      "estBytes": 540000,
+      "consolidated": false,
+      "installed": false
+     },
+     {
+      "exsPath": "<T>/lib/Sampler Instruments/Test Strings Ensemble.exs",
+      "name": "Test Strings Ensemble",
+      "id": "test-strings-ensemble",
+      "origin": "EXS",
+      "category": "strings",
+      "source": "EXS Sampler Instruments/Test Strings Ensemble.exs",
+      "zones": 7,
+      "layers": 1,
+      "notes": 7,
+      "found": 0,
+      "needed": 7,
+      "sourceBytes": 0,
+      "estBytes": 260000,
+      "consolidated": false,
+      "installed": false
+     }
+    ],
+    "parseErrors": 1,
+    "truncated": false
+   },
+   "logs": [
+    "indexing audio files under 1 folder(s)…"
+   ]
+  },
+  "import": {
+   "r": {
+    "ok": true,
+    "cancelled": false,
+    "results": [
+     {
+      "exsPath": "<T>/lib/Sampler Instruments/Test Grand Piano.exs",
+      "name": "Test Grand Piano",
+      "id": "test-grand-piano",
+      "ok": true,
+      "cancelled": false,
+      "missing": 0,
+      "failed": 0,
+      "notes": 27,
+      "layers": 3
+     },
+     {
+      "exsPath": "<T>/lib/Sampler Instruments/Test Strings Ensemble.exs",
+      "name": "Test Strings Ensemble",
+      "id": "test-strings-ensemble",
+      "ok": true,
+      "cancelled": false,
+      "missing": 0,
+      "failed": 0,
+      "notes": 7,
+      "layers": 1
+     }
+    ],
+    "format": "mp3",
+    "encoder": "ffmpeg"
+   },
+   "events": [
+    {
+     "event": "start",
+     "items": [
+      {
+       "exsPath": "<T>/lib/Sampler Instruments/Test Grand Piano.exs",
+       "name": "Test Grand Piano",
+       "id": "test-grand-piano"
+      },
+      {
+       "exsPath": "<T>/lib/Sampler Instruments/Test Strings Ensemble.exs",
+       "name": "Test Strings Ensemble",
+       "id": "test-strings-ensemble"
+      }
+     ]
+    },
+    {
+     "event": "instrument",
+     "index": 0,
+     "files": 0
+    },
+    {
+     "event": "instrument",
+     "index": 0,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 1,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 2,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 3,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 4,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 5,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 6,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 7,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 8,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 9,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 10,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 11,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 12,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 13,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 14,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 15,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 16,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 17,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 18,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 19,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 20,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 21,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 22,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 23,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 24,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 25,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 26,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 27,
+     "files": 27
+    },
+    {
+     "event": "instrumentDone",
+     "index": 0,
+     "exsPath": "<T>/lib/Sampler Instruments/Test Grand Piano.exs",
+     "name": "Test Grand Piano",
+     "id": "test-grand-piano",
+     "ok": true,
+     "cancelled": false,
+     "missing": 0,
+     "failed": 0,
+     "notes": 27,
+     "layers": 3
+    },
+    {
+     "event": "instrument",
+     "index": 1,
+     "files": 0
+    },
+    {
+     "event": "instrument",
+     "index": 1,
+     "files": 7
+    },
+    {
+     "event": "file",
+     "index": 1,
+     "done": 1,
+     "files": 7
+    },
+    {
+     "event": "file",
+     "index": 1,
+     "done": 2,
+     "files": 7
+    },
+    {
+     "event": "file",
+     "index": 1,
+     "done": 3,
+     "files": 7
+    },
+    {
+     "event": "file",
+     "index": 1,
+     "done": 4,
+     "files": 7
+    },
+    {
+     "event": "file",
+     "index": 1,
+     "done": 5,
+     "files": 7
+    },
+    {
+     "event": "file",
+     "index": 1,
+     "done": 6,
+     "files": 7
+    },
+    {
+     "event": "file",
+     "index": 1,
+     "done": 7,
+     "files": 7
+    },
+    {
+     "event": "instrumentDone",
+     "index": 1,
+     "exsPath": "<T>/lib/Sampler Instruments/Test Strings Ensemble.exs",
+     "name": "Test Strings Ensemble",
+     "id": "test-strings-ensemble",
+     "ok": true,
+     "cancelled": false,
+     "missing": 0,
+     "failed": 0,
+     "notes": 7,
+     "layers": 1
+    }
+   ],
+   "logs": [
+    "indexing audio files under 1 folder(s)…",
+    "\nTest Grand Piano (EXS) → <T>/My Samples/test-grand-piano: 27 file(s), converting 27 with ffmpeg ×2",
+    "  ok: 3 layer(s) × 9/9/9 notes = 27 note file(s) from 27 converted audio file(s), mp3",
+    "  note: 1 zone(s) share a root note and velocity band with another (round-robins, split-stereo L/R, layered groups or a borrowed neighbour sample) — kept the first zone whose key range contains its root",
+    "\nTest Strings Ensemble (EXS) → <T>/My Samples/test-strings-ensemble: 7 file(s), converting 7 with ffmpeg ×2",
+    "  ok: 1 layer(s) × 7 notes = 7 note file(s) from 7 converted audio file(s), mp3",
+    "  note: some zones loop in Logic; the app plays samples one-shot (no loops) and caps length at 10–16 s, so long held notes will fade out",
+    "\nTest Grand Piano (EXS) → <T>/My Samples/test-grand-piano: 27 file(s), converting 27 with ffmpeg ×1",
+    "  ok: 3 layer(s) × 9/9/9 notes = 27 note file(s) from 27 converted audio file(s), mp3",
+    "  note: 1 zone(s) share a root note and velocity band with another (round-robins, split-stereo L/R, layered groups or a borrowed neighbour sample) — kept the first zone whose key range contains its root"
+   ],
+   "calls": [
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/EXS Factory Samples/Test Strings/Str 43.caf",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-strings-ensemble.importing/_src/1571e29978e1560b.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/EXS Factory Samples/Test Strings/Str 49.caf",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-strings-ensemble.importing/_src/52bf5e0d1d719840.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/EXS Factory Samples/Test Strings/Str 55.caf",
+     "-af",
+     "atrim=start_sample=4410:end_sample=48510,asetpts=PTS-STARTPTS,highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-strings-ensemble.importing/_src/020c9f37e52f6482.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/EXS Factory Samples/Test Strings/Str 61.caf",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-strings-ensemble.importing/_src/55942d03735172e1.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/EXS Factory Samples/Test Strings/Str 67.caf",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-strings-ensemble.importing/_src/1249e8836545190e.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/EXS Factory Samples/Test Strings/Str 73.caf",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-strings-ensemble.importing/_src/71c34c778fbfbccf.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/EXS Factory Samples/Test Strings/Str 79.caf",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-strings-ensemble.importing/_src/bacefb2651495c17.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 48 v1.wav",
+     "-af",
+     "highpass=f=10",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.probe-<PID>.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 48 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/1571e29978e1560b.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 48 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/22e1de7fc861f5db.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 48 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/1da82d3562ed9aec.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 51 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/52bf5e0d1d719840.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 51 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/ac64336630858893.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 51 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/7176061face92a88.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 54 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/1561574ef2c42a7c.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 54 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/c48ed1a88fbd881f.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 54 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/8ba1eb9755cac162.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 57 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/749de81bbde3f931.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 57 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/d5132083dd68ceb3.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 57 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/cd31213f0aa0a73d.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 60 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/48a0b80a976132fc.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 60 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/72c07072f2d5b432.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 60 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/d471b35cf885be98.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 63 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/71c34c778fbfbccf.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 63 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/ac61cbb54e9ca604.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 63 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/5423a47ce8c7a997.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 66 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/bacefb2651495c17.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 66 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/4d44d3615650c89d.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 66 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/79b05d3943222bc0.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 69 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/f723ea1b2d6676fe.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 69 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/e0bdfb64f371ab24.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 69 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/93402103824a711c.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 72 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/da56f54ef4f669f4.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 72 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/1fa5ff007195950d.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 72 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/ad68f02405406743.mp3.part.mp3"
+    ]
+   ],
+   "tree": [
+    {
+     "rel": "test-grand-piano",
+     "dir": true
+    },
+    {
+     "rel": "test-grand-piano/manifest.json",
+     "size": 1359,
+     "sha": "18b60243324c"
+    },
+    {
+     "rel": "test-grand-piano/v0-50",
+     "dir": true
+    },
+    {
+     "rel": "test-grand-piano/v0-50/A3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/A4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/C3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/C4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/C5.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/Eb3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/Eb4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/Gb3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/Gb4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127",
+     "dir": true
+    },
+    {
+     "rel": "test-grand-piano/v101-127/A3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/A4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/C3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/C4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/C5.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/Eb3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/Eb4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/Gb3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/Gb4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100",
+     "dir": true
+    },
+    {
+     "rel": "test-grand-piano/v51-100/A3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/A4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/C3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/C4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/C5.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/Eb3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/Eb4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/Gb3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/Gb4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-strings-ensemble",
+     "dir": true
+    },
+    {
+     "rel": "test-strings-ensemble/manifest.json",
+     "size": 741,
+     "sha": "6dceb8a2b909"
+    },
+    {
+     "rel": "test-strings-ensemble/v0-127",
+     "dir": true
+    },
+    {
+     "rel": "test-strings-ensemble/v0-127/D3.mp3",
+     "size": 35324,
+     "sha": "7f4131880a24"
+    },
+    {
+     "rel": "test-strings-ensemble/v0-127/Db4.mp3",
+     "size": 35324,
+     "sha": "7f4131880a24"
+    },
+    {
+     "rel": "test-strings-ensemble/v0-127/Db5.mp3",
+     "size": 35324,
+     "sha": "7f4131880a24"
+    },
+    {
+     "rel": "test-strings-ensemble/v0-127/G2.mp3",
+     "size": 35324,
+     "sha": "7f4131880a24"
+    },
+    {
+     "rel": "test-strings-ensemble/v0-127/G3.mp3",
+     "size": 35324,
+     "sha": "7f4131880a24"
+    },
+    {
+     "rel": "test-strings-ensemble/v0-127/G4.mp3",
+     "size": 35324,
+     "sha": "7f4131880a24"
+    },
+    {
+     "rel": "test-strings-ensemble/v0-127/G5.mp3",
+     "size": 35324,
+     "sha": "7f4131880a24"
+    }
+   ],
+   "manifests": {
+    "test-grand-piano": {
+     "instruments": [
+      {
+       "id": "test-grand-piano",
+       "name": "Test Grand Piano (EXS)",
+       "category": "piano",
+       "ext": "mp3",
+       "layers": [
+        {
+         "vel": [
+          0,
+          50
+         ],
+         "dir": "v0-50",
+         "notes": [
+          "C3",
+          "Eb3",
+          "Gb3",
+          "A3",
+          "C4",
+          "Eb4",
+          "Gb4",
+          "A4",
+          "C5"
+         ]
+        },
+        {
+         "vel": [
+          51,
+          100
+         ],
+         "dir": "v51-100",
+         "notes": [
+          "C3",
+          "Eb3",
+          "Gb3",
+          "A3",
+          "C4",
+          "Eb4",
+          "Gb4",
+          "A4",
+          "C5"
+         ]
+        },
+        {
+         "vel": [
+          101,
+          127
+         ],
+         "dir": "v101-127",
+         "notes": [
+          "C3",
+          "Eb3",
+          "Gb3",
+          "A3",
+          "C4",
+          "Eb4",
+          "Gb4",
+          "A4",
+          "C5"
+         ]
+        }
+       ],
+       "release": 0.12,
+       "gainTrim": 0,
+       "license": "personal-use",
+       "source": "EXS Sampler Instruments/Test Grand Piano.exs",
+       "attribution": "Apple Logic/GarageBand sound library — personal use only, not redistributable"
+      }
+     ]
+    },
+    "test-strings-ensemble": {
+     "instruments": [
+      {
+       "id": "test-strings-ensemble",
+       "name": "Test Strings Ensemble (EXS)",
+       "category": "strings",
+       "group": "Strings",
+       "ext": "mp3",
+       "layers": [
+        {
+         "vel": [
+          0,
+          127
+         ],
+         "dir": "v0-127",
+         "notes": [
+          "G2",
+          "D3",
+          "G3",
+          "Db4",
+          "G4",
+          "Db5",
+          "G5"
+         ]
+        }
+       ],
+       "release": 0.6,
+       "gainTrim": 0,
+       "license": "personal-use",
+       "source": "EXS Sampler Instruments/Test Strings Ensemble.exs",
+       "attribution": "Apple Logic/GarageBand sound library — personal use only, not redistributable"
+      }
+     ]
+    }
+   },
+   "rescan": [
+    [
+     "test-grand-piano",
+     true
+    ],
+    [
+     "test-strings-ensemble",
+     true
+    ]
+   ],
+   "again": {
+    "ok": true,
+    "cancelled": false,
+    "results": [
+     {
+      "exsPath": "<T>/lib/Sampler Instruments/Test Grand Piano.exs",
+      "name": "Test Grand Piano",
+      "id": "test-grand-piano",
+      "ok": true,
+      "cancelled": false,
+      "missing": 0,
+      "failed": 0,
+      "notes": 27,
+      "layers": 3
+     }
+    ],
+    "format": "mp3",
+    "encoder": "ffmpeg"
+   },
+   "treeAgain": [
+    {
+     "rel": "test-grand-piano",
+     "dir": true
+    },
+    {
+     "rel": "test-grand-piano/manifest.json",
+     "size": 1359,
+     "sha": "18b60243324c"
+    },
+    {
+     "rel": "test-grand-piano/v0-50",
+     "dir": true
+    },
+    {
+     "rel": "test-grand-piano/v0-50/A3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/A4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/C3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/C4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/C5.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/Eb3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/Eb4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/Gb3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/Gb4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127",
+     "dir": true
+    },
+    {
+     "rel": "test-grand-piano/v101-127/A3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/A4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/C3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/C4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/C5.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/Eb3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/Eb4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/Gb3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/Gb4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100",
+     "dir": true
+    },
+    {
+     "rel": "test-grand-piano/v51-100/A3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/A4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/C3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/C4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/C5.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/Eb3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/Eb4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/Gb3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/Gb4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-strings-ensemble",
+     "dir": true
+    },
+    {
+     "rel": "test-strings-ensemble/manifest.json",
+     "size": 741,
+     "sha": "6dceb8a2b909"
+    },
+    {
+     "rel": "test-strings-ensemble/v0-127",
+     "dir": true
+    },
+    {
+     "rel": "test-strings-ensemble/v0-127/D3.mp3",
+     "size": 35324,
+     "sha": "7f4131880a24"
+    },
+    {
+     "rel": "test-strings-ensemble/v0-127/Db4.mp3",
+     "size": 35324,
+     "sha": "7f4131880a24"
+    },
+    {
+     "rel": "test-strings-ensemble/v0-127/Db5.mp3",
+     "size": 35324,
+     "sha": "7f4131880a24"
+    },
+    {
+     "rel": "test-strings-ensemble/v0-127/G2.mp3",
+     "size": 35324,
+     "sha": "7f4131880a24"
+    },
+    {
+     "rel": "test-strings-ensemble/v0-127/G3.mp3",
+     "size": 35324,
+     "sha": "7f4131880a24"
+    },
+    {
+     "rel": "test-strings-ensemble/v0-127/G4.mp3",
+     "size": 35324,
+     "sha": "7f4131880a24"
+    },
+    {
+     "rel": "test-strings-ensemble/v0-127/G5.mp3",
+     "size": 35324,
+     "sha": "7f4131880a24"
+    }
+   ],
+   "callsAgain": [
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 48 v1.wav",
+     "-af",
+     "highpass=f=10",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.probe-<PID>.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 48 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/1571e29978e1560b.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 48 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/22e1de7fc861f5db.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 48 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/1da82d3562ed9aec.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 51 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/52bf5e0d1d719840.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 51 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/ac64336630858893.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 51 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/7176061face92a88.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 54 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/1561574ef2c42a7c.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 54 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/c48ed1a88fbd881f.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 54 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/8ba1eb9755cac162.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 57 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/749de81bbde3f931.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 57 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/d5132083dd68ceb3.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 57 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/cd31213f0aa0a73d.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 60 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/48a0b80a976132fc.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 60 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/72c07072f2d5b432.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 60 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/d471b35cf885be98.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 63 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/71c34c778fbfbccf.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 63 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/ac61cbb54e9ca604.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 63 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/5423a47ce8c7a997.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 66 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/bacefb2651495c17.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 66 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/4d44d3615650c89d.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 66 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/79b05d3943222bc0.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 69 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/f723ea1b2d6676fe.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 69 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/e0bdfb64f371ab24.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 69 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/93402103824a711c.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 72 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/da56f54ef4f669f4.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 72 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/1fa5ff007195950d.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 72 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/.test-grand-piano.importing/_src/ad68f02405406743.mp3.part.mp3"
+    ]
+   ]
+  },
+  "import-missing-samples": {
+   "r": {
+    "ok": true,
+    "cancelled": false,
+    "results": [
+     {
+      "exsPath": "<T>/lib/Sampler Instruments/Test Strings Ensemble.exs",
+      "name": "Test Strings Ensemble",
+      "id": "test-strings-ensemble",
+      "ok": false,
+      "cancelled": false,
+      "reason": "no-samples",
+      "missing": 7,
+      "failed": 0,
+      "notes": 0,
+      "layers": 0
+     },
+     {
+      "exsPath": "<T>/lib/Sampler Instruments/Test Grand Piano.exs",
+      "name": "Test Grand Piano",
+      "id": "test-grand-piano",
+      "ok": true,
+      "cancelled": false,
+      "missing": 0,
+      "failed": 0,
+      "notes": 27,
+      "layers": 3
+     }
+    ],
+    "format": "mp3",
+    "encoder": "ffmpeg"
+   },
+   "logs": [
+    "indexing audio files under 1 folder(s)…",
+    "\nTest Strings Ensemble (EXS) → <T>/My Samples/test-strings-ensemble: 7 file(s), converting 0 with ffmpeg ×2",
+    "  FAILED: no sample could be found (7 missing, 0 failed)",
+    "\nTest Grand Piano (EXS) → <T>/My Samples/test-grand-piano: 27 file(s), converting 27 with ffmpeg ×2",
+    "  ok: 3 layer(s) × 9/9/9 notes = 27 note file(s) from 27 converted audio file(s), mp3",
+    "  note: 1 zone(s) share a root note and velocity band with another (round-robins, split-stereo L/R, layered groups or a borrowed neighbour sample) — kept the first zone whose key range contains its root"
+   ],
+   "tree": [
+    {
+     "rel": "test-grand-piano",
+     "dir": true
+    },
+    {
+     "rel": "test-grand-piano/manifest.json",
+     "size": 1359,
+     "sha": "18b60243324c"
+    },
+    {
+     "rel": "test-grand-piano/v0-50",
+     "dir": true
+    },
+    {
+     "rel": "test-grand-piano/v0-50/A3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/A4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/C3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/C4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/C5.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/Eb3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/Eb4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/Gb3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/Gb4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127",
+     "dir": true
+    },
+    {
+     "rel": "test-grand-piano/v101-127/A3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/A4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/C3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/C4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/C5.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/Eb3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/Eb4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/Gb3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/Gb4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100",
+     "dir": true
+    },
+    {
+     "rel": "test-grand-piano/v51-100/A3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/A4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/C3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/C4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/C5.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/Eb3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/Eb4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/Gb3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/Gb4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    }
+   ]
+  },
+  "cancel-between-files": {
+   "r": {
+    "ok": true,
+    "cancelled": true,
+    "results": [
+     {
+      "exsPath": "<T>/lib/Sampler Instruments/Test Grand Piano.exs",
+      "name": "Test Grand Piano",
+      "id": "test-grand-piano",
+      "ok": false,
+      "cancelled": true,
+      "reason": "cancelled",
+      "missing": 0,
+      "failed": 0,
+      "notes": 0,
+      "layers": 0
+     },
+     {
+      "exsPath": "<T>/lib/Sampler Instruments/Test Strings Ensemble.exs",
+      "name": "Test Strings Ensemble",
+      "id": "test-strings-ensemble",
+      "ok": false,
+      "cancelled": true
+     }
+    ],
+    "format": "mp3",
+    "encoder": "ffmpeg"
+   },
+   "events": [
+    {
+     "event": "start",
+     "items": [
+      {
+       "exsPath": "<T>/lib/Sampler Instruments/Test Grand Piano.exs",
+       "name": "Test Grand Piano",
+       "id": "test-grand-piano"
+      },
+      {
+       "exsPath": "<T>/lib/Sampler Instruments/Test Strings Ensemble.exs",
+       "name": "Test Strings Ensemble",
+       "id": "test-strings-ensemble"
+      }
+     ]
+    },
+    {
+     "event": "instrument",
+     "index": 0,
+     "files": 0
+    },
+    {
+     "event": "instrument",
+     "index": 0,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 1,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 2,
+     "files": 27
+    },
+    {
+     "event": "instrumentDone",
+     "index": 0,
+     "exsPath": "<T>/lib/Sampler Instruments/Test Grand Piano.exs",
+     "name": "Test Grand Piano",
+     "id": "test-grand-piano",
+     "ok": false,
+     "cancelled": true,
+     "reason": "cancelled",
+     "missing": 0,
+     "failed": 0,
+     "notes": 0,
+     "layers": 0
+    },
+    {
+     "event": "instrumentDone",
+     "index": 1,
+     "ok": false,
+     "cancelled": true
+    }
+   ],
+   "calls": [
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 48 v1.wav",
+     "-af",
+     "highpass=f=10",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/cancel-test/.probe-<PID>.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 48 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/cancel-test/.test-grand-piano.importing/_src/1571e29978e1560b.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 51 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/My Samples/cancel-test/.test-grand-piano.importing/_src/52bf5e0d1d719840.mp3.part.mp3"
+    ]
+   ],
+   "tree": [
+    {
+     "rel": "cancel-test",
+     "dir": true
+    }
+   ]
+  },
+  "cancel-inside-a-conversion": {
+   "r": {
+    "ok": true,
+    "cancelled": true,
+    "results": [
+     {
+      "exsPath": "<T>/lib/Sampler Instruments/Test Grand Piano.exs",
+      "name": "Test Grand Piano",
+      "id": "test-grand-piano",
+      "ok": false,
+      "cancelled": true,
+      "reason": "cancelled",
+      "missing": 0,
+      "failed": 0,
+      "notes": 0,
+      "layers": 0
+     }
+    ],
+    "format": "mp3",
+    "encoder": "ffmpeg"
+   },
+   "events": [
+    {
+     "event": "start",
+     "items": [
+      {
+       "exsPath": "<T>/lib/Sampler Instruments/Test Grand Piano.exs",
+       "name": "Test Grand Piano",
+       "id": "test-grand-piano"
+      }
+     ]
+    },
+    {
+     "event": "instrument",
+     "index": 0,
+     "files": 0
+    },
+    {
+     "event": "instrument",
+     "index": 0,
+     "files": 27
+    },
+    {
+     "event": "file",
+     "index": 0,
+     "done": 1,
+     "files": 27
+    },
+    {
+     "event": "instrumentDone",
+     "index": 0,
+     "exsPath": "<T>/lib/Sampler Instruments/Test Grand Piano.exs",
+     "name": "Test Grand Piano",
+     "id": "test-grand-piano",
+     "ok": false,
+     "cancelled": true,
+     "reason": "cancelled",
+     "missing": 0,
+     "failed": 0,
+     "notes": 0,
+     "layers": 0
+    }
+   ],
+   "tree": [],
+   "quick": true
+  },
+  "refused": {
+   "outside": {
+    "error": "bad-path",
+    "ok": false
+   },
+   "traversal": {
+    "error": "bad-path",
+    "ok": false
+   },
+   "relative": {
+    "error": "bad-path",
+    "ok": false
+   },
+   "symlink": {
+    "error": "bad-path",
+    "ok": false
+   },
+   "notExs": {
+    "error": "bad-path",
+    "ok": false
+   },
+   "none": {
+    "error": "nothing-selected",
+    "ok": false
+   },
+   "tooMany": {
+    "error": "too-many",
+    "ok": false
+   },
+   "intoApp": {
+    "error": "bad-out",
+    "ok": false
+   },
+   "notAScanRoot": {
+    "error": "bad-out",
+    "ok": false
+   },
+   "relativeOut": {
+    "error": "bad-out",
+    "ok": false
+   },
+   "noSpace": {
+    "error": "no-space",
+    "ok": false,
+    "estBytes": 540000,
+    "freeBytes": 1024
+   },
+   "checkOutDir": {
+    "appSamples": {
+     "error": "--out <REPO>/app/samples/gb is inside the app folder (<REPO>/app), which is packaged into Worship Rig.app. Imported Apple sounds are personal-use only: use the default (<HOME>/Music/Worship Rig/Samples) or <repo>/user-samples."
+    },
+    "app": {
+     "error": "--out <REPO>/app is inside the app folder (<REPO>/app), which is packaged into Worship Rig.app. Imported Apple sounds are personal-use only: use the default (<HOME>/Music/Worship Rig/Samples) or <repo>/user-samples."
+    },
+    "tools": {
+     "warn": "warning: --out <REPO>/tools/x is inside the repo but not under user-samples/ (the only git-ignored place for imports); do not commit it."
+    },
+    "userSamples": {},
+    "repo": {
+     "warn": "warning: --out <REPO> is inside the repo but not under user-samples/ (the only git-ignored place for imports); do not commit it."
+    },
+    "home": {},
+    "root": {}
+   },
+   "noEncoder": {
+    "error": "no-encoder",
+    "ok": false
+   },
+   "tree": []
+  },
+  "afconvert": {
+   "r": {
+    "ok": true,
+    "cancelled": false,
+    "results": [
+     {
+      "exsPath": "<T>/lib/Sampler Instruments/Test Strings Ensemble.exs",
+      "name": "Test Strings Ensemble",
+      "id": "test-strings-ensemble",
+      "ok": true,
+      "cancelled": false,
+      "missing": 0,
+      "failed": 0,
+      "notes": 7,
+      "layers": 1
+     }
+    ],
+    "format": "m4a",
+    "encoder": "afconvert"
+   },
+   "logs": [
+    "indexing audio files under 1 folder(s)…",
+    "\nTest Strings Ensemble (EXS) → <T>/My Samples/test-strings-ensemble: 7 file(s), converting 7 with afconvert",
+    "  ok: 1 layer(s) × 7 notes = 7 note file(s) from 7 converted audio file(s), m4a",
+    "  note: some zones loop in Logic; the app plays samples one-shot (no loops) and caps length at 10–16 s, so long held notes will fade out"
+   ],
+   "calls": [
+    [
+     "afconvert",
+     "-f",
+     "WAVE",
+     "-d",
+     "LEI16",
+     "<T>/lib/EXS Factory Samples/Test Strings/Str 43.caf",
+     "<T>/My Samples/.test-strings-ensemble.importing/whole-<sha1(src)>.wav"
+    ],
+    [
+     "afconvert",
+     "-f",
+     "WAVE",
+     "-d",
+     "LEI16",
+     "<T>/lib/EXS Factory Samples/Test Strings/Str 49.caf",
+     "<T>/My Samples/.test-strings-ensemble.importing/whole-<sha1(src)>.wav"
+    ],
+    [
+     "afconvert",
+     "-f",
+     "WAVE",
+     "-d",
+     "LEI16",
+     "<T>/lib/EXS Factory Samples/Test Strings/Str 55.caf",
+     "<T>/My Samples/.test-strings-ensemble.importing/whole-<sha1(src)>.wav"
+    ],
+    [
+     "afconvert",
+     "-f",
+     "WAVE",
+     "-d",
+     "LEI16",
+     "<T>/lib/EXS Factory Samples/Test Strings/Str 61.caf",
+     "<T>/My Samples/.test-strings-ensemble.importing/whole-<sha1(src)>.wav"
+    ],
+    [
+     "afconvert",
+     "-f",
+     "WAVE",
+     "-d",
+     "LEI16",
+     "<T>/lib/EXS Factory Samples/Test Strings/Str 67.caf",
+     "<T>/My Samples/.test-strings-ensemble.importing/whole-<sha1(src)>.wav"
+    ],
+    [
+     "afconvert",
+     "-f",
+     "WAVE",
+     "-d",
+     "LEI16",
+     "<T>/lib/EXS Factory Samples/Test Strings/Str 73.caf",
+     "<T>/My Samples/.test-strings-ensemble.importing/whole-<sha1(src)>.wav"
+    ],
+    [
+     "afconvert",
+     "-f",
+     "WAVE",
+     "-d",
+     "LEI16",
+     "<T>/lib/EXS Factory Samples/Test Strings/Str 79.caf",
+     "<T>/My Samples/.test-strings-ensemble.importing/whole-<sha1(src)>.wav"
+    ],
+    [
+     "afconvert",
+     "-f",
+     "m4af",
+     "-d",
+     "aac",
+     "-b",
+     "192000",
+     "<T>/My Samples/.test-strings-ensemble.importing/cut-<pid>-<random>.wav",
+     "<T>/My Samples/.test-strings-ensemble.importing/_src/09f78b419c3a525a.m4a"
+    ],
+    [
+     "afconvert",
+     "-f",
+     "m4af",
+     "-d",
+     "aac",
+     "-b",
+     "192000",
+     "<T>/My Samples/.test-strings-ensemble.importing/cut-<pid>-<random>.wav",
+     "<T>/My Samples/.test-strings-ensemble.importing/_src/6f24f69da80405fc.m4a"
+    ],
+    [
+     "afconvert",
+     "-f",
+     "m4af",
+     "-d",
+     "aac",
+     "-b",
+     "192000",
+     "<T>/My Samples/.test-strings-ensemble.importing/cut-<pid>-<random>.wav",
+     "<T>/My Samples/.test-strings-ensemble.importing/_src/903d767fca60a9f5.m4a"
+    ],
+    [
+     "afconvert",
+     "-f",
+     "m4af",
+     "-d",
+     "aac",
+     "-b",
+     "192000",
+     "<T>/My Samples/.test-strings-ensemble.importing/cut-<pid>-<random>.wav",
+     "<T>/My Samples/.test-strings-ensemble.importing/_src/906b1c60264ac428.m4a"
+    ],
+    [
+     "afconvert",
+     "-f",
+     "m4af",
+     "-d",
+     "aac",
+     "-b",
+     "192000",
+     "<T>/My Samples/.test-strings-ensemble.importing/cut-<pid>-<random>.wav",
+     "<T>/My Samples/.test-strings-ensemble.importing/_src/ba21a2087599ae74.m4a"
+    ],
+    [
+     "afconvert",
+     "-f",
+     "m4af",
+     "-d",
+     "aac",
+     "-b",
+     "192000",
+     "<T>/My Samples/.test-strings-ensemble.importing/cut-<pid>-<random>.wav",
+     "<T>/My Samples/.test-strings-ensemble.importing/_src/df4c95fa84db3586.m4a"
+    ],
+    [
+     "afconvert",
+     "-f",
+     "m4af",
+     "-d",
+     "aac",
+     "-b",
+     "192000",
+     "<T>/My Samples/.test-strings-ensemble.importing/cut-<pid>-<random>.wav",
+     "<T>/My Samples/.test-strings-ensemble.importing/_src/fb9559a174b6b1a8.m4a"
+    ],
+    [
+     "afconvert",
+     "-f",
+     "m4af",
+     "-d",
+     "aac",
+     "-b",
+     "192000",
+     "<T>/lib/EXS Factory Samples/Test Strings/Str 43.caf",
+     "<T>/My Samples/.probe-<PID>.m4a"
+    ]
+   ],
+   "tree": [
+    {
+     "rel": "test-strings-ensemble",
+     "dir": true
+    },
+    {
+     "rel": "test-strings-ensemble/manifest.json",
+     "size": 741,
+     "sha": "56a98d438fbd"
+    },
+    {
+     "rel": "test-strings-ensemble/v0-127",
+     "dir": true
+    },
+    {
+     "rel": "test-strings-ensemble/v0-127/D3.m4a",
+     "size": 35324,
+     "sha": "bb2f26ebaa42"
+    },
+    {
+     "rel": "test-strings-ensemble/v0-127/Db4.m4a",
+     "size": 35324,
+     "sha": "bb2f26ebaa42"
+    },
+    {
+     "rel": "test-strings-ensemble/v0-127/Db5.m4a",
+     "size": 35324,
+     "sha": "bb2f26ebaa42"
+    },
+    {
+     "rel": "test-strings-ensemble/v0-127/G2.m4a",
+     "size": 35324,
+     "sha": "bb2f26ebaa42"
+    },
+    {
+     "rel": "test-strings-ensemble/v0-127/G3.m4a",
+     "size": 17684,
+     "sha": "43fc3f75aec9"
+    },
+    {
+     "rel": "test-strings-ensemble/v0-127/G4.m4a",
+     "size": 35324,
+     "sha": "bb2f26ebaa42"
+    },
+    {
+     "rel": "test-strings-ensemble/v0-127/G5.m4a",
+     "size": 35324,
+     "sha": "bb2f26ebaa42"
+    }
+   ]
+  },
+  "cli": {
+   "steps": {
+    "list": {
+     "status": 0,
+     "stdout": "indexing audio files under 1 folder(s)…\ninstrument                               from        zones   samples layers notes     ~mp3\nTest Grand Piano                         EXS            31     27/27      3    27   0.5 MB\nTest Strings Ensemble                    EXS             7       7/7      1     7   0.2 MB\n\n2 instrument(s). \"samples\" = audio files found / files the import needs; size is an estimate of the converted output (0.8 MB for all).\n\n1 file(s) could not be parsed:\n  <T>/lib/Sampler Instruments/Broken.exs: file too short for an EXS header (22 bytes < 84)\n",
+     "stderr": ""
+    },
+    "dry": {
+     "status": 0,
+     "stdout": "\n[dry] Test Grand Piano (EXS) → <T>/cli-out/test-grand-piano\n  layer vel 0-50: 9/9 notes  C3 Eb3 Gb3 A3 C4 Eb4 Gb4 A4 C5\n  layer vel 51-100: 9/9 notes  C3 Eb3 Gb3 A3 C4 Eb4 Gb4 A4 C5\n  layer vel 101-127: 9/9 notes  C3 Eb3 Gb3 A3 C4 Eb4 Gb4 A4 C5\n  27 file(s), release τ 0.12s, category piano, ~0.5 MB as mp3\n  note: 1 zone(s) share a root note and velocity band with another (round-robins, split-stereo L/R, layered groups or a borrowed neighbour sample) — kept the first zone whose key range contains its root\n",
+     "stderr": ""
+    },
+    "batch1": {
+     "status": 3,
+     "stdout": "\nTest Grand Piano (EXS) → <T>/cli-out/test-grand-piano: 27 file(s), converting 5 with ffmpeg ×2\n  converted 5 in <s> s; 22 file(s) left — run the same command again to continue\n\n1 instrument(s) not finished yet (--batch): run the same command again.\n\nImported 0/1 instrument(s) into <T>/cli-out\nPersonal use only: these files are converted from Apple content on this Mac and must never be bundled or shared.\n",
+     "stderr": ""
+    },
+    "batch2": {
+     "status": 0,
+     "stdout": "\nTest Grand Piano (EXS) → <T>/cli-out/test-grand-piano: 27 file(s), 5 already converted, converting 22 with ffmpeg ×2\n  ok: 3 layer(s) × 9/9/9 notes = 27 note file(s) from 27 converted audio file(s), mp3\n  note: 1 zone(s) share a root note and velocity band with another (round-robins, split-stereo L/R, layered groups or a borrowed neighbour sample) — kept the first zone whose key range contains its root\n\nImported 1/1 instrument(s) into <T>/cli-out\nPersonal use only: these files are converted from Apple content on this Mac and must never be bundled or shared.\nIn Worship Rig: restart the app, or Settings → Rescan samples. They appear under \"My Samples\".\n",
+     "stderr": ""
+    },
+    "wav": {
+     "status": 0,
+     "stdout": "\nTest Strings Ensemble (EXS) → <T>/cli-out/strings-wav: 7 file(s), converting 7 with ffmpeg ×2\n  ok: 1 layer(s) × 7 notes = 7 note file(s) from 7 converted audio file(s), wav\n  note: some zones loop in Logic; the app plays samples one-shot (no loops) and caps length at 10–16 s, so long held notes will fade out\n\nImported 1/1 instrument(s) into <T>/cli-out\nPersonal use only: these files are converted from Apple content on this Mac and must never be bundled or shared.\nIn Worship Rig: restart the app, or Settings → Rescan samples. They appear under \"My Samples\".\n",
+     "stderr": ""
+    },
+    "intoApp": {
+     "status": 2,
+     "stdout": "",
+     "stderr": "--out <REPO>/app/gb is inside the app folder (<REPO>/app), which is packaged into Worship Rig.app. Imported Apple sounds are personal-use only: use the default (<HOME>/Music/Worship Rig/Samples) or <repo>/user-samples.\n"
+    }
+   },
+   "calls": [
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/EXS Factory Samples/Test Strings/Str 43.caf",
+     "-af",
+     "atrim=start_sample=0:end_sample=2205,asetpts=PTS-STARTPTS,highpass=f=10",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "pcm_s16le",
+     "<T>/cli-out/.strings-wav.importing/_src/b2ecee707e8d2714.wav.part.wav"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/EXS Factory Samples/Test Strings/Str 43.caf",
+     "-af",
+     "highpass=f=10",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "pcm_s16le",
+     "<T>/cli-out/.probe-<PID>.wav.part.wav"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/EXS Factory Samples/Test Strings/Str 49.caf",
+     "-af",
+     "atrim=start_sample=0:end_sample=2205,asetpts=PTS-STARTPTS,highpass=f=10",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "pcm_s16le",
+     "<T>/cli-out/.strings-wav.importing/_src/28921a6b1e63bd03.wav.part.wav"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/EXS Factory Samples/Test Strings/Str 55.caf",
+     "-af",
+     "atrim=start_sample=4410:end_sample=6615,asetpts=PTS-STARTPTS,highpass=f=10",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "pcm_s16le",
+     "<T>/cli-out/.strings-wav.importing/_src/67983c68e6d0e85f.wav.part.wav"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/EXS Factory Samples/Test Strings/Str 61.caf",
+     "-af",
+     "atrim=start_sample=0:end_sample=2205,asetpts=PTS-STARTPTS,highpass=f=10",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "pcm_s16le",
+     "<T>/cli-out/.strings-wav.importing/_src/c0ac41be291dafb8.wav.part.wav"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/EXS Factory Samples/Test Strings/Str 67.caf",
+     "-af",
+     "atrim=start_sample=0:end_sample=2205,asetpts=PTS-STARTPTS,highpass=f=10",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "pcm_s16le",
+     "<T>/cli-out/.strings-wav.importing/_src/043e36a5d8da9557.wav.part.wav"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/EXS Factory Samples/Test Strings/Str 73.caf",
+     "-af",
+     "atrim=start_sample=0:end_sample=2205,asetpts=PTS-STARTPTS,highpass=f=10",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "pcm_s16le",
+     "<T>/cli-out/.strings-wav.importing/_src/a755e2396ca6942c.wav.part.wav"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/EXS Factory Samples/Test Strings/Str 79.caf",
+     "-af",
+     "atrim=start_sample=0:end_sample=2205,asetpts=PTS-STARTPTS,highpass=f=10",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "pcm_s16le",
+     "<T>/cli-out/.strings-wav.importing/_src/da5d530bd1d9b1f5.wav.part.wav"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 48 v1.wav",
+     "-af",
+     "highpass=f=10",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.probe-<PID>.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 48 v1.wav",
+     "-af",
+     "highpass=f=10",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.probe-<PID>.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 48 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/1571e29978e1560b.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 48 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/22e1de7fc861f5db.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 48 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/1da82d3562ed9aec.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 51 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/52bf5e0d1d719840.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 51 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/ac64336630858893.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 51 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/7176061face92a88.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 54 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/1561574ef2c42a7c.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 54 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/c48ed1a88fbd881f.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 54 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/8ba1eb9755cac162.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 57 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/749de81bbde3f931.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 57 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/d5132083dd68ceb3.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 57 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/cd31213f0aa0a73d.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 60 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/48a0b80a976132fc.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 60 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/72c07072f2d5b432.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 60 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/d471b35cf885be98.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 63 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/71c34c778fbfbccf.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 63 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/ac61cbb54e9ca604.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 63 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/5423a47ce8c7a997.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 66 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/bacefb2651495c17.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 66 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/4d44d3615650c89d.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 66 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/79b05d3943222bc0.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 69 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/f723ea1b2d6676fe.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 69 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/e0bdfb64f371ab24.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 69 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/93402103824a711c.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 72 v1.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/da56f54ef4f669f4.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 72 v2.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/1fa5ff007195950d.mp3.part.mp3"
+    ],
+    [
+     "ffmpeg",
+     "-hide_banner",
+     "-v",
+     "error",
+     "-nostdin",
+     "-y",
+     "-i",
+     "<T>/lib/Sampler Files/Test Piano/TP 72 v3.wav",
+     "-af",
+     "highpass=f=10,volume=-1.00dB",
+     "-map_metadata",
+     "-1",
+     "-c:a",
+     "libmp3lame",
+     "-b:a",
+     "160k",
+     "-ar",
+     "48000",
+     "<T>/cli-out/.test-grand-piano.importing/_src/ad68f02405406743.mp3.part.mp3"
+    ]
+   ],
+   "tree": [
+    {
+     "rel": "strings-wav",
+     "dir": true
+    },
+    {
+     "rel": "strings-wav/manifest.json",
+     "size": 731,
+     "sha": "a8833f70f518"
+    },
+    {
+     "rel": "strings-wav/v0-127",
+     "dir": true
+    },
+    {
+     "rel": "strings-wav/v0-127/D3.wav",
+     "size": 35324,
+     "sha": "7f4131880a24"
+    },
+    {
+     "rel": "strings-wav/v0-127/Db4.wav",
+     "size": 35324,
+     "sha": "7f4131880a24"
+    },
+    {
+     "rel": "strings-wav/v0-127/Db5.wav",
+     "size": 35324,
+     "sha": "7f4131880a24"
+    },
+    {
+     "rel": "strings-wav/v0-127/G2.wav",
+     "size": 35324,
+     "sha": "7f4131880a24"
+    },
+    {
+     "rel": "strings-wav/v0-127/G3.wav",
+     "size": 35324,
+     "sha": "7f4131880a24"
+    },
+    {
+     "rel": "strings-wav/v0-127/G4.wav",
+     "size": 35324,
+     "sha": "7f4131880a24"
+    },
+    {
+     "rel": "strings-wav/v0-127/G5.wav",
+     "size": 35324,
+     "sha": "7f4131880a24"
+    },
+    {
+     "rel": "test-grand-piano",
+     "dir": true
+    },
+    {
+     "rel": "test-grand-piano/manifest.json",
+     "size": 1359,
+     "sha": "18b60243324c"
+    },
+    {
+     "rel": "test-grand-piano/v0-50",
+     "dir": true
+    },
+    {
+     "rel": "test-grand-piano/v0-50/A3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/A4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/C3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/C4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/C5.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/Eb3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/Eb4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/Gb3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v0-50/Gb4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127",
+     "dir": true
+    },
+    {
+     "rel": "test-grand-piano/v101-127/A3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/A4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/C3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/C4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/C5.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/Eb3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/Eb4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/Gb3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v101-127/Gb4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100",
+     "dir": true
+    },
+    {
+     "rel": "test-grand-piano/v51-100/A3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/A4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/C3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/C4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/C5.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/Eb3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/Eb4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/Gb3.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    },
+    {
+     "rel": "test-grand-piano/v51-100/Gb4.mp3",
+     "size": 17684,
+     "sha": "0ea5df259808"
+    }
+   ]
+  }
+ }
+}
