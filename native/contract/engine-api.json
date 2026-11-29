@@ -1089,7 +1089,7 @@
           "name": "from",
           "type": "NoteFrom",
           "optional": true,
-          "note": "o.from (KBD, native only): this input's pedal; the sustain is their OR"
+          "note": "o.from (KBD, native only): this input's pedal; the sustain is their OR; any call (also an \"up\" that changes nothing) tells the core this keyboard has a pedal (D50)"
         }
       ],
       "callers": [

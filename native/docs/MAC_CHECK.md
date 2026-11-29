@@ -775,10 +775,27 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   - Each keyboard plays only its own layer; a layer left on Any keyboard plays from both.
   - **The same note on both keyboards**, on a layer set to Any: hold C on the FP-10, press and let go of the same C on
     the Keystation: the FP-10's C keeps sounding (it never cuts itself off), and lets go when you let go of it.
-  - **The pedal**: FP-10 pedal down, play the Keystation's pad: it stops when you let go of its keys; the FP-10's
-    piano notes ring under the pedal as before. (A note played from the Keystation on an Any layer is not held by
-    the FP-10's pedal either, in a song where any layer has a keyboard set; with every layer on Any the pedal holds
-    everything, as in 1.x.)
+  - **The pedal, one pedal** (D50, lane KBD2; CONTRACT_CHANGES "KBD2 (D50)"): the pedal on the FP-10 only, the
+    Keystation with nothing in its pedal jack. Quit and relaunch Rig first (the pedal memory is per app launch).
+    FP-10 pedal down, play and let go of a pad chord on the Keystation: **the FP-10's pedal holds it**, as it holds
+    the FP-10's piano; lift the pedal: both stop together. The same with a layer on Any played from the Keystation.
+  - **The pedal, two pedals** (D50): plug a second pedal into the Keystation (or, without one: skip, and say so).
+    Press and lift the Keystation's pedal once (now Rig knows it has one). FP-10 pedal down, Keystation pedal up:
+    a pad chord on the Keystation stops when you let go of its keys, the FP-10's piano rings. Keystation pedal down
+    too: the pad chord rings; lift **only the Keystation's** pedal: the pad stops, the FP-10's piano still rings;
+    lift the FP-10's: the piano stops.
+  - **Pedal memory over a re-plug** (D50): with the two pedals as above, unplug the Keystation's USB and plug it back
+    in, then FP-10 pedal down and a Keystation chord: it is still not held by the FP-10's pedal (Rig remembers the
+    Keystation has a pedal, by its name). Known: moving your one pedal from one keyboard to the other mid-session
+    leaves the first keyboard "with a pedal" until you relaunch (its notes then aren't held by the other's pedal).
+  - **Settings › Keyboards & MIDI › Sustain pedal › Reversed** (if your pedal needs it): with it on, the one-pedal
+    and two-pedal checks above behave the same.
+  - **Preview from the screen** (D50, Ryan: "Play every layer"): in that song, the on-screen keyboard and the
+    computer keys play every layer, the piano set to the FP-10 and the pad set to the Keystation included (Edit can
+    audition any layer from the bottom keyboard); they use their own touch, not the FP-10's. With the FP-10's pedal
+    down they ring on too (the on-screen keys have no pedal of their own until you use the on-screen pedal or
+    Space).
+  - With every layer on Any (no filter in the song), every pedal holds every note, as in 1.x and before D50.
   - **Unplug the Keystation** while holding a pad chord on it: the chord stops; the FP-10 keeps playing. Rig says
     once "Keystation … isn't connected, so the layers set to it play from any keyboard", and the pad now plays from
     the FP-10. Plug it back in: the pad plays only from the Keystation again (no restart).

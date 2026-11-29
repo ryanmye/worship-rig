@@ -186,13 +186,16 @@ export const METHODS = [
     callers: ['controller.js'], bridge: { op: 'play', e: 'off' } },
   { name: 'sustain', kind: 'method', sync: true, returns: 'boolean', idempotent: true, ref: 'audio.js:2193',
     args: [a('down', 'boolean'), WHEN, a('from', 'NoteFrom', { optional: true,
-      note: 'o.from (KBD, native only): this input\'s pedal; the sustain is their OR' })],
+      note: 'o.from (KBD, native only): this input\'s pedal; the sustain is their OR; any call (also an "up" that ' +
+        'changes nothing) tells the core this keyboard has a pedal (D50)' })],
     callers: ['controller.js'], bridge: { op: 'play', e: 'pedal' } },
   // KBD (D42): each layer's Keyboard / Channel filter, as the controller resolves it (a named keyboard that is not
   // connected is sent as Any). One entry per slot 0..15, null = Any. With no filter the engine nets the sources as
   // controller.js did (first note-on plays, last note-off releases, sustain = OR of the pedals): today's sound. With
-  // a filter, a source plays only the layers that accept it, a layer's voice lives while any accepting source holds
-  // the note, and a released note goes under its own input's pedal only.
+  // a filter, a source plays only the layers that accept it ('@kb' / '@ui', the computer and on-screen keys: every
+  // layer, D50), a layer's voice lives while any accepting source holds the note, and a released note goes under its
+  // own keyboard's pedal (by device name) once that keyboard has sent a pedal call since launch, else under any
+  // pedal (KBD2, D50).
   { name: 'setLayerInputs', kind: 'method', sync: true, nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
     args: [a('inputs', '({keyboard?, channel?}|null)[] (16)'), WHEN], callers: ['controller.js'],
     bridge: { op: 'song', field: 'inputs' } },
