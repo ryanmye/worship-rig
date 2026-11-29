@@ -562,6 +562,38 @@ test('full remote (step 8): Full remote switch, request card, devices, a v2 op e
           assert.equal(await a.ev(() => window.__shell.replies.length), 1);
         });
 
+      await t.test('D52: a charts device\'s chart edit for the playing song is held; the Perform chip shows it',
+        async () => {
+          const st = await a.ev(() => {
+            const id = window.__rig.store.get().settings.currentSongId;
+            return { id, state: window.__rig.controller.songState(id)?.state ?? null };
+          });
+          if (st.state !== 'playing') {
+            await a.until((i) => window.__rig.controller.songState(i)?.state === 'playing', st.id, 10000);
+          }
+          const before = await a.ev((i) => JSON.stringify(window.__rig.store.get().songs[i].chart ?? null), st.id);
+          await a.ev((i) => {
+            window.__rigShell.remoteTiers('{"d1":"trusted","d5":"charts"}');
+            window.__rigShell.remoteV2(JSON.stringify({ device: 'd5', tier: 'charts', name: 'Guest', now: 'charts' }),
+              JSON.stringify({ t: 'op', id: 'ch1', op: 'setChart', args: [i, { text: '[C]New [G]chart' }] }));
+          }, st.id);
+          await a.until(() => window.__shell.replies.some(([, j]) => JSON.parse(j).id === 'ch1'));
+          const ack = await a.ev(() => JSON.parse(window.__shell.replies
+            .find(([, j]) => JSON.parse(j).id === 'ch1')[1]));
+          assert.deepEqual(ack, { t: 'ack', id: 'ch1', ok: true, ret: { pending: true } });
+          assert.equal(await a.ev((i) => JSON.stringify(window.__rig.store.get().songs[i].chart ?? null), st.id),
+            before, 'the Mac keeps its chart while the song plays');
+          await a.until(() => !!document.querySelector('#view-perform [data-testid="chart-chip"]'));
+          assert.equal(await a.ev(() => document.querySelector('[data-testid="chart-chip-text"]').textContent),
+            'Chart updated by Guest');
+          await a.page.click('[data-testid="chart-chip-peek"]');
+          assert.equal(await a.ev(() => document.querySelector('[data-testid="chart-chip-peek-text"]').textContent),
+            '[C]New [G]chart');
+          await a.page.click('[data-testid="chart-chip-show"]');
+          await a.until((i) => window.__rig.store.get().songs[i].chart?.text === '[C]New [G]chart', st.id);
+          assert.equal(await a.ev(() => document.querySelector('[data-testid="chart-chip"]')), null);
+        });
+
       await t.test('a pending request shows a banner; under Lock it says to unlock first', async () => {
         await a.ev(() => {
           window.__shell.v2.devices.push({ id: 'd3', name: 'Laptop', tier: 'control', address: '192.168.1.32',
