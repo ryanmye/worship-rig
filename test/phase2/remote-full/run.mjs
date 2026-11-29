@@ -669,6 +669,98 @@ try {
       }
     });
 
+  // ======================================================================== §9 step 9: meters and the spectrum
+  // The fake Mac's engine plays a tone: remote-host reads its analysers and slot level (as on the Mac) and the real
+  // server forwards `m` to the devices that subscribed, the spectrum to full access only (N8).
+  const meterStats = (p) => p.evaluate(() => ({ ...window.__remote.meters.stats(), sub: window.__remote.meters.sub }));
+  const toneOn = (slot) => {
+    const bin = Math.round(1000 / (48000 / 2 / 1024));
+    const an = (amp) => ({
+      fftSize: 2048, frequencyBinCount: 1024,
+      getFloatTimeDomainData(b) {
+        b.fill(0);
+        b[0] = amp;
+      },
+      getFloatFrequencyData(a) {
+        a.fill(-120);
+        a[bin] = -12;
+      },
+    });
+    mac.engine.analyserL = an(0.5);
+    mac.engine.analyserR = an(0.4);
+    mac.engine.slotLevel = (i) => (i === slot ? { peak: 0.6, rms: 0.3 } : { peak: 0, rms: 0 });
+  };
+  const toneOff = () => {
+    mac.engine.analyserL = mac.engine.analyserR = null;
+    mac.engine.slotLevel = () => ({ peak: 0, rms: 0 });
+  };
+  const scale = (p, sel, axis) => p.locator(sel).first().evaluate((e, ax) => {
+    const m = /scale([XY])\(([-\d.]+)\)/.exec(e.style.transform || '');
+    return m && m[1] === ax ? Number(m[2]) : null;
+  }, axis);
+
+  await T('step 9: a strip meter and the output meter move with the Mac’s sound, on Control too; the full-access '
+    + 'phone’s EQ gets the spectrum, Control never gets `f`, and a hidden page or a meter off screen unsubscribes',
+  async () => {
+    const i = firstSlot();
+    toneOn(i);
+    try {
+      for (const p of [page, ctlPage]) {
+        await select(p, 'play');
+        // the strip's bar (levelMeter: its cover shrinks as the level rises) and the header's output meter
+        await until(async () => (await scale(p, `${tid(`v6-strip-${i}`)} .lvl-cover`, 'Y') ?? 1) < 0.5, 4000,
+          `${p === page ? 'full access' : 'Control'}: the strip meter moves`);
+        await until(async () => (await scale(p, `${tid('rf-out-meter')} .meter-fill`, 'X') ?? 0) > 0.5, 4000,
+          'the output meter moves');
+        const st = await meterStats(p);
+        assert.ok(st.sub.slots.includes(i) && st.sub.out, `subscribed: ${JSON.stringify(st.sub)}`);
+        assert.equal(st.sub.rta, false, 'no spectrum on Play');
+      }
+      // the full-access phone's EQ: the spectrum behind the curve
+      await page.evaluate(() => window.__remote.layout.select('edit'));
+      await page.click(tid(`v6e-tab-slot-${i}`));
+      if (!(await visible(page, tid('v6e-cat-eq'))) && await visible(page, tid('rf-edit-more'))) {
+        await page.click(tid('rf-edit-more')); // the phone's friendly subset: More… for the whole panel
+      }
+      await page.click(tid('v6e-cat-eq'));
+      await until(() => meterStats(page).then((s) => s.sub.rta && s.spectrumFrames > 3), 5000, 'spectrum frames');
+      assert.equal(mac.host.subs.rta, true, 'the Mac reads the RTA');
+      // Control asks for the spectrum itself (a raw sub): the server strips `f` for it (N8)
+      const ctl0 = await meterStats(ctlPage);
+      await ctlPage.evaluate(() => window.__remote.transport.send({ t: 'sub', meters: { slots: [0], out: true,
+        rta: true } }));
+      await sleep(1500);
+      const ctl1 = await meterStats(ctlPage);
+      assert.ok(ctl1.frames > ctl0.frames + 5, 'Control still gets levels');
+      assert.equal(ctl1.spectrumFrames, 0, 'Control never gets f');
+      assert.ok((await meterStats(page)).spectrumFrames > 10, 'while full access does');
+      // the EQ closes (Play): nobody reads the spectrum, dropped within 2 s
+      await select(page, 'play');
+      await until(() => meterStats(page).then((s) => !s.sub.rta), 4000, 'rta dropped');
+      // a module without meters on Control: its levels go after 2 s
+      await select(ctlPage, 'setlist');
+      await until(() => meterStats(ctlPage).then((s) => !s.sub.out && !s.sub.slots.length), 5000,
+        'Control: nothing on screen, nothing subscribed');
+      // a hidden page drops everything at once, and asks again when it is back
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await until(() => meterStats(page).then((s) => !s.sub.out && !s.sub.slots.length), 1000, 'hidden: none');
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await until(() => meterStats(page).then((s) => s.sub.slots.includes(i)), 3000, 'visible: asked again');
+      // silence: the bars fall back
+      toneOff();
+      await until(async () => (await scale(page, `${tid(`v6-strip-${i}`)} .lvl-cover`, 'Y') ?? 1) > 0.95, 5000,
+        'silence: the strip meter falls back');
+    } finally {
+      toneOff();
+    }
+  });
+
   // every page here comes from 127.0.0.1, one address for the server's 6-per-address cap (a phone and a laptop on a
   // real network are two): the laptop and the Control phone leave before the next pages load
   await laptop.context().close();
