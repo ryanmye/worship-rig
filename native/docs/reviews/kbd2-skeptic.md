@@ -1,7 +1,7 @@
 # Lane KBD2 (D50) skeptic review: the pedal once layers have keyboards; on-screen keys play every layer; core3
 
 Reviewer: kbd2-skeptic (cloud, 2026-11-29). Branch `lane-kbd2`, worktree /home/claude/wt-kbd2. Builder tip 1fe69bf1,
-base origin/v2-native **1cc65654** (unchanged during the review: no rebase needed). Scope: the whole lane diff
+builder base 1cc65654; origin/v2-native moved to **29cd4709** during the review, and I rebased onto it (below). Scope: the whole lane diff
 (`git diff origin/v2-native...HEAD`): native core `model/perform.{h,cpp}`, `model/build_worker.{h,cpp}`, tests
 `test_kbd.cpp`, `test_kbd_fuzz.cpp`, `test_core3.cpp`; `controller.js` cc 64; `views/edit/layer-input.js`; contract
 note; docs.
@@ -11,7 +11,22 @@ note; docs.
 keyboard or a channel. My commits (`kbd2-skeptic:` / `WIP kbd2-skeptic:`) add tests, make one more core3 wait a
 condition, and add one MAC_CHECK line.
 
-__GATES__
+## Gates (RESUMABLE.md "Gate scope": native core changed, so the full set)
+
+| gate | tree | result |
+|---|---|---|
+| fixtures `cmp` vs my g++ build of 1cc65654 (117 wavs; also identical to the builder's ff4a8ed5 renders) | 0d9686b2+ | **g++ 13 Release 117/117, clang++-20 Release 117/117** |
+| ctest g++ 13 Release | 0d9686b2 | 117/117 (13 golden.* skip: no goldens in a worktree). A first run at load ~6 failed only unit.core3's tick-gap bounds and my own new case's expectation (fixed) |
+| ctest clang++-20 (`-Werror`) | 0d9686b2 | 117/117, 0 warnings |
+| ctest g++ ASan + UBSan RelWithDebInfo | 0d9686b2 | 116/117, **0 sanitizer reports**; the 1: unit.core3 `gap < bound` 300 vs 250 ms under another agent's load (reruns: 1 of 6 passed at load 3.8-7.9; every failure a tick-gap / latency bound) |
+| unit.core3 alone 10x, g++ Release, load 0.7-1.4 | 0d9686b2 | **10/10** |
+| JS (gates.mjs) shell-unit, unit, native-midi, native-shell, settings, edit-v2, migration-1x | 78f89768 (pre-rebase) | PASS |
+| JS ui-v6-edit | 78f89768 | FAIL, not the lane: `UI6_PURITY_BASE=origin/v2-native` had moved to 29cd4709 (TOUCH3), whose page requests `/js/shared/keyboard-models.js`; resolved by the rebase |
+| post-rebase: g++ incremental build, fixtures cmp, unit.kbd + kbd-fuzz + core3 | dd5d06a4 | 117/117 identical; 129 572 assertions pass |
+| post-rebase JS: shell-unit, unit, native-shell, settings, ui-v6-edit (purity vs 29cd4709) | dd5d06a4 | PASS (ui-v6-edit's first post-rebase run failed its DOM-shape purity check once at load ~5; the next two runs, 51/51, passed) |
+
+Upstream 1cc65654..29cd4709 changed no render path (`native/core` outside hostkit, `native/contract`,
+`native/golden`, `app/js/engine`, `params.js`: empty diff), so the 1cc65654 base renders stay the right reference.
 
 ## The pedal rule (brief item 1)
 
@@ -130,7 +145,11 @@ as before.
 
 ## Rebase (brief item 6)
 
-origin/v2-native was 1cc65654 at the start and at the end of the review: no rebase.
+origin/v2-native moved from 1cc65654 to 29cd4709 during the review (D52 review 7 and page 2, TOUCH3, N8 / N9
+reviews, lane-privacy, release-native). `git rebase origin/v2-native`: conflicts only in `CONTRACT_CHANGES.md`
+(appends; both kept, upstream first, the lane's KBD2 / kbd2 / kbd2-skeptic sections byte-identical to before) and
+none in `native/docs/MAC_CHECK.md` (the lane's item 20 change is the same diff). No file of the lane's code was touched
+upstream (`controller.js`, `perform.*`, `build_worker.*`, the tests). Post-rebase gates above.
 
 ## Questions for Ryan
 

@@ -102,8 +102,8 @@ Scratch / logs: /home/claude/scratch/kbd2-skeptic/. Report: native/docs/reviews/
 - [x] clang++-20 -Werror cmp 117/117 + ctest 117/117; ASan+UBSan 116/117 (core3 tick-gap bound under load)
 - [x] unit.core3 alone 10x: 10/10
 - [x] JS gates pre-rebase (78f89768): all PASS but ui-v6-edit (purity vs a moved origin/v2-native: keyboard-models.js)
-- [ ] post-rebase: g++ incremental + cmp + kbd/core3; shell-unit, unit, native-shell, settings, ui-v6-edit
-- [ ] report, delete build dirs
+- [x] post-rebase: g++ incremental + cmp 117/117 + kbd/core3; shell-unit, unit, native-shell, settings, ui-v6-edit PASS
+- [x] report (native/docs/reviews/kbd2-skeptic.md), build dirs deleted
 
 Findings so far:
 - O: a voice held by two keyboards' sources (an Any layer, the same note on both): the pedal of whoever lets go last
