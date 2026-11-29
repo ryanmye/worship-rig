@@ -366,7 +366,7 @@ leading silence.
 The importer's orchestration lives in `tools/exs/core.mjs`: the library walk, the sample index and its cache, sample
 resolution with the S7 path checks, the plan and the 120 MB thinning, the conversion jobs, install and manifest,
 `checkOutDir`, the in-app limits, cancel and progress. It imports nothing from Node (only `posix-path.mjs`,
-`parser.mjs` and `mapping.mjs`), so the 2.0 Mac app's importer page can run it in a WKWebView (NATIVE-GAPS N6 steps
+`sha1.mjs`, `parser.mjs` and `mapping.mjs`), so the 2.0 Mac app's importer page can run it in a WKWebView (NATIVE-GAPS N6 steps
 2-4). Every filesystem and process step goes through an **adapter** that the caller injects:
 
 - **Node** (`tools/exs/node-adapter.mjs`): node:fs plus convert.mjs's ffmpeg / afconvert runner. `importer.mjs`,
@@ -476,7 +476,8 @@ checks cuts "within the codec's priming").
 
 - `tools/import-garageband.mjs`: the CLI (flags, `--list` / `--dump` output, the run loop)
 - `tools/exs/core.mjs`: discover → resolve → thin → convert → install over an injected adapter (no Node imports;
-  N6a); `tools/exs/posix-path.mjs` its path helper; `tools/exs/buffer-shim.mjs` the Buffer slice parser.mjs needs
+  N6a); `tools/exs/posix-path.mjs` its path helper; `tools/exs/sha1.mjs` its pure SHA-1 (work files, EXSID name hashes);
+  `tools/exs/buffer-shim.mjs` the Buffer slice parser.mjs needs
   in a page
 - `tools/exs/importer.mjs`, `tools/exs/node-adapter.mjs`: the core bound to Node, shared by the CLI and the 1.x Mac app
   (`scanLibrary` / `importInstruments` add progress, cancel, path checks and limits for the app)
