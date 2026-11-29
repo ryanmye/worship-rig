@@ -13226,3 +13226,33 @@ Mac app's importer page can run it in WKWebView over Swift primitives (N6b). No 
   `toString('utf8')` (as Node; the default TextDecoder dropped it). F2 `runSync` handles the Promise it refuses (no
   fatal unhandledRejection). F3 `importInstruments` normalizes `out` once (`outDir`) before the adapter sees it: a
   trailing `/` or `./` passed the checks and then a scoped adapter refused every write. Node behaviour unchanged.
+
+## Full remote: switch-on review B, Mac side
+
+Review `native/docs/reviews/remote-switchon-b.md` (review-switchon-b 83e11f4), Mac half: S2, S7 and the MAC_CHECK
+plan. lane-switchon-b-mac, 964ac3d. JS and docs only.
+- **S2** (`settings-remote.js`): the pick card's "Charts & notes only" is a visible toggle:
+  - "☐ Charts & notes only" / "☑ Charts & notes only", `.on` (the `.ed-btn.on` accent look, plus `.st-remote-only.on`
+    bold) and `aria-pressed`, with titles that name both states.
+  - Each pick button adds a `remote-req-pick-grant` line, "Allow full access" or "Allow charts & notes", and its
+    aria-label ends the same way.
+  - A `remote-req-gives` line says "Picking the number gives: Full access | Charts & notes".
+  - A charts request shows "Allow charts & notes" on every pick.
+- **S7**:
+  - `remote-mac.js` `requestBanner` names the scope asked for: "asks for charts & notes" / "full access", and "ask for
+    access" when several requests differ.
+  - `FULL_REMOTE_HINT` describes the three levels.
+  - `REMOTE_HINT` no longer says "Nothing else": Full remote can give more.
+  - The requests group's aria-label is "Requests for access".
+  - Make trusted's hint says "ask for access".
+- **MAC_CHECK**:
+  - New item **19a** "Full remote: switch-on": review B's 13 steps, adapted. It covers the Control badge (B1) with
+    More › Device as the fallback, the Mac card's pick labels, the guest's toast wording, S3's basic-page landing as a
+    look-for, and the update reload with N6 noted.
+  - New item **19b** "Full remote: the rarer checks": item 19's full-remote sub-items, moved unchanged.
+  - Item 19 keeps its N5 content and points to both.
+- **Not done here** (other lanes or Ryan): B1, S1, S3, S4, S6, N1–N8 (the page / review A). S5 is Ryan's call (19a
+  step 8 asks). N9 (the Mac chip over the v6 song bar) is checked in 19a step 8 rather than moved blind.
+- **Numbers (Linux, 2026-11-29, tree e3d0fc3)**: gates.mjs native-shell 40/40, settings 134/134, unit 1111, remote
+  30/30, remote-full 42/42; dev-remote-tools PASS; fixtures clean; `node --test test/unit/remote/*.test.mjs` 179.
+  Logs: /home/claude/scratch/remote/gates-e3d0fc3-*.log, swb-mac-e3d0fc3-*.log, swb-mac-affected.log.
