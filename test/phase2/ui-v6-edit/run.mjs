@@ -96,7 +96,9 @@ const TOUCH_MODULES = ['/js/shared/velocity-cal.js', '/js/views/components/veloc
   '/js/views/edit/layer-input.js',
   // OUT (D42, out-skeptic): the Output row of the slot / drone panels and Settings' pair labels
   // (views/edit/output-pick.js); it builds nothing in Chrome (no 'outputs' capability)
-  '/js/views/edit/output-pick.js'];
+  '/js/views/edit/output-pick.js',
+  // TOUCH3 (D51): the starter-curve table (the Touch editor's model menu, main.js's first-connection offer)
+  '/js/shared/keyboard-models.js'];
 async function purityBoot(base, q = '') {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await pinTheme(context, 'sanctuary');
