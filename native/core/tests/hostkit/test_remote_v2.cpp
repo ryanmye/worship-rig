@@ -513,7 +513,7 @@ TEST_SUITE("hostkit-remote-v2-d52") {
     CHECK(!scopeTier("trusted"));
   }
 
-  TEST_CASE("D52 gate: charts writes charts and notes only; under Lock it is Control; answering is full access") {
+  TEST_CASE("D52 gate: charts writes charts and notes only, under Lock too (S5); answering is full access") {
     auto g = [](Tier t, const char *json, bool locked) {
       auto r = gate(t, parseMessage(json), locked);
       return r ? *r : std::string("ok");
@@ -535,8 +535,10 @@ TEST_SUITE("hostkit-remote-v2-d52") {
     CHECK(g(C, R"({"t":"cmd","cmd":"panic"})", true) == "ok");
     CHECK(g(C, R"({"t":"cmd","cmd":"nextSong"})", false) == "ok");
     CHECK(g(C, R"({"t":"cmd","cmd":"nextSong"})", true) == "locked");
-    CHECK(g(C, R"({"t":"op","op":"setChart","args":["s",{}]})", true) == "locked");  // Lock: PANIC only
-    CHECK(g(C, R"({"t":"op","op":"set","path":"songs.s.notes","value":""})", true) == "locked");
+    // Ryan 2026-11-29 (switch-on S5): charts and notes also under Lock; every other op and its cmd stay refused
+    CHECK(g(C, R"({"t":"op","op":"setChart","args":["s",{}]})", true) == "ok");
+    CHECK(g(C, R"({"t":"op","op":"set","path":"songs.s.notes","value":""})", true) == "ok");
+    CHECK(g(C, R"({"t":"op","op":"set","path":"songs.s.name","value":""})", true) == "not-trusted");
     CHECK(g(C, R"({"t":"get","what":"pendingChart","arg":"s"})", false) == "ok");
     CHECK(g(Tier::Control, R"({"t":"get","what":"pendingChart","arg":"s"})", false) == "not-trusted");
     CHECK(g(C, R"({"t":"get","what":"packs"})", false) == "not-trusted");

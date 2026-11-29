@@ -669,20 +669,29 @@ TEST_SUITE("hostkit-remote-static-server") {
     CHECK(limited == 0);
     close(fd);
     // spend the rest of the budget, then the document: an HTML page that says so and reloads, with Retry-After
-    const int fd2 = dialLoop(f.port());
-    for (int i = 0; i < 2400; ++i) {
-      sendAll(fd2, getReq("/v/b1/js/store.js"));
-      const std::string r = readResponse(fd2);
-      if (status(r) == 429) {
-        CHECK(r.find("application/json") != std::string::npos);  // a file keeps the plain 429
-        CHECK(r.find("Retry-After: 1") != std::string::npos);
-        break;
+    // (the budget refills 1 a request every ~8 ms: a document right after the drain, tried again if it raced one)
+    auto drain = [&] {
+      const int fd2 = dialLoop(f.port());
+      std::string last;
+      for (int i = 0; i < 2400; ++i) {
+        sendAll(fd2, getReq("/v/b1/js/store.js"));
+        last = readResponse(fd2);
+        if (status(last) == 429) break;
       }
-    }
-    close(fd2);
+      close(fd2);
+      return last;
+    };
+    const std::string file429 = drain();
+    CHECK(status(file429) == 429);
+    CHECK(file429.find("application/json") != std::string::npos);  // a file keeps the plain 429
+    CHECK(file429.find("Retry-After: 1") != std::string::npos);
     for (const char *doc : {"/full/", "/", "/basic/"}) {
       CAPTURE(doc);
-      const std::string r = get1(f.port(), doc);
+      std::string r;
+      for (int k = 0; k < 5 && status(r) != 429; ++k) {
+        drain();
+        r = get1(f.port(), doc);
+      }
       CHECK(status(r) == 429);
       CHECK(r.find("Content-Type: text/html") != std::string::npos);
       CHECK(r.find("Retry-After: 2") != std::string::npos);

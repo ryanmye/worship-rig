@@ -869,3 +869,6 @@ Tier 2 (remote lane, Claude's proposals; each is one line in REMOTE-FULL.md):
   that stand are those in REMOTE-FULL "Charts & notes level and phone approval (D52)", security analysis.
 - Also since D52 (switch-on review A N3): a phone's Not now (or wrong pick) ends a request without the doubling
   cooldown. Only the Mac's Not now starts one, so a stolen phone can't keep Ryan's own devices from being Allowed.
+- D52, Ryan's answer (2026-11-29, switch-on S5): a Charts & notes device can save chart and notes edits under both
+  Perform Lock and the screen lock. Everything else of it stays as it was under Lock: its other ops are refused and
+  its commands are PANIC-only. A held chart for the playing song still waits for Show or for the song change.

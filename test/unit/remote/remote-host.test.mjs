@@ -1049,7 +1049,7 @@ function playingSetup(o = {}) {
 }
 const chart = (text) => ({ text, format: 'chordpro' });
 
-test('D52: the charts level sets charts and notes only; under Lock nothing but PANIC; tierOf never raises it',
+test('D52: the charts level sets charts and notes only, under Lock too (S5); tierOf never raises it',
   async () => {
     const { store, host, id, charts } = playingSetup({ tierOf: (d) => (d === 'd3' ? 'charts' : 'trusted') });
     let a = await host.receive(charts, { t: 'op', id: 'k1', op: 'set', path: `songs.${id}.notes`, value: 'Capo 2' });
@@ -1066,9 +1066,14 @@ test('D52: the charts level sets charts and notes only; under Lock nothing but P
     }
     assert.equal((await host.receive(charts, { t: 'act', id: 'k6', fn: 'go', args: [] })).error, 'not-trusted');
     store.set('settings.performLock', true);
+    // Ryan 2026-11-29 (switch-on S5): charts and notes are saved under Lock too; everything else stays refused
     a = await host.receive(charts, { t: 'op', id: 'k7', op: 'set', path: `songs.${id}.notes`, value: 'locked' });
+    assert.equal(a.ok, true);
+    assert.equal(store.get().songs[id].notes, 'locked');
+    a = await host.receive(charts, { t: 'op', id: 'k7b', op: 'set', path: `songs.${id}.name`, value: 'x' });
+    assert.equal(a.error, 'not-trusted');
+    a = await host.receive(charts, { t: 'cmd', id: 'k7c', cmd: 'nextSong' });
     assert.equal(a.error, 'locked');
-    assert.equal(store.get().songs[id].notes, 'Capo 2');
     // a message stamped trusted whose device is charts now runs as charts (never above the tier now)
     store.set('settings.performLock', false);
     a = await host.receive({ ...charts, tier: 'trusted' }, { t: 'op', id: 'k8', op: 'set', path: `songs.${id}.name`,
@@ -1245,8 +1250,9 @@ test('S7-1: under Lock a held chart outlasts its song; it is written at the firs
   play(id);
   await host.receive(charts, { t: 'op', id: 'l1', op: 'setChart', args: [id, chart('NEW')] });
   store.set('settings.performLock', true);
+  // switch-on S5: an edit under Lock is taken too; for the playing song it is held as before (it replaces its own)
   const locked = await host.receive(charts, { t: 'op', id: 'l2', op: 'setChart', args: [id, chart('NEWER')] });
-  assert.equal(locked.error, 'locked');
+  assert.deepEqual(locked.ret, { pending: true });
   play(other); // the song ends under Lock: kept (the PoC: written while performLock was true)
   assert.equal(store.get().songs[id].chart.text, 'old');
   assert.equal(host.pendingCharts()[0].waiting, 'unlock');
@@ -1257,13 +1263,17 @@ test('S7-1: under Lock a held chart outlasts its song; it is written at the firs
   assert.equal(store.get().songs[id].chart.text, 'old');
   const third = Object.keys(store.get().songs).find((x) => x !== id && x !== other);
   play(third); // the first song change after the unlock (to a song other than the held one: it would show it)
-  assert.equal(store.get().songs[id].chart.text, 'NEW');
+  assert.equal(store.get().songs[id].chart.text, 'NEWER');
   // Show writes it under Lock: a full-access device's chooser
   play(id);
   await host.receive(charts, { t: 'op', id: 'l3', op: 'setChart', args: [id, chart('SHOWN')] });
   store.set('settings.performLock', true);
   play(other);
-  assert.equal(store.get().songs[id].chart.text, 'NEW');
+  assert.equal(store.get().songs[id].chart.text, 'NEWER');
+  // S5: under Lock, a chart of a song that is not playing is written at once
+  const w = await host.receive(charts, { t: 'op', id: 'l3b', op: 'setChart', args: [third, chart('NOT PLAYING')] });
+  assert.equal(w.ok, true);
+  assert.equal(store.get().songs[third].chart.text, 'NOT PLAYING');
   const r = await host.receive(trusted, { t: 'act', id: 'l4', fn: 'applyPendingChart', args: [id] });
   assert.equal(r.ret, true);
   assert.equal(store.get().songs[id].chart.text, 'SHOWN');

@@ -259,12 +259,10 @@ std::optional<std::string> gate(Tier tier, const Message &m, bool locked) {
     case Kind::Op:
     case Kind::Act:
       if (tier == Tier::Trusted) return std::nullopt;
-      // D52: the charts level writes charts and notes only; under Perform Lock or the screen lock it is Control
-      // (PANIC only), as Ryan's Lock means "nothing changes but PANIC" for anyone he hasn't given full access
-      if (tier == Tier::Charts && chartsOp(m)) {
-        if (locked) return std::string("locked");
-        return std::nullopt;
-      }
+      // D52: the charts level writes charts and notes only. Ryan 2026-11-29 (switch-on S5): also under Perform Lock
+      // and the screen lock (a helper fixes a chart mid-service); every other op of it stays refused, and a held chart
+      // of the playing song still waits for Show or the song change (remote-host)
+      if (tier == Tier::Charts && chartsOp(m)) return std::nullopt;
       return std::string("not-trusted");
     case Kind::Cmd:
       if (tier != Tier::Trusted && locked && m.cmd != "panic") return std::string("locked");

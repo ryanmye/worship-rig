@@ -185,7 +185,7 @@ test('round 3 S3-1: tierError passes PANIC at every tier and Lock, both forms; o
 });
 
 // ---- D52 (Ryan 2026-11-29): the charts level ("Charts & notes")
-test('D52: tiers in rank order; the charts level writes charts and notes only; under Lock it is Control', () => {
+test('D52: tiers in rank order; the charts level writes charts and notes only, under Lock too (S5)', () => {
   assert.deepEqual(TIERS.map(tierRank), [0, 1, 2]);
   assert.equal(tierRank('admin'), -1);
   assert.ok(ERRORS.includes('wrong-pick') && ERRORS.includes('not-allowed'));
@@ -209,13 +209,14 @@ test('D52: tiers in rank order; the charts level writes charts and notes only; u
   for (const m of ok) {
     assert.ok(chartsOp(m), JSON.stringify(m));
     assert.equal(tierError('charts', m), null, JSON.stringify(m));
-    assert.equal(tierError('charts', m, { locked: true }), 'locked', JSON.stringify(m));
+    assert.equal(tierError('charts', m, { locked: true }), null, JSON.stringify(m)); // S5: under Lock too
     assert.equal(tierError('control', m), 'not-trusted');
     assert.equal(tierError('trusted', m, { locked: true }), null);
   }
   for (const m of no) {
     assert.ok(!chartsOp(m), JSON.stringify(m));
     assert.equal(tierError('charts', m), 'not-trusted', JSON.stringify(m));
+    assert.equal(tierError('charts', m, { locked: true }), 'not-trusted', JSON.stringify(m));
   }
   assert.equal(tierError('charts', { t: 'act', fn: 'go' }), 'not-trusted');
   assert.equal(tierError('charts', { t: 'act', fn: 'applyPendingChart', args: ['s'] }), 'not-trusted');

@@ -1027,8 +1027,10 @@ this section.
 - `control` (Control): D34's page commands (`cmd`), `get snapshot`, `trust`, `sub`. Under Perform Lock or the
   screen lock, PANIC only.
 - `charts` (Charts & notes): Control, plus `op set songs.<id>.chart`, `op set songs.<id>.notes` (both written
-  whole), `op setChart` and `get pendingChart`. Under either Lock, PANIC only, as Control. (Mine, tier 2: Lock means
-  "nothing changes but PANIC" for anyone without full access; Ryan may say otherwise.)
+  whole), `op setChart` and `get pendingChart`. Under Perform Lock or the screen lock it still saves chart and notes
+  edits (Ryan 2026-11-29, switch-on S5: a helper fixes a chart mid-service). Every other op of it is refused there,
+  and its commands are PANIC-only, as Control's. A held chart of the playing song still waits for Show or the song
+  change (below).
 - `trusted` (Full access): everything (§4.3, §4.4), plus answering requests and New code, also under Lock.
 - The rank order is control < charts < trusted. The gates are the C++ `remote_v2` `gate` / `chartsOp` and
   remote-ops.js `tierError` / `chartsOp`, which share one case table (a node test reads the ctest's paths).
@@ -1177,7 +1179,8 @@ this section.
   chart is written, tagged with its author, and ev `applied` is sent. A store refusal sends `failed`.
   - The author must still be at the charts level or above, then and on Show. Otherwise the held copy is dropped
     (review 7 S7-1).
-  - **Under Lock** (Perform Lock or the screen lock), a non-full author's chart whose song ends is kept (`waiting:
+  - **Under Lock** (Perform Lock or the screen lock), a charts edit is taken (S5): written at once for a song that is
+    not playing, held for the playing one. A non-full author's chart whose song ends is kept (`waiting:
     "unlock"`). It is written by Show, or at the first song change after the unlock (to a song other than its own).
     A full-access author's held chart passes the Lock, as its own edits do.
 - **The chooser** (Ryan's clarification: "we can wait, then choose to move there after pressing it on chooser"). The

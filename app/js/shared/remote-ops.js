@@ -4,10 +4,11 @@
 // reads a tier from a message.
 //
 // Tiers: 'control' = code pairing (D34's set: page commands only; under Lock only PANIC); 'charts' (D52, "Charts &
-// notes") = Control plus chord charts (setChart, `set songs.<id>.chart`) and song notes (`set songs.<id>.notes`), and
-// under Lock Control again; 'trusted' = Allow at the Mac or by a full-access phone (edits, helpers and controller
-// actions, also under Lock). Mac-only (R9): every DEVICE_LOCAL_SETTINGS key, nav
-// settings (only through actions), settings.view (each device's own), MIDI Learn, keyboards, imports, backups, folders.
+// notes") = Control plus chord charts (setChart, `set songs.<id>.chart`) and song notes (`set songs.<id>.notes`), those
+// also under Lock (Ryan 2026-11-29), its commands PANIC-only there as Control's; 'trusted' = Allow at the Mac or by a
+// full-access phone (edits, helpers and controller actions, also under Lock). Mac-only (R9): every
+// DEVICE_LOCAL_SETTINGS key, nav settings (only through actions), settings.view (each device's own), MIDI Learn,
+// keyboards, imports, backups, folders.
 // Settings are an allowlist (SETTINGS_WRITABLE), so no DEVICE_LOCAL_SETTINGS key can pass at any tier (tested against
 // store.js's list).
 
@@ -427,11 +428,9 @@ export function tierError(tier, msg, mac = {}) {
     return TIER_TYPES.trusted.includes(msg.t) ? 'not-trusted' : 'invalid';
   }
   if (tier !== 'trusted' && msg.t === 'cmd' && mac.locked && msg.cmd !== 'panic') return 'locked';
-  // D52: the charts level writes charts and notes only; under Lock it is Control (PANIC only)
-  if (tier === 'charts' && msg.t === 'op') {
-    if (!chartsOp(msg)) return 'not-trusted';
-    if (mac.locked) return 'locked';
-  }
+  // D52: the charts level writes charts and notes only; Ryan 2026-11-29 (switch-on S5): under Lock too (its cmd stays
+  // PANIC-only there, as Control's)
+  if (tier === 'charts' && msg.t === 'op' && !chartsOp(msg)) return 'not-trusted';
   if (msg.t === 'get' && !GETS_BY_TIER[tier].includes(msg.what)) {
     return GETS.includes(msg.what) ? 'not-trusted' : 'invalid';
   }

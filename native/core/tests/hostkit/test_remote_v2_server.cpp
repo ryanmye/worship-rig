@@ -2409,7 +2409,7 @@ int wrongPick(int check) { return check == 99 ? 98 : check + 1; }
 }  // namespace
 
 TEST_SUITE("hostkit-remote-d52") {
-  TEST_CASE("charts level: Allow a charts request; chart and notes go to the page, nothing else; Lock is Control") {
+  TEST_CASE("charts level: Allow a charts request; chart and notes go to the page (under Lock too), nothing else") {
     V2Fixture f(true, relaxed());
     Ws w(f.port(), f.token());
     liveDevice(f, w);
@@ -2444,20 +2444,24 @@ TEST_SUITE("hostkit-remote-d52") {
     CHECK(ackOf(w, "x5").find("\"error\":\"not-trusted\"") != std::string::npos);
     w.send(R"({"t":"get","id":"g1","what":"pendingChart","arg":"a"})");
     CHECK(!f.pageWait("\"g1\"").first.empty());
-    // Perform Lock: Control again (PANIC only)
+    // Perform Lock: Ryan 2026-11-29 (switch-on S5): charts and notes still go; its commands are PANIC-only
     REQUIRE(f.server.publishState(busState(true)));
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     w.send(R"({"t":"op","id":"l1","op":"setChart","args":["a",{"text":"x"}]})");
-    CHECK(ackOf(w, "l1").find("\"error\":\"locked\"") != std::string::npos);
+    CHECK(!f.pageWait("\"l1\"").first.empty());
+    w.send(R"({"t":"op","id":"l1b","op":"set","path":"songs.a.name","value":"x"})");
+    CHECK(ackOf(w, "l1b").find("\"error\":\"not-trusted\"") != std::string::npos);
     w.send(R"({"t":"cmd","id":"l2","cmd":"nextSong"})");
     CHECK(ackOf(w, "l2").find("\"error\":\"locked\"") != std::string::npos);
     w.send(R"({"t":"cmd","id":"l3","cmd":"panic"})");
     CHECK(!f.pageWait("\"l3\"").first.empty());
     REQUIRE(f.server.publishState(busState(false)));
-    // the screen lock too
+    // the screen lock too: notes still go, Next does not
     f.server.setScreenLocked(true);
     w.send(R"({"t":"op","id":"l4","op":"set","path":"songs.a.notes","value":"y"})");
-    CHECK(ackOf(w, "l4").find("\"error\":\"locked\"") != std::string::npos);
+    CHECK(!f.pageWait("\"l4\"").first.empty());
+    w.send(R"({"t":"cmd","id":"l5","cmd":"nextSong"})");
+    CHECK(ackOf(w, "l5").find("\"error\":\"locked\"") != std::string::npos);
     f.server.setScreenLocked(false);
     // raising to full access needs a request and Allow; lowering does not
     const int again = requestScope(w, "full");

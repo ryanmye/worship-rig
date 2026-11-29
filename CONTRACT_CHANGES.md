@@ -13427,3 +13427,24 @@ Review: `native/docs/reviews/remote-switchon-a.md` (cherry-picked with this bran
 - **N4:** the cached-snapshot bucket was already per device (`Device::cached`). The per-socket part was `outCap`,
   up to the snapshot plus 256 KB for each socket. With S1 a non-trusted device has at most 3 sockets, so at most
   3 copies are queued. Trusted devices are unchanged (Ryan's own). Documented here rather than coded.
+- **Static budget** (WebKit CI: a cache-less page load got `{"error":"rate-limited"}` for `/full/`):
+  - The measurement: one full load with no HTTP cache is about 285 requests (2 documents, 141 warm-up fetches, then
+    116 scripts, 23 stylesheets and 3 fonts from the module loader). Before the dedupe it was 299.
+  - **Burst 800** (it was 400; still 120/s), so two loads back to back fit. Documents are still charged. Uncharged,
+    a kept-alive socket could ask for `/full/` without limit.
+  - B5-1 / S6-1 still hold: unpaired squatters can't starve pairing, because the reserve never serves a static GET.
+  - A document over the budget (`/`, `/full/`, `/basic/` and their redirects; `/` with the full page off too) gets a
+    tiny HTML page: "Busy, retrying…", meta refresh 2 s, `Retry-After: 2`. Files and the API keep the plain 429.
+  - `preload.js` `WARMED`: boot.js's and main.js's warm-ups share one set, so 14 files are no longer fetched twice
+    per load. A failed file leaves the set.
+  - ctest: two cache-less loads (570 GETs) all 200, then the documents' 429 page.
+- **S5 (Ryan 2026-11-29):**
+  - A Charts & notes device's `set songs.<id>.chart` / `.notes` and `setChart` pass under Perform Lock and the screen
+    lock. The C++ `gate` and remote-ops `tierError` changed, and remote-host follows.
+  - Its other ops are still `not-trusted`, its commands PANIC-only.
+  - Under Lock an edit of the playing song is held, and waits for Show or the first song change after the unlock;
+    an edit of another song is written at once.
+  - Tests: the v2 gate table, the D52 server ctest (both locks), the remote-ops table, and remote-host's charts and
+    S7-1 Lock cases.
+  - Page: `remote-store.js` still refuses a charts write under Lock locally (the two `macLocked()` checks in `set`
+    and `helper`), and the views show notes read-only under Lock. The views agent removes those (the UI).
