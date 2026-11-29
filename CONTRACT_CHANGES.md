@@ -13315,3 +13315,62 @@ Review: `native/docs/reviews/remote-switchon-b.md` (cherry-picked, 83e11f4). The
   - N7: "wrong pick" at once. The server's `trust {pending:false}` carries no reason.
   - N9: the Mac chip.
   - S5: the lock decision is Ryan's.
+
+## EXSID: importer ids for non-Latin names
+
+(tools/exs/mapping.mjs slugify, sha1.mjs; core.mjs dedupe / assignIds / folderState / scan / import; importer.mjs;
+import-garageband.mjs; package.json build.files; build-lint and core-browser module lists; tests exsid.test.mjs,
+mapping.test.mjs)
+
+Ryan (2026-11-29, "fix the language issue"), on n6a-skeptic question 3. 1.x slugify kept only `[a-z0-9]` after NFKD,
+so every all-Japanese / Chinese / Korean / Cyrillic … name got the id `instrument`, and names that differ only in
+their non-Latin part shared an id (`Piano 钢琴` / `Piano 小` → `piano`).
+
+- **What 1.x did** (probed on base bc64702b with a synthetic library: `ピアノ`, `ストリングス`, `Piano!`, `Piano?`):
+  - *same id in one run / one scan*: `dedupe` was keyed by id, so the scan listed only one (`ピアノ`; `ストリングス`
+    was missing from the list) and a run with all four imported two (`instrument`, `piano`), silently dropping the
+    other two;
+  - *an existing folder at that id from another instrument*: replaced (`rename` to `.<id>.old-<pid>`, then removed).
+    Importing `ストリングス` and then `ピアノ` left one folder `instrument` holding `ピアノ`. The same held for a
+    hand-made pack or a patch-pack folder (`<slug>/songs/`) at that name: deleted;
+  - *re-import*: the core never looked at what the folder held; it always replaced `<out>/<id>`.
+- **Id rule** (`slugify`): unchanged for every name that maps fully to ASCII (checked against a frozen copy of the 1.x
+  function on the fixtures, 50 GarageBand names and edge cases). A name gets `-` + 8 hex of SHA-1(NFC name) when the
+  1.x slug drops a letter or digit (`\p{L}` / `\p{N}` left after NFKD + U+0300–036F stripping that is not `[a-z0-9]`),
+  or when nothing survives from a name that is not plain ASCII (emoji only). The base is the 1.x slug, or
+  `instrument` when it is empty, cut so the id stays ≤ 60 characters with no dangling `-`. Examples:
+  `ピアノ` → `instrument-64c02412`, `Piano 钢琴` → `piano-7bb0d495`, `Piano 小` → `piano-41b2ff82`,
+  `Рояль` → `instrument-9e1871a4`, `Großer Flügel` → `gro-er-flugel-cefb6786`, `Steinway Grand Piano` →
+  `steinway-grand-piano` (as 1.x). Why `instrument-`: it is the 1.x placeholder, so an old pack and a new one read
+  alike in a folder listing, and the id is never shown (the display name is). The hash is over NFC so an NFD file
+  name gives the same id. `sha1Hex` moved from core.mjs to `sha1.mjs` (core re-exports it, byte-identical), so
+  mapping.mjs stays free of `node:*` for the native page; `sha1.mjs` joins build.files, build-lint's shipped list and
+  the page whitelist (core-browser, NATIVE-GAPS N6).
+- **Identity and dedupe**: an instrument is its `.exs` name, NFC, case-folded (`nameKey`). `dedupe` is keyed by it
+  (1.x: by id). Identical names are still one instrument (the GarageBand + Logic copies; the one with most samples
+  wins), so they get no `-2`: importing both would only duplicate the same sounds.
+- **assignIds** (scan, `importInstruments`, the CLI): every entry of a run gets its own `entry.id`, read from the
+  output folder. A folder is *own* when its manifest has exactly one instrument whose `source` label ends in an
+  `.exs` of the same `nameKey` (so the GarageBand / Logic twin counts too). It is *taken* when it holds anything else
+  (no manifest, unreadable, several instruments, no `source`, another name). (1) Adopt: the first candidate that is
+  own, checking the 1.x id first, then the new id, its `-<hash>` form and `-2` … `-99`. (2) Otherwise allocate, in
+  run order: the first candidate that is free and not taken by this run. Candidates: the slugify id, then (for a name
+  that kept its 1.x id) `<id>-<nameHash>`, then `-2` … `-99`. A taken folder is never written. The scan's `id` and
+  `installed` use the same rule (installed = own). `importOne` uses `o.id || entry.id || plan.id`.
+- **1.x packs at `instrument`**: their folder, manifest id and `user:instrument` song references keep working, and a
+  re-import of that instrument updates `instrument` in place (adopted by the 1.x-id check). Only a new non-Latin
+  instrument goes to `instrument-<hash>`. Nothing is renamed or migrated.
+- **CLI**: `--id` is used as given (still slugified). If `<out>/<id>` is taken by another instrument, it exits 2 with
+  a message and writes nothing (1.x replaced it). Without `--id`, ids come from assignIds.
+- **Display**: the manifest `name` is the original script (`ピアノ (EXS)`). server.js `scanUserSamples` and the
+  hostkit `scanUserSamples` (samples.cpp) take any non-dot folder name and any non-empty string id and pass `name`
+  through. Neither changed. The importer list and Song bank show names from the scan / manifest.
+- **Parity golden**: unchanged. All 9 scenarios have ASCII names and match byte for byte; no scenario has two names
+  with one id.
+- Caveats: the scan's id is what an import of the whole listed set would use; importing a subset can give a
+  different id, and the rescan then shows the id that was used. Unicode-version differences between engines in
+  `\p{L}` or NFC only matter for characters assigned in the newest Unicode versions.
+- Tests: `exsid.test.mjs` (7: two Japanese instruments → two folders and manifests, server scan names; re-import in
+  place; in-run `Piano!` / `Piano?`; a foreign / hand-made / patch-pack folder kept; 1.x `instrument` adoption; the
+  core over the async memory adapter behind the scope guard; the CLI incl. `--id`). `mapping.test.mjs` +2 (ASCII
+  sweep vs 1.x; 17 non-Latin, mixed, emoji, NFD, long cases, pinned hash).

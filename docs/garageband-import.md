@@ -97,7 +97,7 @@ When the library is not in the default place (for example a copy mounted elsewhe
 | `--max-notes-per-layer N` | Thin each velocity layer to at most N notes (minor-third grid first, lowest and highest kept). |
 | `--max-seconds auto\|N\|0` | Cut each file after N s. `auto` (default) = the app's own cap + 1 s: 17 s up to C4, 11 s above (the sampler never plays further). |
 | `--no-levels` | Don't bake Logic's group + zone volume into the files (see "Levels"). |
-| `--id <slug>` / `--name <text>` | Override the output folder/id and the display name (one instrument per run). |
+| `--id <slug>` / `--name <text>` | Override the output folder/id and the display name (one instrument per run). `--id` refuses a folder that holds another instrument. |
 | `--jobs N` | Parallel ffmpeg conversions (default: CPU count, max 8). |
 | `--batch N` | Convert at most N files, keep the work folder, exit with code 3. Run the same command again to continue; the finished instrument is installed on the last run. |
 | `--dump <file.exs>` | Print everything the parser read from one file, plus the plan. `--hex` adds raw chunk bytes, `--json` gives JSON. |
@@ -160,6 +160,17 @@ uses the bundled keys in the bundled order. Layer `dir`s are relative to the pac
 The app loads each `<slug>/manifest.json` as a secondary manifest, with ids namespaced `user:<id>` by the engine, and
 serves the files through `/user-samples/…` (see CONTRACT_CHANGES "## shell-3"). Re-importing an instrument replaces
 its folder atomically. To remove one, delete its folder and rescan.
+
+**Folder names (ids) and non-Latin names** (EXSID). The id is the instrument's name in lower-case ASCII
+(`Yamaha Grand Piano` → `yamaha-grand-piano`, accents dropped: `Bösendorfer` → `bosendorfer`). A name that loses
+letters or digits that way (Japanese, Chinese, Korean, Cyrillic, Greek, Arabic, `ß`, `ø`, `ł`, or only emoji) gets
+`-` and 8 hex characters of a hash of the name: `ピアノ` → `instrument-64c02412`, `Piano 钢琴` → `piano-…`. The
+display name (`"name"` in the manifest, the importer list, My Samples, the slot pickers) keeps the original script.
+An import never replaces a folder that holds something else (another instrument's pack, your own pack, a patch-pack
+folder): it takes the next id (`<id>-<hash>`, then `-2`, `-3` …). A re-import of the same instrument (the same `.exs`
+name, from GarageBand or Logic) updates its own folder, wherever it is, so songs keep their sounds. That includes a
+pack that an older version put at `instrument`: re-importing it keeps that folder. `--id` is used as given, but the
+CLI stops with exit code 2 if that folder holds another instrument. Details: CONTRACT_CHANGES "## EXSID".
 
 ### How zones become layers
 

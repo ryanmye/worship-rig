@@ -4,8 +4,21 @@ Ryan (2026-11-29, "fix the language issue"), on n6a-skeptic question 3: instrume
 Base: origin/v2-native bc64702b.
 
 ## Checklist
-- [ ] slugify: ids unchanged for names that map fully to ASCII; names that lose letters/digits get a stable short hash suffix
-- [ ] collisions: two instruments in one run, and an existing pack folder from a different source name, never overwrite each other
-- [ ] the display name keeps the original script everywhere (manifest name, lists, Song bank)
-- [ ] parity golden: update only the scenarios that change, explained
-- [ ] tests, CONTRACT_CHANGES, docs/garageband-import.md, gates
+- [x] slugify: ids unchanged for names that map fully to ASCII; names that lose letters/digits get a stable short hash suffix
+- [x] collisions: two instruments in one run, and an existing pack folder from a different source name, never overwrite each other
+- [x] the display name keeps the original script everywhere (manifest name, lists, Song bank)
+- [x] parity golden: update only the scenarios that change, explained
+- [x] tests, CONTRACT_CHANGES, docs/garageband-import.md
+- [ ] gates: exs + importer-host, unit, shell-unit, electron (boot + importer, xvfb), build-lint --no-boot
+- [ ] rebase onto origin/v2-native if it moved; final report
+
+## Next
+Gates (one at a time), then rebase check, then the report.
+
+## Findings so far
+- 1.x (probed on base): dedupe by id hid all but one same-id instrument in the scan and in a run; an import replaced
+  whatever folder sat at the id (another instrument, a hand-made pack, a patch-pack folder); the core never checked
+  what a folder held before replacing it.
+- Fix: slugify hash suffix for lossy names; dedupe by NFC/case-folded name; assignIds (adopt own pack incl. the 1.x
+  id, else first free candidate); CLI --id exits 2 on another instrument's folder. Scanners unchanged.
+- Parity golden unchanged (all ASCII). Scratch: /home/claude/scratch/exsid/probe-before.mjs.
