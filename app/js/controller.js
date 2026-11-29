@@ -3793,7 +3793,7 @@ export function createController(o) {
    * (store.applyDeviceSettings decides at write time). Device selections apply only if found here: the MIDI input
    * (by name, then id) and the clock output among the connected ports, the audio output among enumerateDevices(),
    * an Electron pad folder only when it is the folder the shell serves now (getInfo().padsRoot) or, in the native Mac
-   * app, a folder that is there and which the shell then adopts (rig.usePadFolder; DECISIONS D53); an FSA pad folder
+   * app, a folder that is there and which the shell then adopts (rig.usePadFolder; DECISIONS D54); an FSA pad folder
    * never (its handle belongs to the origin that picked it). Missing ones are skipped with one line.
    * @param {*} raw the block
    * @param {{sameMachine?:boolean}} [o] sameMachine: remember the block's marker as this computer's
@@ -3872,7 +3872,7 @@ export function createController(o) {
           found = false;
         }
       }
-      // D53 (lane N4): the native Mac app takes a 1.1.1 block's folder when it is a folder on this Mac (the shell
+      // D54 (lane N4): the native Mac app takes a 1.1.1 block's folder when it is a folder on this Mac (the shell
       // checks; a missing one, an unplugged drive, is skipped like any other device). The iPad has no such member.
       if (!found && pf.kind === 'electron' && rig && typeof rig.usePadFolder === 'function') {
         try {

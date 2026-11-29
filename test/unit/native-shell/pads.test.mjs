@@ -1,8 +1,8 @@
 // Lane N4: app/js/native-shell/55-pads.js in a vm the way RigShellScripts injects it, over a fake rigShell: the My Pads
 // members (1.x names, so Settings / Perform / the v6 drone views / the controller use them unchanged), their call and
-// answer shapes, the Mac-only usePadFolder (D53), and the gates the views and the controller read: each one follows the
+// answer shapes, the Mac-only usePadFolder (D54), and the gates the views and the controller read: each one follows the
 // member, never isElectron. The views' and controller's behaviour with these members is in
-// test/phase2/native-shell (the real app) and test/phase2/migration-1x/device-settings.test.mjs (D11 / D53).
+// test/phase2/native-shell (the real app) and test/phase2/migration-1x/device-settings.test.mjs (D11 / D54).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

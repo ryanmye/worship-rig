@@ -11,7 +11,7 @@
 //       no folder is chosen; {error:'missing'} when it is gone (the drive is unplugged), which the controller turns
 //       into its "Pad folder not found" warning.
 //   rig.usePadFolder(path) → {path, name} | {error:'missing'} | {error}            (Mac only)
-//       D11 (DECISIONS D53): a 1.1.1 device block's pad folder, adopted only when that folder is there. The iPad has
+//       D11 (DECISIONS D54): a 1.1.1 device block's pad folder, adopted only when that folder is there. The iPad has
 //       no way to open a path it was not given through the picker, so it has no such member and the block's folder
 //       is skipped there.
 // The listing comes back as JSON text ({json}) and is parsed here: the names reach the page exactly as hostkit wrote

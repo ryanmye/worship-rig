@@ -300,7 +300,7 @@ test('native shell: the first-launch import and "Import latest backup" apply the
   for (const x of [a, b, c]) x.ctl.dispose?.();
 });
 
-test('D53 (lane N4): the native Mac app adopts the block\'s pad folder only when it is there; never the iPad',
+test('D54 (lane N4): the native Mac app adopts the block\'s pad folder only when it is there; never the iPad',
   async () => {
   const PADS = '/Volumes/Rig/Pads';
   const LIST = [{ name: 'C Pad.wav', path: 'C Pad.wav' }, { name: 'Am.wav', path: 'Minor/Am.wav' }];

@@ -1136,7 +1136,7 @@ export function mountSettings(el, ctx) {
         }
         return;
       }
-      // D53 (lane N4): the native app's folder is kind 'electron' too: a folder the shell opens by path (the store,
+      // D54 (lane N4): the native app's folder is kind 'electron' too: a folder the shell opens by path (the store,
       // D11 and this view treat both shells alike); `name` is what the iPad shows (its path is a container path)
       store.set('settings.padFolder', { kind: 'electron', path: r.path, ...(typeof r.name === 'string' && r.name
         ? { name: r.name } : {}) });

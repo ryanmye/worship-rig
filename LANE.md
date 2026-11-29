@@ -8,10 +8,10 @@ Base: origin/v2-native c4ca7442, rebased onto fa64ad9f (2026-11-29).
       pads-parity.test.mjs)
 - [x] RigPads.swift (Mac NSOpenPanel + UserDefaults; iPad bookmark) + shell script 55-pads.js
 - [x] JS gates isElectron -> member presence (N0 had moved them; attachPads takes {name,path})
-- [x] padFolder.kind decision + D11 check: D53 (kind 'electron' kept; Mac-only rig.usePadFolder adopts a found
+- [x] padFolder.kind decision + D11 check: D54 (kind 'electron' kept; Mac-only rig.usePadFolder adopts a found
       block folder; iPad skips) -- number to be claimed on the thread by the orchestrator
 - [x] getInfo.padsRoot
-- [x] tests: unit/native-shell/pads.test.mjs, phase2 native-shell "My Pads", migration-1x "D53", devhost --pads e2e
+- [x] tests: unit/native-shell/pads.test.mjs, phase2 native-shell "My Pads", migration-1x "D54", devhost --pads e2e
       (unit/hostkit/pads-devhost.test.mjs), self-test `pads` / `pads-note`
 - [x] CONTRACT_CHANGES "N4: My Pads (native)", MAC_CHECK step 4 item 27 + step 5 bullet + self-test rows,
       NATIVE-GAPS status

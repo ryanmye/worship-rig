@@ -1033,10 +1033,10 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     allow it, as REMOTE.md says.
   - Settings › About › Privacy › **Privacy policy** opens https://ryanmye.github.io/worship-rig/privacy.html in your
     browser, and the app window stays where it was. Same in the iPad app (Safari opens).
-- [ ] 27. **My Pads in the app** (lane N4, D53; CONTRACT_CHANGES "N4: My Pads (native)"). Use your real 1.x pad
+- [ ] 27. **My Pads in the app** (lane N4, D54; CONTRACT_CHANGES "N4: My Pads (native)"). Use your real 1.x pad
   folder (one file per key, ideally on the USB drive you play from).
   - First launch with this Mac's 1.1.1 backup (item 2/3): Settings › Sounds & Samples › My Pads already says
-    "Folder: <your 1.x pad folder>" and "n of m pad files matched to a key" (D53 adopted it; with the drive unplugged
+    "Folder: <your 1.x pad folder>" and "n of m pad files matched to a key" (D54 adopted it; with the drive unplugged
     at that moment the import says "Not found on this computer … the My Pads folder" instead, which is right).
   - Otherwise: **Choose pad folder…** opens a **folder panel** (a sheet; folders only, no file picker), pick the
     folder: the same two lines; a song on **My Pads** plays the pad of its key (a minor key without its own file plays

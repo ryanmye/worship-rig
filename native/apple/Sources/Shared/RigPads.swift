@@ -11,7 +11,7 @@
 //   listPads         rig_hostkit_list_pads(dir) on `queue`, answered as {json: "<text>"} ([{name, path}],
 //                    {"error":"missing"}, or [] with no folder). The iPad first re-resolves its bookmark when the
 //                    folder is not there (a drive plugged back in, a moved folder).
-//   usePadFolder     (Mac) D11 / DECISIONS D53: a 1.1.1 device block's folder, adopted only when it is a folder here.
+//   usePadFolder     (Mac) D11 / DECISIONS D54: a 1.1.1 device block's folder, adopted only when it is a folder here.
 //   restore()        at launch, after the engine exists: RIG_PADS_DIR (tests, the self-test; never saved), else the
 //                    saved folder. A saved folder that is gone is kept (1.x did too): listPads then answers
 //                    `missing` and the page says "Pad folder not found — is the drive plugged in?".
@@ -114,7 +114,7 @@ final class RigPads: NSObject, RigShellFeature {
     }
 
     #if os(macOS)
-    /// D11 (D53): adopt `path` when it is a folder on this Mac (absolute paths only); saved like a chosen one.
+    /// D11 (D54): adopt `path` when it is a folder on this Mac (absolute paths only); saved like a chosen one.
     private func use(_ path: String) -> [String: Any] {
         guard path.hasPrefix("/") else { return ["error": "not allowed"] }
         let url = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL

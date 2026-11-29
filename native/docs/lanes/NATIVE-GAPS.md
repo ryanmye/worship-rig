@@ -388,12 +388,12 @@ Total [E]: N1 2.0 + N0 1.5 + N10 1.0 + N2 2.0 + N3 1.5 + N5 1.5 + N4 1.5 + N8 1.
   choose a real pad folder, unplug the drive (the "missing" toast), Rescan. iPad: pick a Files folder, relaunch, it
   still plays.
 - **Acceptance:** pads from a 1.x pad folder play in 2.0; D11 carries `padFolder` only when the folder is found.
-- **Status (lane-n4, 2026-11-29):** built (CONTRACT_CHANGES "N4: My Pads (native)", DECISIONS D53, MAC_CHECK step 4
+- **Status (lane-n4, 2026-11-29):** built (CONTRACT_CHANGES "N4: My Pads (native)", DECISIONS D54, MAC_CHECK step 4
   item 27 and a step 5 bullet, self-test `pads` / `pads-note`). Where it differs:
   - The page side is `app/js/native-shell/55-pads.js` (50 is My Samples), not `Resources/shell/50-pads.js`.
   - The view gates had already moved to member presence in lane N0 (`listPads` for Rescan, `choosePadFolder` for
     Settings); N4 only changed `controller.attachPads` (it dropped `{name, path}` entries without a `url`).
-  - `padFolder.kind` stays `'electron'` (D53); D11 also carries a 1.1.1 block's folder on the Mac when it is a folder
+  - `padFolder.kind` stays `'electron'` (D54); D11 also carries a 1.1.1 block's folder on the Mac when it is a folder
     there, through a Mac-only `rig.usePadFolder(path)` that makes it the shell's folder, so the first-launch import
     brings the 1.x pads with it. The iPad skips a block's folder (it can only open what the picker gave it).
   - rig-devhost gained `--pads DIR`; test/unit/hostkit/pads-devhost.test.mjs plays the files in Chromium.

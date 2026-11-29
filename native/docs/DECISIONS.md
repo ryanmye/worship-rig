@@ -873,7 +873,7 @@ Tier 2 (remote lane, Claude's proposals; each is one line in REMOTE-FULL.md):
   Perform Lock and the screen lock. Everything else of it stays as it was under Lock: its other ops are refused and
   its commands are PANIC-only. A held chart for the playing song still waits for Show or for the song change.
 
-## D53: Native pad folders keep kind 'electron'; D11 adopts a found folder on the Mac (lane N4, tier 2, 2026-11-29)
+## D54: Native pad folders keep kind 'electron'; D11 adopts a found folder on the Mac (lane N4, tier 2, 2026-11-29)
 - **No new kind.** A pad folder chosen in the native Mac or iPad app is stored as `{kind: 'electron', path, name}`:
   `'electron'` now means "a folder the app's shell opens by path" (Electron or the native shell), against `'fsa'`
   (Chrome's handle). `name` is optional (the iPad shows it: its path is a container path). Why:
@@ -892,4 +892,4 @@ Tier 2 (remote lane, Claude's proposals; each is one line in REMOTE-FULL.md):
 - **The iPad never adopts one**: it can only open a folder the user picked (a security-scoped bookmark), so
   `usePadFolder` exists on the Mac only and a block's folder is skipped there (DS2 already keeps iPad blocks from
   applying by themselves). An `'fsa'` folder is never adopted anywhere (its handle belongs to the Chrome origin).
-- Tests: test/phase2/migration-1x/device-settings.test.mjs "D53 (lane N4)"; CONTRACT_CHANGES "N4: My Pads (native)".
+- Tests: test/phase2/migration-1x/device-settings.test.mjs "D54 (lane N4)"; CONTRACT_CHANGES "N4: My Pads (native)".

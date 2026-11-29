@@ -13520,7 +13520,7 @@ module and the controller work unchanged; the pad files are opened by the core i
     without it). CLI: `rig-hostkit pads <dir>`.
 - **`app/js/native-shell/55-pads.js`** (new; 50 and 60 were taken): `rig.choosePadFolder()` → `{path, name}` | `null`
   (cancel) | `{error}`; `rig.listPads()` → the listing (Swift answers `{json: text}`, parsed here so names arrive as
-  hostkit wrote them) | `{error}`; Mac only `rig.usePadFolder(path)` → `{path, name}` | `{error:'missing'}` (D53).
+  hostkit wrote them) | `{error}`; Mac only `rig.usePadFolder(path)` → `{path, name}` | `{error:'missing'}` (D54).
 - **Swift `RigPads.swift`** (new RigShellFeature; methods `choosePadFolder`, `listPads`, `usePadFolder`):
   - Mac: NSOpenPanel for one folder (a sheet; starts at the current folder or ~/Music), the path in UserDefaults
     `RigPadsRoot`. iPad: `UIDocumentPickerViewController(forOpeningContentTypes: [.folder])`, the bookmark in
@@ -13533,7 +13533,7 @@ module and the controller work unchanged; the pad files are opened by the core i
 - **JS:** the view gates were already member-presence (lane N0: `rig.isElectron || (rig.shell === 'native' && typeof
   rig.listPads === 'function')`, Settings' `canPadFolder` on `choosePadFolder`); comments updated. Changes:
   - `controller.attachPads` keeps `{name, path}` entries (it dropped entries without `url`);
-  - D11 / D53: a block's `'electron'` folder is carried when it is `getInfo().padsRoot`, or when `rig.usePadFolder`
+  - D11 / D54: a block's `'electron'` folder is carried when it is `getInfo().padsRoot`, or when `rig.usePadFolder`
     adopts it (then `reloadPads()`); else skipped with the one line;
   - Settings stores the shell's `name` with the folder and shows it on the iPad (`Folder: <name>`).
 - **rig-devhost `--pads DIR`**: `pads_dir` at launch, `/__devhost/pads/list` (rig_hostkit_list_pads) and
@@ -13542,7 +13542,7 @@ module and the controller work unchanged; the pad files are opened by the core i
   `choosePadFolder` / `listPads`, the controller's start-up attach of path-only entries and the "missing" warning,
   the Swift method list); test/phase2/native-shell "My Pads (lane N4)" (the real app: Choose through the shell, no
   file chooser; Reload; unplugged → "My Pads folder not found"; Perform's Rescan; the iPad shows the folder name);
-  test/phase2/migration-1x "D53 (lane N4)"; test/unit/hostkit/pads-devhost.test.mjs (opt-in RIG_DEVHOST: the real
+  test/phase2/migration-1x "D54 (lane N4)"; test/unit/hostkit/pads-devhost.test.mjs (opt-in RIG_DEVHOST: the real
   00-core.js + 55-pads.js over the dev host, Chromium, the native core on the null backend: launch attach 3 of 4, a
   link out of the folder not listed, Choose, and drone files mode plays the files: meter peak synth-in-D 0.106,
   files-in-D (a silent pad) 0.0006, files-in-C 0.421).
