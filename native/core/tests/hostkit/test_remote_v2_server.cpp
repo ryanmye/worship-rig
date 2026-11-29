@@ -2068,18 +2068,25 @@ TEST_SUITE("hostkit-remote-round6") {
 // ---- switch-on review A (poc_a.cpp): an unauthenticated WebSocket upgrade held until the server closes it, and a
 // basic page's reconnect with PANIC
 namespace {
-/** Switch-on A B1: a bare `GET /ws` upgrade from `ip` that never authenticates, held until the server closes it. */
-void holdUpgrade(std::uint16_t port, const char *ip, std::atomic<bool> &stop) {
+/**
+ * Switch-on A B1: a bare `GET /ws` upgrade from `ip` that never authenticates, held until the server closes it.
+ * True when it got its 101.
+ */
+bool holdUpgrade(std::uint16_t port, const char *ip, std::atomic<bool> &stop) {
   const int fd = dialBuf(port, ip, 0);
   sendAll(fd, "GET /ws HTTP/1.1\r\nHost: 127.0.0.1:8450\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
               "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n");
+  std::string r;
   char b[2048];
   while (!stop) {
     pollfd p{fd, POLLIN, 0};
     if (poll(&p, 1, 20) <= 0) continue;
-    if (recv(fd, b, sizeof b, 0) <= 0) break;
+    const ssize_t n = recv(fd, b, sizeof b, 0);
+    if (n <= 0) break;
+    if (r.size() < 16) r.append(b, static_cast<std::size_t>(n));
   }
   close(fd);
+  return r.rfind("HTTP/1.1 101", 0) == 0;
 }
 /** A v1 reconnect (basic page) from `ip` with `token`: true when its view and a PANIC ack come within `ms`. */
 bool v1PanicReconnect(std::uint16_t port, const char *ip, const std::string &token, int ms) {
@@ -2215,6 +2222,73 @@ TEST_SUITE("hostkit-remote-round7") {
     for (auto &r : readers) CHECK(!r->eof);  // no healthy transfer was cut
     CHECK(Server::kReserve == 4);
     CHECK(Server::kReservePerIp == 1);
+  }
+
+  TEST_CASE("B1 re-check: 32 paced addresses (each re-upgrades just as its shield is due) can't hold the reserve; "
+            "pairing and a v1 PANIC reconnect 10/10") {
+    std::vector<std::string> atk;
+    for (int i = 0; i < 32; ++i) atk.push_back("127.0.0." + std::to_string(10 + i));
+    std::vector<std::string> need{"127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.6", "127.0.0.7"};
+    need.insert(need.end(), atk.begin(), atk.end());
+    for (const std::string &ip : need) {
+      if (!canBind(ip.c_str())) {
+        MESSAGE("no " << ip << ": skipped");
+        return;
+      }
+    }
+    SmallApp a;
+    ServerTimeouts to;
+    to.sendBufferBytes = 4096;
+    to.limitLoopback = true;  // the accept budget per address as on a LAN
+    V2Fixture f(true, relaxed(), false, a.app, to);
+    const std::string v1tok = f.token();
+    std::vector<std::unique_ptr<Reader>> readers;
+    for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4"}) {
+      for (int i = 0; i < 4; ++i) readers.push_back(std::make_unique<Reader>(f.port(), ip, "/v/b1/js/huge6.js",
+                                                                           256 * 1024));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    std::atomic<bool> stop{false};
+    std::vector<std::thread> squat;
+    struct JoinAll {
+      std::atomic<bool> &stop;
+      std::vector<std::thread> &threads;
+      ~JoinAll() {
+        stop = true;
+        for (auto &th : threads) {
+          if (th.joinable()) th.join();
+        }
+      }
+    } joinAll{stop, squat};
+    // the re-check PoC (recheck-a B1, SMART): staggered over 1.5 s, each address upgrades again as soon as its
+    // per-address shield is due (1510 ms after its last 101). Before the fix: 24 addresses 1/10, 32 0/10
+    for (int i = 0; i < 32; ++i) {
+      squat.emplace_back([&, i] {
+        const std::string &ip = atk[static_cast<std::size_t>(i)];
+        std::this_thread::sleep_for(std::chrono::milliseconds(i * 1500 / 32));
+        std::int64_t last101 = -100000;
+        while (!stop) {
+          while (!stop && msNow() < last101 + 1510) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+          const std::int64_t t = msNow();
+          if (holdUpgrade(f.port(), ip.c_str(), stop)) last101 = t;
+          else std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+      });
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    int pairOk = 0, v1Ok = 0;
+    for (int k = 0; k < 10; ++k) {
+      if (!newcomer(f.port(), "127.0.0.6").empty()) ++pairOk;
+      if (v1PanicReconnect(f.port(), "127.0.0.7", v1tok, 1500)) ++v1Ok;
+      std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    }
+    stop = true;
+    for (auto &th : squat) th.join();
+    CHECK(pairOk == 10);
+    CHECK(v1Ok == 10);
+    for (auto &r : readers) CHECK(!r->eof);
+    CHECK(Server::kReserveShieldMax == 2);
+    CHECK(Server::kShieldStrikeMs == 60000);
   }
 }
 
@@ -3012,6 +3086,64 @@ TEST_SUITE("hostkit-remote-switchon-a") {
     CHECK(t.closes.empty());
     for (int fd : mine) close(fd);
     CHECK(Server::kMaxSocketsPerToken == 3);
+  }
+
+  TEST_CASE("S1 re-check: 8 tokens minted from one address (Service::pair's 8) hold at most kMaxPairedPerIp authed "
+            "sockets between them; a fresh pairing gets in; another address's tokens are not counted") {
+    for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.6"}) {
+      if (!canBind(ip)) {
+        MESSAGE("no " << ip << ": skipped");
+        return;
+      }
+    }
+    SmallApp a;
+    V2Fixture f(true, relaxed(), false, a.app);
+    REQUIRE(f.server.fullOn());
+    std::vector<std::string> toks;
+    for (int k = 0; k < 8; ++k) toks.push_back(f.token("127.0.0.2"));  // one code holder, 8 pairings
+    const std::string other = f.token("127.0.0.3");
+    const int otherFd = authedV1(f.port(), "127.0.0.3", other);
+    REQUIRE(otherFd >= 0);
+    std::vector<int> held;
+    for (int r = 0; r < 4; ++r) {
+      for (const std::string &t : toks) {
+        const int fd = authedV1(f.port(), "127.0.0.2", t);
+        if (fd >= 0) held.push_back(fd);
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+      }
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    int alive = 0;
+    for (int fd : held) alive += stillOpen(fd) ? 1 : 0;
+    CHECK(alive <= Server::kMaxPairedPerIp);  // before: 24 (8 × 3), pairing 0/10
+    CHECK(alive >= 1);
+    CHECK(stillOpen(otherFd));
+    int pairOk = 0;
+    for (int k = 0; k < 10; ++k) {
+      if (!newcomer(f.port(), "127.0.0.6").empty()) ++pairOk;
+      std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    }
+    CHECK(pairOk == 10);
+    for (int fd : held) close(fd);
+    close(otherFd);
+    CHECK(Server::kMaxPairedPerIp == 4);
+  }
+
+  TEST_CASE("v1 (re-check): with the full page off, 4 basic-page tabs on one token stay open (no token cap)") {
+    SmallApp a;
+    V2Fixture f(false, relaxed(), false, a.app);
+    REQUIRE(!f.server.fullOn());
+    const std::string tok = f.token();
+    std::vector<int> tabs;
+    for (int k = 0; k < 4; ++k) {
+      const int fd = authedV1(f.port(), "127.0.0.1", tok);
+      REQUIRE(fd >= 0);
+      tabs.push_back(fd);
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    for (int fd : tabs) CHECK(stillOpen(fd));  // before: the oldest closed with 1013 as each 4th authed
+    for (int fd : tabs) close(fd);
   }
 }
 

@@ -198,6 +198,13 @@ class Server {
   // switch-on A S1: authed sockets (WebSockets, long polls) one non-trusted token may hold; a further one closes the
   // token's oldest with 1013 (the full page uses 1, a second tab 1, the basic page 1). Trusted tokens: as before
   static constexpr int kMaxSocketsPerToken = 3;
+  // switch-on A re-check: and at most this many per address across non-trusted tokens (a code holder can mint 8)
+  static constexpr int kMaxPairedPerIp = 4;
+  // switch-on A re-check (B1): a struck address gets no shielded reserve upgrade for this long
+  static constexpr std::int64_t kShieldStrikeMs = 60000;
+  static constexpr std::size_t kStrikesMax = 4096;
+  // switch-on A re-check (B1): shielded reserve upgrades at once, across addresses (of kReserve)
+  static constexpr int kReserveShieldMax = 2;
   // round 6 N6-1: end reasons kept for the service: evicted (the newest 64), removed / forgotten (the newest 256)
   static constexpr std::size_t kEndedMax = 64;
   static constexpr std::size_t kEndedFinalMax = 256;
@@ -271,6 +278,9 @@ class Server {
   bool fullVictim(const std::string &key, std::int64_t now, Client **victim);
   bool reserveAdmit(const std::string &key, Client **victim);
   std::map<std::string, std::int64_t> reserveWsAt_;  // B1: an address's last upgrade in the reserve (server thread)
+  std::map<std::string, std::int64_t> reserveStrikes_;  // B1 re-check: struck addresses (server thread)
+  void strikeShield(Client &c, std::int64_t now);
+  bool shieldStruck(const std::string &key, std::int64_t now) const;
   std::map<std::string, std::pair<double, std::int64_t>> reserveBuckets_;  // B1: reserve admissions per address
   /** switch-on A S1: `c` just authenticated: keep its token within kMaxSocketsPerToken (unless trusted). */
   void capTokenSockets(Client &c);

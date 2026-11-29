@@ -13448,3 +13448,48 @@ Review: `native/docs/reviews/remote-switchon-a.md` (cherry-picked with this bran
     S7-1 Lock cases.
   - Page: `remote-store.js` still refuses a charts write under Lock locally (the two `macLocked()` checks in `set`
     and `helper`), and the views show notes read-only under Lock. The views agent removes those (the UI).
+
+## Full remote: switch-on review A re-check (B1 many addresses, S1 many tokens, v1 token cap)
+
+The re-check (`REVIEW-switchon-a-recheck.md`, PoC `recheck-a`) found two fixes partial and one v1 regression.
+
+- **B1, many addresses.** The shield (one shielded reserve upgrade per address per `kGraceMs`) scaled with the
+  attacker's address count. With 24 or more addresses, each re-upgrading as its shield came due, all 4 reserve
+  slots stayed shielded. Two changes in `remote_server.cpp`:
+  - **Strike** (`strikeShield` / `shieldStruck`): a shielded reserve upgrade still unauthenticated
+    `kReserveWsFloorMs` (250 ms) after its 101 strikes its address, which then gets no shield for
+    `kShieldStrikeMs` (60 s). A real page authenticates in its first round trip and is never struck. Struck or not,
+    a socket still has the existing `kGraceMs` to authenticate; the strike only makes it evictable. The strike map
+    is bounded at `kStrikesMax` (4096) live strikes, and when it is full a new address gets no shield (fail closed),
+    so the map can't be flushed.
+  - **Shield cap** `kReserveShieldMax = 2`: at most 2 live shields at once, across addresses. So 2 of the 4 slots
+    are always open to a newcomer. With the strike alone, each fresh address still had its first shield, and 32
+    addresses staggered over 1.5 s held all 4 slots once (pairing 9/10, the miss on try 0).
+  - The reviewer's optional rule, that a newcomer from a paired address may evict a shielded squatter, was not
+    taken. The cap already leaves slots free, and the rule would let a code holder evict real pages mid-auth.
+  - PoC `recheck-a` B1 (SMART, `limitLoopback`), 10 tries, before → after:
+    - 24 addresses: pairing 1/10 → 10/10;
+    - 32 addresses: pairing 0/10 → 10/10, v1 PANIC reconnect 0/10 → 10/10, trusted reconnect 10/10;
+    - 64 addresses (after only): 10/10.
+
+    Unpaced churn (SMART=0, 32 addresses) after: 10/10. No reader cut.
+  - ctest `hostkit-remote-round7`, "B1 re-check: 32 paced addresses": it fails on 21199c1 (pairing 0/10, v1 0/10)
+    and passes with the fix. It is skipped when 127.0.0.10–41 can't be bound.
+- **S1, many tokens.** One address could mint 8 tokens in the pairing window (`Service::pair`, maxTokens 8), so
+  8 × 3 = 24 authed sockets. `capTokenSockets` now also caps an address's non-trusted authed sockets (WebSockets and
+  long polls) across tokens at `kMaxPairedPerIp = 4`. The rule is the token cap's: the oldest closes with 1013 (503
+  for a long poll), never a socket whose session has a PANIC queued, else the newcomer. Trusted tokens are not
+  counted and not capped.
+  - PoC S1, 8 tokens: 24 sockets (21 in the ctest), pairing 0/10 (7/10 in the ctest) → 4 sockets, pairing 10/10.
+    16 tokens: 4.
+  - ctest `hostkit-remote-switchon-a` "S1 re-check: 8 tokens": fails on 21199c1 (21 ≤ 4, pairing 7/10). Another
+    address's socket stays open.
+- **v1 regression.** `capTokenSockets` ran with v2 off too, after v1 auth and on long-poll start, so four
+  basic-page tabs on one token churned with 1013s. It now returns at once unless `fullOn()`, which puts the v1
+  server back to D34's.
+  - ctest `hostkit-remote-switchon-a` "v1 (re-check)": with the full page off, 4 tabs on one token stay open. It
+    fails on 21199c1.
+  - The HTML 429 for documents with v2 off stays (agreed).
+- **N1:** nothing edited. The correction is the appended `## D52 correction` section in DECISIONS (line 866);
+  line 841 is left as it was (append-only).
+- **S5:** left as it is (the notes of the playing song under Lock), pending Ryan.

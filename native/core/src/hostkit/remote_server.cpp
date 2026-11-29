@@ -671,6 +671,7 @@ void Server::loopOnce() {
       }
       if (c->ws) {
         // round 3 N3-4; round 7: an unauthed WebSocket in the reserve has the same grace
+        if (c->reserve && !c->authed && c->wsShielded && t - c->openedAt >= kReserveWsFloorMs) strikeShield(*c, t);
         if ((c->overflow || c->reserve) && !c->authed && t - c->openedAt > kGraceMs) wsClose(*c, 1013, "full");
         else if (!c->authed && t - c->openedAt > to_.wsAuthMs) wsClose(*c, kCloseAuthTimeout, "auth timeout");
         else if (t - c->since > to_.wsIdleMs) wsClose(*c, 1001, "idle");
@@ -963,6 +964,29 @@ bool Server::fullVictim(const std::string &key, std::int64_t now, Client **victi
 }
 
 /**
+ * Switch-on A re-check (B1 at 24+ addresses): a shielded reserve upgrade still unauthenticated kReserveWsFloorMs
+ * after its 101 strikes its address: no shield for kShieldStrikeMs. A real page authenticates in its first round
+ * trip, so it is never struck. With kReserveShieldMax this leaves an attacker kReserveShieldMax slots for
+ * kReserveWsFloorMs per fresh address per minute; the other slots are always open to a newcomer.
+ */
+void Server::strikeShield(Client &c, std::int64_t now) {
+  c.wsShielded = false;  // (struck once)
+  if (reserveStrikes_.size() >= kStrikesMax) {
+    for (auto it = reserveStrikes_.begin(); it != reserveStrikes_.end();) {
+      it = now - it->second >= kShieldStrikeMs ? reserveStrikes_.erase(it) : std::next(it);
+    }
+  }
+  if (reserveStrikes_.size() < kStrikesMax || reserveStrikes_.count(c.key)) reserveStrikes_[c.key] = now;
+}
+
+/** Is `key` struck at `now`? A full strike map (past kStrikesMax live strikes) shields nobody new: fail closed. */
+bool Server::shieldStruck(const std::string &key, std::int64_t now) const {
+  const auto it = reserveStrikes_.find(key);
+  if (it != reserveStrikes_.end()) return now - it->second < kShieldStrikeMs;
+  return reserveStrikes_.size() >= kStrikesMax;
+}
+
+/**
  * Round 7: may a newcomer from `key` enter the control-plane reserve (normal room is full and nothing there may go)?
  * Within kReserve sockets in all and kReservePerIp per address, and only while the server holds fewer than its 24.
  * When the address already has its reserve socket, or the reserve is full, the oldest reserve socket that has not
@@ -987,8 +1011,9 @@ bool Server::reserveAdmit(const std::string &key, Client **victim) {
       // a squatter: no whole head yet, or (switch-on A B1) an upgraded WebSocket not authenticated (authed ones
       // have left the reserve), unless it is its address's shielded one and younger than kReserveWsFloorMs; one
       // being served otherwise never makes room
-      const bool squatter = c->ws ? !c->authed && (!c->wsShielded || now - c->openedAt >= kReserveWsFloorMs)
-                                  : !c->headSeen;
+      if (c->ws && !c->authed && c->wsShielded && now - c->openedAt >= kReserveWsFloorMs) strikeShield(*c, now);
+      const bool shielded = c->wsShielded && now - c->openedAt < kReserveWsFloorMs;
+      const bool squatter = c->ws ? !c->authed && !shielded : !c->headSeen;
       if (!squatter) continue;
       if (own && c->key != key) continue;
       if (!v || c->openedAt < v->openedAt) v = c.get();
@@ -1039,42 +1064,65 @@ bool Server::reserveAdmit(const std::string &key, Client **victim) {
  * keeps the existing limits (Ryan's own phone and laptop: the address caps and the 24).
  */
 void Server::capTokenSockets(Client &c) {
-  std::vector<Client *> mine;
-  for (auto &o : clients_) {
-    if (o->dead || o->closing || o->fd < 0 || o->token != c.token) continue;
-    if ((o->ws && o->authed) || o->polling) mine.push_back(o.get());
-  }
-  if (static_cast<int>(mine.size()) <= kMaxSocketsPerToken) return;
-  std::vector<std::uint64_t> panicking;
+  // switch-on A re-check (v1 regression): only with the full page on. With v2 off the server is D34's as before:
+  // four basic-page tabs on one token stay open
+  if (!fullOn()) return;
+  std::vector<std::uint64_t> panicking;  // sessions with a PANIC still queued for the page
+  std::vector<std::string> trustedTokens;
   {
     std::lock_guard<std::mutex> g(mu_);
     const v2::Device *d = registry_.byToken(c.token);
     if (d && d->tier == v2::Tier::Trusted) return;
     for (const PageMsg &m : v2Pending_) {
-      if (m.panic && d && m.device == d->id) panicking.push_back(m.session);
+      if (m.panic) panicking.push_back(m.session);
     }
+    registry_.forEach([&](v2::Device &o) {
+      if (o.tier == v2::Tier::Trusted) trustedTokens.push_back(o.token);
+    });
   }
-  std::sort(mine.begin(), mine.end(), [](const Client *a, const Client *b) { return a->openedAt < b->openedAt; });
-  int over = static_cast<int>(mine.size()) - kMaxSocketsPerToken;
-  for (Client *o : mine) {
-    if (over <= 0) break;
-    if (o == &c) continue;
-    if (o->v2 && o->session && std::find(panicking.begin(), panicking.end(), o->session) != panicking.end()) continue;
-    if (o->ws) {
-      wsClose(*o, 1013, "full");
+  const auto isTrusted = [&](const Client *o) {
+    return std::find(trustedTokens.begin(), trustedTokens.end(), o->token) != trustedTokens.end();
+  };
+  const auto authedSock = [](const Client *o) {
+    return !o->dead && !o->closing && o->fd >= 0 && ((o->ws && o->authed) || o->polling);
+  };
+  const auto closeOne = [this](Client &o) {
+    if (o.ws) {
+      wsClose(o, 1013, "full");
     } else {
-      o->polling = false;
-      respond(*o, 503, "application/json", "{\"error\":\"full\"}", "Retry-After: 2\r\n");
+      o.polling = false;
+      respond(o, 503, "application/json", "{\"error\":\"full\"}", "Retry-After: 2\r\n");
     }
-    --over;
-  }
-  if (over > 0) {  // every older one carries a PANIC: the newcomer goes instead
-    if (c.ws) wsClose(c, 1013, "full");
-    else {
-      c.polling = false;
-      respond(c, 503, "application/json", "{\"error\":\"full\"}", "Retry-After: 2\r\n");
+  };
+  // the oldest of `group` past `cap` closes, never one with a PANIC queued; when only those are left, the newcomer
+  const auto trim = [&](std::vector<Client *> group, int cap) {
+    if (static_cast<int>(group.size()) <= cap) return;
+    std::sort(group.begin(), group.end(), [](const Client *a, const Client *b) { return a->openedAt < b->openedAt; });
+    int over = static_cast<int>(group.size()) - cap;
+    for (Client *o : group) {
+      if (over <= 0) break;
+      if (o == &c || o->closing) continue;
+      if (o->v2 && o->session && std::find(panicking.begin(), panicking.end(), o->session) != panicking.end()) {
+        continue;
+      }
+      closeOne(*o);
+      --over;
     }
+    if (over > 0 && !c.closing) closeOne(c);
+  };
+  // S1: the token's own sockets
+  std::vector<Client *> mine;
+  for (auto &o : clients_) {
+    if (authedSock(o.get()) && o->token == c.token) mine.push_back(o.get());
   }
+  trim(mine, kMaxSocketsPerToken);
+  if (c.closing) return;
+  // S1 re-check: and the address's, across tokens (one code holder can mint up to 8 tokens in the window: 8 × 3)
+  std::vector<Client *> here;
+  for (auto &o : clients_) {
+    if (authedSock(o.get()) && o->key == c.key && !isTrusted(o.get())) here.push_back(o.get());
+  }
+  trim(here, kMaxPairedPerIp);
 }
 
 /**
@@ -1296,7 +1344,16 @@ void Server::onHttp(Client &c) {
         }
       }
       const auto it = reserveWsAt_.find(c.key);
-      c.wsShielded = it == reserveWsAt_.end() || c.openedAt - it->second >= kGraceMs;
+      // switch-on A re-check: and at most kReserveShieldMax shields at once, whatever the address count, so the
+      // reserve always has kReserve - kReserveShieldMax slots a newcomer can take (the strikes alone leave each fresh
+      // address its first shield: 32 addresses held all 4 for ~1.5 s, a try in it missed)
+      int live = 0;
+      for (const auto &o : clients_) {
+        if (o.get() == &c || !o->reserve || !o->ws || o->authed || o->dead || o->closing) continue;
+        if (o->wsShielded && c.openedAt - o->openedAt < kReserveWsFloorMs) ++live;
+      }
+      c.wsShielded = (it == reserveWsAt_.end() || c.openedAt - it->second >= kGraceMs) &&
+                     !shieldStruck(c.key, c.openedAt) && live < kReserveShieldMax;
       reserveWsAt_[c.key] = c.openedAt;
     }
     c.forgetEpoch = forgetEpoch_.load();
