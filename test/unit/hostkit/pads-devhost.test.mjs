@@ -97,9 +97,10 @@ async function droneLevel(mode, pc) {
     song.patch.slots.forEach((sl, i) => { if (sl) store.set(`songs.${song.id}.patch.slots.${i}.gain`, 0); });
     store.set(`songs.${song.id}.hearIn`, k);
     store.set(`songs.${song.id}.minor`, false);
+    store.set(`songs.${song.id}.drone.fade`, 1); // the shortest key fade (the default is 4 s)
     store.set(`songs.${song.id}.drone.mode`, m);
   }, [mode, pc]);
-  await peak(3500); // the drone's crossfade into the new key / sound
+  await peak(3000); // the drone's crossfade into the new key / sound
   return peak(800);
 }
 
@@ -159,6 +160,7 @@ test('My Pads on the native core (rig-devhost --pads): launch listing, Choose, d
     // Settings › My Pads: Choose pad folder… goes to the shell (the dev host's panel answers the --pads folder)
     await ev(() => window.__rig.ctx.openSettings({ section: 'pads' }));
     await page.click('.st-pads-choose');
+    await until(() => !!window.__rig.store.get().settings.padFolder); // (the launch attach already wrote the status)
     await until(() => /^3 of 4 pad files matched to a key; not recognised: Ambience\.wav\.$/
       .test(document.querySelector('.st-pad-status')?.textContent || ''));
     assert.deepEqual(await ev(() => window.__rig.store.get().settings.padFolder),
@@ -167,8 +169,8 @@ test('My Pads on the native core (rig-devhost --pads): launch listing, Choose, d
 
     // the files play: C sounds, the silent D pad is quiet, while the synth drone in D sounds
     const synthD = await droneLevel('synth', 2);
-    const filesC = await droneLevel('files', 0);
     const filesD = await droneLevel('files', 2);
+    const filesC = await droneLevel('files', 0);
     console.log(`drone level: synth in D ${synthD.toFixed(4)}, files in C ${filesC.toFixed(4)}, files in D `
       + `${filesD.toFixed(4)}`);
     assert.ok(synthD > 0.005, `the synth drone sounds (${synthD})`);
