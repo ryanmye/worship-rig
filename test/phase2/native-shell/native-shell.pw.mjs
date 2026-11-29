@@ -133,6 +133,26 @@ function fakeShell(info) {
       window.__shell.opened.push(`doc:${b.name}`);
       return { ok: true };
     },
+    // lane N9: RigUpdate (a release list with a 1.x release first, as after D44's 1.1.2; updateOpen as Swift:
+    // only this repo's releases)
+    updateInfo: () => ({ current: info.version, arch: 'arm64', supported: true, feed: true }),
+    updateFetch: () => {
+      const R = 'https://github.com/ryanmye/worship-rig/releases';
+      const rel = (tag) => ({ tag_name: tag, draft: false, prerelease: false, html_url: `${R}/tag/${tag}`,
+        assets: ['Worship-Rig-arm64.dmg', 'Worship-Rig-arm64.zip'].map((name) => ({ name,
+          browser_download_url: `${R}/download/${tag}/${name}` })) });
+      window.__shell.updateFetches = (window.__shell.updateFetches || 0) + 1;
+      return { status: 200, body: JSON.stringify([rel('v1.1.2'), rel('v2.1.0'), rel('v2.0.1')]) };
+    },
+    updateSaveCache: (b) => {
+      window.__shell.updateCache = b.cache;
+      return { ok: true };
+    },
+    updateOpen: (b) => {
+      if (!/^https:\/\/github\.com\/ryanmye\/worship-rig\/releases(\/|$)/.test(b.url)) return { error: 'refused' };
+      window.__shell.opened.push(`url:${b.url}`);
+      return { ok: true, url: b.url, opened: false };
+    },
     // lane N7: RigMenuBar (menu-bar mode, the login item): answers as the Swift does, records every call
     setMenuBarMode: (b) => {
       window.__shell.mb.push(['setMenuBarMode', b.on]);
@@ -413,6 +433,33 @@ test('native Mac app: flags, merged __rigShell, Settings without Chrome wording,
             + 'LICENSES.md, third-party notices) in the app’s Licenses folder']]);
         assert.ok((await a.ev(() => window.__shell.calls)).includes('getInfo'));
       });
+
+      // lane N9: the update check through the shell (70-update.js → updateInfo / updateFetch / updateOpen)
+      await t.test('lane N9: About › Check now offers 2.1.0 (not 1.1.2), Download opens it; the switch in Mac',
+        async () => {
+          await cat(a, 'about');
+          const now = '#view-settings [data-testid="update-check-now"]';
+          await a.until((q) => !!document.querySelector(`${q}:not([hidden])`), now);
+          await a.page.click(now);
+          await a.until(() => /Version 2\.1\.0 is available\. You have 2\.0\.0\./
+            .test(document.querySelector('#view-settings [data-testid="update-status"]').textContent));
+          assert.equal(await a.ev(() => JSON.parse(window.__shell.updateCache).latest), '2.1.0');
+          await a.page.click('#view-settings [data-testid="update-download"]');
+          const dmg = 'https://github.com/ryanmye/worship-rig/releases/download/v2.1.0/Worship-Rig-arm64.dmg';
+          await a.until((u) => window.__shell.opened.includes(`url:${u}`), dmg);
+          await a.until(() => !document.querySelector('#view-settings [data-testid="update-how"]').hidden);
+          await cat(a, 'mac');
+          const sw = '#view-settings [data-section="updates-check"] [data-testid="setting-update-check"]';
+          assert.equal(await a.page.getAttribute(sw, 'aria-pressed'), 'true');
+          await a.page.click(sw);
+          await a.until(async () => (await window.rig.getUpdateStatus()).enabled === false);
+          assert.equal(await a.ev(() => window.__rig.store.get().settings.updateCheck), false);
+          await a.page.click(sw);
+          await a.until(async () => (await window.rig.getUpdateStatus()).enabled === true);
+          const calls = (await a.ev(() => window.__shell.calls)).filter((m) => /^update/.test(m));
+          assert.equal(calls.filter((m) => m === 'updateInfo').length, 1, 'one checker for the page');
+          assert.equal(calls.filter((m) => m === 'updateFetch').length, 1, 'only Check now fetched');
+        });
 
       await t.test('Library & Backup: the app’s copy, Back up now goes through the shell', async () => {
         await cat(a, 'library');
