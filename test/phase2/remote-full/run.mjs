@@ -622,7 +622,8 @@ try {
     await until(() => fader.inputValue().then((v) => v === v0), 3000, `the fader back at ${v0}`);
     await blurAll(ctlPage);
     await ctlPage.click(tid('rf-tab-edit'));
-    await until(() => text('rf-toast', ctlPage).then((t) => /full access to edit/.test(t)), 2000, 'Edit refused');
+    await until(() => text('rf-toast', ctlPage).then((t) => /Full access is needed to edit/.test(t)), 2000,
+      'Edit refused');
     assert.notEqual(await ctlPage.getAttribute(tid('rf'), 'data-module'), 'edit');
     await ctlPage.click(tid('rf-tab-more'));
     await ctlPage.click(tid('rf-more-notes'));
@@ -645,6 +646,57 @@ try {
       'the tile follows the Mac');
     await ctlPage.click(tid('v6-drone-on'));
     await until(() => droneOn() === on0, 3000, 'and back');
+  });
+
+  await T('switch-on review B1: the Control badge opens Device; a "Full access is needed" hint asks for it and shows '
+    + 'the check number', async () => {
+    await select(ctlPage, 'play');
+    await ctlPage.click(tid('rf-tier')); // a real tap on the badge (the suite used to call layout.select)
+    await until(() => ctlPage.getAttribute(tid('rf'), 'data-module').then((m) => m === 'device'), 2000, 'Device');
+    assert.equal(await visible(ctlPage, tid('rf-trust')), true, 'the access buttons are there');
+    await select(ctlPage, 'play');
+    await ctlPage.click(tid('rf-tab-edit'));
+    await until(() => visible(ctlPage, tid('rf-ask-full')), 2000, 'the hint has its button');
+    assert.match(await text('rf-toast', ctlPage), /Full access is needed to edit/);
+    const dev = await ctlPage.evaluate(() => window.__remote.transport.device);
+    await ctlPage.click(tid('rf-ask-full'));
+    const check = await until(async () => {
+      const r = (await mac.info()).requests.find((x) => x.device === dev);
+      return r && r.check;
+    }, 4000, 'asked at the Mac');
+    assert.equal((await mac.info()).requests.find((x) => x.device === dev).scope, 'full');
+    await until(() => ctlPage.getAttribute(tid('rf'), 'data-module').then((m) => m === 'device'), 2000, 'Device');
+    await until(() => text('rf-check', ctlPage).then((t) => new RegExp(`Check number ${check} \\(asking for `
+      + 'Full access\\)').test(t || '')), 3000, 'the check number and the scope');
+    // the same hint while it waits: "See the request" opens Device and asks nothing more
+    await select(ctlPage, 'play');
+    await ctlPage.click(tid('rf-tab-edit'));
+    await until(() => text('rf-ask-full', ctlPage).then((t) => t === 'See the request'), 2000, 'waiting');
+    // drop the request: the later cases want a plain Control phone
+    await ctlPage.evaluate(() => window.__remote.transport.send({ t: 'trust', want: false }));
+    await until(async () => !(await mac.info()).requests.some((x) => x.device === dev), 3000, 'dropped');
+    await select(ctlPage, 'play');
+  });
+
+  await T('switch-on review N8: the Mac’s screen lock: Control says “Mac screen locked · PANIC only” and only PANIC '
+    + 'works; full access still goes to the next song', async () => {
+    mac.send('screenlock 1');
+    try {
+      await until(async () => await visible(ctlPage, tid('rf-lock'))
+        && /^Mac screen locked · PANIC only$/.test(await text('rf-lock', ctlPage)), 3000, 'said on Control');
+      await until(async () => await visible(page, tid('rf-lock'))
+        && /^Mac screen locked$/.test(await text('rf-lock', page)), 3000, 'and on full access');
+      assert.equal(await ctlPage.isDisabled(tid('rf-play-next')), true, 'Control: Next off');
+      const before = curId();
+      await page.click(tid('rf-play-next'));
+      await until(() => curId() !== before, 4000, 'full access: Next under the screen lock');
+      const n = panics();
+      await ctlPage.click(tid('rf-panic'));
+      await until(() => panics() > n, 3000, 'PANIC from Control');
+    } finally {
+      mac.send('screenlock 0');
+    }
+    await until(async () => !(await visible(ctlPage, tid('rf-lock'))), 3000, 'unlocked');
   });
 
   await T('spy pass: no view read a controller or engine member the remote lacks, but the feature-detected ones',
@@ -820,7 +872,8 @@ try {
       assert.equal(shown, 0, `${sel} hidden on Charts & notes`);
     }
     await chartsPage.click(tid('rf-tab-edit'));
-    await until(() => text('rf-toast', chartsPage).then((t) => /full access to edit/.test(t)), 2000, 'Edit refused');
+    await until(() => text('rf-toast', chartsPage).then((t) => /Full access is needed to edit/.test(t)), 2000,
+      'Edit refused');
     await chartsPage.click(tid('rf-tab-more'));
     await chartsPage.click(tid('rf-more-notes'));
     await chartsPage.locator(tid('rf-notes-text')).fill('Guest: capo 3');
@@ -842,6 +895,25 @@ try {
       mac.store.set('settings.performLock', false);
     }
     await until(async () => !(await visible(chartsPage, tid('rf-lock'))), 3000, 'unlocked');
+  });
+
+  await T('switch-on review S4: on Charts & notes the chart’s own “Add a chart…” / “Edit chart…” opens the editor; '
+    + 'under the Mac’s Lock it is off and says why', async () => {
+    await select(chartsPage, 'chart');
+    await until(() => visible(chartsPage, tid('v6-chart-edit')), 3000, 'the button');
+    await chartsPage.click(tid('v6-chart-edit'));
+    await until(() => visible(chartsPage, tid('v6-ce-text')), 3000, 'the editor opens');
+    await chartsPage.click(tid('v6-ce-cancel'));
+    mac.store.set('settings.performLock', true);
+    try {
+      await until(() => chartsPage.isDisabled(tid('v6-chart-edit')), 3000, 'off under the Lock');
+      const why = await chartsPage.locator(tid('v6-chart-edit')).evaluate((e) => getComputedStyle(e, '::after')
+        .content);
+      assert.match(why, /the Mac is locked/);
+    } finally {
+      mac.store.set('settings.performLock', false);
+    }
+    await until(async () => !(await chartsPage.isDisabled(tid('v6-chart-edit'))), 3000, 'on again');
   });
 
   await T('D52: a chart edit of the playing song is held: the editor’s phone says it goes after this song; the '
@@ -891,6 +963,8 @@ try {
     }, 4000, 'the request');
     await until(() => visible(page, tid(`rf-req-${dev2}`)), 4000, 'the card on the full-access phone');
     const picks = await page.locator(`${tid(`rf-req-${dev2}`)} .rf-pick`).allTextContents();
+    // switch-on review S1: the card's text never says "null"
+    assert.doesNotMatch(await text('rf-approvals'), /null/);
     assert.equal(picks.length, 3);
     assert.ok(picks.includes(String(check)), 'the check is one of the picks');
     // lane D52-ui3: ticked by default on a phone (least privilege); the Mac's card is not
@@ -898,7 +972,10 @@ try {
     await until(() => page.isEnabled(tid(`rf-pick-${dev2}-${check}`)), 2000, 'after the 1 s rule');
     await page.click(tid(`rf-pick-${dev2}-${check}`));
     await until(() => tierOf(second).then((t) => t === 'charts'), 4000, 'charts, not more than the card allowed');
-    await until(() => text('rf-approve-msg').then((t) => /Allowed/.test(t || '')), 2000, 'said on the approver');
+    // switch-on review S6: who and what was given
+    await until(() => text('rf-approve-msg').then((t) => /^Allowed .+: Charts & notes\.$/.test(t || '')), 2000,
+      'said on the approver');
+    assert.doesNotMatch(await text('rf-approvals'), /null/);
     const row = (await mac.info()).devices.find((d) => d.id === dev2);
     assert.ok(row && row.approvedBy, `the Mac records who allowed it (${JSON.stringify(row)})`);
     // d4f66dc (REVIEW-7 S7-2): "Phones can approve" off ends what phones allowed, and the page says why
@@ -1013,6 +1090,33 @@ try {
     });
 
   // §9 step 10: touch targets at phone sizes, the layout WebKit (Safari) has to get right as Chromium does
+  await T('switch-on review S6: the pairing card’s optional name reaches the Mac (requests read it), and is offered '
+    + 'again next time', async () => {
+    const c = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const p = await c.newPage();
+    const watch = watchPage(p, 'pair-name');
+    await p.goto(`${origin}/full/`);
+    await until(() => visible(p, tid('rf-pair')), 8000, 'the pairing card');
+    assert.equal(await p.inputValue(tid('rf-pair-name')), '', 'nothing yet');
+    await p.fill(tid('rf-pair-name'), "Sam's iPhone");
+    await p.fill(tid('rf-code'), (await mac.info()).code);
+    await p.click(tid('rf-pair-btn'));
+    await until(() => p.evaluate(() => window.__remote.transport.state === 'live'), 8000, 'paired');
+    const dev = await p.evaluate(() => window.__remote.transport.device);
+    const row = (await mac.info()).devices.find((d) => d.id === dev);
+    assert.equal(row && row.name, "Sam's iPhone");
+    await p.evaluate(() => window.__remote.transport.send({ t: 'trust', want: true, scope: 'charts' }));
+    await until(async () => (await mac.info()).requests.some((r) => r.device === dev && r.name === "Sam's iPhone"),
+      3000, 'the request reads the name');
+    await p.evaluate(() => window.__remote.transport.send({ t: 'trust', want: false }));
+    // next time (a new tab of the same browser, unpaired): the name is offered again
+    const p2 = await c.newPage();
+    await p2.goto(`${origin}/full/`);
+    await until(() => p2.inputValue(tid('rf-pair-name')).then((v) => v === "Sam's iPhone"), 8000, 'offered again');
+    assert.deepEqual([...watch.errors, ...watch.bad], []);
+    await c.close();
+  });
+
   await T('step 10: phone touch targets (320 × 568, 375 × 667, 390 × 844): PANIC, the play bar and the tabs are ≥ 44 × '
     + '44 CSS px, on screen, nothing over them, no sideways scroll', async () => {
     for (const [w, hgt] of [[320, 568], [375, 667], [390, 844]]) {
@@ -1236,6 +1340,38 @@ try {
     });
   } finally {
     await b2.close();
+    await m1.stop();
+  }
+}
+
+// switch-on review S3: Full remote switched off at the Mac with a phone on the page (the server back on the same
+// address with the basic page only): the page says so and offers the basic page, never a bare "not found"
+{
+  const port = await freePort();
+  let m1 = await startMac(bin, { instruments, build: 'e2e1', port });
+  const b3 = await launch(pw);
+  try {
+    await T('switch-on review S3: Full remote turned off with a phone on the page: “Full remote was turned off at the '
+      + 'Mac” and the basic page’s link, not “not found”', async () => {
+      const c = await b3.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+      const p = await c.newPage();
+      const o = `http://127.0.0.1:${port}`;
+      await pairPage(p, m1, o, { trusted: false });
+      await viewsUp(p);
+      await m1.stop();
+      m1 = await startMac(bin, { instruments, port, v2: false });
+      await until(() => visible(p, tid('rf-gone')).catch(() => false), 20000, 'said');
+      assert.match(new URL(p.url()).pathname, /^\/full\//, 'no reload into "not found"');
+      assert.equal(await p.getAttribute(tid('rf-gone-basic'), 'href'), '/');
+      assert.equal(await visible(p, tid('rf-stage')), false, 'the page’s dead controls are gone');
+      await p.click(tid('rf-gone-basic'));
+      await p.waitForURL(`${o}/`);
+      assert.equal((await (await fetch(`${o}/`)).text()).length > 0, true);
+      assert.ok(await p.locator('#panic').count(), 'the basic page (its PANIC)');
+      await c.close();
+    });
+  } finally {
+    await b3.close();
     await m1.stop();
   }
 }

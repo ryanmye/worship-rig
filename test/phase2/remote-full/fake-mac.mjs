@@ -85,10 +85,20 @@ const busState = (locked) => ({
  *   restarted on the same address, views review S5)
  */
 export async function startMac(bin, o = {}) {
-  const child = spawn(bin, [...(o.port ? ['--port', String(o.port)] : ['--any-port']), '--v2', '--static', APP,
-    '--build', o.build || 'e2e1', '--page', BASIC],
+  // switch-on review S3: o.v2 === false starts the Mac with Full remote off (the basic page only, no static route)
+  const full = o.v2 === false ? [] : ['--v2', '--static', APP, '--build', o.build || 'e2e1'];
+  const child = spawn(bin, [...(o.port ? ['--port', String(o.port)] : ['--any-port']), ...full, '--page', BASIC],
     { stdio: ['pipe', 'pipe', 'inherit'] });
-  const send = (line) => child.stdin.write(`${line}\n`);
+  // switch-on review N8: the Mac's screen lock reaches remote-host as remote-mac.js passes it (screenLocked()) and
+  // the server as `screenlock 0|1` (rig_remote_set_screen_locked); host.flush() sends the ctl that says so
+  let screenLock = false;
+  const send = (line) => {
+    child.stdin.write(`${line}\n`);
+    if (line.startsWith('screenlock ')) {
+      screenLock = line.endsWith('1');
+      setTimeout(() => host.flush(), 0);
+    }
+  };
   const store = makeStore();
   const midi = new MidiInput({ nav: null, warn: () => {} });
   midi.access = {};
@@ -122,6 +132,7 @@ export async function startMac(bin, o = {}) {
     publish: (json) => send(`v2pub ${json}`),
     reply: (device, json) => send(`v2reply ${device} ${json}`),
     tierOf: () => 'trusted', // the server's stamp at hand-out decides (busv2-e2e does the same)
+    screenLocked: () => screenLock,
   });
   let info = null;
   const errors = [];
