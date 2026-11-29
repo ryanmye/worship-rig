@@ -191,3 +191,25 @@ test('CLI: ids per instrument, a re-import in place, --id still works and refuse
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual([manifest('jp-piano').id, manifest('jp-piano').name], ['jp-piano', 'ピアノ (EXS)']);
 });
+
+test('exsid-skeptic F1: an empty folder (or only a .DS_Store) at the id is free: the re-import refills it', async () => {
+  fs.mkdirSync(path.join(out, 'piano'), { recursive: true });
+  fs.writeFileSync(path.join(out, 'piano', '.DS_Store'), 'finder');
+  fs.mkdirSync(path.join(out, JA), { recursive: true });
+  const r = await run(['Piano!', 'ピアノ']);
+  assert.deepEqual(ok(r), [['Piano!', 'piano', true], ['ピアノ', JA, true]]);
+  assert.deepEqual(folders(), [JA, 'piano'].sort());
+  // a folder with anything else in it (here a stray file) stays taken
+  fs.rmSync(path.join(out, 'piano', 'manifest.json'));
+  const r2 = await run(['Piano!']);
+  assert.equal(r2.results[0].id, `piano-${nameHash('Piano!')}`);
+});
+
+test('exsid-skeptic F2: CLI --id keeps the 1.x slug (no hash), so an old command line writes the same folder', () => {
+  const r = spawnSync(process.execPath, [CLI, '--root', L.lib, '--cache', L.cache, '--out', out,
+    '--import', 'ピアノ', '--id', 'Großer Flügel'], { encoding: 'utf8',
+    env: { ...process.env, FFMPEG: L.ffmpeg, AFCONVERT: L.noBin } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(folders(), [legacySlug('Großer Flügel')]);
+  assert.equal(legacySlug('Großer Flügel'), 'gro-er-flugel');
+});

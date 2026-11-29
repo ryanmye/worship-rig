@@ -169,8 +169,10 @@ display name (`"name"` in the manifest, the importer list, My Samples, the slot 
 An import never replaces a folder that holds something else (another instrument's pack, your own pack, a patch-pack
 folder): it takes the next id (`<id>-<hash>`, then `-2`, `-3` …). A re-import of the same instrument (the same `.exs`
 name, from GarageBand or Logic) updates its own folder, wherever it is, so songs keep their sounds. That includes a
-pack that an older version put at `instrument`: re-importing it keeps that folder. `--id` is used as given, but the
-CLI stops with exit code 2 if that folder holds another instrument. Details: CONTRACT_CHANGES "## EXSID".
+pack that an older version put at `instrument`: re-importing it keeps that folder. An empty folder (or one holding
+only a `.DS_Store`) counts as free. `--id` is used as given (lower-cased the 1.x way, never hashed, so an old command
+line writes the same folder), but the CLI stops with exit code 2 if that folder holds another instrument. Details:
+CONTRACT_CHANGES "## EXSID".
 
 ### How zones become layers
 

@@ -36,6 +36,9 @@ export async function runScenario(mods, input) {
   const written = Object.fromEntries(Object.entries(M.filesUnder(input.out)).map(([k, v]) => [k, v.length]));
   const manifest = new TextDecoder().decode(M.filesUnder(input.out)['test-grand-piano/manifest.json']);
   const sha = core.sha1Hex('worship-rig ✓');
+  // exsid-skeptic: the ids of non-Latin names (NFKD, \p{L}, the name hash) are the same in the page as in Node
+  const NAMES = ['ピアノ', '钢琴', 'Рояль', 'Großer Flügel', 'Piano 钢琴', '🎹', 'Bösendorfer', 'Flügel'];
+  const ids = [...NAMES, ...NAMES.map((n) => n.normalize('NFD'))].map((n) => core.idCandidates(n));
   const badOut = await imp.checkOutDir(`${input.repoRoot}/app/samples/x`);
-  return JSON.parse(JSON.stringify({ parsed, scan, result, events, written, manifest, sha, badOut, violations: A.violations.length }));
+  return JSON.parse(JSON.stringify({ parsed, scan, result, events, written, manifest, sha, ids, badOut, violations: A.violations.length }));
 }

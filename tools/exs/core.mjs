@@ -252,7 +252,7 @@ export function idCandidates(name) {
  * EXSID: what <out>/<id>/ holds for `entry`: 'free' (nothing), 'own' (an importer pack whose single instrument came
  * from an .exs of the same name: a re-import, also of the GarageBand / Logic twin dedupe treats as the same) or
  * 'taken' (another instrument's pack, a hand-made pack, a patch-pack folder, anything unreadable). Never overwrite
- * 'taken'. `seen` caches one read per folder.
+ * 'taken'. An empty folder (nothing but a .DS_Store) is 'free'. `seen` caches one read per folder.
  */
 function* folderStateG(A, out, id, entry, seen = new Map()) {
   if (!seen.has(id)) {
@@ -265,6 +265,15 @@ function* folderStateG(A, out, id, entry, seen = new Map()) {
         if (typeof one?.source === 'string') st.src = sourceKeyOf(one.source);
       } catch {
         /* no manifest or not ours: taken */
+      }
+      // exsid-skeptic F1: an empty folder (or one Finder left a .DS_Store in) holds nothing to protect, and 1.x
+      // refilled it; calling it taken would send a re-import to a new id, away from the songs that use this one
+      if (st.src === null) {
+        try {
+          if ((yield A.list(P.join(out, id))).every((e) => e.name === '.DS_Store')) st = null;
+        } catch {
+          /* not a readable folder: taken */
+        }
       }
     }
     seen.set(id, st);

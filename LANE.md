@@ -23,3 +23,11 @@ Rebase onto origin/v2-native, then the report.
 - Fix: slugify hash suffix for lossy names; dedupe by NFC/case-folded name; assignIds (adopt own pack incl. the 1.x
   id, else first free candidate); CLI --id exits 2 on another instrument's folder. Scanners unchanged.
 - Parity golden unchanged (all ASCII). Scratch: /home/claude/scratch/exsid/probe-before.mjs.
+
+## Skeptic (exsid-skeptic)
+- [x] base check: origin/v2-native still 591775f0, no rebase needed
+- [x] probes (/home/claude/scratch/exsid-skeptic/probe.test.mjs): ASCII fuzz 300k = 1.x; Latin fuzz 200k;
+  ß/Æ legacy adoption; own across Macs / NFD / case; taken cases; run sequences; packaging sim; sha1 identical
+- [x] F1 fix: empty / .DS_Store-only folder = free; F2 fix: CLI --id uses legacySlug; help text; browser id parity
+- [ ] gates: exs, importer-host, unit, shell-unit, build-lint --no-boot, electron boot+importer
+- [ ] report native/docs/reviews/exsid-skeptic.md

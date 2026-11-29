@@ -118,6 +118,11 @@ test('the core runs in a browser page: same scan, import and manifest as in Node
   assert.equal(Object.keys(inNode.parsed).length, 2);
   assert.match(inNode.badOut.error, /inside the app folder/);
   assert.equal(inNode.sha, core.sha1Hex('worship-rig ✓'));
+  const { slugify } = await import('../../../tools/exs/mapping.mjs');
+  const NAMES = ['ピアノ', '钢琴', 'Рояль', 'Großer Flügel', 'Piano 钢琴', '🎹', 'Bösendorfer', 'Flügel'];
+  assert.deepEqual(inNode.ids.map((c) => c.ids[0]), [...NAMES, ...NAMES].map((n) => slugify(n)));
+  assert.equal(inNode.ids[0].ids[0], 'instrument-64c02412');
+  assert.deepEqual(inNode.ids.slice(6, 8).map((c) => c.ids[0]), ['bosendorfer', 'flugel']);
   const mods = served.filter((u) => u !== '/').sort();
   assert.deepEqual([...new Set(mods)].sort(), [...PAGE_MODULES, ...TEST_MODULES].sort(), 'the page needed exactly the whitelist');
 });

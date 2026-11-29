@@ -13360,7 +13360,7 @@ their non-Latin part shared an id (`Piano 钢琴` / `Piano 小` → `piano`).
 - **1.x packs at `instrument`**: their folder, manifest id and `user:instrument` song references keep working, and a
   re-import of that instrument updates `instrument` in place (adopted by the 1.x-id check). Only a new non-Latin
   instrument goes to `instrument-<hash>`. Nothing is renamed or migrated.
-- **CLI**: `--id` is used as given (still slugified). If `<out>/<id>` is taken by another instrument, it exits 2 with
+- **CLI**: `--id` is used as given (still slugified, the 1.x way: exsid-skeptic F2). If `<out>/<id>` is taken by another instrument, it exits 2 with
   a message and writes nothing (1.x replaced it). Without `--id`, ids come from assignIds.
 - **Display**: the manifest `name` is the original script (`ピアノ (EXS)`). server.js `scanUserSamples` and the
   hostkit `scanUserSamples` (samples.cpp) take any non-dot folder name and any non-empty string id and pass `name`
@@ -13374,3 +13374,9 @@ their non-Latin part shared an id (`Piano 钢琴` / `Piano 小` → `piano`).
   place; in-run `Piano!` / `Piano?`; a foreign / hand-made / patch-pack folder kept; 1.x `instrument` adoption; the
   core over the async memory adapter behind the scope guard; the CLI incl. `--id`). `mapping.test.mjs` +2 (ASCII
   sweep vs 1.x; 17 non-Latin, mixed, emoji, NFD, long cases, pinned hash).
+- **exsid-skeptic fixes** (native/docs/reviews/exsid-skeptic.md): F1, a folder that is empty or holds only a
+  `.DS_Store` is *free*, not taken (1.x refilled it; taken would have moved the re-import to `<id>-<hash>`, away from
+  the songs that use `user:<id>`). F2, CLI `--id` slugs with `legacySlug` (the 1.x chain, no name hash), so
+  `--id "Großer Flügel"` still writes `gro-er-flugel`, as in 1.x; the taken check still applies. The help text says
+  `--id` exits 2 on another instrument's folder. Tests: `exsid.test.mjs` +2; `core-browser.test.mjs` now compares 16
+  non-Latin / NFD ids between Chromium and Node.

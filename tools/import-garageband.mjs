@@ -14,7 +14,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { parseExs } from './exs/parser.mjs';
-import { planInstrument, estimateBytes, flatName, slugify } from './exs/mapping.mjs';
+import { planInstrument, estimateBytes, flatName, legacySlug } from './exs/mapping.mjs';
 import { DEFAULT_INSTRUMENT_ROOTS, DEFAULT_SAMPLE_ROOTS, DEFAULT_CACHE, loadOrBuildIndex } from './exs/sample-index.mjs';
 import { HEADER_SIZE } from './exs/layout.mjs';
 import {
@@ -45,7 +45,8 @@ Options
   --max-mb N                if the estimate exceeds N MB, thin every layer to a minor-third grid (default 120; 0 = off)
   --max-notes-per-layer N   keep at most N notes per velocity layer (thinned to a minor-third grid first)
   --max-seconds auto|N|0    cut each file after N s (auto = the app's own cap + 1 s: 17 s up to C4, 11 s above)
-  --id <slug> / --name <s>  override the output folder/id and display name (one instrument only)
+  --id <slug> / --name <s>  override the output folder/id and display name (one instrument only); exits 2 if
+                            that folder holds another instrument (it never replaces one)
   --no-levels               don't bake Logic's group/zone volume (dB) into the files (default: baked, relative to
                             the loudest zone, so soft velocity layers stay softer)
   --jobs N                  parallel conversions (default: CPU count, max 8; ffmpeg only)
@@ -88,7 +89,9 @@ export function parseArgs(argv) {
       case '--max-mb': o.maxMb = num(val(), '--max-mb'); break;
       case '--max-notes-per-layer': o.maxNotes = parseInt(val(), 10); break;
       case '--max-seconds': { const v = val(); o.maxSeconds = v === 'auto' ? 'auto' : num(v, '--max-seconds'); break; }
-      case '--id': o.id = slugify(val()); break;
+      // exsid-skeptic F2: --id names a folder, so it keeps the 1.x slug (no name hash): the same command line writes
+      // the same folder as before; the folderState check below still refuses another instrument's folder
+      case '--id': o.id = legacySlug(val()); break;
       case '--name': o.name = val(); break;
       case '--no-levels': o.keepLevels = false; break;
       case '--jobs': o.jobs = Math.max(1, Math.round(num(val(), '--jobs'))); break;
