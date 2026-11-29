@@ -29,6 +29,10 @@ export function songMenu(v) {
   let pop = null;
   let sub = null; // Add to setlist ▸
   let dlg = null; // Rename…
+  // song id → the toast handle of its "Could not make a backup first, … was not deleted" (U7c-flake): a retry that
+  // deletes it takes that toast down, so the stack never says "not deleted" about a song that is gone, and its error
+  // rank (main.js TOAST_RANK) no longer squeezes the "Deleted …" toast out of a full stack
+  const notDeleted = new Map();
   const hasBackups = () => !!v.ctx?.rig && typeof v.ctx.rig.backupNow === 'function'
     && typeof controller.backupNow === 'function';
   const isTrial = (s) => !!s && typeof controller.trial === 'function' && controller.trial()?.id === s.id;
@@ -182,13 +186,16 @@ export function songMenu(v) {
         r = null;
       }
       if (!r || r.error) {
-        v.toast(`Could not make a backup first, so “${s.name}” was not deleted. Try again, or Export it first.`,
-          'error', { ms: 5000 });
+        const note = v.toast(`Could not make a backup first, so “${s.name}” was not deleted. Try again, or Export it `
+          + 'first.', 'error', { ms: 5000 });
+        if (note && typeof note.dismiss === 'function') notDeleted.set(id, note);
         return;
       }
       if (!store.getSong(id) || v.isLocked()) return;
     }
     if (store.deleteSong(id)) {
+      notDeleted.get(id)?.dismiss();
+      notDeleted.delete(id);
       v.toast(backup
         ? `Deleted “${s.name}”. A backup from just before is in Settings › Library › Import latest backup….`
         : `Deleted “${s.name}”.`, 'ok', { ms: 5000 });
