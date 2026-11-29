@@ -859,6 +859,18 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     too (no note is sent). Say if a Fixed layer should sound on every press instead. Pianoteq: the copied text can
     have decimals (e.g. 33.73): check it reads them. With the FP-10's own Transpose on, the key balance follows the
     note the FP-10 sends, not the key you press.
+  - (TOUCH3, D51; CONTRACT_CHANGES "TOUCH3 (D51)") **Starter curves.** Write down the name the FP-10 shows in the
+    Your keyboards row (USB, and over Bluetooth if you use it): "FP-10" or "Roland Digital Piano"? With a name that
+    has "FP-10" in it and no curve of its own yet, the first connection after this build shows one toast "This looks
+    like a Roland FP-10: start from its touch curve?" (only once: unplug / replug or relaunch shows nothing more). If
+    the name is "Roland Digital Piano", there's no toast (several Roland models send it) and the Touch… editor says
+    "Several Roland models send the name …: pick yours" instead: say which name you saw.
+  - **Pick the FP-10 starter curve**: Touch… › **Start from a keyboard model** › Roland FP-10 › Start from it, with
+    the FP-10's own Key Touch at **Medium** (what the poster used). Play soft, medium and hard: compare with
+    Standard and with your own calibration; then the second FP-10 curve (its post doesn't say the Key Touch). Both
+    are forum numbers made for Pianoteq, not checked on real hardware: say whether either is a better start than
+    Calibrate… alone. **Undo** brings back the curve before; your Shape sliders and Key balance stay as they were,
+    and with a slider off its middle "Shape is on" shows next to Calibrate….
 
 - [ ] 24. **Global shortcuts** (lane N8; docs/menubar-mode.md "Native side: global shortcuts"; CONTRACT_CHANGES "N8:
   global shortcuts (native shell)"). If another lane took 24 by merge time, renumber this one.

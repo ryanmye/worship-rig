@@ -12430,3 +12430,89 @@ the core fix is still in flight. The Mac page doesn't change. The views aren't f
 - **Waiting on the core fix:** the `{ok:false}` result and `held-by-other` acks, `dropped` reasons and `macLimited`
   are handled as REVIEW-7 describes. The names are as the coordinator gave them, and `held-by-other` is still TBC.
   Until the fix lands they don't occur, and the page behaves as it does today.
+
+## TOUCH3 (D51): starter touch curves for keyboard models, and "Shape is on" (shared/keyboard-models.js (new), store.js, main.js, views/components/velocity-editor.js, views/settings-keyboards.js, styles-settings.css)
+
+Ryan, 2026-11-29: "we can save some common piano keyboard models for touch" (D51), and Calibrate keeps the Shape
+sliders, so the editor says when they are on. Spec: native/docs/lanes/IO-2.0.md "Lane TOUCH3". Controller-side and UI
+only: no engine, native, PARAMS or contract change; `git diff origin/v2-native...HEAD -- app/js/engine native` is
+empty; no SCHEMA bump.
+
+**The table** (`app/js/shared/keyboard-models.js`, pure): 13 entries, each `{id, brand, model, name, variant?, match,
+points, assumes, source {site, who, date, url}, note?}`, frozen. Numbers only, read on 2026-11-28 from
+forum.modartt.com (Pianoteq's forum), each post fetched twice (a summary, then the curve line verbatim); no text was
+copied. `assumes` is the keyboard's own touch setting the poster named, or null when the post doesn't say.
+
+| id | curve (Pianoteq text) | source (forum.modartt.com/viewtopic.php?…) | the keyboard's own setting |
+|---|---|---|---|
+| roland-fp10 | [0, 15, 30, 50, 70, 90, 127; 0, 27, 47, 62, 75, 90, 127] | YvesTh, 2021-07-15, id=6745 (posted as (x, y) pairs) | Key Touch Medium ("the medium velocity curve setting of the fp10") |
+| roland-fp10-b | [0, 1, 18, 32, 50, 108, 127; 0, 0, 30, 57, 84, 127, 127] | Canon_D, 2022-09-15, id=9765 | not stated |
+| roland-fp30 | [0, 5, 7, 10, 14, 18, 24, 32, 127; 0, 5, 10, 21, 33, 41, 47, 56, 127] | Awfa, 2021-11-14, id=6745 | Key Touch Medium (the poster's next post); Pianoteq Dynamics 50 dB |
+| yamaha-p45 | [0, 18, 108, 127; 0, 0, 127, 127] | Jolivier, 2025-02-21, id=4527 | Touch Medium |
+| yamaha-p515 | [0, 8, 18, 31, 50, 74, 104; 0, 5, 15, 30, 54, 86, 127] | sigasa, 2021-10-05, id=6749 | Touch Medium (default) |
+| kawai-es110 | [7, 29, 53, 87, 99, 105, 127; 0, 20, 48, 97, 119, 127, 127] | minor7add9, 2018-11-22, id=5226 (the poster's correction of 2018-10-08) | not stated |
+| kawai-es100 | [0, 16, 32, 48, 64, 80, 96, 111, 127; 0, 10, 28, 50, 72, 93, 112, 124, 127] | jtsn, 2015-02-21, id=3298 | not stated |
+| kawai-es7 | [0, 5, 26, 51, 83, 112, 127; 0, 0, 32, 64, 96, 124, 127] | sandalholme, 2014-10-08, id=3150 | not stated |
+| kawai-mp11se | [10, 20, 40, 63, 73, 98, 114, 127; 0, 19, 34, 54, 64, 95, 110, 117] | Stephen_Doonan, 2020-04-04, id=7306 | not stated (tops out at 117 by design) |
+| casio-pxs3000 | [0, 38, 72, 103, 127; 0, 23, 53, 85, 127] | kybdsammer, 2021-11-01, id=6631 | not stated |
+| casio-pxs5000 | [1, 25, 127; 1, 35, 127] | sigasa, 2023-10-31, pid=993458 | default touch (Medium) |
+| casio-pxs7000 | [0, 10, 127; 0, 30, 127] | sigasa, 2025-08-02, id=12524 | Touch Heavy 2 |
+| arturia-keylab88mk2 | [0, 14, 27, 37, 52, 72, 98, 113, 127; 1, 8, 24, 41, 65, 85, 106, 118, 127] | decredis, 2019-10-29, id=6899 (his "preferred" one) | not stated |
+
+Searched, no public numeric curve, so no entry (D51: "a model with no public curve gets none"): Roland FP-30X
+(id=12268: preset names only), FP-90 / FP-90X (id=6889), RD-88, RD-2000 (id=11566 holds a 13-point RD-700NX curve:
+another model and over the 12-point limit), A-88 (id=3396); Yamaha P-125 (id=6980: an image only), P-225; Kawai ES120
+(id=11079), ES920; Casio PX-S1000, PX-S3100, CDP-S; Korg B2 (id=7796; id=13164 has anchor points only), SV; M-Audio
+Keystation 49 / 61 / 88 (id=3318: Pianoteq preset names only); Nord (id=2155); NI Kontrol S88 (id=11184 reuses the
+KeyLab curve, "not sure if the keybed is exactly the same"). pianoteq.com/velocity_curves could not be fetched here.
+
+**Matching** (`matchKeyboard(name, manufacturer)`): a model token (`FP-?10`, `P-?45(B)`, `ES-?110`, `PX-?S3000`,
+`KeyLab 88 Mk(II|2)`, …) not inside a longer word or number, in the port name → `{kind:'model'}`; a brand (name or
+manufacturer) with no single model token → `{kind:'family'}` (Roland's pianos send "Roland Digital Piano"; Yamaha's
+"Digital Piano"); a generic name ("USB MIDI", "MIDI Device", "Digital Piano" alone) → null; a second brand in the text
+or two different models → no confident match. The only port name found in a public post is "Roland digital piano" for
+an FP-10 (forum id=10253, 2023-04-16); every other name is unverified, so the tokens match anywhere in the name.
+Unit test: 20 names that match, 37 that must not ("FP-100", "FP-30X", "P-125", "KeyLab 88 MK3", "Korg FP-10", "USB
+MIDI", …), 6 families.
+
+**The offer on first connection** (main.js `offerKeyboardModels`, on midi 'devices'): `starterOffer` = a confident
+match, a keyboard with no curve of its own (no `velocity`, `touch` or `fixed`) and no `modelOffered`. One info toast,
+20 s: "This looks like a Roland FP-10: start from its touch curve?" [Use its curve]; `modelOffered: true` is saved
+with the keyboard when it shows, so it shows once per device (ignoring it is an answer; the menu stays). Use → the
+points, then "FP-10 starts from the Roland FP-10 curve. A starting point, not checked on real hardware." [Undo] (only
+while that curve still plays). Nothing under Perform lock or in a second window (the offer waits for the next
+connection). No offer for a family name (decision: the spec's guard; a toast that can't name the model would be a
+guess).
+
+**Store**: `settings.keyboards[<name>].modelOffered` — only `true` is kept (`setKeyboard` and `normalizeKeyboards`,
+like `remember`); device-local with the rest of `settings.keyboards`, never exported. An entry holding only it lists
+the keyboard in Your keyboards while unplugged (Forget clears it, and the offer may then come again).
+
+**Settings › Your keyboards › Touch…** (both layouts; MIDI keyboards only, not the on-screen keys): "Start from a
+keyboard model": the menu (by brand; the guess preselected: "This looks like a Roland FP-10.", or for a family
+"Several Roland models send the name “Roland Digital Piano”: pick yours." with nothing picked), the setting it was made
+with ("Made with the keyboard’s own touch at Key Touch Medium: set it there first." / "The post doesn’t say …"), the
+source line with the caveat and the URL as text (no link: a link would navigate the app window), Start from it, Undo.
+`starterWrite` writes `{velocity: points, touch: null}` only: Shape (`adjust`), Key balance and Fixed stay (with Fixed
+on, the status line says to turn it off to hear it). Undo writes back the previous `velocity` / `touch` and hides as
+soon as the curve is edited further. The row summary names a starter curve: "Own curve · from Roland FP-10 · shaped".
+(The TOUCH test's pasted community FP-10 curve is `roland-fp10-b`, so its summary now reads "from Roland FP-10
+(second curve)" instead of "7 points": test updated.)
+
+**"Shape is on"** (D51, tier 3): a line in the presets row, next to Calibrate…, while any Shape slider is off its
+middle (`normalizeAdjust` non-null, live while a slider moves): "Shape is on: the Shape sliders below bend this
+curve." Theme tokens only (`--text`, a dashed `--muted` border): checked in both colour-blind modes and on Daylight Day.
+
+**Tests**: unit `test/unit/shared/keyboard-models.test.mjs` (7: every curve valid, unchanged by checkCurve, Pianoteq
+text round trip, monotone at every 0.25 step, frozen, a complete source record; matching, the no-false-match list,
+families; starterOffer once per device and not over a curve of its own; starterWrite and its undo; texts);
+shell-unit `touch3.test.mjs` (2: `modelOffered` validation and migrate idempotent; a starter curve written, played
+through compileKeyboard, undone, not exported; the store accepts every table curve); settings `touch3.mjs` in the
+app, fixture and v6 runs (the offer: none for "USB MIDI" / "Roland Digital Piano", one for "P-45", Use → the engine
+gets the curve (18 silent, 63 → 64), Undo, none after a replug; the menu: guess, source, Start from it with a Shape
+slider and a key balance kept, summary, Undo, the second FP-10 curve and Undo hidden after an edit, the family hint,
+none on the on-screen keys; "Shape is on" shown / hidden, in colour-blind rg / by and on Daylight Day); ui-v6 /
+ui-v6-edit purity lists allow the one new module (`shared/keyboard-models.js`).
+
+**Needs Ryan's FP-10** (MAC_CHECK step 4 item 23, TOUCH3 lines): the port name it really sends (USB and Bluetooth),
+hence whether the offer appears; how the two FP-10 starter curves feel at Key Touch Medium next to Calibrate… alone.
