@@ -779,6 +779,9 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     Keystation with nothing in its pedal jack. Quit and relaunch Rig first (the pedal memory is per app launch).
     FP-10 pedal down, play and let go of a pad chord on the Keystation: **the FP-10's pedal holds it**, as it holds
     the FP-10's piano; lift the pedal: both stop together. The same with a layer on Any played from the Keystation.
+    Then press the Keystation's octave / transpose buttons and replug its USB, and try again (kbd2-skeptic). **If
+    the FP-10's pedal ever stops holding the Keystation's notes**, the Keystation sent a pedal message by itself (at
+    connect or from a button): say when, since Rig then treats it as having its own pedal until a relaunch.
   - **The pedal, two pedals** (D50): plug a second pedal into the Keystation (or, without one: skip, and say so).
     Press and lift the Keystation's pedal once (now Rig knows it has one). FP-10 pedal down, Keystation pedal up:
     a pad chord on the Keystation stops when you let go of its keys, the FP-10's piano rings. Keystation pedal down
