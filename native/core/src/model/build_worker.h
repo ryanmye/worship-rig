@@ -135,6 +135,10 @@ class BuildWorker {
   /** Tests only (unit.core3): every lane-1 job sleeps this long after it is claimed and before it builds (a
    *  prebuild starved on a loaded box), interruptible by the destructor. 0 = off. */
   static std::atomic<int> testPrebuildDelayMs;
+  /** Tests only (kbd2-skeptic): the lane-1 jobs waiting in that delay now, so a test can wait for "the prebuild lane
+   *  has claimed a job" as a condition instead of a 100 ms sleep (a starved utility-priority lane on a loaded CI
+   *  runner can take longer than that to wake). */
+  static std::atomic<int> testPrebuildDelayedJobs;
   /** Tests only (unit.core3, core3f): after each off-thread slot of a switch has taken its unit (adopted or posted),
    *  the control thread waits up to this long for the prebuild lane to start another job, for as long as it could
    *  (queued work, not held; held, ms / 100: testWaitPrebuildStart): a control loop preempted mid-switch for as long

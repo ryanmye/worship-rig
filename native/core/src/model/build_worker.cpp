@@ -40,6 +40,7 @@ void BuildJob::run() {
 }
 
 std::atomic<int> BuildWorker::testPrebuildDelayMs{0};
+std::atomic<int> BuildWorker::testPrebuildDelayedJobs{0};
 std::atomic<int> BuildWorker::testSwitchSlotWaitMs{0};
 std::atomic<bool> BuildWorker::testHoldSwitchLane{false};
 std::atomic<int> BuildWorker::testSwitchHeldJobs{0};
@@ -161,8 +162,10 @@ void BuildWorker::loop(int lane) {
                       job->state.compare_exchange_strong(expected, BuildJob::Running, std::memory_order_acq_rel);
     if (mine && lane == 1) {
       if (const int d = testPrebuildDelayMs.load(std::memory_order_relaxed); d > 0) {
+        testPrebuildDelayedJobs.fetch_add(1, std::memory_order_acq_rel);  // tests only (kbd2-skeptic)
         std::unique_lock<std::mutex> l(mu_);
         cv_[lane].wait_for(l, std::chrono::milliseconds(d), [this] { return stop_; });
+        testPrebuildDelayedJobs.fetch_sub(1, std::memory_order_acq_rel);
       }
     }
     if (mine && lane == 0 && testHoldSwitchLane.load(std::memory_order_acquire)) {  // tests only (kbd2, core3)

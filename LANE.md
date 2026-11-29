@@ -87,3 +87,26 @@ and the sleep came back >= ~175 ms late (that runner's idle tick gap was 94 ms).
 - kbd-skeptic O1 (a filtered note-off is not queued while asleep) still stands.
 
 Tip: see `git log -1` of lane-kbd2 (the commit carrying this report).
+
+## Skeptic (kbd2-skeptic, 2026-11-29)
+
+Scratch / logs: /home/claude/scratch/kbd2-skeptic/. Report: native/docs/reviews/kbd2-skeptic.md.
+
+- [x] read docs, diff, controller pedal path, sleep replay, build worker hook
+- [x] origin/v2-native still 1cc65654 (no rebase needed so far)
+- [x] new unit.kbd cases (kbd2-skeptic: A then B orders, first CC64 while held, unplug of the pedal's keyboard,
+      filters off/on under two pedals, one name twice, panic)
+- [x] core3: lane-1 "has claimed a job" as a condition (`testPrebuildDelayedJobs`) instead of the 100 ms sleep
+- [ ] own base build 1cc65654 + renders; lane g++ build, fixtures cmp, ctest
+- [ ] clang++-20 -Werror build + cmp + ctest; ASan+UBSan ctest
+- [ ] unit.core3 alone 10x
+- [ ] JS gates (shell-unit, unit, native-midi, native-shell, settings, edit-v2, ui-v6-edit, migration-1x)
+- [ ] report, delete build dirs
+
+Findings so far:
+- O: a voice held by two keyboards' sources (an Any layer, the same note on both): the pedal of whoever lets go last
+  decides (KBD's rule too); the first one's pedal is ignored.
+- O: "with a pedal" is never forgotten until relaunch (moving the one pedal to the other keyboard mid-service leaves
+  the first keyboard's notes dry). Question for Ryan.
+- O: nameKeyboard's rename with the pedal down releases what the old group held while the pedal is still down
+  (only reachable by an input id that changes its name; not stuck).

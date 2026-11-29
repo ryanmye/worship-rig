@@ -419,4 +419,159 @@ TEST_SUITE("kbd") {
     k.e.until(0.45);
     CHECK(log() == "N64@0 ");
   }
+
+  // kbd2-skeptic: the D50 rule's orderings the builder's cases don't pin (stuck notes / wrong releases)
+  TEST_CASE("kbd2-skeptic: a pedal-less keyboard's note held by pedal A, then B pressed: released by the last up") {
+    K k({probe(), probe(), probe(R"("highNote":127,"mono":"off")")});
+    k.inputs(R"([{"keyboard":"FP-10"},{"keyboard":"Keystation 49"},null])");
+    k.pedal(false, 0.01, NORD);  // the Nord has a pedal (at rest)
+    // (a) A down, note let go, B down, A up (still held: B), B up (released)
+    k.pedal(true, 0.02, FP);
+    k.on(62, 0.05, KS);
+    k.off(62, 0.06, KS);
+    k.pedal(true, 0.08, NORD);
+    k.pedal(false, 0.10, FP);
+    k.e.until(0.12);
+    CHECK(log() == "N62@1 N62@2 ");
+    k.pedal(false, 0.15, NORD);
+    k.e.until(0.18);
+    CHECK(log() == "N62@1 N62@2 F62@1 F62@2 ");
+    t14::clear();
+    // (b) A down, note let go, B down, B up (still held: A), A up (released)
+    k.pedal(true, 0.20, FP);
+    k.on(64, 0.21, KS);
+    k.off(64, 0.22, KS);
+    k.pedal(true, 0.23, NORD);
+    k.pedal(false, 0.25, NORD);
+    k.e.until(0.27);
+    CHECK(log() == "N64@1 N64@2 ");
+    k.pedal(false, 0.30, FP);
+    k.e.until(0.33);
+    CHECK(log() == "N64@1 N64@2 F64@1 F64@2 ");
+    CHECK(k.perf().pedaledCount() == 0);
+    CHECK_FALSE(k.perf().pedal());
+  }
+
+  TEST_CASE("kbd2-skeptic: a keyboard's first pedal message while another pedal holds its notes: nothing sticks") {
+    K k({probe(), probe(), probe(R"("highNote":127,"mono":"off")")});
+    k.inputs(R"([{"keyboard":"FP-10"},{"keyboard":"Keystation 49"},null])");
+    k.pedal(true, 0.02, FP);
+    k.on(60, 0.05, KS);
+    k.off(60, 0.06, KS);  // under any pedal (the Keystation has none yet)
+    k.on(62, 0.07, KS);   // still held on the key
+    k.pedal(false, 0.08, KS);  // its first CC64, "up": it has a pedal now
+    CHECK(k.perf().pedalKnown("Keystation 49"));
+    k.off(62, 0.09, KS);  // its own pedal is up: released at once
+    k.e.until(0.1);
+    CHECK(log() == "N60@1 N60@2 N62@1 N62@2 F62@1 F62@2 ");  // 60 stays under the sustain as a whole
+    t14::clear();
+    k.pedal(true, 0.10, KS);
+    k.pedal(false, 0.12, KS);  // the Keystation's pedal never held 60: still held (the FP-10's is down)
+    k.e.until(0.14);
+    CHECK(log() == "");
+    k.pedal(false, 0.15, FP);  // the last pedal up: 60 goes
+    k.e.until(0.18);
+    CHECK(log() == "F60@1 F60@2 ");
+    CHECK(k.perf().pedaledCount() == 0);
+    // a key held while its keyboard's first CC64 is a "down": the note goes under that pedal
+    t14::clear();
+    K m({probe(), probe(R"("highNote":127,"mono":"off")")});
+    m.inputs(R"([{"keyboard":"FP-10"},null])");
+    m.pedal(true, 0.02, FP);
+    m.on(48, 0.05, NORD);
+    m.pedal(true, 0.06, NORD);
+    m.off(48, 0.07, NORD);
+    m.pedal(false, 0.10, FP);  // not the Nord's pedal
+    m.e.until(0.12);
+    CHECK(log() == "N48@1 ");
+    m.pedal(false, 0.15, NORD);
+    m.e.until(0.18);
+    CHECK(log() == "N48@1 F48@1 ");
+    CHECK(m.perf().pedaledCount() == 0);
+  }
+
+  TEST_CASE("kbd2-skeptic: unplugging the pedal's keyboard lets go of the pedal-less keyboard's notes it held") {
+    K k({probe(), probe(), probe(R"("highNote":127,"mono":"off")")});
+    k.inputs(R"([{"keyboard":"FP-10"},{"keyboard":"Keystation 49"},null])");
+    k.pedal(true, 0.02, FP);
+    k.on(60, 0.05, KS);
+    k.off(60, 0.06, KS);
+    k.on(64, 0.07, FP);
+    // the controller's releaseSource('in-1'): its note-offs (its pedal still down), then its pedal up
+    k.off(64, 0.10, FP);
+    k.pedal(false, 0.10, FP);
+    k.e.until(0.12);
+    CHECK(log() == "N60@1 N60@2 N64@0 N64@2 F60@1 F60@2 F64@0 F64@2 ");  // pedaled order
+    CHECK(k.perf().pedaledCount() == 0);
+    CHECK_FALSE(k.perf().pedal());
+    // re-plugged (a new input id, same name): still "with a pedal"; the pedal-less Keystation's notes are free
+    t14::clear();
+    k.on(62, 0.20, KS);
+    k.off(62, 0.21, KS);
+    k.e.until(0.23);
+    CHECK(log() == "N62@1 N62@2 F62@1 F62@2 ");
+  }
+
+  TEST_CASE("kbd2-skeptic: filters off and on again with notes under two keyboards' pedals: nothing sticks") {
+    K k({probe(), probe(), probe(R"("highNote":127,"mono":"off")")});
+    k.inputs(R"([{"keyboard":"FP-10"},{"keyboard":"Keystation 49"},null])");
+    k.pedal(true, 0.02, FP);
+    k.pedal(true, 0.03, KS);
+    k.on(60, 0.05, FP);
+    k.off(60, 0.06, FP);  // under the FP-10's pedal
+    k.inputs("[]");  // a song with every layer on Any
+    k.pedal(false, 0.10, FP);  // today's rule: the sustain as a whole is still down (the Keystation's)
+    k.e.until(0.12);
+    CHECK(log() == "N60@0 N60@2 ");
+    k.on(62, 0.13, KS);
+    k.off(62, 0.14, KS);
+    k.inputs(R"([{"keyboard":"FP-10"},{"keyboard":"Keystation 49"},null])");  // filters back on
+    k.e.until(0.16);
+    CHECK(log() == "N60@0 N60@2 N62@0 N62@1 N62@2 F60@0 F60@2 ");  // repedal: the FP-10's pedal is up
+    k.pedal(false, 0.20, KS);
+    k.e.until(0.22);
+    CHECK(log() == "N60@0 N60@2 N62@0 N62@1 N62@2 F60@0 F60@2 F62@0 F62@1 F62@2 ");
+    CHECK(k.perf().pedaledCount() == 0);
+    CHECK_FALSE(k.perf().pedal());
+  }
+
+  TEST_CASE("kbd2-skeptic: two keyboards with one name share the pedal; either one's pedal-up only when both up") {
+    K k({probe(), probe(R"("highNote":127,"mono":"off")")});
+    k.inputs(R"([{"keyboard":"FP-10"},null])");
+    const std::string FPb = from("in-5", "FP-10", 1);
+    k.pedal(true, 0.02, FP);
+    k.pedal(true, 0.03, FPb);
+    k.on(60, 0.05, FPb);
+    k.off(60, 0.06, FPb);
+    k.pedal(false, 0.08, FPb);  // the other FP-10's pedal is still down
+    k.e.until(0.1);
+    CHECK(log() == "N60@0 N60@1 ");
+    k.pedal(false, 0.12, FP);
+    k.e.until(0.14);
+    CHECK(log() == "N60@0 N60@1 F60@0 F60@1 ");
+    CHECK(k.perf().pedaledCount() == 0);
+  }
+
+  TEST_CASE("kbd2-skeptic: panic with a pedal-less keyboard's notes held; the rule holds afterwards") {
+    K k({probe(), probe(), probe(R"("highNote":127,"mono":"off")")});
+    k.inputs(R"([{"keyboard":"FP-10"},{"keyboard":"Keystation 49"},null])");
+    k.pedal(true, 0.02, FP);
+    k.on(60, 0.05, KS);
+    k.off(60, 0.06, KS);
+    k.e.call(R"({"v":1,"id":22,"op":"play","e":"panic","when":0.08})");
+    CHECK(k.perf().pedaledCount() == 0);
+    CHECK_FALSE(k.perf().pedal());
+    k.e.until(0.1);
+    t14::clear();
+    k.on(62, 0.12, KS);
+    k.off(62, 0.13, KS);  // no pedal down after the panic: released
+    k.pedal(true, 0.15, FP);  // the controller's next CC64 from the FP-10
+    k.on(64, 0.16, KS);
+    k.off(64, 0.17, KS);  // held by the FP-10's again
+    k.e.until(0.2);
+    CHECK(log() == "N62@1 N62@2 F62@1 F62@2 N64@1 N64@2 ");
+    k.pedal(false, 0.22, FP);
+    k.e.until(0.25);
+    CHECK(log() == "N62@1 N62@2 F62@1 F62@2 N64@1 N64@2 F64@1 F64@2 ");
+  }
 }

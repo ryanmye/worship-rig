@@ -445,7 +445,12 @@ TEST_SUITE("core3") {
     REQUIRE(contains(rt.call(R"("op":"cache","action":"preload","pin":"add","patches":[)" + heavySong(12, 10) + "]",
                              30000),
                      "\"ok\":true"));
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));  // the prebuild lane has claimed its first job
+    // the prebuild lane has claimed its first job (kbd2-skeptic: a condition, not a 100 ms sleep; bounded only so a
+    // broken hook fails instead of hanging)
+    for (const auto end = Clock::now() + std::chrono::seconds(30);
+         rig::BuildWorker::testPrebuildDelayedJobs.load() < 1 && Clock::now() < end;)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    REQUIRE(rig::BuildWorker::testPrebuildDelayedJobs.load() >= 1);
     CHECK(rt.stat("prebuiltDone") == 0);
 
     // (a) an unrelated song: its 4 organs are built in the switch lane, never behind the prebuild
