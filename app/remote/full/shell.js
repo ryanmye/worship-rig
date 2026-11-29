@@ -12,7 +12,8 @@ import { CHART_REFUSED } from './remote-store.js';
 
 /** What a refusal says (the remote's own toasts; ack errors are REMOTE-FULL §4.7's). */
 export const REFUSAL_TEXT = Object.freeze({
-  'not-trusted': 'Ask at the Mac for full access to change that.',
+  // switch-on review B1: with an “Ask for full access” button (needAccess), not “at the Mac”: a phone may approve too
+  'not-trusted': 'Full access is needed to change that.',
   locked: 'The Mac is locked: only PANIC works from here.',
   'mac-only': 'That is only at the Mac.',
   offline: 'Not connected to the Mac.',
@@ -54,6 +55,8 @@ export const TIER_REASON_TEXT = Object.freeze({
   'approvals-off': 'The Mac ended access given by phones. This device is Control now.',
   expired: 'Full access ended. This device is Control now.',
 });
+/** This device's name at the Mac (hello.name): Settings › Name, and the pairing card (switch-on review S6). */
+export const NAME_KEY = 'worship-rig.remote.full.name';
 /** D52: the levels by their names on the page. */
 export const TIER_LABEL = Object.freeze({ control: 'Control', charts: 'Charts & notes', trusted: 'Full access' });
 const SCOPE_LABEL = Object.freeze({ charts: 'Charts & notes', full: 'Full access' });
@@ -110,7 +113,7 @@ export function mountShell(root, ctx) {
   const conn = h('span.rf-conn', { 'data-testid': 'rf-conn', role: 'status' });
   const tierBadge = h('button.rf-tier', { type: 'button', 'data-testid': 'rf-tier',
     title: 'This device’s access: tap for the Device panel',
-    onclick: () => root.dispatchEvent(new CustomEvent('rf-module', { detail: { id: 'device' } })) });
+    onclick: () => openAccess() }); // switch-on review B1: it used to dispatch on #app, which layout.js never hears
   // §9 step 9: the Mac's output meter (views.js outMeter, mounted with the views), on Play in every layout (the Mac
   // shows it in main.js's top bar, which the remote does not mount); hidden, it reads nothing (meterClock)
   const outMeterSlot = h('span.rf-out-meter', { 'data-testid': 'rf-out-meter', hidden: true });
@@ -132,11 +135,22 @@ export function mountShell(root, ctx) {
     placeholder: '6-digit code', 'aria-label': 'Pairing code',
   });
   const pairNote = h('p.rf-pair-note', { 'data-testid': 'rf-pair-note' });
+  // switch-on review S6: optional, so a request reads "Sam's iPhone" rather than "iPhone #3"; the last name used is
+  // filled in, and Pair keeps it before the first hello carries it
+  let lastName = '';
+  try {
+    lastName = localStorage.getItem(NAME_KEY) || '';
+  } catch {
+    lastName = '';
+  }
+  const nameIn = h('input.rf-in.rf-pair-name', { type: 'text', maxlength: '40', 'data-testid': 'rf-pair-name',
+    value: lastName, placeholder: 'Your name (optional), e.g. Sam’s iPhone', autocomplete: 'nickname',
+    'aria-label': 'Your name (optional): the Mac shows it with your requests' });
   const pairBtn = h('button.rf-btn', { type: 'button', 'data-testid': 'rf-pair-btn', text: 'Pair', onclick: pairNow });
   const pairCard = h('section.rf-card.rf-pair', { 'data-testid': 'rf-pair', hidden: true },
     h('h2', { text: 'Pair with the Mac' }),
     h('p', { text: 'Enter the code shown in Settings › Mac › Remote on the Mac.' }),
-    h('div.rf-row', {}, code, pairBtn), pairNote,
+    h('div.rf-row', {}, code, pairBtn), h('div.rf-row', {}, nameIn), pairNote,
     h('p.rf-foot', {}, h('a', { href: '/basic/', 'data-testid': 'rf-basic-link', text: 'Basic page' })));
   let pairing = false;
   async function pairNow() {
@@ -146,6 +160,14 @@ export function mountShell(root, ctx) {
       return;
     }
     pairing = true;
+    const nm = nameIn.value.trim();
+    if (nm) {
+      try {
+        localStorage.setItem(NAME_KEY, nm);
+      } catch {
+        /* storage blocked: the Mac names it from the browser */
+      }
+    }
     pairNote.textContent = 'Pairing…';
     const r = await transport.pair(c);
     pairing = false;
@@ -246,7 +268,13 @@ export function mountShell(root, ctx) {
     onclick: () => peek() });
   const heldLine = h('div.rf-held', { 'data-testid': 'rf-held', role: 'status', hidden: true }, heldText,
     h('span.rf-held-acts', {}, heldPeek, heldShow, heldKeep), peekText);
-  const body = h('main.rf-body', {}, banner, approvals, heldLine, pairCard, waitCard, stage);
+  // switch-on review S3: Full remote was switched off at the Mac (the static route is gone): say so, and offer the
+  // basic page, which a server without Full remote serves at `/` (its /basic/ is gone too)
+  const goneCard = h('section.rf-card.rf-gone', { 'data-testid': 'rf-gone', hidden: true },
+    h('h2', { text: 'Full remote was turned off at the Mac' }),
+    h('p', { text: 'The basic remote (song, snapshots, drone, PANIC) still works. Pair it with the Mac’s code.' }),
+    h('p', {}, h('a.rf-btn.rf-primary', { href: '/', 'data-testid': 'rf-gone-basic', text: 'Open the basic remote' })));
+  const body = h('main.rf-body', {}, goneCard, banner, approvals, heldLine, pairCard, waitCard, stage);
   const el = h('div.rf', { 'data-testid': 'rf' }, header, body, toastEl);
   root.replaceChildren(el);
 
@@ -278,8 +306,11 @@ export function mountShell(root, ctx) {
     approvals.dataset.busy = '1';
     const ack = await transport.request(msg);
     delete approvals.dataset.busy;
+    // switch-on review S6: say what was given ("Allowed Sam's iPhone: Charts & notes."), not only who
+    const given = chartsOnly || r.scope === 'charts' ? SCOPE_LABEL.charts : SCOPE_LABEL.full;
     approveMsg = ack && ack.ok ? (check === null ? `Not now: ${r.name || 'the device'} was told.`
-      : `Allowed ${r.name || 'the device'}.`) : APPROVE_TEXT[(ack && ack.error) || 'failed'] || APPROVE_TEXT.failed;
+      : `Allowed ${r.name || 'the device'}: ${given}.`) : APPROVE_TEXT[(ack && ack.error) || 'failed']
+      || APPROVE_TEXT.failed;
     renderApprovals();
   }
   const onlyCharts = new Map(); // device → the "Charts & notes only" box, kept across renders
@@ -321,8 +352,10 @@ export function mountShell(root, ctx) {
         capped ? h('p.rf-hint', { 'data-testid': `rf-approve-capped-${r.device}`, text: 'The Mac allowed this '
           + 'device Charts & notes only, so that is what a phone can give it.' }) : null);
     });
-    approvals.replaceChildren(h('h2', { text: 'Requests' }), ...rows,
-      approveMsg ? h('p.rf-hint', { 'data-testid': 'rf-approve-msg', text: approveMsg }) : null);
+    // switch-on review S1: replaceChildren writes a null child as the text "null" (h() drops it, replaceChildren
+    // doesn't)
+    approvals.replaceChildren(...[h('h2', { text: 'Requests' }), ...rows,
+      approveMsg ? h('p.rf-hint', { 'data-testid': 'rf-approve-msg', text: approveMsg }) : null].filter(Boolean));
   }
   /** Show the held chart now (`act applyPendingChart`, full access). */
   async function showHeld() {
@@ -437,14 +470,42 @@ export function mountShell(root, ctx) {
     peekShown = null;
   }
 
-  function note(text, ms = 3000, kind = 'info') {
+  /**
+   * One line over the stage; with `action` ({label, run, testid?}) a button in it (switch-on review B1: a hint that
+   * says what is missing also offers to ask for it).
+   */
+  function note(text, ms = 3000, kind = 'info', action = null) {
     toastEl.textContent = text || '';
+    if (text && action) {
+      toastEl.append(' ', h('button.rf-btn.rf-toast-act', { type: 'button', 'data-testid': action.testid
+        || 'rf-toast-act', text: action.label, onclick: () => {
+        note('');
+        action.run();
+      } }));
+    }
     toastEl.dataset.kind = kind;
     if (noteTimer !== null) clearTimeout(noteTimer);
     noteTimer = text ? setTimeout(() => {
       noteTimer = null;
       toastEl.textContent = '';
     }, ms) : null;
+  }
+  /** Switch-on review B1: open the Device panel (the access request, the check number); layout.js listens on el. */
+  function openAccess() {
+    el.dispatchEvent(new CustomEvent('rf-module', { detail: { id: 'device' } }));
+  }
+  /**
+   * Switch-on review B1: "Full access is needed to <what>." with a button that asks for it (unless a request is
+   * already waiting) and opens the Device panel, where the check number shows. Below full access only.
+   * @param {string} what  e.g. 'edit', 'use the Song bank'
+   */
+  function needAccess(what) {
+    const waiting = trust.pending && trust.scope !== 'charts';
+    note(`Full access is needed to ${what}.`, 6000, 'info', { testid: 'rf-ask-full',
+      label: waiting ? 'See the request' : 'Ask for full access', run: () => {
+        if (transport.state === 'live' && transport.tier !== 'trusted' && !waiting) ask('full');
+        openAccess();
+      } });
   }
   /** A view's toast (main.js toast's signature): one line over the stage. */
   function toast(msg, kind = 'info', opts = {}) {
@@ -542,6 +603,9 @@ export function mountShell(root, ctx) {
 
   /** A write or press refused here or by the Mac: a short note (a chart's says it was not saved, and why). */
   function refused(error, what, detail) {
+    if (error === 'not-trusted' && transport.tier !== 'trusted' && !/chart|^setChart$/.test(what || '')) {
+      return needAccess('change that');
+    }
     const chart = what === 'setChart' || /^songs\.[^.]+\.chart$/.test(what || '');
     const text = chart && typeof detail === 'string' && detail && detail.length <= 200 ? `Not saved: ${detail}`
       : chart && CHART_REFUSAL_TEXT[error] ? CHART_REFUSAL_TEXT[error] : REFUSAL_TEXT[error] || REFUSAL_TEXT.failed;
@@ -607,11 +671,12 @@ export function mountShell(root, ctx) {
   };
   const onTrust = (e) => {
     const m = e.detail || {};
+    const askedFor = SCOPE_LABEL[trust.scope] || SCOPE_LABEL.full; // switch-on review S7: the scope asked for
     trust = { pending: !!m.pending, check: m.check ?? trust.check, sec: m.sec ?? null, error: m.error || null,
       scope: m.scope || (m.pending ? trust.scope || 'full' : null) };
     if (m.error === 'wait') note(`Not now at the Mac. You can ask again in ${m.waitSec || 30} seconds.`, 5000);
     else if (m.error === 'rate-limited') note('Wait a moment before asking again.');
-    else if (!m.pending && !m.error) note('The request for full access ended.');
+    else if (!m.pending && !m.error) note(`The request for ${askedFor} ended.`);
     render();
   };
   const onTier = () => {
@@ -638,7 +703,12 @@ export function mountShell(root, ctx) {
   render();
 
   return {
-    el, render, refused, note, toast, setRequests, chartHeld, tierEnded,
+    el, render, refused, note, toast, setRequests, chartHeld, tierEnded, needAccess, openAccess,
+    /** Switch-on review S3: Full remote is off at the Mac: the card instead of the page. */
+    fullRemoteOff() {
+      el.dataset.gone = 'true';
+      goneCard.hidden = false;
+    },
     /** §9 step 9: put the views' output meter in the play bar (once the views mounted). @param {HTMLElement} m */
     setOutMeter(m) {
       outMeterSlot.replaceChildren(m);

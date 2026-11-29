@@ -54,6 +54,8 @@ export const FRIENDLY_HIDDEN = Object.freeze([
 export const MAC_ONLY_HIDDEN = Object.freeze([
   '.qs-sec[aria-label="This Mac"]', '.v6e-arms', '.v6e-armhint', '.eqk-ab', '.eqk-copy',
   '[data-testid="v6-drone-pads"]', '[data-testid="v6e-drone-folder"]', '.pkey-letter',
+  // switch-on review N1: the wheel column (bend, mod, swell by hand) plays at the Mac only (§3.2 "no")
+  '.v6-wheel',
 ]);
 /** Phone-only: the chart's Stage / Sidebar switch (a phone shows the chart as its own module, never on the stage). */
 export const PHONE_HIDDEN = Object.freeze(['[data-testid="v6-chart-place"]']);
@@ -71,7 +73,9 @@ export const CONTROL_HIDDEN = Object.freeze([
   '[data-testid="v6-click-down"]', '[data-testid="v6-click-up"]',
 ]);
 /** Control only: Add a chart (the Charts & notes level keeps it). */
-export const CONTROL_ONLY_HIDDEN = Object.freeze(['[data-testid="v6-chart-add"]']);
+// switch-on review S4: and the chart header's "Add a chart…" / "Edit chart…" (Control can't write a chart, and the
+// views' Lock look showed it live-looking and dead, its title saying "Perform lock is on")
+export const CONTROL_ONLY_HIDDEN = Object.freeze(['[data-testid="v6-chart-add"]', '[data-testid="v6-chart-edit"]']);
 /**
  * Views review S2, D52: below full access, shown but not touchable (they read the Mac's state): every control on a
  * strip (ON, fader, steps, Change, ⋯; the strips row still scrolls), the snapshot chips (going to one is trusted,
@@ -88,6 +92,10 @@ export function hiddenCss() {
     + `.rf[data-layout="phone"] :is(${PHONE_HIDDEN.join(', ')}) { display: none !important; }\n`
     + `${BELOW_FULL} :is(${CONTROL_HIDDEN.join(', ')}) { display: none !important; }\n`
     + `.rf[data-tier="control"] :is(${CONTROL_ONLY_HIDDEN.join(', ')}) { display: none !important; }\n`
+    // switch-on review S4: Charts & notes under the Mac's Lock: the chart buttons are off (the views' Lock look) and
+    // say why on themselves (a disabled button gets no tap to toast from)
+    + `.rf[data-tier="charts"][data-mac-locked="true"] :is([data-testid="v6-chart-edit"], `
+    + `[data-testid="v6-chart-add"]):disabled::after { content: ' · the Mac is locked'; }\n`
     + `${BELOW_FULL} :is(${CONTROL_INERT.join(', ')}) { pointer-events: none !important; }\n`;
 }
 export const MODULE_KEY = 'worship-rig.remote.full.module';
@@ -218,7 +226,10 @@ export function mountLayout(o) {
   const hideStyle = h('style', { 'data-rf-hidden': '' });
   hideStyle.textContent = hiddenCss();
   document.head.append(hideStyle);
-  root.append(rail, tabs, sheet, depthBtn);
+  root.append(rail, tabs, sheet);
+  // switch-on review N3: its own row at the top of the stage (phone Edit), not floating over the Edit (it covered the
+  // EQ curve's high-shelf point)
+  shell.els.stage.prepend(depthBtn);
   let sheetOpen = false;
 
   function more(open) {
@@ -250,8 +261,7 @@ export function mountLayout(o) {
     if (!m) return false;
     more(false);
     if (m.trusted && !trusted()) {
-      shell.toast(m.id === 'edit' ? 'Ask at the Mac for full access to edit.'
-        : 'Ask at the Mac for full access to use the Song bank.', 'info');
+      shell.needAccess(m.id === 'edit' ? 'edit' : 'use the Song bank'); // switch-on review B1: with an Ask button
       return false;
     }
     if (views) {

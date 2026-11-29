@@ -145,6 +145,13 @@ body {
   background: var(--rf-card); border: 1px solid var(--rf-line); box-shadow: 0 10px 30px #0008; pointer-events: none;
 }
 .rf-toast:empty { display: none; }
+/* switch-on review S3: Full remote off at the Mac: only the card (the page's buttons reach nothing now) */
+.rf[data-gone="true"] :is(.rf-stage, .rf-pair, .rf-waitcard, .rf-banner, .rf-approvals, .rf-held, .rf-tabs,
+  .rf-rail, .rf-header button) { display: none !important; }
+.rf-gone[hidden] { display: none; }
+.rf-gone a.rf-btn { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
+/* switch-on review B1: a hint's action (the toast itself lets taps through) */
+.rf-toast-act { pointer-events: auto; margin-left: 8px; min-height: 44px; }
 .rf-toast[data-kind="warn"], .rf-toast[data-kind="error"] { border-color: var(--rf-amber); }
 
 /* ---- the stage the v6 views mount on (styles.css .views / .view: absolute, inset 0) */
@@ -192,8 +199,7 @@ body {
 .rf-rail-b { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px;
   border-radius: 10px; font-size: 11px; }
 .rf-rail-b:hover { background: var(--rf-bg); }
-.rf-depth { position: fixed; z-index: 55; right: 12px;
-  bottom: calc(var(--rf-tabs) + 12px + env(safe-area-inset-bottom)); min-height: 40px; box-shadow: 0 6px 18px #0008; }
+.rf-depth { flex: none; align-self: flex-end; margin: 8px 12px 0; min-height: 44px; } /* switch-on review N3 */
 .rf-depth[hidden] { display: none; }
 .rf-panel-close { display: none; position: sticky; top: 10px; float: right; z-index: 2; min-width: 44px;
   margin: 10px 0 0 8px; }
@@ -253,7 +259,6 @@ body {
   & .v6.v6-edit .v6-bottom { position: sticky; bottom: 0; z-index: 6; background: var(--rf-bg); padding: 6px 0 8px;
     margin-top: 6px; }
   & .v6.v6-edit .v6-bottom .v6-keys { display: none; }
-  & .rf-depth { bottom: calc(var(--rf-tabs) + 20px + env(safe-area-inset-bottom)); }
 }
 
 /* ================================================================== phone in landscape (views review S6)
@@ -268,7 +273,6 @@ body {
   & .rf-tab { flex: none; min-height: 52px; }
   & .rf-panic { height: 44px; }
   & .rf-more { left: 80px; right: auto; bottom: 8px; }
-  & .rf-depth { bottom: calc(12px + env(safe-area-inset-bottom)); }
   & .rf-toast { bottom: calc(12px + env(safe-area-inset-bottom)); }
   & .v6-perform .v6-strips { height: clamp(220px, calc(100dvh - 120px), 470px); }
 }
@@ -283,3 +287,18 @@ body {
   & .rf-panel-close { display: block; }
   & .v6.v6-perform { min-width: 0; }
 }
+
+/* switch-on review S5 (the clipped line): on a phone the chart editor's source half is 35vh, and its 200 px text box
+   pushed the refusal line ("Not saved: …") to the half's scrolled-off edge, a sliver. Here the box gives way and the
+   line keeps its height (the Mac's own dialog is unchanged). */
+@media (orientation: portrait) and (max-width: 1024px) {
+  .rf .v6 .v6-ce-text { flex: 1 1 120px; min-height: 120px; }
+  .rf .v6 .v6-ce-src > .chv-error { flex: none; }
+}
+
+/* switch-on review N1: the on-screen keyboard's keys play at the Mac only (a remote sends no notes, §3.1 "no"): they
+   stay as the range bars' scale, untouchable and saying so; the wheel column is hidden (MAC_ONLY_HIDDEN) */
+.rf .v6-kbd .piano { pointer-events: none; position: relative; opacity: .75; }
+.rf .v6-kbd .piano::after { content: 'The keys play at the Mac only'; position: absolute; right: 6px; bottom: 4px;
+  padding: 1px 8px; border-radius: 8px; font-size: 11px; color: var(--rf-dim); background: var(--rf-card); }
+.rf-pair-name { flex: 1 1 auto; min-width: 0; font-size: 16px; } /* switch-on review S6; 16 px: no iOS zoom on focus */

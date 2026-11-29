@@ -94,6 +94,7 @@ export function spyOn(target, name, seen) {
  * @param {object} o.engine RemoteEngine
  * @param {() => ('control'|'trusted'|null)} o.tier
  * @param {(msg:string, kind?:string, opts?:object) => void} o.toast
+ * @param {(what:string) => void} [o.needAccess] switch-on review B1: “Full access is needed to …” with an Ask button
  * @param {(opts?:object) => void} o.openSettings the remote's own Settings module (layout.js)
  * @param {(name:string) => void} [o.onView] Perform / Edit switched (layout.js follows)
  * @param {Set<string>|null} [o.spy]
@@ -124,11 +125,13 @@ export async function mountViews(els, o) {
    * main.js setView over the remote: `settings.view` is this device's own (R13), so the switch is local. Edit is for a
    * trusted device (a control device reads the library from Perform, the sidebar and the chart: O2).
    */
+  const need = (what) => (o.needAccess ? o.needAccess(what)
+    : o.toast(`Full access is needed to ${what}.`, 'info'));
   function setView(name, opts = {}) {
     if (name === 'settings') return openSettings(opts);
     if (name !== 'perform' && name !== 'edit') return false;
     if (name === 'edit' && !trusted()) {
-      o.toast('Ask at the Mac for full access to edit.', 'info');
+      need('edit');
       return false;
     }
     store.set('settings.view', name);
@@ -147,7 +150,7 @@ export async function mountViews(els, o) {
   function openBank(b = {}) {
     if (!perform || typeof perform.openBank !== 'function') return false;
     if (!trusted()) { // §3.4: the Song bank list is trusted-only (busv2-review B1 / Q2)
-      o.toast('Ask at the Mac for full access to use the Song bank.', 'info');
+      need('use the Song bank');
       return false;
     }
     if (store.get().settings.view !== 'perform') setView('perform');

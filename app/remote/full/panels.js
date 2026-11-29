@@ -12,10 +12,12 @@
 //   panics: this device's), Sound (Mono output, Restart audio: trusted), Library (Export: a download of the mirror,
 //   trusted), This device (its name, sent with the next hello), About (the Mac's version and this page's build).
 // Writes go through store.set / controller.* (CLAUDE.md); device-local keys stay here (remote-store.js R13).
-import { h } from './shell.js';
+import { h, NAME_KEY } from './shell.js';
 import { pickableThemes, resolveThemeId } from '../../js/shared/themes.js';
 
-export const NAME_KEY = 'worship-rig.remote.full.name';
+// switch-on review S6: shell.js's pairing card writes it too (the key lives there; this re-export keeps main.js's
+// import)
+export { NAME_KEY } from './shell.js';
 const pad2 = (n) => String(n).padStart(2, '0');
 const fmtTime = (s) => `${pad2(Math.floor(s / 60))}:${pad2(Math.floor(s % 60))}`;
 
@@ -37,7 +39,7 @@ export function mountPanels(o) {
   /** D52: notes are the Charts & notes level's too, but not under the Mac's Lock (PANIC only there). */
   const notesOk = () => trusted() || (o.tier() === 'charts' && !store.macLocked());
   const needTrust = (what) => {
-    shell.toast(`Ask at the Mac for full access to ${what}.`, 'info');
+    shell.needAccess(what); // switch-on review B1: with an Ask button
     return false;
   };
 

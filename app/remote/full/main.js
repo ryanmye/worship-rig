@@ -164,10 +164,23 @@ function probeBuild() {
   globalThis.fetch(new URL('remote/full/boot.js', BASE).href, { method: 'HEAD', cache: 'no-store' })
     .then((r) => {
       probeFails = 0;
-      if (r.status === 404) buildChanged();
+      if (r.status === 404) fullOrBuild();
     }, () => {
       if (++probeFails <= PROBE_RETRIES) probeBuild();
     });
+}
+/**
+ * Switch-on review S3: our build's file is gone. Another build (the Mac updated) still serves /full/; a Mac with Full
+ * remote switched off answers it 404 (only the basic page at `/`), and reloading into that strands the phone on "not
+ * found": say so instead, with the basic page's link, and stop the socket.
+ */
+function fullOrBuild() {
+  globalThis.fetch(new URL('/full/', location.href).href, { cache: 'no-store' }).then((r) => {
+    if (r.status !== 404) return buildChanged();
+    transport.stop();
+    shell?.fullRemoteOff();
+    return null;
+  }, () => buildChanged());
 }
 /** Listen for the signals (called once the transport exists). */
 function watchBuild() {
@@ -200,6 +213,7 @@ function loadViews() {
     }).then((mod) => mod.mountViews(shell.els, {
     store, controller, engine, tier,
     toast: (msg, kind, opts) => shell.toast(msg, kind, opts),
+    needAccess: (what) => shell.needAccess(what),
     openSettings: () => layout.select('settings'),
     onView: (name) => layout?.onView(name),
     spy: SPY,
