@@ -12878,3 +12878,89 @@ self-test's D52 step and MAC_CHECK (no Swift API change).
     switch. The S7-2 idle test also checks `by`.
   - full-store "D52 page 2 follow-up: a resync … replays no song change". It fails on the old code with
     `song0,1,2,3` seen.
+
+## KBD2 (D50): the pedal once layers are assigned to keyboards; the on-screen keys play every layer (native core model/perform.{h,cpp}; controller.js cc 64; views/edit/layer-input.js note; engine-api.spec note + json; tests unit.kbd, unit.kbd-fuzz, shell-unit kbd.test.mjs)
+
+Ryan 2026-11-29 (D50): "can we detect separate pedals or no? if not then C", "Play every layer". No contract shape
+change (hello stays minor 6, `noteSource`); the rule is the core's, behind the layer filters, so a song with every
+layer on Any is unchanged.
+
+**The pedal rule** (only while some layer of the song has a Keyboard or Channel, i.e. `Perform::routed()`)
+- A note let go goes under **its own keyboard's pedal if that keyboard has sent a pedal message since launch**, else
+  under **any pedal** (the sustain as a whole, released when the last pedal down goes up). Layers on Any follow the
+  keyboard the note came from (as KBD's rule did). Before (KBD): always its own input's pedal, so a pedal-less
+  Keystation's notes were never held.
+  - One pedal (on the FP-10): the Keystation never sends CC64, so the FP-10's pedal holds both: option C. The fuzz
+    case "one pedal" checks the routed engine's probe log against the unrouted (global pedal) engine's, frame for
+    frame.
+  - Two pedals: each keyboard's notes stay under its own pedal only; lifting one releases only its own: option A.
+    The fuzz case "two pedals" checks each layer's log against an unrouted engine fed only that keyboard.
+  - A third, pedal-less keyboard's notes under the others' pedals go when the last pedal down goes up (it is held by
+    any pedal, so by each in turn). With one pedal that is "when that pedal releases".
+- **A keyboard** = a pedal group: the inputs with one device name (`from.keyboard`), so the memory survives a re-plug
+  (a new input id, same name). An input without a name (a call before the controller's first `devices` event) is
+  its own group, and a pedal it sent counts for the name once one comes (`nameKeyboard`). Two identical keyboards
+  (one name) share the pedal as they already share their layers (kbd-skeptic O4): either's pedal holds both.
+  - "This session" = **since the app launched**: the core's lifetime (`RigHost` creates it once; audio restarts,
+    page reloads, panic, fades, song switches and unplugs keep it). Decision (mine, tier 2): launch, not "since the
+    device was connected", so an unplug / re-plug mid-song never changes how its notes are held. Cost: a pedal moved
+    from one keyboard to another mid-session leaves the first "with a pedal" until a relaunch (MAC_CHECK item 20).
+  - Any pedal call counts, also one that changes nothing. controller.js (cc 64, `pedalHeardFrom`) therefore sends a
+    MIDI keyboard's **first CC64 once even when it is "up"** (`sustain(false, {from})`); afterwards only changes, as
+    before. In the core an "up" while up returns before anything else (no `noteInput`, no sleep wake), and without
+    filters it is the OR's no-op: no sound change (fuzz "every layer on Any" sends such calls; memcmp-identical).
+    The web engine path sends nothing new (shell-unit test).
+  - pedalInvert: unchanged. A keyboard that never sent CC64 has no `pedalRaw` / `pedalBySrc` entry, so under invert
+    it is neither down nor "with a pedal"; a real pedal's first CC64 is sent once, inverted (shell-unit test); the
+    L9 recompute still only releases.
+- The computer keys' Space and the on-screen pedal are the `@computer` keyboard's pedal ('@kb' / '@ui' share that
+  name): once used, the on-screen / computer keys' notes stay under it only; until then any pedal holds them.
+- With no filter (every layer on Any) nothing changes: every pedal holds every note (the OR), today's sound bit for
+  bit.
+
+**The on-screen keys and the computer keys play every layer** (sources '@ui' / '@kb', `Src::every`), also a layer set
+to a keyboard or a channel, so Edit can audition it from the bottom keyboard. A preview uses **the on-screen keys'
+own touch** (the `@computer` keyboard's curve / Fixed / the Touch setting), not the assigned keyboard's. The layer
+note in Edit says so: "Only FP-10 plays this sound (the on-screen keys play it too)." (KBD's rule was: Any layers
+only, kbd-skeptic O3.)
+
+**Tests**
+- unit.kbd (+5 cases, 2 changed): "D50 one pedal" (incl. a mono layer's final release), "D50 two pedals" (a first
+  "up" counts), a pedal-less third keyboard under two pedals, the memory by name over a re-plug and past a panic
+  (and an unnamed input's pedal counting for its name), the on-screen / computer keys on every layer under the same
+  rule. "two inputs route to their own layers" now expects the computer keys on all four layers; "the pedal on one
+  keyboard doesn't hold the other's notes" became the one-pedal case (KBD's rule is gone).
+- unit.kbd-fuzz: the controller model sends the first CC64 as the controller does; "every layer on Any" (6 seeds,
+  5 sources incl. '@kb' / '@ui', pedals up while up, unplugs, fades, panics) still renders L/R memcmp-identical to
+  the pre-KBD netted calls; new "D50 one pedal" (8 seeds) and "D50 two pedals" (8 seeds) equivalences above, each
+  with unplugs mid-note (pedal down too), fades, panics and nothing left sounding; the KBD "filtered" no-stuck case
+  (12 seeds, pedals from every source) passes under the new rule.
+- shell-unit kbd.test.mjs (+3): the first CC64 "up" once; pedalInvert; the web engine path unchanged.
+
+## kbd2: unit.core3 on macos-15 (CI run 46180844691, a09c7b28): a test assumption, not an ordering bug (tests/test_core3.cpp, model/build_worker.{h,cpp} test hook)
+
+- **Failure**: "supersede with prebuilt and unbuilt songs", `CHECK( !rt.replied(pb) )` at test_core3.cpp:332: the
+  test posted song B's prepare (10 fresh organs), slept 50 ms, and expected B still building.
+- **Reading the log**: B's reply is stamped **14.9 ms before** the test thread's next clock read after that 50 ms
+  sleep (`superseded B answered -14.8794 ms`). The same process built D (10 fresh organs, the same size) in 193 ms
+  and 16 organs in 280 ms, and nothing caches an organ build across songs (inst/organ* keeps no shared state), so
+  B was a real ~190 ms build. The sleep therefore
+  returned >= ~175 ms late. The runner was loaded: the first case's idle loop showed a 94 ms largest tick gap (one
+  30 Hz tick is 33 ms), and the C/D part of this test had already been loosened once for a 145.8 ms late test
+  thread on the same runner (core3 finish pass). Everything after the check held: B's reply came before A's, B's
+  commit was refused, A committed, "switch back to B: 10 adopted, 0 in the prebuild lane's hands". The prepare reply
+  goes out only from `whenBuilt` once every job of the plan is Done (bridge.cpp opPrepare, graph_build.cpp
+  planBuilt), and the supersede path answers older replies when the newer prepare arrives; no reply was early.
+  Verdict: the test assumed a 50 ms sleep beats a 10-organ build.
+- **Fix** (no sleeps): `BuildWorker::testHoldSwitchLane` (tests only, as `testPrebuildDelayMs`): while set, a job the
+  switch lane (lane 0) has claimed waits before it builds, and `testSwitchHeldJobs` counts it. The test's
+  `SwitchHold` sets it before the prepare, waits for the condition "the switch lane holds a claimed job" (bounded at
+  30 s only so a broken hook fails instead of hanging), checks, posts the newer prepare, takes the replies, then lets
+  the lane go. So "B is still building when A arrives" holds by construction on any machine and any load. The same
+  race, by the same "N organs take >= X ms" assumption, guarded three more checks, now held the same way: the first
+  case's "a play mid-switch is handled while the song is still building" (`!replyBeforePlay`, 30 ms sleep), the C/D
+  part's `REQUIRE(cOpen)` and "a newer prepare without an id"'s `REQUIRE(cOpen)`. The timing bounds that measure the
+  control loop (reply latency < kMaxGapMs, tick gaps) are unchanged.
+- The hook is off in the app (a relaxed atomic load per lane-0 job). Not changed: the prebuild-in-flight case's
+  `sleep_for(100)` "the prebuild lane has claimed its first job" (lane 1, delayed 5 s by its own hook; a lane 1 that
+  hasn't started in 100 ms would make `prebuildBusy == 1` fail; it hasn't failed in CI so far; noted, not touched).
