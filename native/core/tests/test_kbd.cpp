@@ -527,10 +527,11 @@ TEST_SUITE("kbd") {
     k.off(62, 0.14, KS);
     k.inputs(R"([{"keyboard":"FP-10"},{"keyboard":"Keystation 49"},null])");  // filters back on
     k.e.until(0.16);
-    CHECK(log() == "N60@0 N60@2 N62@0 N62@1 N62@2 F60@0 F60@2 ");  // repedal: the FP-10's pedal is up
+    // repedal at the inputs call (no `when`: now, before 62's frame): the FP-10's pedal is up
+    CHECK(log() == "N60@0 N60@2 F60@0 F60@2 N62@0 N62@1 N62@2 ");
     k.pedal(false, 0.20, KS);
     k.e.until(0.22);
-    CHECK(log() == "N60@0 N60@2 N62@0 N62@1 N62@2 F60@0 F60@2 F62@0 F62@1 F62@2 ");
+    CHECK(log() == "N60@0 N60@2 F60@0 F60@2 N62@0 N62@1 N62@2 F62@0 F62@1 F62@2 ");
     CHECK(k.perf().pedaledCount() == 0);
     CHECK_FALSE(k.perf().pedal());
   }
