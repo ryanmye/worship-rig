@@ -247,6 +247,11 @@ const syncTier = () => {
 watchBuild();
 transport.addEventListener('welcome', syncTier);
 transport.addEventListener('tier', syncTier);
+// D52 round 7: a lowering with a reason (approver-ended / approvals-off / expired) says why
+transport.addEventListener('tier', (e) => {
+  const m = e && e.detail;
+  if (m && typeof m.reason === 'string') shell?.tierEnded(m.reason);
+});
 transport.addEventListener('state', syncTier);
 
 const code = codeFromHash();
