@@ -13,6 +13,9 @@
 // Lane N3 (B2, n0-skeptic O1): every export goes through rig.saveText (or the <a download> listener), never a
 // download or a page load, and a recording running meanwhile is not stopped; Import… reads a picked file; Chrome
 // still downloads.
+// Lane N8: Settings › Mac › Menu bar › Global shortcuts over the real 60-hotkeys.js and a fake RigHotkeys swap: Mac
+// symbols for platform 'macos' (n0-skeptic O2), a taken row, a press from Swift stepping the setlist, Test, the
+// pause while recording, off.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -52,6 +55,7 @@ after(async () => {
 /** The fake rigShell handler (page side): records calls; getInfo / backupNow / latestBackup as RigInfo / RigLibrary. */
 function fakeShell(info) {
   window.__shell = { calls: [], backups: [], saves: [], opened: [], rescans: 0, mb: [],
+    hk: { swaps: [], held: [], doc: null, taken: ['Control+Alt+Command+P'] },
     menuBar: { on: false, popoverOpen: false, loginItem: true, windowVisible: true, tray: false },
     remote: { on: false, port: 0, code: '123456', paired: 0, pausedSec: 0, addresses: [], url: null, pairUrl: null,
       qr: null } };
@@ -149,6 +153,15 @@ function fakeShell(info) {
       window.__shell.mb.push(['getLoginItem']);
       return { openAtLogin: window.__shell.menuBar.loginItem, status: window.__shell.menuBar.loginItem ? 'enabled'
         : 'notRegistered' };
+    },
+    // lane N8: RigHotkeys (Carbon RegisterEventHotKey): the swap; `taken` answers as eventHotKeyExistsErr does
+    hotkeysApply: (b) => {
+      const hk = window.__shell.hk;
+      hk.swaps.push(b.accs.slice());
+      hk.held = b.accs.filter((a) => !hk.taken.includes(a));
+      hk.doc = b.doc;
+      return { states: b.accs.map((a) => (hk.taken.includes(a) ? 'taken' : 'ok')),
+        codes: b.accs.map((a) => (hk.taken.includes(a) ? -9878 : 0)), held: hk.held.length };
     },
     // lane N3: RigFiles (the Mac's save panel; here the user always picks the suggested name)
     saveFile: (b) => {
@@ -722,6 +735,80 @@ test('KBD (D42): the Mac app over the bridge routes by source: song {inputs}, pl
       await a.context.close();
     }
   });
+
+test('lane N8: Settings › Mac › Menu bar › Global shortcuts through the shell: Mac symbols, a press from Swift, '
+  + 'Test, pause while recording, off', { timeout: 180000 }, async () => {
+  const a = await openApp({ platform: 'macos', flags: { menuOwnsShortcuts: true, keepsAwake: true } });
+  const WORKS = 'Worship Rig gets it. If another app also reacts, pick another.';
+  const text = (id) => a.page.textContent(`#view-settings [data-testid="${id}"]`);
+  const lastSwap = () => a.ev(() => window.__shell.hk.swaps.at(-1));
+  try {
+    // shell-mirror.js mirrors settings.hotkeys at start: off, so the one swap holds nothing
+    await a.until(() => window.__shell.hk.swaps.length >= 1);
+    assert.deepEqual(await lastSwap(), [], 'nothing registers while off');
+    await openSettings(a);
+    await cat(a, 'mac');
+    assert.equal(await a.ev(() => !!document.querySelector('#view-settings [data-section="menubar"] '
+      + '[data-testid="settings-hotkeys"]')), true, 'the block in Settings › Mac › Menu bar');
+    await a.page.click('#view-settings [data-testid="setting-hotkeys-on"]');
+    await a.until(() => (window.__shell.hk.swaps.at(-1) || []).length === 7);
+    assert.equal(await a.ev(() => window.__shell.hk.doc === window.__rigShell.hotkeysDoc), true);
+    // n0-skeptic O2: platform 'macos' is the Mac: symbols and the "macOS can't tell" hint
+    assert.equal(await text('hotkey-nextSong'), '⌃⌥⌘]');
+    assert.equal(await text('hotkey-masterUp'), '⌃⌥⌘=');
+    assert.equal(await text('hotkey-mac-taken'),
+      'macOS can’t tell apps when another app (Rectangle, Magnet, Raycast…) uses a shortcut. Test each one once.');
+    await a.until(() => document.querySelector('#view-settings [data-testid="hotkey-state-panic"]').textContent !== '');
+    assert.equal(await text('hotkey-state-panic'), 'Another app already uses this. Pick another.');
+    assert.equal(await a.ev(() => document.querySelector('#view-settings [data-testid="hotkey-test-panic"]').disabled),
+      true);
+    assert.equal(await a.ev(() => document.querySelector('#view-settings [data-testid="hotkey-test-nextSong"]')
+      .disabled), false);
+    // a press from Swift (RigHotkeys.deliver → __rigShell.hotkey) steps the setlist like Perform's →
+    const r = await a.ev(async () => {
+      const st = window.__rig.store;
+      const before = st.get().settings.currentSongId;
+      const expectNext = st.neighbors().next?.id ?? null;
+      const type = window.__rigShell.hotkey('Control+Alt+Command+]');
+      const t0 = performance.now();
+      while (st.get().settings.currentSongId === before && performance.now() - t0 < 5000) {
+        await new Promise((res) => setTimeout(res, 50));
+      }
+      return { type, expectNext, after: st.get().settings.currentSongId,
+        unknown: window.__rigShell.hotkey('Control+Alt+Command+Z') };
+    });
+    assert.equal(r.type, 'nextSong');
+    assert.ok(r.expectNext, 'the factory setlist has a next song');
+    assert.equal(r.after, r.expectNext);
+    assert.equal(r.unknown, null);
+    // Test: the press under test says Works and does not switch songs
+    const songNow = () => a.ev(() => window.__rig.store.get().settings.currentSongId);
+    const before = await songNow();
+    await a.page.click('#view-settings [data-testid="hotkey-test-prevSong"]');
+    assert.equal(await text('hotkey-result-prevSong'), 'Press ⌃⌥⌘[ in any app…');
+    await new Promise((res) => setTimeout(res, 150)); // Settings arms the page's test mode (no Swift call)
+    assert.equal(await a.ev(() => window.__rigShell.hotkey('Control+Alt+Command+[')), null, 'swallowed');
+    await a.until((w) => document.querySelector('#view-settings [data-testid="hotkey-result-prevSong"]')
+      .textContent === w, WORKS);
+    await new Promise((res) => setTimeout(res, 200));
+    assert.equal(await songNow(), before, 'a test of Previous song does not switch songs');
+    // recording a combination lets go of ours (the keys must reach the page); Esc takes them back
+    await a.page.click('#view-settings [data-testid="hotkey-nextSong"]');
+    await a.until(() => (window.__shell.hk.swaps.at(-1) || [1]).length === 0);
+    assert.equal(await a.ev(() => window.__rigShell.hotkey('Control+Alt+Command+]')), null, 'paused: nothing held');
+    await a.page.keyboard.press('Escape');
+    await a.until(() => (window.__shell.hk.swaps.at(-1) || []).length === 7);
+    assert.equal(await a.ev(() => window.__rig.views.settings.isOpen), true, 'Esc stopped the recording only');
+    // off: the swap to nothing; a late press does nothing
+    await a.page.click('#view-settings [data-testid="setting-hotkeys-on"]');
+    await a.until(() => (window.__shell.hk.swaps.at(-1) || [1]).length === 0);
+    assert.equal(await a.ev(() => window.__rigShell.hotkey('Control+Alt+Command+]')), null);
+    assert.ok(!a.requests.some((p) => p.includes('/native-shell/')), 'the shell files are injected, never fetched');
+    assert.deepEqual(a.errors, []);
+  } finally {
+    await a.context.close();
+  }
+});
 
 test('lane N7 gate: a Mac shell without setMenuBarMode / setLoginItem shows "Low-resource mode" only (LaneR O1)',
   { timeout: 120000 }, async () => {
