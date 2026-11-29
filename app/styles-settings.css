@@ -392,6 +392,9 @@
 .st-remote-req-title { font-weight: 700; overflow-wrap: anywhere; }
 .st-remote-check { font-size: 1.6em; font-weight: 700; letter-spacing: 0.08em; }
 .st-remote-pick { min-width: 56px; font-size: 1.2em; font-weight: 700; }
+/* switch-on review B S2: each pick says what it grants; "Charts & notes only" looks pressed when on (`.ed-btn.on`) */
+.st-remote-pick .st-remote-pick-grant { display: block; font-size: 11px; font-weight: 600; opacity: .8; }
+.st-remote-only.on { font-weight: 700; }
 .st-remote-devices, .st-remote-basic { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 6px; }
 .st-remote-dev { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13.5px; }
 .st-remote-dev-name { font-weight: 600; overflow-wrap: anywhere; }

@@ -20,16 +20,18 @@
 
 /** Plain words for what the remote can do (D34), shown under the switch. */
 export const REMOTE_HINT = 'Phones on this Wi-Fi can open a page that shows the song and snapshot, steps them, '
-  + 'switches the drone and has PANIC. Nothing else. Lock blocks everything but PANIC.';
+  + 'switches the drone and has PANIC. With Full remote below, you can give a phone more. Lock blocks everything '
+  + 'but PANIC.';
 
 /** D52, under "Phones can approve requests". */
 export const PHONES_APPROVE_HINT = 'A phone with full access that you allowed here can allow other phones (with the '
   + 'number check) and show the pairing code. Phones it allows can’t allow others, and lose access when it does.';
 
-/** What Full remote adds (D49), under its switch. */
-export const FULL_REMOTE_HINT = 'Phones and laptops get the whole app. A paired phone can still only do what the '
-  + 'basic remote does; one you allow here gets full access: it can edit everything, also while Lock is on or the '
-  + 'Mac is locked, until the remote goes off. Switching this restarts the remote: phones pair again.';
+/** What Full remote adds (D49, D52), under its switch. switch-on review B S7: every level, in its own words. */
+export const FULL_REMOTE_HINT = 'Phones and laptops get the whole app, at one of three levels. Control (every '
+  + 'paired phone): what the basic remote does. Charts & notes (you allow it): also changes charts and notes, not '
+  + 'while Lock is on. Full access (you allow it): edits everything, also while Lock is on or the Mac is locked. '
+  + 'Access ends when the remote goes off. Switching this restarts the remote: phones pair again.';
 
 /**
  * How Allow asks (round 2 N2-4). 'pick' (Ryan, 2026-11-29): three numbers, "Which number does the phone show?"; a
@@ -281,7 +283,7 @@ export function mountRemote(d) {
     title: 'Every paired phone has to enter the code again' });
   // full remote (step 8): request cards, devices, basic-page pairings
   const requestsEl = h('div.st-remote-requests', { 'data-testid': 'remote-requests', role: 'group',
-    'aria-label': 'Requests for full access' });
+    'aria-label': 'Requests for access' }); // review B S7: a request may be for charts & notes
   const devicesH = h('h3.st-h3', { text: 'Devices' });
   const devicesEl = h('ul.st-remote-devices', { 'data-testid': 'remote-devices' });
   const basicH = h('h3.st-h3', { text: 'Basic page' });
@@ -415,11 +417,16 @@ export function mountRemote(d) {
       let only = null;
       if (c.scope === 'full' && typeof rig.remote.allowScope === 'function') {
         if (variant === 'pick') {
-          only = btn('Charts & notes only', () => {
+          // switch-on review B S2: a visible on / off state (a check box look, `.on`, aria-pressed), and the picks
+          // below say what they grant
+          const isOn = !!chartsOnly.get(key);
+          only = btn(`${isOn ? '☑' : '☐'} Charts & notes only`, () => {
             chartsOnly.set(key, !chartsOnly.get(key));
             render();
-          }, { 'data-testid': 'remote-req-charts-only', 'aria-pressed': String(!!chartsOnly.get(key)),
-            title: 'Pressed: picking the number allows charts and notes only, not full access' });
+          }, { 'data-testid': 'remote-req-charts-only', 'aria-pressed': String(isOn),
+            class: isOn ? 'on st-remote-only' : 'st-remote-only',
+            title: isOn ? 'On: picking the number allows charts and notes only. Press for full access.'
+              : 'Off: picking the number allows full access. Press for charts and notes only.' });
         } else {
           only = btn('Allow charts & notes only', () => {
             chartsOnly.set(key, true);
@@ -437,14 +444,19 @@ export function mountRemote(d) {
       if (variant === 'pick') {
         const k = key;
         if (!choices.has(k)) choices.set(k, c.picks || pickChoices(c.check, random)); // D52: the server's picks
+        // switch-on review B S2: each pick says what it grants ("Allow charts & notes" / "Allow full access")
+        const grantWords = `Allow ${scopeWords(grantOf(c))}`;
         const nums = choices.get(k).map((n) => {
           const b = btn(String(n), () => pick(c, n), { 'data-testid': 'remote-req-pick', 'data-n': String(n),
-            class: 'st-remote-pick', 'aria-label': `The phone shows ${n}` });
+            class: 'st-remote-pick', 'aria-label': `The phone shows ${n}: ${grantWords.toLowerCase()}` });
+          b.append(h('span.st-remote-pick-grant', { 'data-testid': 'remote-req-pick-grant', text: grantWords }));
           b.disabled = off;
           return b;
         });
         body = [h('p.st-remote-req-ask', { text: 'Which number does the phone show?' }),
-          h('div.st-inline.st-remote-picks', {}, ...nums, notNow), only ? h('div.st-inline', {}, only) : null];
+          h('div.st-inline.st-remote-picks', {}, ...nums, notNow), only ? h('div.st-inline', {}, only) : null,
+          h('p.st-hint.st-remote-req-gives', { 'data-testid': 'remote-req-gives',
+            text: `Picking the number gives: ${grantOf(c) === 'charts' ? 'Charts & notes' : 'Full access'}` })];
       } else {
         const yes = btn('Allow', () => {
           chartsOnly.delete(key);
@@ -493,7 +505,7 @@ export function mountRemote(d) {
           if (card && card.scrollIntoView) card.scrollIntoView({ block: 'nearest' });
           if (card) card.focus();
         }, { 'data-testid': 'remote-device-trust', title: req ? 'Check the number on its request above, then Allow'
-          : 'On the phone, ask for full access first; then allow its request here' });
+          : 'On the phone, ask for access first; then allow its request here' });
         up.disabled = !req;
         actions.push(up);
       }

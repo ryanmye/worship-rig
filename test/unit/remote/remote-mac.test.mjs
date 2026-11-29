@@ -484,3 +484,16 @@ test('lane D52-ui3: the approver-ended toast names lastRevocation.byName first, 
       'The phone that allowed them was removed or timed out: G lost access');
     s.rm.dispose();
   });
+
+test('review B S7: the request banner says the scope asked for', () => {
+  const r = (scope) => ({ device: 'd1', name: 'Guest', ...(scope ? { scope } : {}) });
+  assert.equal(requestBanner({ on: true, requests: [r('charts')] }, false).text,
+    'Guest asks for charts & notes: Settings › Mac › Remote.');
+  assert.equal(requestBanner({ on: true, requests: [r('charts')] }, true).short, 'Guest asks for charts & notes');
+  assert.equal(requestBanner({ on: true, requests: [r()] }, false).short, 'Guest asks for full access',
+    'absent = full (D52)');
+  assert.equal(requestBanner({ on: true, requests: [r('charts'), r('full')] }, false).short,
+    '2 devices ask for access');
+  assert.equal(requestBanner({ on: true, requests: [r('charts'), r('charts')] }, false).short,
+    '2 devices ask for charts & notes');
+});

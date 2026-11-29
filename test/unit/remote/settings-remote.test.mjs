@@ -514,3 +514,38 @@ test('REVIEW-7: "Phones can approve" off asks first while phone admissions exist
   assert.deepEqual(t.calls(), [{ on: false, m: 'remoteSetPhonesCanApprove' }]);
   assert.equal(t.q('remote-approve-confirm').hidden, true);
 });
+
+// ---- switch-on review B (Mac side)
+
+test('review B S2: "Charts & notes only" shows on / off, and the picks and a line say what picking grants',
+  async () => {
+    const s = await setup();
+    const only = () => s.q('remote-req-charts-only');
+    const grants = () => s.qa('remote-req-pick-grant').map((e) => e.textContent);
+    assert.equal(only().textContent, '☐ Charts & notes only');
+    assert.equal(only().getAttribute('aria-pressed'), 'false');
+    assert.equal(only().classList.contains('on'), false);
+    assert.deepEqual(grants(), ['Allow full access', 'Allow full access', 'Allow full access']);
+    assert.equal(s.q('remote-req-gives').textContent, 'Picking the number gives: Full access');
+    assert.match(s.qa('remote-req-pick')[0].getAttribute('aria-label'), /: allow full access$/);
+    only().click();
+    assert.equal(only().textContent, '☑ Charts & notes only');
+    assert.equal(only().getAttribute('aria-pressed'), 'true');
+    assert.equal(only().classList.contains('on'), true, 'the .ed-btn.on look');
+    assert.deepEqual(grants(), ['Allow charts & notes', 'Allow charts & notes', 'Allow charts & notes']);
+    assert.equal(s.q('remote-req-gives').textContent, 'Picking the number gives: Charts & notes');
+    only().click();
+    assert.equal(only().classList.contains('on'), false, 'and off again');
+    // a charts request: nothing to choose, the picks say charts & notes
+    const c = await setup({ edit: (st) => Object.assign(st.devices[0], { want: 'charts' }) });
+    assert.equal(c.q('remote-req-charts-only'), null);
+    assert.deepEqual(c.qa('remote-req-pick-grant').map((e) => e.textContent),
+      ['Allow charts & notes', 'Allow charts & notes', 'Allow charts & notes']);
+    assert.equal(c.q('remote-req-gives').textContent, 'Picking the number gives: Charts & notes');
+  });
+
+test('review B S7: the hints name every level; the requests group is not "for full access"', async () => {
+  const s = await setup();
+  assert.match(FULL_REMOTE_HINT, /Control .*Charts & notes .*Full access/);
+  assert.equal(s.q('remote-requests').getAttribute('aria-label'), 'Requests for access');
+});

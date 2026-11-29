@@ -176,7 +176,10 @@ export function requestBanner(info, locked) {
   if (!reqs.length) return null;
   const who = reqs.length === 1 ? cleanName(reqs[0].name) || 'A phone' : `${reqs.length} devices`;
   const asks = reqs.length === 1 ? 'asks' : 'ask';
-  const short = `${who} ${asks} for full access`;
+  // switch-on review B S7: the scope asked for (D52: absent = full); several requests may differ
+  const scopes = new Set(reqs.map((r) => (r.scope === 'charts' ? 'charts' : 'full')));
+  const what = scopes.size > 1 ? 'access' : scopes.has('charts') ? 'charts & notes' : 'full access';
+  const short = `${who} ${asks} for ${what}`;
   if (locked) return { text: `${short}: unlock, then Settings › Mac › Remote.`, short, kind: 'info', withOpen: false };
   return { text: `${short}: Settings › Mac › Remote.`, short, kind: 'info', withOpen: true };
 }
