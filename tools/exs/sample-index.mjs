@@ -6,7 +6,10 @@
 // N6a: the implementation is tools/exs/core.mjs (injected filesystem, so the native app's page runs the same code);
 // this file is its synchronous Node API, unchanged for the CLI and the tests.
 import os from 'node:os';
-import { createImporterCore, defaultLocations, storedDirParts as storedDirPartsCore, INDEX_VERSION as IV, AUDIO_EXT as AE, MAX_INDEX_AGE_MS as MA } from './core.mjs';
+import {
+  createImporterCore, defaultLocations, storedDirParts as storedDirPartsCore, INDEX_VERSION as IV, AUDIO_EXT as AE,
+  MAX_INDEX_AGE_MS as MA,
+} from './core.mjs';
 import { nodeAdapter } from './node-adapter.mjs';
 
 export const INDEX_VERSION = IV;

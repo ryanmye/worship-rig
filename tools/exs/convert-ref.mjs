@@ -27,7 +27,9 @@ export function highpassCoeffs(hz, rate, q = HPF_Q) {
   const cos = Math.cos(w0);
   const alpha = Math.sin(w0) / (2 * q);
   const a0 = 1 + alpha;
-  return { b0: (1 + cos) / 2 / a0, b1: -(1 + cos) / a0, b2: (1 + cos) / 2 / a0, a1: (-2 * cos) / a0, a2: (1 - alpha) / a0 };
+  return {
+    b0: (1 + cos) / 2 / a0, b1: -(1 + cos) / a0, b2: (1 + cos) / 2 / a0, a1: (-2 * cos) / a0, a2: (1 - alpha) / a0,
+  };
 }
 
 /** Fade-out frame numbers exactly as ffmpeg derives them from afade's st / d (microsecond durations). */

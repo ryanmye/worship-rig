@@ -53,6 +53,38 @@ test('runSync refuses an adapter that returns Promises; runAsync throws rejectio
     },
   };
   assert.equal(C.runSync(g(throwing)), 'caught EACCES');
+  // n6a-skeptic F2: the refused Promise is handled, so its rejection cannot crash the process
+  let unhandled = 0;
+  const onUnhandled = () => unhandled++;
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    assert.throws(() => C.runSync(g(rejecting)), /returned a Promise/);
+    await new Promise((r) => setTimeout(r, 20));
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+  assert.equal(unhandled, 0);
+});
+
+test('buffer-shim = Node Buffer for what parser.mjs calls (BOM kept, invalid UTF-8, latin1, reads)', async () => {
+  const { ShimBuffer } = await import('../../../tools/exs/buffer-shim.mjs');
+  const cases = [[0xef, 0xbb, 0xbf, 0x41], [0x41, 0xef, 0xbb, 0xbf], [0xc3, 0x28], [0xe2, 0x82], [0xff, 0x41],
+    [0xf0, 0x9f, 0x8e, 0xb9], [0x80, 0xfe, 0x00, 0x7f, 0xa0, 0xe9]];
+  for (const c of cases) {
+    for (const enc of ['utf8', 'latin1']) {
+      for (const [s, e] of [[0, c.length], [1, c.length], [0, 99], [-1, 2], [3, 1]]) {
+        assert.equal(ShimBuffer.from(c).toString(enc, s, e), Buffer.from(c).toString(enc, s, e), `${enc} ${c} ${s}..${e}`);
+      }
+    }
+  }
+  const bytes = Uint8Array.from({ length: 16 }, (_, i) => (i * 37 + 200) & 255);
+  const [a, b] = [ShimBuffer.from(bytes), Buffer.from(bytes)];
+  for (let o = 0; o <= 12; o++) {
+    for (const m of ['readUInt32LE', 'readUInt32BE', 'readInt32LE', 'readInt32BE', 'readInt8']) {
+      assert.equal(a[m](o), b[m](o), `${m}(${o})`);
+    }
+  }
+  assert.ok(a.subarray(2) instanceof ShimBuffer, 'subarray keeps the class');
 });
 
 test('scopedAdapter: reads under the roots / home / cache, writes under the home, lexical paths only, ESCOPE', async () => {

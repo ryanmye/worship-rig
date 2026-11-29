@@ -5,7 +5,9 @@
 // layout.mjs are Buffer-free; wav.mjs / convert.mjs are Node-only and stay out of the page).
 // Checked against Node's Buffer by test/unit/exs/core-browser.test.mjs (parseExs of the fixtures in Chromium).
 
-const utf8 = new TextDecoder('utf-8');
+// n6a-skeptic F1: ignoreBOM, because Node's buf.toString('utf8') keeps a leading EF BB BF as U+FEFF and the default
+// TextDecoder strips it (an .exs name or fileName starting with a BOM would differ from Node's parse).
+const utf8 = new TextDecoder('utf-8', { ignoreBOM: true });
 
 /** A Uint8Array with Node Buffer's read / toString methods (subarray keeps the class: TypedArray species). */
 export class ShimBuffer extends Uint8Array {
@@ -15,7 +17,8 @@ export class ShimBuffer extends Uint8Array {
    * @param {number} [length]
    */
   static from(src, byteOffset, length) {
-    if (src instanceof ArrayBuffer) return new ShimBuffer(src, byteOffset || 0, length ?? src.byteLength - (byteOffset || 0));
+    const off = byteOffset || 0;
+    if (src instanceof ArrayBuffer) return new ShimBuffer(src, off, length ?? src.byteLength - off);
     if (typeof src === 'string') return new ShimBuffer(new TextEncoder().encode(src));
     return new ShimBuffer(src); // a copy, as Buffer.from(array | typedArray)
   }

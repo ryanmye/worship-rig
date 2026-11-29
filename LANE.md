@@ -18,3 +18,12 @@ Base: origin/v2-native 43620c13.
 - Page whitelist (checked in Chromium): tools/exs/{core,posix-path,parser,layout,mapping,buffer-shim}.mjs.
 - Parity notes: CONTRACT_CHANGES "N6a: importer core", "Hard to keep at parity".
 - No existing test assertion edited. build-lint's shipped-from-tools list gained the three new packaged modules.
+
+## Skeptic (n6a-skeptic, 2026-11-29)
+- [x] base golden regenerated from 43620c13 (temp worktree): byte-identical to the committed parity-golden.json
+- [x] own scenarios base vs new vs worker path (multi-root + unicode/BOM/duplicates, index cache corrupt/BOM/stale/unwritable, re-import over installed/old/work folders + partial convert failure, ENOSPC/EEXIST/ENAMETOOLONG): all identical (only stack-trace frames differ)
+- [x] helpers: SHA-1 (FIPS + 1M 'a' + 12k random) and posix-path (162k calls) = Node
+- [x] F1 fixed: buffer-shim stripped a leading BOM in toString('utf8') (Node keeps it)
+- [x] F2 fixed: runSync left the refused Promise unhandled (fatal unhandledRejection under Node)
+- [ ] gates: exs+importer-host, unit, shell-unit, electron, build-lint --no-boot; packaging simulation
+- [ ] report native/docs/reviews/n6a-skeptic.md

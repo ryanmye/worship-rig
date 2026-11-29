@@ -46,7 +46,9 @@ async function handle(msg) {
   if (msg.type === 'scan') {
     busy = 'scan';
     try {
-      const data = await core.scanLibrary({ roots: msg.roots, out: msg.out, cache: msg.cache, reindex: !!msg.reindex, log });
+      const data = await core.scanLibrary({
+        roots: msg.roots, out: msg.out, cache: msg.cache, reindex: !!msg.reindex, log,
+      });
       post({ type: 'result', ok: true, data });
     } catch (e) {
       post({ type: 'result', ok: false, error: 'scan-failed', message: e.message });

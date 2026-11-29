@@ -27,6 +27,8 @@ export function runSync(it) {
   let r = it.next();
   while (!r.done) {
     if (r.value && typeof r.value.then === 'function') {
+      // n6a-skeptic F2: handle it, or a later rejection is an unhandledRejection (fatal in Node by default)
+      r.value.then(undefined, () => {});
       it.return?.();
       throw new Error('runSync: the adapter returned a Promise (use an async adapter without sync:true)');
     }
