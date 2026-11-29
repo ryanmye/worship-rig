@@ -12762,3 +12762,57 @@ included.
 - **Tests:** `test/unit/release/release-workflows.test.mjs` runs the workflow's own if/elif/else in bash for 8 tags (13/13
   pass). MAC_CHECK step 7 and item 25 are updated. This only takes effect once the workflow reaches main, with the 2.0
   release.
+
+## Full remote: D52 page 2 (the page on review 7's final names)
+
+The page side of d4f66dc ("Full remote: D52 review 7 fixes" above). The Mac page doesn't change.
+
+- **`setChart` on the remote** (`remote-store.js`):
+  - The result carries `wait`, a Promise that resolves `{ok:true, held}` or `{ok:false, code, error}` once the Mac
+    answers. The Mac's answer is `ret {ok:true}`, `ret {pending:true}`, or an error ack: `invalid`, `too-large`,
+    `failed` or `held-by-other`.
+  - A chart the Mac refused puts the Mac's chart back in the mirror without a resync. A resync replays the Mac's song
+    changes through `reload` (measured in the e2e: song1 → song2 → song3 … before the current song6), and the chart
+    dialog closes on a song change.
+  - A lost answer (offline or timeout) still takes the whole library again.
+  - `CHART_REFUSED` (exported, and the shell's `CHART_REFUSAL_TEXT`) is the one refusal table. `held-by-other` reads
+    "Not saved: someone with more access already has a change waiting for this song."
+- **Seam** (`views/chart/import.js` `chartReview().save`, used by both chart dialogs):
+  - With `r.wait`, `save()` returns `{done:false, wait}`.
+  - The v6 Edit chart dialog and the Add chart dialog keep Save off until the wait resolves. They close on success.
+    On a refusal they stay open with the Mac's reason and the typed text.
+  - A held chart gets the page's own message rather than "Chart saved.".
+  - `wait` is absent on the Mac's store, so the Mac's dialogs behave as before.
+- **Tier reasons:** `{t:'tier', reason}` shows a toast for 8 s (`TIER_REASON_TEXT`, `shell.tierEnded`):
+  - `approver-ended`: "The phone that let you in was removed or timed out";
+  - `approvals-off`: "The Mac ended access given by phones";
+  - `expired`: "Full access ended".
+
+  Each is followed by "This device is Control now.".
+- **ev `chartPending`:**
+  - `replaced` (to the earlier author): "Your waiting change was replaced by <replacedByName>".
+  - `dropped` gives its reason:
+    - `author-gone`: removed at the Mac;
+    - `author-lowered`: no longer has Charts & notes;
+    - `mac-edit`: "the Mac changed the chart";
+    - `replaced`;
+    - any other reason: a generic text.
+  - A full-access phone's held line says "<name>'s waiting chart for <song> was discarded: <why>" for 8 s.
+  - ctl `chartPending.waiting` `"unlock"`: "Waiting until Lock is off", on the author's line and on the full-access
+    line.
+  - Gone: the first page's guessed reasons (`removed` / `tier` / `demoted`), its "another device's `held` replaced
+    mine" and its own "locked" wording.
+- **Show:** `act applyPendingChart` returning `false` (the author lost access) says "Not shown: <name> no longer has
+  access to charts.".
+- **Approvals:**
+  - The `not-allowed` text no longer names the removed 60 s rule. It names the Mac's charts-only limit instead.
+  - The picks hint stays ("Look at their screen and tap the number it shows…"). The three picks are stable for the
+    session now.
+  - The phones' `{t:'requests'}` list carries no `macLimited` (only info `devices[]` does), so the card's cap
+    doesn't show yet. A phone's full Allow for such a device answers `not-allowed`, and the text names it.
+- **Tests:**
+  - `full-store-d52.test.mjs` has 5 cases: every `wait` outcome, the exact put-back, and a lost answer resyncing.
+  - remote-full e2e is 40/40:
+    - `held-by-other`: the editor stays open with its text;
+    - a Remove of the author while held: discarded, and the full-access phone says why;
+    - "Phones can approve" off: control again, and "The Mac ended access given by phones".
