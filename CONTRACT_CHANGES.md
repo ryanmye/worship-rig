@@ -13606,7 +13606,7 @@ own release frees all of `pedaled_` once every pedal is up, a still-held voice's
 and the voice goes then at the latest. One known edge, not stuck: a pedal lifted *and pressed again* while filters
 were off and another keyboard still held the key is not lifted off that voice (nothing tracks pedals while
 unrouted), so after filters come back the voice rings until that pedal's next lift, as "every pedal holds every
-note" did while unrouted.
+note" did while unrouted. (kbd3-skeptic F1: fixed, the unrouted lift now takes it off too; see "kbd3-skeptic".)
 
 **Tests**
 - unit.kbd +6 (`KBD3:`): the FP-10's pedal only, both release orders, a pad and a mono layer on Any; the
@@ -13633,8 +13633,9 @@ note" did while unrouted.
 - **unit.core3 answer-time bound** (test only, `kbd3: core3 answer-time bound`; macos-15 CI failed `CHECK(prepMs <
   kMaxGapMs)` at test_core3.cpp:332 after KBD2): the five post → reply checks (the prebuilt neighbour's prepare,
   superseded B and prebuilt A, the two `rc.first`) wait for the next 30 Hz tick, so they move from kMaxGapMs (50 ms)
-  to `kAnswerMs = kLongGapMs` (100 ms; 250 sanitized), still 6 times below an inline build; the tick-gap bounds are
-  unchanged. unit.core3 alone 5x (g++ Release, load 1.6-2.2): 5/5, the prebuilt neighbour answered in 3.5-4.6 ms.
+  to `kAnswerMs = kLongGapMs` (100 ms; 250 sanitized), still below an inline build (6 x on the Linux box, ~2 x on
+  macos-15: kbd3-skeptic); the tick-gap bounds are unchanged. unit.core3 alone 5x (g++ Release, load 1.6-2.2): 5/5,
+  the prebuilt neighbour answered in 3.5-4.6 ms.
 - Rebased onto 8cde90d2 (upstream since 964ac3d6 changed no `native/core`, `native/contract`, `native/golden`,
   `app/js/engine` or `params.js`; the one conflict was this file's appends, both kept): g++ incremental build,
   fixtures 117/117 `cmp`-identical to the same base renders, unit.kbd + kbd-fuzz + core3 40/40 cases. (The SHAs
