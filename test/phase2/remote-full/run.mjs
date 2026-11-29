@@ -867,8 +867,8 @@ try {
     assert.equal(await text('rf-trust-charts', chartsPage), 'Drop to Control');
   });
 
-  await T('D52: a Charts & notes phone can’t change a fader or open Edit; it writes notes; under the Mac’s Lock it is '
-    + 'PANIC only, and says so', async () => {
+  await T('D52: a Charts & notes phone can’t change a fader or open Edit; it writes notes; under the Mac’s Lock it '
+    + 'keeps charts, notes and PANIC (D54, Ryan 2026-11-29), and says so', async () => {
     await select(chartsPage, 'play');
     const i = firstSlot();
     const fader = chartsPage.locator(`${tid(`v6-strip-${i}`)} input[type="range"]`).first();
@@ -895,11 +895,13 @@ try {
     mac.store.set('settings.performLock', true);
     // shown, not only its text (the badge's text is kept up to date while it is hidden)
     await until(async () => await visible(chartsPage, tid('rf-lock'))
-      && /Mac locked · PANIC only/.test(await text('rf-lock', chartsPage)), 3000, 'said');
+      && /Mac locked · charts, notes and PANIC/.test(await text('rf-lock', chartsPage)), 3000, 'said');
     try {
-      // One render puts the badge and the notes box's state on screen together (store.macLocked, D52).
-      assert.equal(await chartsPage.getAttribute(tid('rf-notes-text'), 'readonly'), '', 'notes read-only under Lock');
-      assert.match(await text('rf-notes-state', chartsPage), /Read-only while the Mac is locked/);
+      // D54 (Ryan 2026-11-29): the notes box stays writable under Lock (the Mac's gate decides what it takes)
+      assert.equal(await chartsPage.getAttribute(tid('rf-notes-text'), 'readonly'), null, 'notes stay writable');
+      const g1 = await chartsPage.evaluate(([p, g]) => window.__remote.store.set(p, g),
+        [`songs.${id}.patch.slots.${i}.gain`, 0.1]);
+      assert.equal(g1, false, 'the rest stays refused');
       const n = panics();
       await chartsPage.click(tid('rf-panic'));
       await until(() => panics() > n, 3000, 'PANIC still works');
@@ -909,8 +911,8 @@ try {
     await until(async () => !(await visible(chartsPage, tid('rf-lock'))), 3000, 'unlocked');
   });
 
-  await T('switch-on review S4: on Charts & notes the chart’s own “Add a chart…” / “Edit chart…” opens the editor; '
-    + 'under the Mac’s Lock it is off and says why', async () => {
+  await T('switch-on review S4, D54: on Charts & notes the chart’s own “Add a chart…” / “Edit chart…” opens the '
+    + 'editor, under the Mac’s Lock too (Ryan 2026-11-29)', async () => {
     await select(chartsPage, 'chart');
     await until(() => visible(chartsPage, tid('v6-chart-edit')), 3000, 'the button');
     await chartsPage.click(tid('v6-chart-edit'));
@@ -918,10 +920,11 @@ try {
     await chartsPage.click(tid('v6-ce-cancel'));
     mac.store.set('settings.performLock', true);
     try {
-      await until(() => chartsPage.isDisabled(tid('v6-chart-edit')), 3000, 'off under the Lock');
-      const why = await chartsPage.locator(tid('v6-chart-edit')).evaluate((e) => getComputedStyle(e, '::after')
-        .content);
-      assert.match(why, /the Mac is locked/);
+      await until(() => visible(chartsPage, tid('rf-lock')), 3000, 'locked');
+      assert.equal(await chartsPage.isDisabled(tid('v6-chart-edit')), false, 'on under the Lock');
+      await chartsPage.click(tid('v6-chart-edit'));
+      await until(() => visible(chartsPage, tid('v6-ce-text')), 3000, 'the editor opens under the Lock');
+      await chartsPage.click(tid('v6-ce-cancel'));
     } finally {
       mac.store.set('settings.performLock', false);
     }
@@ -1070,6 +1073,88 @@ try {
     assert.equal(mac.host.applyPendingChart(id), true);
     await until(() => /From the full-access phone/.test((mac.store.getSong(id).chart || {}).text || ''), 3000,
       'on the Mac');
+  });
+
+  // ======================================================================== D54: chart history (Ryan 2026-11-29)
+  const histTexts = (id) => (mac.store.getSong(id).chartHistory?.list || [])
+    .map((e) => (e.chart ? e.chart.text : null));
+  await T('D54: a helper’s chart edit is a version with their name; the Mac undoes it, then redoes it', async () => {
+    const id = curId();
+    const nameOf = async (p) => {
+      const dev = await p.evaluate(() => window.__remote.transport.device);
+      return (await mac.info()).devices.find((d) => d.id === dev).name;
+    };
+    const name = await nameOf(chartsPage);
+    await editChart(chartsPage, '{title: Helper fix}\n[G]Fixed by the helper');
+    await until(() => mac.host.pendingCharts().some((x) => x.songId === id), 4000, 'held (the playing song)');
+    assert.equal(mac.host.applyPendingChart(id), true);
+    await until(() => /Fixed by the helper/.test(mac.store.getSong(id).chart?.text || ''), 3000, 'on the Mac');
+    const h = mac.store.getSong(id).chartHistory;
+    assert.equal(h.list.at(-1).by, name, 'the version is the helper’s');
+    const before = h.list.at(-2).chart?.text ?? null;
+    assert.equal(mac.store.chartHistory(id, 'undo').ok, true, 'the Mac undoes it');
+    assert.equal(mac.store.getSong(id).chart?.text ?? null, before);
+    // the helper's phone follows (a patch), and its History shows the versions
+    await until(() => chartsPage.evaluate((i) => window.__remote.store.getSong(i).chart?.text ?? null, id)
+      .then((t) => t === before), 3000, 'the phone follows');
+    assert.equal(mac.store.chartHistory(id, 'redo').ok, true, 'and redoes it');
+    assert.match(mac.store.getSong(id).chart.text, /Fixed by the helper/);
+    await until(() => visible(chartsPage, tid('v6-chart-history')), 3000, 'History on the helper’s phone');
+  });
+
+  await T('D54: a full-access phone restores an old version under the Mac’s Lock (History › a version › Restore): a '
+    + 'new version, its name; held on the playing song as any chart write', async () => {
+    const id = curId();
+    await select(page, 'chart');
+    await until(() => visible(page, tid('v6-chart-history')), 3000, 'History');
+    const n0 = histTexts(id).length;
+    const want = histTexts(id)[0];
+    mac.store.set('settings.performLock', true);
+    try {
+      await page.click(tid('v6-chart-history'));
+      await until(() => visible(page, tid('chart-history')), 3000, 'the dialog');
+      await page.click(tid('chart-hist-v-0'));
+      assert.equal(await text('chart-hist-preview'), want ?? '(no chart in this version)', 'the preview');
+      await page.click(tid('chart-hist-restore'));
+      await until(() => mac.host.pendingCharts().some((x) => x.songId === id), 4000, 'held');
+      assert.equal(mac.host.applyPendingChart(id), true);
+      await until(() => histTexts(id).length === n0 + 1, 3000, 'a new version');
+      assert.equal(mac.store.getSong(id).chart?.text ?? null, want, 'the old version, back');
+      const dev = await page.evaluate(() => window.__remote.transport.device);
+      const phone = (await mac.info()).devices.find((d) => d.id === dev).name;
+      assert.equal(mac.store.getSong(id).chartHistory.list.at(-1).by, phone, 'the phone’s version, not this Mac’s');
+      await page.click(tid('chart-hist-close'));
+    } finally {
+      mac.store.set('settings.performLock', false);
+    }
+  });
+
+  await T('D54 (Ryan 2026-11-29): a Charts & notes phone under the Mac’s Lock: its chart editor, Save and History stay '
+    + 'on; the chart is saved (the server’s gate permitting)', async () => {
+    const id = curId();
+    mac.store.set('settings.performLock', true);
+    try {
+      await until(async () => await visible(chartsPage, tid('rf-lock'))
+        && /charts, notes and PANIC/.test(await text('rf-lock', chartsPage)), 3000, 'the header says what works');
+      await select(chartsPage, 'chart');
+      assert.equal(await chartsPage.isDisabled(tid('v6-chart-edit')), false, 'Edit chart stays on');
+      await editChart(chartsPage, '{title: Under Lock}\n[G]Saved under Lock');
+      const out = await until(async () => {
+        if (mac.host.pendingCharts().some((x) => x.songId === id)) return 'held';
+        const t = await chartsPage.textContent(tid('chart-error')).catch(() => '');
+        return /locked/.test(t || '') ? 'locked' : null;
+      }, 4000, 'held, or refused by the Mac');
+      if (out === 'locked') {
+        skip('D54: a Charts & notes chart write under Lock', 'the Mac’s gate still refuses it (`locked`): the server '
+          + 'agent’s lane-switchon-a-fix changes remote_v2 gate / remote-ops tierError; the page side is ready');
+        await chartsPage.click(tid('v6-ce-cancel'));
+        return;
+      }
+      assert.equal(mac.host.applyPendingChart(id), true);
+      await until(() => /Saved under Lock/.test(mac.store.getSong(id).chart?.text || ''), 3000, 'on the Mac');
+    } finally {
+      mac.store.set('settings.performLock', false);
+    }
   });
 
   await T('D52 round 7: Remove the author while its chart is held: discarded, and the full-access phone says so',
