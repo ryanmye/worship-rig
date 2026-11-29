@@ -137,7 +137,13 @@ export function chartReview(ctx, songId) {
       text: `Read as ${result.format === 'chordpro' ? 'ChordPro' : 'chords over lyrics'}: ${m.sections.length} `
         + `section${m.sections.length === 1 ? '' : 's'}, ${lines} line${lines === 1 ? '' : 's'}.` }));
     add(warnList(m.warnings));
-    const { offers, notes, askTempo } = importOffers(m, s);
+    // D52 (full remote, Charts & notes level): a ctx whose chartOffers is false may write the chart only, so the
+    // offers to copy tempo / key / time signature to the song, and the tempo question, are not shown
+    const songWrites = ctx.chartOffers !== false;
+    const found = importOffers(m, s);
+    const offers = songWrites ? found.offers : [];
+    const { notes } = found;
+    const askTempo = songWrites && found.askTempo;
     if (offers.length) {
       const list = h('div.chv-offers', { 'data-testid': 'chart-offers' },
         h('p.chv-cap', { text: 'The chart says something different. Tick what to copy to the song:' }));

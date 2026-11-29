@@ -174,6 +174,11 @@ export async function mountViews(els, o) {
     // remote-views-skeptic S7, Ryan 2026-11-29: no CSV song lists from a remote until a batch import exists
     // (views/chart/import.js chartReview reads it); a chart file or pasted chart imports as before
     songListImport: false,
+    // D52: the Charts & notes level writes the chart only: the importer's offers to copy tempo / key / time
+    // signature to the song are for full access (views/chart/import.js chartReview reads it at each review)
+    get chartOffers() {
+      return o.tier() === 'trusted';
+    },
   };
 
   perform = mountPerformV6(els.perform, ctx);
@@ -218,11 +223,12 @@ export async function mountViews(els, o) {
     openBank,
     closeBank,
     /**
-     * The tier changed: a control device leaves Edit (it cannot write there). Views review B1: only a real 'control'
-     * does; null (offline, reconnecting) is unknown and keeps the view.
+     * The tier changed: a device below full access leaves Edit (it cannot write there). Views review B1: only a real
+     * tier does; null (offline, reconnecting) is unknown and keeps the view.
      */
     onTier() {
-      if (o.tier() === 'control' && store.get().settings.view === 'edit') setView('perform');
+      const t = o.tier();
+      if ((t === 'control' || t === 'charts') && store.get().settings.view === 'edit') setView('perform');
     },
     destroy() {
       offChart();

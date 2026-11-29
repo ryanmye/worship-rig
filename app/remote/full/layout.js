@@ -58,30 +58,37 @@ export const MAC_ONLY_HIDDEN = Object.freeze([
 /** Phone-only: the chart's Stage / Sidebar switch (a phone shows the chart as its own module, never on the stage). */
 export const PHONE_HIDDEN = Object.freeze(['[data-testid="v6-chart-place"]']);
 /**
- * Views review S2: on a Control device (O1: D34 only), the trusted-only controls the views' Lock look leaves enabled
- * (they opened dialogs or looked live and were refused only at the end) are hidden: Save / Update snapshot, Arrange,
- * the Space room, the key and transpose, Revert, Fade out, the Quick sheet, Click's Tap, Setlist's + Add, Add a chart.
+ * Views review S2: below full access (Control, and D52's Charts & notes), the trusted-only controls the views leave
+ * enabled (they opened dialogs or looked live and were refused only at the end) are hidden: Save / Update snapshot,
+ * Arrange, the Space room, the key and transpose, Revert, Fade out, the Quick sheet, Click's Tap and tempo, Setlist's
+ * + Add. Add a chart is hidden for Control only (D52: the Charts & notes level edits and imports charts).
  */
 export const CONTROL_HIDDEN = Object.freeze([
   '[data-testid="v6-snap-save"]', '[data-testid="v6-snap-update"]', '[data-testid="v6-arrange"]',
   '[data-testid="v6-space"]', '[data-testid="v6-key"]', '[data-testid="v6-transpose-down"]',
   '[data-testid="v6-transpose-up"]', '[data-testid="v6-revert"]', '[data-testid="v6-fade"]', '[data-testid="v6-quick"]',
-  '[data-testid="v6-click-tap"]', '[data-testid="v6-sl-add"]', '[data-testid="v6-chart-add"]',
-  '[data-testid="v6-snap-new"]',
+  '[data-testid="v6-click-tap"]', '[data-testid="v6-sl-add"]', '[data-testid="v6-snap-new"]',
+  '[data-testid="v6-click-down"]', '[data-testid="v6-click-up"]',
 ]);
+/** Control only: Add a chart (the Charts & notes level keeps it). */
+export const CONTROL_ONLY_HIDDEN = Object.freeze(['[data-testid="v6-chart-add"]']);
 /**
- * Views review S2: on a Control device, shown but not touchable (they read the Mac's state): every control on a strip
- * (ON, fader, steps, Change, ⋯; the strips row still scrolls) and the snapshot chips (going to one is trusted, O1).
+ * Views review S2, D52: below full access, shown but not touchable (they read the Mac's state): every control on a
+ * strip (ON, fader, steps, Change, ⋯; the strips row still scrolls), the snapshot chips (going to one is trusted,
+ * O1), and the Drone module but its ON tile (D34's drone on / off stays, remote-store controlWrite).
  */
-export const CONTROL_INERT = Object.freeze(['.v6-strip *', '.v6-snaps .v6-snap']);
+export const CONTROL_INERT = Object.freeze(['.v6-strip *', '.v6-snaps .v6-snap',
+  '[data-testid="v6-drone"] :is(button, input, select, [role="slider"]):not([data-testid="v6-drone-on"])']);
+const BELOW_FULL = '.rf:is([data-tier="control"], [data-tier="charts"])';
 /** The stylesheet for the lists (inline <style>: the CSP has style-src 'unsafe-inline'). */
 export function hiddenCss() {
   return `.rf[data-layout="phone"][data-depth="friendly"] .v6-edit :is(${FRIENDLY_HIDDEN.join(', ')}) `
     + '{ display: none !important; }\n'
     + `.rf :is(${MAC_ONLY_HIDDEN.join(', ')}) { display: none !important; }\n`
     + `.rf[data-layout="phone"] :is(${PHONE_HIDDEN.join(', ')}) { display: none !important; }\n`
-    + `.rf[data-tier="control"] :is(${CONTROL_HIDDEN.join(', ')}) { display: none !important; }\n`
-    + `.rf[data-tier="control"] :is(${CONTROL_INERT.join(', ')}) { pointer-events: none !important; }\n`;
+    + `${BELOW_FULL} :is(${CONTROL_HIDDEN.join(', ')}) { display: none !important; }\n`
+    + `.rf[data-tier="control"] :is(${CONTROL_ONLY_HIDDEN.join(', ')}) { display: none !important; }\n`
+    + `${BELOW_FULL} :is(${CONTROL_INERT.join(', ')}) { pointer-events: none !important; }\n`;
 }
 export const MODULE_KEY = 'worship-rig.remote.full.module';
 /** §4.13 breakpoints. */
@@ -419,7 +426,8 @@ export function mountLayout(o) {
      * does; null (offline, reconnecting) is unknown and keeps the module.
      */
     onTier() {
-      if (byId.get(module).trusted && o.tier() === 'control' && views) select('play');
+      const t = o.tier();
+      if (byId.get(module).trusted && (t === 'control' || t === 'charts') && views) select('play');
       else render();
     },
     destroy() {

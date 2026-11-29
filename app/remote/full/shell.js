@@ -25,6 +25,35 @@ export const REFUSAL_TEXT = Object.freeze({
   'too-large': 'That is too big to send.',
 });
 
+/**
+ * D52 page: what a refused chart write says (setChart, or a set of songs.<id>.chart). REVIEW-7 N7-3: refusals are
+ * real errors once the core fix lands; held-by-other: another device's change already waits for that song.
+ */
+export const CHART_REFUSAL_TEXT = Object.freeze({
+  'held-by-other': 'Not saved: someone else’s chart change is already waiting for this song.',
+  'too-large': 'Not saved: that chart is too big for the Mac.',
+  invalid: 'Not saved: the Mac could not take that chart (is the song still in the library?).',
+  failed: 'Not saved: the Mac could not take that chart.',
+  locked: 'Not saved: the Mac is locked (PANIC only).',
+  'not-trusted': 'Not saved: ask for Charts & notes or Full access to change charts.',
+});
+
+/** D52: what an approval or New code answer says (REMOTE-FULL "Approval from a full-access phone"). */
+export const APPROVE_TEXT = Object.freeze({
+  'not-trusted': 'Only a phone with full access can do that.',
+  'not-allowed': 'The Mac does not let this phone do that (phone approval is off at the Mac, this phone was itself '
+    + 'allowed by a phone, it was quiet too long, or it is more than this phone has).',
+  'wrong-pick': 'That was not the number on their phone: the request was turned down. They can ask again shortly.',
+  'rate-limited': 'Too many approvals: wait a moment (at most 4 an hour from one phone).',
+  invalid: 'That request is no longer waiting.',
+  offline: 'Not connected to the Mac.',
+  timeout: 'The Mac did not answer.',
+  failed: 'That did not work.',
+});
+/** D52: the levels by their names on the page. */
+export const TIER_LABEL = Object.freeze({ control: 'Control', charts: 'Charts & notes', trusted: 'Full access' });
+const SCOPE_LABEL = Object.freeze({ charts: 'Charts & notes', full: 'Full access' });
+
 const CONN_TEXT = Object.freeze({
   idle: 'Starting…', connecting: 'Connecting…', live: 'Connected', waiting: 'The Mac is busy, retrying…',
   unpaired: 'Not paired', blocked: 'Not paired',
@@ -53,8 +82,8 @@ export function h(spec, attrs = {}, ...kids) {
 /**
  * @param {HTMLElement} root
  * @param {{store:object, controller:object, transport:object, pairCode?:string|null}} ctx
- * @returns {{render():void, refused(error:string, what:string):void, note(text:string, ms?:number):void,
- *   toast(msg:string, kind?:string, opts?:object):void, destroy():void, el:HTMLElement,
+ * @returns {{render():void, refused(error:string, what:string, detail?:string):void,
+ *   note(text:string, ms?:number):void, toast(msg:string, kind?:string, opts?:object):void, destroy():void, el:HTMLElement,
  *   els:{perform:HTMLElement, edit:HTMLElement, views:HTMLElement, body:HTMLElement, header:HTMLElement,
  *   panels:HTMLElement, device:HTMLElement}, onRender(fn:Function):Function}}
  */
@@ -62,7 +91,7 @@ export function mountShell(root, ctx) {
   const { store, controller, transport } = ctx;
   const offs = [];
   const renderers = new Set();
-  let trust = { pending: false, check: null, sec: null, error: null };
+  let trust = { pending: false, check: null, sec: null, error: null, scope: null };
   let noteTimer = null;
   let busyUntil = 0; // views review N10: the play bar says "loading…" until then
 
@@ -129,17 +158,43 @@ export function mountShell(root, ctx) {
   const next = h('button.rf-btn.rf-nav', { type: 'button', 'data-testid': 'rf-next', 'aria-label': 'Next song',
     text: 'Next ▶︎', onclick: () => controller.nextSong() });
   const hint = h('p.rf-hint', { 'data-testid': 'rf-hint', role: 'status' });
+  // D52: the scope chooser. Control asks for "Edit charts & notes" or "Full access"; Charts & notes asks for full
+  // access or drops to Control; full access drops to Charts & notes or to Control (lowering needs no request)
   const trustBtn = h('button.rf-btn.rf-trust', { type: 'button', 'data-testid': 'rf-trust', onclick: toggleTrust });
+  const trustBtn2 = h('button.rf-btn.rf-trust', { type: 'button', 'data-testid': 'rf-trust-charts',
+    onclick: () => (['trusted', 'control'].includes(transport.tier) ? ask('charts')
+      : transport.send({ t: 'trust', want: false })) });
   const check = h('p.rf-check', { 'data-testid': 'rf-check', hidden: true });
   const lockBtn2 = h('button.rf-btn', { type: 'button', 'data-testid': 'rf-lock-btn2', hidden: true,
     onclick: () => store.set('settings.performLock', !store.rawLocked()) });
   const edited = h('p.rf-edited', { 'data-testid': 'rf-edited', hidden: true });
   const tierText = h('p.rf-tiertext', { 'data-testid': 'rf-tiertext' });
+  // D52: a full-access phone shows the pairing code (newCode: it opens the pairing window and rolls the code, as the
+  // Mac's New code, but never reopens one two Removes closed). The code and its link; no QR here (the core draws the
+  // Mac's QR matrix for Settings only, and the page has no QR encoder)
+  const codeBtn = h('button.rf-btn', { type: 'button', 'data-testid': 'rf-newcode', text: 'Pairing code',
+    onclick: newCode });
+  const codeOut = h('p.rf-code-out', { 'data-testid': 'rf-newcode-out', hidden: true });
+  const codeRow = h('div.rf-row', { 'data-testid': 'rf-newcode-row', hidden: true }, codeBtn);
+  async function newCode() {
+    codeBtn.disabled = true;
+    const ack = await transport.request({ t: 'newCode' });
+    codeBtn.disabled = false;
+    const r = ack && ack.ok && ack.ret;
+    codeOut.hidden = false;
+    if (r && typeof r.code === 'string') {
+      const mins = Number.isFinite(r.sec) ? Math.max(1, Math.round(r.sec / 60)) : null;
+      codeOut.replaceChildren(h('b.rf-code-big', { 'data-testid': 'rf-newcode-code', text: r.code }),
+        h('span', { text: ' · or open ' }), h('span.rf-code-url', { 'data-testid': 'rf-newcode-url',
+          text: String(r.url || '') }),
+        h('span', { text: mins ? ` · for ${mins} min` : '' }));
+    } else codeOut.textContent = APPROVE_TEXT[(ack && ack.error) || 'failed'] || APPROVE_TEXT.failed;
+  }
   const mainCard = h('section.rf-card.rf-main.rf-panel', { 'data-testid': 'rf-main', 'data-panel': 'device',
     hidden: true },
   song, meta, h('div.rf-row.rf-navrow', {}, prev, next), hint, edited,
   h('h2.rf-sub', { text: 'This device' }), tierText,
-  h('div.rf-row', {}, trustBtn, lockBtn2), check,
+  h('div.rf-row', {}, trustBtn2, trustBtn, lockBtn2), check, codeRow, codeOut,
   h('p.rf-foot', {}, h('a', { href: '/basic/', 'data-testid': 'rf-basic-link2', text: 'Basic page' })));
 
   // ---- Play's song row on a phone (D34: Previous / Next is the remote's first job; the v6 song bar has no arrows)
@@ -159,14 +214,187 @@ export function mountShell(root, ctx) {
   // views review S4: the stage (play bar, views, the remote's panels over them) is its own box under the banner, so a
   // banner moves it down instead of covering a panel's heading (Notes' song, Device's song name)
   const stage = h('div.rf-stage', { 'data-testid': 'rf-stage' }, playbar, views, panels);
-  const body = h('main.rf-body', {}, banner, pairCard, waitCard, stage);
+  // D52: requests a full-access phone may answer, and a held chart (the chooser)
+  const approvals = h('section.rf-approvals', { 'data-testid': 'rf-approvals', hidden: true, 'aria-live': 'polite' });
+  const heldText = h('span.rf-held-t', { 'data-testid': 'rf-held-text' });
+  const heldShow = h('button.rf-btn', { type: 'button', 'data-testid': 'rf-held-show', text: 'Show new chart',
+    onclick: showHeld });
+  const heldKeep = h('button.rf-btn', { type: 'button', 'data-testid': 'rf-held-keep',
+    text: 'Keep current until the song ends', onclick: () => {
+      keptHeld = heldKey(controller.ctl && controller.ctl.chartPending);
+      render();
+    } });
+  // the peek (`get pendingChart`, charts and full access): the held chart's text, read-only, under the line
+  let peekFor = null; // the song the line is about now
+  let peekShown = null; // the song whose held chart the peek shows
+  const peekText = h('pre.rf-held-peek', { 'data-testid': 'rf-held-peek-text', hidden: true });
+  const heldPeek = h('button.rf-btn', { type: 'button', 'data-testid': 'rf-held-peek', text: 'See the new chart',
+    onclick: () => peek() });
+  const heldLine = h('div.rf-held', { 'data-testid': 'rf-held', role: 'status', hidden: true }, heldText,
+    h('span.rf-held-acts', {}, heldPeek, heldShow, heldKeep), peekText);
+  const body = h('main.rf-body', {}, banner, approvals, heldLine, pairCard, waitCard, stage);
   const el = h('div.rf', { 'data-testid': 'rf' }, header, body, toastEl);
   root.replaceChildren(el);
 
   function toggleTrust() {
     if (transport.tier === 'trusted') transport.send({ t: 'trust', want: false });
-    else transport.send({ t: 'trust', want: true });
+    else ask('full');
   }
+  /** D52: ask for a level (a pending request answers with its check number and scope). */
+  function ask(scope) {
+    transport.send({ t: 'trust', want: true, scope });
+  }
+  // ---- D52: requests to answer (a full-access phone), and held charts
+  let requests = [];
+  let requestsAt = 0; // S2's rule: no decision within 1 s of the list changing
+  let approveMsg = '';
+  const heldKey = (cp) => (cp ? `${cp.songId}|${cp.by}` : null);
+  let keptHeld = null; // the held chart this phone said Keep to
+  let myHeld = null; // {songId, state}: this device's own chart edit the Mac holds (or just applied / dropped)
+  function setRequests(list) {
+    requests = Array.isArray(list) ? list.filter((r) => r && typeof r.device === 'string') : [];
+    requestsAt = Date.now();
+    approveMsg = '';
+    renderApprovals();
+    setTimeout(renderApprovals, 1050);
+  }
+  async function decide(r, check, chartsOnly) {
+    const msg = check === null ? { t: 'deny', device: r.device }
+      : { t: 'allow', device: r.device, check, ...(chartsOnly ? { scope: 'charts' } : {}) };
+    approvals.dataset.busy = '1';
+    const ack = await transport.request(msg);
+    delete approvals.dataset.busy;
+    approveMsg = ack && ack.ok ? (check === null ? `Not now: ${r.name || 'the device'} was told.`
+      : `Allowed ${r.name || 'the device'}.`) : APPROVE_TEXT[(ack && ack.error) || 'failed'] || APPROVE_TEXT.failed;
+    renderApprovals();
+  }
+  const onlyCharts = new Map(); // device → the "Charts & notes only" box, kept across renders
+  let approvalsKey = '';
+  function renderApprovals() {
+    const show = transport.state === 'live' && transport.tier === 'trusted' && (requests.length || approveMsg);
+    approvals.hidden = !show;
+    if (!show) { approvalsKey = ''; return; }
+    const fresh = Date.now() - requestsAt < 1000;
+    // Every shell render calls this: rebuild only when what it shows changes, so a ticked box and the
+    // buttons under a finger survive (D52 page).
+    const key = JSON.stringify([requests, approveMsg, fresh]);
+    if (key === approvalsKey) return;
+    approvalsKey = key;
+    for (const dev of [...onlyCharts.keys()]) if (!requests.some((r) => r.device === dev)) onlyCharts.delete(dev);
+    const rows = requests.map((r) => {
+      const scope = r.scope === 'charts' ? 'charts' : 'full';
+      // REVIEW-7 N7-2: the Mac limited this device to Charts & notes; a phone grants no more (the core refuses it)
+      const capped = scope === 'full' && r.macLimited === true;
+      const only = scope === 'full' && !capped ? h('input', { type: 'checkbox',
+        'data-testid': `rf-approve-only-${r.device}`, onchange: (e) => onlyCharts.set(r.device, e.target.checked) })
+        : null;
+      if (only) only.checked = !!onlyCharts.get(r.device);
+      const picks = (Array.isArray(r.picks) ? r.picks : []).map((n) => h('button.rf-btn.rf-pick', {
+        type: 'button', 'data-testid': `rf-pick-${r.device}-${n}`, text: String(n), disabled: fresh,
+        onclick: () => decide(r, n, capped || (scope === 'full' && !!onlyCharts.get(r.device))) }));
+      // REVIEW-7 N7-1 / N7-4: the picks only prove anything if the approver reads the number off the guest's own
+      // screen now (a number seen before can come back); no timing rule is offered as a protection
+      return h('div.rf-req', { 'data-testid': `rf-req-${r.device}` },
+        h('p.rf-req-t', { text: `${r.name || 'A device'}${r.address ? ` · ${r.address}` : ''} asks for `
+          + `${SCOPE_LABEL[scope]}.` }),
+        h('p.rf-hint', { text: 'Look at their screen now and tap the number it shows. Not one you remember: if you '
+          + 'can’t see their screen, tap Not now.' }),
+        h('div.rf-row', {}, ...picks, h('button.rf-btn', { type: 'button', 'data-testid': `rf-deny-${r.device}`,
+          text: 'Not now', disabled: fresh, onclick: () => decide(r, null, false) })),
+        only ? h('label.rf-req-only', {}, only, h('span', { text: ' Charts & notes only' })) : null,
+        capped ? h('p.rf-hint', { 'data-testid': `rf-approve-capped-${r.device}`, text: 'The Mac allowed this '
+          + 'device Charts & notes only, so that is what a phone can give it.' }) : null);
+    });
+    approvals.replaceChildren(h('h2', { text: 'Requests' }), ...rows,
+      approveMsg ? h('p.rf-hint', { 'data-testid': 'rf-approve-msg', text: approveMsg }) : null);
+  }
+  /** Show the held chart now (`act applyPendingChart`, full access). */
+  async function showHeld() {
+    const cp = controller.ctl && controller.ctl.chartPending;
+    if (!cp) return;
+    heldShow.disabled = true;
+    await controller.applyPendingChart(cp.songId);
+    heldShow.disabled = false;
+  }
+  /** D52: show (or hide) the held chart's text: `get pendingChart` answers {songId, by, name, chart} or null. */
+  async function peek() {
+    if (peekShown && peekShown === peekFor) {
+      peekShown = null;
+      return render();
+    }
+    const songId = peekFor;
+    if (!songId) return;
+    heldPeek.disabled = true;
+    const ack = await transport.request({ t: 'get', what: 'pendingChart', arg: songId });
+    heldPeek.disabled = false;
+    const ret = ack && ack.ok ? ack.ret : null;
+    const chart = ret && typeof ret === 'object' && ret.chart && typeof ret.chart === 'object' ? ret.chart : null;
+    if (!chart || typeof chart.text !== 'string') {
+      note('The Mac holds no new chart for that song now.', 3000, 'info');
+      peekShown = null;
+    } else {
+      peekText.textContent = chart.text;
+      peekShown = songId;
+    }
+    render();
+  }
+  const HELD_TEXT = Object.freeze({
+    held: 'Saved. It goes to the Mac’s screen after this song.',
+    heldLocked: 'Saved. The Mac is locked: it goes to the Mac’s screen at the first song change after it is unlocked.',
+    applied: 'Your chart is on the Mac’s screen now.',
+    dropped: 'The Mac changed that chart itself, so your edit was dropped.',
+    failed: 'The Mac could not take your chart.',
+  });
+  // REVIEW-7 S7-1: the core drops a held chart when its author is removed or loses the level it wrote at (ev
+  // chartPending `dropped` with a reason; names as the core fix gives them, an unknown one says it plainly)
+  const DROPPED_TEXT = Object.freeze({
+    mac: HELD_TEXT.dropped,
+    'mac-edit': HELD_TEXT.dropped,
+    removed: 'Your chart edit was dropped: this device was removed at the Mac.',
+    tier: 'Your chart edit was dropped: this device no longer has Charts & notes.',
+    demoted: 'Your chart edit was dropped: this device no longer has Charts & notes.',
+    replaced: 'Your chart edit was replaced by a newer one for this song.',
+  });
+  const droppedText = (reason) => (!reason ? HELD_TEXT.dropped : DROPPED_TEXT[reason]
+    || 'Your chart edit was dropped at the Mac.');
+  /** D52: this device's chart write was held (remote-store onChartHeld). */
+  function chartHeld(songId) {
+    myHeld = { songId, state: 'held' };
+    note(store.macLocked() ? HELD_TEXT.heldLocked : HELD_TEXT.held, 5000, 'ok');
+    render();
+  }
+  function renderHeld(tier) {
+    const cp = controller.ctl && controller.ctl.chartPending;
+    const name = (id) => (store.seq !== null && store.getSong(id) ? store.getSong(id).name : 'this song');
+    const show = (songId) => {
+      heldLine.hidden = false;
+      peekFor = songId;
+      heldPeek.hidden = !songId;
+      heldPeek.textContent = peekShown && peekShown === songId ? 'Hide the new chart' : 'See the new chart';
+      peekText.hidden = !(peekShown && peekShown === songId);
+    };
+    if (tier === 'trusted' && cp && heldKey(cp) !== keptHeld && cp.by !== transport.device) {
+      show(cp.songId);
+      heldText.textContent = `${cp.name || 'A phone'} updated the chart of ${name(cp.songId)}: it waits for the `
+        + (store.macLocked() ? 'Mac to be unlocked and the song to change.' : 'song to end.');
+      heldShow.hidden = false;
+      heldKeep.hidden = false;
+      return;
+    }
+    if (myHeld) {
+      show(myHeld.state === 'held' ? myHeld.songId : null);
+      heldText.textContent = myHeld.state === 'held' ? `Your chart edit of ${name(myHeld.songId)}: `
+        + (store.macLocked() ? HELD_TEXT.heldLocked : HELD_TEXT.held)
+        : myHeld.state === 'dropped' ? droppedText(myHeld.reason) : HELD_TEXT[myHeld.state] || '';
+      heldShow.hidden = true;
+      heldKeep.hidden = true;
+      return;
+    }
+    heldLine.hidden = true;
+    peekFor = null;
+    peekShown = null;
+  }
+
   function note(text, ms = 3000, kind = 'info') {
     toastEl.textContent = text || '';
     toastEl.dataset.kind = kind;
@@ -188,7 +416,7 @@ export function mountShell(root, ctx) {
     const live = st === 'live';
     const tier = transport.tier;
     const c = controller.ctl;
-    const locked = !!(c ? c.locked || c.screenLocked : store.rawLocked());
+    const locked = store.macLocked ? store.macLocked() : store.rawLocked();
     const based = store.seq !== null;
     conn.textContent = CONN_TEXT[st] || st;
     conn.dataset.state = st;
@@ -196,11 +424,13 @@ export function mountShell(root, ctx) {
     // views review B1: the last known tier while reconnecting (the Control look must not drop and come back)
     el.dataset.tier = (live ? tier : store.knownTier) || '';
     el.dataset.macLocked = String(live && locked);
-    tierBadge.textContent = live ? (tier === 'trusted' ? 'Full access' : 'Control') : '';
+    tierBadge.textContent = live ? TIER_LABEL[tier] || 'Control' : '';
     tierBadge.dataset.tier = live ? tier : '';
     tierBadge.hidden = !live;
     lockBadge.hidden = !(live && locked);
-    lockBadge.textContent = c && c.screenLocked && !c.locked ? 'Mac screen locked' : 'Mac locked';
+    // D52: below full access a locked Mac takes PANIC only (Control and Charts & notes alike): said in the header
+    lockBadge.textContent = (c && c.screenLocked && !c.locked ? 'Mac screen locked' : 'Mac locked')
+      + (tier === 'trusted' ? '' : ' · PANIC only');
     pairCard.hidden = !(st === 'unpaired' || st === 'blocked');
     waitCard.hidden = !pairCard.hidden || based || st === 'idle';
     el.dataset.paired = String(pairCard.hidden && st !== 'idle');
@@ -223,16 +453,29 @@ export function mountShell(root, ctx) {
     playAt.textContent = cur ? [at >= 0 ? `${at + 1} / ${ids.length}` : '', busy].filter(Boolean).join(' · ') : '';
     panic.disabled = false;
     trustBtn.hidden = !live;
-    trustBtn.textContent = tier === 'trusted' ? 'Drop full access' : trust.pending ? 'Waiting for the Mac…'
-      : 'Ask for full access';
-    trustBtn.disabled = tier !== 'trusted' && trust.pending;
+    trustBtn2.hidden = !live;
+    const waiting = tier !== 'trusted' && trust.pending;
+    trustBtn.textContent = tier === 'trusted' ? 'Drop full access' : waiting && trust.scope !== 'charts'
+      ? 'Waiting for full access…' : tier === 'charts' ? 'Ask for full access' : 'Full access';
+    trustBtn2.textContent = tier === 'trusted' ? 'Keep charts & notes only' : tier === 'charts' ? 'Drop to Control'
+      : waiting && trust.scope === 'charts' ? 'Waiting for charts & notes…' : 'Edit charts & notes';
+    trustBtn.disabled = waiting && trust.scope !== 'charts';
+    trustBtn2.disabled = tier === 'control' && waiting && trust.scope === 'charts';
     tierText.textContent = !live ? '' : tier === 'trusted'
       ? 'Full access: this device can edit songs, sounds, setlists, charts and notes, also while the Mac is locked.'
-      : 'Control: this device can change songs and snapshots, turn the drone on or off and PANIC. Everything '
-        + 'else is read-only here until someone at the Mac allows full access.';
+      : tier === 'charts'
+        ? 'Charts & notes: this device can view, write and import charts and notes, change songs and snapshots, turn '
+          + 'the drone on or off and PANIC. Everything else is read-only here. While the Mac is locked: PANIC only.'
+        : 'Control: this device can change songs and snapshots, turn the drone on or off and PANIC. Everything else '
+          + 'is read-only here: ask for Charts & notes to fix a chart, or Full access for everything.';
     check.hidden = !(live && tier !== 'trusted' && trust.pending && trust.check);
-    check.textContent = trust.check ? `Check number ${trust.check}: at the Mac, Settings › Mac › Remote › Allow `
-      + 'the request with this number.' : '';
+    const asked = SCOPE_LABEL[trust.scope] || SCOPE_LABEL.full;
+    check.textContent = trust.check ? `Check number ${trust.check} (asking for ${asked}): at the Mac (Settings › Mac `
+      + '› Remote) or on a phone with full access, Allow the request with this number.' : '';
+    codeRow.hidden = !(live && tier === 'trusted');
+    if (codeRow.hidden) codeOut.hidden = true;
+    renderHeld(tier);
+    renderApprovals();
     const lockText = store.rawLocked() ? 'Unlock the Mac' : 'Lock the Mac';
     lockBtn.hidden = !(live && tier === 'trusted');
     lockBtn.textContent = store.rawLocked() ? 'Unlock' : 'Lock';
@@ -255,14 +498,43 @@ export function mountShell(root, ctx) {
     for (const fn of [...renderers]) fn();
   }
 
-  /** A write or press refused here or by the Mac: a short note. */
-  function refused(error) {
-    note(REFUSAL_TEXT[error] || REFUSAL_TEXT.failed, 3500, 'warn');
+  /** A write or press refused here or by the Mac: a short note (a chart's says it was not saved, and why). */
+  function refused(error, what, detail) {
+    const chart = what === 'setChart' || /^songs\.[^.]+\.chart$/.test(what || '');
+    const text = chart && typeof detail === 'string' && detail && detail.length <= 200 ? `Not saved: ${detail}`
+      : chart && CHART_REFUSAL_TEXT[error] ? CHART_REFUSAL_TEXT[error] : REFUSAL_TEXT[error] || REFUSAL_TEXT.failed;
+    note(text, chart ? 5000 : 3500, 'warn');
   }
 
   // ---- wiring
   offs.push(store.subscribe(() => render()));
   for (const type of ['status', 'lock', 'ctl', 'edited']) offs.push(controller.on(type, () => render()));
+  /** The line about this device's own edit says what became of it for 8 s, then goes. */
+  const clearMineLater = () => setTimeout(() => {
+    if (myHeld && myHeld.state !== 'held') myHeld = null;
+    render();
+  }, 8000);
+  // D52: ev chartPending (held / applied / dropped / failed): this device's own edit says what became of it
+  offs.push(controller.on('chartPending', (d) => {
+    if (!d || !d.songId) return render();
+    // REVIEW-7 N7-5: the newest held edit wins; another device's for the same song replaced this one's
+    if (d.by !== transport.device) {
+      if (d.state === 'held' && myHeld && myHeld.state === 'held' && myHeld.songId === d.songId) {
+        myHeld = { songId: d.songId, state: 'dropped', reason: 'replaced' };
+        note(`${droppedText('replaced')}${d.name ? ` (by ${d.name})` : ''}`, 5000, 'warn');
+        clearMineLater();
+      }
+      return render();
+    }
+    if (d.state === 'held') myHeld = { songId: d.songId, state: 'held' };
+    else if (myHeld && myHeld.songId === d.songId) {
+      myHeld = { songId: d.songId, state: d.state, reason: typeof d.reason === 'string' ? d.reason : null };
+      note(d.state === 'dropped' ? droppedText(myHeld.reason) : HELD_TEXT[d.state] || '', 5000,
+        d.state === 'applied' ? 'ok' : 'warn');
+      clearMineLater();
+    }
+    return render();
+  }));
   offs.push(controller.on('busy', (d) => { // pending UX decision (RATE_LIMITED): a hint, press again; never queued
     if (RATE_LIMITED.mode !== 'hint') return;
     const song = d && (d.fn === 'nextSong' || d.fn === 'prevSong');
@@ -283,25 +555,29 @@ export function mountShell(root, ctx) {
     if (d.state === 'unpaired' || d.state === 'blocked') {
       if (d.message) pairNote.textContent = d.message;
       if (ctx.pairCode && !code.value) code.value = ctx.pairCode; // offered, never sent by itself here
-      trust = { pending: false, check: null, sec: null, error: null };
+      trust = { pending: false, check: null, sec: null, error: null, scope: null };
+      requests = [];
     }
     render();
   };
   const onTrust = (e) => {
     const m = e.detail || {};
-    trust = { pending: !!m.pending, check: m.check ?? trust.check, sec: m.sec ?? null, error: m.error || null };
+    trust = { pending: !!m.pending, check: m.check ?? trust.check, sec: m.sec ?? null, error: m.error || null,
+      scope: m.scope || (m.pending ? trust.scope || 'full' : null) };
     if (m.error === 'wait') note(`Not now at the Mac. You can ask again in ${m.waitSec || 30} seconds.`, 5000);
     else if (m.error === 'rate-limited') note('Wait a moment before asking again.');
     else if (!m.pending && !m.error) note('The request for full access ended.');
     render();
   };
   const onTier = () => {
-    trust = { pending: false, check: null, sec: null, error: null };
+    trust = { pending: false, check: null, sec: null, error: null, scope: null };
+    if (transport.tier !== 'trusted') requests = [];
     render();
   };
   const onWelcome = (e) => { // a request still waiting at the Mac comes back with its check number (welcome.check)
     const m = e.detail || {};
-    trust = { pending: Number.isInteger(m.check), check: m.check ?? null, sec: null, error: null };
+    trust = { pending: Number.isInteger(m.check), check: m.check ?? null, sec: null, error: null,
+      scope: m.scope || null };
     render();
   };
   transport.addEventListener('state', onState);
@@ -317,7 +593,7 @@ export function mountShell(root, ctx) {
   render();
 
   return {
-    el, render, refused, note, toast,
+    el, render, refused, note, toast, setRequests, chartHeld,
     els: { perform, edit: editEl, views, body, stage, header, panels, device: mainCard },
     /** Run `fn` after every render (layout.js, panels.js). @returns {Function} off */
     onRender(fn) {

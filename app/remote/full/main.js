@@ -42,7 +42,7 @@ let shell = null;
 let layout = null;
 let views = null;
 let viewsPending = null;
-const refuse = (error, what) => shell?.refused(error, what);
+const refuse = (error, what, detail) => shell?.refused(error, what, detail);
 const engine = createRemoteEngine();
 // the store and the controller reach the Mac through the transport (created below; they only call it later)
 let transport = null;
@@ -72,7 +72,8 @@ function onProgress(p) {
   } else shell.toast(`Done on the Mac: ${p.done} of ${p.total}.`, 'ok', { ms: 4000 });
 }
 const store = createRemoteStore({ request, tier, onRefuse: refuse, warn: (m) => console.warn(`[remote] ${m}`),
-  controlWrite, onProgress });
+  controlWrite, onProgress, onChartHeld: (songId) => shell?.chartHeld(songId),
+  macLocked: () => (controller.ctl ? !!(controller.ctl.locked || controller.ctl.screenLocked) : null) });
 const controller = createRemoteController({ request, tier, store, onRefuse: refuse });
 
 function onMessage(m) {
@@ -93,6 +94,9 @@ function onMessage(m) {
       break;
     case 'ev':
       controller.onEv(m);
+      break;
+    case 'requests': // D52: the requests a full-access phone may answer (sent again whenever the list changes)
+      shell?.setRequests(m.list);
       break;
     default:
       break;

@@ -97,6 +97,27 @@ body {
   background: color-mix(in srgb, var(--rf-panic) 22%, var(--rf-card)); border-bottom: 1px solid var(--rf-panic);
   font-weight: 600; }
 .rf-banner[hidden], .rf-banner-b[hidden] { display: none; }
+/* D52: requests a full-access phone answers, the held-chart line, the pairing code */
+.rf-approvals { flex: none; z-index: 25; padding: 8px 12px; background: var(--rf-card);
+  border-bottom: 1px solid var(--rf-brass); max-height: 45%; overflow: auto; }
+.rf-approvals h2 { margin: 0 0 4px; font-size: 16px; }
+.rf-approvals[hidden], .rf-held[hidden], .rf-code-out[hidden], .rf-row[hidden] { display: none; }
+.rf-req { padding: 6px 0; border-top: 1px solid var(--rf-line); }
+.rf-req-t { margin: 0 0 2px; }
+.rf-pick { min-width: 56px; font: 700 20px/1 ui-monospace, Menlo, monospace; }
+.rf-req-only { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; min-height: 44px; }
+.rf-held { flex: none; z-index: 24; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px;
+  background: var(--rf-card); border-bottom: 1px solid var(--rf-line); }
+.rf-held-t { flex: 1 1 220px; }
+.rf-held-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.rf-held-acts .rf-btn[hidden] { display: none; }
+.rf-held-peek { flex: 1 1 100%; max-height: 40vh; margin: 0; padding: 8px; overflow: auto; white-space: pre-wrap;
+  background: var(--rf-bg); border: 1px solid var(--rf-line); border-radius: 6px; font: 14px/1.4 ui-monospace, Menlo,
+  monospace; user-select: text; -webkit-user-select: text; }
+.rf-held-peek[hidden] { display: none; }
+.rf-code-big { font: 700 26px/1 ui-monospace, Menlo, monospace; letter-spacing: 0.15em; }
+.rf-code-url { user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; }
+.rf-tier[data-tier="charts"] { color: var(--rf-text); border-color: var(--rf-brass); border-style: dashed; }
 .rf-banner-t { flex: 1; }
 .rf-set { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; padding: 8px 0;
   border-bottom: 1px solid var(--rf-line); }

@@ -34,6 +34,8 @@ export function mountPanels(o) {
   const { shell, store, controller } = o;
   const offs = [];
   const trusted = () => o.tier() === 'trusted';
+  /** D52: notes are the Charts & notes level's too, but not under the Mac's Lock (PANIC only there). */
+  const notesOk = () => trusted() || (o.tier() === 'charts' && !store.macLocked());
   const needTrust = (what) => {
     shell.toast(`Ask at the Mac for full access to ${what}.`, 'info');
     return false;
@@ -56,9 +58,10 @@ export function mountPanels(o) {
   });
   notesArea.addEventListener('input', () => {
     if (!notesId) return;
-    if (!trusted()) {
+    if (!notesOk()) {
       notesArea.value = store.getSong(notesId)?.notes || '';
-      needTrust('write notes');
+      if (o.tier() === 'charts') shell.toast('The Mac is locked: only PANIC works from here.', 'warn');
+      else needTrust('write notes');
       return;
     }
     store.set(`songs.${notesId}.notes`, notesArea.value);
@@ -198,13 +201,14 @@ export function mountPanels(o) {
     const moved = !!(kept && playing && playing.id !== kept.id);
     notesSwitch.hidden = !moved;
     notesSwitch.textContent = moved ? `Now playing: ${playing.name} · tap to switch` : '';
-    notesArea.readOnly = !trusted();
+    notesArea.readOnly = !notesOk();
     notesArea.disabled = !cur;
     const path = `songs.${notesId}.notes`;
     const waiting = notesId && (store.inflight().includes(path) || store.pending(path));
-    const readOnly = 'Read-only: ask at the Mac for full access to write notes.';
-    if (!trusted()) notesState.textContent = readOnly;
-    else if (notesState.textContent === readOnly) notesState.textContent = '';
+    const readOnly = o.tier() === 'charts' ? 'Read-only while the Mac is locked (PANIC only).'
+      : 'Read-only: ask for Charts & notes or Full access to write notes.';
+    if (!notesOk()) notesState.textContent = readOnly;
+    else if (/^Read-only/.test(notesState.textContent)) notesState.textContent = '';
     else if (!waiting && notesState.textContent === 'Saving…') notesState.textContent = 'Saved on the Mac.';
   }
 
