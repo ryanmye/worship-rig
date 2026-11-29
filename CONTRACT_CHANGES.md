@@ -12980,3 +12980,22 @@ only, kbd-skeptic O3.)
 - The hook is off in the app (a relaxed atomic load per lane-0 job). Not changed: the prebuild-in-flight case's
   `sleep_for(100)` "the prebuild lane has claimed its first job" (lane 1, delayed 5 s by its own hook; a lane 1 that
   hasn't started in 100 ms would make `prebuildBusy == 1` fail; it hasn't failed in CI so far; noted, not touched).
+
+## kbd2-skeptic (KBD2 review, native/docs/reviews/kbd2-skeptic.md)
+
+- No rule change. `unit.kbd` +6 cases (`kbd2-skeptic:`): a pedal-less keyboard's note under pedal A then B in both
+  lift orders (freed by the last up); a keyboard's first CC64 while another pedal holds its notes (they stay under
+  the sustain as a whole), and a first "down" with a key still held; unplugging the one pedal's keyboard frees what
+  it held for the pedal-less one; filters off and on with notes under two pedals; two inputs with one name; panic.
+- **unit.core3, the prebuild-in-flight case**: its `sleep_for(100)` ("the prebuild lane has claimed its first job")
+  is now a condition: `BuildWorker::testPrebuildDelayedJobs` (tests only, next to `testPrebuildDelayMs`) counts the
+  lane-1 jobs inside that delay; the test waits for >= 1 (bounded 30 s, REQUIRE). Same reason as the kbd2 fix: a
+  starved utility-priority lane on a loaded runner can miss 100 ms, and `prebuildBusy == 1` / `prebuildHits == 9`
+  then fail. Off in the app (a counter touched only while the test delay is set).
+- Measurements: fixtures 117/117 `cmp`-identical to my own g++ build of the base 1cc65654 (g++ 13 and clang++-20
+  Release); the builder's ff4a8ed5 base renders are identical to mine. ctest g++ Release 117/117 (13 golden skipped,
+  no goldens in a worktree), clang++-20 117/117 with 0 warnings; ASan + UBSan 116/117, no sanitizer report, the one
+  failure unit.core3's tick-gap bound under another agent's load (300 ms vs 250; a rerun at load 3.8 passed).
+  unit.core3 alone 10x at load 0.7-1.4: 10/10. Mutation: with the switch-lane counter never raised, the supersede case
+  fails its `REQUIRE(waitHeld())` after 30 s and exits (no hang).
+- MAC_CHECK step 4 item 20: one line for a Keystation that sends a pedal message by itself.

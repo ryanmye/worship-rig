@@ -95,7 +95,13 @@ The memory can only grow. Two ways it bites:
 
 ## Bit identity (brief item 4)
 
-__BITS__
+- Base: my own g++ 13 Release `rig_render` of origin/v2-native **1cc65654** (`git archive` of `native` + `app/js`),
+  on the lane's `native/golden/manifest.json` (unchanged by the lane): 117 wavs. They are also `cmp`-identical to the
+  builder's ff4a8ed5 base renders (/home/claude/scratch/kbd2/base-renders), so his comparison held too.
+- Lane (my tree, incl. the build_worker counter): **g++ 13 Release 117/117 `cmp`-identical; clang++-20 Release
+  117/117 `cmp`-identical.**
+- `git diff origin/v2-native...HEAD -- app/js/engine`: empty. `git status --porcelain native/golden
+  native/core/tests/fixtures test/fixtures`: empty. `build-engine-api.mjs --check`: up to date.
 
 ## The core3 fix (brief item 5)
 
@@ -116,7 +122,11 @@ __BITS__
 - The tick-gap bounds (`gap < bound`, `maxGapMs < kLongGapMs`) are unchanged and still fail under this box's load
   (they measure the control loop; see Gates).
 
-__CORE3__
+**unit.core3 alone, 10x, g++ Release, my tree, box load 0.7-1.4: 10/10 pass** (0 errors;
+/home/claude/scratch/kbd2-skeptic/core3x10.txt). Under ASan with another agent's load (3.8-7.9): 1 of 6 runs passed;
+every failure was a tick-gap / reply-latency bound (`gap < bound`, `maxGapMs < kLongGapMs`, `ms(t1, rb) < kMaxGapMs`,
+300-810 ms vs 250), never a hold or "still building" check. CI's quiet runners are the backstop for those bounds,
+as before.
 
 ## Rebase (brief item 6)
 
@@ -124,8 +134,26 @@ origin/v2-native was 1cc65654 at the start and at the end of the review: no reba
 
 ## Questions for Ryan
 
-__Q__
+1. **Moving your one pedal to the other keyboard mid-service.** Rig remembers, until you quit it, which keyboards
+   have ever sent a pedal message. If you pull the pedal out of the FP-10 and plug it into the Keystation during a
+   set (in a song where a layer is set to a keyboard), the FP-10's piano stops sustaining entirely and the pedal
+   only holds the Keystation, until you quit and reopen Rig. Is "quit and reopen" fine for that, or do you want
+   PANIC (or a "Forget pedals" button in Settings › Keyboards & MIDI) to reset it? Default: leave it, it's in MAC_CHECK.
+2. **The same note held on both keyboards** on a layer set to Any, with a pedal on each: whichever keyboard lets go
+   last decides whether its pedal holds the note. So: FP-10 pedal down, C on both, let go of the FP-10's C first,
+   then the Keystation's (its pedal up): the pad's C stops even though the FP-10's pedal is down. Probably never
+   matters to you; say if it does.
+3. Once you've used the on-screen pedal or Space even once, notes from the on-screen keys are held only by that
+   pedal, not by the FP-10's (until you quit). For previewing in Edit this should be fine.
 
 ## What only Ryan's two keyboards can verify (MAC_CHECK step 4 item 20)
 
-__HW__
+- **The Keystation never sends a pedal message by itself** with nothing in its pedal jack: at power-up, on a USB
+  replug, from its octave / transpose buttons. This is the one thing that decides "one pedal holds everything" on
+  your rig. If the FP-10's pedal ever stops holding the Keystation's pad, that's what happened (MAC_CHECK item 20,
+  new line).
+- One pedal (on the FP-10): it holds the Keystation's pad and the FP-10's piano, and both stop together.
+- Two pedals (if you have a second one): each holds only its own keyboard; after pressing the Keystation's once.
+- A USB replug of either keyboard mid-chord: nothing sticks; the memory survives (by name, CoreMIDI display names).
+- Reversed (pedal invert) gives the same results.
+- The on-screen keys play every layer, at their own touch, never the FP-10's.
