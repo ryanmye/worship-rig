@@ -11,18 +11,18 @@ lane-touch3 from origin/v2-native 1d4d4783. Spec: native/docs/lanes/IO-2.0.md "L
 ## Checklist
 - [x] Read RESUMABLE / SESSIONS / CLAUDE.md / D43 D48 D51 / IO-2.0 TOUCH* / CONTRACT_CHANGES TOUCH*, code
 - [x] Research: public curves (WebSearch / WebFetch, each curve fetched twice: summary + verbatim)
-- [ ] keyboard-models.js (table, matchers, offer / apply / undo helpers) + unit tests
-- [ ] store: `modelOffered` validated (normalizeKeyboards, setKeyboard)
-- [ ] velocity-editor: "Start from a keyboard model" + Undo; "Shape is on" line; CSS
-- [ ] settings-keyboards summary names a starter curve
-- [ ] main.js: connect-time offer toast (once per device) + Undo toast
-- [ ] tests: settings (app + fixture + v6), shell-unit store, purity lists
-- [ ] CONTRACT_CHANGES "TOUCH3 (D51)", MAC_CHECK item 23 extension
+- [x] keyboard-models.js (table, matchers, offer / apply / undo helpers) + unit tests
+- [x] store: `modelOffered` validated (normalizeKeyboards, setKeyboard)
+- [x] velocity-editor: "Start from a keyboard model" + Undo; "Shape is on" line; CSS
+- [x] settings-keyboards summary names a starter curve
+- [x] main.js: connect-time offer toast (once per device) + Undo toast
+- [x] tests: settings (app + fixture + v6), shell-unit store, purity lists
+- [x] CONTRACT_CHANGES "TOUCH3 (D51)", MAC_CHECK item 23 extension
 - [ ] gates: shell-unit, unit, settings, ui-v6, ui-v6-edit (UI6_PURITY_BASE=origin/v2-native), migration-1x
 - [ ] final report here
 
 ## Next step
-keyboard-models.js
+gates (node tools/cloud/gates.mjs shell-unit,unit,settings,ui-v6,ui-v6-edit,migration-1x; logs in the git dir)
 
 ## Research (numbers only; all from forum.modartt.com, Pianoteq's forum; verified by a second verbatim fetch)
 | model | curve | poster, date | keyboard's own setting |
