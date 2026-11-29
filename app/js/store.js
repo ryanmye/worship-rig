@@ -3225,18 +3225,22 @@ export function createStore(opts = {}) {
      * LIBRARY_MAX_CHARS it is saved and the save warns).
      * @param {string} id song id
      * @param {{text:string, format?:string, key?:string, name?:string}|null} chart
-     * @returns {{ok:true, changed:boolean} | {ok:false, error:string}}
+     * REVIEW-7 N7-3: a refusal also carries `code` ('no-song' | 'invalid' | 'too-large'), so a remote's ack can say
+     * which; the song is an own key of `songs` (an inherited name such as `hasOwnProperty` is no song).
+     * @returns {{ok:true, changed:boolean} | {ok:false, error:string, code:string}}
      */
     setChart(id, chart) {
-      if (!state.songs[id]) return { ok: false, error: 'That song is no longer in the library.' };
+      if (typeof id !== 'string' || !hasOwn(state.songs, id)) {
+        return { ok: false, code: 'no-song', error: 'That song is no longer in the library.' };
+      }
       if (chart === null || chart === undefined) return { ok: true, changed: api.set(`songs.${id}.chart`, null) };
       const err = chartError(chart);
-      if (err) return { ok: false, error: err };
+      if (err) return { ok: false, code: 'invalid', error: err };
       const n = normalizeChart(chart);
       // CAP: nothing written; the 'library-full' notice says the same
       const what = `The chart for “${state.songs[id].name}” was not saved`;
       const full = restoreCapRefusal(chartLibrarySize(id, n), what);
-      if (full) return { ok: false, error: full };
+      if (full) return { ok: false, code: 'too-large', error: full };
       return { ok: true, changed: api.set(`songs.${id}.chart`, n) };
     },
 

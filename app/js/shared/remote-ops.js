@@ -235,7 +235,8 @@ export const HELPERS = Object.freeze({
   moveSong: { args: ['id', 'int', 'int'], ret: 'bool' },
   moveSetlist: { args: ['int', 'int'], ret: 'scalar' },
   setCurrentSetlist: { args: ['id?'], ret: 'scalar' },
-  setChart: { args: ['id', 'any'], ret: 'scalar' },
+  // REVIEW-7 N7-3: 'result': a refusal is an error ack ('invalid' / 'too-large'), never ok with a null ret
+  setChart: { args: ['id', 'any'], ret: 'result' },
 });
 
 /**
