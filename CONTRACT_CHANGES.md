@@ -12717,3 +12717,28 @@ included.
   - D52 ctests now expect the reasons; N5-4 / N6-3 expect `"reason":"expired"`.
   - remote-host: 5 review-7 cases, including the reviewer's charts.test.mjs table.
   - remote-host's held-chart ctl expects `waiting`.
+
+## lane-privacy: privacy policy, Settings › About link, NSLocalNetworkUsageDescription, release legal checklist
+
+- **Settings › About** (`app/js/views/settings.js`): a last About row, "Privacy" › **Privacy policy**
+  (`a.st-privacy-link`, `data-testid="about-privacy"`), a plain `target=_blank rel=noopener` link to the new export
+  `PRIVACY_URL` = `https://ryanmye.github.io/worship-rig/privacy.html`. No new primitive: the native shell's
+  RigNavigationDelegate and Electron's `setWindowOpenHandler` already open http(s) in the system browser; Chrome opens
+  a tab. One node, moved on each `renderAbout`, inside `.st-about`, so the v6 Settings' control inventory keeps its
+  identity and its search finds "privacy". Not `.st-doc-link` (tests find the GarageBand link by that class).
+  `styles-settings.css`: `.st-privacy-link`. The About list now always ends with the Privacy row (native-shell's
+  About test expects it).
+- **Site**: `docs/site/privacy.html` (effective 2026-11-29; style.css gets a scoped `.legal` block) and the index's
+  privacy line, which said "The 2.0 app has no update check and no web server", now: "Privacy: no accounts, no
+  telemetry. Songs, recordings and sounds stay on your Mac or iPad. The Mac app's only internet call is a
+  once-a-day update check with GitHub, which you can switch off; the phone remote is off by default and
+  local-network only. Privacy policy." The update-check text describes lane-n9 (not on v2-native yet). Pages deploy
+  from `main` only.
+- **project.yml**: `NSLocalNetworkUsageDescription` in both targets ("Worship Rig uses your local network so phones
+  and laptops you pair can control it (the remote)."). The remote only listens / accepts, which needs no Local Network
+  permission (Apple TN3179), so it should never show; the iPad serves no remote. MAC_CHECK step 4 item 26 checks it.
+- **native/docs/RELEASE-LEGAL.md**: the 2.0 checklist (policy URL, in-app link, licence notices, CC BY-SA, no
+  GarageBand / Sunday Keys content, no copyrighted songs, EAR, App Store items for later) and the data-flow facts
+  with file:line.
+- Factory songs checked: the 19 DEFS in `presets.js` (and the starter library) are sound presets with our own
+  notes, no chart or lyrics. Chart fixtures use invented lines and "Amazing Grace" (public domain).
