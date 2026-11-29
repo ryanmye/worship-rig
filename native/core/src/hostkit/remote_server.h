@@ -186,6 +186,18 @@ class Server {
   // that has not sent a whole head yet, so it can't be held by idle connections.
   static constexpr int kReserve = 4;
   static constexpr int kReservePerIp = 1;
+  // switch-on A B1: an unauthenticated WebSocket in the reserve is a squatter (it may be pushed out like a half
+  // head), except one "shielded" upgrade per address per kGraceMs, which is kept for kReserveWsFloorMs after its 101
+  // (a real page sends {"auth":…} in that round trip). Without the per-address budget an attacker re-dialing every
+  // 250 ms from 4 addresses kept every reserve slot shielded (measured: the pairing refused at once)
+  static constexpr std::int64_t kReserveWsFloorMs = 250;
+  // switch-on A B1: an address enters the reserve at most this often (loopback included: the reserve's churn is the
+  // attack). A pairing and a reconnect are 1–2; a squatter re-dialing at every eviction is held to 2 a second
+  static constexpr double kReservePerIpPerSec = 2;
+  static constexpr double kReservePerIpBurst = 4;
+  // switch-on A S1: authed sockets (WebSockets, long polls) one non-trusted token may hold; a further one closes the
+  // token's oldest with 1013 (the full page uses 1, a second tab 1, the basic page 1). Trusted tokens: as before
+  static constexpr int kMaxSocketsPerToken = 3;
   // round 6 N6-1: end reasons kept for the service: evicted (the newest 64), removed / forgotten (the newest 256)
   static constexpr std::size_t kEndedMax = 64;
   static constexpr std::size_t kEndedFinalMax = 256;
@@ -249,6 +261,10 @@ class Server {
   bool staticBudget(const std::string &ip);
   bool fullVictim(const std::string &key, std::int64_t now, Client **victim);
   bool reserveAdmit(const std::string &key, Client **victim);
+  std::map<std::string, std::int64_t> reserveWsAt_;  // B1: an address's last upgrade in the reserve (server thread)
+  std::map<std::string, std::pair<double, std::int64_t>> reserveBuckets_;  // B1: reserve admissions per address
+  /** switch-on A S1: `c` just authenticated: keep its token within kMaxSocketsPerToken (unless trusted). */
+  void capTokenSockets(Client &c);
   void respond(Client &c, int code, std::string_view type, std::string_view body, std::string_view extra = {});
   void wsSend(Client &c, std::string_view text);
   void wsClose(Client &c, std::uint16_t code, std::string_view why);

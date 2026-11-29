@@ -2065,6 +2065,55 @@ TEST_SUITE("hostkit-remote-round6") {
   }
 }
 
+// ---- switch-on review A (poc_a.cpp): an unauthenticated WebSocket upgrade held until the server closes it, and a
+// basic page's reconnect with PANIC
+namespace {
+/** Switch-on A B1: a bare `GET /ws` upgrade from `ip` that never authenticates, held until the server closes it. */
+void holdUpgrade(std::uint16_t port, const char *ip, std::atomic<bool> &stop) {
+  const int fd = dialBuf(port, ip, 0);
+  sendAll(fd, "GET /ws HTTP/1.1\r\nHost: 127.0.0.1:8450\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+              "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n");
+  char b[2048];
+  while (!stop) {
+    pollfd p{fd, POLLIN, 0};
+    if (poll(&p, 1, 20) <= 0) continue;
+    if (recv(fd, b, sizeof b, 0) <= 0) break;
+  }
+  close(fd);
+}
+/** A v1 reconnect (basic page) from `ip` with `token`: true when its view and a PANIC ack come within `ms`. */
+bool v1PanicReconnect(std::uint16_t port, const char *ip, const std::string &token, int ms) {
+  const int fd = dialBuf(port, ip, 0);
+  sendAll(fd, "GET /ws HTTP/1.1\r\nHost: 127.0.0.1:8450\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+              "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n");
+  std::string r;
+  char b[4096];
+  bool sentAuth = false, sentPanic = false;
+  const std::int64_t end = msNow() + ms;
+  while (msNow() < end) {
+    pollfd p{fd, POLLIN, 0};
+    if (poll(&p, 1, 20) <= 0) continue;
+    const ssize_t n = recv(fd, b, sizeof b, 0);
+    if (n <= 0) break;
+    r.append(b, static_cast<std::size_t>(n));
+    if (!sentAuth && r.find("\r\n\r\n") != std::string::npos && r.rfind("HTTP/1.1 101", 0) == 0) {
+      sendAll(fd, frame("{\"auth\":\"" + token + "\"}"));
+      sentAuth = true;
+    }
+    if (sentAuth && !sentPanic && r.find("\"ready\"") != std::string::npos) {
+      sendAll(fd, frame(R"({"cmd":"panic","id":"pz"})"));
+      sentPanic = true;
+    }
+    if (r.find("\"id\":\"pz\",\"ok\":true") != std::string::npos) {
+      close(fd);
+      return true;
+    }
+  }
+  close(fd);
+  return false;
+}
+}  // namespace
+
 // ---- round 7: the control-plane reserve. Under 12 healthy static readers from 3 addresses (normal unpaired room
 // full, nothing evictable, nothing forcible: round 6 S6-1) plus reserve squatters re-opening partial heads from 4
 // addresses as fast as they can, a pairing from a fresh address and a band phone's v1 / v2 reconnects with PANIC get
@@ -2072,7 +2121,7 @@ TEST_SUITE("hostkit-remote-round6") {
 TEST_SUITE("hostkit-remote-round7") {
   TEST_CASE("reserve: pairing within 2 s and v1 / v2 reconnects with PANIC within 2.5 s under 12 healthy readers and "
             "reserve squatters; no transfer is cut") {
-    for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.5", "127.0.0.6"}) {
+    for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.5", "127.0.0.6", "127.0.0.7"}) {
       if (!canBind(ip)) {
         MESSAGE("no " << ip << ": skipped");
         return;
@@ -2116,6 +2165,11 @@ TEST_SUITE("hostkit-remote-round7") {
         }
         if (prev >= 0) close(prev);
       });
+      // switch-on A B1: and from the same addresses, bare WebSocket upgrades that never authenticate, re-opened as
+      // soon as the server closes them (they held the reserve: pairing 1/30, a v1 PANIC reconnect 0/30)
+      squat.emplace_back([&, ip] {
+        while (!stop) holdUpgrade(f.port(), ip, stop);
+      });
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
     // a phone pairing from a fresh address
@@ -2143,6 +2197,16 @@ TEST_SUITE("hostkit-remote-round7") {
       CHECK(!f.pageWait("\"x7\"", 2000).first.empty());
     }
     CHECK(msNow() - t0 < 2500);
+    // switch-on A B1: again and again, under both kinds of squatter (the review's measure: 30 tries each)
+    int pairOk = 0, v1Ok = 0;
+    const int tries = 10;
+    for (int k = 0; k < tries; ++k) {  // (a phone's pace: kReservePerIpPerSec budgets each address's reserve entries)
+      if (!newcomer(f.port(), "127.0.0.6").empty()) ++pairOk;  // any answer (a wrong code: 403) = it got a slot
+      if (v1PanicReconnect(f.port(), "127.0.0.7", v1tok, 1500)) ++v1Ok;
+      std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    }
+    CHECK(pairOk == tries);
+    CHECK(v1Ok == tries);
     // a static GET newcomer is not let into the reserve's control plane: 503 Retry-After: 2 (or no room at all)
     const std::string s = staticNewcomer(f.port(), "127.0.0.6");
     CHECK((s.empty() || s == "HTTP/1.1 503 Service Unavailable"));
@@ -2852,5 +2916,97 @@ TEST_SUITE("hostkit-remote-d52-core2") {
     CHECK(info.find("\"lastRevocation\":{\"n\":2,\"reason\":\"approver-ended\",\"by\":\"" + aid
                     + "\",\"byName\":\"Ryan's iPhone\",\"devices\":[{\"id\":\"" + xid + "\"")
           != std::string::npos);
+  }
+}
+
+// ---- switch-on review A (poc_a.cpp A-3): one code-paired token can't hold every slot
+namespace {
+/** An authed v1 WebSocket with `token` from `ip` (the raw socket), or -1 when refused before its 101. */
+int authedV1(std::uint16_t port, const char *ip, const std::string &token) {
+  const int fd = dialBuf(port, ip, 0);
+  sendAll(fd, "GET /ws HTTP/1.1\r\nHost: 127.0.0.1:8450\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+              "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n");
+  std::string r;
+  char b[4096];
+  const std::int64_t end = msNow() + 500;
+  while (msNow() < end && r.find("\r\n\r\n") == std::string::npos) {
+    pollfd p{fd, POLLIN, 0};
+    if (poll(&p, 1, 20) <= 0) continue;
+    const ssize_t n = recv(fd, b, sizeof b, 0);
+    if (n <= 0) break;
+    r.append(b, static_cast<std::size_t>(n));
+  }
+  if (r.rfind("HTTP/1.1 101", 0) != 0) {
+    close(fd);
+    return -1;
+  }
+  sendAll(fd, frame("{\"auth\":\"" + token + "\"}"));
+  return fd;
+}
+/** Is the socket still open (no close frame, no EOF)? Reads what is there. */
+bool stillOpen(int fd) {
+  char b[8192];
+  for (;;) {
+    pollfd p{fd, POLLIN, 0};
+    if (poll(&p, 1, 10) <= 0) return true;
+    const ssize_t n = recv(fd, b, sizeof b, 0);
+    if (n <= 0) return false;
+    for (ssize_t q = 0; q < n; ++q) {
+      if (static_cast<unsigned char>(b[q]) == 0x88) return false;
+    }
+  }
+}
+}  // namespace
+
+TEST_SUITE("hostkit-remote-switchon-a") {
+  TEST_CASE("S1: one token from one address holds at most kMaxSocketsPerToken authed sockets; pairing and a band "
+            "phone's PANIC reconnect get in; a trusted token keeps its limits") {
+    for (const char *ip : {"127.0.0.2", "127.0.0.6", "127.0.0.7"}) {
+      if (!canBind(ip)) {
+        MESSAGE("no " << ip << ": skipped");
+        return;
+      }
+    }
+    SmallApp a;
+    V2Fixture f(true, relaxed(), false, a.app);
+    REQUIRE(f.server.fullOn());
+    const std::string bandTok = f.token();          // a band phone (127.0.0.1)
+    const std::string evil = f.token("127.0.0.2");  // the code holder's one pairing
+    std::vector<int> held;
+    for (int k = 0; k < 30; ++k) {
+      const int fd = authedV1(f.port(), "127.0.0.2", evil);
+      if (fd >= 0) held.push_back(fd);
+      std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    int alive = 0;
+    for (int fd : held) alive += stillOpen(fd) ? 1 : 0;
+    CHECK(alive <= Server::kMaxSocketsPerToken);  // the PoC: 24
+    CHECK(alive >= 1);
+    int pairOk = 0, bandOk = 0;
+    for (int k = 0; k < 10; ++k) {
+      if (!newcomer(f.port(), "127.0.0.6").empty()) ++pairOk;
+      if (v1PanicReconnect(f.port(), "127.0.0.7", bandTok, 1500)) ++bandOk;
+      std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    }
+    CHECK(pairOk == 10);  // the PoC: 0/10
+    CHECK(bandOk == 10);  // the PoC: 0/10
+    for (int fd : held) close(fd);
+    // a trusted device's token keeps the existing limits: 4 sockets of Ryan's phone stay open
+    Ws t(f.port(), bandTok);
+    helloWithBase(t);
+    makeTrusted(f, t, deviceOf(t));
+    std::vector<int> mine;
+    for (int k = 0; k < 3; ++k) {
+      const int fd = authedV1(f.port(), "127.0.0.1", bandTok);
+      REQUIRE(fd >= 0);
+      mine.push_back(fd);
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    for (int fd : mine) CHECK(stillOpen(fd));
+    t.pump(50);
+    CHECK(t.closes.empty());
+    for (int fd : mine) close(fd);
+    CHECK(Server::kMaxSocketsPerToken == 3);
   }
 }

@@ -206,6 +206,7 @@ struct Server::Client {
   std::uint64_t session = 0;  // round 5 B5-2: this socket's v2 session (its first hello), in `from` for dedupe
   bool reserve = false;   // round 7: admitted into the control-plane reserve (see Server::kReserve)
   bool headSeen = false;  // round 7: a whole request head arrived on this socket
+  bool wsShielded = false;  // switch-on A B1: this reserve upgrade is its address's shielded one (kReserveWsFloorMs)
   /** A kept-alive socket with nothing in flight: it may be evicted like an unproven one, and times out at 5 s. */
   bool idle() const { return keepAlive && !responding && fileFd < 0 && out.empty() && in.empty(); }
   bool busy() const { return fileFd >= 0 || (keepAlive && responding); }
@@ -978,24 +979,102 @@ bool Server::reserveAdmit(const std::string &key, Client **victim) {
     ++inReserve;
     if (c->key == key) ++ownReserve;
   }
+  const std::int64_t now = nowMs();
   auto pick = [&](bool own) {
     Client *v = nullptr;
     for (auto &c : clients_) {
-      if (c->dead || c->fd < 0 || !c->reserve || c->headSeen || c->closing || c->ws) continue;
+      if (c->dead || c->fd < 0 || !c->reserve || c->closing) continue;
+      // a squatter: no whole head yet, or (switch-on A B1) an upgraded WebSocket not authenticated (authed ones
+      // have left the reserve), unless it is its address's shielded one and younger than kReserveWsFloorMs; one
+      // being served otherwise never makes room
+      const bool squatter = c->ws ? !c->authed && (!c->wsShielded || now - c->openedAt >= kReserveWsFloorMs)
+                                  : !c->headSeen;
+      if (!squatter) continue;
       if (own && c->key != key) continue;
       if (!v || c->openedAt < v->openedAt) v = c.get();
     }
     return v;
   };
+  // switch-on A B1: an address's reserve admissions are budgeted (kReservePerIpPerSec): a squatter re-dialing at each
+  // eviction can't cycle the reserve faster than a phone's auth round trip
+  auto budget = [&] {
+    auto it = reserveBuckets_.find(key);
+    if (it == reserveBuckets_.end()) {
+      if (reserveBuckets_.size() >= 256) {
+        reserveBuckets_.erase(std::min_element(reserveBuckets_.begin(), reserveBuckets_.end(), [](const auto &a,
+                                                                                                    const auto &b) {
+          return a.second.second < b.second.second;
+        }));
+      }
+      it = reserveBuckets_.emplace(key, std::make_pair(kReservePerIpBurst, now)).first;
+    }
+    double &tokens = it->second.first;
+    tokens = std::min(kReservePerIpBurst, tokens + static_cast<double>(now - it->second.second) / 1000.0
+                                                       * kReservePerIpPerSec);
+    it->second.second = now;
+    if (tokens < 1) return false;
+    tokens -= 1;
+    return true;
+  };
   if (ownReserve >= kReservePerIp) {
     *victim = pick(true);
-    return *victim != nullptr;
+    if (*victim && budget()) return true;
+    *victim = nullptr;  // nothing may go, or over budget: refused, and nobody evicted
+    return false;
   }
   if (inReserve >= kReserve || total >= maxClients()) {
     *victim = pick(false);
-    return *victim != nullptr;
+    if (*victim && budget()) return true;
+    *victim = nullptr;  // nothing may go, or over budget: refused, and nobody evicted
+    return false;
   }
-  return true;
+  return budget();
+}
+
+/**
+ * Switch-on A S1: one code-paired token could hold every slot (fix 8 counts only unpaired sockets per address, and an
+ * authed socket leaves every per-address count). A non-trusted token keeps at most kMaxSocketsPerToken authed sockets
+ * (WebSockets, long polls): past it, its oldest closes with 1013 (a long poll is answered 503), never one whose PANIC
+ * is still queued for the page; when every older one carries a PANIC, the newcomer goes. A trusted device's token
+ * keeps the existing limits (Ryan's own phone and laptop: the address caps and the 24).
+ */
+void Server::capTokenSockets(Client &c) {
+  std::vector<Client *> mine;
+  for (auto &o : clients_) {
+    if (o->dead || o->closing || o->fd < 0 || o->token != c.token) continue;
+    if ((o->ws && o->authed) || o->polling) mine.push_back(o.get());
+  }
+  if (static_cast<int>(mine.size()) <= kMaxSocketsPerToken) return;
+  std::vector<std::uint64_t> panicking;
+  {
+    std::lock_guard<std::mutex> g(mu_);
+    const v2::Device *d = registry_.byToken(c.token);
+    if (d && d->tier == v2::Tier::Trusted) return;
+    for (const PageMsg &m : v2Pending_) {
+      if (m.panic && d && m.device == d->id) panicking.push_back(m.session);
+    }
+  }
+  std::sort(mine.begin(), mine.end(), [](const Client *a, const Client *b) { return a->openedAt < b->openedAt; });
+  int over = static_cast<int>(mine.size()) - kMaxSocketsPerToken;
+  for (Client *o : mine) {
+    if (over <= 0) break;
+    if (o == &c) continue;
+    if (o->v2 && o->session && std::find(panicking.begin(), panicking.end(), o->session) != panicking.end()) continue;
+    if (o->ws) {
+      wsClose(*o, 1013, "full");
+    } else {
+      o->polling = false;
+      respond(*o, 503, "application/json", "{\"error\":\"full\"}", "Retry-After: 2\r\n");
+    }
+    --over;
+  }
+  if (over > 0) {  // every older one carries a PANIC: the newcomer goes instead
+    if (c.ws) wsClose(c, 1013, "full");
+    else {
+      c.polling = false;
+      respond(c, 503, "application/json", "{\"error\":\"full\"}", "Retry-After: 2\r\n");
+    }
+  }
 }
 
 /**
@@ -1199,6 +1278,16 @@ void Server::onHttp(Client &c) {
     c.ws = true;
     c.ua = req.header("user-agent").substr(0, 512);
     c.since = c.openedAt = nowMs();
+    if (c.reserve) {  // switch-on A B1: one shielded reserve upgrade per address per kGraceMs
+      if (reserveWsAt_.size() > 256) {
+        for (auto it = reserveWsAt_.begin(); it != reserveWsAt_.end();) {
+          it = c.openedAt - it->second >= kGraceMs ? reserveWsAt_.erase(it) : std::next(it);
+        }
+      }
+      const auto it = reserveWsAt_.find(c.key);
+      c.wsShielded = it == reserveWsAt_.end() || c.openedAt - it->second >= kGraceMs;
+      reserveWsAt_[c.key] = c.openedAt;
+    }
     c.forgetEpoch = forgetEpoch_.load();
     flush(c);
     return;
@@ -1271,6 +1360,7 @@ void Server::onHttp(Client &c) {
       c.pollSince = seq;
       c.pollDeadline = nowMs() + to_.longPollMs;
       c.token = token;
+      capTokenSockets(c);  // switch-on A S1
       return;
     }
     return respond(c, 200, "application/json", view);
@@ -1460,6 +1550,8 @@ void Server::onWs(Client &c) {
             if (!v2Admit(c, &victim)) return wsClose(c, 1013, "full");
             if (victim) wsClose(*victim, 1013, "full");
           }
+          capTokenSockets(c);  // switch-on A S1
+          if (c.dead || c.closing) return;
           wsSend(c, view);
           break;
         }
