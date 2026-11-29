@@ -16,8 +16,10 @@ const CORPUS = [
 ];
 
 test('canonicalPath: aliases resolve against the current song; set(alias) = set(canonical)', () => {
-  const a = mac();
-  const b = mac();
+  // D55: the notes written below are history versions with a time; one clock, so the two stores agree
+  const now = () => 1_700_000_000_000;
+  const a = mac({ now });
+  const b = mac({ now });
   const id = a.get().settings.currentSongId;
   assert.ok(id);
   b.importJSON(a.exportJSON(), { replace: true });
