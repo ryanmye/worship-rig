@@ -123,7 +123,10 @@ recordTap, reloadManifests, sleepBlockers, volumeCC (need MIDI, pads, recorder, 
   (`RigPower`: `display` for the app's life, `remote` while the browser remote runs), `inactiveSchedulingPolicy .none`;
   `menuOwnsShortcuts` / `keepsAwake` are true on the Mac (iPad: keepsAwake only). CONTRACT_CHANGES "N5".
 - onMenu ids: panic, fadeOutAll, nextSong, prevSong, toggleView, record, restartAudio, openSettings.
-- bus: busPublish, onBusCommand, miniSubscribe, miniCommand; menu-bar mode; global hotkeys; update check.
+- bus: busPublish, onBusCommand, miniSubscribe, miniCommand; menu-bar mode; update check.
+- (done, lane N8, unbuilt) global hotkeys: `native-shell/60-hotkeys.js` (1.x's state machine) → `RigHotkeys` (Carbon
+  `RegisterEventHotKey`, one `hotkeysApply` swap per change, presses by evaluateJavaScript). The main router answers
+  only rig://app's main frame (n8-skeptic S1). CONTRACT_CHANGES "N8: global shortcuts (native shell)".
 - (done, lane NMA) Web MIDI polyfill over the `midi` op/event: `app/js/engine-bridge/native-midi.js`, installed by
   select.js in the shell; no Swift change (the first `midi listen` reply carries the ports RigMIDI published).
 - (done, unbuilt) Library migration: see "Library migration" below.

@@ -413,12 +413,34 @@ so presses work with the window closed in menu-bar mode.
 - The cost: Settings shows the US name (⌃⌥⌘]) where the key cap says ü or +. 1.x did the same.
 - F21–F24 and `Plus` have no Mac key and give `invalid`.
 
+**1.x and 2.0 at once** (n8-skeptic N7). Both apps register the same standard combinations, and an imported library
+brings `settings.hotkeys` with it, shortcuts on included. macOS reports neither app to the other, so with both running
+every press acts in both: ⌃⌥⌘] steps the songs in 1.x and in 2.0. Quit 1.x (the migration steps already say to), or
+turn its Global shortcuts off. `eventHotKeyExistsErr` does not cover this (it is about this process), so 2.0 cannot
+detect it.
+
 **What macOS reports.** As in 1.x (L11-3, L11-9), another app's registration of the same combination is not reported:
 both apps get the press, and Settings' press-to-test is the way to find a clash. `eventHotKeyExistsErr` comes back
 for a combination this process already holds; the self-test's `hotkeys-exists` records what each macOS does.
 macOS 15.0–15.1 refused ⌥-only and ⌥⇧-only combinations (−9868, `invalid`). R-4 already needs two of ⌃ ⌥ ⌘ or a
 function key, so only ⌥(⇧) plus a function key was affected. None of the app's own menu shortcuts (⌘. ⌘⇧F ⌘E ⌘R ⌘,
 ⌘⇧I) passes R-4, so a global shortcut can never take one; a unit test reads RigMenus' table to check this.
+
+**Review fixes (n8-skeptic).**
+- S1: the main page's router (`RigShellRouter.allowed`) answers only messages from rig://app's main frame, for every
+  method. A subframe or another main-frame document (the crash page) gets `not allowed`. Every caller is the main
+  page, because the shell scripts are injected into the main frame only.
+- N1: a malformed swap (more than 16 entries, one over 80 characters, or not a string) lets go of the old keys before
+  it answers `{error}`, so Swift never holds keys the page thinks are gone.
+- N2: if the Carbon handler cannot be installed, the swap registers nothing and answers `{error}`. The page then
+  shows every row as `invalid` ("This combination can't be used") and logs a warning.
+- N3: one combination under two spellings (`Alt+Control+…` and `Control+Alt+…`, `Cmd` and `Command`, `Enter` and
+  `Return`) is one combination, in the page (`comboKey`) and in Swift (the parsed `Combo`). The second is `invalid`
+  and Carbon is never asked about it.
+- N4: after a commit, a failed check of the page's token is asked once more, then the keys are kept. Only an answer
+  that is not the owner's token lets them go.
+- N8: keypad Enter is no longer recorded. `Return` is the main Return key's position, so a combination recorded on
+  keypad Enter never fired from it. The recorder now ignores keypad Enter, as it ignores a modifier alone.
 
 **Settings.** The Global shortcuts block in Settings › Mac › Menu bar mounts because `rig.setHotkeys` exists
 (settings.js). n0-skeptic O2: `settings-mac.js isMacPlatform` takes the native shell's `'macos'` as well as Electron's
@@ -430,7 +452,8 @@ function key, so only ⌥(⇧) plus a function key was affected. None of the app
   bus, a press under test reaching only onHotkeyTest, the commit check keeping this document's keys, pause and off
   holding none.
 - `hotkeys-exists` (not required).
-- `hotkeys-synth` (not required): a real key press posted with CGEvent, only when `CGPreflightPostEventAccess` says
-  the app may post events. It never asks.
+- `hotkeys-synth` (not required): a real key press posted with CGEvent, only with `RIG_SELFTEST_SYNTH=1` (CI never
+  sets it) and when `CGPreflightPostEventAccess` says the app may post events. It never asks.
+- `hotkeys-frame` (not required): a hidden subframe's `hotkeysApply` is refused and registers nothing (S1).
 
 See MAC_CHECK "Self-test".

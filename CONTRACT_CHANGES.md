@@ -12323,3 +12323,41 @@ Files:
   - Gates: suite `unit` 1009 pass / 0 fail / 31 skip. `native-shell` 38 pass (1 new test). `settings` 126/126.
     `shell-unit` PASS. Fixtures clean. Before the rebase, at 663895d: unit 1014 / 0 / 16, settings 125/125.
   - No key press was measured: there is no Mac here (MAC_CHECK step 4 item 24).
+
+## N8 review fixes (n8-skeptic, native/docs/reviews/n8-skeptic.md)
+
+- **S1, shared router**: `RigShellRouter.userContentController` now refuses every message unless it comes from the
+  main frame on `rig://app` (`RigShellRouter.allowed`: `frameInfo.isMainFrame`, `securityOrigin.protocol == "rig"`,
+  `host == "app"`). A refused message gets `replyHandler(nil, "not allowed")`, which `__rigShell.call` turns into
+  `{error}`.
+  - Applied to every method, not only `hotkeysApply`. This is safe because every caller is the main page: the shell
+    scripts are `forMainFrameOnly`, the main frame only ever loads `rig://app/…` (RigNavigation), and the crash page
+    (`loadHTMLString`, baseURL nil) calls nothing.
+  - The popover keeps its own `RigMiniRouter` with the same check (n7-skeptic N9).
+  - Self-test `hotkeys-frame` (not required) checks it. hotkeys.test.mjs reads the guard as text.
+- **N1**: a malformed `hotkeysApply` (more than 16 entries, an entry over 80 characters, or a non-string) releases
+  the old registrations before answering `{error:'expected a list of accelerators', held: 0}`.
+- **N2**: if `InstallEventHandler` fails, the swap registers nothing and answers `{error:'the hot key handler is not
+  installed (InstallEventHandler <status>)', held: 0}`. The page then shows every candidate as `invalid` and warns.
+- **N3**: one combination under two spellings is one combination.
+  - The page compares `comboKey(acc)` (`__rigShell.hotkeysCore.comboKey`: sorted canonical modifiers, CommandOrControl
+    = ⌘, `enter` = `return`, `esc` = `escape`).
+  - Swift compares the parsed `Combo`. The second spelling is `invalid` without a Carbon call.
+  - New self-test helper `RigHotkeys.registerRawForTest(acc)`, so `hotkeys-exists` still measures Carbon's own answer.
+- **N4**: `pageCommitted` → `checkOwner(retry:)`. An evaluateJavaScript error is asked once more after 0.25 s, then
+  the keys are kept. Only a successful answer that is not the owner's token (or null) releases them.
+- **N5**: `hotkeysProbe` takes `on` / `cfg.on` as `true` or `1`.
+- **N6**: `hotkeys-synth` posts a real key event only with `RIG_SELFTEST_SYNTH=1`, and still only with
+  `CGPreflightPostEventAccess()`. CI never sets the variable.
+- **N7**: 1.x and 2.0 both act on a press when both run with shortcuts on. This is documented in docs/menubar-mode.md
+  ("1.x and 2.0 at once") and in MAC_CHECK item 24. It is not detectable: `eventHotKeyExistsErr` is per process.
+- **N8**: `shared/hotkeys.js` `acceleratorFromEvent` no longer maps `NumpadEnter` → `Return`. The recorder ignores
+  keypad Enter, because `Return` registers the main Return key (Carbon `kVK_Return`, and Electron does the same).
+  This changes Electron's recorder too.
+- **N9**: SHELL.md marks global hotkeys done (lane N8). The polyfill test's method list is rewrapped.
+- **N10**: the native-shell fake in test/phase2/migration-1x reports `'macos'`.
+- **Compile fallbacks, taken up front**:
+  - the Carbon handler is a file-scope C function, `rigHotkeysCarbonHandler`, instead of an `EventHandlerUPP` closure
+    literal;
+  - `ByteCount(MemoryLayout<EventHotKeyID>.size)`;
+  - the parse table's `|` expressions are hoisted into typed lets.
