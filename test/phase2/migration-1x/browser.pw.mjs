@@ -51,6 +51,10 @@ const FAKE_NATIVE = (text) => {
       return { path: `/Native/backups/rig-${window.__disk.backups.length}.json` };
     },
     latestBackup: () => window.__disk.staged || { error: 'no backup found' },
+    // lane N4: RigPads with no folder chosen (55-pads.js asks at start-up); this Mac has no 1.x pad folder (D53)
+    listPads: () => ({ json: '[]' }),
+    choosePadFolder: () => ({ canceled: true }),
+    usePadFolder: () => ({ error: 'missing' }),
   };
   window.webkit = { messageHandlers: { rigShell: {
     postMessage: (b) => Promise.resolve(handlers[b.m] ? handlers[b.m](b) : { error: `unknown method ${b.m}` }),
