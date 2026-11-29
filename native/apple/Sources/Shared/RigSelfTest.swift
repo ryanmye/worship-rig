@@ -62,7 +62,9 @@
 //              github.com path outside the releases is refused. "update-urls": RigUpdate.safeOpenUrl agrees with the
 //              page's copy on every vector of the probe (accepts the page's href of each accepted one, refuses
 //              each refused one). "update-off": settings.updateCheck off (the Settings switch, through shell-mirror):
-//              Check now sends no request (RigUpdate.fetchCount: 1 in the whole step), then on again
+//              Check now sends no request (RigUpdate.fetchCount: 1 in the whole step), and an updateFetch past the
+//              page is refused by Swift's own copy of the switch (`off`); then on again. "update-url-parse" (not
+//              required): Foundation's URL(string:) takes every href Swift accepts
 //   power      (lane N5) RigPower: the `display` reason is held from launch, the `remote` one only while the remote
 //              runs (started and stopped again here), the IOPM assertions exist exactly then, and the web view's
 //              inactiveSchedulingPolicy is .none. "power-os" (not required): the same names in the OS's own list
@@ -686,6 +688,10 @@ enum RigSelfTestScripts {
         'https://github.com/ryanmye/worship-rig/archive/main.zip', 'https://github.com//ryanmye/worship-rig/releases',
         'file:///etc/passwd', 'javascript:alert(1)', R + '/' + 'a'.repeat(3000), ''];
       out.urls = vectors.map((u) => ({ u, js: core.safeOpenUrl(u) }));
+      // n9-skeptic N4: the page accepts these, Swift's stricter copy must refuse them (an empty query or fragment,
+      // characters outside RFC 3986's path set)
+      const stricter = [R + '/tag/v1?', R + '/tag/v1#', R + '/a|b', R + '/a^b', R + '/[x]'];
+      out.stricter = stricter.map((u) => ({ u, js: core.safeOpenUrl(u) }));
       // the off switch (Settings › Mac › Updates, settings.updateCheck): shell-mirror turns the checker off, and
       // Check now then sends no request (Swift counts them); switched on again afterwards
       const store = window.__rig && window.__rig.store;
@@ -700,6 +706,7 @@ enum RigSelfTestScripts {
       out.offVia = store ? 'store' : 'rig';
       await setOn(false);
       out.off = await r.checkForUpdate();
+      out.offDirect = await s.call('updateFetch'); // past the page: Swift's own copy of the switch refuses
       await setOn(true);
       out.onAgain = (await r.getUpdateStatus()).enabled;
     } catch (err) {
@@ -2103,8 +2110,26 @@ final class RigSelfTestRunner {
                     mismatches.append("accepted \(u.prefix(120))")
                 }
             }
+            // reported only: Foundation's URL(string:) takes every href Swift accepts (updateOpen needs it to open)
+            let parseFails: [String] = urls.compactMap { v -> String? in
+                guard let href = v["js"] as? String, RigUpdate.safeOpenUrl(href) != nil else { return nil }
+                return URL(string: href) == nil ? href : nil
+            }
+            report.check("update-url-parse", parseFails.isEmpty, required: false,
+                         "URL(string:) on \(accepted) accepted hrefs: \(parseFails.count) nil \(parseFails.prefix(3))")
+            // the page accepts these; Swift must refuse each (stricter by design)
+            let stricter: [[String: Any]] = (d["stricter"] as? [[String: Any]]) ?? []
+            for v in stricter {
+                let u: String = (v["u"] as? String) ?? ""
+                guard let href = v["js"] as? String else {
+                    mismatches.append("the page refused \(u) (expected to accept it)")
+                    continue
+                }
+                if RigUpdate.safeOpenUrl(href) != nil { mismatches.append("accepted the stricter case \(href)") }
+            }
             let first: String = mismatches.first ?? ""
-            report.check("update-urls", urls.count >= 40 && accepted >= 7 && mismatches.isEmpty,
+            let urlsOK: Bool = urls.count >= 40 && accepted >= 7 && stricter.count == 5 && mismatches.isEmpty
+            report.check("update-urls", urlsOK,
                          "\(urls.count) vectors, \(accepted) accepted by the page, \(mismatches.count) disagree "
                          + (mismatches.isEmpty ? "" : "(first: \(first))"))
 
@@ -2113,9 +2138,14 @@ final class RigSelfTestRunner {
             let off: [String: Any] = (d["off"] as? [String: Any]) ?? [:]
             let offDisabled: Bool = (off["enabled"] as? Bool) == false
             let onAgain: Bool = (d["onAgain"] as? Bool) == true
-            report.check("update-off", fetches == 1 && offDisabled && onAgain,
-                         "requests in the step \(fetches) (want 1: Check now while on, none while off), off via "
-                         + "\(d["offVia"] ?? "?"): enabled \(off["enabled"] ?? "?"), on again \(onAgain)")
+            let direct: [String: Any] = (d["offDirect"] as? [String: Any]) ?? [:]
+            let swiftOff: Bool = (direct["error"] as? String) == "off"
+            let offOK: Bool = fetches == 1 && offDisabled && swiftOff && onAgain && host.update.enabled
+            var offDetail = "requests in the step \(fetches) (want 1: Check now while on, none while off), off via "
+            offDetail += "\(d["offVia"] ?? "?"): enabled \(off["enabled"] ?? "?"), updateFetch past the page "
+            offDetail += "\(direct["error"] ?? "answered") (want off), on again \(onAgain) "
+            offDetail += "(Swift \(host.update.enabled))"
+            report.check("update-off", offOK, offDetail)
             stepPower()
         }
     }

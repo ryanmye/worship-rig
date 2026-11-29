@@ -92,12 +92,20 @@ test('checker: a 2.x app with only 1.x releases has the latest; a cached other-l
 
 /** The shell's RigUpdate as a fake: answers like RigUpdate.handle; `feed` is the JSON the fetch returns. */
 function rigUpdate(o = {}) {
-  const st = { fetches: 0, saved: [], opened: [], info: { current: '2.0.0', arch: 'arm64', supported: true,
-    feed: true, launchDelayMs: 0, ...o.info }, feed: o.feed ?? selftestFeed(2) };
+  const st = { fetches: 0, enabled: false, refusedOff: 0, saved: [], opened: [], info: { current: '2.0.0',
+    arch: 'arm64', supported: true, feed: true, launchDelayMs: 0, ...o.info }, feed: o.feed ?? selftestFeed(2) };
   if (o.cache !== undefined) st.info.cache = o.cache;
   const handlers = {
     updateInfo: () => (o.infoError ? { error: o.infoError } : st.info),
+    updateSetEnabled: (b) => {
+      st.enabled = b.on === true;
+      return { ok: true, enabled: st.enabled };
+    },
     updateFetch: () => {
+      if (!st.enabled) { // RigUpdate.fetch: Swift's own copy of the switch (n9-skeptic N3)
+        st.refusedOff += 1;
+        return { error: 'off' };
+      }
       st.fetches += 1;
       if (o.fetch) return o.fetch();
       return { status: 200, body: JSON.stringify(st.feed) };
@@ -241,7 +249,10 @@ test('the off switch (settings.updateCheck false): zero requests with the fake f
   await k.rig.getUpdateStatus();
   await k.rig.openUpdate('page'); // the releases page in the browser, asked for by a click: not the app's request
   assert.equal(k.st.fetches, 0, 'no updateFetch while off');
-  assert.deepEqual(k.handler.calls.map((c) => c.m).filter((m) => m !== 'updateOpen'), ['updateInfo']);
+  assert.equal(k.st.refusedOff, 0, 'the page did not even ask');
+  assert.deepEqual(k.handler.calls.map((c) => c.m).filter((m) => m !== 'updateOpen'),
+    ['updateInfo', 'updateSetEnabled']);
+  assert.deepEqual(k.handler.calls.find((c) => c.m === 'updateSetEnabled'), { m: 'updateSetEnabled', on: false });
   // on → the launch check; off again mid-day → the hourly tick and Check now stay quiet
   await k.rig.setUpdateCheck(true);
   await until(() => k.st.fetches === 1);
@@ -308,12 +319,22 @@ test('updateProbe: Check now against the self-test feed, both opens, two refusal
   assert.equal(out.off.enabled, false);
   assert.equal(out.onAgain, true);
   assert.equal(k.st.fetches, 1, 'one request in the probe: Check now while on (stepUpdate: update-off)');
+  assert.deepEqual(out.offDirect, { error: 'off' }, 'updateFetch past the page while off: Swift refuses');
+  assert.equal(k.st.enabled, true, 'switched on again');
+  // n9-skeptic N4: the page accepts each stricter case (Swift must refuse it: stepUpdate)
+  assert.equal(out.stricter.length, 5);
+  for (const v of out.stricter) {
+    assert.equal(v.js, electron.safeOpenUrl(v.u), v.u);
+    assert.notEqual(v.js, null, `${v.u}: the page accepts it`);
+    assert.ok(/[?#|^[\]]/.test(v.js), `${v.js}: outside RFC 3986's path set or an empty query / fragment`);
+  }
   await k.rig.setUpdateCheck(false); // the 10-minute launch timer
 });
 
-test('Swift: RigUpdate answers the four methods, fetches the page’s fixed URL, opens only via safeOpenUrl', () => {
+test('Swift: RigUpdate answers its five methods, fetches the page’s fixed URL, opens only via safeOpenUrl', () => {
   const s = swift('RigUpdate.swift');
-  assert.match(s, /let methods: \[String\] = \["updateInfo", "updateFetch", "updateSaveCache", "updateOpen"\]/);
+  assert.match(s, new RegExp('let methods: \\[String\\] = \\["updateInfo", "updateSetEnabled", "updateFetch", '
+    + '"updateSaveCache",\\s+"updateOpen"\\]'));
   assert.ok(s.includes(`static let releasesAPI = "${U.LATEST_API}"`), 'the same fixed URL as 70-update.js');
   assert.ok(s.includes(`static let releasesPage = "${U.RELEASES_PAGE}"`));
   assert.ok(s.includes(`static let repo = "${U.REPO}"`));
@@ -323,6 +344,23 @@ test('Swift: RigUpdate answers the four methods, fetches the page’s fixed URL,
   assert.match(s, /URLSessionConfiguration\.ephemeral/);
   assert.match(s, /RIG_UPDATE_FEED/);
   assert.match(s, /guard feed\.isFileURL/, 'a feed is a file');
+  // n9-skeptic fixes, read as text (Swift runs only on CI mac-check)
+  assert.match(s, /guard enabled else \{ return reply\(\["error": "off"\], nil\) \}/, 'N3: Swift holds the switch');
+  assert.match(s, /private\(set\) var enabled = false/, 'N3: off until the page says on');
+  assert.match(s, /static let minInterval: TimeInterval = 60\n {4}static let maxPerHour = 10/, 'N3: the floor');
+  assert.match(s, /URLSession\(configuration: conf, delegate: self\.redirects, delegateQueue: nil\)/, 'N1');
+  assert.match(s, /willPerformHTTPRedirection/);
+  assert.match(s, /comps\.host\?\.lowercased\(\) == RigUpdate\.apiHost/);
+  assert.match(s, /static let apiHost = "api\.github\.com"/);
+  assert.ok(s.indexOf('attributesOfItem') < s.indexOf('Data(contentsOf: feed)'), 'N5: stat before read');
+  assert.match(s, /static let maxFeed = 1024 \* 1024/);
+  assert.match(s, /type == FileAttributeType\.typeRegular/);
+  assert.match(s, /if RigSelfTest\.requested \{ return true \}\n {8}return UserDefaults\.standard\.bool\(/,
+    'N5: a Release build reads the feed only in the self-test or with the default');
+  assert.match(s, /static let firstLaunchDelayMs = 5 \* 60 \* 1000/, 'N8');
+  assert.match(s, /"Accept-Language"/, 'N9');
+  assert.ok(!/removingPercentEncoding|URLComponents\(string:/.test(s.slice(s.indexOf('static func safeOpenUrl'),
+    s.indexOf('final class RigUpdateRedirects'))), 'runtime risk 4: safeOpenUrl leans on no Foundation parser');
   // the request URL is never taken from the page's message
   const fetchFn = s.slice(s.indexOf('private func fetch('), s.indexOf('private func readFeed('));
   assert.ok(!/body\[/.test(fetchFn), 'fetch reads nothing from the message body');
@@ -347,7 +385,9 @@ test('Swift: RigUpdate answers the four methods, fetches the page’s fixed URL,
   assert.match(selftestSwift, /stepUpdate\(\)\n {4}\}/, 'remote-v2 hands on to the update step');
   assert.match(selftestSwift, /report\.check\("update", ok/);
   assert.match(selftestSwift, /report\.check\("update-urls"/);
-  assert.match(selftestSwift, /report\.check\("update-off", fetches == 1 && offDisabled && onAgain/);
+  assert.match(selftestSwift, /let offOK: Bool = fetches == 1 && offDisabled && swiftOff && onAgain/);
+  assert.match(selftestSwift, /report\.check\("update-off", offOK, offDetail\)/);
+  assert.match(selftestSwift, /report\.check\("update-url-parse", parseFails\.isEmpty, required: false/);
   assert.match(s, /fetching = true\n {8}fetchCount \+= 1/, 'counted after the guards: only requests that go out');
 });
 

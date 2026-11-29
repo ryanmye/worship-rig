@@ -136,7 +136,12 @@ function fakeShell(info) {
     // lane N9: RigUpdate (a release list with a 1.x release first, as after D44's 1.1.2; updateOpen as Swift:
     // only this repo's releases)
     updateInfo: () => ({ current: info.version, arch: 'arm64', supported: true, feed: true }),
+    updateSetEnabled: (b) => {
+      window.__shell.updateOn = b.on === true;
+      return { ok: true, enabled: window.__shell.updateOn };
+    },
     updateFetch: () => {
+      if (!window.__shell.updateOn) return { error: 'off' }; // RigUpdate's own copy of the switch
       const R = 'https://github.com/ryanmye/worship-rig/releases';
       const rel = (tag) => ({ tag_name: tag, draft: false, prerelease: false, html_url: `${R}/tag/${tag}`,
         assets: ['Worship-Rig-arm64.dmg', 'Worship-Rig-arm64.zip'].map((name) => ({ name,
@@ -458,6 +463,7 @@ test('native Mac app: flags, merged __rigShell, Settings without Chrome wording,
           assert.equal(await a.ev((q) => document.querySelector(q).hidden, now), true);
           assert.equal((await a.ev(() => window.rig.checkForUpdate())).enabled, false);
           assert.equal(await a.ev(() => window.__shell.updateFetches), 1);
+          assert.equal(await a.ev(() => window.__shell.updateOn), false, 'Swift was told the switch is off');
           await a.page.click(sw);
           await a.until(async () => (await window.rig.getUpdateStatus()).enabled === true);
           const calls = (await a.ev(() => window.__shell.calls)).filter((m) => /^update/.test(m));

@@ -26,7 +26,9 @@
 //   rig.onUpdateStatus(cb)   → unsubscribe; cb(UpdateStatus) on every change
 //   rig.openUpdate(kind)     → Promise<{ok, url} | {error}>      'download' (falls back to the release page) | 'page'
 // Swift methods: updateInfo → {current (CFBundleShortVersionString), arch, supported, launchDelayMs, cache (JSON text
-// or null)}; updateFetch → {status, body, rateRemaining} | {error}; updateSaveCache {cache}; updateOpen {url}.
+// or null)}; updateSetEnabled {on}; updateFetch → {status, body, rateRemaining} | {error}; updateSaveCache {cache};
+// updateOpen {url}. Swift keeps its own copy of the switch, a request floor (60 s, 10 an hour) and the URL allowlist,
+// so none of the off rule, the rate or the open rests on this page alone.
 (function () {
   'use strict';
   var w = window;
@@ -43,7 +45,9 @@
   var RELEASES_PAGE = 'https://github.com/' + REPO + '/releases';
   var DAY_MS = 24 * 60 * 60 * 1000;
   var OFFLINE_RETRY_MS = 60 * 60 * 1000;
-  var FETCH_TIMEOUT_MS = 15000;
+  // n9-skeptic N6: 1.x waits 15 s; the page waits longer than Swift's own 15 s (RigUpdate.timeout), so Swift's
+  // answer decides and a Check now never meets a request still running in Swift
+  var GIVE_UP_MS = 20000;
   /** The most entries of a release list looked at (the API pages at 100). */
   var MAX_RELEASES = 100;
   var VERSION_RE =
@@ -190,13 +194,13 @@
 
   /**
    * One request to the feed; never rejects (1.x's error codes). 1.x aborts the fetch after 15 s; a shell request
-   * can't be aborted here (Swift has its own 15 s timeout), so the page stops waiting instead.
+   * can't be aborted here (Swift has its own 15 s timeout), so the page stops waiting after 20 s instead.
    */
   function fetchLatest(o) {
     var timer = null;
     var give = new Promise(function (resolve) {
       if (typeof w.setTimeout === 'function') {
-        timer = w.setTimeout(function () { resolve({ error: 'offline' }); }, o.timeoutMs || FETCH_TIMEOUT_MS);
+        timer = w.setTimeout(function () { resolve({ error: 'offline' }); }, o.timeoutMs || GIVE_UP_MS);
       }
     });
     var work = Promise.resolve().then(function () {
@@ -388,7 +392,13 @@
 
   rig.setUpdateCheck = function (on) {
     if (typeof on !== 'boolean') return Promise.resolve({ error: 'expected a boolean' }); // main.js's check
-    return checker().then(function (c) { return c.setEnabled(on); });
+    // n9-skeptic N3: Swift holds the switch too and refuses updateFetch while it is off (off until told on)
+    return checker().then(function (c) {
+      return shell.call('updateSetEnabled', { on: on }).then(function (r) {
+        if (r && r.error) console.warn('[rig] updateSetEnabled:', r.error);
+        return c.setEnabled(on);
+      });
+    });
   };
   rig.getUpdateStatus = function () { return checker().then(function (c) { return c.status(); }); };
   // N9 (Ryan, 2026-11-29: an off switch that means no request): with Settings › Mac › Updates off (setUpdateCheck

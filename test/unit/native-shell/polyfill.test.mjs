@@ -155,7 +155,7 @@ test('Swift side: the router loads this folder with this separator; every call()
     'remotePublish', 'remoteRemove', 'remoteRemovePairing', 'remoteReply', 'remoteSetCharts', 'remoteSetControl',
     'remoteSetEnabled', 'remoteSetFull', 'remoteSetPhonesCanApprove', 'rescanUserSamples', 'revealFile',
     'saveFile', 'setLoginItem', 'setMenuBarMode', 'updateFetch', 'updateInfo', 'updateOpen', 'updateSaveCache',
-    'userSamplesDir', 'windowState']);
+    'updateSetEnabled', 'userSamplesDir', 'windowState']);
     // 40-bus.js, N2 50-samples.js, N5 35-app.js, N7 90-menubar.js, N8 60-hotkeys.js, N9 70-update.js
   const swift = fs.readdirSync(SWIFT_DIR).filter((f) => f.endsWith('.swift'))
     .map((f) => fs.readFileSync(path.join(SWIFT_DIR, f), 'utf8')).join('\n');
