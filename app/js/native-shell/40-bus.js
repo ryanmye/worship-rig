@@ -12,6 +12,8 @@
 //   rig.remote.setFullRemote(on)      the setting; Swift restarts a running server with v2 on / off (phones pair again)
 //   rig.remote.allow(device, check)   Settings' Allow, with the check number the person confirmed or picked (S2)
 //   rig.remote.deny / setControl / remove (device), setTier(device, 'control'), removePairing(id) (round 2 S2-1)
+//   D52: rig.remote.allowScope(device, check, 'charts'|'full') (grant less than asked), setCharts(device) (Make
+//        charts: lowering only), setTier(device, 'charts'), setPhonesCanApprove(on) ("Phones can approve requests")
 //   rig.remote.onRemote(cb)           cb(from, msgJson) for each v2 message; `from` = {device, tier, name}, the tier
 //                                     re-stamped by RigBus with rig_remote_v2_tier on delivery (never above the
 //                                     server's stamp; round 2 N2-5). Server notices have device null.
@@ -53,8 +55,7 @@
   var lockCbs = [];
   var tiers = {}; // device id → 'trusted' | 'charts' | 'control' (REMOTE-FULL round 2 N2-5, D52)
   var screenLocked = false;
-  // D52: 'charts' (Charts & notes) too; until RigBus stamps it (rig_remote_v2_tier 3), its messages come stamped
-  // control, so remote-host runs them as control (never above the stamp): the safe side
+  // D52: 'charts' (Charts & notes) too: RigBus maps rig_remote_v2_tier 3 to it and ranks the stamp the same way
   var isTier = function (t) { return t === 'trusted' || t === 'charts' || t === 'control'; };
   var isId = function (d) { return typeof d === 'string' && d.length > 0 && d.length <= 64; };
   // the tier map from an info object: its `devices` is the whole registry (absent while v2 is off: no devices)
@@ -107,8 +108,21 @@
     },
     setTier: function (device, tier) {
       // only down: Allow (with its check number) is the one way up (R2)
-      if (tier !== 'control') return Promise.resolve({ error: 'only control: Allow raises a tier' });
+      if (tier === 'charts') return rig.remote.setCharts(device);
+      if (tier !== 'control') return Promise.resolve({ error: 'only control or charts: Allow raises a tier' });
       return rig.remote.setControl(device);
+    },
+    allowScope: function (device, check, scope) {
+      if (!isId(device) || typeof check !== 'number' || check % 1 !== 0 || (scope !== 'charts' && scope !== 'full')) {
+        return Promise.resolve({ error: 'no such request' });
+      }
+      return took(shell.call('remoteAllowScope', { device: device, check: check, scope: scope }));
+    },
+    setCharts: function (device) {
+      return noDevice(device) || took(shell.call('remoteSetCharts', { device: device }));
+    },
+    setPhonesCanApprove: function (on) {
+      return took(shell.call('remoteSetPhonesCanApprove', { on: on === true }));
     },
     remove: function (device) { return noDevice(device) || took(shell.call('remoteRemove', { device: device })); },
     removePairing: function (id) {

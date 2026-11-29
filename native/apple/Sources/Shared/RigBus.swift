@@ -45,7 +45,7 @@ final class RigBus: NSObject, RigShellFeature {
     let methods: [String] = [
         "busPublish", "remoteInfo", "remoteSetEnabled", "remoteNewCode", "remoteForgetAll",
         "remoteSetFull", "remoteAllow", "remoteDeny", "remoteSetControl", "remoteRemove", "remoteRemovePairing",
-        "remotePublish", "remoteReply",
+        "remotePublish", "remoteReply", "remoteAllowScope", "remoteSetCharts", "remoteSetPhonesCanApprove",
     ]
     weak var host: RigHost?
     /// UserDefaults key for Settings › Remote's switch. Off by default (D34).
@@ -54,6 +54,9 @@ final class RigBus: NSObject, RigShellFeature {
     static let v2Key = "rig.remote.v2.v1"
     /// The Full remote setting (what the next start uses).
     private(set) var v2On = false
+    /// D52 "Phones can approve requests" (UserDefaults; on by default, Ryan 2026-11-29), applied at every start.
+    static let phonesApproveKey = "rig.remote.phonesCanApprove.v1"
+    private(set) var phonesCanApprove = true
     /// The running server was started with v2 on (rig_remote_set_v2 only takes effect before a start).
     private(set) var v2Started = false
     /// The server is running (rig_remote_start succeeded and no stop since).
@@ -108,6 +111,9 @@ final class RigBus: NSObject, RigShellFeature {
         #if os(macOS)
         watchScreenLock()
         if persist { v2On = UserDefaults.standard.bool(forKey: Self.v2Key) }
+        if persist, let stored = UserDefaults.standard.object(forKey: Self.phonesApproveKey) as? Bool {
+            phonesCanApprove = stored // absent: on (D52)
+        }
         if persist, UserDefaults.standard.bool(forKey: Self.enabledKey) { _ = setEnabled(true) }
         #endif
     }
@@ -142,8 +148,12 @@ final class RigBus: NSObject, RigShellFeature {
             let on = body["on"] as? Bool ?? false
             if let err = setV2(on) { return reply(["error": err], nil) }
             reply(info(), nil)
-        case "remoteAllow", "remoteDeny", "remoteSetControl", "remoteRemove", "remoteRemovePairing":
+        case "remoteAllow", "remoteDeny", "remoteSetControl", "remoteRemove", "remoteRemovePairing",
+             "remoteAllowScope", "remoteSetCharts":
             settingsAction(m, body, reply: reply)
+        case "remoteSetPhonesCanApprove":
+            setPhonesCanApprove(body["on"] as? Bool ?? true)
+            reply(info(), nil)
         case "remotePublish":
             guard let json = body["json"] as? String else { return reply(["error": "expected a JSON string"], nil) }
             var ok = false
@@ -397,6 +407,7 @@ final class RigBus: NSObject, RigShellFeature {
         running = true
         v2Started = v2On
         rig_remote_set_screen_locked(r, screenLocked ? 1 : 0)
+        rig_remote_set_phones_can_approve(r, phonesCanApprove ? 1 : 0) // D52: every start
         if let s = lastState { Self.publish(r, s) }
         setPowerHeld(true)
         deliverInfoSoon() // the page's remote-host starts or stops on it (remote-mac.js)
@@ -478,10 +489,12 @@ final class RigBus: NSObject, RigShellFeature {
         if let device = from["device"] as? String {
             let now: Int32 = device.withCString { rig_remote_v2_tier(r, $0) }
             if now == 0 { return }
+            // D52: rank control < charts < trusted; the message goes at the lower of its stamp and the reading
+            let reading: String = Self.tierName(now)
             let stamped: String = (from["tier"] as? String) ?? "control"
-            let trusted: Bool = now == 2 && stamped == "trusted"
-            let tier: String = trusted ? "trusted" : "control"
-            let reading: String = now == 2 ? "trusted" : "control"
+            let stampRank: Int = Self.tierRank(stamped)
+            let readRank: Int = Self.tierRank(reading)
+            let tier: String = stampRank < readRank ? Self.tierFromRank(stampRank) : reading
             from["tier"] = tier
             from["now"] = reading
         }
@@ -490,6 +503,34 @@ final class RigBus: NSObject, RigShellFeature {
         let call = "window.__rigShell && window.__rigShell.remoteV2 && window.__rigShell.remoteV2("
             + Self.jsString(fromJSON) + ", " + Self.jsString(msg) + ")"
         host?.webView.evaluateJavaScript(call, completionHandler: nil)
+    }
+
+    /// rig_remote_v2_tier's number as a name: 2 trusted, 3 charts (D52), else control.
+    static func tierName(_ n: Int32) -> String {
+        if n == 2 { return "trusted" }
+        if n == 3 { return "charts" }
+        return "control"
+    }
+
+    /// D52 rank: control 1 < charts 2 < trusted 3 (an unknown name is control).
+    static func tierRank(_ t: String) -> Int {
+        if t == "trusted" { return 3 }
+        if t == "charts" { return 2 }
+        return 1
+    }
+
+    static func tierFromRank(_ k: Int) -> String {
+        if k >= 3 { return "trusted" }
+        if k == 2 { return "charts" }
+        return "control"
+    }
+
+    /// D52 "Phones can approve requests": the setting (persisted) and the running server.
+    func setPhonesCanApprove(_ on: Bool) {
+        phonesCanApprove = on
+        if persist { UserDefaults.standard.set(on, forKey: Self.phonesApproveKey) }
+        if let r = remote { rig_remote_set_phones_can_approve(r, on ? 1 : 0) }
+        deliverInfoSoon()
     }
 
     private static func replyV2(_ r: OpaquePointer, _ device: String, _ json: String) -> Bool {
@@ -535,6 +576,14 @@ final class RigBus: NSObject, RigShellFeature {
             rc = id.withCString { rig_remote_set_control(r, $0) }
         case "remoteRemove":
             rc = id.withCString { rig_remote_remove(r, $0) }
+        case "remoteAllowScope": // D52: grant less than asked ("Charts & notes only")
+            guard let n = body["check"] as? NSNumber else { return reply(["error": "expected a check number"], nil) }
+            let check = Int32(clamping: n.intValue)
+            let scope: String = (body["scope"] as? String) ?? ""
+            guard scope == "charts" || scope == "full" else { return reply(["error": "expected a scope"], nil) }
+            rc = id.withCString { dev in scope.withCString { rig_remote_allow_scope(r, dev, check, $0) } }
+        case "remoteSetCharts": // D52: Make charts (lowering only)
+            rc = id.withCString { rig_remote_set_charts(r, $0) }
         default: // remoteRemovePairing
             rc = id.withCString { rig_remote_remove_pairing(r, $0) }
         }
@@ -627,6 +676,7 @@ final class RigBus: NSObject, RigShellFeature {
         }
         obj["fullRemote"] = v2On
         obj["screenLocked"] = screenLocked
+        if obj["phonesCanApprove"] == nil { obj["phonesCanApprove"] = phonesCanApprove } // the setting while off
         return obj
     }
 

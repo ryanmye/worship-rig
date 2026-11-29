@@ -182,3 +182,29 @@ test('full remote: the screen lock from pushes and from info, onScreenLocked onl
   assert.deepEqual(seen, [true, false, true]);
   assert.equal(r.screenLocked(), false);
 });
+
+test('D52: allowScope (grant less), setCharts / setTier charts (lowering), setPhonesCanApprove; charts in the map',
+  async () => {
+    const { win, handler } = loadShell({ handlers: {
+      remoteAllowScope: (b) => ({ on: true, v2: true, ok: true, devices: [{ id: b.device, tier: b.scope === 'charts'
+        ? 'charts' : 'trusted' }] }),
+      remoteSetCharts: (b) => ({ on: true, v2: true, ok: true, devices: [{ id: b.device, tier: 'charts' }] }),
+      remoteSetPhonesCanApprove: (b) => ({ on: true, phonesCanApprove: b.on }),
+    } });
+    const r = win.rig.remote;
+    assert.equal(plain(await r.allowScope('d1', 47, 'charts')).ok, true);
+    assert.equal(r.tier('d1'), 'charts', 'the tier map keeps charts');
+    assert.match(plain(await r.allowScope('d1', 47, 'admin')).error, /no such request/);
+    assert.match(plain(await r.allowScope('d1', '47', 'charts')).error, /no such request/);
+    await r.setCharts('d2');
+    await r.setTier('d3', 'charts');
+    assert.match(plain(await r.setTier('d3', 'trusted')).error, /Allow raises a tier/);
+    assert.equal(plain(await r.setPhonesCanApprove('yes')).phonesCanApprove, false, 'only true is on');
+    assert.equal(plain(await r.setPhonesCanApprove(true)).phonesCanApprove, true);
+    assert.deepEqual(handler.calls.map((c) => plain(c)), [
+      { device: 'd1', check: 47, scope: 'charts', m: 'remoteAllowScope' },
+      { device: 'd2', m: 'remoteSetCharts' }, { device: 'd3', m: 'remoteSetCharts' },
+      { on: false, m: 'remoteSetPhonesCanApprove' }, { on: true, m: 'remoteSetPhonesCanApprove' }]);
+    win.__rigShell.remoteV2('{"device":"d5","tier":"charts","name":"Guest","now":"charts"}', '{"t":"op","id":"c"}');
+    assert.equal(r.tier('d5'), 'charts');
+  });
