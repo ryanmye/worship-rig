@@ -621,6 +621,13 @@ export async function dialogTests(x) {
       await until(() => !!document.querySelector('[data-testid="v6-songmenu"]'));
       assert.match(await page.textContent(tid('v6-sm-delete')), /a backup of the library is made first/);
       await clearToasts();
+      // U7c-flake: a warning on screen as well (MIDI's are 7-10 s) fills the two-toast stack with the backup error.
+      // The good Delete must take that error down, or the ok "Deleted …" is the lowest rank and is dropped at once
+      // (before the fix it failed whenever an earlier one was still live: 29 of 30 runs of this test alone, where the
+      // boot's 10 s MIDI warning is; 0 of 30 under CPU load, where it has gone; this warning makes it every run)
+      await ev(() => {
+        window.__u7cRig.warn = window.__rig.ui.toast('U7c: a warning that stays', 'warn', { ms: 0 });
+      });
       await hold(tid('v6-sm-delete'));
       await until(() => /Could not make a backup first/.test(document.getElementById('toasts').innerText));
       assert.equal(await ev(() => window.__u7cRig.calls), 1);
@@ -634,10 +641,15 @@ export async function dialogTests(x) {
       await until((id) => !window.__rig.store.getSong(id), copyId);
       assert.equal(await ev(() => window.__u7cRig.calls), 2);
       await until(() => /Import latest backup/.test(document.getElementById('toasts').innerText));
+      // the "was not deleted" error went when the song did (and it is not just leaving: no .leaving on the Deleted)
+      assert.deepEqual(await ev(() => [...document.querySelectorAll('#toasts .toast:not(.leaving)')]
+        .map((t) => [/Could not make a backup first/.test(t.textContent), /Import latest backup/.test(t.textContent)])
+        .filter(([a, b]) => a || b)), [[false, true]]);
     } finally {
       await ev(() => {
         const { ctx, controller } = window.__rig;
         const o = window.__u7cRig;
+        o.warn?.dismiss();
         if (o.had) ctx.rig = o.rig;
         else delete ctx.rig;
         controller.backupNow = o.bn;
