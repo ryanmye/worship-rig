@@ -34,3 +34,17 @@ Base: origin/v2-native c4ca7442, rebased onto fa64ad9f (2026-11-29).
 
 ## Next step
 Done: hand back (report below in the final message).
+
+## Skeptic (n4-skeptic, 2026-11-29)
+Rebased onto bc64702b (clean). Own base render bb399738 (the builder's was 29cd4709; perform.cpp changed since).
+- [x] hostkit read vs walkPads; extended parity trees (links, exact caps, unicode, huge names, PATH_MAX, non-root
+      permissions, churn): 7/7 as root and as uid 65534
+- [x] Swift read; fixes S1 (iPad scope balance), S2 (usePadFolder NUL / length), S3 (pads-note 1 s fade),
+      S4 (packs failure -> pads); watch list W1-W9
+- [x] D54: adopt only for an unset + untouched padFolder (test added); router guard covers it
+- [x] g++ cmp 117/0, ctest 121/121; clang++-20 0 warnings, cmp 117/0, ctest 121/121
+- [ ] ASan+UBSan ctest
+- [ ] JS gates
+- [ ] report native/docs/reviews/n4-skeptic.md (draft: /home/claude/scratch/n4-skeptic/n4-skeptic.md)
+Findings / questions: Q1 Forget does not clear the shell's folder (also 1.x); Q2 Settings' import of another Mac's
+backup can adopt its folder; O3 a block at / walks a capped tree while D11 waits; O6 fs_node vs Node on DT_UNKNOWN.
