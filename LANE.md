@@ -29,5 +29,6 @@ Rebase onto origin/v2-native, then the report.
 - [x] probes (/home/claude/scratch/exsid-skeptic/probe.test.mjs): ASCII fuzz 300k = 1.x; Latin fuzz 200k;
   ß/Æ legacy adoption; own across Macs / NFD / case; taken cases; run sequences; packaging sim; sha1 identical
 - [x] F1 fix: empty / .DS_Store-only folder = free; F2 fix: CLI --id uses legacySlug; help text; browser id parity
-- [ ] gates: exs, importer-host, unit, shell-unit, build-lint --no-boot, electron boot+importer
-- [ ] report native/docs/reviews/exsid-skeptic.md
+- [x] gates: exs+importer-host 104 (97/7 skip); unit 1105/33 skip; shell-unit 473; build-lint --no-boot 46/46;
+  electron boot+importer 24 (23, 1 macOS skip)
+- [x] report native/docs/reviews/exsid-skeptic.md: MERGE
