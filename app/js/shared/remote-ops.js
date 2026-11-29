@@ -239,7 +239,9 @@ export const HEAVY_OPS = Object.freeze(['addSong', 'duplicateSong', 'deleteSong'
 /** Helpers a remote must never run (Mac-only); the page's RemoteStore answers 'mac-only' for these. */
 export const MAC_ONLY_HELPERS = Object.freeze(['setMidiLearn', 'setKeyboard', 'importJSON', 'applyDeviceSettings',
   'topUpPacks', 'seedFactory', 'setClick', 'keepCurrent', 'restoreKept', 'allowOverwrite', 'setReadOnly', 'reload',
-  'update']);
+  'update',
+  // lane OUT (D42, out-skeptic): names of the Mac's audio-interface pairs (settings.outputNames, device-local)
+  'setOutputName']);
 
 /**
  * Controller actions a trusted remote may run (REMOTE-FULL §4.4), by name (`scenes.*` are the scenes object's).
