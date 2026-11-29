@@ -13222,3 +13222,7 @@ Mac app's importer page can run it in WKWebView over Swift primitives (N6b). No 
   ASCII names; WebKit vs Node may order non-ASCII names differently.
 - Tests: exs + importer-host 91 (84 pass, 7 skipped = the opt-in real-Apple-file tests, as on the base); new files
   core.test.mjs (5), core-parity.test.mjs (3), core-browser.test.mjs (2), convert-vectors.test.mjs (5).
+- **Skeptic fixes** (native/docs/reviews/n6a-skeptic.md): F1 `buffer-shim` keeps a leading UTF-8 BOM in
+  `toString('utf8')` (as Node; the default TextDecoder dropped it). F2 `runSync` handles the Promise it refuses (no
+  fatal unhandledRejection). F3 `importInstruments` normalizes `out` once (`outDir`) before the adapter sees it: a
+  trailing `/` or `./` passed the checks and then a scoped adapter refused every write. Node behaviour unchanged.

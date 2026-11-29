@@ -26,5 +26,6 @@ Base: origin/v2-native 43620c13.
 - [x] F1 fixed: buffer-shim stripped a leading BOM in toString('utf8') (Node keeps it)
 - [x] F2 fixed: runSync left the refused Promise unhandled (fatal unhandledRejection under Node)
 - [x] F3 fixed: importInstruments handed the adapter an unnormalized `out` (trailing '/', './'): a scoped adapter refused every write
-- [ ] gates: exs+importer-host, unit, shell-unit, electron, build-lint --no-boot; packaging simulation
-- [ ] report native/docs/reviews/n6a-skeptic.md
+- [x] gates (tree 9969babb): exs+importer-host 92/85/0/7, unit PASS 1123/1090/0/33, shell-unit PASS, electron 24/23/0/1, build-lint --no-boot 45/45; packaging simulated from build.files only (worker imports resolve)
+- [x] rebased onto origin/v2-native 5d6994ca (CONTRACT_CHANGES both sides kept, N6a last); core tests 23/23
+- [x] report native/docs/reviews/n6a-skeptic.md: verdict MERGE (fixes F1-F3 on the branch)
