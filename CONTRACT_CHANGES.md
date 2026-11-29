@@ -12262,3 +12262,64 @@ lane-d52-mac on b586e36 (the core: 61caa64, CONTRACT_CHANGES "Full remote: Chart
   so A's Allow decided the first request (which is why the last four parts passed).
 - Fix (self-test only): `remoteV2AllowCharts` runs `decisionGapWait` (1.1 s) after B's request is pending. When the
   Mac refuses, the part names the probe's error. About +1.1 s to the run.
+
+## N8: global shortcuts (native shell)
+
+NATIVE-GAPS §N8 (row 1d "Global shortcuts", §3 item 4). The status shapes, actions, standard keys, settings and bus
+commands are 1.x's (docs/menubar-mode.md "Global hotkeys"); the new section "Native side: global shortcuts" is the
+reference. The Swift is unbuilt until CI mac-check.
+
+Files:
+- New: `app/js/native-shell/60-hotkeys.js`, `native/apple/Sources/Shared/RigHotkeys.swift`,
+  `test/unit/native-shell/hotkeys.test.mjs`.
+- Edited: `RigHost.swift` (register, host, `pageDidCommit` / `webContentDidTerminate` hooks), `RigSelfTest.swift`,
+  `native/apple/project.yml` (Carbon.framework, macOS target), `app/js/views/settings-mac.js`.
+- Tests: `test/unit/shell/global-hotkeys.test.mjs` (now parametrised), `test/unit/native-shell/polyfill.test.mjs`
+  (the method list), `test/unit/selftest/selftest-scripts.test.mjs`, `test/phase2/native-shell/native-shell.pw.mjs`.
+
+- **`window.rig` (Mac main page only)**: `setHotkeys(cfg)`, `pauseHotkeys(on)`, `getHotkeyStatus()`,
+  `onHotkeyStatus(cb)`, `testHotkey(id, accelerator?)`, `cancelHotkeyTest()`, `onHotkeyTest(cb)`, with 1.x preload's
+  names and answers.
+  - main.js's argument checks are in JS: `{error:'expected a boolean'}`, `'expected a shortcut id'` (not a string or
+    > 32), `'expected an accelerator'` (> 80); `null` means "not given".
+  - Every member answers a Promise; a listener gets its own copy.
+  - Settings' Global shortcuts block now mounts in the native Mac app, because `rig.setHotkeys` exists. The iPad has
+    none of these members.
+- **`__rigShell`**:
+  - `hotkey(acc)` (Swift → page): a press, answered with the bus command type or `null`.
+  - `hotkeysDoc`: the document's token.
+  - `hotkeysCore`: the state machine's factory and constants, for the tests.
+- **Shell method `hotkeysApply {accs, doc}`** → `{states, codes, held}`.
+  - One swap per change: unregister all, then `RegisterEventHotKey` each, in order. `noErr` → `ok`,
+    `eventHotKeyExistsErr` → `taken`, anything else or a Swift parse refusal → `invalid`.
+  - `accs` has at most 16 entries of at most 80 characters, or the reply is `{error:'expected a list of accelerators'}`.
+  - The page sends only the candidates 1.x's main would have registered: on, set, not paused, R-4, and not a
+    case-insensitive repeat of an earlier one in the same swap. That last rule differs from 1.x by one edge: 1.x
+    compared only against the ones that registered, so after a `taken` first, a forged repeat was also tried. The
+    store's normaliser never lets one through.
+- **Swift parse**: the ACC_RE characters and length, Electron's modifier spellings (CommandOrControl = ⌘), modifiers
+  before the key, no repeats, one key. R-4 again: a function key, or two of ⌃ ⌥ ⌘.
+  - Physical keys (`kVK_ANSI_*`, `kVK_F1`–`F20`, the named keys). F21–F24 and `Plus` → `invalid`.
+  - `Command+CommandOrControl+X` is a repeat in Swift (both ⌘) but strong in 1.x's rule: `invalid` here.
+- **Document ownership**: after a main-frame commit, Swift reads `__rigShell.hotkeysDoc` and keeps the registrations
+  only if that document made them. The commit callback can arrive after the new page's first calls (NMA review O5),
+  so Swift does not just drop everything. A WebContent crash drops them at once.
+- **A press** → `__rigShell.hotkey(acc)` by evaluateJavaScript → the page's bus (`__rigShell.bus`) → `shared/bus.js`
+  checks → the controller. A non-null answer runs N7's pumps (`RigBus.afterLocalCommand`). The master keys step from
+  `controller.menuBarState().master` (1.x: the last published state); `MASTER_PENDING_MS` is unchanged.
+- **settings-mac.js** (n0-skeptic O2): new export `isMacPlatform(p)`, true for `'darwin'`, `'macos'` and no platform.
+  The native app's rows now show ⌃⌥⌘ symbols and the "macOS can't tell" hint; before, they showed
+  `Ctrl+Alt+Super+]` and no hint.
+- **Self-test**:
+  - `hotkeys` (required): parse cases, Carbon register / release / register, the page swap's states, two held, a
+    press into the bus, a press under test, the commit check, pause / unpause / off.
+  - `hotkeys-exists` (not required): a repeat → `taken`.
+  - `hotkeys-synth` (not required): a CGEvent press, only with `CGPreflightPostEventAccess()`; never requested.
+  - JSON section `hotkeys`. Adds about 1.5–3 s [E].
+- **Numbers (Linux, 2026-11-29, lane-n8 at 663895d)**:
+  - `test/unit/shell/global-hotkeys.test.mjs`: 33 tests, 14 of 1.x's cases × 2 modules, plus 1 constant check and
+    4 port-only.
+  - `test/unit/native-shell/hotkeys.test.mjs`: 13. `selftest-scripts.test.mjs`: 21, 1 new.
+  - Gates: suite `unit` 1014 pass / 0 fail / 16 skip. `native-shell` 38 pass (1 new test). `settings` 125/125.
+    `shell-unit` PASS. Fixtures clean.
+  - No key press was measured: there is no Mac here (MAC_CHECK step 4 item 24).

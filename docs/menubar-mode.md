@@ -362,3 +362,75 @@ does not end it.
 **Self-test** (`RIG_SELFTEST=1`, no status item, Dock or login-item changes, the setting never read or written):
 `menubar`, `menubar-tray`, `menubar-hidden`, `menubar-latency` (not required), `login-item` (not required, read
 only), `menubar-off`. See MAC_CHECK "Self-test".
+
+## Native side: global shortcuts (2.0 Mac shell, lane N8)
+
+The same feature as "Global hotkeys" above: the same seven actions, standard keys, settings, statuses
+(`HotkeyStatus {on, paused, keys:{<id>:{accelerator, state}}}`), press-to-test and bus commands. What differs is
+who does the registering. Swift was written on Linux and is compiled only by CI `mac-check`.
+
+**Permissions: none.** Carbon `RegisterEventHotKey` needs no Accessibility, Input Monitoring or other prompt. It is
+what Electron's `globalShortcut` uses on the Mac, so 1.x's behaviour carries over. `NSEvent` global monitors would
+need Accessibility and can only watch a key, not take it.
+
+**Files.** `app/js/native-shell/60-hotkeys.js` holds the page side: 1.x's state machine from `global-hotkeys.js`,
+ported into the shell's document-start script, with its core on `__rigShell.hotkeysCore`.
+`native/apple/Sources/Shared/RigHotkeys.swift` holds the OS side, a `RigShellFeature` with one method. RigHost
+registers it, and its `pageDidCommit` and `webContentDidTerminate` call into it. `project.yml` links Carbon.
+
+**The split.** The page decides everything 1.x's main did: off, none, paused, the R-4 rule, a repeated combination,
+test mode with its 10 s safety, and the master step from the value sent last. One change makes one Swift call:
+
+- `hotkeysApply {accs, doc}`: Swift unregisters every hot key it holds, then registers each accelerator in order.
+  The reply is `{states: ['ok' | 'taken' | 'invalid', …], codes: [OSStatus…], held}`.
+  - `eventHotKeyExistsErr` (−9878) gives `taken`. Any other failure, and anything Swift's own parser refuses, gives
+    `invalid`. Swift checks the shape and R-4 again, because it never trusts the page.
+  - The swap happens in one main-thread turn, so no press can see half of it.
+  - The page runs one swap at a time, each with the newest config.
+- `doc` is the document's token (`__rigShell.hotkeysDoc`). After a main-frame commit, Swift asks the new page for its
+  token. If it is not the one that made the registrations, Swift lets them all go. This covers a reload and the crash
+  page: a page that never mirrors its settings again cannot leave combinations taken system-wide. A WebContent crash
+  lets them go at once, and quitting frees them with the process.
+
+**A press.** The Carbon handler (`kEventHotKeyPressed`) runs on the main thread. RigHotkeys evaluates
+`__rigShell.hotkey(acc)` in the page. evaluateJavaScript reaches a hidden, throttled page at once, as N7's commands do,
+so presses work with the window closed in menu-bar mode.
+- The page turns the press into the bus command and puts it into its own bus (`__rigShell.bus`, the path a remote or
+  popover command takes), so `shared/bus.js` checks it again.
+- It answers the command type, or `null` (unknown, swallowed by a test, no master yet). On a command, Swift runs N7's
+  pumps (`RigBus.afterLocalCommand`), so the popover and the remote see the new state at once.
+- The master keys step from the controller's current `menuBarState().master`, not from a published state.
+- The Carbon handler is installed once per process and never removed. It reaches RigHotkeys only through a static
+  weak reference, so no object pointer goes into Carbon.
+
+**Keys are physical positions**, not the current layout's characters.
+- Settings records a combination from `KeyboardEvent.code` (`shared/hotkeys.js acceleratorFromEvent`). WebKit derives
+  that from the same virtual key code that RigHotkeys registers (`kVK_ANSI_*`). So the key you press when recording is
+  the key that is registered, on every layout (German, French, Dvorak…). This is read from WebKit's code, not seen
+  on a Mac yet: MAC_CHECK step 4 item 24 has a non-US layout check.
+- Mapping through `UCKeyTranslate` would register whatever key types `]` now. On a German layout no key does (it is
+  ⌥6), and the registered key would no longer match the one recorded.
+- The cost: Settings shows the US name (⌃⌥⌘]) where the key cap says ü or +. 1.x did the same.
+- F21–F24 and `Plus` have no Mac key and give `invalid`.
+
+**What macOS reports.** As in 1.x (L11-3, L11-9), another app's registration of the same combination is not reported:
+both apps get the press, and Settings' press-to-test is the way to find a clash. `eventHotKeyExistsErr` comes back
+for a combination this process already holds; the self-test's `hotkeys-exists` records what each macOS does.
+macOS 15.0–15.1 refused ⌥-only and ⌥⇧-only combinations (−9868, `invalid`). R-4 already needs two of ⌃ ⌥ ⌘ or a
+function key, so only ⌥(⇧) plus a function key was affected. None of the app's own menu shortcuts (⌘. ⌘⇧F ⌘E ⌘R ⌘,
+⌘⇧I) passes R-4, so a global shortcut can never take one; a unit test reads RigMenus' table to check this.
+
+**Settings.** The Global shortcuts block in Settings › Mac › Menu bar mounts because `rig.setHotkeys` exists
+(settings.js). n0-skeptic O2: `settings-mac.js isMacPlatform` takes the native shell's `'macos'` as well as Electron's
+`'darwin'`, so the rows show ⌃⌥⌘ symbols and the "macOS can't tell" hint. The iPad has none of these members.
+
+**Self-test** (`RIG_SELFTEST=1`), steps:
+- `hotkeys`: parse cases; a Carbon register, released and registered again; then through the page: one swap
+  (ok / ok / invalid from Swift / invalid from the page / none) holding two hot keys, a press reaching the page's
+  bus, a press under test reaching only onHotkeyTest, the commit check keeping this document's keys, pause and off
+  holding none.
+- `hotkeys-exists` (not required).
+- `hotkeys-synth` (not required): a real key press posted with CGEvent, only when `CGPreflightPostEventAccess` says
+  the app may post events. It never asks.
+
+See MAC_CHECK "Self-test".

@@ -860,6 +860,30 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     have decimals (e.g. 33.73): check it reads them. With the FP-10's own Transpose on, the key balance follows the
     note the FP-10 sends, not the key you press.
 
+- [ ] 24. **Global shortcuts** (lane N8; docs/menubar-mode.md "Native side: global shortcuts"; CONTRACT_CHANGES "N8:
+  global shortcuts (native shell)"). If another lane took 24 by merge time, renumber this one.
+  - Settings › Mac › Menu bar › **Global shortcuts** › Work in any app on. macOS asks for **no** permission. The rows
+    show ⌃⌥⌘] ⌃⌥⌘[ ⌃⌥⌘P ⌃⌥⌘= ⌃⌥⌘- ⌃⌥⌘. ⌃⌥⌘, (symbols, not "Ctrl+Alt+Super"), and the line "macOS can't tell apps
+    when another app … uses a shortcut" is there.
+  - **From another app**: put Safari or Finder in front and press each one. ⌃⌥⌘] / [ step the setlist's songs (the
+    sound switches, Perform follows), ⌃⌥⌘P panics, ⌃⌥⌘= / - move the master by 2 dB a press (two quick presses make
+    4 dB), ⌃⌥⌘. / , step the scenes. Each press acts once. Say if the other app also reacted to any of them.
+  - **Window closed in menu-bar mode** (item 22): the same presses act at once, and the popover shows the new song
+    when opened.
+  - **Test**: press Test on a row. It says "Press ⌃⌥⌘] in any app…". Press the keys and it says Works, without
+    switching songs. Press nothing and after 5 s it says "Nothing came through". Esc cancels a test.
+  - **Record a new one**: click a row's keys, press ⌃⌥⌘N. Meanwhile the old shortcuts don't act, and the new one works
+    after. Esc while recording keeps the old one.
+  - **A clash**: give one row a combination another app of yours uses (Rectangle, Raycast, a DAW). Say what the row
+    shows (macOS is expected not to report it: the row stays plain) and what Test says.
+  - **A non-US layout**, if one is at hand (System Settings › Keyboard › Text Input: add German). With German active,
+    the shortcuts sit on the same physical keys as on a US keyboard: ⌃⌥⌘ü (the key right of P, where US has `[`) is
+    Previous song and ⌃⌥⌘+ (where US has `]`) is Next song. Do both act? The rows still say ⌃⌥⌘[ and ⌃⌥⌘]: say
+    whether that is confusing enough to want the German key caps shown. Record a new one with German active and press
+    it again: it acts.
+  - Off: the shortcuts do nothing, and the keys reach the app in front again.
+  - Reload Window (View menu) with shortcuts on: they still work after the reload.
+
 ### Step 5: iPad install (Ryan; needs his Apple ID)
 
 - [ ] `native/apple/README.md` steps 7–10: `./scripts/build-core.sh` (with the iOS slice), `xcodegen`, team = his
@@ -1040,6 +1064,9 @@ Checks, in order (`required: false` ones are reported, not gated):
 | `menubar-latency` (not required) | the closed run: command p95 ≤ 250 ms, every command answered by a published state carrying its value, answer p95 ≤ 300 ms |
 | `login-item` (not required) | `SMAppService.mainApp.status` reads as a known value. Read only: nothing is registered or unregistered |
 | `menubar-off` (lane N7) | `RigMenuBar.apply(false)`: the `menubar` reason is released once the pumps due have run (the activity stays, without `.latencyCritical`) and the popover's page is dropped; the detail also says whether its web view was released once the stand-in window let go of it |
+| `hotkeys` (lane N8) | `RigHotkeys.parseFailures()` is empty (fixed accelerator cases, the R-4 rule); a Carbon `RegisterEventHotKey` of ⌃⌥⇧F9 is `ok`, released (none held) and registered again; through the page's `window.rig` (60-hotkeys.js): `setHotkeys` with ⌃⌥⇧F9 / F10, `Control+Alt+Shift+Banana` (Swift refuses it), `A` (the page refuses it) and two empty rows gives ok / ok / invalid / invalid / none ×3 with two hot keys held; `RigHotkeys.deliver` (what the Carbon handler calls) of F9 reaches the page's bus as `nextSong`; under `testHotkey('prevSong')` the F10 press reaches onHotkeyTest (`fired`) and not the bus; `pageCommitted()` keeps this document's keys; pause holds none, unpause two, off none with every state `off` |
+| `hotkeys-exists` (not required) | the same combination registered twice in this process: the second answers `taken` (`eventHotKeyExistsErr`, −9878). A warn means this macOS lets one process hold one combination twice (NATIVE-GAPS §3 item 4); nothing in the app depends on it |
+| `hotkeys-synth` (not required) | only when `CGPreflightPostEventAccess()` (Accessibility; never requested): a CGEvent ⌃⌥⇧F9 posted at the HID tap reaches the Carbon handler within 1.5 s. Otherwise "skipped". The real key press is step 4 item 24 |
 | `migration` (with `RIG_ELECTRON_BACKUPS`) | `RigLibrary.offerFirstLaunchImport` (newest backup there that parses: the fixture's newer truncated file is skipped, review E5 item 3; pristine library, auto Yes) staged the file, `controller.onMenu('importLatestBackup')` imported it, and a song named the marker is in the library with schema 2 within 10 s |
 | `midi` (not required) | `MIDIClientCreateWithBlock` returned 0 |
 | `webcontent` | no WebContent process termination |

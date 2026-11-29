@@ -401,6 +401,20 @@ Total [E]: N1 2.0 + N0 1.5 + N10 1.0 + N2 2.0 + N3 1.5 + N5 1.5 + N4 1.5 + N8 1.
 - **Mac only:** CI Mac: `register` of a strong combination says `ok`, a second register in the same process says
   `taken` [U]. Ryan: each id from another app in front; test mode; a non-US layout if one is at hand.
 - **Acceptance:** the status shapes equal Electron's; nothing registers while `on` is false.
+- **Status (lane-n8, 2026-11-29):** built (CONTRACT_CHANGES "N8: global shortcuts (native shell)", docs/menubar-mode.md
+  "Native side: global shortcuts", MAC_CHECK step 4 item 24, self-test `hotkeys` / `hotkeys-exists` /
+  `hotkeys-synth`). Where it differs:
+  - The page side is `app/js/native-shell/60-hotkeys.js`, a classic document-start script like every shell file
+    (N7's finding: native-shell holds only `NN-*.js`), not an ESM `hotkeys-host.js`. There is no
+    `Resources/shell/60-hotkeys.js`. Its core is `__rigShell.hotkeysCore`, and test/unit/shell/global-hotkeys.test.mjs
+    runs every 1.x case against both modules.
+  - The injected primitive is one swap, `hotkeysApply {accs, doc}` → `{states}`, not register / unregister per key:
+    one Swift turn, so no press sees half a change. A press arrives as `__rigShell.hotkey(acc)` by evaluateJavaScript
+    and goes into the page's own bus.
+  - Keys are mapped physically (kVK_ANSI_*), not through UCKeyTranslate: the recorder reads `KeyboardEvent.code`, so
+    the key recorded is the key registered on any layout. Only the label stays US.
+  - n0-skeptic O2 fixed: `settings-mac.js isMacPlatform` takes `'macos'`.
+  - Swift unbuilt until CI mac-check.
 
 ### N9: update check (1.0 d)
 
@@ -499,6 +513,10 @@ output: a DAW follows tempo; another output does not receive it" (NMA's skeptic 
    a normal one (for "start hidden"). [U]
 4. **Carbon hotkeys**: whether `RegisterEventHotKey` reports `eventHotKeyExistsErr` for another app's combination
    (1.x notes macOS lets two apps register one, L11-3), and the keycode mapping on non-US layouts. [U]
+   **Lane N8 (2026-11-29):** still [U] on a Mac. The design no longer depends on either answer: `taken` is mapped but
+   expected only for this process's own repeats (self-test `hotkeys-exists` reports it), Settings' press-to-test
+   stays the clash check, and keys are registered by physical position, the same key `KeyboardEvent.code` recorded,
+   so a non-US layout changes only the label Settings shows (MAC_CHECK step 4 item 24).
 5. **The core's manifest path join** with absolute paths that contain spaces / non-ASCII, and whether
    `get instruments` lists `user:` entries with the same `group: 'My Samples'` the UI filters on (settings.js:1317-1324).
    I read the code but ran no test. [U]
