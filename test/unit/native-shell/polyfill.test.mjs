@@ -148,13 +148,14 @@ test('Swift side: the router loads this folder with this separator; every call()
   assert.ok(router.includes('window.__rigShellConfig = '), 'the config line');
   const js = shellFiles().map((f) => fs.readFileSync(path.join(SHELL_DIR, f), 'utf8')).join('\n');
   const called = [...js.matchAll(/shell\.call\('([A-Za-z]+)'/g)].map((m) => m[1]);
+  // + remote lane (D45, full remote step 8)
   assert.deepEqual([...new Set(called)].sort(), ['backupNow', 'busPublish', 'getInfo', 'getLoginItem',
-    'getMenuBarState', 'latestBackup', 'openDoc', 'openFolder', 'openUserSamplesFolder', 'remoteAllow', 'remoteAllowScope', 'remoteDeny',
-    'remoteForgetAll', 'remoteInfo', 'remoteNewCode', 'remotePublish', 'remoteRemove', 'remoteRemovePairing',
-    'remoteReply', 'remoteSetCharts', 'remoteSetControl', 'remoteSetEnabled', 'remoteSetFull',
-    'remoteSetPhonesCanApprove', 'rescanUserSamples', 'revealFile',
-    'saveFile', 'setLoginItem', 'setMenuBarMode', 'userSamplesDir', 'windowState']); // + remote lane (D45, full remote step 8)
-    // 40-bus.js, N2 50-samples.js, N5 35-app.js, N7 90-menubar.js
+    'getMenuBarState', 'hotkeysApply', 'latestBackup', 'openDoc', 'openFolder', 'openUserSamplesFolder',
+    'remoteAllow', 'remoteAllowScope', 'remoteDeny', 'remoteForgetAll', 'remoteInfo', 'remoteNewCode',
+    'remotePublish', 'remoteRemove', 'remoteRemovePairing', 'remoteReply', 'remoteSetCharts', 'remoteSetControl',
+    'remoteSetEnabled', 'remoteSetFull', 'remoteSetPhonesCanApprove', 'rescanUserSamples', 'revealFile',
+    'saveFile', 'setLoginItem', 'setMenuBarMode', 'userSamplesDir', 'windowState']);
+    // 40-bus.js, N2 50-samples.js, N5 35-app.js, N7 90-menubar.js, N8 60-hotkeys.js
   const swift = fs.readdirSync(SWIFT_DIR).filter((f) => f.endsWith('.swift'))
     .map((f) => fs.readFileSync(path.join(SWIFT_DIR, f), 'utf8')).join('\n');
   const declared = [...swift.matchAll(/let methods(?:: \[String\])? = \[([^\]]*)\]/g)]
