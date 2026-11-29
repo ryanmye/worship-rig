@@ -214,15 +214,17 @@ export async function startMac(bin, o = {}) {
 export function watchPage(page, tag) {
   const errors = [];
   const bad = [];
+  const w = { errors, bad, allow: null }; // allow: a RegExp of console errors a test expects (it sets and clears it)
   page.on('console', (m) => {
-    if (m.type() === 'error') errors.push(`${tag} [${testName}]: ${m.text()}`);
+    const allowed = w.allow && w.allow.test(m.text());
+    if (m.type() === 'error' && !allowed) errors.push(`${tag} [${testName}]: ${m.text()}`);
     if (VERBOSE) console.log(`   [${tag}] ${m.type()}: ${m.text()}`);
   });
   page.on('pageerror', (e) => errors.push(`${tag} [${testName}]: ${e && e.stack ? e.stack : e}`));
   page.on('response', (r) => {
     if (r.status() >= 400) bad.push(`${tag} [${testName}]: ${r.status()} ${r.url()}`);
   });
-  return { errors, bad };
+  return w;
 }
 
 /**

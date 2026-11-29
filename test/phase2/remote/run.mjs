@@ -381,6 +381,12 @@ if (host) {
       server.onClose((code, reason) => { if (!rec.blackhole) ws.close({ code, reason }).catch(() => {}); });
     });
   }
+  /**
+   * WebKit's word for a socket the test broke on purpose (black-holed, or dropped by the proxy), which the page then
+   * lets go of: "WebSocket connection to … failed: The operation couldn’t be completed. Socket is not connected"
+   * (CI remote-webkit: S3 black-hole, S4 blip). Chromium logs nothing there, so the allowance is WebKit's only.
+   */
+  const WS_BROKEN = IS_WEBKIT ? /^WebSocket connection to .* failed: .*Socket is not connected/ : null;
   async function paired(opts = {}, h = host) {
     const p = await newPage(opts);
     if (opts.proxy) await wsProxy(p.page, opts.proxy);
@@ -717,7 +723,7 @@ if (host) {
 
   await T('S3: a black-holed WebSocket stops reading "Connected" and reconnects', async () => {
     const proxy = {};
-    const { ctx, page } = await paired({ proxy });
+    const { ctx, page } = await paired({ proxy, allow: WS_BROKEN });
     await waitText(page, 'status', 'Connected');
     proxy.sockets[0].blackhole = true; // Wi-Fi gone silently: no FIN, no RST
     const t0 = Date.now();
@@ -758,7 +764,7 @@ if (host) {
 
   await T('S4: a WebSocket blip: back to green at once, and back on the WebSocket within ~30 s', async () => {
     const proxy = {};
-    const { ctx, page } = await paired({ proxy });
+    const { ctx, page } = await paired({ proxy, allow: WS_BROKEN });
     await waitText(page, 'status', 'Connected');
     proxy.block = true;
     await proxy.sockets[0].ws.close({ code: 4999, reason: 'drop' });

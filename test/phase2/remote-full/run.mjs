@@ -326,39 +326,46 @@ try {
 
   await T('views review B1: background / foreground and a reconnect (the Mac locked meanwhile) keep Edit open, the '
     + 'socket when it answers, and the chart import with its typed text', async () => {
-    await page.click(tid('rf-tab-edit'));
-    const sock0 = await page.evaluate(() => window.__remote.transport.device);
-    await page.evaluate(() => {
-      window.__rfW = 0;
-      window.__remote.transport.addEventListener('welcome', () => (window.__rfW += 1));
-    });
-    const welcomes = () => page.evaluate(() => window.__rfW);
-    await backAndForth(page);
-    await sleep(T_CHECK + 300);
-    assert.equal(await welcomes(), 0, 'a live socket answered the ping: no reconnect');
-    assert.equal(await page.getAttribute(tid('rf'), 'data-module'), 'edit');
-    // a real reconnect, with the Mac locked while the page is away
-    await page.evaluate(() => window.__remote.transport.reconnect());
-    mac.store.set('settings.performLock', true);
-    await until(() => page.evaluate(() => window.__remote.transport.state === 'live'), 6000, 'back');
-    assert.ok(await welcomes() >= 1);
-    assert.equal(await page.getAttribute(tid('rf'), 'data-module'), 'edit', 'Edit stays');
-    assert.equal(await visible(page, tid('v6-edit')), true);
-    assert.equal(await page.evaluate(() => window.__remote.transport.device), sock0);
-    // the chart import, typed, through the same
-    await page.click(tid('rf-tab-chart'));
-    await page.evaluate(() => window.__remote.views.chart.openEdit()); // Add / Edit chart…
-    await until(() => visible(page, tid('v6-ce-text')), 3000, 'the chart editor (Mac locked: trusted works)');
-    await page.fill(tid('v6-ce-text'), '{title: Typed on the phone}\n[G]Still here');
-    await backAndForth(page);
-    await page.evaluate(() => window.__remote.transport.reconnect());
-    await until(() => page.evaluate(() => window.__remote.transport.state === 'live'), 6000, 'back');
-    await sleep(400);
-    assert.equal(await visible(page, tid('v6-ce-text')), true, 'the dialog survived');
-    assert.match(await page.inputValue(tid('v6-ce-text')), /Still here/);
-    await page.click(tid('v6-ce-cancel'));
-    mac.store.set('settings.performLock', false);
-    await until(async () => !(await visible(page, tid('rf-lock'))), 3000, 'unlocked');
+    // the two reconnects let go of a live socket: WebKit then logs "WebSocket connection to … failed: The operation
+    // couldn’t be completed. Socket is not connected" for the old one (CI remote-webkit); Chromium logs nothing
+    watched[0].allow = IS_WEBKIT ? /^WebSocket connection to .* failed: .*Socket is not connected/ : null;
+    try {
+      await page.click(tid('rf-tab-edit'));
+      const sock0 = await page.evaluate(() => window.__remote.transport.device);
+      await page.evaluate(() => {
+        window.__rfW = 0;
+        window.__remote.transport.addEventListener('welcome', () => (window.__rfW += 1));
+      });
+      const welcomes = () => page.evaluate(() => window.__rfW);
+      await backAndForth(page);
+      await sleep(T_CHECK + 300);
+      assert.equal(await welcomes(), 0, 'a live socket answered the ping: no reconnect');
+      assert.equal(await page.getAttribute(tid('rf'), 'data-module'), 'edit');
+      // a real reconnect, with the Mac locked while the page is away
+      await page.evaluate(() => window.__remote.transport.reconnect());
+      mac.store.set('settings.performLock', true);
+      await until(() => page.evaluate(() => window.__remote.transport.state === 'live'), 6000, 'back');
+      assert.ok(await welcomes() >= 1);
+      assert.equal(await page.getAttribute(tid('rf'), 'data-module'), 'edit', 'Edit stays');
+      assert.equal(await visible(page, tid('v6-edit')), true);
+      assert.equal(await page.evaluate(() => window.__remote.transport.device), sock0);
+      // the chart import, typed, through the same
+      await page.click(tid('rf-tab-chart'));
+      await page.evaluate(() => window.__remote.views.chart.openEdit()); // Add / Edit chart…
+      await until(() => visible(page, tid('v6-ce-text')), 3000, 'the chart editor (Mac locked: trusted works)');
+      await page.fill(tid('v6-ce-text'), '{title: Typed on the phone}\n[G]Still here');
+      await backAndForth(page);
+      await page.evaluate(() => window.__remote.transport.reconnect());
+      await until(() => page.evaluate(() => window.__remote.transport.state === 'live'), 6000, 'back');
+      await sleep(400);
+      assert.equal(await visible(page, tid('v6-ce-text')), true, 'the dialog survived');
+      assert.match(await page.inputValue(tid('v6-ce-text')), /Still here/);
+      await page.click(tid('v6-ce-cancel'));
+      mac.store.set('settings.performLock', false);
+      await until(async () => !(await visible(page, tid('rf-lock'))), 3000, 'unlocked');
+    } finally {
+      watched[0].allow = null;
+    }
   });
 
   await T('views review S4: the banner moves the remote’s panels down; the Notes heading with the song stays visible',
