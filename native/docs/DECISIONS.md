@@ -847,3 +847,18 @@ Tier 2 (remote lane, Claude's proposals; each is one line in REMOTE-FULL.md):
   - (Mine, tier 3:) the held copy is in memory only.
   - A Mac edit of that chart drops the held copy.
 - Plan and security analysis: REMOTE-FULL "Charts & notes level and phone approval (D52, 2026-11-29)".
+
+## D53: The remote stays plain HTTP for 2.0 (remote lane; Ryan, 2026-11-29)
+- **Decision:** the remote (basic page, full remote, bus v2) stays plain HTTP / WebSocket on the local network for
+  2.0, with the privacy policy's warning. Encryption (TLS, or an encrypted channel over the WebSocket) is deferred.
+- **The threat it accepts:** anyone on the same Wi-Fi with sniffing tools can read the traffic and the tokens, so they
+  can see the library a paired device reads and replay a token. With Charts & notes or Full access that means
+  editing too, and with a full-access token, phone approval (D52).
+- **Mitigations:**
+  - local-network peers only (Host and Origin checks), and the remote is off by default;
+  - pairing needs the 6-digit code inside its window, with the brute-force backoff, and two Removes close it;
+  - tokens are memory-only, ending with the pairing or the remote;
+  - charts and full access end after 12 h unused or 24 h after Allow;
+  - Remove, Forget all and "Phones can approve" off revoke at once;
+  - the warning in `docs/site/privacy.html` ("Plain HTTP… Use it on a network you trust").
+- **Revisit when:** an App Store submission, or Ryan says so.

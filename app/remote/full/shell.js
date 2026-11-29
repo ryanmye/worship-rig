@@ -57,6 +57,12 @@ export const TIER_REASON_TEXT = Object.freeze({
 /** D52: the levels by their names on the page. */
 export const TIER_LABEL = Object.freeze({ control: 'Control', charts: 'Charts & notes', trusted: 'Full access' });
 const SCOPE_LABEL = Object.freeze({ charts: 'Charts & notes', full: 'Full access' });
+/**
+ * Lane D52-ui3: is "Charts & notes only" ticked by default on this phone's approvals card for a full-access request?
+ * Yes: approving from a phone is the riskier path (a stolen phone), so it grants the least by default; the person
+ * unticks it to give full access. The Mac's own card grants what was asked (settings-remote.js: unticked).
+ */
+export const PHONE_CHARTS_ONLY = true;
 
 const CONN_TEXT = Object.freeze({
   idle: 'Starting…', connecting: 'Connecting…', live: 'Connected', waiting: 'The Mac is busy, retrying…',
@@ -277,6 +283,8 @@ export function mountShell(root, ctx) {
     renderApprovals();
   }
   const onlyCharts = new Map(); // device → the "Charts & notes only" box, kept across renders
+  // lane D52-ui3 (Ryan: "do what you think is right"): ticked unless this phone unticked it (PHONE_CHARTS_ONLY)
+  const chartsOnlyOf = (dev) => (onlyCharts.has(dev) ? onlyCharts.get(dev) : PHONE_CHARTS_ONLY);
   let approvalsKey = '';
   function renderApprovals() {
     const show = transport.state === 'live' && transport.tier === 'trusted' && (requests.length || approveMsg);
@@ -296,10 +304,10 @@ export function mountShell(root, ctx) {
       const only = scope === 'full' && !capped ? h('input', { type: 'checkbox',
         'data-testid': `rf-approve-only-${r.device}`, onchange: (e) => onlyCharts.set(r.device, e.target.checked) })
         : null;
-      if (only) only.checked = !!onlyCharts.get(r.device);
+      if (only) only.checked = chartsOnlyOf(r.device);
       const picks = (Array.isArray(r.picks) ? r.picks : []).map((n) => h('button.rf-btn.rf-pick', {
         type: 'button', 'data-testid': `rf-pick-${r.device}-${n}`, text: String(n), disabled: fresh,
-        onclick: () => decide(r, n, capped || (scope === 'full' && !!onlyCharts.get(r.device))) }));
+        onclick: () => decide(r, n, capped || (scope === 'full' && chartsOnlyOf(r.device))) }));
       // REVIEW-7 N7-1 / N7-4: the picks only prove anything if the approver reads the number off the guest's own
       // screen (the three are the same for the device's whole session now); no timing rule is offered as one
       return h('div.rf-req', { 'data-testid': `rf-req-${r.device}` },

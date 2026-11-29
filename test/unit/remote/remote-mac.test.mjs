@@ -419,12 +419,13 @@ test('REVIEW-7: lastRevocation toasts (approver-ended names the phone from the i
     assert.equal(s.toasts.length, 0, 'the one already there at start is not news');
     s.push({ ...ON, devices: [{ ...devs[1], tier: 'control' }], lastRevocation: { n: 5, reason: 'approver-ended',
       devices: [{ id: 'd3', name: 'Guest' }] } });
-    assert.deepEqual(s.toasts.at(-1), ['Guest lost access: Ryan’s iPhone was removed or timed out', 'warn', 8000]);
+    assert.deepEqual(s.toasts.at(-1), ['Ryan’s iPhone was removed or timed out: Guest lost access', 'warn', 8000]);
     s.push({ ...ON, devices: [], lastRevocation: { n: 6, reason: 'approvals-off',
       devices: [{ id: 'd4', name: 'A' }, { id: 'd5', name: null }] } });
-    assert.deepEqual(s.toasts.at(-1), ['Phones can approve was turned off: A, a device lost access', 'warn', 8000]);
+    assert.deepEqual(s.toasts.at(-1), ['Phones can approve was turned off on this Mac: A, a device lost access', 'warn',
+      8000]);
     assert.equal(revocationToast({ n: 1, reason: 'approver-ended', devices: [{ id: 'x', name: 'X' }] }),
-      'X lost access: the phone that allowed them was removed or timed out');
+      'The phone that allowed them was removed or timed out: X lost access');
     s.rm.dispose();
   });
 
@@ -458,5 +459,28 @@ test('REVIEW-7 chip: "Waits until Lock is off", the replacing author, a drop hid
     list = [];
     fire('dropped', { reason: 'author-gone' });
     assert.equal(s.rm.chartChip, null, 'a drop takes the chip away');
+    s.rm.dispose();
+  });
+
+test('lane D52-ui3: the approver-ended toast names lastRevocation.byName first, then the info before, then generic',
+  async () => {
+    const devs = [{ id: 'd1', name: 'Old name', tier: 'trusted', approvedBy: null },
+      { id: 'd3', name: 'Guest', tier: 'charts', approvedBy: 'd1' }];
+    const s = setup({ info: { ...ON, devices: devs } });
+    await s.rm.ready;
+    // the core's by / byName win over the info before (the phone may have been renamed, or be gone from both)
+    s.push({ ...ON, devices: [], lastRevocation: { n: 1, reason: 'approver-ended', by: 'd1', byName: 'Ryan’s iPhone',
+      devices: [{ id: 'd3', name: 'Guest' }, { id: 'd4', name: 'Bass' }] } });
+    assert.deepEqual(s.toasts.at(-1), ['Ryan’s iPhone was removed or timed out: Guest, Bass lost access', 'warn',
+      8000]);
+    // an older core (no byName): `by` looked up in the info before
+    assert.equal(revocationToast({ n: 2, reason: 'approver-ended', by: 'd1', devices: [{ id: 'd9', name: 'X' }] },
+      devs), 'Old name was removed or timed out: X lost access');
+    // the switch: the Mac's own
+    assert.equal(revocationToast({ n: 3, reason: 'approvals-off', by: null, byName: null,
+      devices: [{ id: 'd3', name: 'Guest' }] }), 'Phones can approve was turned off on this Mac: Guest lost access');
+    // a name with invisibles is cleaned (cleanName); an empty one falls back
+    assert.equal(revocationToast({ n: 4, reason: 'approver-ended', byName: '', devices: [{ id: 'd3', name: 'G' }] }),
+      'The phone that allowed them was removed or timed out: G lost access');
     s.rm.dispose();
   });

@@ -44,23 +44,30 @@ export function approvalToast(la) {
 }
 
 /**
- * REVIEW-7 S7-2: the notice for info.lastRevocation, or null. `prev` = the devices of the info before it (the
- * approver's name: it may be gone from the new one).
- * @param {object} lr {n, reason, devices:[{id, name}]}
+ * REVIEW-7 S7-2: the notice for info.lastRevocation, or null. Lane D52-ui3: approver-ended names the phone from
+ * `lr.byName` (the core sends the approver whose drop cascaded), else from `prev` (the devices of the info before
+ * it: the approver may be gone from the new one), else generically. approvals-off says it was this Mac's switch.
+ * @param {object} lr {n, reason, by?, byName?, devices:[{id, name}]}
  * @param {Array<object>} [prev]
  * @returns {string|null}
  */
 export function revocationToast(lr, prev = []) {
   if (!isObj(lr) || !Array.isArray(lr.devices) || !lr.devices.length) return null;
   const names = lr.devices.map((d) => (isObj(d) && cleanName(d.name)) || 'a device').join(', ');
-  if (lr.reason === 'approvals-off') return `Phones can approve was turned off: ${names} lost access`;
+  if (lr.reason === 'approvals-off') {
+    return `Phones can approve was turned off on this Mac: ${names} lost access`;
+  }
   if (lr.reason === 'approver-ended') {
-    const ids = new Set(lr.devices.map((d) => isObj(d) && d.id));
-    const before = Array.isArray(prev) ? prev : [];
-    const was = before.find((d) => isObj(d) && ids.has(d.id) && typeof d.approvedBy === 'string');
-    const by = was ? before.find((d) => isObj(d) && d.id === was.approvedBy) : null;
-    const phone = (by && cleanName(by.name)) || 'the phone that allowed them';
-    return `${names} lost access: ${phone} was removed or timed out`;
+    let phone = cleanName(lr.byName);
+    if (!phone) {
+      const ids = new Set(lr.devices.map((d) => isObj(d) && d.id));
+      const before = Array.isArray(prev) ? prev : [];
+      const byId = typeof lr.by === 'string' ? lr.by : null;
+      const was = before.find((d) => isObj(d) && ids.has(d.id) && typeof d.approvedBy === 'string');
+      const by = before.find((d) => isObj(d) && d.id === (byId || (was && was.approvedBy)));
+      phone = (by && cleanName(by.name)) || '';
+    }
+    return `${phone || 'The phone that allowed them'} was removed or timed out: ${names} lost access`;
   }
   return `${names} lost access`;
 }

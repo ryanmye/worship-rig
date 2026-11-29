@@ -13062,3 +13062,43 @@ the `rtaBy` tier check. The Mac page doesn't change.
     - a Control page that sends `rta:true` itself gets levels and never `f`;
     - closing the EQ, a module without meters, and a hidden page each unsubscribe;
     - silence lets the bars fall back.
+
+## Full remote: D52 UI 3 (round-7 flake, revocation toast, the phone's charts-only default, D53)
+
+- **`hostkit-remote-round7` flake.**
+  - The measurements:
+    - On the 2-CPU box, standalone and under 4 busy loops: pairing 0–3 ms (its limit is 2 s), the v1 reconnect with
+      PANIC 50–56 ms (limit 2.5 s), the v2 reconnect 60–69 ms (limit 2.5 s).
+    - Run next to round5 / round6: the same figures.
+    - No deadline is near its limit, so none was widened, and the security assertions are unchanged.
+  - The failures were never those CHECKs. They were helper waits: `Ws`'s 101 within ~1 s, and `pairToken` getting no
+    token. Each threw a REQUIRE while the squatter threads were joinable, so doctest reported `CRASHED: SIGABRT`.
+  - Three changes:
+    1. **`RUN_SERIAL TRUE`** on `unit.hostkit-remote-round7` (native/core/CMakeLists.txt). What it must not share is
+       the CPU, not a named resource, so RUN_SERIAL fits and RESOURCE_LOCK does not.
+    2. **The test joins its squatters** on unwind (`JoinAll`), so a failure is reported as one, with its line.
+    3. **A real server fix:** `loopOnce` read new data only after `acceptAll`. A newcomer accepted first could evict
+       a reserve socket whose whole head was already waiting unread (`reserveAdmit` spares only a head it has
+       seen). A pairing POST or a reconnect could therefore be pushed out by a squatter when the loop ran slowly.
+       The data that has arrived is now read before newcomers are accepted.
+  - Confirmed: `ctest -j2 -R hostkit` under clang-20, 5 runs, 29/29 each.
+- **Mac toast** (`remote-mac.js` `revocationToast`):
+  - `approver-ended`: "<byName> was removed or timed out: <names> lost access", from `lastRevocation.byName`. The
+    fallback is `by` or the admission's `approvedBy` in the info before, then "The phone that allowed them".
+  - `approvals-off`: "Phones can approve was turned off on this Mac: <names> lost access".
+- **Phone approvals card** (`app/remote/full/shell.js`):
+  - It already read `macLimited` from the `requests` entry. End to end with the core sending it, the card shows "The
+    Mac allowed this device Charts & notes only…", has no Charts-only box, and its pick sends `scope:"charts"`
+    (remote-full e2e).
+  - Ryan: "do what you think is right". `PHONE_CHARTS_ONLY = true`, so "Charts & notes only" is ticked by default on
+    a phone's card for a full-access request: phone approval is the riskier path (a stolen phone), so it grants the
+    least by default. The Mac's card stays unticked (it grants what was asked).
+  - The e2e asserts the default, approves charts with it, unticks it to approve full access, then checks the Mac's
+    cap.
+- **D53** (DECISIONS): the remote stays plain HTTP for 2.0, with the privacy policy's warning. REMOTE-FULL's security
+  analysis points at it.
+- Tests:
+  - remote-mac "lane D52-ui3: the approver-ended toast names lastRevocation.byName first…"; the REVIEW-7 toast test
+    has the new wording.
+  - remote-full: the phone-approval case extended (default ticked, untick for full, the Mac's cap, the charts-only
+    grant).

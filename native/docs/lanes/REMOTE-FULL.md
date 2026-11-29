@@ -1106,6 +1106,10 @@ this section.
 
 ### Security analysis (phone approval)
 
+- **Transport (D53).** The remote stays plain HTTP for 2.0: anyone on the same Wi-Fi with sniffing tools can read
+  traffic and tokens, which this analysis assumes away. DECISIONS D53 lists the mitigations and the revisit trigger
+  (an App Store submission, or Ryan's say-so).
+
 - **What changes.** Before D52 only a person at the Mac could raise a tier, so a stolen token was at most one device's
   Full access for at most 24 h. Now a full-access token can admit others. The check number and picks don't defend
   against this, because a thief who holds both phones reads the number off the requester.

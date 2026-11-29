@@ -578,8 +578,10 @@ void Server::loopOnce() {
       while (read(wakeFds_[0], buf, sizeof buf) > 0) {
       }
     }
-    if (fds[0].revents & POLLIN) acceptAll();
-    // clients_ may have grown in acceptAll: only the ones polled have an entry
+    // lane D52-ui3 (the round-7 flake): what already arrived is read before newcomers are accepted. Accepting first
+    // let a reserve newcomer evict a socket whose whole head was waiting unread (reserveAdmit only spares a head it
+    // has seen), so under load a pairing POST or a reconnect could be pushed out by a squatter
+    const bool newcomers = (fds[0].revents & POLLIN) != 0;
     for (std::size_t i = 2; i < fds.size(); ++i) {
       Client &c = *clients_[i - 2];
       if (c.dead) continue;
@@ -591,6 +593,7 @@ void Server::loopOnce() {
         onHttp(c);
       }
     }
+    if (newcomers) acceptAll();  // (clients_ grows here, after the polled ones were served)
     // forgotten pairings: close their WebSockets and drop their long polls
     const std::uint64_t epoch = forgetEpoch_.load();
     if (epoch != seenForgetEpoch_) {

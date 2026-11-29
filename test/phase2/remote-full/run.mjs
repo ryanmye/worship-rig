@@ -884,7 +884,8 @@ try {
     const picks = await page.locator(`${tid(`rf-req-${dev2}`)} .rf-pick`).allTextContents();
     assert.equal(picks.length, 3);
     assert.ok(picks.includes(String(check)), 'the check is one of the picks');
-    await page.check(tid(`rf-approve-only-${dev2}`));
+    // lane D52-ui3: ticked by default on a phone (least privilege); the Mac's card is not
+    assert.equal(await page.isChecked(tid(`rf-approve-only-${dev2}`)), true, 'Charts & notes only by default');
     await until(() => page.isEnabled(tid(`rf-pick-${dev2}-${check}`)), 2000, 'after the 1 s rule');
     await page.click(tid(`rf-pick-${dev2}-${check}`));
     await until(() => tierOf(second).then((t) => t === 'charts'), 4000, 'charts, not more than the card allowed');
@@ -900,6 +901,48 @@ try {
     } finally {
       mac.send('phonesapprove 1');
     }
+    // full access from a phone: the person unticks "Charts & notes only" first
+    const askFull = async () => {
+      await second.click(tid('rf-trust'));
+      return until(async () => {
+        const r = (await mac.info()).requests.find((x) => x.device === dev2);
+        return r && r.check;
+      }, 6000, 'the request');
+    };
+    await sleep(5200); // the device's trust bucket (2, then 1 per 5 s)
+    let c2 = await askFull();
+    await until(() => visible(page, tid(`rf-approve-only-${dev2}`)), 4000, 'the card again');
+    await page.uncheck(tid(`rf-approve-only-${dev2}`));
+    await until(() => page.isEnabled(tid(`rf-pick-${dev2}-${c2}`)), 2000, 'after the 1 s rule');
+    await page.click(tid(`rf-pick-${dev2}-${c2}`));
+    await until(() => tierOf(second).then((t) => t === 'trusted'), 4000, 'full access, unticked');
+    // core2 (macLimited on the list entry): the Mac makes it Charts & notes; asked again, the phone's card shows
+    // the cap up front and offers only the charts grant
+    mac.send(`charts ${dev2}`);
+    await until(() => tierOf(second).then((t) => t === 'charts'), 4000, 'charts at the Mac');
+    await sleep(5200);
+    c2 = await askFull();
+    await until(() => visible(page, tid(`rf-approve-capped-${dev2}`)), 4000, 'the cap on the card');
+    assert.match(await text(`rf-approve-capped-${dev2}`), /The Mac allowed this device Charts & notes only/);
+    assert.equal(await page.locator(tid(`rf-approve-only-${dev2}`)).count(), 0, 'no full-access choice');
+    const sent = [];
+    await page.exposeFunction('__d52Sent', (m) => sent.push(m)).catch(() => {});
+    await page.evaluate(() => {
+      const t = window.__remote.transport;
+      if (t.__d52Wrapped) return;
+      const orig = t.request.bind(t);
+      t.request = (m) => {
+        window.__d52Sent(m);
+        return orig(m);
+      };
+      t.__d52Wrapped = true;
+    });
+    await until(() => page.isEnabled(tid(`rf-pick-${dev2}-${c2}`)), 2000, 'after the 1 s rule');
+    await page.click(tid(`rf-pick-${dev2}-${c2}`));
+    await until(() => sent.some((m) => m.t === 'allow'), 3000, 'the answer sent');
+    assert.equal(sent.find((m) => m.t === 'allow').scope, 'charts', 'only the charts grant');
+    await until(() => text('rf-approve-msg').then((t) => /Allowed/.test(t || '')), 3000, 'allowed (charts)');
+    assert.equal(await tierOf(second), 'charts');
     await second.context().close();
   });
 

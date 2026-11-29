@@ -210,6 +210,12 @@ if(RIG_BUILD_TESTS)
     add_test(NAME unit.${suite} COMMAND rig_hostkit_tests -ts=${suite})
     set_tests_properties(unit.${suite} PROPERTIES LABELS unit)
   endforeach()
+  # lane D52-ui3: the control-plane reserve test drives 12 readers and 4 squatter threads against its own timing
+  # checks (pairing < 2 s, a reconnect with PANIC < 2.5 s): never alongside another suite (RUN_SERIAL, not a
+  # RESOURCE_LOCK: what it must not share is the CPU, not a named resource)
+  if(TEST unit.hostkit-remote-round7)
+    set_tests_properties(unit.hostkit-remote-round7 PROPERTIES RUN_SERIAL TRUE)
+  endif()
   add_executable(rig-hostkit tools/hostkit/main.cpp)
   target_include_directories(rig-hostkit PRIVATE src/hostkit)
   target_link_libraries(rig-hostkit PRIVATE rig_hostkit)

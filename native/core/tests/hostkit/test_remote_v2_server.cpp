@@ -2092,6 +2092,18 @@ TEST_SUITE("hostkit-remote-round7") {
     // the squatters: from 4 addresses, a socket with half a head every 50 ms each (the newest replaces the last)
     std::atomic<bool> stop{false};
     std::vector<std::thread> squat;
+    // lane D52-ui3: a REQUIRE thrown below (a helper's wait) unwinds through here: the squatters are stopped and
+    // joined, so it is reported as a failure, not std::terminate on a joinable thread (the "CRASHED: SIGABRT")
+    struct JoinAll {
+      std::atomic<bool> &stop;
+      std::vector<std::thread> &threads;
+      ~JoinAll() {
+        stop = true;
+        for (auto &th : threads) {
+          if (th.joinable()) th.join();
+        }
+      }
+    } joinAll{stop, squat};
     for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.5"}) {
       squat.emplace_back([&, ip] {
         int prev = -1;
