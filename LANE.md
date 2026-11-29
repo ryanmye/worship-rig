@@ -18,7 +18,7 @@ Base: origin/v2-native c4ca7442, rebased onto fa64ad9f (2026-11-29).
 - [x] gates: JS (shell-unit, native-shell, migration-1x, settings, unit, ui-v6, ui-v6-edit) via gates.mjs
 - [x] gates: native base render (scratch/n4/base.sh), g++ / clang++-20 / ASan full ctest + 117 cmp
       (scratch/n4/native-gate.sh)
-- [ ] final rebase, report
+- [x] final rebase onto bb399738 (docs-only overlap: CONTRACT_CHANGES, MAC_CHECK; both sides kept), report
 
 ## Gate results
 - JS (on the fa64ad9f rebase): shell-unit PASS; native-shell PASS 46/46; migration-1x PASS 116 (after the browser
@@ -33,4 +33,4 @@ Base: origin/v2-native c4ca7442, rebased onto fa64ad9f (2026-11-29).
 - After the final rebase onto 964ac3d6: D53 was taken by the remote lane, so this lane's decision is D54.
 
 ## Next step
-Run the gates one at a time (logs in /home/claude/scratch/n4/, gates.mjs logs in the git dir).
+Done: hand back (report below in the final message).
