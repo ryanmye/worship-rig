@@ -374,7 +374,23 @@ test('D54 (lane N4): the native Mac app adopts the block\'s pad folder only when
   const r5 = await e.ctl.applyDeviceSettings(DEV, { sameMachine: false });
   assert.ok(r5.skipped.includes('padFolder'));
   assert.equal(p5.root, null);
-  for (const x of [a, b, c, d, e]) x.ctl.dispose?.();
+  // n4-skeptic: a folder this Mac already has in Settings, or one forgotten here (DS1 touched), is never replaced:
+  // usePadFolder is not even asked, so the shell's folder and Settings' never disagree
+  const OTHER = '/Users/me/Other Pads';
+  const s6 = nativeShell({ ownDir: mk('n4own6'), electronDirs: [], platform: 'macos' });
+  const p6 = pads(s6, [PADS, OTHER]);
+  const f = await setup({ rig: s6.rig, ...elsewhere });
+  f.store.set('settings.padFolder', { kind: 'electron', path: OTHER });
+  const r6 = await f.ctl.applyDeviceSettings(DEV, { sameMachine: true });
+  assert.ok(r6.kept.includes('padFolder'), JSON.stringify(r6));
+  assert.deepEqual(p6.uses, []);
+  assert.deepEqual(plain(S(f.store).padFolder), { kind: 'electron', path: OTHER });
+  f.store.set('settings.padFolder', null); // Settings › Forget
+  const r7 = await f.ctl.applyDeviceSettings(DEV, { sameMachine: true });
+  assert.ok(!r7.applied.includes('padFolder'), JSON.stringify(r7));
+  assert.deepEqual(p6.uses, []);
+  assert.equal(S(f.store).padFolder, null);
+  for (const x of [a, b, c, d, e, f]) x.ctl.dispose?.();
 });
 
 test('a shell payload without `via` is this machine only in Electron (main.js serves just its own folder)', async () => {
