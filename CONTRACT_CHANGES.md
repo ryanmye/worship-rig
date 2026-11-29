@@ -12609,7 +12609,7 @@ when `rig.setUpdateCheck` exists, as in Electron. The iPad gets no members (it i
 
 ## N9 review fixes (n9-skeptic, native/docs/reviews/n9-skeptic.md)
 
-Rebased onto origin/v2-native 4b48bdd (N8 and D52). The four conflicts were additive; I kept both sides of each.
+Rebased onto origin/v2-native c4ca744 (N8, D52 and TOUCH3). The conflicts were additive; I kept both sides of each.
 N8's RigShellRouter frame check (rig://app main frame only) now covers N9's methods.
 - **S1, open (release workflow, not this lane): a 2.x update is seen only if the release is a non-pre-release.**
   - The 2.x check skips GitHub pre-releases, as 1.x does. release-native.yml publishes a 2.x release as a
