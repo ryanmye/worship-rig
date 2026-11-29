@@ -50,8 +50,11 @@ final class RigPads: NSObject, RigShellFeature {
     // MARK: launch
 
     /// RIG_PADS_DIR first (1.x main.js: `process.env.RIG_PADS_DIR || cfg.padsRoot`), else the saved folder.
+    /// getenv, not ProcessInfo.environment: the self-test sets RIG_PADS_DIR with setenv just before the host exists,
+    /// and getenv reads the live environment.
     func restore() {
-        if let env = ProcessInfo.processInfo.environment["RIG_PADS_DIR"], !env.isEmpty {
+        let env = getenv("RIG_PADS_DIR").map { String(cString: $0) } ?? ""
+        if !env.isEmpty {
             return apply(URL(fileURLWithPath: env, isDirectory: true).standardizedFileURL)
         }
         guard persist else { return }
