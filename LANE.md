@@ -9,11 +9,12 @@ Base: origin/v2-native bc64702b.
 - [x] the display name keeps the original script everywhere (manifest name, lists, Song bank)
 - [x] parity golden: update only the scenarios that change, explained
 - [x] tests, CONTRACT_CHANGES, docs/garageband-import.md
-- [ ] gates: exs + importer-host, unit, shell-unit, electron (boot + importer, xvfb), build-lint --no-boot
+- [x] gates: exs + importer-host 102 (95 pass, 7 opt-in skips); unit PASS 1103 pass / 33 skip; shell-unit PASS 473;
+  electron boot + importer 24 (23 pass, 1 macOS skip); build-lint --no-boot 46/46 (2 skips), sha1.mjs packaged
 - [ ] rebase onto origin/v2-native if it moved; final report
 
 ## Next
-Gates (one at a time), then rebase check, then the report.
+Rebase onto origin/v2-native, then the report.
 
 ## Findings so far
 - 1.x (probed on base): dedupe by id hid all but one same-id instrument in the scan and in a run; an import replaced
