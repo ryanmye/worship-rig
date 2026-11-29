@@ -478,3 +478,22 @@ test('native port: a duplicate combination is invalid and never reaches the shel
   assert.equal(s.keys.prevSong.state, 'invalid');
   assert.equal(asked.filter((a) => a.toLowerCase() === KEYS.nextSong.toLowerCase()).length, 1);
 });
+
+test('native port (n8-skeptic N3): one combination under two spellings is one combination', async () => {
+  const k = native.comboKey;
+  assert.equal(k('Alt+Control+Command+K'), k('Control+Alt+Command+K'));
+  assert.equal(k('Ctrl+Option+Cmd+k'), k('Control+Alt+Command+K'));
+  assert.equal(k('CmdOrCtrl+Alt+K'), k('Command+Alt+K'), 'CommandOrControl is ⌘ on the Mac');
+  assert.equal(k('Control+Alt+Enter'), k('Control+Alt+Return'));
+  assert.equal(k('Control+Alt+Esc'), k('Control+Alt+Escape'));
+  assert.notEqual(k('Control+Alt+K'), k('Control+Alt+Shift+K'));
+  assert.notEqual(k('Control+Alt+K'), k('Control+Alt+L'));
+  const asked = [];
+  const hk = native.createHotkeys({ send: () => {}, masterNow: () => 0.5,
+    apply: (accs) => { asked.push(...accs); return accs.map(() => 'ok'); } });
+  const s = plain(await hk.set({ on: true, keys: { ...KEYS, nextSong: 'Control+Alt+Command+K',
+    prevSong: 'Alt+Control+Command+K' } }));
+  assert.equal(s.keys.nextSong.state, 'ok');
+  assert.equal(s.keys.prevSong.state, 'invalid');
+  assert.deepEqual(asked.filter((a) => /K$/.test(a)), ['Control+Alt+Command+K'], 'only the first reaches the shell');
+});

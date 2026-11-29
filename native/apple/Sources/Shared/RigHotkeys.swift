@@ -30,11 +30,12 @@
 // (a reload, the crash page) everything is let go, so a page that never mirrors its settings again cannot leave keys
 // swallowed system-wide. A WebContent crash lets go at once; quitting frees them with the process.
 //
-// Lifetime (Apple forum 806387: a Carbon handler calling into a freed SwiftUI-owned object): the event handler is
-// installed once per process and never removed; it reaches the live RigHotkeys only through a static weak reference
-// and the hot key ids it hands out, so no pointer to this object is ever stored in Carbon. Main thread only, like
-// every shell feature (the RigFiles precedent: no actor annotations; the C callback hops to the main queue if it
-// ever runs elsewhere).
+// Lifetime (Apple forum 806387: a Carbon handler calling into a freed SwiftUI-owned object): the event handler (a
+// file-scope C function, rigHotkeysCarbonHandler) is installed once per process and never removed; it reaches the
+// live RigHotkeys only through a static weak reference and the hot key ids it hands out, so no pointer to this
+// object is ever stored in Carbon. Main thread only, like every shell feature (the RigFiles precedent: no actor
+// annotations; the C callback hops to the main queue if it ever runs elsewhere). The router refuses every frame but
+// rig://app's main frame (n8-skeptic S1, RigShellRouter.allowed).
 #if os(macOS)
 import AppKit
 import Carbon.HIToolbox
@@ -89,45 +90,65 @@ final class RigHotkeys: NSObject, RigShellFeature {
 
     func handle(_ m: String, _ body: [String: Any], reply: @escaping (Any?, String?) -> Void) {
         guard m == "hotkeysApply" else { return reply(["error": "unknown method \(m)"], nil) }
+        // n8-skeptic N1: a malformed swap lets go of the old one too, so nothing stays taken while the page (which
+        // reads an error as "every candidate invalid, none held") thinks it is gone
+        let bad: [String: Any] = ["error": "expected a list of accelerators", "held": 0]
         guard let list = body["accs"] as? [Any], list.count <= Self.maxCount else {
-            return reply(["error": "expected a list of accelerators"], nil)
+            releaseAll()
+            return reply(bad, nil)
         }
         var accs: [String] = []
         for x in list {
             guard let s = x as? String, s.count <= Self.maxLength else {
-                return reply(["error": "expected a list of accelerators"], nil)
+                releaseAll()
+                return reply(bad, nil)
             }
             accs.append(s)
         }
         let doc: String? = (body["doc"] as? String).flatMap { $0.count <= 64 ? $0 : nil }
         let result = apply(accs, doc: doc)
+        if let err = result.error { return reply(["error": err, "held": held.count], nil) }
         let out: [String: Any] = ["states": result.states, "codes": result.codes, "held": held.count]
         reply(out, nil)
     }
 
-    /// Replace every hot key we hold by `accs` (in order; a repeat of one already held this swap gets Carbon's own
-    /// answer). The page decides off / none / paused / R-4 itself; this checks the shape and R-4 again (it never
-    /// trusts the page: a plain `A` must not become a system-wide key).
-    func apply(_ accs: [String], doc: String?) -> (states: [String], codes: [Int]) {
+    /// Replace every hot key we hold by `accs` (in order). The page decides off / none / paused / R-4 itself; this
+    /// checks the shape and R-4 again (it never trusts the page: a plain `A` must not become a system-wide key).
+    /// A combination already in this swap under another spelling (`Alt+Control+…` and `Control+Alt+…`) is `invalid`
+    /// without asking Carbon (n8-skeptic N3: 1.x's one combination, one action; Carbon would answer `taken`, "another
+    /// app", or let one press fire twice). `error`: the handler could not be installed (n8-skeptic N2): then nothing is
+    /// registered, since a key registered without it would be swallowed system-wide and do nothing.
+    func apply(_ accs: [String], doc: String?) -> (states: [String], codes: [Int], error: String?) {
         releaseAll()
         owner = doc
-        if !accs.isEmpty {
-            Self.installHandler()
-            Self.active = self
+        if accs.isEmpty { return ([], [], nil) }
+        guard Self.installHandler() else {
+            return ([], [], "the hot key handler is not installed (InstallEventHandler \(Self.handlerStatus))")
         }
+        Self.active = self
         var states: [String] = []
         var codes: [Int] = []
+        var seen: [Combo] = []
         for acc in accs {
-            guard let combo = Self.parse(acc) else {
+            guard let combo = Self.parse(acc), !seen.contains(combo) else {
                 states.append("invalid")
                 codes.append(0)
                 continue
             }
+            seen.append(combo)
             let r: (state: String, status: OSStatus) = register(acc, combo)
             states.append(r.state)
             codes.append(Int(r.status))
         }
-        return (states, codes)
+        return (states, codes, nil)
+    }
+
+    /// Self-test only (`hotkeys-exists`): register `acc` on top of what is held, past the swap's own repeat check, so
+    /// Carbon answers a repeat itself. The state, or nil when it does not parse.
+    func registerRawForTest(_ acc: String) -> (state: String, status: Int)? {
+        guard Self.installHandler(), let combo = Self.parse(acc) else { return nil }
+        let r: (state: String, status: OSStatus) = register(acc, combo)
+        return (r.state, Int(r.status))
     }
 
     private func register(_ acc: String, _ combo: Combo) -> (state: String, status: OSStatus) {
@@ -156,10 +177,25 @@ final class RigHotkeys: NSObject, RigShellFeature {
     /// RigHost.pageDidCommit: keep the registrations only if the committed document is the one that made them (its
     /// swap can arrive before the commit callback; NMA review O5's note on didCommit ordering).
     func pageCommitted() {
+        checkOwner(retry: true)
+    }
+
+    /// Release only on an answer that is not the owner's token (null: no shell, the crash page). n8-skeptic N4: a
+    /// failed call (a second navigation, an interrupted load) says nothing about the document: asked once more, then
+    /// the keys are kept; the page's next swap replaces them anyway.
+    private func checkOwner(retry: Bool) {
         guard !held.isEmpty else { return }
         guard let wv = host?.webView else { return releaseAll() }
-        wv.evaluateJavaScript("(window.__rigShell && window.__rigShell.hotkeysDoc) || null") { [weak self] r, _ in
+        wv.evaluateJavaScript("(window.__rigShell && window.__rigShell.hotkeysDoc) || null") { [weak self] r, error in
             guard let self else { return }
+            if error != nil {
+                if retry {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                        self?.checkOwner(retry: false)
+                    }
+                }
+                return
+            }
             let doc: String? = r as? String
             if doc == nil || doc != self.owner { self.releaseAll() }
         }
@@ -172,24 +208,28 @@ final class RigHotkeys: NSObject, RigShellFeature {
 
     // MARK: presses
 
-    private static let carbonHandler: EventHandlerUPP = { _, event, _ in
-        return RigHotkeys.handleCarbon(event)
-    }
+    /// The last InstallEventHandler status (0 once installed).
+    private static var handlerStatus: Int = 0
 
-    private static func installHandler() {
-        guard !handlerInstalled else { return }
+    /// Installs the process-wide handler once (rigHotkeysCarbonHandler, file scope). @returns whether it is installed.
+    private static func installHandler() -> Bool {
+        if handlerInstalled { return true }
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        let st: OSStatus = InstallEventHandler(GetEventDispatcherTarget(), carbonHandler, 1, &spec, nil, &handlerRef)
+        let st: OSStatus = InstallEventHandler(GetEventDispatcherTarget(), rigHotkeysCarbonHandler, 1, &spec, nil,
+                                               &handlerRef)
+        handlerStatus = Int(st)
         handlerInstalled = st == OSStatus(noErr)
         if !handlerInstalled { NSLog("rig hotkeys: InstallEventHandler failed: %ld", Int(st)) }
+        return handlerInstalled
     }
 
-    private static func handleCarbon(_ event: EventRef?) -> OSStatus {
+    /// The handler's body (rigHotkeysCarbonHandler calls it; fileprivate for that).
+    fileprivate static func handleCarbon(_ event: EventRef?) -> OSStatus {
         guard let event else { return OSStatus(eventNotHandledErr) }
         var hk = EventHotKeyID()
+        let size = ByteCount(MemoryLayout<EventHotKeyID>.size)
         let st: OSStatus = GetEventParameter(event, EventParamName(kEventParamDirectObject),
-                                             EventParamType(typeEventHotKeyID), nil,
-                                             MemoryLayout<EventHotKeyID>.size, nil, &hk)
+                                             EventParamType(typeEventHotKeyID), nil, size, nil, &hk)
         guard st == OSStatus(noErr), hk.signature == signature else { return OSStatus(eventNotHandledErr) }
         let id: UInt32 = hk.id
         if Thread.isMainThread {
@@ -296,14 +336,17 @@ final class RigHotkeys: NSObject, RigShellFeature {
     /// Fixed parse cases (the self-test's `hotkeys` step): the failures, or [] when every case holds.
     static func parseFailures() -> [String] {
         let cos: UInt32 = control | option | command
+        let cosh: UInt32 = control | option | shift
+        let co: UInt32 = command | option
+        let cc: UInt32 = control | command
         let cases: [(String, Combo?)] = [
             ("Control+Alt+Command+]", Combo(keyCode: UInt32(kVK_ANSI_RightBracket), modifiers: cos)),
             ("Control+Alt+Command+-", Combo(keyCode: UInt32(kVK_ANSI_Minus), modifiers: cos)),
             ("Ctrl+Option+Cmd+P", Combo(keyCode: UInt32(kVK_ANSI_P), modifiers: cos)),
-            ("control+alt+shift+f9", Combo(keyCode: UInt32(kVK_F9), modifiers: control | option | shift)),
+            ("control+alt+shift+f9", Combo(keyCode: UInt32(kVK_F9), modifiers: cosh)),
             ("F13", Combo(keyCode: UInt32(kVK_F13), modifiers: 0)),
-            ("CmdOrCtrl+Alt+Right", Combo(keyCode: UInt32(kVK_RightArrow), modifiers: command | option)),
-            ("Control+Command+\\", Combo(keyCode: UInt32(kVK_ANSI_Backslash), modifiers: control | command)),
+            ("CmdOrCtrl+Alt+Right", Combo(keyCode: UInt32(kVK_RightArrow), modifiers: co)),
+            ("Control+Command+\\", Combo(keyCode: UInt32(kVK_ANSI_Backslash), modifiers: cc)),
             ("A", nil), ("Shift+Command+A", nil), ("Control+Alt+Banana", nil), ("Command+Cmd+Q", nil),
             ("Control+Alt+Command+", nil), ("Control+A+Alt", nil), ("F21", nil), ("Control+Alt+Plus", nil),
             ("Control+Alt+Command+ü", nil), ("", nil),
@@ -335,5 +378,13 @@ final class RigHotkeys: NSObject, RigShellFeature {
         up.post(tap: .cghidEventTap)
         return true
     }
+}
+
+/// The Carbon kEventHotKeyPressed handler: a file-scope function with the C signature (soffes/HotKey's form, so no
+/// closure has to become a @convention(c) pointer). It is installed with no context pointer:
+/// RigHotkeys.handleCarbon reaches the live object through its static weak reference only.
+private func rigHotkeysCarbonHandler(_ next: EventHandlerCallRef?, _ event: EventRef?,
+                                     _ context: UnsafeMutableRawPointer?) -> OSStatus {
+    return RigHotkeys.handleCarbon(event)
 }
 #endif

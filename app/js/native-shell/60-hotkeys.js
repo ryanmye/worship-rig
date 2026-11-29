@@ -49,6 +49,13 @@
     super: 'Command', meta: 'Command', commandorcontrol: 'CommandOrControl', cmdorctrl: 'CommandOrControl',
   };
   var STATES = { ok: true, taken: true, invalid: true };
+  // n8-skeptic N3: the combination a spelling names (RigHotkeys.parse's modifier and key aliases), so
+  // `Alt+Control+Command+K` and `Ctrl+Option+Cmd+k` are one combination, never sent to the shell twice
+  var MOD_CANON = {
+    control: 'control', ctrl: 'control', alt: 'alt', option: 'alt', shift: 'shift', command: 'command',
+    cmd: 'command', super: 'command', meta: 'command', commandorcontrol: 'command', cmdorctrl: 'command',
+  };
+  var KEY_ALIAS = { enter: 'return', esc: 'escape' };
   var has = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); };
   var isObj = function (v) { return !!v && typeof v === 'object' && !Array.isArray(v); };
 
@@ -68,6 +75,16 @@
       }
     });
     return n >= 2;
+  }
+
+  /** The combination behind an accelerator, as a string: sorted modifiers, then the key (aliases resolved). */
+  function comboKey(acc) {
+    var parts = acc.split('+').map(function (p) { return p.trim().toLowerCase(); });
+    var key = parts[parts.length - 1];
+    if (has(KEY_ALIAS, key)) key = KEY_ALIAS[key];
+    var mods = {};
+    parts.slice(0, -1).forEach(function (m) { mods[has(MOD_CANON, m) ? MOD_CANON[m] : '?' + m] = true; });
+    return Object.keys(mods).sort().concat([key]).join('+');
   }
 
   /** One master step in dB from the current linear master (0..2), 4 decimals. */
@@ -178,9 +195,9 @@
         else if (!acc) states[id] = 'none';
         else if (paused) states[id] = 'paused';
         else if (!isStrongAccelerator(acc)) states[id] = 'invalid'; // never reaches the shell
-        else if (seen[acc.toLowerCase()]) states[id] = 'invalid'; // 1.x: one combination, one action
+        else if (seen[comboKey(acc)]) states[id] = 'invalid'; // 1.x: one combination, one action (N3)
         else {
-          seen[acc.toLowerCase()] = true;
+          seen[comboKey(acc)] = true;
           want.push(acc);
           ids.push(id);
         }
@@ -273,6 +290,7 @@
     MASTER_PENDING_MS: MASTER_PENDING_MS, HOTKEY_TEST_SAFETY_MS: HOTKEY_TEST_SAFETY_MS, ACC_RE: ACC_RE,
     STRONG_MODS: STRONG_MODS, isStrongAccelerator: isStrongAccelerator, masterStep: masterStep,
     sanitizeHotkeyConfig: sanitizeHotkeyConfig, hotkeyCommand: hotkeyCommand, createHotkeys: createHotkeys,
+    comboKey: comboKey,
   };
 
   // ---- window.rig over RigHotkeys

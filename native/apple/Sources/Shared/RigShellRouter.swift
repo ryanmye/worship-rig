@@ -30,8 +30,19 @@ final class RigShellRouter: NSObject, WKScriptMessageHandlerWithReply {
         }
     }
 
+    /// n8-skeptic S1: the message handler is exposed to every frame of the page world, but window.rig is injected
+    /// into the main frame only (forMainFrameOnly), and the only main-frame document that calls it is rig://app. A
+    /// subframe (blob: / data: / about:blank) or another main-frame document (the crash page) gets nothing: the same
+    /// check as the popover's RigMiniRouter (n7-skeptic N9), for every method.
+    static func allowed(_ frame: WKFrameInfo) -> Bool {
+        guard frame.isMainFrame else { return false }
+        let origin: WKSecurityOrigin = frame.securityOrigin
+        return origin.protocol == RigSchemeHandler.scheme && origin.host == RigSchemeHandler.host
+    }
+
     func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
+        guard Self.allowed(message.frameInfo) else { return replyHandler(nil, "not allowed") }
         guard let body = message.body as? [String: Any], let m = body["m"] as? String else {
             return replyHandler(nil, "bad message")
         }

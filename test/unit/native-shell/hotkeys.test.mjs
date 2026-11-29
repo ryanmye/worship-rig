@@ -342,6 +342,41 @@ test('Swift: one method, the swap\'s reply shape, the press path, the document c
     assert.match(mac, /- sdk: Carbon\.framework/);
   });
 
+test('n8-skeptic S1: the main router answers only rig://app\'s main frame, before any method runs', () => {
+  const router = swift('RigShellRouter.swift');
+  const allowed = /static func allowed\(_ frame: WKFrameInfo\) -> Bool \{([\s\S]*?)\n {4}\}/.exec(router);
+  assert.ok(allowed, 'RigShellRouter.allowed');
+  assert.match(allowed[1], /guard frame\.isMainFrame else \{ return false \}/);
+  assert.match(allowed[1], /origin\.protocol == RigSchemeHandler\.scheme && origin\.host == RigSchemeHandler\.host/);
+  const handler = /func userContentController\([\s\S]*?\n {4}\}/.exec(router)[0];
+  const guardAt = handler
+    .indexOf('guard Self.allowed(message.frameInfo) else { return replyHandler(nil, "not allowed") }');
+  assert.ok(guardAt > 0, 'the guard');
+  assert.ok(guardAt < handler.indexOf('feature.handle('), 'before any feature sees the message');
+  // the popover's router keeps its own (n7-skeptic N9)
+  assert.match(swift('RigMenuBar.swift'), /message\.frameInfo\.isMainFrame,/);
+});
+
+test('n8-skeptic N1–N4: a bad swap lets go; no handler, no keys; one combination once; a failed check asks again',
+  () => {
+    const handle = /func handle\(_ m: String[\s\S]*?\n {4}\}/.exec(RH)[0];
+    assert.equal((handle.match(/releaseAll\(\)\n\s*return reply\(bad, nil\)/g) || []).length, 2, 'N1: both refusals');
+    assert.match(handle, /if let err = result\.error \{ return reply\(\["error": err/);
+    const apply = /func apply\(_ accs: \[String\][\s\S]*?\n {4}\}/.exec(RH)[0];
+    assert.match(apply, /guard Self\.installHandler\(\) else \{\s*return \(\[\], \[\], "the hot key handler/, 'N2');
+    assert.ok(apply.indexOf('installHandler()') < apply.indexOf('register(acc, combo)'));
+    assert.match(apply, /guard let combo = Self\.parse\(acc\), !seen\.contains\(combo\) else/, 'N3');
+    const check = /private func checkOwner\(retry: Bool\) \{[\s\S]*?\n {4}\}/.exec(RH)[0];
+    assert.match(check, /if error != nil \{\s*if retry \{[\s\S]*?checkOwner\(retry: false\)[\s\S]*?return\s*\}/, 'N4');
+    // the compile fallbacks taken up front (n8-skeptic risks 1, 2, 4)
+    assert.match(RH, /\nprivate func rigHotkeysCarbonHandler\(_ next: EventHandlerCallRef\?, _ event: EventRef\?,/);
+    assert.match(RH, /InstallEventHandler\(GetEventDispatcherTarget\(\), rigHotkeysCarbonHandler, 1, &spec, nil,/);
+    assert.match(RH, /ByteCount\(MemoryLayout<EventHotKeyID>\.size\)/);
+    assert.ok(!/EventHandlerUPP = \{/.test(RH), 'no closure literal as the C pointer');
+    const cases = /let cases: \[\(String, Combo\?\)\] = \[([\s\S]*?)\n {8}\]/.exec(RH)[1];
+    assert.ok(!/\|/.test(cases), 'no | expressions inside the table');
+  });
+
 test('R-4 keeps the app\'s own menu shortcuts out of reach: none of RigMenus\' keys is a strong accelerator', () => {
   const menus = swift('RigMenus.swift');
   const items = [...menus.matchAll(/RigMenuItem\(id: "(\w+)", title: "[^"]*", key: "(.)", mods: \[([^\]]*)\]/g)];
