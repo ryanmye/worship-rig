@@ -116,7 +116,9 @@ final class RigPads: NSObject, RigShellFeature {
     #if os(macOS)
     /// D11 (D54): adopt `path` when it is a folder on this Mac (absolute paths only); saved like a chosen one.
     private func use(_ path: String) -> [String: Any] {
-        guard path.hasPrefix("/") else { return ["error": "not allowed"] }
+        // n4-skeptic: the block's path is only checked as a non-empty string (store.js validDeviceSetting); no NUL
+        // (the C strings below would cut it, and Foundation may refuse it) and no longer than macOS's PATH_MAX
+        guard path.hasPrefix("/"), !path.contains("\0"), path.utf8.count < 1024 else { return ["error": "not allowed"] }
         let url = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else {
