@@ -161,9 +161,12 @@ export function acceleratorError(acc) {
   return null;
 }
 
+// n8-skeptic N8: no NumpadEnter. `Return` is the main Return key's position (Carbon kVK_Return, Electron the same), so
+// a combination recorded on keypad Enter was saved as one keypad Enter never fires; the recorder now ignores keypad
+// Enter (it keeps waiting, as for a modifier alone).
 const CODE_KEYS = Object.freeze({
   ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', Space: 'Space', Tab: 'Tab',
-  Backspace: 'Backspace', Delete: 'Delete', Insert: 'Insert', Enter: 'Return', NumpadEnter: 'Return', Home: 'Home',
+  Backspace: 'Backspace', Delete: 'Delete', Insert: 'Insert', Enter: 'Return', Home: 'Home',
   End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', Escape: 'Escape', Minus: '-', Equal: '=', BracketLeft: '[',
   BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backquote: '`',
 });
