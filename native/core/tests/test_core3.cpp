@@ -50,7 +50,9 @@ constexpr double kMaxGapMs = kSanitized ? 250.0 : 50.0;
 constexpr double kLongGapMs = kSanitized ? 250.0 : 100.0;
 /** An answer time (post → reply), not a tick gap: a reply waits for the next 30 Hz tick (33 ms), so 50 ms left
  *  ~17 ms for a macos-15 runner (591775f's run: line 332 failed there after KBD2). These checks guard against an
- *  inline build (≥ 600 ms for these songs), so kLongGapMs keeps them 6 x below that. */
+ *  inline build or a stalled supersede: 10 organs take 0.7-0.8 s on the Linux box but ~190 ms on macos-15 (kbd2's
+ *  CI log), so kLongGapMs is ~2 x below that there. kbd3-skeptic mutations: adoption off / an inline build fail
+ *  :336 at 788 / 697 ms, a 150 ms stall per supersede fails the other four (151-154 ms). */
 constexpr double kAnswerMs = kLongGapMs;
 
 /** An idle box: the loop's own largest gap is one 30 Hz tick (33 ms) plus scheduling jitter (37 ms on this box). */
