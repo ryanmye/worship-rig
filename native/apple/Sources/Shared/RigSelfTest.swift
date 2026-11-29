@@ -29,6 +29,12 @@
 //              manifest at RigPaths.userSamplesManifest, rig_set_paths, then reloadManifests): 1 instrument, no
 //              errors, listed as user:n2-selftest-keys, and the core decodes its sample once slot 0 uses it.
 //              "samples-note" (not required): C4 on it peaks > -100 dBFS and 3 dB over the floor before it
+//   pads       (lane N4) My Pads: generated WAVs named by key under <temp>/Pads Ü (`RigSelfTestPads`, written before
+//              the host exists, with RIG_PADS_DIR set to it: RigPads.restore's launch path), a .txt and a link out of the
+//              folder beside them: getInfo().padsRoot is that folder, rig.listPads() lists the 4 pad files (not the
+//              .txt, not the link) and the controller's start-up attach matched 3 (Ambience has no key), the bridge's
+//              drone files say so too, and a Rescan (controller.reloadPads) gives the same. "pads-note" (not
+//              required): drone files mode in C sounds on the null output (peak > -100 dBFS)
 //   files      (lane N3, B2) with a recording running: rig.saveText and an <a download> blob: click both write the
 //              exact bytes into <temp>/Saves (RigFiles.saveDir: no panel); a plain blob: page load is cancelled; no
 //              main-frame commit, the same URL, the recording still running ("files-recording" is required only
@@ -367,6 +373,41 @@ enum RigSelfTestScripts {
     out.slot0 = store.currentSong().patch.slots[0].instrument.id;
     out.ms = Date.now() - t0;
     return JSON.stringify(out);
+    """#
+
+    /// callAsyncJavaScript body, arguments `phase`, `timeoutMs` (lane N4). phase 'check': getInfo().padsRoot,
+    /// rig.listPads(), the controller's last 'pads' info (the start-up attach), the bridge's drone files, then a Rescan
+    /// (controller.reloadPads). phase 'play': the current song's drone in files mode, key C, every slot at gain 0;
+    /// 'stop': its drone off again (the later steps measure their own sound).
+    /// Returns a JSON string.
+    static let padsProbe = #"""
+    const rig = window.__rig || {};
+    const { controller, store, engine } = rig;
+    const shell = window.rig;
+    if (!controller || !store || !engine || !shell || typeof shell.listPads !== 'function') {
+      return JSON.stringify({ error: 'no __rig.controller / store / engine, or no rig.listPads' });
+    }
+    if (phase === 'play' || phase === 'stop') {
+      const song = store.currentSong();
+      if (phase === 'play') {
+        song.patch.slots.forEach((sl, i) => { if (sl) store.set(`songs.${song.id}.patch.slots.${i}.gain`, 0); });
+        store.set(`songs.${song.id}.hearIn`, 0);
+        store.set(`songs.${song.id}.minor`, false);
+      }
+      store.set(`songs.${song.id}.drone.mode`, phase === 'play' ? 'files' : 'off');
+      return JSON.stringify({ mode: store.currentSong().drone.mode });
+    }
+    const t0 = Date.now();
+    const info = await shell.getInfo();
+    const list = await shell.listPads();
+    const files = () => [...((engine.drone && engine.drone.files) || new Map()).values()].map((f) => f.name).sort();
+    const atStart = files();
+    const r = await Promise.race([controller.reloadPads(),
+      new Promise((ok) => setTimeout(() => ok(null), timeoutMs))]);
+    return JSON.stringify({
+      padsRoot: info && info.padsRoot, listed: Array.isArray(list) ? list.map((x) => x.path) : list,
+      atStart, rescan: r, afterRescan: files(), ms: Date.now() - t0,
+    });
     """#
 
     /// callAsyncJavaScript body, argument `timeoutMs`: waits for main.js's `__rig.ready` (controller.start: audio
@@ -1148,6 +1189,10 @@ final class RigSelfTestRunner {
             FileHandle.standardError.write(Data("selftest: page \(line)\n".utf8))
         }
 
+        // lane N4: the pad folder exists before the host does, and RIG_PADS_DIR points at it (RigPads.restore at
+        // launch, as 1.x main.js read it); never Ryan's saved folder (RigPads.persist is false here)
+        if let pads = RigSelfTestPads.write(under: tmp) { setenv("RIG_PADS_DIR", pads.path, 1) }
+
         let t = Date()
         host = RigHost(selfTest: hooks) // creates the engine and starts loading rig://app/index.html
         report.check("engine", host.engine != nil, ms: ms(since: t),
@@ -1453,12 +1498,12 @@ final class RigSelfTestRunner {
     /// scan, manifest and rig_set_paths), the picker lists it, the core decodes it, and a note on it sounds.
     private func stepSamples() {
         let t = Date()
-        guard let root = RigPaths.userSampleRoots.first else { return stepFiles() }
+        guard let root = RigPaths.userSampleRoots.first else { return stepPads() }
         js(RigSelfTestScripts.samplesProbe, ["phase": "export", "timeoutMs": 10000]) { [self] d, err in
             guard let files = d?["files"] as? [String: String] else {
                 let why = err ?? String(describing: d ?? [:])
                 report.check("samples", false, ms: ms(since: t), "export probe failed: \(why)")
-                return stepFiles()
+                return stepPads()
             }
             do {
                 for (rel, b64) in files {
@@ -1470,7 +1515,7 @@ final class RigSelfTestRunner {
             } catch {
                 report.check("samples", false, ms: ms(since: t),
                              "could not write the pack under \(root.path): \(error.localizedDescription)")
-                return stepFiles()
+                return stepPads()
             }
             js(RigSelfTestScripts.samplesProbe, ["phase": "check", "timeoutMs": 15000]) { [self] d, err in
                 let probe: [String: Any] = d ?? ["error": err ?? "?"]
@@ -1488,7 +1533,7 @@ final class RigSelfTestRunner {
                              "rescan: \(count) instrument(s), reloaded \(reloaded), \(errs.count) error(s); listed "
                              + "\(listed) (group \(group)), decoded by the core \(decoded), "
                              + "manifest written \(written)")
-                guard decoded else { return stepFiles() }
+                guard decoded else { return stepPads() }
                 // the note: a baseline first (the song's drone or a tail may sound), then C4 on the new sampler
                 _ = host.nullSinkPeak(reset: true)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in
@@ -1508,7 +1553,54 @@ final class RigSelfTestRunner {
                         report.check("samples-note", louder, required: false, ms: 1000,
                                      "C4 on user:n2-selftest-keys: peak \(String(format: "%.1f", db)) dBFS over a "
                                      + "\(String(format: "%.1f", floorDb)) dBFS floor")
-                        stepFiles()
+                        stepPads()
+                    }
+                }
+            }
+        }
+    }
+
+    /// Lane N4: My Pads. The folder RigSelfTestPads wrote and handed over through RIG_PADS_DIR (RigPads.restore):
+    /// getInfo, listPads, the start-up attach and a Rescan; then (not required) the C pad in files mode sounds.
+    private func stepPads() {
+        let t = Date()
+        guard let dir = RigSelfTestPads.dir else {
+            report.check("pads", false, ms: 0, "the generated pad folder could not be written")
+            return stepFiles()
+        }
+        js(RigSelfTestScripts.padsProbe, ["phase": "check", "timeoutMs": 8000]) { [self] d, err in
+            let probe: [String: Any] = d ?? ["error": err ?? "?"]
+            report.set("pads", ["dir": dir.path, "probe": probe] as [String: Any])
+            let listed = d?["listed"] as? [String] ?? []
+            let atStart = d?["atStart"] as? [String] ?? []
+            let after = d?["afterRescan"] as? [String] ?? []
+            let rescan = d?["rescan"] as? [String: Any]
+            let count = (rescan?["count"] as? NSNumber)?.intValue ?? -1
+            let total = (rescan?["total"] as? NSNumber)?.intValue ?? -1
+            let root = d?["padsRoot"] as? String ?? "?"
+            let rootOk: Bool = root == dir.path
+            let listOk: Bool = listed == RigSelfTestPads.listed
+            let attachOk: Bool = atStart == RigSelfTestPads.matched && after == RigSelfTestPads.matched
+            let ok: Bool = rootOk && listOk && attachOk && count == 3 && total == 4
+            report.check("pads", ok, ms: ms(since: t),
+                         "padsRoot \(rootOk ? "is the folder" : root); listPads \(listed.count) file(s) "
+                         + "\(listOk ? "as expected" : listed.joined(separator: ", ")); attached at start "
+                         + "\(atStart.count), after Rescan \(after.count) (\(count) of \(total) matched)")
+            guard ok else { return stepFiles() }
+            js(RigSelfTestScripts.padsProbe, ["phase": "play", "timeoutMs": 2000]) { [self] _, _ in
+                _ = host.nullSinkPeak(reset: true)
+                // the drone's fade in (song default) is about 1.5 s; read the second after it
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [self] in
+                    _ = host.nullSinkPeak(reset: true)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
+                        let peak = host.nullSinkPeak(reset: false)
+                        let db: Double = peak.isFinite && peak > 0 ? 20 * log10(Double(peak)) : -200
+                        report.set("padsNote", ["peakDb": (db * 10).rounded() / 10] as [String: Any])
+                        report.check("pads-note", db > -100, required: false, ms: 2100,
+                                     "drone files mode in C (C pad.wav): peak \(String(format: "%.1f", db)) dBFS")
+                        js(RigSelfTestScripts.padsProbe, ["phase": "stop", "timeoutMs": 2000]) { [self] _, _ in
+                            stepFiles()
+                        }
                     }
                 }
             }
@@ -3054,3 +3146,56 @@ final class RigSelfTestRunner {
     }
 }
 #endif
+
+/// Lane N4: the self-test's pad folder: generated 16-bit WAVs named by key (no audio is ever committed), with a space
+/// and a non-ASCII letter in the folder names, beside a .txt and a link that leaves the folder (neither is listed).
+enum RigSelfTestPads {
+    /// The folder, once `write` succeeded (main thread).
+    static private(set) var dir: URL?
+    /// What rig.listPads must answer (`path`s, server.js walkPads order) and the names the controller attaches.
+    static let listed = ["Ambience.wav", "C pad.wav", "F# warm.wav", "Minor Ü/Am pad Ü.wav"]
+    static let matched = ["Am pad Ü.wav", "C pad.wav", "F# warm.wav"]
+
+    static func write(under root: URL) -> URL? {
+        let fm = FileManager.default
+        let d = root.appendingPathComponent("Pads Ü", isDirectory: true)
+        let outside = root.appendingPathComponent("Not pads", isDirectory: true)
+        do {
+            try fm.createDirectory(at: d.appendingPathComponent("Minor Ü", isDirectory: true),
+                                   withIntermediateDirectories: true)
+            try fm.createDirectory(at: outside, withIntermediateDirectories: true)
+            try sine(261.63).write(to: d.appendingPathComponent("C pad.wav"))
+            try sine(185.0).write(to: d.appendingPathComponent("F# warm.wav"))
+            try sine(220.0).write(to: d.appendingPathComponent("Minor Ü/Am pad Ü.wav"))
+            try sine(110.0).write(to: d.appendingPathComponent("Ambience.wav")) // no key in the name
+            try Data("not a pad".utf8).write(to: d.appendingPathComponent("notes.txt"))
+            let far = outside.appendingPathComponent("G pad.wav")
+            try sine(196.0).write(to: far)
+            try fm.createSymbolicLink(at: d.appendingPathComponent("G pad.wav"), withDestinationURL: far)
+        } catch {
+            FileHandle.standardError.write(Data("selftest: could not write the pad folder: \(error)\n".utf8))
+            return nil
+        }
+        dir = d
+        return d
+    }
+
+    /// 1.5 s of a 16-bit mono 48 kHz sine at half scale, as a WAV file.
+    static func sine(_ hz: Double) -> Data {
+        let rate = 48000
+        let n = rate * 3 / 2
+        var d = Data()
+        func u32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+        func u16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+        d.append(contentsOf: Array("RIFF".utf8)); u32(UInt32(36 + n * 2))
+        d.append(contentsOf: Array("WAVEfmt ".utf8)); u32(16); u16(1); u16(1); u32(UInt32(rate)); u32(UInt32(rate * 2))
+        u16(2); u16(16)
+        d.append(contentsOf: Array("data".utf8)); u32(UInt32(n * 2))
+        let w = 2 * Double.pi * hz / Double(rate)
+        for i in 0..<n {
+            let x = Int16((16000 * sin(w * Double(i))).rounded())
+            u16(UInt16(bitPattern: x))
+        }
+        return d
+    }
+}

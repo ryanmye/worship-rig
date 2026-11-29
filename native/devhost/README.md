@@ -57,8 +57,12 @@ native/core/build-t09/rig-devhost --backend null --port 0         # headless (CI
   rescans, rewrites the file, calls `rig_set_paths` and answers the manifest; the page's following
   `get instruments {reload}` lists the new `user:` samplers. End to end: `RIG_DEVHOST=<bin> node --test
   test/unit/hostkit/samples-devhost.test.mjs`.
-  No pads folder, no MIDI ports, no AAC decode (`decode_file` NULL: the core reads WAV and MP3 itself, so a My
-  Samples pack in m4a plays only in the Apple app, through its host decoder): those ops answer `unsupported`.
+  A pad folder only with `--pads DIR` (lane N4: the core's `pads_dir` at launch, as `RIG_PADS_DIR` in the Mac
+  app; `/__devhost/pads/list` is `rig_hostkit_list_pads(DIR)` and `/__devhost/pads/choose` what the folder panel
+  answers, for a page that injects `app/js/native-shell/55-pads.js` over a fake rigShell; end to end:
+  `test/unit/hostkit/pads-devhost.test.mjs`). No MIDI ports, no AAC decode (`decode_file` NULL: the core reads WAV
+  and MP3 itself, so a My Samples pack in m4a plays only in the Apple app, through its host decoder): those ops
+  answer `unsupported`.
 - `/__rig/ws`: the BRIDGE v1 link. Upgrades from a browser page on another site are refused with 403 (any site may
   open `ws://127.0.0.1`): allowed are no `Origin` (Node, tests), loopback origins on any port, and the request's own
   `Host` when it is an IP literal (`--bind 0.0.0.0`). **The newest page wins**: a second page (reload, another tab)

@@ -58,6 +58,12 @@ Devhost::Devhost(DevhostOptions o) : o_(std::move(o)) {
     rootsJson_ += (rootsJson_.size() > 1 ? "," : "") + quote(ec ? r : abs);
   }
   rootsJson_ += "]";
+  if (!o_.padsDir.empty()) {
+    std::error_code ec;
+    const std::string abs = std::filesystem::absolute(o_.padsDir, ec).lexically_normal().string();
+    padsDir_ = ec ? o_.padsDir : abs;
+    while (padsDir_.size() > 1 && padsDir_.back() == '/') padsDir_.pop_back();
+  }
   if (!o_.userSamples.empty()) {
     std::error_code ec;
     manifestDir_ = (std::filesystem::temp_directory_path(ec) / ("rig-devhost-" + std::to_string(::getpid()))).string();
@@ -112,6 +118,8 @@ bool Devhost::open(std::string *err) {
     }
     cfg.user_manifest = manifestPath_.c_str();
   }
+  // lane N4, as RigPads.restore with RIG_PADS_DIR: the core opens <pads_dir>/<path> for the page's drone files
+  if (!padsDir_.empty()) cfg.pads_dir = padsDir_.c_str();
   cfg.host = audio_->vtable();
   rig_status st = RIG_OK;
   engine_ = rig_create(&cfg, &st);
@@ -226,6 +234,22 @@ HttpResponse Devhost::route(const HttpRequest &r) const {
   }
   if (p.rfind("/api/user-samples", 0) == 0) return json(200, R"({"instruments":[]})");
   if (p == "/api/pads") return json(200, R"({"files":[]})");
+  // lane N4: RigPads in miniature, for a page that injects app/js/native-shell/55-pads.js over a fake rigShell
+  // (test/unit/hostkit/pads-devhost.test.mjs): the listing is rig_hostkit_list_pads, as the Mac app's
+  if (p == "/__devhost/pads/list") {
+    char *body = rig_hostkit_list_pads(padsDir_.c_str());
+    if (!body) return json(500, R"({"error":"out of memory"})");
+    HttpResponse res = json(200, body);
+    rig_hostkit_free(body);
+    return res;
+  }
+  if (p == "/__devhost/pads/choose") {  // the folder panel always answers the --pads folder
+    if (padsDir_.empty()) return json(200, R"({"canceled":true})");
+    if (engine_) rig_set_paths(engine_, nullptr, padsDir_.c_str());
+    const std::size_t slash = padsDir_.rfind('/');
+    return json(200, R"({"path":)" + quote(padsDir_) + R"(,"name":)" +
+                         quote(slash == std::string::npos ? padsDir_ : padsDir_.substr(slash + 1)) + "}");
+  }
   if (p == "/api/heartbeat" || p == "/favicon.ico") {
     HttpResponse res;
     res.code = 204;

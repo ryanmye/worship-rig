@@ -35,6 +35,9 @@ void usage() {
       "  --no-patch-main     serve js/main.js unchanged\n"
       "  --user-samples DIR  a My Samples folder: its sample packs play, its patch packs fill the Song bank;\n"
       "                      repeat for more roots\n"
+      "  --pads DIR          the My Pads folder (lane N4, as RIG_PADS_DIR in the Mac app): the core's pads_dir at\n"
+      "                      launch; /__devhost/pads/list lists it (rig_hostkit_list_pads), /__devhost/pads/choose\n"
+      "                      is what the folder panel answers (rig_set_paths, then {path, name})\n"
       "  --exit-after SEC    stop after SEC seconds (tests)\n"
       "Open http://127.0.0.1:<port>/ in Chromium: the real UI, engine = the native core.\n",
       stderr);
@@ -88,6 +91,8 @@ int main(int argc, char **argv) {
       o.patchMain = false;
     } else if (a == "--user-samples") {  // lanes N1 / N2: patch packs and sample packs from this folder; repeatable
       o.userSamples.push_back(val());
+    } else if (a == "--pads") {  // lane N4: drone files mode from this folder
+      o.padsDir = val();
     } else if (a == "--exit-after") {
       exitAfter = std::stod(val());
     } else if (a == "-h" || a == "--help") {
