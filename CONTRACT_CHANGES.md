@@ -12882,8 +12882,8 @@ self-test's D52 step and MAC_CHECK (no Swift API change).
 ## KBD2 (D50): the pedal once layers are assigned to keyboards; the on-screen keys play every layer (native core model/perform.{h,cpp}; controller.js cc 64; views/edit/layer-input.js note; engine-api.spec note + json; tests unit.kbd, unit.kbd-fuzz, shell-unit kbd.test.mjs)
 
 Ryan 2026-11-29 (D50): "can we detect separate pedals or no? if not then C", "Play every layer". No contract shape
-change (hello stays minor 6, `noteSource`); the rule is the core's, behind the layer filters, so a song with every
-layer on Any is unchanged.
+change (no hello bump: the `noteSource` capability KBD added); the rule is the core's, behind the layer filters, so
+a song with every layer on Any is unchanged.
 
 **The pedal rule** (only while some layer of the song has a Keyboard or Channel, i.e. `Perform::routed()`)
 - A note let go goes under **its own keyboard's pedal if that keyboard has sent a pedal message since launch**, else
