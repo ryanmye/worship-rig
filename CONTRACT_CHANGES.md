@@ -13256,3 +13256,62 @@ plan. lane-switchon-b-mac, 964ac3d. JS and docs only.
 - **Numbers (Linux, 2026-11-29, tree e3d0fc3)**: gates.mjs native-shell 40/40, settings 134/134, unit 1111, remote
   30/30, remote-full 42/42; dev-remote-tools PASS; fixtures clean; `node --test test/unit/remote/*.test.mjs` 179.
   Logs: /home/claude/scratch/remote/gates-e3d0fc3-*.log, swb-mac-e3d0fc3-*.log, swb-mac-affected.log.
+
+## Full remote: switch-on review B, page fixes
+
+Review: `native/docs/reviews/remote-switchon-b.md` (cherry-picked, 83e11f4). These are the page-side fixes
+(`app/remote/full/`). `remote-store.js` isn't touched. The Mac page is unchanged.
+
+- **B1:**
+  - The tier badge now dispatches `rf-module` on the shell's `.rf`, where layout.js listens. Before, it dispatched on
+    `#app`, so tapping the badge did nothing. New: `shell.openAccess()`.
+  - New `shell.needAccess(what)` replaces every "Ask at the Mac for full access to …" toast: layout.js (Edit, Song
+    bank), views.js (`setView` edit, `openBank`, through the optional `o.needAccess`), panels.js (`needTrust`) and a
+    `not-trusted` refusal of a non-chart write.
+  - It says "Full access is needed to <what>." with a button (`rf-ask-full`). The button sends `trust {want:true,
+    scope:'full'}` and opens Device, where the check number shows. While a request waits it reads "See the request".
+  - `note(text, ms, kind, action?)` takes an action button. `.rf-toast-act` gets `pointer-events: auto`.
+- **S1:** the request card filters its children before `replaceChildren`, so a null child no longer shows as the
+  text "null".
+- **S3:** when the build probe of our `boot.js` gets a 404, the page now also fetches `/full/`.
+  - `/full/` still answers: the Mac was updated, and the build-change path runs as before.
+  - `/full/` is also a 404: Full remote is off, so `transport.stop()` and `shell.fullRemoteOff()`. The card says "Full
+    remote was turned off at the Mac" with a link to the basic page at `/`. With v2 off that is where the basic page
+    lives, and `/basic/` is gone.
+  - With `.rf[data-gone]`, the stage, the pairing card and the header buttons are hidden.
+- **S4:**
+  - `CONTROL_ONLY_HIDDEN` adds `[data-testid="v6-chart-edit"]`. For Control it was live-looking and dead, titled
+    "Perform lock is on".
+  - Charts & notes keeps it and opens the editor. Under the Mac's Lock it is disabled by the views, and
+    `::after ' · the Mac is locked'` says why.
+- **S5:** only the clipped line, pending Ryan's decision. On a portrait phone, the chart editor's text box gives way
+  (`flex: 1 1 120px; min-height: 120px`) and `.chv-error` keeps its height, so "Not saved: …" is readable. This is in
+  `remote.css`, scoped under `.rf`.
+- **S6:**
+  - The pairing card has an optional "Your name" (`rf-pair-name`, ≤ 40 characters), prefilled from
+    `worship-rig.remote.full.name`. Pair saves it before the first hello, which carries it.
+  - `NAME_KEY` now lives in shell.js; panels.js re-exports it.
+  - The approver's line says what was given: "Allowed <name>: Charts & notes."
+- **S7 (page):** "The request for <scope> ended." The card already said "asks for <scope>".
+- **N1:**
+  - `MAC_ONLY_HIDDEN` adds `.v6-wheel`.
+  - The on-screen keys stay as the range bars' scale, with `pointer-events: none` and the caption "The keys play at
+    the Mac only".
+- **N3:** More… / Fewer (`rf-edit-more`) is no longer `position: fixed`. It has its own row at the top of the stage
+  (phone Edit), so it no longer covers the EQ curve's high-shelf point.
+- **Tests:**
+  - `fake-mac.mjs`: `startMac(bin, {v2: false})` starts the Mac with Full remote off. `screenlock 0|1` reaches
+    remote-host's `screenLocked()` as remote-mac.js wires it (N8), then `host.flush()`.
+  - New remote-full cases: B1, the screen lock header (N8), S4, S6, S3. Added asserts: S1, and S6's approver line.
+  - The two "Edit refused" cases expect the new wording. remote-full is 47/47.
+- **Skipped (not page-only):**
+  - S2: the Mac's pick card.
+  - S7: the Mac's banner and Settings texts (`remote-mac.js`, `settings-remote.js`), which belong to the other lane.
+  - S8: Safari, a Mac check.
+  - N2: the faded state and the wheel readout need the Mac's ctl to carry the engine's runtime state (remote-host).
+  - N4: the v6 views' own sub-44 px targets.
+  - N5: the landscape strips.
+  - N6: the reason across a reload.
+  - N7: "wrong pick" at once. The server's `trust {pending:false}` carries no reason.
+  - N9: the Mac chip.
+  - S5: the lock decision is Ryan's.
