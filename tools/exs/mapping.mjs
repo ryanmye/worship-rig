@@ -3,6 +3,8 @@
 // The engine plays <manifest dir>/<layer.dir>/<note>.<ext> and repitches the nearest sampled note, so each layer
 // only needs one file per root note.
 
+import { sha1Hex } from './sha1.mjs';
+
 const FLATS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
 
 /** MIDI → flat note name, C4 = 60 (matches app/js/shared/music.js parseNoteName). */
@@ -10,16 +12,53 @@ export function flatName(midi) {
   return `${FLATS[((midi % 12) + 12) % 12]}${Math.floor(midi / 12) - 1}`;
 }
 
-/** Folder-safe id. "Steinway Grand Piano" → "steinway-grand-piano". */
+/** Longest id (folder name). EXSID: a hash suffix sits inside it. */
+export const ID_MAX = 60;
+const HASH_LEN = 8;
+
+/**
+ * EXSID: 8 hex characters of SHA-1 over the NFC form of `name` (pure, so Node and the native page's WebKit agree).
+ * @param {string} name @returns {string}
+ */
+export function nameHash(name) {
+  return sha1Hex(String(name || '').normalize('NFC')).slice(0, HASH_LEN);
+}
+
+/** `base` cut so that `-<suffix>` fits in ID_MAX, without a dangling '-'; 'instrument' when nothing is left. */
+export function withSuffix(base, suffix) {
+  const b = String(base || '').slice(0, ID_MAX - 1 - String(suffix).length).replace(/-+$/, '');
+  return `${b || 'instrument'}-${suffix}`;
+}
+
+// NFKD, then strip the combining marks U+0300..U+036F, then lower-case (the 1.x chain, unchanged)
+const folded = (name) => String(name || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const asciiSlug = (f) => f.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+/** The 1.x id, kept for names that map fully to ASCII (and to find a pack 1.x made; see core.mjs assignIds). */
+export function legacySlug(name) {
+  return asciiSlug(folded(name)).slice(0, ID_MAX) || 'instrument';
+}
+
+/**
+ * Whether the 1.x slug loses part of the name: a letter or digit (\p{L} / \p{N}) that NFKD + mark stripping does not
+ * turn into [a-z0-9] (CJK, Cyrillic, Greek, Arabic, ß, ø, ł …), or nothing survives from a name that is not plain
+ * ASCII (only emoji or symbols). Punctuation, spaces and symbols next to Latin letters are not a loss (1.x ids).
+ */
+export function slugLoses(name) {
+  const f = folded(name);
+  if (/[\p{L}\p{N}]/u.test(f.replace(/[a-z0-9]/g, ''))) return true;
+  return !asciiSlug(f) && /[^\s\x00-\x7f]/u.test(String(name || ''));
+}
+
+/**
+ * Folder-safe id. "Steinway Grand Piano" → "steinway-grand-piano" (as 1.x, for every name that maps fully to ASCII).
+ * EXSID: a name whose slug loses letters or digits gets `-<nameHash>`, so "ピアノ" → "instrument-<8 hex>" and
+ * "Piano 钢琴" → "piano-<8 hex>" no longer collide with each other's ids; ≤ ID_MAX characters either way.
+ * @param {string} name @returns {string}
+ */
 export function slugify(name) {
-  const s = String(name || '')
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60);
-  return s || 'instrument';
+  if (!slugLoses(name)) return legacySlug(name);
+  return withSuffix(asciiSlug(folded(name)), nameHash(name));
 }
 
 export const PIANO_RE = /piano|grand|upright|keys/i;
