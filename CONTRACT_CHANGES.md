@@ -13658,3 +13658,66 @@ note" did while unrouted. (kbd3-skeptic F1: fixed, the unrouted lift now takes i
 - Measurements (rebased on 9572a01c, 5a3f6157): fixtures 117/117 `cmp`-identical to my g++ base of 8cde90d2 (g++ 13
   and clang++-20 Release; that base is identical to the builder's); ctest g++ Release 122/122 and clang++-20 122/122
   (0 warnings); unit.core3 alone 5/5 (load 0.6-1.6). Not rerun: ASan + UBSan, JS suites (no JS in the lane).
+
+## Chart and notes history (D54)
+
+Ryan 2026-11-29 asked for chart edits to be revertable (undo, redo, restore), and for a Charts & notes device to keep
+its chart and notes writes under Lock (the page side here; the gate is the server lane's).
+
+- **store.js** (schema unchanged, `SCHEMA = 2`):
+  - **New optional song fields `chartHistory` / `notesHistory`:** `{pos, list:[{chart|notes, by, t}]}`, oldest first,
+    `list[pos]` shown. Absent until the first edit. `normalizeSong` cleans them with the new export
+    `normalizeHistory(raw, field)`: idempotent, unknown entry fields kept, bad entries dropped, `pos` clamped, the
+    caps applied. A raw `set` of the field is cleaned the same way (null removes it).
+  - **Recording:** `set()` records every write of `songs.<id>.chart` / `.notes` in the same change (its path is
+    notified with the chart's). The first time, the value from before is kept as version 1 (`by: null, t: null`).
+  - **New API:**
+    - `chartHistory(id, op, n?)` / `notesHistory(id, op, n?)`, where op is `undo` | `redo` | `restore`. They return
+      `{ok, changed, pos}` or `{ok:false, code:'no-song'|'invalid'|'too-large', error}`.
+    - `withAuthor(name, fn)`.
+  - **New exports:** `historyTarget(song, field, op, n)` (pure, for remote-host's held rule), `HISTORIES`,
+    `CHART_HISTORY_MAX` (20), `CHART_HISTORY_MAX_CHARS` (131072), `NOTES_HISTORY_MAX` (10), `NOTES_HISTORY_MAX_CHARS`
+    (32768), `NOTES_MERGE_MS` (60000), `HISTORY_BY_MAX` (80).
+  - **Undo / redo** write the version back with `put()` (no new version). **Restore** goes through `set()` (a new
+    version) under setChart's library cap.
+  - **Perform's Revert** (`revertSong`, `SAVED_FIELDS`) never touches chart, notes or the histories (a test checks it).
+- **remote-ops.js:**
+  - HELPERS adds `chartHistory` and `notesHistory`: `args ['id', 'str', 'int?']`, `ret 'result'`. A store refusal is
+    an error ack.
+  - `CHARTS_HELPERS` = `setChart`, `chartHistory`, `notesHistory`.
+- **remote_v2.cpp `chartsOp`:** the charts tier may send the two history ops (one line). The test_remote_v2 gate case
+  and remote-ops' shared case table gain them.
+- **remote-host.js** (additive):
+  - A remote's op runs under `store.withAuthor(<device name>)`, and a held chart applied later runs under its
+    author's. So each version names its device.
+  - `holdChart` treats `chartHistory` on the playing song as a chart write: it holds the version the step would bring
+    back, `how: 'setChart'`, and applies it as a new version.
+- **Views:**
+  - The new `views/chart/history.js` (`openChartHistory(ctx, songId, {host?, opener?, onClose?})`, `whoOf`, `whenOf`,
+    `historyOf`, `hasHistory`) is one dialog with test ids `chart-history`, `chart-hist-undo`, `-redo`, `-v-<i>`,
+    `-preview`, `-restore` and `-close`. Its CSS is in styles-chart.css (`.chv-hist*`).
+  - The History button joins the DOM only when the song has two or more versions, so ui-v6's flag-off purity sees
+    today's DOM:
+    - `chart-history-open` in H-v2's chart view;
+    - `v6-chart-history` in the v6 chart panel.
+  - The v6 editor gets History… (`v6-ce-history`, through `o.onHistory`). It closes the editor first, and refuses
+    over unsaved text.
+  - v6 opens the dialog in `v.host` (as its editor), so on the remote the header and PANIC stay above its backdrop.
+  - Perform Lock disables Undo, Redo and Restore on the Mac.
+- **Full remote page:**
+  - remote-store:
+    - the charts tier runs `CHARTS_HELPERS`;
+    - `chartHistory` / `notesHistory` go to the Mac without a run on the mirror (the patch brings the result; a held
+      one calls `onChartHeld`);
+    - `withAuthor` is in `REFUSED_METHODS`;
+    - the charts tier is no longer refused `locked`, and `view()` shows it `performLock: false`.
+  - panels.js: the notes box stays writable for Charts & notes under Lock.
+  - shell: the badge says "Mac locked · charts, notes and PANIC".
+  - layout: the S4 `::after ' · the Mac is locked'` is removed. `CONTROL_ONLY_HIDDEN` gains `v6-chart-history`.
+- **Tests:**
+  - `test/phase1/shell/chart-history.test.mjs` (7 cases).
+  - `full-store-d52.test.mjs` (the Lock case rewritten, plus a history-step case).
+  - remote-ops' charts table.
+  - `test_remote_v2.cpp`: 20/20 hostkit-remote ctests.
+  - remote-full gains 3 D54 cases, and the two Lock cases are rewritten for Ryan's decision. It is 50/50 with one SKIP
+    line: the Charts & notes save under Lock waits for the server's gate change (`locked` today).

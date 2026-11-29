@@ -897,3 +897,41 @@ Tier 2 (remote lane, Claude's proposals; each is one line in REMOTE-FULL.md):
   `usePadFolder` exists on the Mac only and a block's folder is skipped there (DS2 already keeps iPad blocks from
   applying by themselves). An `'fsa'` folder is never adopted anywhere (its handle belongs to the Chrome origin).
 - Tests: test/phase2/migration-1x/device-settings.test.mjs "D54 (lane N4)"; CONTRACT_CHANGES "N4: My Pads (native)".
+
+## D54: Chart and notes history, with Undo, Redo and Restore (remote lane; Ryan, 2026-11-29)
+
+- **Ask (Ryan):** chord-chart edits should be revertable, with undo and redo in general, especially for a helper's
+  edits from a phone mid-service.
+- **Also decided (Ryan, the same day):** a Charts & notes device may save charts and notes under Perform Lock and
+  under the screen lock. Everything else stays PANIC-only for it. The server's gate is the server lane's change, and
+  the page follows (the views of a charts device see no Lock).
+- **Design (remote lane):**
+  - **Where:** in the library, on the song, as two optional fields that stay absent until the first edit:
+    `chartHistory` and `notesHistory`. Each is `{pos, list:[{chart|notes, by, t}]}`, oldest first, and `list[pos]` is
+    the version the song shows. They are persisted, and they travel in backups, library exports and song exports.
+    `migrate()` is idempotent and keeps unknown fields.
+  - **What is recorded:** every write of `songs.<id>.chart` or `.notes`, by any path (setChart, a raw set, a remote op,
+    a held chart applied). `by` is the device's name at the Mac, or "this Mac" (null). `t` is the time.
+  - **Undo / Redo:** they move `pos` and show that version without adding one. A save after an Undo is appended, so the
+    versions undone stay in the list: nothing is ever lost (no redo branch is dropped).
+  - **Restore this version:** appends a copy, so it too can be undone.
+  - **Caps:**
+    - chart: 20 versions and 128 KB of JSON per song, oldest first;
+    - notes: 10 versions and 32 KB, and one author's notes edits within 60 s are one version (notes are typed, a write
+      every 300 ms).
+    - The 400 KB per song first proposed was too much against the library's 2 MB cap, which the histories share.
+  - **Not touched:** Perform's Revert restores patch, drone, tempo, key and transpose only, so it never touches chart,
+    notes or the histories.
+- **Where it shows:** a History button in the chart view (H-v2 and v6, so on the Mac and on the remote) and History…
+  in the v6 chart editor open one dialog: Undo, Redo, the versions as "<who> · <when>", a preview, Restore this
+  version. The button appears once a song has a second version. On the Mac, Perform Lock freezes it as it freezes
+  chart edits.
+- **Tiers:** the steps are store helpers `chartHistory(id, op, n?)` and `notesHistory(id, op, n?)`, where op is
+  `undo`, `redo` or `restore`.
+  - They are chart and notes writes, so the Charts & notes level may send them (remote-ops `CHARTS_HELPERS`, remote_v2
+    `chartsOp`). This gives it no new power.
+  - Control may not.
+  - An undo or restore of the song the Mac is playing is held as any chart write from a remote (D52), and is applied
+    as a new version.
+- **Not built:** a notes Undo / Redo control. The notes history is recorded and the `notesHistory` helper works, but
+  only the store and the remote's protocol carry it so far.
