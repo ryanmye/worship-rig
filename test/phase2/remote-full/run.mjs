@@ -399,12 +399,19 @@ try {
     assert.equal(await page.evaluate(() => window.__remote.views.perform.bank.isOpen), false, 'closed on leaving');
     assert.equal(await visible(page, tid('v6-strips')), true, 'Play shows the strips');
     const cdp = await page.context().newCDPSession(page);
+    // D52 page (the S3 flake, 2 of 7 on the core branch: nodes 2978 → 3027): Memory.getDOMCounters counts a node
+    // until Blink finalizes it, and under load that sweep lags the forced GC, so a reading could still hold ~48
+    // unreachable nodes (absent from DOM.getDetachedDomNodes, gone at the next reading). Read until two readings in a
+    // row agree: a real leak is reachable and reads the same every time, so the bounds below stay as they were.
     const counters = async () => {
-      for (let k = 0; k < 3; k++) {
+      let c = null;
+      for (let k = 0, prev = -1; k < 10; k++) {
         await cdp.send('HeapProfiler.collectGarbage');
         await sleep(60);
+        c = await cdp.send('Memory.getDOMCounters');
+        if (k >= 2 && c.nodes === prev) break;
+        prev = c.nodes;
       }
-      const c = await cdp.send('Memory.getDOMCounters');
       return [c.nodes, c.jsEventListeners];
     };
     const visit = () => page.evaluate(() => {
