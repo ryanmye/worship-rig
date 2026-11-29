@@ -87,11 +87,21 @@ export function mintId(prefix, random = null) {
 /** What a refused helper returns to the view (by its row's ret kind). */
 // D52 page: setChart answers {ok, error} on the Mac and the chart dialog reads r.ok, so a refusal here answers the
 // same shape (a charts phone under the screen Lock, or offline, used to get null and the dialog threw)
-const CHART_REFUSED = Object.freeze({
+/**
+ * D52 page: why a chart was not saved, by the refusal's code: refused here, or the Mac's ack (REVIEW-7 N7-3: invalid
+ * / too-large / failed; N7-5: held-by-other). The shell's toasts and the chart dialog (r.wait) say the same.
+ */
+export const CHART_REFUSED = Object.freeze({
   locked: 'Not saved: the Mac is locked (PANIC only).',
   offline: 'Not saved: not connected to the Mac.',
+  timeout: 'Not saved: the Mac did not answer.',
+  'not-saved': 'Not saved: the Mac did not get that change. Try again.',
   'not-trusted': 'Not saved: ask for Charts & notes or Full access to change charts.',
-  invalid: 'Not saved: that chart can’t be sent to the Mac.',
+  invalid: 'Not saved: the Mac could not take that chart (is the song still in the library?).',
+  'too-large': 'Not saved: that chart is too big for the Mac.',
+  failed: 'Not saved: the Mac could not take that chart.',
+  'held-by-other': 'Not saved: someone with more access already has a change waiting for this song.',
+  'rate-limited': 'Not saved: the Mac is busy. Try again in a moment.',
 });
 const failValue = (name, err) => {
   if (name === 'setChart') return { ok: false, error: CHART_REFUSED[err] || CHART_REFUSED.invalid };
@@ -329,21 +339,25 @@ export function createRemoteStore(o) {
    * Its ack came. Once none is out and the last was held (`ret.pending`), the Mac's own chart stays on its screen
    * and no patch comes, so the mirror shows that chart again. A refusal goes the usual way (rollback / resync).
    */
-  function chartBack(path, ack) {
+  function chartBack(path, ack, refused = false) {
     const e = chartsOut.get(path);
     if (!e) return;
     e.n -= 1;
-    e.pending = !!(ack && ack.ok && isObj(ack.ret) && ack.ret.pending);
+    e.pending = !refused && !!(ack && ack.ok && isObj(ack.ret) && ack.ret.pending);
+    e.refused = refused;
     if (e.n > 0) return;
     chartsOut.delete(path);
     if (e.pending) held(path.split('.')[1], e.before);
+    else if (e.refused) putBack(path, e.before);
+  }
+  /** The Mac's chart for that song again (it never took this device's), without a resync. */
+  function putBack(path, before) {
+    if (!mirror.getSong(path.split('.')[1])) return;
+    if (before === undefined || before === null) mirror.applyMirror([], [path]);
+    else mirror.applyMirror([[path, before]]);
   }
   function held(songId, before) {
-    const path = `songs.${songId}.chart`;
-    if (mirror.getSong(songId)) {
-      if (before === undefined || before === null) mirror.applyMirror([], [path]);
-      else mirror.applyMirror([[path, before]]);
-    }
+    putBack(`songs.${songId}.chart`, before);
     try {
       if (o.onChartHeld) o.onChartHeld(songId);
     } catch {
@@ -516,18 +530,34 @@ export function createRemoteStore(o) {
       chartWritten(chartPath, before);
       chartOut(chartPath);
     }
+    // D52 page (round 7): the chart dialog waits for the Mac's answer through r.wait (views/chart/import.js), so a
+    // refusal keeps it open with the reason; it resolves {ok:true, held} or {ok:false, error, code}
+    let answered = null;
+    const wait = chartPath ? new Promise((r) => { answered = r; }) : null;
     sendOp(msg).then((ack) => {
-      if (chartPath) chartBack(chartPath, ack);
-      // REVIEW-7 N7-3: once setChart answers the store's result, {ok:false, error} in ret is a refusal (before, the
-      // ack said ok either way); an error ack (invalid / failed / too-large / held-by-other) is one as well
+      // REVIEW-7 N7-3 (d4f66dc): a refusal is an error ack (invalid / too-large / failed / held-by-other) and a
+      // success ret {ok:true} (or {pending:true}, held); an older core's {ok:false, error} ret is a refusal too
       const chartNo = !!(chartPath && ack && ack.ok && isObj(ack.ret) && ack.ret.ok === false);
-      if (ack && ack.ok && !chartNo) return;
-      const err = chartNo ? 'failed' : (ack && ack.error) || 'failed';
+      const err = ack && ack.ok && !chartNo ? null : chartNo ? 'failed' : (ack && ack.error) || 'failed';
+      // a chart the Mac answered no to changed only that chart here: put the Mac's back, no resync (a resync replays
+      // the Mac's song changes, and the chart dialog closes on a song change: it must stay open, saying why)
+      const exact = !!(chartPath && err && !lost(err));
+      if (chartPath) chartBack(chartPath, ack, exact);
+      if (!err) {
+        if (answered) answered({ ok: true, held: !!(isObj(ack.ret) && ack.ret.pending) });
+        return;
+      }
       if (lost(err)) needsBase = true; // round 5 S5-2
-      resync(); // the mirror ran it; the Mac did not: take the Mac's library again
-      if (chartNo) return refuse(err, name, typeof ack.ret.error === 'string' ? ack.ret.error : undefined);
-      refuse(lost(err) ? 'not-saved' : err, name);
+      if (!exact) resync(); // the mirror ran it; the Mac did not: take the Mac's library again
+      const code = lost(err) ? 'not-saved' : err;
+      const detail = chartNo && typeof ack.ret.error === 'string' && ack.ret.error ? ack.ret.error : undefined;
+      if (answered) {
+        answered({ ok: false, code, error: detail ? `Not saved: ${detail}` : CHART_REFUSED[code]
+          || CHART_REFUSED.failed });
+      }
+      refuse(code, name, detail);
     });
+    if (wait && isObj(ret)) return { ...ret, wait };
     return ret;
   }
 

@@ -4,7 +4,7 @@
 // shell; two writes in a row keep the chart from before the first.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRemoteStore, TEXT_MS } from '../../../app/remote/full/remote-store.js';
+import { createRemoteStore, TEXT_MS, CHART_REFUSED } from '../../../app/remote/full/remote-store.js';
 import { mirrorState } from '../../../app/js/remote-host.js';
 import { createStore, memoryStorage } from '../../../app/js/store.js';
 import { fakeClock, fakeStorage } from './full-fakes.mjs';
@@ -143,7 +143,8 @@ test('under either of the Mac’s Locks the Charts & notes level writes nothing 
   });
 
 test('a refused chart (REVIEW-7 N7-3): the store here refuses first, nothing sent; the Mac’s {ok:false} result or '
-  + 'error ack (held-by-other, too-large) takes the Mac’s library back and says why', async () => {
+  + 'error ack (held-by-other) puts the Mac’s chart back (no resync: it would replay song changes) and says why',
+async () => {
   const { mac, id } = withChart();
   const r = remote();
   r.store.applySnap(snapOf(mac));
@@ -153,13 +154,46 @@ test('a refused chart (REVIEW-7 N7-3): the store here refuses first, nothing sen
   r.store.setChart(id, { v: 1, text: '[G]One' });
   await r.answer(0, { ok: true, ret: { ok: false, error: 'The library is full.' } });
   assert.deepEqual(r.refusals.at(-1), ['failed', 'setChart', 'The library is full.']);
-  assert.deepEqual(r.sent.at(-1).msg, { t: 'get', what: 'snapshot' }, 'the Mac’s library again');
-  await r.answer(r.sent.length - 1, { ok: true, ret: snapOf(mac, 9) });
-  r.store.applySnap(snapOf(mac, 9));
-  assert.equal(r.store.getSong(id).chart.text, CHART.text);
+  assert.equal(r.store.getSong(id).chart.text, CHART.text, 'the Mac’s chart again');
   r.store.setChart(id, { v: 1, text: '[G]Two' });
-  await r.answer(r.sent.length - 1, { ok: false, error: 'held-by-other' });
+  await r.answer(1, { ok: false, error: 'held-by-other' });
   assert.deepEqual(r.refusals.at(-1), ['held-by-other', 'setChart']);
-  assert.deepEqual(r.sent.at(-1).msg, { t: 'get', what: 'snapshot' });
+  assert.equal(r.store.getSong(id).chart.text, CHART.text);
+  assert.equal(r.sent.length, 2, 'no snapshot asked for');
   assert.deepEqual(r.heldFor, [], 'not held for this device');
+  // an answer lost on the way (timeout) can't say what the Mac did: the whole library again
+  r.store.setChart(id, { v: 1, text: '[G]Three' });
+  await r.answer(2, { ok: false, error: 'timeout' });
+  assert.deepEqual(r.sent.at(-1).msg, { t: 'get', what: 'snapshot' });
+  assert.deepEqual(r.refusals.at(-1), ['not-saved', 'setChart']);
+});
+
+test('d4f66dc: setChart’s result carries wait (the chart dialog stays open until the Mac answers): ret {ok:true} '
+  + 'is saved, {pending:true} held, an error ack (invalid / too-large / failed / held-by-other) says why', async () => {
+  const { mac, id } = withChart();
+  const r = remote({ tier: 'trusted' });
+  r.store.applySnap(snapOf(mac));
+  const cases = [
+    [{ ok: true, ret: { ok: true } }, { ok: true, held: false }],
+    [{ ok: true, ret: { pending: true } }, { ok: true, held: true }],
+    [{ ok: false, error: 'invalid' }, { ok: false, code: 'invalid', error: CHART_REFUSED.invalid }],
+    [{ ok: false, error: 'too-large' }, { ok: false, code: 'too-large', error: CHART_REFUSED['too-large'] }],
+    [{ ok: false, error: 'failed' }, { ok: false, code: 'failed', error: CHART_REFUSED.failed }],
+    [{ ok: false, error: 'held-by-other' },
+      { ok: false, code: 'held-by-other', error: CHART_REFUSED['held-by-other'] }],
+  ];
+  for (const [ack, want] of cases) {
+    const was = r.store.getSong(id).chart.text;
+    const res = r.store.setChart(id, { v: 1, text: `[G]${ack.error || 'ok'}` });
+    assert.equal(res.ok, true, 'optimistic here');
+    assert.equal(typeof res.wait.then, 'function');
+    const k = r.sent.findLastIndex((x) => x.msg.op === 'setChart');
+    await r.answer(k, ack);
+    assert.deepEqual(await res.wait, want, JSON.stringify(ack));
+    if (!ack.ok) {
+      assert.deepEqual(r.refusals.at(-1), [ack.error, 'setChart']);
+      assert.equal(r.store.getSong(id).chart.text, was, 'the chart from before it, back');
+    }
+  }
+  assert.match(CHART_REFUSED['held-by-other'], /someone with more access already has a change waiting/);
 });
