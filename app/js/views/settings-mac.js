@@ -21,6 +21,17 @@ export const UPDATE_ERROR_TEXT = Object.freeze({
   'bad-response': 'GitHub sent an unexpected answer. Try again later.',
 });
 
+/**
+ * Is this window.rig the Mac's? Electron reports process.platform ('darwin'), the native Mac shell 'macos'
+ * (n0-skeptic O2: only 'darwin' counted, so the native app showed Ctrl+Alt+Super words and no "macOS can't tell"
+ * hint). No platform at all counts as the Mac, as before: only the Mac apps have setHotkeys.
+ * @param {*} platform window.rig.platform
+ * @returns {boolean}
+ */
+export function isMacPlatform(platform) {
+  return !platform || platform === 'darwin' || platform === 'macos';
+}
+
 /** v11-decisions: actions whose label is voice copy (shared/voice.js); the rest read HOTKEY_ACTIONS' label. */
 const LABEL_VOICE = Object.freeze({ nextSong: 'hotkeyNextSong', prevSong: 'hotkeyPrevSong' });
 const labelOf = (a) => (LABEL_VOICE[a.id] ? say(LABEL_VOICE[a.id]) : a.label);
@@ -48,7 +59,7 @@ function ago(ms, now = Date.now()) {
  */
 export function mountHotkeys(d) {
   const { store, rig, h, btn, row } = d;
-  const mac = (rig.platform || 'darwin') === 'darwin';
+  const mac = isMacPlatform(rig.platform);
   const canTest = typeof rig.testHotkey === 'function';
   const testMs = d.testMs > 0 ? d.testMs : HOTKEY_TEST_MS;
   let status = null; // the last HotkeyStatus from main
