@@ -310,7 +310,7 @@ Required Notice: Copyright Ryan Ye (https://github.com/ryanmye)
   instruments still needs Worship Rig 1.x or the command line (`node tools/import-garageband.mjs`). On the iPad only
   the app's own Samples folder is read (not an iCloud Drive or USB folder).
 - **My Pads**: a pad folder can't be chosen yet; the drone uses the synth drone.
-- **Menu-bar mode**, **Open at login**, **global shortcuts** and the **update check**.
+- **Menu-bar mode**, **Open at login** and **global shortcuts**.
 - **MIDI clock out** for the click.
 - **Keeping the screen awake**: the 1.x app stopped the display from sleeping while it was open; the 2.0 app doesn't
   yet, so set the Mac's display sleep to Never for a service.

@@ -427,6 +427,19 @@ Total [E]: N1 2.0 + N0 1.5 + N10 1.0 + N2 2.0 + N3 1.5 + N5 1.5 + N4 1.5 + N8 1.
 - **Mac only:** CI Mac self-test with a fake feed: state `update`, `openUpdate` refuses a non-GitHub URL. Ryan: About
   shows "latest"; with a fake feed, Download opens the browser.
 - **Acceptance:** at most one check a day; never installs anything; asset names match N10.
+- **Status (lane-n9, 2026-11-29):** built (CONTRACT_CHANGES "N9: update check (native shell)", MAC_CHECK step 4
+  item 25, self-test `update` / `update-urls`). Where it differs:
+  - The page side is `app/js/native-shell/70-update.js`, a classic document-start script (N7's finding), not an ESM
+    `update-host.js`; there is no `Resources/shell/70-update.js`. Its core is `__rigShell.updateCore`, and
+    test/unit/shell/update-check.test.mjs runs every 1.x case against both modules.
+  - The primitives are `updateInfo` / `updateFetch` / `updateSaveCache` / `updateOpen` (RigUpdate.swift), not
+    `fetchLatestRelease` / `openExternal`: the cache lives in UserDefaults (1.x: rig-shell.json), and the open
+    re-applies safeOpenUrl in Swift as planned.
+  - The fixed URL is the release list (`/releases?per_page=20`), not `/releases/latest`, plus a line rule: only
+    releases of the running major count, so 2.x is never offered 1.x and 1.x never 2.x. `/releases/latest` would be a
+    1.1.2 published after 2.0 (D44). No `If-None-Match`: one request a day needs none.
+  - `supported` is off in a Debug build (1.x: from source), as well as in the self-test without a feed.
+  - Swift unbuilt until CI mac-check.
 
 ### N6: GarageBand / Logic importer (5.0 d)
 

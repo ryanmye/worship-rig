@@ -12531,3 +12531,65 @@ The offer and the guess say "an Arturia KeyLab 88 MkII" (`aModel`). Forum wordin
 Your keyboards no longer lists an unplugged keyboard whose entry holds only `modelOffered` (a guest's keyboard plugged
 in once would have stayed in the list; it's listed again while connected, and the entry still counts toward
 KEYBOARDS_MAX).
+
+## N9: update check (native shell)
+
+Lane N9 (NATIVE-GAPS row 1d, "### N9"): Settings › About's "Version x is available — Download" and Settings › Mac ›
+Updates in the native Mac app. The page UI (settings-mac.js `mountUpdates`, shell-mirror.js) is unchanged: it mounts
+when `rig.setUpdateCheck` exists, as in Electron. The iPad gets no members (it is installed from Xcode).
+- **Page side: `app/js/native-shell/70-update.js`** (a classic document-start script, Mac only), not the spec's
+  ESM `update-host.js` (N7's finding: native-shell holds only `NN-*.js`). It is 1.x's update-check.js ported function
+  for function; the core is `__rigShell.updateCore`. `window.rig` gains 1.x's five members with 1.x's shapes:
+  `setUpdateCheck(on)` (non-boolean → `{error:'expected a boolean'}`, no message to Swift), `checkForUpdate()`,
+  `getUpdateStatus()`, `onUpdateStatus(cb)` → unsubscribe, `openUpdate(kind)` → `{ok, url}` | `{error}`. The checker
+  is made once per document, from `updateInfo`, on the first member call (shell-mirror's at boot).
+- **The line rule (new; 1.x doesn't have it):** only releases whose major equals the running version's count
+  (`sameLine`). So the 2.x app is never offered a 1.x release, and a 1.x version a 2.x one. A cached `latest` of
+  another line is not known (state `idle`).
+- **The feed is the release list**, `GET https://api.github.com/repos/ryanmye/worship-rig/releases?per_page=20`,
+  not `/releases/latest`. `/releases/latest` is whichever release was published last as "latest". A 1.1.2 published
+  after 2.0 (D44) would be that, and a 2.x app reading it would never see 2.0.1. `pickRelease` takes the newest
+  non-draft, non-prerelease release of the line from the list. None of the line → `no-release` ("You have the latest
+  version"); entries that aren't releases at all → `bad-response`. A single release object (`/releases/latest`
+  shape, a test feed) still works, and another line there is `no-release`.
+- **Asset:** `Worship-Rig-arm64.dmg`, else `.zip`, the names N10's package-release.sh / release-native.yml publish
+  (checked by test/unit/native-shell/update.test.mjs). `updateInfo.arch` is always `arm64` (the app is arm64 only).
+- **Swift: `RigUpdate.swift`** (a RigShellFeature, macOS only, registered in RigHost), methods:
+  - `updateInfo` → `{current: CFBundleShortVersionString, arch, supported, feed, cache?, launchDelayMs?}`.
+  - `updateFetch` → `{status, body, rateRemaining?}` | `{error}`. One GET of the fixed `releasesAPI` (an ephemeral
+    URLSession: no cookies, no cache; 15 s; `Accept: application/vnd.github+json`, `User-Agent: Worship-Rig/<v>`), or
+    a read of `RIG_UPDATE_FEED` (a file URL or an absolute path; a missing file answers 404 = no release). The page
+    sends no URL. A body over 4 MB goes as "" (bad-response). One request at a time (`busy`).
+  - `updateSaveCache {cache}` → `{ok}`. The page's cache as JSON text (≤ 16 KB, must be an object) in UserDefaults
+    `RigUpdateCheck`, outside the page's storage, as 1.x's rig-shell.json. With a feed set it stays in memory, so a
+    test's fake "available" never outlives the run.
+  - `updateOpen {url}` → `{ok, url}` | `{error:'refused: …'}`. It opens with NSWorkspace only what
+    `RigUpdate.safeOpenUrl` accepts, Swift's copy of R-5's allowlist. That copy is stricter on raw input (RFC 3986
+    path characters only: no query, fragment or `| ^ [ ]`, which 1.x lets through and no release URL has), and the
+    page always sends its normalised `href`.
+  - `supported` is 1.x's `updateSupported()`: a feed set → on; `RIG_UPDATE_CHECK=0`, the self-test without a feed, or
+    a Debug build (1.x: from source) → off, and then `updateFetch` answers `{error:'unsupported'}`.
+  - The self-test sets `persist = false` (cache in memory), `opensBrowser = false` (records in `opened`) and
+    `launchDelayMs = 600000`. `RIG_UPDATE_DELAY_MS` sets the launch delay in a normal run.
+- **Not done from the spec:** no `If-None-Match` / ETag. At most one automatic request a day is far below GitHub's
+  60 an hour, and a 304 would need the body cached too.
+- **Self-test** (RigSelfTest.swift, after `remote-v2`):
+  - `update`: a fake release list in `<temp>/update-feed.json` with versions `<major+1>.0.0`, `<major>.1000.0`
+    (pre-release), `<major>.999.0` and `<major-1>.999.0`. Check now → `update`, latest `<major>.999.0`, current = the
+    bundle's, its dmg URL, `checking` seen, the cache saved. `openUpdate('download')` is recorded, not opened.
+    `updateOpen` of another host and of a github.com path outside the releases is refused.
+  - `update-urls`: `RigUpdate.safeOpenUrl` agrees with the page's copy on the probe's 40 vectors (it accepts the
+    href of each of the 7 the page accepts and refuses the other 33).
+- **Tests:**
+  - test/unit/shell/update-check.test.mjs runs every 1.x case against both modules: 13 cases × 2, plus a constants
+    check, 27 in all.
+  - New: test/unit/native-shell/update.test.mjs (12 cases): the line rule both ways, pickRelease (D44's list), the
+    members over a fake RigUpdate, the probe against the self-test's feed with each vector checked against 1.x's
+    verdict, the Swift and RigHost text, N10's names.
+  - test/phase2/native-shell: About › Check now shows 2.1.0 from a list that starts with 1.1.2, Download goes through
+    `updateOpen` with the dmg, Mac › Updates switches the checker off and on, one `updateInfo` and one `updateFetch`.
+  - polyfill.test.mjs gains the four methods.
+- **1.x is unchanged.** update-check.js still reads `/releases/latest` and offers any newer version, so once a 2.x
+  release is "latest", 1.1.x installs are offered it (U9 item 3; release-native.yml's `latest` input decides that).
+  The line rule would only reach 1.x users if it were ported to main's update-check.js for 1.1.2 or later. Shipped
+  1.1.0 / 1.1.1 can't change.
