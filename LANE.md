@@ -4,8 +4,8 @@ Brief: native/docs/lanes/NATIVE-GAPS.md "### N6" step 1, plus the converter test
 Base: origin/v2-native 43620c13.
 
 ## Checklist
-- [ ] injected-fs ESM core in tools/exs/ (parser/layout/mapping/wav untouched)
-- [ ] CLI + Electron importer-host use it; exs, importer-host, electron.importer tests green unchanged
-- [ ] parity tests: real-fs adapter vs fake async adapter vs importer.mjs (fake-library.mjs, writer.mjs)
+- [x] injected-fs ESM core in tools/exs/ (parser/layout/mapping/wav untouched): core.mjs + posix-path.mjs + node-adapter.mjs (+ buffer-shim.mjs for pages)
+- [x] CLI + Electron importer-host use it; exs + importer-host unit tests green unchanged (electron.importer: gate run pending)
+- [x] parity tests: real-fs adapter vs fake async adapter vs importer.mjs (fake-library.mjs, writer.mjs): core-parity.test.mjs vs parity-golden.json (base 43620c13); browser load: core-browser.test.mjs
 - [ ] converter maths (segments, gain, fade, HPF) as JSON test vectors for a Swift self-test to replay
 - [ ] CONTRACT_CHANGES, gates
