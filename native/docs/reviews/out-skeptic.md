@@ -2,7 +2,8 @@
 
 Reviewer: out-skeptic (2026-11-28). Branch `lane-out`, builder tip c13b4980, rebased onto origin/v2-native 0967fcbf
 (lane KBD merged), then, after the 6 h outage, onto **6ab8baf9** (94 commits of the full remote, incl. core
-`rig_engine.cpp`, `dsp/resampler_updown.cpp`, `num/js_tanh.cpp`); every gate below was rerun on that tree. Brief: native/docs/lanes/IO-2.0.md "Lane OUT", DECISIONS D42, CONTRACT_CHANGES "OUT".
+`rig_engine.cpp`, `dsp/resampler_updown.cpp`, `num/js_tanh.cpp`); every gate below was rerun on that tree. Then a third rebase onto **620512e6** (29 commits: TOUCH2 and remote
+hostkit; no non-hostkit core, engine, params or golden change) with every JS gate rerun. Brief: native/docs/lanes/IO-2.0.md "Lane OUT", DECISIONS D42, CONTRACT_CHANGES "OUT".
 
 **Verdict: MERGE** with the out-skeptic commits on the branch (F1–F5 and N1 below are fixed and tested). Nothing
 blocks. What is still open is either measured and small (O1, O2), a cost to know about (O3), or only Ryan's
@@ -25,6 +26,10 @@ interface can check it (§ Hardware).
 | `CONTRACT_CHANGES.md` | end of file | both, OUT after KBD; OUT's "72 methods" → 74 with KBD's |
 | `native/core/tests/test_core2b.cpp` | none: identical change (minor ≥ 5) merged cleanly | — |
 | `native/core/src/model/model.h` | auto-merged | checked by build |
+
+Third rebase (onto 620512e6): `app/js/store.js` whole-object settings list (TOUCH2's `touchCurves` + OUT's
+`outputNames`: both) and the slot-field branch (TOUCH2's `fixedVelocity` merged cleanly next to OUT's `output`),
+`app/styles-settings.css` and `CONTRACT_CHANGES.md` (both). MAC_CHECK: TOUCH2 took 23; OUT stays 21.
 
 Second rebase (onto 6ab8baf9): `app/styles-settings.css` (the remote's Allow-request rules vs OUT's pair-name rules:
 both kept), `native/docs/MAC_CHECK.md` (N7 took item 22 and left 21 for OUT: OUT's 21 placed before N7's 22),
@@ -104,7 +109,7 @@ engine-api.json `--check` up to date (74 methods).
 | ctest clang++-20 Release (-Werror) | 0 warnings; on 6ab8baf9 **113/114**, `unit.core3` long-gap 206 ms > 100 ms under load, **2/2 PASS alone** |
 | ctest ASan+UBSan (RelWithDebInfo, golden excluded) | **101/101**, 0 sanitizer reports (6ab8baf9 tree) |
 | `outputs` + `outputs-skeptic` (g++, final) | 15/15 cases, 41437 assertions |
-| JS gates | all PASS on 02ce4e0c (§6) |
+| JS gates | all PASS on 9edd5725 (§6) |
 | CPU per extra pair (builder's bench, this box, loaded) | +27–32 ms per audio second per pair over 26–36 ms Main-only (≈ 2.7–3.2 % of one core per pair) |
 
 Expected difference once the master dynamics act: each pair has its own glue compressor, catcher and clipper, so
@@ -154,8 +159,10 @@ Native (tree 154c7383 / edf33f7a; later commits change only app/js, tests and do
 | ctest clang++-20 Release, -Werror | 0 warnings; 113/114 loaded (`unit.core3` 206 > 100 ms), 2/2 alone |
 | ctest ASan+UBSan | 101/101, no reports |
 
-JS (`tools/cloud/gates.mjs`, tree **02ce4e0c**+clean, PLAYWRIGHT_BROWSERS_PATH=/root/.cache/rig-pw):
-shell-unit, unit, settings, edit-v2, native-shell, migration-1x, ui-v6-edit, ui-v6, remote: **all PASS**.
+JS (`tools/cloud/gates.mjs`, PLAYWRIGHT_BROWSERS_PATH=/root/.cache/rig-pw): shell-unit, unit, settings, edit-v2,
+native-shell, migration-1x, ui-v6-edit, ui-v6, remote: **all PASS** on 02ce4e0c (on 6ab8baf9) and again on
+**9edd5725** (on 620512e6). Native was not rerun after the third rebase: upstream changed only hostkit files this lane
+does not touch (RESUMABLE "Gate scope"); the fixture folders are clean.
 `git diff origin/v2-native...HEAD -- app/js/engine`: empty.
 
 ## 7. For Ryan, in plain terms
