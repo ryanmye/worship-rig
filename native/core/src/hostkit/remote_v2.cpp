@@ -424,23 +424,23 @@ int Registry::requestTrust(Device &d, std::int64_t *waitMs, Tier want) {
       c = (b[0] | b[1] << 8) % 128;
     } while (c < 10 || c > 99);
     d.check = c;
-  }
-  // D52: the three numbers an approving phone is shown: the check and two other two-digit numbers, shuffled (drawn
-  // here, so a phone is never told which one is the check; the same for the whole request)
-  d.picks[0] = d.check;
-  for (int k = 1; k < 3; ++k) {
-    std::uint8_t b[2];
-    int c;
-    do {
-      random_(b, 2);
-      c = 10 + (b[0] | b[1] << 8) % 90;
-    } while (c == d.picks[0] || (k == 2 && c == d.picks[1]));
-    d.picks[k] = c;
-  }
-  for (int k = 2; k > 0; --k) {
-    std::uint8_t b = 0;
-    random_(&b, 1);
-    std::swap(d.picks[k], d.picks[b % (k + 1)]);
+    // D52: the three numbers an approving phone is shown: the check and two other two-digit numbers, shuffled (drawn
+    // here, so a phone is never told which one is the check). REVIEW-7 N7-1: drawn once, with the check, for the whole
+    // session: decoys redrawn per request gave the check away (the one number in every list)
+    d.picks[0] = d.check;
+    for (int k = 1; k < 3; ++k) {
+      int n;
+      do {
+        random_(b, 2);
+        n = 10 + (b[0] | b[1] << 8) % 90;
+      } while (n == d.picks[0] || (k == 2 && n == d.picks[1]));
+      d.picks[k] = n;
+    }
+    for (int k = 2; k > 0; --k) {
+      std::uint8_t r = 0;
+      random_(&r, 1);
+      std::swap(d.picks[k], d.picks[r % (k + 1)]);
+    }
   }
   d.want = want;
   d.pendingUntil = t + lim_.trustPendingMs;
@@ -455,9 +455,11 @@ void Registry::startCooldown(Device &d) {
 
 void Registry::dropTrust(Device &d) {
   if (d.tier == Tier::Control && !d.pendingUntil) return;
+  const bool was = d.tier != Tier::Control;
   d.tier = Tier::Control;
   d.pendingUntil = 0;
   d.approvedBy.clear();
+  if (was) noteTier(d);
   ++version_;
 }
 
@@ -469,6 +471,7 @@ bool Registry::lower(Device &d, Tier to) {
   }
   d.tier = to;  // its clocks (idle, absolute) and approvedBy go on as they were
   d.pendingUntil = 0;
+  noteTier(d);
   ++version_;
   return true;
 }
@@ -486,19 +489,26 @@ Decision Registry::decide(std::string_view id, int check, std::optional<Tier> gr
     if (*grant > d->want || *grant == Tier::Control) return Decision::OverTier;  // never more than was asked
     to = *grant;
   }
-  // D52: a phone approves at most its own level, never itself
-  if (approver && (approver == d || to > approver->tier)) return Decision::OverTier;
+  // D52: a phone approves at most its own level, never itself; REVIEW-7 N7-2: never past a limit the Mac set
+  if (approver && (approver == d || to > approver->tier || (d->macLimited && to > Tier::Charts))) {
+    return Decision::OverTier;
+  }
   if (t - decidedAt_ < lim_.decisionGapMs) return Decision::TooSoon;  // S2: a double click on a re-rendered card
   if (check != d->check) return Decision::WrongPick;                   // S2: the number on the card, or nothing
   decidedAt_ = t;
   const bool fresh = d->tier == Tier::Control;
   d->tier = to;
   d->lastSeen = t;  // round 5 N5-4: the idle clock starts at Allow
-  // round 6 N6-3: and so does the absolute one; D52: from a phone, the approver's (its admissions end with it), and
-  // raising Charts to Trusted keeps the clock it had
+  // round 6 N6-3: and so does the absolute one; D52: from a phone, the approver's (its admissions end with it).
+  // Ryan 2026-11-29 (REVIEW-7 follow-up): an Allow at the Mac always starts a fresh 24 h, raising Charts to full too,
+  // and the Mac is then its approver
   if (approver) d->trustedSince = fresh ? approver->trustedSince : std::min(d->trustedSince, approver->trustedSince);
-  else if (fresh || d->approvedBy.size()) d->trustedSince = t;
+  else d->trustedSince = t;
   d->approvedBy = approver ? approver->id : std::string();
+  // REVIEW-7 N7-2: the Mac granting less than full (an explicit Charts) limits it; the Mac granting full lifts that
+  if (!approver && to == Tier::Trusted) d->macLimited = false;
+  else if (!approver && grant && *grant == Tier::Charts) d->macLimited = true;
+  noteTier(*d);
   d->pendingUntil = 0;
   d->cooldownMs = 0;
   d->cooldownUntil = 0;
@@ -538,13 +548,33 @@ bool Registry::setControl(std::string_view id) {
 
 bool Registry::setCharts(std::string_view id) {
   Device *d = byId(id);
-  return d && lower(*d, Tier::Charts);
+  if (!d || !lower(*d, Tier::Charts)) return false;
+  d->macLimited = true;  // REVIEW-7 N7-2: the Mac chose Charts & notes; a phone may not raise it again
+  return true;
+}
+
+std::vector<std::string> Registry::dropPhoneApproved() {
+  std::vector<std::string> out;
+  for (Device &d : devices_) {
+    if (!d.approvedBy.empty() && d.tier != Tier::Control) {
+      dropTrust(d);
+      out.push_back(d.id);
+    }
+  }
+  return out;
+}
+
+std::vector<std::pair<std::string, std::string>> Registry::takeTierChanges() {
+  std::vector<std::pair<std::string, std::string>> out;
+  out.swap(tierChanges_);
+  return out;
 }
 
 std::string Registry::remove(std::string_view id) {
   auto it = std::find_if(devices_.begin(), devices_.end(), [&](const Device &d) { return d.id == id; });
   if (it == devices_.end()) return {};
   std::string tok = it->token;
+  tierChanges_.emplace_back(it->id, "");
   devices_.erase(it);
   ++version_;
   return tok;
@@ -552,17 +582,22 @@ std::string Registry::remove(std::string_view id) {
 
 void Registry::prune(const std::function<bool(const std::string &)> &paired) {
   const auto n = devices_.size();
-  devices_.remove_if([&](const Device &d) { return !paired(d.token); });
+  devices_.remove_if([&](const Device &d) {
+    if (paired(d.token)) return false;
+    tierChanges_.emplace_back(d.id, "");
+    return true;
+  });
   if (devices_.size() != n) ++version_;
 }
 
 void Registry::clear() {
   if (devices_.empty()) return;
+  for (const Device &d : devices_) tierChanges_.emplace_back(d.id, "");
   devices_.clear();
   ++version_;
 }
 
-std::vector<std::string> Registry::dropIdleTrust() {
+std::vector<std::string> Registry::dropIdleTrust(std::vector<std::string> *cascaded) {
   std::vector<std::string> out;
   if (lim_.trustedIdleMs <= 0 && lim_.trustedMaxMs <= 0) return out;
   const std::int64_t t = now_();
@@ -570,10 +605,13 @@ std::vector<std::string> Registry::dropIdleTrust() {
     const bool idle = lim_.trustedIdleMs > 0 && t - d.lastSeen > lim_.trustedIdleMs;
     const bool old = lim_.trustedMaxMs > 0 && t - d.trustedSince > lim_.trustedMaxMs;  // round 6 N6-3
     if (d.tier != Tier::Control && (idle || old)) {  // D52: the charts level has the same limits
-      d.tier = Tier::Control;
-      d.approvedBy.clear();
+      dropTrust(d);
       out.push_back(d.id);
-      ++version_;
+      // REVIEW-7 S7-2: an approver gone idle (or past its 24 h) ends what it allowed
+      for (const std::string &id : dropApprovedBy(d.id)) {
+        out.push_back(id);
+        if (cascaded) cascaded->push_back(id);
+      }
     }
   }
   return out;
@@ -687,9 +725,18 @@ std::string Registry::devicesJson() const {
     } else {
       j += ",\"trustedSinceSec\":null,\"trustEndsSec\":null";
     }
-    // D52: the scope a pending request asks for, and which phone allowed it (null = the Mac)
+    // D52: the scope a pending request asks for, and which phone allowed it (null = the Mac); REVIEW-7 S7-2 / N7-2:
+    // the devices it allowed (Settings groups them under it: "Remove ends what it allowed") and the Mac's limit
     j += std::string(",\"scope\":") + (waiting ? std::string("\"") + scopeName(d.want) + "\"" : "null");
     j += ",\"approvedBy\":" + (d.approvedBy.empty() ? std::string("null") : quote(d.approvedBy));
+    j += ",\"admitted\":[";
+    bool firstAdm = true;
+    for (const Device &o : devices_) {
+      if (o.approvedBy != d.id || o.tier == Tier::Control) continue;
+      j += (firstAdm ? "" : ",") + quote(o.id);
+      firstAdm = false;
+    }
+    j += std::string("],\"macLimited\":") + (d.macLimited ? "true" : "false");
     j += "}";
   }
   return j + "]";

@@ -1858,7 +1858,7 @@ TEST_SUITE("hostkit-remote-round5") {
     CHECK(f.server.deviceTier("d1") == v2::Tier::Trusted);
     CHECK(w.count("{\"t\":\"tier\",\"tier\":\"control\"}") == 0);  // (the welcome said control, before Allow)
     std::this_thread::sleep_for(std::chrono::milliseconds(900));  // silent
-    CHECK(!w.waitFor("{\"t\":\"tier\",\"tier\":\"control\"}", 1500).empty());
+    CHECK(!w.waitFor("{\"t\":\"tier\",\"tier\":\"control\",\"reason\":\"expired\"}", 1500).empty());
     CHECK(f.server.deviceTier("d1") == v2::Tier::Control);
     CHECK(v2::V2Limits{}.trustedIdleMs == 12LL * 60 * 60 * 1000);
   }
@@ -2059,7 +2059,7 @@ TEST_SUITE("hostkit-remote-round6") {
       w.send(R"({"t":"ping"})");
       w.pump(20);
     }
-    CHECK(!w.waitFor("{\"t\":\"tier\",\"tier\":\"control\"}", 1500).empty());
+    CHECK(!w.waitFor("{\"t\":\"tier\",\"tier\":\"control\",\"reason\":\"expired\"}", 1500).empty());
     CHECK(f.server.deviceTier("d1") == v2::Tier::Control);
     CHECK(v2::V2Limits{}.trustedMaxMs == 24LL * 60 * 60 * 1000);
   }
@@ -2485,16 +2485,15 @@ TEST_SUITE("hostkit-remote-d52") {
     // Remove the approver (a lost phone): what it allowed drops to control
     std::size_t atb = b.texts.size(), atc = c.texts.size();
     REQUIRE(f.server.removeDevice(da));
-    CHECK(!b.waitFor("{\"t\":\"tier\",\"tier\":\"control\"}", 2000, &atb).empty());
-    CHECK(!c.waitFor("{\"t\":\"tier\",\"tier\":\"control\"}", 2000, &atc).empty());
+    CHECK(!b.waitFor("{\"t\":\"tier\",\"tier\":\"control\",\"reason\":\"approver-ended\"}", 2000, &atb).empty());
+    CHECK(!c.waitFor("{\"t\":\"tier\",\"tier\":\"control\",\"reason\":\"approver-ended\"}", 2000, &atc).empty());
     CHECK(f.server.deviceTier(db) == v2::Tier::Control);
     CHECK(f.server.deviceTier(dc) == v2::Tier::Control);
   }
 
-  TEST_CASE("phone approval: the Mac's switch off, the hourly cap, an approver silent for approveSeenMs") {
+  TEST_CASE("phone approval: the Mac's switch off, the hourly cap; no 60 s rule any more (REVIEW-7 N7-4)") {
     v2::V2Limits lim = relaxed();
     lim.approvalsPerHour = 2;
-    lim.approveSeenMs = 5000;
     V2Fixture f(true, lim, true);
     Ws a(f.port(), f.token());
     liveDevice(f, a);
@@ -2525,9 +2524,6 @@ TEST_SUITE("hostkit-remote-d52") {
     at = a.texts.size();
     f.server.setPhonesCanApprove(true);
     CHECK(!a.waitFor("\"device\":\"" + db + "\"", 2000, &at).empty());
-    // silent for 60 s (a phone in a bag): its first message can't approve; the next one, right after, can
-    f.advance(6000);  // (approveSeenMs 5 s here: a socket silent for a minute would be closed by the fake clock)
-    CHECK(allowAs("idle1").find("\"error\":\"not-allowed\"") != std::string::npos);
     // the hourly cap (2 here): two decisions, then rate-limited until the bucket refills
     a.send(R"({"t":"newCode","id":"h1"})");
     CHECK(ackOf(a, "h1").find("\"ok\":true") != std::string::npos);
@@ -2536,7 +2532,6 @@ TEST_SUITE("hostkit-remote-d52") {
     a.send(R"({"t":"newCode","id":"h3"})");
     CHECK(ackOf(a, "h3").find("\"error\":\"rate-limited\"") != std::string::npos);
     CHECK(v2::V2Limits{}.approvalsPerHour == 4);
-    CHECK(v2::V2Limits{}.approveSeenMs == 60000);
   }
 
   TEST_CASE("New code from a phone: the code and link to it only; never past two Removes (the Mac's New code)") {
@@ -2575,5 +2570,215 @@ TEST_SUITE("hostkit-remote-d52") {
     f.server.newCode();
     a.send(R"({"t":"newCode","id":"n3"})");
     CHECK(ackOf(a, "n3").find("\"ok\":true") != std::string::npos);
+  }
+}
+
+// ---- REVIEW-7 (D52 review): the reviewer's PoCs (round7/poc7.cpp) as ctests, and the fixes they check
+namespace {
+std::vector<int> picksIn(Ws &w, const std::string &dev, std::size_t *at) {
+  const std::string l = w.waitFor("\"device\":\"" + dev + "\"", 2000, at);
+  const auto i = l.find("\"picks\":[");
+  std::vector<int> out;
+  if (i == std::string::npos) return out;
+  std::size_t j = i + 9;
+  for (int k = 0; k < 3; ++k) {
+    out.push_back(std::atoi(l.c_str() + j));
+    j = l.find_first_of(",]", j) + 1;
+  }
+  return out;
+}
+std::string tierNow(V2Fixture &f, const std::string &dev) {
+  const auto t = f.server.deviceTier(dev);
+  return !t ? "gone" : v2::tierName(*t);
+}
+std::string allowMsg(const std::string &id, const std::string &dev, int check) {
+  return "{\"t\":\"allow\",\"id\":\"" + id + "\",\"device\":\"" + dev + "\",\"check\":" + std::to_string(check) + "}";
+}
+}  // namespace
+
+TEST_SUITE("hostkit-remote-review7") {
+  TEST_CASE("N7-1: the three picks are the same on every request of a session (the check can't be told apart)") {
+    V2Fixture f(true, relaxed());
+    Ws a(f.port(), f.token());
+    liveDevice(f, a);
+    makeTrusted(f, a, deviceOf(a));
+    Ws x(f.port(), f.token());
+    liveDevice(f, x);
+    const std::string dev = deviceOf(x);
+    std::size_t at = 0;
+    std::vector<int> first;
+    for (int round = 0; round < 3; ++round) {
+      const int check = requestScope(x, round == 1 ? "charts" : "full");
+      std::vector<int> p = picksIn(a, dev, &at);
+      REQUIRE(p.size() == 3);
+      CHECK(std::count(p.begin(), p.end(), check) == 1);
+      if (round == 0) first = p;
+      else CHECK(p == first);  // before: the two decoys were redrawn, so the check was the one number in every list
+      x.send(R"({"t":"trust","want":false})");
+      a.waitFor("{\"t\":\"requests\",\"list\":[]}", 2000, &at);
+    }
+  }
+
+  TEST_CASE("stolen full-access phone: New code, then 3 admissions before the hourly cap; Remove leaves 0") {
+    V2Fixture f(true, relaxed());
+    Ws s(f.port(), f.token());
+    liveDevice(f, s);
+    const std::string sid = deviceOf(s);
+    makeTrusted(f, s, sid);
+    s.send(R"({"t":"newCode","id":"n1"})");
+    CHECK(ackOf(s, "n1").find("\"ok\":true") != std::string::npos);
+    int admitted = 0;
+    std::vector<std::string> ids;
+    std::string last;
+    for (int i = 0; i < 5; ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(300));  // under v1's per-address budget (30/s)
+      const std::string r = pairRaw(f.port(), f.code());
+      const auto tk = r.find("{\"token\":\"");
+      if (tk == std::string::npos) MESSAGE("pair " << i << ": " << r);
+      REQUIRE(tk != std::string::npos);
+      Ws w(f.port(), r.substr(tk + 10, 32));  // (one at a time: v1's 4 sockets per address, v2 on without /full/)
+      liveDevice(f, w);
+      ids.push_back(deviceOf(w));
+      const int check = requestScope(w, "full");
+      s.send(allowMsg("a" + std::to_string(i), ids.back(), check));
+      last = ackOf(s, "a" + std::to_string(i));
+      if (last.find("\"ok\":true") != std::string::npos) ++admitted;
+    }
+    CHECK(admitted == 3);  // New code + 3 = the 4 an hour
+    CHECK(last.find("\"error\":\"rate-limited\"") != std::string::npos);
+    const std::string info = f.server.infoJson();
+    CHECK(info.find("\"admitted\":[\"" + ids[0] + "\",\"" + ids[1] + "\",\"" + ids[2] + "\"]") != std::string::npos);
+    REQUIRE(f.server.removeDevice(sid));
+    int still = 0;
+    for (const std::string &d : ids) still += f.server.deviceTier(d) == v2::Tier::Trusted;
+    CHECK(still == 0);
+    CHECK(f.server.infoJson().find("\"lastRevocation\":{\"n\":1,\"reason\":\"approver-ended\"") != std::string::npos);
+  }
+
+  TEST_CASE("S7-2: the approver going idle ends its admissions; Phones can approve off ends every admission") {
+    v2::V2Limits lim = relaxed();
+    lim.trustedIdleMs = 10000;
+    V2Fixture f(true, lim, true);  // fake clock
+    Ws a(f.port(), f.token());
+    liveDevice(f, a);
+    const std::string aid = deviceOf(a);
+    makeTrusted(f, a, aid);
+    Ws x(f.port(), f.token());
+    liveDevice(f, x);
+    const std::string xid = deviceOf(x);
+    a.send(allowMsg("a1", xid, requestScope(x, "full")));
+    REQUIRE(ackOf(a, "a1").find("\"ok\":true") != std::string::npos);
+    std::size_t at = x.texts.size();
+    for (int i = 0; i < 6; ++i) {  // x keeps pinging, the approver is silent
+      f.advance(2500);
+      x.send(R"({"t":"ping"})");
+      x.pump(20);
+    }
+    CHECK(tierNow(f, aid) == "control");
+    CHECK(tierNow(f, xid) == "control");  // before: still "trusted" until the shared 24 h
+    CHECK(!x.waitFor(R"({"t":"tier","tier":"control","reason":"approver-ended"})", 2000, &at).empty());
+    CHECK(f.server.infoJson().find("\"reason\":\"approver-ended\",\"devices\":[{\"id\":\"" + xid + "\"")
+          != std::string::npos);
+    // the switch: Ryan's phone (allowed again at the Mac) admits x again; Phones can approve off ends it
+    a.send(R"({"t":"ping"})");
+    a.pump(20);
+    makeTrusted(f, a, aid);
+    f.advance(10);
+    x.send(R"({"t":"ping"})");
+    a.send(allowMsg("a2", xid, requestScope(x, "charts")));
+    REQUIRE(ackOf(a, "a2").find("\"ok\":true") != std::string::npos);
+    CHECK(tierNow(f, xid) == "charts");
+    at = x.texts.size();
+    f.server.setPhonesCanApprove(false);
+    CHECK(tierNow(f, xid) == "control");
+    CHECK(tierNow(f, aid) == "trusted");  // the Mac's own Allow stays
+    CHECK(!x.waitFor(R"({"t":"tier","tier":"control","reason":"approvals-off"})", 2000, &at).empty());
+    CHECK(f.server.infoJson().find("\"reason\":\"approvals-off\"") != std::string::npos);
+  }
+
+  TEST_CASE("N7-4: no 60 s approver rule: a phone silent for 50 s still approves (the rule never was a boundary)") {
+    V2Fixture f(true, relaxed(), true);
+    Ws a(f.port(), f.token());
+    liveDevice(f, a);
+    makeTrusted(f, a, deviceOf(a));
+    Ws x(f.port(), f.token());
+    liveDevice(f, x);
+    const std::string xid = deviceOf(x);
+    const int check = requestScope(x, "charts");
+    f.advance(50000);  // (inside the sockets' 60 s idle limit)
+    a.send(allowMsg("q1", xid, check));
+    CHECK(ackOf(a, "q1").find("\"ok\":true") != std::string::npos);
+  }
+
+  TEST_CASE("N7-2: a Mac 'Charts & notes only' can't be raised by a phone (macLimited); the Mac's Allow to full can") {
+    V2Fixture f(true, relaxed());
+    Ws a(f.port(), f.token());
+    liveDevice(f, a);
+    makeTrusted(f, a, deviceOf(a));
+    Ws x(f.port(), f.token());
+    liveDevice(f, x);
+    const std::string xid = deviceOf(x);
+    int check = requestScope(x, "full");
+    REQUIRE(f.server.allowDeviceAs(xid, check, v2::Tier::Charts));  // Ryan at the Mac: "Charts & notes only"
+    CHECK(f.server.infoJson().find("\"macLimited\":true") != std::string::npos);
+    check = requestScope(x, "full");  // the guest asks again for full
+    a.send(allowMsg("r1", xid, check));
+    CHECK(ackOf(a, "r1").find("\"error\":\"not-allowed\"") != std::string::npos);
+    CHECK(tierNow(f, xid) == "charts");
+    a.send(R"({"t":"allow","id":"r2","device":")" + xid + R"(","check":)" + std::to_string(check)
+           + R"(,"scope":"charts"})");  // charts it may confirm (no raise)
+    CHECK(ackOf(a, "r2").find("\"error\":\"invalid\"") == std::string::npos);
+    check = requestScope(x, "full");
+    REQUIRE(f.server.allowDevice(xid, check));  // only the Mac lifts it
+    CHECK(tierNow(f, xid) == "trusted");
+    CHECK(f.server.infoJson().find("\"macLimited\":true") == std::string::npos);
+    REQUIRE(f.server.setDeviceCharts(xid));  // Make charts at the Mac limits it too
+    CHECK(f.server.infoJson().find("\"macLimited\":true") != std::string::npos);
+  }
+
+  TEST_CASE("Ryan: a Mac Allow raising a phone-approved charts device to full starts a fresh 24 h, the Mac its "
+            "approver") {
+    v2::V2Limits lim = relaxed();
+    lim.trustedIdleMs = 0;
+    V2Fixture f(true, lim, true);
+    Ws a(f.port(), f.token());
+    liveDevice(f, a);
+    const std::string aid = deviceOf(a);
+    makeTrusted(f, a, aid);
+    f.advance(30000);
+    a.send(R"({"t":"ping"})");
+    Ws x(f.port(), f.token());
+    liveDevice(f, x);
+    const std::string xid = deviceOf(x);
+    a.send(allowMsg("c1", xid, requestScope(x, "charts")));
+    REQUIRE(ackOf(a, "c1").find("\"ok\":true") != std::string::npos);
+    std::string info = f.server.infoJson();
+    CHECK(info.find("\"approvedBy\":\"" + aid + "\"") != std::string::npos);
+    CHECK(info.find("\"trustedSinceSec\":30,") != std::string::npos);  // the approver's clock
+    const int check = requestScope(x, "full");
+    REQUIRE(f.server.allowDevice(xid, check));
+    info = f.server.infoJson();
+    CHECK(info.find("\"approvedBy\":\"" + aid + "\"") == std::string::npos);
+    const auto at = info.find("\"id\":\"" + xid + "\"");
+    REQUIRE(at != std::string::npos);
+    CHECK(info.find("\"trustedSinceSec\":0,", at) < info.find('}', at));  // fresh at the Mac's Allow
+    // and Remove of the phone no longer takes it
+    REQUIRE(f.server.removeDevice(aid));
+    CHECK(tierNow(f, xid) == "trusted");
+  }
+
+  TEST_CASE("S7-1: the page hears every tier change and device gone ({\"t\":\"tier\",\"device\",\"tier\"} notices)") {
+    V2Fixture f(true, relaxed());
+    Ws x(f.port(), f.token());
+    liveDevice(f, x);
+    const std::string xid = deviceOf(x);
+    REQUIRE(f.server.allowDevice(xid, requestScope(x, "charts")));
+    std::size_t at = 0;
+    CHECK(!f.pageWait("{\"t\":\"tier\",\"device\":\"" + xid + "\",\"tier\":\"charts\"}", 2000, &at).first.empty());
+    REQUIRE(f.server.setDeviceControl(xid));
+    CHECK(!f.pageWait("{\"t\":\"tier\",\"device\":\"" + xid + "\",\"tier\":\"control\"}", 2000, &at).first.empty());
+    REQUIRE(f.server.removeDevice(xid));
+    const auto m = f.pageWait("{\"t\":\"tier\",\"device\":\"" + xid + "\",\"tier\":null}", 2000, &at);
+    CHECK(m.first == "{\"device\":null}");  // a server notice
   }
 }

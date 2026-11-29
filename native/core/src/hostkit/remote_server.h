@@ -307,13 +307,20 @@ class Server {
   std::atomic<bool> phonesApprove_{true};
   std::uint64_t approvalSeq_ = 0;
   std::string lastApproval_ = "null";
+  // REVIEW-7 S7-2: the last revocation of phone admissions (the switch off, an approver idle / past its 24 h) for
+  // Settings: {"n","reason","devices":[{"id","name"}]}; its n counts up
+  std::uint64_t revocationSeq_ = 0;
+  std::string lastRevocation_ = "null";
+  /** S7-2: record a revocation of `ids` (under mu_). */
+  void noteRevocation(const std::string &reason, const std::vector<std::string> &ids);
   /** D52: a full-access device's allow / deny / newCode (under mu_): the ack error, "" = done; `*ret` the ack's ret. */
-  std::string phoneDecision(Client &c, v2::Device &d, const v2::Message &m, std::int64_t prevSeen,
-                            std::string *ret);
+  std::string phoneDecision(Client &c, v2::Device &d, const v2::Message &m, std::string *ret);
   /** D52: send the request list to sockets that may approve, when it changed for them (server thread). */
   void v2PushRequests();
   /** D52: Tier items for the devices `approver` allowed, dropped to control with it (under mu_). */
   void dropApprovedBy(const std::string &approver);
+  /** REVIEW-7 S7-1: tell the page (remote-host) every tier change and device gone since last time (under mu_). */
+  void v2TierNotices();
   void noteEnded(const std::string &token, const std::string &reason);
   std::map<std::string, v2::Bucket> v2IpBuckets_;  // busv2-review B2.6: trusted devices' messages per address
   std::int64_t needAskedAt_ = -1000000;  // when the page was last asked for a snapshot (server thread)

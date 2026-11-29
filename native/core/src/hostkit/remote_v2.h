@@ -78,11 +78,9 @@ struct V2Limits {
   // round 6 N6-3: and at the latest this long after Allow, however busy (a page left open on a music stand pings
   // every 10 s): the device drops to control and is told; Full access again needs Allow again (0 = no limit)
   std::int64_t trustedMaxMs = 24LL * 60 * 60 * 1000;
-  // D52 phone approval (Ryan 2026-11-29; REMOTE-FULL "Charts & notes level and phone approval"): a full-access device
-  // may answer Allow requests and ask for New code only if it was heard from within this long before the message
-  // (an idle tab can't), at most approvalsPerHour decisions / New codes per approver (a stolen token can't open the
-  // door for a crowd)
-  std::int64_t approveSeenMs = 60000;
+  // D52 phone approval (Ryan 2026-11-29; REMOTE-FULL "Charts & notes level and phone approval"): at most this many
+  // decisions / New codes per approver an hour (a stolen token can't open the door for a crowd). REVIEW-7 N7-4: the
+  // "heard from within 60 s" rule is gone (a live page pings every 10 s, so it never fired; it was no boundary)
   double approvalsPerHour = 4;
 };
 
@@ -180,9 +178,12 @@ struct Device {
   // and two others, in a random order: never which is the check), and who allowed it ("" = the Mac; else the
   // approving device's id: such a device can't approve others, and its trust ends with its approver's)
   Tier want = Tier::Trusted;
-  int picks[3] = {0, 0, 0};
+  int picks[3] = {0, 0, 0};  // REVIEW-7 N7-1: drawn once per session with the check (asking again shows the same)
   std::string approvedBy;
   Bucket approvals;  // D52: its own decisions / New codes as an approver (approvalsPerHour)
+  // REVIEW-7 N7-2: the Mac limited it to Charts & notes (Make charts, or Allow granting charts): only the Mac raises it
+  // to full access again; a phone may not (until a Mac Allow to full clears it)
+  bool macLimited = false;
   // B2.5: messages handed to the page and not answered yet: (id, bytes, when)
   struct Inflight {
     std::string id;
@@ -264,6 +265,16 @@ class Registry {
    * itself, ends what it granted: a stolen phone removed takes its admissions with it). They drop to control.
    */
   std::vector<std::string> dropApprovedBy(std::string_view approver);
+  /**
+   * REVIEW-7 S7-2: "Phones can approve" switched off: every device a phone allowed drops to control (their ids).
+   */
+  std::vector<std::string> dropPhoneApproved();
+  /**
+   * REVIEW-7 S7-1: tier changes and devices gone since the last call, in order: (id, tier name, or "" = gone). The
+   * server tells remote-host ({"t":"tier","device","tier"} from the server), which drops a lowered author's held
+   * charts.
+   */
+  std::vector<std::pair<std::string, std::string>> takeTierChanges();
   /** Settings › Remote › Not now: ends the request; the device may ask again after a cooldown (S3). */
   bool deny(std::string_view id);
   /** "Make control" from the Mac. */
@@ -279,9 +290,10 @@ class Registry {
   std::vector<std::string> expire();
   /**
    * Round 5 N5-4 / round 6 N6-3: trusted devices idle past trustedIdleMs, or trusted for longer than trustedMaxMs,
-   * now control (their sockets are told).
+   * now control (their sockets are told). REVIEW-7 S7-2: an approver's drop takes its admissions with it; they are in
+   * the result too, and in `*cascaded` when given.
    */
-  std::vector<std::string> dropIdleTrust();
+  std::vector<std::string> dropIdleTrust(std::vector<std::string> *cascaded = nullptr);
   /** Round 5 N5-4: `d` was heard from now. */
   void seen(Device &d) { d.lastSeen = now_(); }
 
@@ -325,6 +337,8 @@ class Registry {
   std::uint64_t nextId_ = 1;
   std::uint64_t version_ = 1;
   std::int64_t decidedAt_ = -1000000000;  // the last Allow / Not now (S2)
+  std::vector<std::pair<std::string, std::string>> tierChanges_;  // S7-1 (takeTierChanges)
+  void noteTier(const Device &d) { tierChanges_.emplace_back(d.id, tierName(d.tier)); }
 };
 
 // ---- the feed: snapshot cache, patch ring, last ctl
