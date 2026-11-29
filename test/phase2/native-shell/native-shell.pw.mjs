@@ -435,7 +435,13 @@ test('native Mac app: flags, merged __rigShell, Settings without Chrome wording,
           .map((dt) => [dt.textContent, dt.nextElementSibling.textContent]));
         assert.deepEqual(about, [['Version', '2.0.0 (Mac app)'], ['Build', '7'], ['Backups', INFO.backupsDir],
           ['Recordings', INFO.recordingsDir], ['Licenses', 'PolyForm Noncommercial 1.0.0; 3 license files (LICENSE, '
-            + 'LICENSES.md, third-party notices) in the app’s Licenses folder']]);
+            + 'LICENSES.md, third-party notices) in the app’s Licenses folder'],
+          ['Privacy', 'Privacy policy: what stays here and what is sent (opens in your browser)']]);
+        // lane-privacy: a plain target=_blank link, which RigNavigationDelegate hands to the system browser
+        assert.deepEqual(await a.ev(() => {
+          const l = document.querySelector('#view-settings .st-about [data-testid="about-privacy"]');
+          return [l.getAttribute('href'), l.target, l.rel];
+        }), ['https://ryanmye.github.io/worship-rig/privacy.html', '_blank', 'noopener']);
         assert.ok((await a.ev(() => window.__shell.calls)).includes('getInfo'));
       });
 

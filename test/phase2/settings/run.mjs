@@ -756,9 +756,11 @@ async function runMode(mode, browser) {
       await ctx.route('https://ryanmye.github.io/**', (r) => r.fulfill({ status: 200, contentType: 'text/html',
         body: '<!doctype html><title>privacy stub</title>' }));
       try {
-        const [popup] = await Promise.all([page.waitForEvent('popup'), page.click(sel)]);
-        await popup.waitForLoadState('domcontentloaded');
-        assert.equal(popup.url(), 'https://ryanmye.github.io/worship-rig/privacy.html');
+        const url = 'https://ryanmye.github.io/worship-rig/privacy.html';
+        const [popup, req] = await Promise.all([page.waitForEvent('popup'),
+          ctx.waitForEvent('request', { predicate: (r) => r.url() === url, timeout: 15000 }), page.click(sel)]);
+        assert.equal(req.frame().page(), popup, 'the policy loads in the new tab');
+        assert.equal(page.url().startsWith('http://127.0.0.1:'), true, 'the app window did not navigate');
         assert.ok(!(await page.isHidden('#view-settings')), 'the app window stays on Settings');
         await popup.close();
       } finally {

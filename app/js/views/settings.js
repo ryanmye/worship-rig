@@ -1291,6 +1291,11 @@ export function mountSettings(el, ctx) {
   const backupBox = h('div.st-inline');
   const restoreBox = h('div.st-restore');
   const aboutBox = h('dl.st-about');
+  // lane-privacy: the policy link, the last About row in every build (Chrome, 1.x, the Mac and iPad apps). One node,
+  // moved on each render, so the v6 Settings' control inventory and search see it inside .st-about. Not .st-doc-link:
+  // tests find the GarageBand guide link by that class (first match)
+  const privacyLink = h('a.st-privacy-link', { href: PRIVACY_URL, target: '_blank', rel: 'noopener',
+    'data-testid': 'about-privacy', text: 'Privacy policy' });
   let aboutInfo = null; // rig.getInfo() of the last renderAbout (Mac app)
   let manualBackupAt = null; // Back up now's last success (Mac app)
 
@@ -1641,7 +1646,9 @@ export function mountSettings(el, ctx) {
     } else {
       rows.push(['Mode', 'Chrome'], ['Local server', location.host]);
     }
-    aboutBox.replaceChildren(...rows.flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })]));
+    aboutBox.replaceChildren(...rows.flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })]),
+      h('dt', { text: 'Privacy' }),
+      h('dd', {}, privacyLink, ': what stays here and what is sent (opens in your browser)'));
     backupBox.replaceChildren();
     if (shellBackups) {
       backupBox.append(
@@ -1757,14 +1764,8 @@ export function mountSettings(el, ctx) {
       h('div.st-inline.st-restores', {}, restoreBox, previousBox),
     ),
   );
-  // lane-privacy: the policy link, in every build (Chrome, 1.x, the Mac and iPad apps); one node, so the v6 Settings
-  // shows the same link. Not .st-doc-link: tests find the GarageBand guide link by that class (first match)
-  const privacyLink = h('a.st-privacy-link', { href: PRIVACY_URL, target: '_blank', rel: 'noopener',
-    'data-testid': 'about-privacy', text: 'Privacy policy' });
   const aboutSection = h('section.st-section', { 'aria-label': 'About', 'data-section': 'about' },
-    h('h2.st-h2', { text: 'About' }), aboutBox,
-    h('p.st-hint.st-about-links', {}, privacyLink,
-      ': what stays on this device and what is sent (opens in your browser)'));
+    h('h2.st-h2', { text: 'About' }), aboutBox);
   const diag = h('details.st-section.st-diag', { 'aria-label': 'Diagnostics', 'data-section': 'diagnostics' },
     h('summary.st-h2', { text: 'Diagnostics' }), stats);
   place('about', aboutSection, diag);
