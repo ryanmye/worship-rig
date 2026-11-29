@@ -16,6 +16,8 @@ const NATIVE_SLOT_COUNT = 16;
 import { readEq, eqResponseDb, bandFilter, cutFilters, rbjCoeffs, magDb } from '../shared/eq-math.js';
 import { detectKeyFromName } from '../shared/keydetect.js';
 import { validDynRange } from '../shared/touch-curve.js';
+// full remote §9 step 9: the facade is shared with the remote's page (a pure file the static route serves)
+import { AnalyserFacade } from '../shared/analyser-facade.js';
 
 export { BridgeError, PROTOCOL };
 
@@ -46,29 +48,8 @@ const DEFAULT_RUNTIME = Object.freeze({
   wheel: Object.freeze({ mod: 0, expr: 1, vol: 1 }), modOwner: 'hw', faded: false, swelling: false,
 });
 
-/** Analyser stand-in (contract 6.6): fed by the `tick` peaks and the optional base64 spectrum. */
-class AnalyserFacade {
-  constructor(engine, ch, ctx) {
-    this._engine = engine;
-    this._ch = ch;
-    this.context = ctx;
-    this.fftSize = 2048;
-    this.frequencyBinCount = 1024;
-    this.minDecibels = -100;
-    this.maxDecibels = -30;
-    this.smoothingTimeConstant = 0.8;
-  }
-
-  /** Writes the latest tick peak at index 0 and zeros elsewhere: enough for meter.js (it takes the max). */
-  getFloatTimeDomainData(buf) {
-    buf.fill(0);
-    if (buf.length) buf[0] = this._engine._readPeak(this._ch);
-  }
-
-  getFloatFrequencyData(arr) {
-    this._engine._readRta(this._ch, arr);
-  }
-}
+// Analyser stand-in (contract 6.6): fed by the `tick` peaks and the optional base64 spectrum. It is
+// shared/analyser-facade.js's AnalyserFacade now (the full remote's page uses it too).
 
 /** AudioContext stand-in: the pieces controller/main/eq-keyboard/midi-clock read (contract 1.1 `ctx`). */
 class ContextFacade extends EventTarget {
