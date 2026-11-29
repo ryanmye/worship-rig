@@ -14,6 +14,7 @@ import { createRemoteHost } from '../../../app/js/remote-host.js';
 import { createController } from '../../../app/js/controller.js';
 import { MidiInput } from '../../../app/js/midi.js';
 import { makeStore, fakeEngine, fakeDoc } from '../../phase1/shell/helpers.mjs';
+import { IS_WEBKIT } from '../pw-browser.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(HERE, '../../..');
@@ -21,6 +22,31 @@ export const APP = path.join(ROOT, 'app');
 export const BASIC = path.join(APP, 'remote/index.html');
 const VERBOSE = !!process.env.VERBOSE;
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let testName = '';
+/** run.mjs's T: the running test, so each page error says which test logged it. @param {string} name */
+export function setTest(name) {
+  testName = name;
+}
+
+/**
+ * Every page of a suite is one address here (127.0.0.1; macOS has no other loopback address), so they share the
+ * server's per-address static budget (§4.9: 120/s, burst 400) and its socket cap. In Chromium a context's HTTP cache
+ * serves the module graph again, and the warm-up feeds the imports. Playwright's WebKit contexts are ephemeral and,
+ * as far as CI shows (inferred, not measured), every load and reload there asks for all ~110 modules, the warm-up's
+ * included (CI remote-webkit: 429 on the views' modules and on the reloaded /full/ itself, "timed out waiting for the
+ * views"). Real phones each have their own address. On WebKit a navigation waits until the previous one is this long
+ * ago: 3.5 s refills the burst.
+ */
+export const WEBKIT_NAV_GAP_MS = 3500;
+let lastNav = 0;
+/** Wait (WebKit only) so a page load starts on a refilled static budget. */
+export async function paceNav() {
+  if (!IS_WEBKIT) return;
+  const wait = lastNav + WEBKIT_NAV_GAP_MS - Date.now();
+  if (wait > 0) await sleep(wait);
+  lastNav = Date.now();
+}
 /** Poll `fn` until it answers truthy (its value) or `ms` pass. */
 export async function until(fn, ms = 5000, what = 'condition') {
   const t0 = Date.now();
@@ -189,12 +215,12 @@ export function watchPage(page, tag) {
   const errors = [];
   const bad = [];
   page.on('console', (m) => {
-    if (m.type() === 'error') errors.push(`${tag}: ${m.text()}`);
+    if (m.type() === 'error') errors.push(`${tag} [${testName}]: ${m.text()}`);
     if (VERBOSE) console.log(`   [${tag}] ${m.type()}: ${m.text()}`);
   });
-  page.on('pageerror', (e) => errors.push(`${tag}: ${e && e.stack ? e.stack : e}`));
+  page.on('pageerror', (e) => errors.push(`${tag} [${testName}]: ${e && e.stack ? e.stack : e}`));
   page.on('response', (r) => {
-    if (r.status() >= 400) bad.push(`${tag}: ${r.status()} ${r.url()}`);
+    if (r.status() >= 400) bad.push(`${tag} [${testName}]: ${r.status()} ${r.url()}`);
   });
   return { errors, bad };
 }
@@ -205,6 +231,7 @@ export function watchPage(page, tag) {
  */
 export async function pairPage(page, mac, origin, { trusted = false } = {}) {
   const { code } = await mac.info();
+  await paceNav();
   await page.goto(`${origin}/#p=${code}`);
   await page.waitForURL(/\/full\//);
   await until(() => page.evaluate(() => window.__remote?.transport?.state === 'live'), 8000, 'live');

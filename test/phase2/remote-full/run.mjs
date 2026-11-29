@@ -21,7 +21,7 @@ import net from 'node:net';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import {
-  APP, BASIC, sleep, until, findDevHost, realInstruments, startMac, watchPage, pairPage,
+  APP, BASIC, sleep, until, findDevHost, realInstruments, startMac, watchPage, pairPage, paceNav, setTest,
 } from './fake-mac.mjs';
 import {
   FRIENDLY_HIDDEN, MAC_ONLY_HIDDEN, PHONE_HIDDEN, CONTROL_HIDDEN, CONTROL_ONLY_HIDDEN,
@@ -33,6 +33,7 @@ const VERBOSE = !!process.env.VERBOSE;
 const results = [];
 const T = async (name, fn) => {
   const t0 = Date.now();
+  setTest(name);
   try {
     await fn();
     results.push({ name, ok: true });
@@ -116,6 +117,7 @@ try {
   await T('`/` detects a current browser and goes to /full/ with the code; the page pairs with it, is Control and '
     + 'shows the Mac’s song from the snapshot', async () => {
     const { code } = await mac.info();
+    await paceNav();
     await page.goto(`${origin}/#p=${code}`);
     await page.waitForURL(/\/full\//);
     await until(() => text('rf-tier').then((t) => t === 'Control'), 8000, 'Control');
@@ -706,6 +708,7 @@ try {
       const ok = new Set([...ENGINE_DETECTED.map((k) => `engine.${k}`),
         ...CONTROLLER_DETECTED.map((k) => `controller.${k}`)]);
       for (const p of [page, laptop]) {
+        await paceNav();
         await p.goto(`${origin}/full/?spy=1`);
         await viewsUp(p);
         for (const m of ['play', 'setlist', 'chart', 'drone', 'click', 'edit']) {
@@ -1097,6 +1100,7 @@ try {
     const c = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     const p = await c.newPage();
     const watch = watchPage(p, 'pair-name');
+    await paceNav();
     await p.goto(`${origin}/full/`);
     await until(() => visible(p, tid('rf-pair')), 8000, 'the pairing card');
     assert.equal(await p.inputValue(tid('rf-pair-name')), '', 'nothing yet');
@@ -1113,6 +1117,7 @@ try {
     await p.evaluate(() => window.__remote.transport.send({ t: 'trust', want: false }));
     // next time (a new tab of the same browser, unpaired): the name is offered again
     const p2 = await c.newPage();
+    await paceNav();
     await p2.goto(`${origin}/full/`);
     await until(() => p2.inputValue(tid('rf-pair-name')).then((v) => v === "Sam's iPhone"), 8000, 'offered again');
     assert.deepEqual([...watch.errors, ...watch.bad], []);
@@ -1208,6 +1213,7 @@ try {
     async () => {
       const n = mac.actions.filter((a) => a === 'panic').length;
       await page.click(tid('rf-next')); // an id from the first load…
+      await paceNav();
       await page.reload();
       await until(() => text('rf-tier').then((t) => t === 'Control'), 6000, 'back');
       await page.click(tid('rf-panic')); // …and the reloaded page's first ids
@@ -1215,11 +1221,15 @@ try {
     });
 
   await T('/basic/ is the D34 page; `/` with the full page on is the detector', async () => {
-    const basic = await (await fetch(`${origin}/basic/`)).text();
+    // WebKit's open pages fill the address's socket cap: the server closes idle kept-alive sockets to make room
+    // (static-server test), and undici can reuse one it just closed ("TypeError: fetch failed", CI remote-webkit).
+    // A GET is tried once more there, as a browser does
+    const get = (u) => fetch(u).catch((err) => (IS_WEBKIT ? sleep(200).then(() => fetch(u)) : Promise.reject(err)));
+    const basic = await (await get(`${origin}/basic/`)).text();
     assert.equal(basic, fs.readFileSync(BASIC, 'utf8'));
-    const det = await (await fetch(`${origin}/`)).text();
+    const det = await (await get(`${origin}/`)).text();
     assert.equal(det, fs.readFileSync(path.join(APP, 'remote/detect.html'), 'utf8'));
-    const full = await fetch(`${origin}/full/`);
+    const full = await get(`${origin}/full/`);
     assert.match(full.headers.get('content-security-policy') || '', /script-src 'self'/);
     assert.match(await full.text(), /\/v\/e2e1\/remote\/full\/boot\.js/);
   });
@@ -1231,6 +1241,7 @@ try {
       assert.match(await text('rf-pair-note'), /removed at the Mac/);
       const { code } = await mac.info();
       const posts = pairPosts.length;
+      await paceNav();
       await page.goto(`${origin}/#p=${code}`); // the same QR link again, the pairing window still open
       await page.waitForURL(/\/full\//);
       await until(() => page.isVisible(tid('rf-pair')), 4000, 'the pairing card');
@@ -1256,6 +1267,7 @@ try {
       const loads = [];
       p2.on('load', () => loads.push(p2.url()));
       const { code } = await mac.info();
+      await paceNav();
       await p2.goto(`${origin}/full/#p=${code}`);
       // a short wait per look, so `until` keeps its 8 s (textContent's own 30 s wait hid what the page showed)
       const tier = () => p2.textContent(tid('rf-tier'), { timeout: 250 }).catch(() => null);
@@ -1296,6 +1308,7 @@ try {
         p3.on('response', (r) => r.status() >= 400 && console.log(`   [p3] ${r.status()} ${r.url()}`));
       }
       const { code } = await mac.info();
+      await paceNav();
       await p3.goto(`${origin}/full/#p=${code}`);
       await until(() => loads.length >= 2, 15000, 'the one reload');
       // (the reload's base waits on the server's 1-per-5-s snapshot token, views review S8: more room than viewsUp)

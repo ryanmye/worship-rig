@@ -27,8 +27,10 @@ fs.mkdirSync(SHOTS, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const results = [];
+let current = ''; // the running test: each console error says which one logged it
 const T = async (name, fn) => {
   const t0 = Date.now();
+  current = name;
   try {
     await fn();
     results.push({ name, ok: true });
@@ -178,9 +180,9 @@ async function newPage({ noWebSocket = false, allow401 = false, allow = null,
     if (m.type() !== 'error') return;
     if (allow401 && /status of 40[13]/.test(m.text())) return;
     if (allow && allow.test(m.text())) return;
-    errors.push(`${m.text()} @ ${m.location()?.url || '?'}`);
+    errors.push(`${m.text()} @ ${m.location()?.url || '?'} [${current}]`);
   });
-  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message} [${current}]`));
   return { ctx, page };
 }
 const textOf = (page, id) => page.$eval(`#${id}`, (el) => el.textContent);
@@ -783,25 +785,25 @@ if (host) {
     const offline = IS_WEBKIT ? 'ERR_INTERNET_DISCONNECTED|appears to be offline|network connection was lost'
       : 'ERR_INTERNET_DISCONNECTED';
     const { ctx, page } = await newPage({ allow: new RegExp(`${offline}|WebSocket connection to|violates the`) });
-    await page.addInitScript(() => {
+    await page.addInitScript((webkit) => {
       const Real = window.WebSocket;
       window.__wsDown = false;
       window.__socks = [];
       window.WebSocket = function (url) {
         let s;
-        try {
-          s = new Real(window.__wsDown ? 'ws://127.0.0.1:9/' : url); // refused: never opens
-        } catch {
-          // WebKit throws "WebSocket port 9 blocked" (a pageerror: CI remote-webkit) where Chromium fails the
-          // socket: the same refusal, as a socket closed before it opens
+        if (window.__wsDown && webkit) {
+          // WebKit logs "WebSocket port 9 blocked" as a script error (Playwright: a pageerror; CI remote-webkit,
+          // twice), before any catch: there the refusal is a socket closed before it opens
           s = new Real(url);
           s.close();
+        } else {
+          s = new Real(window.__wsDown ? 'ws://127.0.0.1:9/' : url); // refused: never opens
         }
         window.__socks.push(s);
         return s;
       };
       window.WebSocket.prototype = Real.prototype;
-    });
+    }, IS_WEBKIT);
     const { code } = await host.info();
     await page.goto(`${origin}/#p=${code}`);
     await waitText(page, 'status', 'Connected');
