@@ -178,6 +178,11 @@ Tree e6011a5a (the code fixes; everything after it changes only docs), with `UI6
   > −50)". That is a sample-load timing flake while another agent's native compile loaded the box. It touches no
   TOUCH2 path, and a quiet rerun passed.
 - `unit` now passes as a whole, `acorn` included.
+- **Second rebase**, onto origin/v2-native 9273fb81 (full-remote fix 8 and Ryan's 2026-11-29 decisions). It hit
+  append-only conflicts in `app/styles-settings.css` and `CONTRACT_CHANGES.md`; both sides were kept.
+  `native/docs/MAC_CHECK.md` merged automatically: upstream's item 22 stays and TOUCH2 stays item 23.
+- Per "Gate scope", tree 0dbb2d1c re-ran shell-unit, unit and settings: all PASS. The code fixes are e6011a5a, which is
+  6be241b0 after the rebase.
 - The fixtures check is clean: `git status --porcelain native/golden native/core/tests/fixtures test/fixtures` is
   empty.
 

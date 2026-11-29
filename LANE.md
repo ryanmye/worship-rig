@@ -96,3 +96,5 @@ Findings so far:
 - F3 (fixed): Calibrate fitted raw velocities while play puts the key balance before the curve.
 - O1 (text fixed, question for Ryan): the keyboard's cut-off still silences a Fixed layer.
 - export error claim "< 3 steps" is not a bound: worst 5.2 on random 12-point curves (presets / FP-10 < 1).
+- [x] second rebase onto 9273fb81 (append conflicts in styles-settings.css, CONTRACT_CHANGES.md: both kept);
+      shell-unit, unit, settings PASS on 0dbb2d1c.
