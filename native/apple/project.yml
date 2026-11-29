@@ -69,6 +69,7 @@ targets:
       - sdk: CoreMIDI.framework
       - sdk: WebKit.framework
       - sdk: ServiceManagement.framework # lane N7: SMAppService.mainApp (Open at login)
+      - sdk: Carbon.framework # lane N8: RegisterEventHotKey (global shortcuts, RigHotkeys.swift)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ryanmye.worshiprig.native

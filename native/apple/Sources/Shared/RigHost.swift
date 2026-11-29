@@ -7,10 +7,11 @@
 //   page JS --webkit.messageHandlers.rigShell {m}--> RigShellRouter --> RigLibrary / RigInfo / RigFiles / RigSamples
 //            (window.rig, lane N0: the JS is app/js/native-shell/*.js, injected at document start by RigShellScripts)
 //
-// What this deliberately does not do yet (native/docs/lanes/NATIVE-GAPS.md lanes N1-N9): hotkeys, the rest of
+// What this deliberately does not do yet (native/docs/lanes/NATIVE-GAPS.md lanes N1-N9): the rest of
 // window.rig (backupNow / latestBackup / onMenu / getInfo / saveText / My Samples + folders exist), importer, pads,
 // update check. The menu bar, quit path and keep-awake are lane N5's (RigMenus, RigApp, RigAppDelegate, RigPower);
-// menu-bar mode, the popover and Open at login lane N7's (RigMenuBar, RigLoginItem).
+// menu-bar mode, the popover and Open at login lane N7's (RigMenuBar, RigLoginItem); global shortcuts lane N8's
+// (RigHotkeys).
 import Foundation
 import SwiftUI
 import WebKit
@@ -34,6 +35,8 @@ final class RigHost: NSObject, ObservableObject {
     #if os(macOS)
     /// Menu-bar mode, the popover and Open at login (lane N7, RigMenuBar.swift / RigLoginItem.swift).
     let menuBar: RigMenuBar
+    /// Global shortcuts: Carbon hot keys for the page's 60-hotkeys.js (lane N8, RigHotkeys.swift).
+    let hotkeys: RigHotkeys
     #endif
     /// window.rig's message handler (`rigShell`); WeakReplyHandler holds it weakly, so the host keeps it.
     private let shellRouter: RigShellRouter
@@ -72,6 +75,7 @@ final class RigHost: NSObject, ObservableObject {
         let appHandler = RigApp()
         #if os(macOS)
         let menuBarHandler = RigMenuBar()
+        let hotkeysHandler = RigHotkeys()
         #endif
         let router = RigShellRouter()
         router.register(libraryHandler)
@@ -83,6 +87,8 @@ final class RigHost: NSObject, ObservableObject {
         #if os(macOS)
         router.register(menuBarHandler)
         menuBar = menuBarHandler
+        router.register(hotkeysHandler)
+        hotkeys = hotkeysHandler
         if selfTest != nil { // the self-test never touches Ryan's setting, the Dock, the menu bar or the login item
             menuBarHandler.persist = false
             menuBarHandler.managesApp = false
@@ -150,6 +156,7 @@ final class RigHost: NSObject, ObservableObject {
         #if os(macOS)
         menuBar.host = self
         menuBar.start() // after bus and app have their host: it joins the hub and takes onVisibility
+        hotkeys.host = self
         #endif
         // lane N5: the display stays awake while the app runs (1.x powerSaveBlocker 'prevent-display-sleep')
         RigPower.shared.take(.display)
@@ -186,6 +193,9 @@ final class RigHost: NSObject, ObservableObject {
         pumpLock.unlock()
         post(Self.releasePage)
         bus.pageGone() // the remote shows "Waiting for the Mac" until the reloaded page publishes (UI skeptic S6)
+        #if os(macOS)
+        hotkeys.pageGone() // lane N8: no page to take a press; nothing stays swallowed system-wide
+        #endif
         if loop {
             webView.loadHTMLString(RigNavigationDelegate.crashLoopHTML, baseURL: nil)
         } else {
@@ -203,6 +213,9 @@ final class RigHost: NSObject, ObservableObject {
     func pageDidCommit() {
         post(Self.releasePage)
         bus.pageCommitted()
+        #if os(macOS)
+        hotkeys.pageCommitted() // lane N8: another document's hot keys go (the new page mirrors its own)
+        #endif
     }
 
     deinit {
