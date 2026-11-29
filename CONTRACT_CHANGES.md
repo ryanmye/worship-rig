@@ -12747,3 +12747,18 @@ included.
   Swift sends at most 1 request a minute and 10 an hour; the off switch is enforced in the page and in Swift; the
   request carries User-Agent `Worship-Rig/<version>` and `Accept-Language: en`; redirects stay on api.github.com.
   It no longer depends on an unpushed lane. RELEASE-LEGAL §3 cites the merged lines.
+
+## release-native: full non-latest releases (n9-skeptic S1)
+
+- **What:** `.github/workflows/release-native.yml` "Create the release" picks the release kind three ways:
+  - `latest` ticked → `--prerelease=false --latest`, as before;
+  - not ticked, plain `vX.Y.Z` tag → `--prerelease=false --latest=false` (this was a pre-release);
+  - any other tag (`-rc`, `-beta`, …) → `--prerelease`, as before.
+- **Why:** N9's 2.x check skips pre-releases, so a 2.0.x install never heard of 2.0.(x+1) unless it was marked latest.
+  Marking it latest also offers 2.x to every 1.1 install and moves the site's `/releases/latest/download/…` button.
+  Now a 2.x point release reaches 2.x users without touching 1.1 installs or the site.
+- **Not decided here:** whether 1.1 installs should be offered 2.0 (Ryan; asked on #1 in 7250154829). Note that the
+  site's Download button follows GitHub's latest, so a 2.0 published without "latest" isn't what that button serves.
+- **Tests:** `test/unit/release/release-workflows.test.mjs` runs the workflow's own if/elif/else in bash for 8 tags (13/13
+  pass). MAC_CHECK step 7 and item 25 are updated. This only takes effect once the workflow reaches main, with the 2.0
+  release.

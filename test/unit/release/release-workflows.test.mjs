@@ -4,6 +4,7 @@
 // workflows' own tag filters and job `if:` expressions with a small evaluator for the subset they use (literals,
 // context paths, !, ==, !=, &&, ||, parentheses, startsWith). Also: asset names vs 1.1's update check, and the
 // release-notes body (tools/release/release-notes.mjs).
+import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -233,7 +234,7 @@ test('release-native.yml: asset names are the ones 1.1 update-check.js pickAsset
   for (const f of ['assets/Worship-Rig-arm64.dmg', 'assets/Worship-Rig-arm64.zip',
     'docs/starter/worship-rig-starter-library.json']) assert.ok(create.includes(f), f);
   assert.match(create, /--verify-tag/);
-  assert.match(create, /kind=\(--prerelease\); fi/, 'pre-release unless latest is ticked');
+  assert.match(create, /else kind=\(--prerelease\); fi/, 'pre-release for -rc / -beta tags');
 });
 
 test('project.yml: the bundle versions come from MARKETING_VERSION / CURRENT_PROJECT_VERSION', { skip: noYaml }, () => {
@@ -367,9 +368,18 @@ test('release workflows: GITHUB_TOKEN only; --latest only when the latest input 
   const w = wf('release-native.yml');
   const create = w.jobs.release.steps.find((s) => s.name === 'Create the release');
   assert.equal(create.env.LATEST, '${{ inputs.latest }}');
-  assert.equal((create.run.match(/--latest/g) || []).length, 1);
-  const kind = /if \[ "\$LATEST" = true \]; then kind=\(--prerelease=false --latest\); else kind=\(--prerelease\); fi/;
-  assert.match(create.run, kind);
+  assert.equal((create.run.match(/--latest(?!=false)/g) || []).length, 1);
+  // n9-skeptic S1: latest ticked → latest; a plain vX.Y.Z → a full release, not latest; anything else → pre-release
+  assert.match(create.run, /if \[ "\$LATEST" = true \]; then kind=\(--prerelease=false --latest\)\n/);
+  assert.match(create.run, /elif \[\[ "\$GITHUB_REF_NAME" =~ \^v\[0-9\]\+\\\.\[0-9\]\+\\\.\[0-9\]\+\$ \]\]; then kind=\(--prerelease=false --latest=false\)\n/);
+  assert.match(create.run, /else kind=\(--prerelease\); fi/);
+  // run the workflow's own if/elif/else in bash for a few tags
+  const block = create.run.split('\n').filter((l) => /^\s*(if \[ "\$LATEST"|elif |else kind=)/.test(l)).join('\n');
+  const kindOf = (tag, latest) => execFileSync('bash', ['-c', `${block}\necho "\${kind[*]}"`],
+    { env: { PATH: process.env.PATH, LATEST: String(latest), GITHUB_REF_NAME: tag }, encoding: 'utf8' }).trim();
+  assert.equal(kindOf('v2.0.0', true), '--prerelease=false --latest');
+  for (const t of ['v2.0.0', 'v2.0.1', 'v2.10.3']) assert.equal(kindOf(t, false), '--prerelease=false --latest=false', t);
+  for (const t of ['v2.1.0-rc.1', 'v2.0.0-beta.2', 'v2.0', 'nightly']) assert.equal(kindOf(t, false), '--prerelease', t);
   for (const [n, j] of Object.entries(w.jobs)) {
     if (n === 'release') continue;
     for (const s of j.steps) assert.ok(!/gh release|--latest/.test(s.run || ''), `${n}: ${s.name} touches no release`);

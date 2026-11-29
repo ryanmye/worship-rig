@@ -526,8 +526,10 @@ Prepared on lane-n10 (UNVERIFIED until it runs on GitHub; actionlint + shellchec
     `tools/release/release-notes.mjs --require-final` (docs/release-notes-<version>.md without the banner, "Editor's
     notes" and editor comments, links made absolute, a sha256 list; it refuses a file that is still a draft), and
     creates the release with the dmg, the zip, SHA256SUMS and the starter library (or attaches them to a release made
-    earlier). A **pre-release** unless `latest` is ticked (U9 item 3: "latest" makes every 1.1 install offer 2.0,
-    Intel ones included).
+    earlier). With `latest` ticked it is the latest release (U9 item 3: "latest" makes every 1.1 install offer 2.0,
+    Intel ones included, and the site's Download button, `/releases/latest/download/…`, serves it). Unticked, a plain
+    `vX.Y.Z` tag is a **full release that is not latest** (2.x installs are offered it, 1.1 installs and the site's
+    button are not), and an `-rc` / `-beta` tag is a **pre-release** (n9-skeptic S1).
 
 **The dry run** (publishes nothing; the orchestrator may start it with Ryan's OK, Ryan otherwise):
 
@@ -901,10 +903,10 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
 - [ ] 25. **Update check** (lane N9; CONTRACT_CHANGES "N9: update check (native shell)" and "N9 review fixes"). On the
   Release app from step 2 (a Debug build says "Update checks run in the installed Mac app."). If another lane took
   25 by merge time, renumber this one.
-  - **What 2.x users are told about (n9-skeptic S1, open):** the 2.x check skips GitHub pre-releases, and
-    release-native.yml publishes a 2.x release as a **pre-release unless "latest" is ticked**. Ticking "latest" also
-    offers it to every 1.1 install (U9 item 3). So until the workflow can publish a 2.x release as a normal,
-    non-latest release, a 2.0.x install hears about the next 2.x only when that release is "latest".
+  - **What 2.x users are told about (n9-skeptic S1, fixed in release-native.yml):** the 2.x check skips GitHub
+    pre-releases. An unticked plain `vX.Y.Z` is now published as a full, non-latest release, so 2.0.x installs hear
+    about it and 1.1 installs don't; `-rc` / `-beta` tags stay pre-releases. Whether 1.1 installs are offered 2.0
+    (ticking "latest") is Ryan's call at release time.
   - Settings › Mac › **Updates** › **Check for updates** is on. Settings › About › **Check now**: with no 2.x
     (non-pre-)release on GitHub yet it says "You have the latest version (2.0.0), checked today", although 1.1.x
     releases exist (a 1.x release is never offered to the 2.0 app).

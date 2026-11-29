@@ -39,7 +39,7 @@ on:
         type: boolean
         default: false
       latest:
-        description: 'With publish: mark it the latest release (1.1 installs then offer it). Off = pre-release'
+        description: 'With publish: mark it the latest release (1.1 installs and the site then offer it). Off: a full release, not latest (an -rc/-beta tag: pre-release)'
         type: boolean
         default: false
 
@@ -344,7 +344,12 @@ jobs:
         run: |
           files=(assets/Worship-Rig-arm64.dmg assets/Worship-Rig-arm64.zip assets/SHA256SUMS
                  docs/starter/worship-rig-starter-library.json)
-          if [ "$LATEST" = true ]; then kind=(--prerelease=false --latest); else kind=(--prerelease); fi
+          # n9-skeptic S1: a plain vX.Y.Z is a full release even when not "latest", so N9's check (it skips
+          # pre-releases) offers it to 2.x installs while GitHub's latest, which 1.1.x checks and the site's
+          # download button read, stays where it was; -rc / -beta tags stay pre-releases
+          if [ "$LATEST" = true ]; then kind=(--prerelease=false --latest)
+          elif [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then kind=(--prerelease=false --latest=false)
+          else kind=(--prerelease); fi
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             # made earlier (a re-run, or by hand in the web UI): attach the files and set the title, notes and kind
             gh release upload "$GITHUB_REF_NAME" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
