@@ -227,7 +227,8 @@ final class RigHotkeys: NSObject, RigShellFeature {
     fileprivate static func handleCarbon(_ event: EventRef?) -> OSStatus {
         guard let event else { return OSStatus(eventNotHandledErr) }
         var hk = EventHotKeyID()
-        let size = ByteCount(MemoryLayout<EventHotKeyID>.size)
+        // CI 23ccee3: ByteCount (MacTypes) is not visible through Carbon.HIToolbox in Swift; the parameter is an Int
+        let size: Int = MemoryLayout<EventHotKeyID>.size
         let st: OSStatus = GetEventParameter(event, EventParamName(kEventParamDirectObject),
                                              EventParamType(typeEventHotKeyID), nil, size, nil, &hk)
         guard st == OSStatus(noErr), hk.signature == signature else { return OSStatus(eventNotHandledErr) }
