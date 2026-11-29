@@ -36,10 +36,14 @@ const TOAST_RANK = { info: 0, ok: 0, warn: 1, error: 2 };
  * @param {string} msg
  * @param {'info'|'ok'|'warn'|'error'} [kind='info']
  * @param {{ms?:number, action?:{label:string, run:()=>void}}} [opts]
+ * @returns {{dismiss():void}|null} a handle that takes this toast down early (U7c-flake: a caller whose later result
+ *   makes it untrue, as a song menu Delete retry after "Could not make a backup first"); null when nothing is shown
  */
 function toast(msg, kind = 'info', opts = {}) {
   const text = String(msg ?? '').trim();
-  if (!text || !toastsEl) return;
+  if (!text || !toastsEl) return null;
+  // only this toast: once it has gone, a later one with the same words is not taken down by an old handle
+  const handle = (entry) => ({ dismiss: () => (liveToasts.get(text) === entry ? dismiss(text) : undefined) });
   const k = TOAST_MS[kind] ? kind : 'info';
   const ms = opts.ms ?? TOAST_MS[k];
   const arm = (fn) => (Number.isFinite(ms) && ms > 0 ? setTimeout(fn, ms) : null); // ms 0 / Infinity = stays
@@ -49,7 +53,7 @@ function toast(msg, kind = 'info', opts = {}) {
     setText(existing.countEl, `×${existing.count}`);
     clearTimeout(existing.timer);
     existing.timer = arm(() => dismiss(text));
-    return;
+    return handle(existing);
   }
   const countEl = h('span.toast-count');
   const el = h('div.toast', { role: k === 'error' ? 'alert' : 'status', class: k, 'data-kind': k }, h('span.toast-msg', { text }), countEl);
@@ -75,6 +79,7 @@ function toast(msg, kind = 'info', opts = {}) {
     }
     dismiss(victim);
   }
+  return handle(entry);
 }
 function dismiss(text) {
   const e = liveToasts.get(text);
