@@ -796,6 +796,9 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
         print(Quartz.CGSessionCopyCurrentDictionary())'` over ssh once locked and once unlocked: the key
         `CGSSessionScreenIsLocked` should be 1 while locked and absent while unlocked (what RigBus assumes; note what
         it prints). The self-test's `remote-session-lock` line reports what the app read at launch.
+      - Switch-on A N2: **activate while locked**: with the screen locked and the app running, over ssh
+        `osascript -e 'tell application "Worship Rig" to activate'`: a control phone's Next stays refused (the app
+        becoming active no longer counts as an unlock) until you really unlock.
     - **D52 Charts & notes** (Settings › Mac › Remote): on a phone ask for **Charts & notes**: the card says "<phone>
       asks for charts & notes." with the three numbers; pick the phone's: the row says "Charts & notes · <address>"
       with Make control (no Make charts). On a second phone ask for **full access** and press "Charts & notes only"

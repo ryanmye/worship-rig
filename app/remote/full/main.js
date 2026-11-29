@@ -98,7 +98,8 @@ function onMessage(m) {
       break;
     }
     case 'ctl':
-      if (store.checkSeq(m.seq) === 'gap') store.resync();
+      // switch-on A S2: a ctl of another feed (the Mac page reloaded) asks for a whole base too
+      if (store.checkEpoch(m.epoch) === 'gap' || store.checkSeq(m.seq) === 'gap') store.resync();
       controller.onCtl(m);
       break;
     case 'ev':

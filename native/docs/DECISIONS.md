@@ -862,3 +862,10 @@ Tier 2 (remote lane, Claude's proposals; each is one line in REMOTE-FULL.md):
   - Remove, Forget all and "Phones can approve" off revoke at once;
   - the warning in `docs/site/privacy.html` ("Plain HTTP… Use it on a network you trust").
 - **Revisit when:** an App Store submission, or Ryan says so.
+
+## D52 correction (remote lane, 2026-11-29; switch-on review A N1)
+- D52's phone-approval bullet "only if the approver was heard from within 60 s" no longer holds: review 7 (N7-4)
+  dropped that rule. A live page pings every 10 s, so it never fired, and it was never a protection. The bounds
+  that stand are those in REMOTE-FULL "Charts & notes level and phone approval (D52)", security analysis.
+- Also since D52 (switch-on review A N3): a phone's Not now (or wrong pick) ends a request without the doubling
+  cooldown. Only the Mac's Not now starts one, so a stolen phone can't keep Ryan's own devices from being Allowed.

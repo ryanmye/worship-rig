@@ -278,6 +278,11 @@ class Registry {
   std::vector<std::pair<std::string, std::string>> takeTierChanges();
   /** Settings › Remote › Not now: ends the request; the device may ask again after a cooldown (S3). */
   bool deny(std::string_view id);
+  /**
+   * Switch-on A N3: a phone's Not now (or wrong pick) ends the request without the doubling cooldown: only the Mac's
+   * Not now starts one, so a stolen full-access phone can't keep Ryan's own devices from being Allowed at the Mac.
+   */
+  bool endRequest(std::string_view id);
   /** "Make control" from the Mac. */
   bool setControl(std::string_view id);
   /** D52: "Make charts" from the Mac (lowering from full access only; raising needs a request and Allow). */

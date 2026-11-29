@@ -173,7 +173,10 @@ export function createRemoteStore(o) {
   // patches since; applied as they come, its nav replayed every song change since (song1 → song2 → … → now), and a
   // song-tied dialog closed. A resync keeps this mirror's nav (the Mac's as of `seq`: nav is only ever written by
   // patches) through the base and the patches up to that seq, so the song changes at most once, to a newer one.
-  let resyncFrom = null; // {seq, nav} while a resync's base is awaited
+  let resyncFrom = null; // {seq, nav, epoch} while a resync's base is awaited
+  // switch-on A S2: the feed this mirror follows (remote-host's random id per page; null = unknown or an older Mac).
+  // A base from another feed (the Mac page reloaded: its seq starts again) is taken as new, nav included
+  let feedEpoch = null;
   let navHoldUntil = null; // the seq up to which incoming nav is already this mirror's
   const lost = (err) => err === 'offline' || err === 'timeout';
 
@@ -451,7 +454,8 @@ export function createRemoteStore(o) {
     resyncing = true;
     if (seq !== null && !needsBase) {
       const cur = mirror.get().settings;
-      resyncFrom = { seq, nav: Object.fromEntries(NAV_SETTINGS.map((k) => [k, clone(cur[k] ?? null)])) };
+      const nav = Object.fromEntries(NAV_SETTINGS.map((k) => [k, clone(cur[k] ?? null)]));
+      resyncFrom = { seq, epoch: feedEpoch, nav };
     }
     o.request({ t: 'get', what: 'snapshot' }).then((ack) => {
       resyncing = false;
@@ -587,7 +591,8 @@ export function createRemoteStore(o) {
     // a resync's base older than this mirror: keep the nav it already has (see resyncFrom)
     const r = resyncFrom;
     resyncFrom = null;
-    const keepNav = !!(r && seq !== null && snap.seq <= r.seq && !needsBase);
+    const snapEpoch = typeof snap.epoch === 'string' ? snap.epoch : null;
+    const keepNav = !!(r && seq !== null && snap.seq <= r.seq && !needsBase && snapEpoch === r.epoch);
     navHoldUntil = keepNav ? r.seq : null;
     const libSettings = isObj(snap.lib.settings) ? snap.lib.settings : {};
     const lib = keepNav ? { ...snap.lib, settings: { ...libSettings, ...r.nav } } : snap.lib;
@@ -603,6 +608,7 @@ export function createRemoteStore(o) {
     if (fix.length) mirror.applyMirror(fix);
     applyLocal();
     seq = snap.seq;
+    feedEpoch = snapEpoch;
     needsBase = false; // round 5 S5-2: the Mac's library as it is
     return true;
   }
@@ -614,6 +620,9 @@ export function createRemoteStore(o) {
   function applyPatch(p) {
     if (seq === null) return 'no-base';
     if (!isObj(p) || !Number.isInteger(p.seq)) return 'stale';
+    // switch-on A S2 (belt and braces): a seq below ours is another feed (the Mac page reloaded): the next base is a
+    // whole one, nav included
+    if (p.seq < seq) needsBase = true;
     if (p.seq <= seq) return 'stale';
     if (p.seq !== seq + 1) return 'gap';
     seq = p.seq;
@@ -652,6 +661,16 @@ export function createRemoteStore(o) {
     if (keep.length) mirror.applyMirror(keep);
     return 'ok';
   }
+  /**
+   * switch-on A S2: a ctl from another feed (epoch) than this mirror's base: the base must be taken again, whole.
+   * @param {*} e
+   * @returns {'ok'|'gap'}
+   */
+  function checkEpoch(e) {
+    if (typeof e !== 'string' || feedEpoch === null || e === feedEpoch) return 'ok';
+    needsBase = true;
+    return 'gap';
+  }
   /** A ctl or the welcome says where the Mac is: a seq past ours means patches were missed. */
   function checkSeq(s) {
     if (seq === null || !Number.isInteger(s) || s <= seq) return 'ok';
@@ -686,7 +705,7 @@ export function createRemoteStore(o) {
       return () => listeners.delete(fn);
     },
     // remote-only
-    applySnap, applyPatch, checkSeq, setTier, resync, flushOut,
+    applySnap, applyPatch, checkSeq, checkEpoch, setTier, resync, flushOut,
     /** The Mac's real Perform Lock (the overlay hides it from a trusted device's views). */
     rawLocked: () => !!mirror.get().settings.performLock,
     macLocked,

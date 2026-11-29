@@ -431,6 +431,7 @@ Mac → remote
 | WS downstream | state view only | snapshot ≤ ~3 MB (`LIBRARY_RESTORE_MAX_CHARS` 2.5 M + inst + ctl), 64 KB frames |
 | per-client out queue | 256 KB (`kMaxOut`) | shared refcounted chunks; 4 MB cap while a snapshot is queued |
 | connections | 16 total, 4 per IP | 24 total, 6 unpaired per IP (a page load opens several; fix 8: not the WS) |
+| sockets per token | — | a non-trusted token: 3 authed (switch-on A S1; the oldest closes 1013); trusted: as above |
 | library | `LIBRARY_MAX_CHARS` 2 000 000 | the same; patches are per path |
 | chart | `CHART_MAX_CHARS` 65 536; file `IMPORT_FILE_MAX_BYTES` 1 MB | read and parsed on the device; only `setChart` |
 
@@ -446,6 +447,15 @@ S8); PANIC its own bucket (5/s); static GETs their own per-IP budget (120/s, bur
   cookie, JSON-only bodies, no CORS, pairing window, brute-force backoff. Two Removes in a row (device or pairing; no
   successful pairing or New code between them; `Service::kRemovesToClose`) close the pairing window until New code
   (Ryan 2026-11-29): pair attempts get `pairing-closed`. One Remove leaves it open.
+- **The control-plane reserve against squatters** (round 7, switch-on A B1):
+  - A reserve socket is pushed out for a newcomer when it has sent no whole head, or when it is a WebSocket not yet
+    authenticated. The one exception is an address's single "shielded" upgrade per 1.5 s, which is kept for 250 ms
+    after its 101.
+  - Each address enters the reserve at most 2 times a second (burst 4), and a refused newcomer evicts nobody.
+  - A code-paired (non-trusted) token holds at most 3 authed sockets (switch-on A S1).
+- **The feed's epoch** (switch-on A S2): remote-host draws a random id per page and sends it in every snap and ctl. A
+  phone that sees another one (the Mac page reloaded, and its seq started again) takes the next base whole, nav
+  included. A patch seq below the mirror's asks for a whole base too.
 - **Device registry (C++):** at pairing the page sends a name (≤ 40 code points, control characters removed; default
   from the user agent: iPhone, iPad, Android, Mac, Windows; "#2" if taken). Each token gets a device id, a name, a tier
   (`control` at pairing) and the address it paired from.
@@ -1089,8 +1099,9 @@ this section.
     - New code while two Removes keep pairing closed.
   - `invalid`: no such pending request.
   - `rate-limited`: within 1 s of another decision (S2's rule), or over 4 decisions or New codes an hour per approver.
-  - `wrong-pick`: the number is not the check. As on the Mac, a wrong pick is Not now: the requester gets
-    `{"t":"trust","pending":false}` and its cooldown starts.
+  - `wrong-pick`: the number is not the check. The request ends: the requester gets `{"t":"trust","pending":false}`.
+    A phone's wrong pick or Not now starts no cooldown (switch-on A N3: only the Mac's Not now does, so a stolen
+    phone can't hold Ryan's own devices off).
 - **The record.** On success the requester gets its `tier`, and info `lastApproval`
   `{"n":1,"device","name","tier","by","byName"}` changes (n counts up). Settings toasts "Allowed by <byName>" when n
   moves, and shows "allowed by <name>" on the device row (`approvedBy`).

@@ -13380,3 +13380,50 @@ their non-Latin part shared an id (`Piano 钢琴` / `Piano 小` → `piano`).
   `--id "Großer Flügel"` still writes `gro-er-flugel`, as in 1.x; the taken check still applies. The help text says
   `--id` exits 2 on another instrument's folder. Tests: `exsid.test.mjs` +2; `core-browser.test.mjs` now compares 16
   non-Latin / NFD ids between Chromium and Node.
+
+## Full remote: switch-on review A fixes (B1 reserve upgrades, S1 sockets per token, S2 feed epoch, N1–N4)
+
+Review: `native/docs/reviews/remote-switchon-a.md` (cherry-picked with this branch). OK-AFTER-FIXES: 1 B, 2 S, 4 N.
+
+- **B1, unauthenticated WebSocket upgrades held the reserve** (`remote_server.cpp` `reserveAdmit`):
+  - `pick()` now takes an unauthenticated reserve WebSocket as a squatter, like a socket with no whole head. The one
+    exception is an address's single shielded upgrade per `kGraceMs` (1.5 s), kept for `kReserveWsFloorMs` (250 ms)
+    after its 101: a real page authenticates in that round trip.
+  - The reviewer's 250 ms floor alone was beaten when I measured it. Half-head and upgrade squatters from the same
+    address re-dial in turn, so every slot held a fresh, protected upgrade, and the first pairing was refused at once.
+    Hence the per-address shield, and:
+  - Each address enters the reserve at most `kReservePerIpPerSec` 2 a second (burst 4, loopback included), so a
+    squatter re-dialing at each eviction can't cycle the reserve faster than a phone's auth.
+  - A refused newcomer now evicts nobody.
+  - ctest: `hostkit-remote-round7` gains the bare `GET /ws` squatters from 4 addresses, alongside the half-head
+    ones, and 10 tries each of a pairing and a band phone's v1 reconnect with PANIC. All 10 must get in, and they do
+    in 5 runs of 5. Without the fix the test fails, because the first pairing gets no slot. The test is RUN_SERIAL.
+- **S1, one code-paired token could hold all 24 slots** (`capTokenSockets`):
+  - A non-trusted token keeps at most `kMaxSocketsPerToken` (3) authed sockets, WebSockets and long polls.
+  - Past that, its oldest closes 1013 (a long poll gets 503 Retry-After 2), never one whose PANIC is still queued
+    for the page. If every older socket carries one, the newcomer goes instead.
+  - Trusted tokens keep the existing limits.
+  - ctest `hostkit-remote-switchon-a` S1, from poc_a A-3: at most 3 of 30 sockets stay open, and 10/10 pairings and
+    10/10 band-phone PANIC reconnects get in. A trusted token's 4 sockets stay open. Without the fix: 24 sockets,
+    0/10 and 0/10.
+- **S2, a Mac page reload reset the feed seq**:
+  - remote-host draws an `epoch` (12 hex digits) per host and sends it in every snap and ctl (`host.epoch`;
+    `o.epoch` for tests).
+  - The page's RemoteStore keeps a resync's nav only for a base of the same epoch.
+  - `checkEpoch` makes a ctl from another feed ask for a whole base (`main.js`).
+  - As a belt-and-braces check, a patch seq below the mirror's sets `needsBase`.
+  - Tests:
+    - full-store: the review's `resync-reload.test.mjs` as a case (the phone now follows the new feed; it used to
+      show song 0), plus an epoch-only case;
+    - remote-host: the epoch in snap and ctl, different per host;
+    - the N2-6 head test allows `"epoch"` after `seq`. The native feed reads only the `{"t","seq"` head.
+- **N1:** an appended "D52 correction" in DECISIONS (the 60 s rule was dropped in review 7).
+- **N2** (`RigBus.swift`): the app becoming active clears the assumed screen lock only when
+  `CGSessionCopyCurrentDictionary` now reads unlocked. A locked or unreadable session keeps it until the unlock
+  notification arrives. MAC_CHECK gains an "activate while locked" step. This is Swift, compiled on CI only.
+- **N3:** a phone's Not now or wrong pick ends the request without the doubling cooldown (`Registry::endRequest`);
+  only the Mac's Not now (`deny`) starts one. A stolen phone can then no longer hold Ryan's own devices off, and a
+  phone can still say no. ctest `hostkit-remote-switchon-a` N3.
+- **N4:** the cached-snapshot bucket was already per device (`Device::cached`). The per-socket part was `outCap`,
+  up to the snapshot plus 256 KB for each socket. With S1 a non-trusted device has at most 3 sockets, so at most
+  3 copies are queued. Trusted devices are unchanged (Ryan's own). Documented here rather than coded.

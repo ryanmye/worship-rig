@@ -528,6 +528,15 @@ std::vector<std::string> Registry::dropApprovedBy(std::string_view approver) {
   return out;
 }
 
+bool Registry::endRequest(std::string_view id) {
+  Device *d = byId(id);
+  if (!d || !d->pendingUntil) return false;
+  decidedAt_ = now_();  // S2's 1 s rule still counts it as a decision
+  d->pendingUntil = 0;
+  ++version_;
+  return true;
+}
+
 bool Registry::deny(std::string_view id) {
   Device *d = byId(id);
   if (!d || !d->pendingUntil) return false;

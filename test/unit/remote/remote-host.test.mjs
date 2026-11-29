@@ -749,7 +749,7 @@ test('round 2 N2-6: snapshots and patches are written with their head first', as
   host.flush();
   const snap = pub.find((j) => j.includes('"lib"'));
   const patch = pub.find((j) => j.startsWith('{"t":"patch"'));
-  assert.match(snap, /^\{"t":"snap","seq":\d+,"lib":/);
+  assert.match(snap, /^\{"t":"snap","seq":\d+,"epoch":"[0-9a-f]{12}","lib":/); // switch-on A S2: the epoch next
   assert.match(patch, /^\{"t":"patch","seq":\d+,"by":"mac"/);
   assert.deepEqual(JSON.parse(feedFrame({ t: 'patch', seq: 3 })), { t: 'patch', seq: 3 });
   host.dispose();
@@ -1312,3 +1312,20 @@ test('N7-6: the charts level spends its own pool, not full access\'s', async () 
   const t = await host.receive(trusted, { t: 'op', id: 't1', op: 'set', path: `songs.${id}.notes`, value: 'Ryan' });
   assert.equal(t.ok, true, 'full access still has its own share');
 });
+
+test('switch-on A S2: every snap and ctl carries the feed epoch; a new host (the Mac page reloaded) has another',
+  async () => {
+    const a = setup();
+    const b = setup();
+    assert.match(a.host.epoch, /^[0-9a-f]{12}$/);
+    assert.notEqual(a.host.epoch, b.host.epoch);
+    assert.equal(a.host.snapshot().epoch, a.host.epoch);
+    assert.equal(a.host.snapshot().ctl.epoch, a.host.epoch);
+    a.store.set('settings.performLock', true); // a ctl field changes: a ctl goes out
+    a.host.flush();
+    const ctl = a.out.filter((m) => m.t === 'ctl').at(-1);
+    assert.ok(ctl);
+    assert.equal(ctl.epoch, a.host.epoch);
+    a.host.dispose();
+    b.host.dispose();
+  });

@@ -3010,3 +3010,38 @@ TEST_SUITE("hostkit-remote-switchon-a") {
     CHECK(Server::kMaxSocketsPerToken == 3);
   }
 }
+
+TEST_SUITE("hostkit-remote-switchon-a") {
+  TEST_CASE("N3: a phone's Not now and wrong pick end a request without the cooldown; the Mac's Not now starts it") {
+    v2::V2Limits lim = relaxed();
+    lim.trustCooldownMs = 30000;  // the shipped cooldown (relaxed() has none)
+    V2Fixture f(true, lim);
+    Ws a(f.port(), f.token());  // a full-access phone (stolen, say)
+    liveDevice(f, a);
+    makeTrusted(f, a, deviceOf(a));
+    Ws x(f.port(), f.token());  // Ryan's laptop asking for full access
+    liveDevice(f, x);
+    const std::string xid = deviceOf(x);
+    int check = requestScope(x, "full");
+    a.send(R"({"t":"deny","id":"d1","device":")" + xid + "\"}");
+    CHECK(ackOf(a, "d1").find("\"ok\":true") != std::string::npos);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));  // S2's 1 s rule
+    check = requestScope(x, "full");  // asks again at once: no cooldown
+    a.send(allowMsg("w1", xid, check == 99 ? 98 : check + 1));
+    CHECK(ackOf(a, "w1").find("\"error\":\"wrong-pick\"") != std::string::npos);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    check = requestScope(x, "full");  // again at once; the Mac's Allow still works
+    REQUIRE(f.server.allowDevice(xid, check));
+    CHECK(f.server.deviceTier(xid) == v2::Tier::Trusted);
+    // the Mac's Not now still starts the cooldown
+    Ws y(f.port(), f.token());
+    liveDevice(f, y);
+    const std::string yid = deviceOf(y);
+    requestScope(y, "charts");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    REQUIRE(f.server.denyDevice(yid));
+    std::size_t at = y.texts.size();
+    y.send(R"({"t":"trust","want":true,"scope":"charts"})");
+    CHECK(!y.waitFor("\"error\":\"wait\"", 2000, &at).empty());
+  }
+}

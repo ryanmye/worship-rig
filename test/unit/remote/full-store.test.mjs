@@ -321,3 +321,50 @@ test('D52 page 2 follow-up: a resync (the Mac\'s cached snapshot + the patches s
   r.store.applySnap(fresh);
   assert.equal(r.store.get().settings.currentSongId, ids[2]);
 });
+
+// ---- switch-on review A S2 (its resync-reload.test.mjs PoC, made a case): a Mac page reload is a new feed
+test('switch-on A S2: after a Mac page reload (seq starts again) the phone takes the new feed\'s nav and follows it',
+  async () => {
+    const mac = macStore();
+    const ids = mac.songsInOrder().map((x) => x.id);
+    const r = remote();
+    mac.set('settings.currentSongId', ids[0]);
+    assert.equal(r.store.applySnap({ ...snapOf(mac, 500), epoch: 'feedA' }), true); // a long-lived feed
+    // the Mac page reloads (remote-host anew: seq 1 again, another epoch); the Mac is on song 1
+    mac.set('settings.currentSongId', ids[1]);
+    const p1 = { t: 'patch', seq: 1, by: 'mac', cause: null, set: [['settings.currentSongId', ids[1]]], del: [] };
+    assert.equal(r.store.applyPatch(p1), 'stale');
+    assert.equal(r.store.needsBase, true, 'a seq below ours: another feed');
+    r.store.resync();
+    assert.deepEqual(r.sent.at(-1).msg, { t: 'get', what: 'snapshot' });
+    assert.equal(r.store.applySnap({ ...snapOf(mac, 2), epoch: 'feedB' }), true);
+    await tick();
+    assert.equal(r.store.get().settings.currentSongId, ids[1], 'the new base\'s nav');
+    for (const [seq, i] of [[3, 2], [4, 3]]) {
+      const p = { t: 'patch', seq, by: 'mac', cause: null, set: [['settings.currentSongId', ids[i]]], del: [] };
+      assert.equal(r.store.applyPatch(p), 'ok');
+      await tick();
+    }
+    assert.equal(r.store.get().settings.currentSongId, ids[3], 'the phone follows the new feed (the PoC: song 0)');
+  });
+
+test('switch-on A S2: the epoch alone decides (a ctl or a resync base of another feed is taken whole, nav included)',
+  async () => {
+    const mac = macStore();
+    const ids = mac.songsInOrder().map((x) => x.id);
+    const r = remote();
+    mac.set('settings.currentSongId', ids[0]);
+    r.store.applySnap({ ...snapOf(mac, 50), epoch: 'feedA' });
+    assert.equal(r.store.checkEpoch('feedA'), 'ok');
+    assert.equal(r.store.checkEpoch(undefined), 'ok', 'an older Mac sends none');
+    // a refused op resyncs; meanwhile the Mac page reloaded: its base is seq 3 of feedB (≤ 50, but not our feed)
+    r.store.resync();
+    mac.set('settings.currentSongId', ids[2]);
+    r.store.applySnap({ ...snapOf(mac, 3), epoch: 'feedB' });
+    assert.equal(r.store.get().settings.currentSongId, ids[2], 'not the old nav kept for feedA');
+    assert.equal(r.store.applyPatch({ t: 'patch', seq: 4, set: [['settings.currentSongId', ids[3]]], del: [] }), 'ok');
+    assert.equal(r.store.get().settings.currentSongId, ids[3]);
+    // a ctl of yet another feed: a whole base is needed
+    assert.equal(r.store.checkEpoch('feedC'), 'gap');
+    assert.equal(r.store.needsBase, true);
+  });

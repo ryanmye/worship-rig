@@ -107,6 +107,14 @@ function getIn(obj, segs) {
   return o;
 }
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+/** switch-on A S2: a random feed id (12 hex digits; crypto when there is one). */
+function newEpoch() {
+  const b = new Uint8Array(6);
+  const c = globalThis.crypto;
+  if (c && typeof c.getRandomValues === 'function') c.getRandomValues(b);
+  else for (let i = 0; i < b.length; i++) b[i] = Math.floor(Math.random() * 256);
+  return [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
 
 /** A JSON-safe copy of a return value (functions, cycles and big values become null). */
 function jsonRet(v, max = RET_MAX_CHARS) {
@@ -284,6 +292,7 @@ export function mirrorState(state) {
  * @param {string} [o.macVersion]
  * @param {(cb:Function) => void} [o.probe] run `cb` as a new main-thread task soon (default: a MessageChannel
  *   message; tests use their clock): the lag governor's busy-time measurement (round 4 S4-2)
+ * @param {string} [o.epoch] switch-on A S2: the feed's id (default: random per host; tests fix it)
  * @param {() => number} [o.now]
  * @param {{setTimeout:Function, clearTimeout:Function}} [o.timers]
  * @returns {object} the host
@@ -306,6 +315,9 @@ export function createRemoteHost(o) {
 
   // ---- patches
   let seq = 0;
+  // switch-on A S2: this feed's id. A new host (the Mac page reloaded) starts its seq at 1 again; the epoch in every
+  // snap and ctl tells a phone the feed is a new one, so it takes the base as new (nav included)
+  const epoch = o.epoch || newEpoch();
   let queued = new Set();
   let patchTimer = null;
   let lastPatchAt = -Infinity;
@@ -632,7 +644,7 @@ export function createRemoteHost(o) {
     if (!force && same(c, lastCtl)) return null;
     lastCtl = c;
     lastCtlAt = now();
-    const msg = { t: 'ctl', seq, ...c };
+    const msg = { t: 'ctl', seq, epoch, ...c };
     publish(JSON.stringify(msg));
     return msg;
   }
@@ -687,8 +699,8 @@ export function createRemoteHost(o) {
     lastCtl = c;
     // busv2-review B1: an instrument list entry has no path field today; scrubbed anyway (My Samples are Mac files)
     // instruments are the Mac's list (library-like data), path-scrubbed as a last line; returns use shapeReturn
-    const snap = { t: 'snap', seq, lib: mirrorState(store.get()), inst: scrubPaths(inst || []) };
-    return { ...snap, ctl: { t: 'ctl', seq, ...c } };
+    const snap = { t: 'snap', seq, epoch, lib: mirrorState(store.get()), inst: scrubPaths(inst || []) };
+    return { ...snap, ctl: { t: 'ctl', seq, epoch, ...c } };
   }
 
   // ---- main-thread budget (round 2 N2-7): token buckets of milliseconds, per device and for all devices together
@@ -1136,6 +1148,10 @@ export function createRemoteHost(o) {
      * @param {string} songId
      */
     clearEditor: (songId) => clearEditor(songId),
+    /** switch-on A S2: this feed's epoch (in every snap and ctl). */
+    get epoch() {
+      return epoch;
+    },
     get seq() {
       return seq;
     },

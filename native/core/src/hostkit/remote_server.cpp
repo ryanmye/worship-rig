@@ -2328,7 +2328,7 @@ std::string Server::phoneDecision(Client &c, v2::Device &d, const v2::Message &m
     return "";
   }
   if (m.kind == v2::Kind::Deny) {
-    if (!registry_.deny(m.device)) return "invalid";
+    if (!registry_.endRequest(m.device)) return "invalid";  // switch-on A N3: no cooldown from a phone
     outbox_.push_back({OutItem::TrustEnded, m.device, "{\"t\":\"trust\",\"pending\":false}", 0, {}, {}});
     return "";
   }
@@ -2343,8 +2343,8 @@ std::string Server::phoneDecision(Client &c, v2::Device &d, const v2::Message &m
                       + quote(d.id) + ",\"byName\":" + quote(d.name) + "}";
       return "";
     }
-    case v2::Decision::WrongPick:  // as the Mac's pick variant: a wrong pick is Not now (a cooldown starts)
-      registry_.deny(m.device);
+    case v2::Decision::WrongPick:  // a wrong pick ends the request (no cooldown from a phone: N3)
+      registry_.endRequest(m.device);  // switch-on A N3: ended, without the Mac's cooldown
       outbox_.push_back({OutItem::TrustEnded, m.device, "{\"t\":\"trust\",\"pending\":false}", 0, {}, {}});
       return "wrong-pick";
     case v2::Decision::TooSoon:

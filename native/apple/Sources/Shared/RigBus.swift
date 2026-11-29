@@ -620,7 +620,8 @@ final class RigBus: NSObject, RigShellFeature {
                         suspensionBehavior: .deliverImmediately)
         dnc.addObserver(self, selector: #selector(screenDidUnlock(_:)), name: unlockedName, object: nil,
                         suspensionBehavior: .deliverImmediately)
-        // S2: an app can only become active in an unlocked session (the fail-closed reading below ends there)
+        // S2: becoming active is a chance to read the session again (the fail-closed reading below can end there);
+        // switch-on A N2: activation alone never unlocks (an AppleScript `activate` can run under the lock screen)
         NotificationCenter.default.addObserver(self, selector: #selector(appDidBecomeActive(_:)),
                                                name: NSApplication.didBecomeActiveNotification, object: nil)
         let now: Bool? = Self.sessionScreenLocked()
@@ -633,7 +634,14 @@ final class RigBus: NSObject, RigShellFeature {
 
     @objc private func screenDidLock(_ note: Notification) { onMain { $0.screenLockChanged(true) } }
     @objc private func screenDidUnlock(_ note: Notification) { onMain { $0.screenLockChanged(false) } }
-    @objc private func appDidBecomeActive(_ note: Notification) { onMain { $0.screenLockChanged(false) } }
+    /// Switch-on A N2: the app became active. Clear the assumed-locked state only when the session dictionary now
+    /// reads unlocked (false); locked or unreadable (nil) keeps it, until the unlock notification arrives.
+    @objc private func appDidBecomeActive(_ note: Notification) {
+        onMain { bus in
+            let reading: Bool? = RigBus.sessionScreenLocked()
+            if reading == false { bus.screenLockChanged(false) }
+        }
+    }
 
     /// Distributed notifications come on the main thread [U]; hop if one doesn't.
     private func onMain(_ f: @escaping (RigBus) -> Void) {
