@@ -196,9 +196,17 @@ export async function touch3SettingsTests(x) {
         // the on-screen keys are no model
         const pc = '.st-kbs [data-keyboard="@computer"]';
         assert.equal(await ev((r) => !!document.querySelector(`${r} [data-testid="cal-models"]`), pc), false);
+        // touch3-skeptic S6: unplugged, an entry that only says the offer was shown is not listed; one with more is
+        await ev(() => {
+          window.__rig.store.setKeyboard('T3 Offered', { modelOffered: true });
+          window.__rig.store.setKeyboard('T3 Kept', { modelOffered: true, remember: true });
+        });
+        await until(() => !!document.querySelector('.st-kbs [data-keyboard="T3 Kept"]'));
+        assert.equal(await ev(() => !!document.querySelector('.st-kbs [data-keyboard="T3 Offered"]')), false);
       } finally {
         await dropPorts();
-        await ev(() => ['FP-10', 'Roland Digital Piano'].forEach((n) => window.__rig.store.setKeyboard(n, null)));
+        await ev(() => ['FP-10', 'Roland Digital Piano', 'T3 Offered', 'T3 Kept']
+          .forEach((n) => window.__rig.store.setKeyboard(n, null)));
       }
     });
 }

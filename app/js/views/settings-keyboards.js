@@ -103,7 +103,12 @@ export function mountKeyboards({ store, controller, midi, listen, toast = () => 
     for (const i of (midi && midi.inputs) || []) {
       if (i.state !== 'disconnected') add(i.name, true, !!i.virtual && !i.remembered);
     }
-    for (const n of Object.keys(saved())) if (n !== COMPUTER_KEYBOARD) add(n, false, false);
+    // touch3-skeptic S6: an unplugged keyboard whose entry only says the starter-curve offer was shown is not listed
+    // (a guest's keyboard plugged in once stays out of the list; plugged in again, it's listed as usual)
+    for (const [n, e] of Object.entries(saved())) {
+      const onlyOffered = e && Object.keys(e).length === 1 && e.modelOffered === true;
+      if (n !== COMPUTER_KEYBOARD && !onlyOffered) add(n, false, false);
+    }
     add(COMPUTER_KEYBOARD, true, false);
     return out;
   };
