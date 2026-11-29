@@ -6,6 +6,6 @@ Base: origin/v2-native 964ac3d6.
 ## Checklist
 - [x] core change (native/core model/perform, where D50 lives)
 - [x] unit.kbd cases: both orders, pedal A/B, filters off/on, panic, unplug
-- [ ] web-engine path unchanged / bit-identical with no filters; fixtures 117 cmp
-- [ ] DECISIONS D50 amendment line, CONTRACT_CHANGES, MAC_CHECK item 20 line
-- [ ] gates
+- [x] web-engine path unchanged / bit-identical with no filters; fixtures 117 cmp
+- [x] DECISIONS D50 amendment line, CONTRACT_CHANGES, MAC_CHECK item 20 line
+- [x] gates

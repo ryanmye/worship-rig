@@ -13551,3 +13551,87 @@ module and the controller work unchanged; the pad files are opened by the core i
   the link out), the start-up attach and a Rescan both 3 matched of 4. `pads-note` (not required): files mode in C
   peaks > -100 dBFS. MAC_CHECK step 4 item 27 and a step 5 bullet for Ryan.
 - Swift unbuilt until CI mac-check.
+
+## KBD3: shared notes (D50 amendment)
+
+Ryan 2026-11-29, on kbd2-skeptic O1 / question 2: "potentially this could be annoying". Native core only
+(`model/perform.{h,cpp}`, tests `unit.kbd`); no contract shape change, no hello bump; `git diff
+origin/v2-native...HEAD -- app/js` is empty (the web engine path has no D50 rule and doesn't change).
+
+**The rule** (only while some layer has a Keyboard or Channel, `Perform::routed()`, as D50)
+- A voice that several sources hold (a layer that accepts both keyboards, the same note on both: an Any layer, or the
+  on-screen keys with a keyboard on its own layer) keeps sounding while **any** of its holders still holds it, by its
+  key or by the pedal D50 gives that keyboard (its own pedal once it has sent one, else any pedal). It goes when no
+  holder holds it. Before (KBD, KBD2): the keyboard that let go last decided, so FP-10 pedal down, C on both, the
+  FP-10's C let go first, then the Keystation's (its pedal up): the pad's C stopped with the FP-10's pedal down.
+- **How**: `Entry::pedalBy` / `Mono::pedalBy` (one pedal group) became `pedals` (a set; 0 = the sustain as a whole).
+  - A holder letting go of a voice another source still holds puts its D50 pedal on the voice (still in
+    `sounding_`) if that pedal is down at that moment.
+  - The pedal's lift takes it off again (`releasePedaled` now also walks `sounding_`), so a pedal pressed again later
+    never catches a note its keyboard already let go of (as one keyboard's pedal: it holds only what is let go while
+    it is down).
+  - The last holder's release puts the voice under every pedal left on it plus its own (if down); in `pedaled_` it
+    goes when the last of them is up (`releasePedaled` / `repedal` lift a pedal off each entry and release only the
+    entries that lift emptied). One pedal, or one keyboard per voice: a one-element set, D50 exactly as before.
+  - Filters off (an Any-only song): today's rule. Nothing is recorded, and a last release then clears the voice's
+    pedals and uses the sustain as a whole, the OR of every pedal (a superset of the holders' pedals). Filters on
+    again (`repedal`): pedals left on still-held voices that went up meanwhile are dropped (0 when the sustain as a
+    whole is up).
+  - A source-less `noteOff` (calls without `from`, as the fixtures send; a source-less re-strike) clears the voice's
+    pedals first: today's rule, unchanged.
+- **Netting** (KBD): unchanged. A second keyboard's press on a voice another holds joins it (`pressFiltered`'s
+  `same`, no new voice), also while an earlier releaser's pedal is on it; a press on a pedaled voice re-strikes it
+  (30 ms fade + note-on, as one keyboard). unit.kbd "re-strike" case pins both logs.
+
+**Releases** (each read in the code; the starred ones have a `KBD3:` unit.kbd case)
+- PANIC* (`allNotesOff`) and the end of `fadeOutAll` clear `sounding_` and `pedaled_`, so the pending pedals go with
+  them. A song switch's disposed channel: `channelDisposed` drops its pedaled entries; a still-held entry of a gone
+  channel returns at `releaseEntry`'s `!cfg`.
+- Filters off / on*: above.
+- Unplug*: the controller's releaseSource sends the input's note-offs, then its pedal up, so the gone keyboard's
+  pedal comes off the shared voice and the other keyboard's own rule decides; unplugging the last key holder leaves
+  the voice under the remaining pedal, freed by its lift.
+- pedalInvert: controller only; the core sees ups and downs as before.
+- The computer / on-screen keys*: they share voices with a keyboard on its layer; the same rule ('@computer' pedal).
+- Sleep: a voice with pending pedals is in `sounding_`, which blocks sleep (Sleep's voices blocker), and a routed
+  pedal call while asleep is still queued in order (`sustainPort`).
+
+**Can a note stick?** A pedal goes onto an entry only while it is down: a group `g` only when `groupDown(g)`, 0 only
+when the sustain as a whole (`pedal_`) is down. A routed lift of `g` (`sustainPort`, once no input of the group is
+down) and the last routed lift (`sustainUp`, for 0) take it off every entry, held or pedaled, and an entry in
+`pedaled_` whose set that empties is released. A lift that goes another way: unrouted (filters off: the sustain's
+own release frees all of `pedaled_` once every pedal is up, a still-held voice's set is ignored at its release, and
+`repedal` drops stale pedals when filters return), a rename with the pedal down (`nameKeyboard` calls
+`releasePedaled(old)`), or panic (clears it all). So every pedal on a voice comes off by the time every pedal is up,
+and the voice goes then at the latest. One known edge, not stuck: a pedal lifted *and pressed again* while filters
+were off and another keyboard still held the key is not lifted off that voice (nothing tracks pedals while
+unrouted), so after filters come back the voice rings until that pedal's next lift, as "every pedal holds every
+note" did while unrouted.
+
+**Tests**
+- unit.kbd +6 (`KBD3:`): the FP-10's pedal only, both release orders, a pad and a mono layer on Any; the
+  Keystation's pedal only; both pedals, both lift orders; a pedal lifted and pressed again doesn't catch the note; a
+  pedal-less Nord and the FP-10 (both orders, its pedal down and up); the on-screen keys and the FP-10 on the
+  FP-10's layer; a re-strike from either keyboard (join / re-strike, no extra voice); filters off and on (a pedal
+  lifted while off; the last release while off); panic; unplug of either keyboard.
+- Mutation checks: the old rule (no pedal recorded for an earlier releaser) fails 5 of the 6 KBD3 cases; no lift
+  off held voices at a pedal-up fails 3 KBD3 cases plus unit.kbd-fuzz "D50 one pedal" and "filters switched at
+  random" (stale pedals); no `repedal` cleanup fails the filters off / on case.
+- unit.kbd-fuzz (unchanged): "every layer on Any" still memcmp-identical; "D50 one pedal" (routed = global pedal,
+  frame for frame) and "D50 two pedals" (layers per keyboard) and the random no-stuck case pass under the new rule.
+
+**Measurements**
+- Fixtures: `rig_render` of this lane vs my own g++ 13 Release build of the base 964ac3d6 (`git archive` of `native`
+  + `app/js`) on native/golden/manifest.json: **117/117 `cmp`-identical with g++ 13 Release and with clang++-20
+  Release** (the fixtures send no `from`; the "every layer on Any" memcmp case covers the `from` path). Base renders:
+  /home/claude/scratch/kbd3/base-renders. `git status --porcelain native/golden native/core/tests/fixtures
+  test/fixtures`: empty.
+- ctest on 5d43f1be: g++ 13 Release 119/119, clang++-20 Release 119/119 (0 warnings, `-Werror`), g++ ASan + UBSan
+  RelWithDebInfo 119/119 with no sanitizer report (13 golden.* skip in a worktree in each). After the core3 commit
+  (fc7d5854): g++ Release 119/119 again.
+- JS (tools/cloud/gates.mjs on fc7d5854): shell-unit 473/473, unit 1107 pass / 17 skip, native-midi 9/9.
+- **unit.core3 answer-time bound** (test only, `kbd3: core3 answer-time bound`; macos-15 CI failed `CHECK(prepMs <
+  kMaxGapMs)` at test_core3.cpp:332 after KBD2): the five post → reply checks (the prebuilt neighbour's prepare,
+  superseded B and prebuilt A, the two `rc.first`) wait for the next 30 Hz tick, so they move from kMaxGapMs (50 ms)
+  to `kAnswerMs = kLongGapMs` (100 ms; 250 sanitized), still 6 times below an inline build; the tick-gap bounds are
+  unchanged. unit.core3 alone 5x (g++ Release, load 1.6-2.2): 5/5, the prebuilt neighbour answered in 3.5-4.6 ms.
