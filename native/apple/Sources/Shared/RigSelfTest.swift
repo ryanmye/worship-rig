@@ -89,9 +89,11 @@
 //              page's window.rig (60-hotkeys.js): one swap gives ok / ok / invalid (Swift) / invalid (page) / none, two
 //              hot keys held, a press (RigHotkeys.deliver, what the Carbon handler calls) reaches the page's bus as
 //              nextSong, a press under test reaches onHotkeyTest only, the commit check keeps this document's, pause
-//              and off hold none. "hotkeys-exists" (not required): the same combination twice gives
-//              eventHotKeyExistsErr (taken). "hotkeys-synth" (not required): a CGEvent key press reaches the Carbon
-//              handler, only when the process may post events (Accessibility; never asked for)
+//              and off hold none; a second spelling of one combination is refused by the swap (n8-skeptic N3).
+//              "hotkeys-exists" (not required): the same combination registered twice gives eventHotKeyExistsErr
+//              (taken). "hotkeys-synth" (not required): a CGEvent key press reaches the Carbon handler, only with
+//              RIG_SELFTEST_SYNTH=1 and when the process may post events (Accessibility; never asked for).
+//              "hotkeys-frame" (not required): a subframe's hotkeysApply is refused (n8-skeptic S1)
 //   midi       (not required) the CoreMIDI client was created
 //   webcontent the WebContent process did not terminate
 //   console    zero console.error / uncaught errors / unhandled rejections / resource or CSP errors on the page
@@ -689,7 +691,8 @@ enum RigSelfTestScripts {
     """#
 
     /// callAsyncJavaScript body (lane N8, the main page), arguments `phase` ('listen' | 'set' | 'pause' | 'test' |
-    /// 'read'), `cfg` (settings.hotkeys for 'set'), `on` ('pause'), `id` and `acc` ('test'). 'listen' logs the bus
+    /// 'read' | 'frame'), `cfg` (settings.hotkeys for 'set'), `on` ('pause'), `id` and `acc` ('test', 'frame').
+    /// 'frame': a hidden about:blank subframe posts hotkeysApply through its own handler. 'listen' logs the bus
     /// commands the page's bus takes, the hotkey statuses pushed and the press-to-test events, and names the
     /// window.rig members that are missing; 'set' / 'pause' / 'test' call window.rig; 'read' returns the logs.
     /// Statuses come back as {id: state}. Returns a JSON string.
@@ -700,6 +703,8 @@ enum RigSelfTestScripts {
       const s = window.__rigShell || null;
       const states = (x) => (x && x.keys
         ? Object.fromEntries(Object.entries(x.keys).map(([k, v]) => [k, v.state])) : x);
+      // n8-skeptic N5: a Swift Bool might arrive as 1; window.rig checks `=== true` / typeof 'boolean'
+      const flag = (v) => v === true || v === 1;
       if (phase === 'listen') {
         const log = window.__n8Hk = { bus: [], statuses: 0, tests: [] };
         out.missing = ['setHotkeys', 'pauseHotkeys', 'getHotkeyStatus', 'onHotkeyStatus', 'testHotkey',
@@ -714,9 +719,31 @@ enum RigSelfTestScripts {
           r.onHotkeyTest((e) => log.tests.push(e));
         }
       } else if (phase === 'set') {
-        out.status = states(await r.setHotkeys(cfg));
+        const c = cfg && typeof cfg === 'object' ? Object.assign({}, cfg, { on: flag(cfg.on) }) : cfg;
+        out.status = states(await r.setHotkeys(c));
       } else if (phase === 'pause') {
-        out.status = states(await r.pauseHotkeys(on));
+        out.status = states(await r.pauseHotkeys(flag(on)));
+      } else if (phase === 'frame') {
+        // n8-skeptic S1: a subframe's own rigShell handler (same origin, not the main frame) must be refused
+        const f = document.createElement('iframe');
+        f.style.display = 'none';
+        document.body.appendChild(f);
+        try {
+          const fw = f.contentWindow;
+          const h = fw && fw.webkit && fw.webkit.messageHandlers && fw.webkit.messageHandlers.rigShell;
+          out.handler = !!(h && typeof h.postMessage === 'function');
+          if (out.handler) {
+            try {
+              out.reply = await h.postMessage({ m: 'hotkeysApply', accs: [acc], doc: 'frame' });
+              out.refused = false;
+            } catch (e) {
+              out.refused = true;
+              out.error = String((e && e.message) || e);
+            }
+          }
+        } finally {
+          f.remove();
+        }
       } else if (phase === 'test') {
         out.result = await r.testHotkey(id, acc);
       } else if (phase === 'read') {
@@ -2586,21 +2613,30 @@ final class RigSelfTestRunner {
         let hk: RigHotkeys = host.hotkeys
         let parseBad: [String] = RigHotkeys.parseFailures()
         run.note("parse", parseBad.isEmpty, parseBad.isEmpty ? "" : "failed: \(parseBad)")
-        let dup = hk.apply([Self.hkNext, Self.hkNext], doc: nil)
+        // the same combination under a second spelling: the swap itself refuses it (n8-skeptic N3), Carbon not asked
+        let dup = hk.apply([Self.hkNext, "Shift+Alt+Control+F9"], doc: nil)
         let heldDup: Int = hk.heldCount
+        let dupStates: [String] = dup.states
+        let first: String = dupStates.first ?? "?"
+        let second: String = dupStates.count == 2 ? dupStates[1] : "?"
+        let swapOK: Bool = dup.error == nil && first == "ok" && heldDup == 1
+        let firstCode: Int = dup.codes.first ?? 0
+        let swapError: String = dup.error ?? ""
+        run.note("register", swapOK, "\(first) \(firstCode) \(swapError)")
+        run.note("dedupe", second == "invalid", second)
+        // Carbon's own answer to a repeat (hotkeys-exists, reported): past the swap's check
+        let raw: (state: String, status: Int)? = hk.registerRawForTest(Self.hkNext)
+        let heldRaw: Int = hk.heldCount
         hk.releaseAll()
         let heldReleased: Int = hk.heldCount
         let again = hk.apply([Self.hkNext], doc: nil)
         hk.releaseAll()
-        let firstOK: Bool = dup.states.first == "ok"
-        run.note("register", firstOK && heldDup >= 1, "\(dup.states.first ?? "?") \(dup.codes.first ?? 0)")
         run.note("release", heldReleased == 0 && again.states == ["ok"] && hk.heldCount == 0)
-        let exists: Bool = dup.states.count == 2 && dup.states[1] == "taken"
-        let second: String = dup.states.count == 2 ? dup.states[1] : "?"
-        let secondCode: Int = dup.codes.count == 2 ? dup.codes[1] : 0
-        report.check("hotkeys-exists", exists, required: false,
-                     "the same combination twice in one process: second \(second) (OSStatus \(secondCode); "
-                        + "eventHotKeyExistsErr is -9878), held \(heldDup)")
+        let rawState: String = raw?.state ?? "?"
+        let rawCode: Int = raw?.status ?? 0
+        report.check("hotkeys-exists", rawState == "taken", required: false,
+                     "the same combination registered twice in one process: second \(rawState) (OSStatus \(rawCode); "
+                        + "eventHotKeyExistsErr is -9878), held \(heldRaw)")
         hkJS("listen") { [self] l, err in
             let missing: [String] = (l?["missing"] as? [String]) ?? ["probe: \(err ?? "?")"]
             let press: Bool = (l?["press"] as? Bool) == true
@@ -2658,6 +2694,13 @@ final class RigSelfTestRunner {
     private func stepHotkeysSynth(_ run: RigSelfTestHotkeysRun, _ cfg: [String: Any]) {
         let hk: RigHotkeys = host.hotkeys
         let carbon0: Int = hk.carbonPresses
+        // n8-skeptic N6: a real key press only on request (CI never sets it): on a Mac whose Terminal has
+        // Accessibility, a missed registration would land ⌃⌥⇧F9 in the frontmost app
+        guard env["RIG_SELFTEST_SYNTH"] == "1" else {
+            report.check("hotkeys-synth", true, required: false,
+                         "skipped: RIG_SELFTEST_SYNTH=1 posts a real ⌃⌥⇧F9 (needs Accessibility)")
+            return stepHotkeysOff(run, cfg)
+        }
         guard let posted = hk.synthesizeForTest(Self.hkNext) else {
             report.check("hotkeys-synth", true, required: false,
                          "skipped: this process may not post events (Accessibility); registration is checked above")
@@ -2685,13 +2728,29 @@ final class RigSelfTestRunner {
                     run.note("unpause", back == 2, "held \(back)")
                     run.note("off", allOff && hk.heldCount == 0, "held \(hk.heldCount)")
                     hk.onDeliveredForTest = nil
-                    let info: [String: Any] = ["parts": run.parts, "presses": hk.presses,
-                                               "carbonPresses": hk.carbonPresses]
-                    report.set("hotkeys", info)
-                    report.check("hotkeys", run.ok, ms: ms(since: run.t), run.parts.joined(separator: ", "))
-                    stepEnd()
+                    stepHotkeysFrame(run)
                 }
             }
+        }
+    }
+
+    /// n8-skeptic S1 (reported, not required: whether WebKit gives a same-origin about:blank subframe its own
+    /// handler is [U]): a subframe's hotkeysApply is refused by RigShellRouter.allowed and registers nothing.
+    private func stepHotkeysFrame(_ run: RigSelfTestHotkeysRun) {
+        let hk: RigHotkeys = host.hotkeys
+        hkJS("frame", acc: Self.hkNext) { [self] d, err in
+            let handler: Bool = (d?["handler"] as? Bool) == true
+            let refused: Bool = (d?["refused"] as? Bool) == true
+            let heldAfter: Int = hk.heldCount
+            hk.releaseAll()
+            let why: String = (d?["error"] as? String) ?? (d?["probeError"] as? String) ?? err ?? ""
+            let detail: String = handler ? "subframe refused \(refused) (\(why)), held after \(heldAfter)"
+                : "the subframe has no rigShell handler (\(why)); held after \(heldAfter)"
+            report.check("hotkeys-frame", (!handler || refused) && heldAfter == 0, required: false, detail)
+            let info: [String: Any] = ["parts": run.parts, "presses": hk.presses, "carbonPresses": hk.carbonPresses]
+            report.set("hotkeys", info)
+            report.check("hotkeys", run.ok, ms: ms(since: run.t), run.parts.joined(separator: ", "))
+            stepEnd()
         }
     }
 

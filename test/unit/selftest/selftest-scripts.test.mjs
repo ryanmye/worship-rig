@@ -652,6 +652,22 @@ test('hotkeysProbe (lane N8): the members, a swap, a press into the bus, press-t
   assert.deepEqual(plain(swaps.at(-1)), []);
   const off = await run({ phase: 'set', cfg: { on: false, keys } });
   assert.ok(Object.values(off.status).every((v) => v === 'off'));
+  // n8-skeptic N5: a Bool that arrived as 1 still means true (0: false)
+  assert.equal((await run({ phase: 'pause', on: 0 })).status.nextSong, 'off');
+  const one = await run({ phase: 'set', cfg: { on: 1, keys } });
+  assert.equal(one.status.nextSong, 'ok');
+  assert.equal((await run({ phase: 'pause', on: 1 })).status.nextSong, 'paused');
+  await run({ phase: 'pause', on: 0 });
+  // n8-skeptic S1: 'frame' posts through a subframe's own handler and reports the refusal
+  const frameDoc = (handler) => ({ body: { appendChild() {} }, createElement: () => ({ style: {}, remove() {},
+    contentWindow: handler ? { webkit: { messageHandlers: { rigShell: handler } } } : {} }) });
+  const refusing = { postMessage: () => Promise.reject(new Error('not allowed')) };
+  const runIn = (doc, a) => new AsyncFunction('window', 'document', ...Object.keys({ ...args, ...a }),
+    rawString('hotkeysProbe'))(win, doc, ...Object.values({ ...args, ...a })).then(JSON.parse);
+  assert.deepEqual(await runIn(frameDoc(refusing), { phase: 'frame', acc: keys.nextSong }),
+    { phase: 'frame', handler: true, refused: true, error: 'not allowed' });
+  assert.deepEqual(await runIn(frameDoc(null), { phase: 'frame', acc: keys.nextSong }),
+    { phase: 'frame', handler: false });
   // a page without the members says which are missing (and logs nothing)
   const none = JSON.parse(await probe('hotkeysProbe', { ...args, phase: 'listen' })({}));
   assert.equal(none.missing.length, 8);
