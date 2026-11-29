@@ -449,6 +449,23 @@ export async function runV6({ browser, createServer, ROOT, SHOTS, results }) {
       await ev(() => window.__rig.views.v6.bank.close());
     });
 
+    await T('lane-privacy: About shows today’s privacy link (the same node), and search finds it', async () => {
+      await open('about');
+      const sel = '#view-settings [role=tabpanel][data-cat="about"] [data-testid="about-privacy"]';
+      assert.ok(await page.isVisible(sel), 'the link shows in the v6 About');
+      assert.equal(await page.getAttribute(sel, 'href'), 'https://ryanmye.github.io/worship-rig/privacy.html');
+      assert.equal(await page.getAttribute(sel, 'target'), '_blank');
+      const hits = await ev(() => {
+        const v6 = window.__rig.views.settings.v6;
+        const n = v6.search('privacy');
+        const cats = v6.hits.map((x) => x.cat);
+        v6.search('');
+        return { n, cats };
+      });
+      assert.ok(hits.n > 0 && hits.cats.includes('about'), `search "privacy" finds About: ${JSON.stringify(hits)}`);
+      await close();
+    });
+
     await T('Look: theme preview cards apply themes (and Daylight’s Day / Stage / Auto stays)', async () => {
       await open('appearance');
       assert.equal(await ev(() => document.querySelectorAll('#view-settings .st-theme .v6-tprev').length), 8);

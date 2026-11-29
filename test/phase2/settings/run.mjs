@@ -740,6 +740,32 @@ async function runMode(mode, browser) {
       assert.match(await page.textContent('.st-samples-status'), /sample instrument|Reload|restart/i);
     });
 
+    await T('lane-privacy: About links the privacy policy (target=_blank, opens outside the app window)', async () => {
+      await cat('about');
+      const sel = '#view-settings [data-section="about"] [data-testid="about-privacy"]';
+      assert.ok(await page.isVisible(sel), 'the link shows in About');
+      const a = await ev((s) => {
+        const e = document.querySelector(s);
+        return { href: e.getAttribute('href'), target: e.target, rel: e.rel, text: e.textContent };
+      }, sel);
+      assert.deepEqual(a, { href: 'https://ryanmye.github.io/worship-rig/privacy.html', target: '_blank',
+        rel: 'noopener', text: 'Privacy policy' });
+      // Chrome opens a new tab (Electron and the native shell hand the same click to the system browser); the site is
+      // stubbed so the suite stays offline
+      const ctx = page.context();
+      await ctx.route('https://ryanmye.github.io/**', (r) => r.fulfill({ status: 200, contentType: 'text/html',
+        body: '<!doctype html><title>privacy stub</title>' }));
+      try {
+        const [popup] = await Promise.all([page.waitForEvent('popup'), page.click(sel)]);
+        await popup.waitForLoadState('domcontentloaded');
+        assert.equal(popup.url(), 'https://ryanmye.github.io/worship-rig/privacy.html');
+        assert.ok(!(await page.isHidden('#view-settings')), 'the app window stays on Settings');
+        await popup.close();
+      } finally {
+        await ctx.unroute('https://ryanmye.github.io/**');
+      }
+    });
+
     await T('settings: diagnostics + Esc closes without Panic', async () => {
       await sleep(1100);
       const stats = await page.textContent('.st-stats');

@@ -111,6 +111,11 @@ export const LEARN_MESSAGES = Object.freeze({
   'not-learnable': 'That can’t be moved by a knob. Pick a slider.',
 });
 export const GARAGEBAND_DOC = 'docs/garageband-import.md';
+/**
+ * The privacy policy on the project site (lane-privacy; docs/site/privacy.html). A plain target=_blank link: Electron's
+ * setWindowOpenHandler and the native RigNavigationDelegate open http(s) in the system browser, Chrome opens a tab.
+ */
+export const PRIVACY_URL = 'https://ryanmye.github.io/worship-rig/privacy.html';
 
 /**
  * 2.0 Settings categories, in sidebar order. `mac`: only in the Mac app (rig.isElectron; the native 2.0 app once it
@@ -1752,8 +1757,14 @@ export function mountSettings(el, ctx) {
       h('div.st-inline.st-restores', {}, restoreBox, previousBox),
     ),
   );
+  // lane-privacy: the policy link, in every build (Chrome, 1.x, the Mac and iPad apps); one node, so the v6 Settings
+  // shows the same link. Not .st-doc-link: tests find the GarageBand guide link by that class (first match)
+  const privacyLink = h('a.st-privacy-link', { href: PRIVACY_URL, target: '_blank', rel: 'noopener',
+    'data-testid': 'about-privacy', text: 'Privacy policy' });
   const aboutSection = h('section.st-section', { 'aria-label': 'About', 'data-section': 'about' },
-    h('h2.st-h2', { text: 'About' }), aboutBox);
+    h('h2.st-h2', { text: 'About' }), aboutBox,
+    h('p.st-hint.st-about-links', {}, privacyLink,
+      ': what stays on this device and what is sent (opens in your browser)'));
   const diag = h('details.st-section.st-diag', { 'aria-label': 'Diagnostics', 'data-section': 'diagnostics' },
     h('summary.st-h2', { text: 'Diagnostics' }), stats);
   place('about', aboutSection, diag);
