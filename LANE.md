@@ -124,9 +124,9 @@ the Mac (MAC_CHECK step 4 item 21 after the rebase).
 - [x] S4. Fallback (device 16 → 2 mid-song), meters / recorder, aux click change
 - [x] S5. rig_apple_audio.c vs Apple docs / TN2091
 - [x] S6. Store / UI / Chrome purity / engine untouched
-- [ ] S7. Gates (full ctest 3 configs + fixtures; JS suites)
-- [ ] S8. Report native/docs/reviews/out-skeptic.md
-- [~] S9. After the 6 h outage (rebased onto 6ab8baf9; g++/clang/fixtures done; ASan + JS gates running): rebase onto origin 6ab8baf9 (94 commits, core touched: rig_engine.cpp,
+- [x] S7. Gates (full ctest 3 configs + fixtures; JS suites)
+- [x] S8. Report native/docs/reviews/out-skeptic.md
+- [x] S9. After the 6 h outage: rebased onto 6ab8baf9, all gates rerun (F4, F5 found and fixed): rebase onto origin 6ab8baf9 (94 commits, core touched: rig_engine.cpp,
       resampler_updown.cpp, num/), rerun native gates + fixtures vs new base, ASan, JS gates
 Findings (F = must fix, O = open):
 - F1 (fixed): a bank's reverb copy held only the active space; the pool brings back an idle space with Reactivate
@@ -139,4 +139,6 @@ Findings (F = must fix, O = open):
   peak). A copy of a primary that has run >= 1 s starts released (DynamicsCompressor::settle, UnitSpec.settled).
 - O1: a bank made after its primaries' ramps started (the drone's pair, sent after the commit) steps to the ramp
   targets: <= 0.3 % of that pair's level for <= 0.8 s, exact after.
+- F4 (fixed): setOutputName unclassified for the full remote (MAC_ONLY_HELPERS).
+- F5 (fixed): Chrome purity: output-pick.js request + Settings OUT rows built hidden (now inserted when available).
 - O2: a bank built mid-session runs its own chorus LFO phase (sound equivalent; sum identity off by the chorus).

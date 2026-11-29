@@ -4,7 +4,7 @@ Reviewer: out-skeptic (2026-11-28). Branch `lane-out`, builder tip c13b4980, reb
 (lane KBD merged), then, after the 6 h outage, onto **6ab8baf9** (94 commits of the full remote, incl. core
 `rig_engine.cpp`, `dsp/resampler_updown.cpp`, `num/js_tanh.cpp`); every gate below was rerun on that tree. Brief: native/docs/lanes/IO-2.0.md "Lane OUT", DECISIONS D42, CONTRACT_CHANGES "OUT".
 
-**Verdict: MERGE** with the out-skeptic commits on the branch (F1, F2, F3 and N1 below are fixed and tested). Nothing
+**Verdict: MERGE** with the out-skeptic commits on the branch (F1–F5 and N1 below are fixed and tested). Nothing
 blocks. What is still open is either measured and small (O1, O2), a cost to know about (O3), or only Ryan's
 interface can check it (§ Hardware).
 
@@ -57,6 +57,18 @@ engine-api.json `--check` up to date (74 methods).
   quiet and C's commit rebuilt it mid-ramp. Fix: `preparedWant_` until the next commit. Test "N1".
 - Doc: the `rig_apple_audio.c` comment attributed to TN2091 things it does not say (see §5); corrected.
 
+- **F4 — merge with the full remote: `setOutputName` unclassified.** The remote's guard (test/unit/remote/
+  full-store.test.mjs: every store method is read / forwarded / refused) failed on OUT's new store helper after the
+  second rebase. Fix: `setOutputName` added to `MAC_ONLY_HELPERS` (app/js/shared/remote-ops.js, one additive entry:
+  it writes a device-local setting, like `setKeyboard` / `setClick`). **Remote session: please note this edit in
+  your file.**
+- **F5 — Chrome purity.** The builder skipped ui-v6-edit ("covers no file this lane changed"), but its flag-off
+  purity compares the whole boot against the base: it failed on (a) the new module request
+  `/js/views/edit/output-pick.js` (allowed in the ui-v6 / ui-v6-edit filters, as KBD's `layer-input.js`) and (b)
+  the Settings DOM: the Output names row and the click pair select were built hidden in Chrome and the Click output
+  control got a wrapper div. Now they join the DOM only once the engine reports output pairs (`placeOutputs`), so
+  Chrome's Settings DOM is today's.
+
 ### Open (not blocking)
 
 - **O1 — late bank, ramps stepped.** A bank made after its primaries' ramps began (in practice: the drone's pair,
@@ -90,9 +102,9 @@ engine-api.json `--check` up to date (74 methods).
 | Device 8 → 2 channels mid-note | sum = mix before / after (4.8e-7: the bank's tail folds into Main, the strip moves), 3–4 = 0, one `output` warning, bank removed once quiet, last 0.1 s silent |
 | ctest g++ Release (-Werror) | on 0967fcbf: 105/105; on 6ab8baf9: **113/114**, `unit.core3` tick gap 65.7 ms > 65.4 ms bound at load ~4 (another agent), then **3/3 PASS run alone** at load 0.4 (13 golden skipped: no Chromium refs here; CI runs them) |
 | ctest clang++-20 Release (-Werror) | 0 warnings; on 6ab8baf9 **113/114**, `unit.core3` long-gap 206 ms > 100 ms under load, **2/2 PASS alone** |
-| ctest ASan+UBSan | see §6 |
+| ctest ASan+UBSan (RelWithDebInfo, golden excluded) | **101/101**, 0 sanitizer reports (6ab8baf9 tree) |
 | `outputs` + `outputs-skeptic` (g++, final) | 15/15 cases, 41437 assertions |
-| JS gates | see §6 |
+| JS gates | all PASS on 02ce4e0c (§6) |
 | CPU per extra pair (builder's bench, this box, loaded) | +27–32 ms per audio second per pair over 26–36 ms Main-only (≈ 2.7–3.2 % of one core per pair) |
 
 Expected difference once the master dynamics act: each pair has its own glue compressor, catcher and clipper, so
@@ -133,7 +145,18 @@ pair a full master chain), not a bug.
 
 ## 6. Gates (final tree)
 
-(filled in below)
+Native (tree 154c7383 / edf33f7a; later commits change only app/js, tests and docs):
+
+| Gate | Result |
+|---|---|
+| fixtures g++ / clang++-20 vs base 6ab8baf9 | 117/117 / 117/117 identical; fixture folders clean |
+| ctest g++ Release | 113/114 in the loaded full run (`unit.core3` 65.7 > 65.4 ms), 3/3 alone at load 0.4 |
+| ctest clang++-20 Release, -Werror | 0 warnings; 113/114 loaded (`unit.core3` 206 > 100 ms), 2/2 alone |
+| ctest ASan+UBSan | 101/101, no reports |
+
+JS (`tools/cloud/gates.mjs`, tree **02ce4e0c**+clean, PLAYWRIGHT_BROWSERS_PATH=/root/.cache/rig-pw):
+shell-unit, unit, settings, edit-v2, native-shell, migration-1x, ui-v6-edit, ui-v6, remote: **all PASS**.
+`git diff origin/v2-native...HEAD -- app/js/engine`: empty.
 
 ## 7. For Ryan, in plain terms
 

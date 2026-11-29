@@ -12129,3 +12129,7 @@ app/js/engine` is empty, and the Chrome version never builds the pickers.
   one warning, the bank goes once quiet, nothing stuck.
 - `rig_apple_audio.c`: the comment now quotes what TN2091 states (streams flattened, default map i → i) and what it
   does not (channels beyond the client's staying silent).
+- After the rebase onto the full remote (6ab8baf9): `setOutputName` is in `MAC_ONLY_HELPERS`
+  (app/js/shared/remote-ops.js; device-local, like `setKeyboard`); Settings' Output names row and click pair select
+  are inserted only when the engine reports output pairs (Chrome's Settings DOM unchanged; ui-v6-edit purity), and the
+  ui-v6 / ui-v6-edit purity filters allow `views/edit/output-pick.js`.
