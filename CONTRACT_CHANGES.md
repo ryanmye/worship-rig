@@ -12185,3 +12185,23 @@ Ryan's decisions (2026-11-29; DECISIONS D52). The plan, wire format and security
   30 times. A HEAD sent while the Mac was down (unpaired: remote-off, then a restart with another build) was never
   asked again. That made the S5 e2e fail on timing: with this branch's page it failed in 3 of 5 runs, and passed in 5
   of 5 after the fix.
+
+## U7c flake: toast() returns a handle; a good Delete takes down its "was not deleted" error
+
+The ui-v6 case "U7c song menu (skeptic checks)… Delete in the Mac app (simulated)" failed at its last wait (the
+"Deleted … Import latest backup…" toast never showed). A real app bug, not a test race:
+- The toast stack keeps two (main.js, round4-perform P8: the lowest rank goes first, oldest first). A failed backup
+  toasts an error ("Could not make a backup first, so “X” was not deleted…", 5 s). If a warning is also live (the
+  MIDI ones are 7-10 s), the stack is full, and the retry's ok "Deleted “X”…" is the lowest rank of three: it is
+  dropped the moment it is added (toast DOM log: added and `.leaving` at the same ms). What stays on screen says X was
+  *not* deleted, after it was. In the suite the live warning was the boot's 10 s MIDI one (the test's `clearToasts`
+  empties the DOM, not main.js's `liveToasts`), so the case failed whenever it ran within ~10 s of that warning.
+- **`toast(msg, kind, opts)` now returns `{dismiss()}`** (`null` when nothing is shown). The handle takes down only
+  that toast (a later toast with the same words is not touched). It is additive: no caller used the old `undefined`.
+- **song-menu.js**: the failed-backup error's handle is kept per song id; a Delete of that song that succeeds dismisses
+  it before the "Deleted …" toast, so the stack has room and never contradicts itself.
+- Test: the case now puts a warning up (`ms: 0`) before the failing Delete, so the full-stack condition holds every
+  run, and checks that the error is gone and the "Deleted …" toast is not leaving.
+- Numbers (2 CPUs, the case alone, `UI6_ONLY`, 30 runs each): before, 1/30 passed without load and 30/30 with two
+  busy-loop CPU hogs (the slower boot lets the MIDI warning expire first). The new test on the old app: 0/10 passed
+  under load (deterministic now). After the fix: 30/30 without load and 30/30 with load.
