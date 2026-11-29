@@ -89,7 +89,16 @@ export function deviceRows(info) {
     // D52: a pending request's scope, and the phone that allowed it (null: the Mac)
     scope: isCheck(d.check) ? (d.scope === 'charts' ? 'charts' : 'full') : null,
     approvedBy: isId(d.approvedBy) ? d.approvedBy : null,
-    approvedByName: isId(d.approvedBy) ? nameOf(d.approvedBy) : null }));
+    approvedByName: isId(d.approvedBy) ? nameOf(d.approvedBy) : null,
+    // REVIEW-7: the devices this phone allowed (they lose access with it) and the Mac's charts-only cap
+    admitted: Array.isArray(d.admitted) ? d.admitted.filter(isId) : [],
+    admittedNames: Array.isArray(d.admitted) ? d.admitted.filter(isId).map(nameOf) : [],
+    macLimited: d.macLimited === true }));
+}
+
+/** REVIEW-7 S7-2: devices a phone allowed that still have more than Control (the switch's warning counts them). */
+export function phoneAdmissions(info) {
+  return deviceRows(info).filter((d) => d.approvedBy && d.tier !== 'control').length;
 }
 const secs = (v) => (Number.isFinite(v) && v >= 0 ? Math.round(v) : null);
 
@@ -229,8 +238,33 @@ export function mountRemote(d) {
   // D52: "Phones can approve requests" (on by default; RigBus keeps it)
   const hasApprove = hasFull && typeof rig.remote.setPhonesCanApprove === 'function';
   const approveToggle = hasApprove ? d.toggle({ label: 'Phones can approve requests',
-    onChange: (v) => run(() => rig.remote.setPhonesCanApprove(v)) }) : null;
+    onChange: (v) => setApprove(v) }) : null;
   if (approveToggle) approveToggle.el.dataset.testid = 'setting-remote-phones-approve';
+  // REVIEW-7 S7-2: off ends every phone admission, so it asks first while there are any (in the page: WKWebView has
+  // no confirm() panel here)
+  const approveAsk = h('div.st-remote-approve-ask', { 'data-testid': 'remote-approve-confirm', role: 'alertdialog',
+    hidden: true });
+  function setApprove(on) {
+    const n = phoneAdmissions(info);
+    if (on || !n) {
+      approveAsk.hidden = true;
+      return run(() => rig.remote.setPhonesCanApprove(on));
+    }
+    const words = h('p.st-remote-approve-ask-text', { text: `This ends access given by phones (${n} `
+      + `${n === 1 ? 'device' : 'devices'}).` });
+    const off = btn('Turn off', () => {
+      approveAsk.hidden = true;
+      run(() => rig.remote.setPhonesCanApprove(false));
+    }, { 'data-testid': 'remote-approve-confirm-off' });
+    const keep = btn('Keep on', () => {
+      approveAsk.hidden = true;
+      render();
+    }, { 'data-testid': 'remote-approve-confirm-keep' });
+    approveAsk.replaceChildren(words, h('div.st-inline', {}, off, keep));
+    approveAsk.hidden = false;
+    render(); // the switch shows on until it is confirmed
+    return Promise.resolve();
+  }
   const chartsOnly = new Map(); // D52: request key → "Charts & notes only" chosen on a full-access request
   const url = h('p.st-remote-url', { 'data-testid': 'remote-url' });
   // S9: every address the Mac has (a wired Mac's en0 may be on another subnet than the phones' Wi-Fi)
@@ -253,7 +287,8 @@ export function mountRemote(d) {
   const basicH = h('h3.st-h3', { text: 'Basic page' });
   const basicEl = h('ul.st-remote-basic', { 'data-testid': 'remote-basic' });
   const fullEl = h('div.st-remote-full', { 'data-testid': 'remote-full', hidden: true },
-    approveToggle ? row('Phones can approve requests', approveToggle.el, PHONES_APPROVE_HINT) : null, requestsEl,
+    approveToggle ? row('Phones can approve requests', approveToggle.el, PHONES_APPROVE_HINT) : null,
+    approveToggle ? approveAsk : null, requestsEl,
     devicesH, devicesEl, basicH, basicEl);
   const details = h('div.st-remote-details', { 'data-testid': 'remote-details' }, url, addrs, qr, code, window_,
     h('div.st-inline', {}, newCode, forget), paired, fullEl);
@@ -434,8 +469,13 @@ export function mountRemote(d) {
       const label = h('span.st-remote-dev-name', { text: dv.name });
       const where = dv.address ? ` · ${dv.address}` : '';
       const asks = dv.pending ? ` · asks for ${scopeWords(dv.scope || 'full')}` : '';
+      const capped = dv.macLimited ? ' · Mac: charts only' : ''; // N7-2: a phone can't raise it; the Mac's Allow can
       const meta = h('span.st-hint.st-remote-dev-meta', { 'data-testid': 'remote-device-meta',
-        text: ` · ${tierLabel(dv.tier)}${where}${asks}` });
+        text: ` · ${tierLabel(dv.tier)}${where}${asks}${capped}` });
+      const admitted = dv.admittedNames.length ? h('span.st-hint.st-remote-dev-admitted', {
+        'data-testid': 'remote-device-admitted',
+        text: `Allowed by this phone: ${dv.admittedNames.join(', ')}. Removing ${dv.name} also ends what it allowed.`,
+      }) : null;
       const times = h('span.st-hint.st-remote-dev-times', { 'data-testid': 'remote-device-times',
         text: deviceTimes(dv, (now() - infoAt) / 1000),
         title: dv.tier !== 'control' ? `${tierLabel(dv.tier)} ends after 12 h without use, or 24 h after Allow, `
@@ -475,7 +515,7 @@ export function mountRemote(d) {
       rm.disabled = off;
       actions.push(rm);
       return h('li.st-remote-dev', { 'data-testid': 'remote-device', 'data-device': dv.id, 'data-tier': dv.tier },
-        label, meta, h('span.st-inline', {}, ...actions), times);
+        label, meta, h('span.st-inline', {}, ...actions), times, admitted);
     }));
     devicesH.hidden = devicesEl.hidden = !list.length;
   }
@@ -511,7 +551,7 @@ export function mountRemote(d) {
     // S2: a list changed (a new request, one gone, a new number; remote-mac-skeptic N3: a new name or address on a
     // card, a device row added, gone or changed, a basic-page row): nothing on them can be pressed for a moment
     const sig = JSON.stringify([reqs.map((c) => [c.device, c.check, c.name, c.address, c.scope, c.picks]),
-      devs.map((d) => [d.id, d.tier, d.name, d.address, d.pending, d.scope, d.approvedBy]),
+      devs.map((d) => [d.id, d.tier, d.name, d.address, d.pending, d.scope, d.approvedBy, d.admitted, d.macLimited]),
       basic.map((b) => [b.id, b.address])]);
     if (sig !== lastReqSig) {
       lastReqSig = sig;

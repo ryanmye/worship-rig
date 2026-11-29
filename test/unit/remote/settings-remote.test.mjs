@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   mountRemote, requestCards, deviceRows, basicRows, pickChoices, usedAgo, tierLabel, ALLOW_VARIANT, DECISION_LOCK_MS,
+  phoneAdmissions,
   FULL_REMOTE_HINT, ago, inTime, deviceTimes, TIMES_REFRESH_MS,
 } from '../../../app/js/views/settings-remote.js';
 import { loadShell, plain } from '../native-shell/fake-shell.mjs';
@@ -146,9 +147,11 @@ test('pure parts: the lists from info, tier words, pickChoices, usedAgo', () => 
   assert.deepEqual(deviceRows({ on: true, devices: [{ id: 'd1', name: '', tier: 'trusted', check: null },
     { id: 'd2', tier: 'admin' }, { id: 'd3', name: 'x', tier: 'control', check: 12, address: 'a' }] }),
   [{ id: 'd1', name: 'A device', tier: 'trusted', address: '', pending: false, lastSeenSec: null,
-    trustedSinceSec: null, trustEndsSec: null, scope: null, approvedBy: null, approvedByName: null },
+    trustedSinceSec: null, trustEndsSec: null, scope: null, approvedBy: null, approvedByName: null, admitted: [],
+    admittedNames: [], macLimited: false },
   { id: 'd3', name: 'x', tier: 'control', address: 'a', pending: true, lastSeenSec: null, trustedSinceSec: null,
-    trustEndsSec: null, scope: 'full', approvedBy: null, approvedByName: null }]);
+    trustEndsSec: null, scope: 'full', approvedBy: null, approvedByName: null, admitted: [], admittedNames: [],
+    macLimited: false }]);
   assert.deepEqual(basicRows({ on: true, basic: [{ id: 'p1', address: 'b', usedSec: 3.2 }, { id: 3 }] }),
     [{ id: 'p1', address: 'b', usedSec: 3 }]);
   assert.equal(tierLabel('trusted'), 'Full access');
@@ -464,4 +467,50 @@ test('D52: the "Phones can approve requests" switch (on unless info says off)', 
   await settle();
   assert.deepEqual(s.calls(), [{ on: false, m: 'remoteSetPhonesCanApprove' }]);
   assert.equal(sw.getAttribute('aria-pressed'), 'false');
+});
+
+// ---- D52 review 7
+
+test('REVIEW-7: a phone\'s admitted devices under it ("Removing … also ends what it allowed"); "Mac: charts only"',
+  async () => {
+    const s = await setup({ edit: (st) => {
+      st.devices[1].admitted = ['d3'];
+      Object.assign(st.devices[2], { tier: 'charts', approvedBy: 'd2', trustedSinceSec: 60, trustEndsSec: 40000 });
+      st.devices[0].macLimited = true;
+    } });
+    const rows = s.qa('remote-device');
+    assert.equal(rows[1].querySelector('[data-testid="remote-device-admitted"]').textContent,
+      'Allowed by this phone: Laptop. Removing iPad also ends what it allowed.');
+    assert.equal(rows[0].querySelector('[data-testid="remote-device-admitted"]'), null);
+    assert.match(rows[0].querySelector('[data-testid="remote-device-meta"]').textContent, / · Mac: charts only$/);
+    assert.equal(phoneAdmissions(s.server.info()), 1);
+  });
+
+test('REVIEW-7: "Phones can approve" off asks first while phone admissions exist; Keep on sends nothing', async () => {
+  const s = await setup({ edit: (st) => {
+    st.devices[1].admitted = ['d3'];
+    Object.assign(st.devices[2], { tier: 'charts', approvedBy: 'd2' });
+  } });
+  const sw = s.q('setting-remote-phones-approve');
+  sw.click();
+  await settle();
+  const ask = s.q('remote-approve-confirm');
+  assert.equal(ask.hidden, false);
+  assert.ok(ask.textContent.includes('This ends access given by phones (1 device).'));
+  assert.equal(sw.getAttribute('aria-pressed'), 'true', 'still on until confirmed');
+  assert.deepEqual(s.calls(), []);
+  s.q('remote-approve-confirm-keep').click();
+  assert.equal(ask.hidden, true);
+  assert.deepEqual(s.calls(), []);
+  sw.click();
+  await settle();
+  s.q('remote-approve-confirm-off').click();
+  await settle();
+  assert.deepEqual(s.calls(), [{ on: false, m: 'remoteSetPhonesCanApprove' }]);
+  // no admissions: off at once
+  const t = await setup();
+  t.q('setting-remote-phones-approve').click();
+  await settle();
+  assert.deepEqual(t.calls(), [{ on: false, m: 'remoteSetPhonesCanApprove' }]);
+  assert.equal(t.q('remote-approve-confirm').hidden, true);
 });

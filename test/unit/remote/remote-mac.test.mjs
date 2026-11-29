@@ -13,7 +13,7 @@ import * as realHost from '../../../app/js/remote-host.js';
 import { loadShell, plain } from '../native-shell/fake-shell.mjs';
 import { tick } from '../../phase1/shell/helpers.mjs';
 import { El } from './mini-dom.mjs';
-import { approvalToast, peekText } from '../../../app/js/remote-mac.js';
+import { approvalToast, peekText, revocationToast } from '../../../app/js/remote-mac.js';
 
 const ON = { on: true, v2: true, fullRemote: true, screenLocked: false, devices: [], requests: [], basic: [] };
 
@@ -406,3 +406,57 @@ test('D52: the "Chart updated" chip: held chart of the playing song, Peek, Keep,
   assert.equal(s.performRoot.children.length, 0);
   s.rm.dispose();
 });
+
+// ---- D52 review 7
+
+test('REVIEW-7: lastRevocation toasts (approver-ended names the phone from the info before; approvals-off)',
+  async () => {
+    const devs = [{ id: 'd1', name: 'Ryan’s iPhone', tier: 'trusted', approvedBy: null },
+      { id: 'd3', name: 'Guest', tier: 'charts', approvedBy: 'd1' }];
+    const s = setup({ info: { ...ON, devices: devs, lastRevocation: { n: 4, reason: 'approvals-off',
+      devices: [{ id: 'd9', name: 'Old' }] } } });
+    await s.rm.ready;
+    assert.equal(s.toasts.length, 0, 'the one already there at start is not news');
+    s.push({ ...ON, devices: [{ ...devs[1], tier: 'control' }], lastRevocation: { n: 5, reason: 'approver-ended',
+      devices: [{ id: 'd3', name: 'Guest' }] } });
+    assert.deepEqual(s.toasts.at(-1), ['Guest lost access: Ryan’s iPhone was removed or timed out', 'warn', 8000]);
+    s.push({ ...ON, devices: [], lastRevocation: { n: 6, reason: 'approvals-off',
+      devices: [{ id: 'd4', name: 'A' }, { id: 'd5', name: null }] } });
+    assert.deepEqual(s.toasts.at(-1), ['Phones can approve was turned off: A, a device lost access', 'warn', 8000]);
+    assert.equal(revocationToast({ n: 1, reason: 'approver-ended', devices: [{ id: 'x', name: 'X' }] }),
+      'X lost access: the phone that allowed them was removed or timed out');
+    s.rm.dispose();
+  });
+
+test('REVIEW-7 chip: "Waits until Lock is off", the replacing author, a drop hides it, Show false says why',
+  async () => {
+    let list = [];
+    let applyResult = false;
+    const mod = { createRemoteHost(opts) {
+      const h = { opts, receive: async () => null, flush() {}, dispose() {}, lastEditor: () => null,
+        clearEditor() {}, pendingCharts: () => list.slice(), pendingChart: () => ({ value: { text: 'x' } }),
+        applyPendingChart: () => applyResult };
+      mod.h = h;
+      return h;
+    } };
+    const s = setup({ info: ON, module: mod });
+    await s.rm.ready;
+    await s.rm.loaded();
+    const cur = s.store.get().settings.currentSongId;
+    const fire = (state, extra = {}) => mod.h.opts.onChartPending({ songId: cur, state, ...extra, pending: list });
+    list = [{ songId: cur, by: 'd5', name: 'Guest', at: 1, waiting: 'unlock' }];
+    fire('held');
+    const q = (t) => s.rm.chartChip && s.rm.chartChip.querySelector(`[data-testid="${t}"]`);
+    assert.equal(q('chart-chip-waiting').textContent, 'Waits until Lock is off');
+    list = [{ songId: cur, by: 'd1', name: 'Ryan’s iPhone', at: 2, waiting: 'song' }];
+    fire('replaced', { replacedBy: 'd1', replacedByName: 'Ryan’s iPhone' });
+    assert.equal(q('chart-chip-text').textContent, 'Chart updated by Ryan’s iPhone', 'the new author');
+    assert.equal(q('chart-chip-waiting'), null);
+    q('chart-chip-show').click(); // the author fell meanwhile: false
+    assert.deepEqual(s.toasts.at(-1), ['The author no longer has access: the new chart was not written.', 'warn',
+      6000]);
+    list = [];
+    fire('dropped', { reason: 'author-gone' });
+    assert.equal(s.rm.chartChip, null, 'a drop takes the chip away');
+    s.rm.dispose();
+  });

@@ -16,6 +16,9 @@
 //   Peek, "Show new chart" (host.applyPendingChart) and "Keep until the song ends" (nothing sent). The chip is one
 //   element in o.performRoot (main.js's #view-perform, which holds either Perform), so neither Perform view is
 //   forked; it hides with Perform (Edit) and never exists while remote-host doesn't (the remote or Full remote off).
+//   REVIEW-7: a held copy replaced by another author shows the new author; one dropped (author-gone, author-lowered,
+//   mac-edit) takes the chip away; "Waits until Lock is off" for one whose song ended under Lock; Show answering
+//   false says the author has no access any more. A revocation (info.lastRevocation.n) is toasted too.
 // Timers only, no rAF (a hidden window's rAF stops).
 
 /** The Revert buttons: today's Perform (`revert-song`) and v6's bottom bar (`v6-revert`; remote-mac-skeptic N6: by
@@ -38,6 +41,28 @@ export function approvalToast(la) {
   const who = cleanName(la.name) || 'a device';
   const what = la.tier === 'charts' ? 'charts & notes' : la.tier === 'trusted' ? 'full access' : null;
   return what ? `Allowed by ${by}: ${who} has ${what}` : `Allowed by ${by}: ${who}`;
+}
+
+/**
+ * REVIEW-7 S7-2: the notice for info.lastRevocation, or null. `prev` = the devices of the info before it (the
+ * approver's name: it may be gone from the new one).
+ * @param {object} lr {n, reason, devices:[{id, name}]}
+ * @param {Array<object>} [prev]
+ * @returns {string|null}
+ */
+export function revocationToast(lr, prev = []) {
+  if (!isObj(lr) || !Array.isArray(lr.devices) || !lr.devices.length) return null;
+  const names = lr.devices.map((d) => (isObj(d) && cleanName(d.name)) || 'a device').join(', ');
+  if (lr.reason === 'approvals-off') return `Phones can approve was turned off: ${names} lost access`;
+  if (lr.reason === 'approver-ended') {
+    const ids = new Set(lr.devices.map((d) => isObj(d) && d.id));
+    const before = Array.isArray(prev) ? prev : [];
+    const was = before.find((d) => isObj(d) && ids.has(d.id) && typeof d.approvedBy === 'string');
+    const by = was ? before.find((d) => isObj(d) && d.id === was.approvedBy) : null;
+    const phone = (by && cleanName(by.name)) || 'the phone that allowed them';
+    return `${names} lost access: ${phone} was removed or timed out`;
+  }
+  return `${names} lost access`;
 }
 
 /** D52: the peek's text for a held chart's value (a chart object, or null = the chart removed). */
@@ -190,6 +215,8 @@ export function startRemoteMac(o) {
   let lineTimer = null;
   let lastSong = store.get().settings.currentSongId;
   let approvalN = null; // D52: the lastApproval.n already seen (no toast for the first one read)
+  let revocationN = null; // REVIEW-7 S7-2: the same for lastRevocation.n
+  let prevDevices = [];
   let lastLock = !!store.get().settings.performLock;
 
   // ---- remote-host's lifetime
@@ -206,6 +233,15 @@ export function startRemoteMac(o) {
     }
     if (la) approvalN = Math.max(approvalN ?? 0, la.n);
     else if (approvalN === null) approvalN = 0;
+    // REVIEW-7 S7-2: phone admissions ended (their approver removed / timed out, or "Phones can approve" off)
+    const lr = isObj(i.lastRevocation) && Number.isInteger(i.lastRevocation.n) ? i.lastRevocation : null;
+    if (lr && revocationN !== null && lr.n > revocationN) {
+      const msg = revocationToast(lr, prevDevices);
+      if (msg) toast(msg, 'warn', { ms: 8000 });
+    }
+    if (lr) revocationN = Math.max(revocationN ?? 0, lr.n);
+    else if (revocationN === null) revocationN = 0;
+    prevDevices = Array.isArray(i.devices) ? i.devices : [];
     const w = wants(i);
     if (w === wantOn) return;
     wantOn = w;
@@ -333,14 +369,23 @@ export function startRemoteMac(o) {
     });
     peek.setAttribute('aria-expanded', String(chipPeek));
     const show = chipButton('Show new chart', 'chart-chip-show', () => {
-      if (host) host.applyPendingChart(e.songId); // onChartPending('applied') takes the chip away
+      // onChartPending('applied') takes the chip away; REVIEW-7 S7-1: false = its author has no access any more
+      // (the held copy is dropped)
+      const ok = host ? host.applyPendingChart(e.songId) : false;
+      if (!ok) toast('The author no longer has access: the new chart was not written.', 'warn', { ms: 6000 });
       renderChip();
     });
     const keep = chipButton('Keep until the song ends', 'chart-chip-keep', () => {
       kept.add(`${e.songId}\u0000${e.at}`); // still held: it is written when the song ends
       renderChip();
     });
-    const parts = [line, peek, show, keep];
+    const parts = [line];
+    if (e.waiting === 'unlock') { // REVIEW-7 S7-1: its song ended under Lock (a guest's edit): written after unlock
+      const w = el('span', 'remote-chip-wait', 'Waits until Lock is off');
+      w.dataset.testid = 'chart-chip-waiting';
+      parts.push(w);
+    }
+    parts.push(peek, show, keep);
     if (chipPeek) {
       const pre = el('pre', 'remote-chip-peek', peekText(held ? held.value : null));
       pre.dataset.testid = 'chart-chip-peek-text';

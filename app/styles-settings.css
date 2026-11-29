@@ -398,6 +398,10 @@
 .st-remote-dev > .st-inline { margin-left: auto; }
 /* Ryan 2026-11-29: last seen, full access since, when it ends: its own line under the row */
 .st-remote-dev-times { flex: 1 1 100%; font-size: 12.5px; }
+/* REVIEW-7 S7-2: what a phone allowed, and the "Phones can approve" off confirmation */
+.st-remote-dev-admitted { flex: 1 1 100%; font-size: 12.5px; overflow-wrap: anywhere; }
+.st-remote-approve-ask { border: 1px solid var(--warn, #e0a030); border-radius: 8px; padding: 8px 12px; margin: 6px 0; }
+.st-remote-approve-ask[hidden] { display: none; }
 /* TOUCH2 (D48): Shape sliders, Fixed, Saved curves, Key balance (components/velocity-editor.js, key-balance.js).
    Theme tokens only; the strip's states are told apart by shape as well as colour (a ring for the picked key, a
    dashed outline for Even out's suggestion, a dot for a key heard), so they read in the colour-blind modes and on
