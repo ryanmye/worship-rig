@@ -12816,3 +12816,40 @@ The page side of d4f66dc ("Full remote: D52 review 7 fixes" above). The Mac page
     - `held-by-other`: the editor stays open with its text;
     - a Remove of the author while held: discarded, and the full-access phone says why;
     - "Phones can approve" off: control again, and "The Mac ended access given by phones".
+
+## Full remote D52 review 7: Mac side (admissions, revocation, Mac cap, held-chart states)
+
+lane-d52-mac2 on origin/v2-native (the core: d4f66dc, "Full remote: D52 review 7 fixes"). JS only, plus the
+self-test's D52 step and MAC_CHECK (no Swift API change).
+- **settings-remote.js**:
+  - `deviceRows` rows add `admitted` (ids), `admittedNames` and `macLimited`.
+  - A phone's row lists what it admitted (`remote-device-admitted`: "Allowed by this phone: … Removing <phone> also
+    ends what it allowed.").
+  - A capped row says " · Mac: charts only". The Mac's own Allow to full access is unchanged and lifts the cap
+    (server side).
+  - "Phones can approve requests" off asks first while phone admissions exist: `phoneAdmissions(info)` counts the
+    approved devices above Control.
+    - `remote-approve-confirm` shows "This ends access given by phones (<n> devices)." with Turn off / Keep on
+      (`-off` / `-keep`).
+    - It is an in-page question, because the native web view has no `confirm()` panel.
+    - The switch stays on until Turn off. With no admissions it turns off at once.
+  - The 1 s lock signature adds `admitted` and `macLimited`.
+- **remote-mac.js**:
+  - `revocationToast(lr, prevDevices)` (exported): when `info.lastRevocation.n` grows (not for one already there at
+    start), a warn toast:
+    - `approver-ended`: "<names> lost access: <phone> was removed or timed out", the phone named from the info before
+      it, since it may be gone now;
+    - `approvals-off`: "Phones can approve was turned off: <names> lost access".
+  - The chip shows "Waits until Lock is off" (`chart-chip-waiting`) for `pendingCharts()[i].waiting === 'unlock'`.
+  - A `replaced` held copy shows its new author, because the chip reads the held entry, and is shown again even after
+    Keep, because a new `at` means a new copy.
+  - A drop (any reason) removes the chip, because the entry is gone.
+  - Show answering `false` toasts "The author no longer has access: the new chart was not written."
+- **No 60 s rule**: nothing on the Mac side mentioned or relied on it.
+- **Self-test** `remote-v2-d52`: after the Mac's charts grant B is `macLimited` (checked), so B is made control and
+  asks a phone for charts & notes (within the cap). A phone's Allow to full for it would now be `not-allowed`.
+- **Numbers (Linux, 2026-11-29, tree bf06802 on c1fc4de, after lane-privacy's Settings changes)**: gates.mjs
+  native-shell 40/40, settings 134/134, ui-v6 98/98, remote 30/30, remote-full 38/38, unit 1082; dev-remote-tools
+  PASS; fixtures clean; `node --test test/unit/remote/*.test.mjs test/unit/native-shell/*.test.mjs
+  test/unit/selftest/*.test.mjs` 275. Logs: /home/claude/scratch/remote/gates-bf06802-*.log, d52mac2-bf06802-*.log, d52mac2b-affected.log,
+  d52mac2b-ui-v6.log.
