@@ -12361,3 +12361,72 @@ Files:
     literal;
   - `ByteCount(MemoryLayout<EventHotKeyID>.size)`;
   - the parse table's `|` expressions are hoisted into typed lets.
+
+## Full remote: D52 page (Charts & notes level, phone approval, held charts)
+
+The page side of D52 (`app/remote/full/`), on the core's protocol above, built to REVIEW-7's fixed behaviour where
+the core fix is still in flight. The Mac page doesn't change. The views aren't forked: there is one optional seam.
+
+- **RemoteStore** (`remote-store.js`):
+  - Tier `charts`. It may `set songs.<id>.chart` / `songs.<id>.notes` (exactly) and run `setChart`. Anything else is
+    refused here with `not-trusted`, and nothing is sent.
+  - Under either of the Mac's Locks it may write nothing (`locked`).
+  - New option `macLocked()`, which main.js fills from ctl `locked || screenLocked`. Before any ctl it is the
+    mirror's `performLock`. New method `store.macLocked()`. The header's badge, the notes box and the store all read
+    it, so they never disagree. Before, the notes box read `performLock` only, so it looked writable under the screen
+    Lock.
+  - A held chart (ack `ret.pending`) puts the Mac's chart back in the mirror once none of this device's writes to it
+    is still out. Two Dones in a row go back to the chart from before the first. Then `o.onChartHeld(songId)` is
+    called.
+  - A refused `setChart` answers the Mac store's `{ok:false, error}` shape, not `null`. The chart dialog reads `r.ok`
+    and used to throw.
+  - A chart the store here refuses is not sent.
+  - REVIEW-7 N7-3: a `{ok:false}` result in an ok ack is a refusal, and so is an error ack. Either way the Mac's
+    library comes back, and `onRefuse(code, 'setChart', detail)` gets the Mac's own sentence when there is one.
+- **Shell** (`shell.js`):
+  - The scope chooser: "Edit charts & notes" / "Full access". The pending state shows the check number and the scope
+    asked for. Under the Lock, the badge adds "· PANIC only" below full access.
+  - "Pairing code" (`newCode`) shows the code and its link. There's no QR: the reply carries no matrix and the page
+    has no encoder.
+  - The requests card (`{t:'requests'}`):
+    - it shows the name, address, scope, three picks and Not now, plus "Charts & notes only" for a full request;
+    - with `macLimited` the card shows the Mac's cap instead of offering full (N7-2);
+    - the approver is told to read the number off the guest's screen (N7-1); no timing rule is offered as a
+      protection (N7-4);
+    - every ack has clear text (`APPROVE_TEXT`);
+    - picks stay disabled for 1 s after the list changes;
+    - the card is rebuilt only when what it shows changes, so a ticked box survives renders.
+  - The held line:
+    - On the editor's phone it says "Saved. It goes to the Mac's screen after this song", or after unlock under Lock.
+      Then it shows applied, dropped (with the core's `reason`: `removed`, `tier`/`demoted`, `replaced`; unknown
+      reasons say so plainly, REVIEW-7 S7-1), failed, or replaced by another device's newer edit (N7-5).
+    - On a full-access phone it shows "Show new chart" (`act applyPendingChart`) and Keep.
+    - Both phones get "See the new chart" (`get pendingChart`, read-only).
+  - `CHART_REFUSAL_TEXT` says why a chart wasn't saved, including `held-by-other`: "someone else's chart change is
+    already waiting for this song".
+- **Views over the charts tier** (`layout.js`, `views.js`, `panels.js`):
+  - Control's view-only look, now `BELOW_FULL`. `CONTROL_INERT` makes the strips, snapshots and the drone's controls
+    (all but its ON tile) untouchable for control and charts.
+  - `CONTROL_ONLY_HIDDEN` is chart Add, which charts devices keep.
+  - Chart view, edit and import work, and so do notes. Edit and the trusted-only modules send charts back to Play.
+  - Chart edits go on Done. Notes keep the 300 ms rule and are never held.
+- **Seam** (`views/chart/import.js`): optional `ctx.chartOffers`. `false` means the chart review offers no song-field
+  writes (title, key, tempo) to a device that can't make them. Absent on the Mac, so nothing changes there.
+- **Views review S3 flake** (2 of 7 on the core branch, nodes 2978 → 3027):
+  - Reproduced on 61caa64 under load, 25 samples a run. 2–3 of the 25 readings held about 48 extra nodes. They were
+    in no document and not in `DOM.getDetachedDomNodes`, and they were gone at the next reading. `Memory.getDOMCounters`
+    counts a node until Blink finalizes it, and that sweep lags the forced GC on two busy CPUs.
+  - `counters()` now reads until two readings in a row agree (at most 10). After the change, 25 of 25 were clean.
+  - The bounds are unchanged.
+  - `test/phase2/ui-core/run.mjs` reads the same counter once; it may want the same treatment.
+- **Tests:**
+  - `test/unit/remote/full-store-d52.test.mjs` (4 cases).
+  - remote-full e2e gains 5 D52 cases:
+    - the chooser and `allow <dev> <check> charts`;
+    - charts can't move a fader or open Edit, writes notes, and is PANIC only under Lock;
+    - held, peeked, then Show from the full-access phone;
+    - phone approval at "Charts & notes only" with the right pick, checked through `devices[].approvedBy`;
+    - Pairing code.
+- **Waiting on the core fix:** the `{ok:false}` result and `held-by-other` acks, `dropped` reasons and `macLimited`
+  are handled as REVIEW-7 describes. The names are as the coordinator gave them, and `held-by-other` is still TBC.
+  Until the fix lands they don't occur, and the page behaves as it does today.
