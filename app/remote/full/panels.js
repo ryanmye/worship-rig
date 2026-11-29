@@ -36,8 +36,8 @@ export function mountPanels(o) {
   const { shell, store, controller } = o;
   const offs = [];
   const trusted = () => o.tier() === 'trusted';
-  /** D52: notes are the Charts & notes level's too, but not under the Mac's Lock (PANIC only there). */
-  const notesOk = () => trusted() || (o.tier() === 'charts' && !store.macLocked());
+  /** D52: notes are the Charts & notes level's too; D54 (Ryan 2026-11-29): under the Mac's Lock as well. */
+  const notesOk = () => trusted() || o.tier() === 'charts';
   const needTrust = (what) => {
     shell.needAccess(what); // switch-on review B1: with an Ask button
     return false;
@@ -62,8 +62,7 @@ export function mountPanels(o) {
     if (!notesId) return;
     if (!notesOk()) {
       notesArea.value = store.getSong(notesId)?.notes || '';
-      if (o.tier() === 'charts') shell.toast('The Mac is locked: only PANIC works from here.', 'warn');
-      else needTrust('write notes');
+      needTrust('write notes');
       return;
     }
     store.set(`songs.${notesId}.notes`, notesArea.value);
@@ -207,8 +206,7 @@ export function mountPanels(o) {
     notesArea.disabled = !cur;
     const path = `songs.${notesId}.notes`;
     const waiting = notesId && (store.inflight().includes(path) || store.pending(path));
-    const readOnly = o.tier() === 'charts' ? 'Read-only while the Mac is locked (PANIC only).'
-      : 'Read-only: ask for Charts & notes or Full access to write notes.';
+    const readOnly = 'Read-only: ask for Charts & notes or Full access to write notes.';
     if (!notesOk()) notesState.textContent = readOnly;
     else if (/^Read-only/.test(notesState.textContent)) notesState.textContent = '';
     else if (!waiting && notesState.textContent === 'Saving…') notesState.textContent = 'Saved on the Mac.';

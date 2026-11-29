@@ -531,9 +531,10 @@ export function mountShell(root, ctx) {
     tierBadge.dataset.tier = live ? tier : '';
     tierBadge.hidden = !live;
     lockBadge.hidden = !(live && locked);
-    // D52: below full access a locked Mac takes PANIC only (Control and Charts & notes alike): said in the header
+    // D52: below full access a locked Mac takes PANIC only; D54 (Ryan 2026-11-29): Charts & notes keeps its charts and
+    // notes there
     lockBadge.textContent = (c && c.screenLocked && !c.locked ? 'Mac screen locked' : 'Mac locked')
-      + (tier === 'trusted' ? '' : ' · PANIC only');
+      + (tier === 'trusted' ? '' : tier === 'charts' ? ' · charts, notes and PANIC' : ' · PANIC only');
     pairCard.hidden = !(st === 'unpaired' || st === 'blocked');
     waitCard.hidden = !pairCard.hidden || based || st === 'idle';
     el.dataset.paired = String(pairCard.hidden && st !== 'idle');
@@ -568,7 +569,8 @@ export function mountShell(root, ctx) {
       ? 'Full access: this device can edit songs, sounds, setlists, charts and notes, also while the Mac is locked.'
       : tier === 'charts'
         ? 'Charts & notes: this device can view, write and import charts and notes, change songs and snapshots, turn '
-          + 'the drone on or off and PANIC. Everything else is read-only here. While the Mac is locked: PANIC only.'
+          + 'the drone on or off and PANIC. Everything else is read-only here. While the Mac is locked: charts, notes '
+          + 'and PANIC.'
         : 'Control: this device can change songs and snapshots, turn the drone on or off and PANIC. Everything else '
           + 'is read-only here: ask for Charts & notes to fix a chart, or Full access for everything.';
     check.hidden = !(live && tier !== 'trusted' && trust.pending && trust.check);

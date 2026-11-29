@@ -75,7 +75,9 @@ export const CONTROL_HIDDEN = Object.freeze([
 /** Control only: Add a chart (the Charts & notes level keeps it). */
 // switch-on review S4: and the chart header's "Add a chart…" / "Edit chart…" (Control can't write a chart, and the
 // views' Lock look showed it live-looking and dead, its title saying "Perform lock is on")
-export const CONTROL_ONLY_HIDDEN = Object.freeze(['[data-testid="v6-chart-add"]', '[data-testid="v6-chart-edit"]']);
+// D54: and the chart's History (its Undo / Redo / Restore are chart writes)
+export const CONTROL_ONLY_HIDDEN = Object.freeze(['[data-testid="v6-chart-add"]', '[data-testid="v6-chart-edit"]',
+  '[data-testid="v6-chart-history"]']);
 /**
  * Views review S2, D52: below full access, shown but not touchable (they read the Mac's state): every control on a
  * strip (ON, fader, steps, Change, ⋯; the strips row still scrolls), the snapshot chips (going to one is trusted,
@@ -92,10 +94,6 @@ export function hiddenCss() {
     + `.rf[data-layout="phone"] :is(${PHONE_HIDDEN.join(', ')}) { display: none !important; }\n`
     + `${BELOW_FULL} :is(${CONTROL_HIDDEN.join(', ')}) { display: none !important; }\n`
     + `.rf[data-tier="control"] :is(${CONTROL_ONLY_HIDDEN.join(', ')}) { display: none !important; }\n`
-    // switch-on review S4: Charts & notes under the Mac's Lock: the chart buttons are off (the views' Lock look) and
-    // say why on themselves (a disabled button gets no tap to toast from)
-    + `.rf[data-tier="charts"][data-mac-locked="true"] :is([data-testid="v6-chart-edit"], `
-    + `[data-testid="v6-chart-add"]):disabled::after { content: ' · the Mac is locked'; }\n`
     + `${BELOW_FULL} :is(${CONTROL_INERT.join(', ')}) { pointer-events: none !important; }\n`;
 }
 export const MODULE_KEY = 'worship-rig.remote.full.module';

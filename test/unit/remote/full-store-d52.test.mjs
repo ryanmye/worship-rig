@@ -112,35 +112,55 @@ test('a chart write the Mac holds: the mirror shows the Mac’s chart again and 
   assert.deepEqual(r.heldFor, [id, id, other]);
 });
 
-test('under either of the Mac’s Locks the Charts & notes level writes nothing (PANIC only); trusted still does',
+test('D54 (Ryan 2026-11-29): under either of the Mac’s Locks the Charts & notes level still writes charts and notes '
+  + '(its views see no Lock; the Mac’s gate decides); everything else stays refused; control writes nothing',
   () => {
     const { mac, id } = withChart();
     mac.set('settings.performLock', true);
     const r = remote();
     r.store.applySnap(snapOf(mac));
-    assert.equal(r.store.macLocked(), true, 'no ctl yet: the mirror’s performLock');
-    assert.equal(r.store.get().settings.performLock, true, 'the views see the real Lock (their read-only look)');
-    assert.equal(r.store.set(`songs.${id}.notes`, 'x'), false);
-    assert.deepEqual(r.refusals.at(-1), ['locked', `songs.${id}.notes`]);
-    // the chart dialog reads r.ok (import.js), so a refusal answers the Mac store's shape, not null
-    assert.deepEqual(r.store.setChart(id, { v: 1, text: 'x' }),
-      { ok: false, error: 'Not saved: the Mac is locked (PANIC only).' });
-    assert.deepEqual(r.refusals.at(-1), ['locked', 'setChart']);
-    // the screen Lock (ctl screenLocked) counts as well, and ctl wins over the mirror once it is there
-    r.lockCtl(false);
-    assert.equal(r.store.macLocked(), false);
-    assert.equal(r.store.set(`songs.${id}.notes`, 'ok'), true);
-    r.lockCtl(true);
-    assert.equal(r.store.set(`songs.${id}.notes`, 'no'), false);
-    assert.equal(r.refusals.at(-1)[0], 'locked');
+    assert.equal(r.store.macLocked(), true, 'no ctl yet: the mirror’s performLock (the header’s badge)');
+    assert.equal(r.store.get().settings.performLock, false, 'the views see no Lock: the chart editor stays on');
+    assert.equal(r.store.set(`songs.${id}.notes`, 'x'), true);
+    assert.equal(r.store.setChart(id, { v: 1, text: 'x' }).ok, true);
+    assert.equal(r.sent.at(-1).msg.op, 'setChart');
+    r.lockCtl(true); // the screen Lock (ctl screenLocked) alike
+    assert.equal(r.store.set(`songs.${id}.notes`, 'y'), true);
+    assert.equal(r.store.set('slots.0.gain', 0.3), false);
+    assert.equal(r.refusals.at(-1)[0], 'not-trusted', 'everything else still refused');
     r.setTier('trusted');
     assert.equal(r.store.get().settings.performLock, false, 'trusted works under Lock (D49)');
     assert.equal(r.store.set(`songs.${id}.notes`, 'trusted'), true);
     r.setTier('control');
+    assert.equal(r.store.get().settings.performLock, true, 'control: the Lock look');
     assert.equal(r.store.set(`songs.${id}.notes`, 'control'), false);
     assert.equal(r.refusals.at(-1)[0], 'not-trusted');
-    assert.equal(r.sent.length, 0, 'nothing sent yet (text waits 300 ms)');
   });
+
+test('D54: chartHistory / notesHistory from a remote go to the Mac as they are (no run on the mirror); the Charts & '
+  + 'notes level may send them, under Lock too; a held one tells the shell; a refusal says why', async () => {
+  const { mac, id } = withChart();
+  mac.setChart(id, { v: 1, text: 'two' });
+  mac.set('settings.performLock', true);
+  const r = remote();
+  r.store.applySnap(snapOf(mac));
+  const before = JSON.stringify(r.store.getSong(id));
+  assert.deepEqual(r.store.chartHistory(id, 'undo'), { ok: true, changed: false, sent: true });
+  assert.equal(JSON.stringify(r.store.getSong(id)), before, 'the mirror waits for the Mac’s patch');
+  assert.deepEqual(r.sent.at(-1).msg, { t: 'op', op: 'chartHistory', args: [id, 'undo'] });
+  await r.answer(r.sent.length - 1, { ok: true, ret: { pending: true } });
+  assert.deepEqual(r.heldFor, [id], 'held: the shell says it goes after this song');
+  r.store.notesHistory(id, 'restore', 0);
+  assert.deepEqual(r.sent.at(-1).msg, { t: 'op', op: 'notesHistory', args: [id, 'restore', 0] });
+  await r.answer(r.sent.length - 1, { ok: false, error: 'invalid' });
+  assert.deepEqual(r.refusals.at(-1), ['invalid', 'notesHistory']);
+  const n = r.sent.length;
+  r.store.chartHistory(id, 'sideways');
+  assert.equal(r.sent.length, n + 1, 'the op word is the Mac’s to check (str)');
+  r.setTier('control');
+  assert.equal(r.store.chartHistory(id, 'undo'), null);
+  assert.deepEqual(r.refusals.at(-1), ['not-trusted', 'chartHistory']);
+});
 
 test('a refused chart (REVIEW-7 N7-3): the store here refuses first, nothing sent; the Mac’s {ok:false} result or '
   + 'error ack (held-by-other) puts the Mac’s chart back (no resync: it would replay song changes) and says why',

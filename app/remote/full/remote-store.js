@@ -16,7 +16,7 @@
 // look), its mirror is read-only (setReadOnly) and every write is refused with 'not-trusted'. Pure (no DOM): node
 // tests drive it with a fake link.
 import { createStore, memoryStorage, STORAGE_KEY, DEVICE_LOCAL_SETTINGS, isTrialId } from '../../js/store.js';
-import { setPathError, HELPERS, MAC_ONLY_HELPERS, NAV_SETTINGS, HEAVY_OPS, checkArgs } from
+import { setPathError, HELPERS, MAC_ONLY_HELPERS, NAV_SETTINGS, HEAVY_OPS, checkArgs, CHARTS_HELPERS } from
   '../../js/shared/remote-ops.js';
 
 /** §4.3 coalescing: a slider path sends at most every SLIDER_MS (≤ 20/s) plus its last value; text after TEXT_MS. */
@@ -57,7 +57,8 @@ export const READ_METHODS = Object.freeze(['get', 'onInfo', 'onNotice', 'keptLib
   'machineMarkers', 'dispose']);
 /** Mutating methods a remote never runs (Mac-only rows, nav without the controller, the mirror's own plumbing). */
 export const REFUSED_METHODS = Object.freeze([...new Set([...MAC_ONLY_HELPERS, 'withIds', 'applyMirror', 'next',
-  'prev', 'selectSongId', 'addPackSong', 'startTrial', 'endTrial', 'rememberMachineMarker'])]);
+  'prev', 'selectSongId', 'addPackSong', 'startTrial', 'endTrial', 'rememberMachineMarker',
+  'withAuthor'])]); // D54: the Mac names a remote's versions itself (remote-host)
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -134,8 +135,8 @@ const failValue = (name, err) => {
 export function createRemoteStore(o) {
   /**
    * D52: either of the Mac's Locks (Perform Lock or the screen Lock, ctl `locked` / `screenLocked` through
-   * o.macLocked) makes the Charts & notes level PANIC only. The header's badge reads the same thing, so the notes
-   * box and the badge never disagree; before any ctl it is the mirror's performLock.
+   * o.macLocked), for the header's badge and the shell; before any ctl it is the mirror's performLock. D54 (Ryan
+   * 2026-11-29): it no longer stops the Charts & notes level's chart and notes writes (the Mac's gate decides).
    */
   const macLocked = () => {
     const v = o.macLocked ? o.macLocked() : null;
@@ -219,9 +220,10 @@ export function createRemoteStore(o) {
   function view(st) {
     if (!st || !st.settings) return st;
     const t = tier || known;
-    // D52: the Charts & notes level sees the Mac's real Lock (under it, PANIC only, as Control; unlocked, the chart
-    // editor and notes work, and layout.js keeps the rest view-only)
-    const want = t === 'trusted' ? false : t === 'control' ? true : !!st.settings.performLock;
+    // D52, D54 (Ryan 2026-11-29): the Charts & notes level writes charts and notes under Lock too, so its views see
+    // no Lock (the chart editor, Save, Undo, Redo stay on); layout.js keeps everything else view-only, the header says
+    // the Mac is locked. Before a tier, the Mac's.
+    const want = t === 'trusted' || t === 'charts' ? false : t === 'control' ? true : !!st.settings.performLock;
     if (!!st.settings.performLock === want) return st;
     let v = overlay.get(st);
     if (!v) {
@@ -491,7 +493,6 @@ export function createRemoteStore(o) {
     const t = tierNow();
     if (!t) return refuseSet('offline', canonical);
     if (t !== 'trusted' && o.controlWrite && o.controlWrite(canonical, value)) return true;
-    if (t === 'charts' && macLocked()) return refuseSet('locked', canonical);
     if (t === 'charts' && !CHARTS_PATH_RE.test(canonical)) return refuseSet('not-trusted', canonical);
     if (t !== 'trusted' && t !== 'charts') return refuseSet('not-trusted', canonical);
     const chartBefore = CHART_PATH_RE.test(canonical) ? clone(getIn(mirror.get(), segs)) : undefined;
@@ -504,14 +505,32 @@ export function createRemoteStore(o) {
     queueSet(canonical, kept === undefined ? clone(value) : clone(kept));
     return true;
   }
+  /**
+   * D54: an undo / redo / restore goes to the Mac as it is (no run on the mirror first): the Mac's patch brings the
+   * version back and the history moved, or, for the song it plays, the Mac holds it (D52: onChartHeld says so).
+   * @returns {{ok:true, changed:false, sent:true}}
+   */
+  function historyStep(name, args) {
+    sendOp({ t: 'op', op: name, args }).then((ack) => {
+      if (ack && ack.ok && isObj(ack.ret) && ack.ret.pending) {
+        try {
+          if (o.onChartHeld) o.onChartHeld(args[0]);
+        } catch {
+          /* a note must not break the store */
+        }
+        return;
+      }
+      if (ack && ack.ok) return;
+      const err = (ack && ack.error) || 'failed';
+      refuse(lost(err) ? 'not-saved' : err, name);
+    });
+    return { ok: true, changed: false, sent: true };
+  }
   function helper(name, args) {
     const t = tierNow();
     if (!t) return refuse('offline', name) || failValue(name, 'offline');
-    // D52: the Charts & notes level has one helper, setChart, and not under the Mac's Lock
-    if (t === 'charts' && name === 'setChart' && macLocked()) {
-      return refuse('locked', name) || failValue(name, 'locked');
-    }
-    if (t !== 'trusted' && !(t === 'charts' && name === 'setChart')) {
+    // D52, D54: the Charts & notes level runs the chart helpers (setChart, the history steps), under Lock too (Ryan)
+    if (t !== 'trusted' && !(t === 'charts' && CHARTS_HELPERS.includes(name))) {
       return refuse('not-trusted', name) || failValue(name, 'not-trusted');
     }
     let plain;
@@ -522,6 +541,7 @@ export function createRemoteStore(o) {
     }
     const chk = checkArgs(HELPERS[name], plain);
     if (!chk.ok) return refuse('invalid', name) || failValue(name, 'invalid');
+    if (name === 'chartHistory' || name === 'notesHistory') return historyStep(name, chk.args);
     minted = [];
     let ret;
     let ids;
