@@ -1,7 +1,7 @@
 # 2.0 release: privacy and legal checklist (lane-privacy, 2026-11-29)
 
 Not legal advice: these are the checks the code and the cited pages support, and the questions they leave for Ryan.
-Marks: **[C]** checked in this tree (v2-native at 02e1e5c, plus lane-n9 at bf25792 where noted); **[V]** read on the
+Marks: **[C]** checked in this tree (v2-native at 129fd9e, with N8 and N9 merged); **[V]** read on the
 linked page on 2026-11-29; **[U]** not verified (from memory: check before acting on it).
 
 ## 1. Before the 2.0 tag
@@ -10,10 +10,10 @@ linked page on 2026-11-29; **[U]** not verified (from memory: check before actin
   deployed by `pages.yml` with the rest of `docs/site/`, **from `main` only**: until v2-native's `docs/site` reaches
   main, the URL is a 404 and the in-app link with it). Effective date 2026-11-29. Re-read it against §3 if the
   update check, the remote or what is stored changes; a change gets a new effective date.
-- [ ] **The update-check text depends on N9.** privacy.html describes the 2.0 Mac app's update check (GitHub's
-  releases API, once a day, the "Check for updates" switch in Settings › Mac › Updates). That is lane-n9 (not on
-  v2-native at 02e1e5c). If 2.0 ships without N9, change the policy's "The update check" section and the index's
-  privacy line to "the 2.0 app has no update check" before the tag.
+- [ ] **The update-check text follows N9 as merged** (129fd9e): GitHub's releases API, at most once a day (the
+  first check on a new Mac 5 minutes after launch), at most 1 request a minute and 10 an hour, the "Check for
+  updates" switch in Settings › Mac › Updates enforced in the page and in Swift. Re-read privacy.html "The update
+  check" if any of that changes.
 - [ ] **In-app link**: Settings › About, the last row "Privacy" › "Privacy policy" (`app/js/views/settings.js`
   `PRIVACY_URL`; today's and the v6 Settings share the node, and the v6 search finds "privacy"). A target=_blank
   link: the native shell opens http(s) in the browser (`RigNavigation.swift` decidePolicyFor / createWebViewWith),
@@ -66,15 +66,18 @@ All **[U]**: from memory, to check on Apple's current pages before a submission.
 ## 3. Data-flow facts behind privacy.html (file:line, checked 2026-11-29)
 
 Network, Mac app 2.0:
-- Update check (lane-n9 at bf25792, `/home/claude/wt-n9`): one GET of
-  `https://api.github.com/repos/ryanmye/worship-rig/releases?per_page=20`
-  (`native/apple/Sources/Shared/RigUpdate.swift:33`), ephemeral URLSession, no cookies or cache (`:64`), User-Agent
-  `Worship-Rig/<version>` (`:182`); off in Debug builds, the self-test and with `RIG_UPDATE_CHECK=0` (`:97`). Once a
-  day, 1 h after an offline failure, first try 20 s after launch (`app/js/native-shell/70-update.js:44-45, 231`); macOS
-  only (`:36`). The switch: `settings.updateCheck`, absent = on (`app/js/shell-mirror.js:31`), "Check for updates"
-  in Settings › Mac › Updates (`app/js/views/settings-mac.js:328, 361`; `app/js/views/settings.js` places it); off
-  means no request, Check now included and hidden (lane-n9 `settings-mac.js:383`, self-test `update-off`).
-  Download opens only this repo's GitHub release URLs in the browser (`RigUpdate.swift` `safeOpenUrl`).
+- Update check (N9, merged): one GET of `https://api.github.com/repos/ryanmye/worship-rig/releases?per_page=20`
+  (`native/apple/Sources/Shared/RigUpdate.swift:40`), ephemeral URLSession with no cookies or cache (`:88`), headers
+  Accept, User-Agent `Worship-Rig/<version>` and `Accept-Language: en` (`:257-259`); a redirect is followed only to
+  https://api.github.com (`:392-400`). Swift's own limits: at most 1 network request a minute and 10 an hour
+  (`:58-59`, `networkAllowed`), no request while the switch is off (`fetch` `guard enabled`, `updateSetEnabled`), off
+  in Debug builds, the self-test and with `RIG_UPDATE_CHECK=0` (`:143-145`). The page: once a day (`DAY_MS`), 1 h
+  after an offline failure (`app/js/native-shell/70-update.js:46-47`), the launch check 20 s after launch
+  (`:235`) or 5 minutes on a Mac with no cache yet (`RigUpdate.swift:62`, `info()`); macOS only (`70-update.js:38`).
+  The switch: `settings.updateCheck`, absent = on (`app/js/shell-mirror.js:31`), "Check for updates" in Settings ›
+  Mac › Updates (`app/js/views/settings-mac.js:339, 372`; `settings.js` places it); off hides Check now (`:394`).
+  Download and What's new open only this repo's GitHub release URLs in the browser (`RigUpdate.swift`
+  `safeOpenUrl`).
 - Loopback only: once, 4 s after launch, `http://127.0.0.1:8437/api/health` to spot the Chrome version
   (`native/apple/Sources/Shared/RigApp.swift:412-424`, `RigAppDelegate.swift:50`).
 - Web page loads: the UI is `rig://app` from the bundle (`RigSchemeHandler.swift`); any http(s) / mailto navigation is
@@ -83,7 +86,7 @@ Network, Mac app 2.0:
 - No crash reporting, analytics or telemetry: no MetricKit, crash reporter, analytics or third-party SDK in
   `native/apple/Sources` or `app/` (grep, 2026-11-29). 1.x: `spellcheck: false`, no `crashReporter`
   (`main.js:983, 1428`).
-- The iPad app: no update check (`70-update.js:36`), no remote (`app/js/native-shell/40-bus.js:52`), no request of its
+- The iPad app: no update check (`70-update.js:38`), no remote (`app/js/native-shell/40-bus.js:52`), no request of its
   own.
 
 The remote (Mac only):
@@ -98,7 +101,7 @@ The remote (Mac only):
   Full access ends after 12 h idle or 24 h (`remote_v2.h:77, 80`).
 - What a device gets: basic page `{song, snapshot, snapshotCount, droneOn, locked, audio}` (REMOTE.md §2.3 "View");
   Full remote: the library minus hidden settings (`app/js/remote-host.js:255-259, 615`), held in a memory store on the
-  device (`app/remote/full/remote-store.js:117`). The device's localStorage keeps the token
+  device (`app/remote/full/remote-store.js:143`). The device's localStorage keeps the token
   (`app/remote/index.html:134`), its name (`app/remote/full/panels.js:18`) and its own view settings.
 - Plain HTTP on the LAN (REMOTE-FULL.md §4.10 "Cleartext").
 
@@ -106,7 +109,7 @@ On disk (`native/apple/Sources/Shared/RigPaths.swift:1-11`): recordings `~/Music
 `~/Library/Application Support/Worship Rig Native/backups/` (newest 10, `RigLibrary.swift:30`), My Samples and patch
 packs `~/Music/Worship Rig/Samples/`, the merged samples manifest in Application Support; iPad under Documents. The
 library is the page's localStorage (`RigLibrary.swift:1-4`). The 1.x backups are read on this Mac for the import offer
-(`RigLibrary.swift:108-116`). The update cache: UserDefaults `RigUpdateCheck` (lane-n9).
+(`RigLibrary.swift:108-116`). The update cache: UserDefaults `RigUpdateCheck` (`RigUpdate.swift:54`).
 
 1.x / Chrome: server on 127.0.0.1 (`server.js:714`); update check `releases/latest` (`update-check.js:10, 12`),
 installed app only (`main.js:1277`), its own in-memory session (`main.js:1286`); Chrome has no `window.rig`, so no

@@ -12742,3 +12742,8 @@ included.
   with file:line.
 - Factory songs checked: the 19 DEFS in `presets.js` (and the starter library) are sound presets with our own
   notes, no chart or lyrics. Chart fixtures use invented lines and "Amazing Grace" (public domain).
+- **After the rebase onto 129fd9e (N8, N9 merged)**: the MAC_CHECK item is **26** (N8 has 24, N9 25). privacy.html's
+  update check now follows N9 as merged: the first check on a new Mac waits 5 minutes, then at most once a day;
+  Swift sends at most 1 request a minute and 10 an hour; the off switch is enforced in the page and in Swift; the
+  request carries User-Agent `Worship-Rig/<version>` and `Accept-Language: en`; redirects stay on api.github.com.
+  It no longer depends on an unpushed lane. RELEASE-LEGAL §3 cites the merged lines.
