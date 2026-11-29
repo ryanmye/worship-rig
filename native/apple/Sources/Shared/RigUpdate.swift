@@ -114,7 +114,7 @@ final class RigUpdate: RigShellFeature {
         case "updateSaveCache":
             reply(saveCache(body["cache"]), nil)
         case "updateOpen":
-            reply(open(body["url"]), nil)
+            reply(openURL(body["url"]), nil)
         default:
             reply(["error": "unknown method \(m)"], nil)
         }
@@ -210,7 +210,7 @@ final class RigUpdate: RigShellFeature {
 
     // MARK: opening
 
-    func open(_ raw: Any?) -> [String: Any] {
+    func openURL(_ raw: Any?) -> [String: Any] {
         guard let s = raw as? String, let safe = Self.safeOpenUrl(s), let url = URL(string: safe) else {
             return ["error": "refused: only this app's GitHub release pages and downloads are opened"]
         }
@@ -226,10 +226,11 @@ final class RigUpdate: RigShellFeature {
     /// update-check.js safeOpenUrl (v11-review-fixes R-5), re-applied here so the page alone can't open anything
     /// else. The page sends its normalised `href`, which is ASCII, so this is stricter on raw input: only RFC 3986's
     /// path characters (unreserved, sub-delims without ', ':', '@', '%', '/'), so no query or fragment, and nothing
-    /// URLComponents could refuse (1.x lets | ^ [ ] through; no GitHub release URL has them). Then: the exact prefix https://github.com/ryanmye/worship-rig/releases, then nothing
-    /// or "/…"; every path segment, percent-decoded, is a plain name (not . or .., no / \ or control character);
-    /// URLComponents agrees (https, host github.com, no port, user, password, query or fragment). The self-test
-    /// checks it against the page's copy on a list of vectors (`update-urls`).
+    /// URLComponents could refuse (1.x lets | ^ [ ] through; no GitHub release URL has them). Then: the exact
+    /// prefix https://github.com/ryanmye/worship-rig/releases, then nothing or "/…"; every path segment,
+    /// percent-decoded, is a plain name (not . or .., no / \ or control character); URLComponents agrees (https,
+    /// host github.com, no port, user, password, query or fragment). The self-test checks it against the page's copy
+    /// on a list of vectors (`update-urls`).
     static func safeOpenUrl(_ u: String) -> String? {
         guard !u.isEmpty, u.utf16.count <= 2048 else { return nil }
         for c in u.unicodeScalars where !allowedInURL(c) { return nil }

@@ -290,7 +290,7 @@ test('Swift: RigUpdate answers the four methods, fetches the page’s fixed URL,
   assert.ok(!/body\[/.test(fetchFn), 'fetch reads nothing from the message body');
   assert.match(fetchFn, /URL\(string: Self\.releasesAPI\)/);
   // opening: only after safeOpenUrl, and never with opensBrowser false
-  const openFn = s.slice(s.indexOf('func open(_ raw: Any?)'), s.indexOf('static func safeOpenUrl'));
+  const openFn = s.slice(s.indexOf('func openURL(_ raw: Any?)'), s.indexOf('static func safeOpenUrl'));
   assert.match(openFn, /guard let s = raw as\? String, let safe = Self\.safeOpenUrl\(s\)/);
   assert.ok(openFn.indexOf('if !opensBrowser') < openFn.indexOf('NSWorkspace.shared.open'));
   assert.equal((s.match(/NSWorkspace\.shared\.open/g) || []).length, 1, 'one way to open a URL');
