@@ -13635,3 +13635,7 @@ note" did while unrouted.
   superseded B and prebuilt A, the two `rc.first`) wait for the next 30 Hz tick, so they move from kMaxGapMs (50 ms)
   to `kAnswerMs = kLongGapMs` (100 ms; 250 sanitized), still 6 times below an inline build; the tick-gap bounds are
   unchanged. unit.core3 alone 5x (g++ Release, load 1.6-2.2): 5/5, the prebuilt neighbour answered in 3.5-4.6 ms.
+- Rebased onto 8cde90d2 (upstream since 964ac3d6 changed no `native/core`, `native/contract`, `native/golden`,
+  `app/js/engine` or `params.js`; the one conflict was this file's appends, both kept): g++ incremental build,
+  fixtures 117/117 `cmp`-identical to the same base renders, unit.kbd + kbd-fuzz + core3 40/40 cases. (The SHAs
+  above are pre-rebase: 5d43f1be = 38afeb29, fc7d5854 = 6b0ca8a9.)
