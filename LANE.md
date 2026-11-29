@@ -10,7 +10,7 @@ Base: origin/v2-native 43620c13.
 - [x] converter maths (segments, gain, fade, HPF) as JSON test vectors for a Swift self-test to replay: tools/exs/convert-vectors.json (+ convert-ref.mjs, gen + test in test/unit/exs/)
 - [x] CONTRACT_CHANGES "N6a: importer core", docs/garageband-import.md "Importer core (N6a)" + "Converter test vectors", NATIVE-GAPS N6 step 1 done
 - [x] gates (tree 625cf098): unit PASS (1115 tests, 1082 pass, 0 fail, 33 opt-in skips), shell-unit PASS, electron (boot + importer) 24/23 pass/1 macOS-only skip, build-lint --no-boot 45/45 (package.json build.files changed), fixtures status clean
-- [ ] rebase onto origin/v2-native (895699b7; only CONTRACT_CHANGES overlaps), hand back
+- [x] rebased onto origin/v2-native 895699b7 (CONTRACT_CHANGES: both sections kept, N6a last); exs + importer-host 91/84 pass/0 fail/7 opt-in skips on the rebased tree
 
 ## Report (for the orchestrator)
 - Adapter API, scope rules, error shapes: docs/garageband-import.md "Importer core (N6a)".
