@@ -48,9 +48,10 @@
 //              `cmd droneOff` is refused 'locked'; unlocked again. "remote-v2-power": the `remote` power reason held
 //              through the v2 restarts, released when the remote goes off
 //   remote-v2-d52  (D52) a second fake phone B asks for full access; the Mac allows charts only
-//              (rig.remote.allowScope); B asks again (after its 5 s trust bucket) and phone A, full access from the
-//              Mac, gets the `requests` list (no check in it) and allows B with B's check: B trusted, info's
-//              lastApproval by A, B's row approvedBy A; B removed. "remote-v2-held" (not required: the song must be
+//              (rig.remote.allowScope: "Mac: charts only", macLimited); B is made control and asks (after its 5 s
+//              trust bucket) for charts & notes; phone A, full access from the Mac, gets the `requests` list (no
+//              check in it) and allows B with B's check: B charts, info's lastApproval by A, B's row approvedBy A;
+//              B removed. "remote-v2-held" (not required: the song must be
 //              playing): B's setChart on the playing song is acked pending, the Mac keeps its chart, the Perform chip
 //              shows, host.applyPendingChart writes it and the chip goes
 //   update     (lane N9) the update check against a fake feed written to <temp>/update-feed.json (RigUpdate.feedURL;
@@ -1892,12 +1893,31 @@ final class RigSelfTestRunner {
         })
     }
 
-    /// D52: B asks for full access; A gets the `requests` list (picks, never which is the check) and allows B with
-    /// the check; B is trusted, info's lastApproval names A, B's row says approvedBy A. Then B is removed.
+    /// D52: B (made control; the Mac's cap stays) asks for charts & notes; A gets the `requests` list (picks, never
+    /// which is the check) and allows B with the check; B is charts, info's lastApproval names A, B's row says
+    /// approvedBy A. Then B is removed.
     private func remoteV2Approve(_ run: RigSelfTestV2Run, _ wsA: RigSelfTestSocket, _ wsB: RigSelfTestSocket) {
+        // REVIEW-7 N7-2: the Mac's charts grant capped B ("Mac: charts only": no phone may raise it to full), so B is
+        // made control here and asks a phone for charts & notes (within the cap)
+        v2js("control", run.deviceB, done: { [self] c in
+            let capped: Bool = Self.macLimited(host, run.deviceB)
+            run.d52Note("B made control (Mac cap shown)", (c["ok"] as? Bool) == true && capped)
+            remoteV2PhoneAllow(run, wsA, wsB)
+        })
+    }
+
+    /// The `macLimited` flag of a device row in info (REVIEW-7 N7-2).
+    private static func macLimited(_ host: RigHost, _ device: String) -> Bool {
+        let info = host.bus.info() as? [String: Any] ?? [:]
+        let devices: [[String: Any]] = (info["devices"] as? [[String: Any]]) ?? []
+        for dev in devices where (dev["id"] as? String) == device { return (dev["macLimited"] as? Bool) == true }
+        return false
+    }
+
+    private func remoteV2PhoneAllow(_ run: RigSelfTestV2Run, _ wsA: RigSelfTestSocket, _ wsB: RigSelfTestSocket) {
         let markA = wsA.texts.count
         let markB = wsB.texts.count
-        wsB.send("{\"t\":\"trust\",\"want\":true,\"scope\":\"full\"}")
+        wsB.send("{\"t\":\"trust\",\"want\":true,\"scope\":\"charts\"}")
         let needle: String = "\"device\":\"" + run.deviceB + "\""
         waitFrame(wsA, ["\"t\":\"requests\"", needle], from: markA, done: { [self] list in
             run.d52Note("A got the request list", list != nil)
@@ -1908,8 +1928,8 @@ final class RigSelfTestRunner {
             wsA.send(allow)
             waitFrame(wsA, ["\"st-ap1\""], from: markA, done: { [self] ack in
                 run.d52Note("A's Allow acked ok", ack?.contains("\"ok\":true") == true)
-                waitFrame(wsB, ["\"t\":\"tier\"", "\"trusted\""], from: markB, done: { [self] t in
-                    run.d52Note("B told trusted", t != nil)
+                waitFrame(wsB, ["\"t\":\"tier\"", "\"charts\""], from: markB, done: { [self] t in
+                    run.d52Note("B told charts", t != nil)
                     let info = host.bus.info() as? [String: Any] ?? [:]
                     let la = info["lastApproval"] as? [String: Any] ?? [:]
                     run.d52Note("lastApproval by A", (la["by"] as? String) == run.device)

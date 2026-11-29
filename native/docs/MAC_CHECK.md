@@ -740,13 +740,21 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     - **D52 phone approval**: with "Phones can approve requests" on (the default; it stays as set after a relaunch),
       a third phone asks; on the full-access phone (allowed here at the Mac) its request shows; approve it there with
       the number the asking phone shows: the Mac toasts "Allowed by <phone>: <guest> has …", the guest's row says
-      "allowed by <phone>". Remove the approving phone: the guest drops to Control too. Switch "Phones can approve"
-      off: the approving phone's list empties.
+      "allowed by <phone>", and the approving phone's row lists it ("Allowed by this phone: … Removing <phone> also
+      ends what it allowed"). Remove the approving phone: the guest drops to Control too, and the Mac toasts "<guest>
+      lost access: <phone> was removed or timed out". Switch "Phones can approve" off while a guest has access: the
+      Mac asks first ("This ends access given by phones (1 device)"); Keep on changes nothing, Turn off drops the
+      guest and toasts "Phones can approve was turned off: <guest> lost access".
+    - **D52 Mac cap** (REVIEW-7): allow a phone "Charts & notes only" at the Mac: its row says "Mac: charts only";
+      a full-access phone's Allow to full access for it is refused on that phone; the Mac's own Allow to full still
+      works and the cap goes.
     - **D52 Chart updated**: while a song plays, have the charts phone change its chart and press Done: the Mac's
       chart does not change; over Perform (both layouts: Settings › Look › Try the new layout) a chip says "Chart
       updated by <phone>". Peek shows the new text; "Keep until the song ends" hides the chip, and the next song
       change writes the new chart; another edit and "Show new chart" writes it at once. With the remote off, no chip
-      ever.
+      ever. REVIEW-7: with Lock on when the song ends, the chip says "Waits until Lock is off" (written after the
+      unlock); a second phone's edit at the same level names the new author; Remove the author while the chip shows:
+      the chip goes (and Show, if pressed first, says "The author no longer has access").
     - **Edited from**: move a fader on the trusted phone: one "Edited from <phone>" toast (not again within 30 s for
       that song), and "Last change from <phone>" over Revert. Hold Revert on the Mac, or change songs: the line goes.
     - Quit with a trusted phone, relaunch: the phone has to pair (and be allowed) again: trust is never saved (D49).
@@ -1109,7 +1117,7 @@ Checks, in order (`required: false` ones are reported, not gated):
 | `remote-v2-lock` | Make control (`rig.remote.setControl`) → `tier control`; `RigBus.screenLockChanged(true)` (the DistributedNotificationCenter handler, called directly; the real notifications are MAC_CHECK item 19): `rig.remote.screenLocked()` true in the page, a `ctl` with `screenLocked:true` reaches the phone, a control `cmd droneOff` is acked `locked`; unlocked again |
 | `remote-v2-static` (full remote, step 4 + 8) | With Full remote on (`rig_remote_set_static(r, RigPaths.appDir, RigBus.staticBuild)`, CFBundleVersion): `/` is the browser detector (links `/full/`, not the basic page), `/full/` answers 200 with `/v/<build>/` in it, `/v/<build>/remote/full/remote.css` answers 200; after Full remote off, `/` is the basic page again ("Worship Rig Remote") |
 | `remote-session-lock` (not required) | remote-mac-skeptic S2: what `CGSessionCopyCurrentDictionary()`'s `CGSSessionScreenIsLocked` said at launch (locked / unlocked / unreadable, which RigBus treats as locked until the app is active or an unlock arrives); the remote-v2 steps then start from unlocked (`screenLockChanged(false)`) |
-| `remote-v2-d52` (D52) | A second fake phone B asks for full access and the Mac grants charts only (`rig.remote.allowScope` → `rig_remote_allow_scope`): B is told `charts`. After B's 5 s trust bucket it asks for full access again; phone A (full access, allowed at the Mac) gets `{"t":"requests"}` naming B (picks, no check), sends `allow` with B's check and is acked ok; B is told `trusted`, info's `lastApproval.by` is A and B's row has `approvedBy` A. B is removed |
+| `remote-v2-d52` (D52) | A second fake phone B asks for full access and the Mac grants charts only (`rig.remote.allowScope` → `rig_remote_allow_scope`): B is told `charts` and its row has `macLimited` (REVIEW-7 N7-2). B is made control; after its 5 s trust bucket it asks for charts & notes; phone A (full access, allowed at the Mac) gets `{"t":"requests"}` naming B (picks, no check), sends `allow` with B's check and is acked ok; B is told `charts`, info's `lastApproval.by` is A and B's row has `approvedBy` A. B is removed |
 | `remote-v2-held` (not required) | D52: with the current song playing, B's (charts) `setChart` for it is acked `ret {pending:true}`, the Mac's chart is unchanged, `#view-perform` shows the `chart-chip`, `host.applyPendingChart` writes it and the chip goes. Not required: it needs the runner's song to be playing |
 | `remote-v2-power` | RigPower's `remote` count is 1 with Full remote on, after the Remove and after the v2-off restart, and 0 once the remote is off |
 | `update` (lane N9) | The update check against a fake release list in `<temp>/update-feed.json` (`RigUpdate.feedURL`; no network, and no browser: `opensBrowser` false, the cache in memory, no launch check during the run). The list holds `<major+1>.0.0`, a pre-release `<major>.1000.0`, `<major>.999.0` and `<major-1>.999.0`. Through `window.rig` (70-update.js): `checkForUpdate()` reaches state `update` with latest `<major>.999.0` (the other majors and the pre-release are skipped), current = `CFBundleShortVersionString` and the download URL of `Worship-Rig-arm64.dmg`, and `checking` was seen. The cache is saved. `openUpdate('download')` answers ok and RigUpdate recorded exactly that URL. `updateOpen` of another host and of a github.com path outside the releases is refused |
