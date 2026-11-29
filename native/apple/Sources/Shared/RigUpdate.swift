@@ -130,8 +130,12 @@ final class RigUpdate: RigShellFeature {
 
     // MARK: cache
 
+    /// A fake feed's answers never reach the real cache (a test's "2.0.9 is available" would otherwise stay up to a
+    /// day after the test), so with a feed the cache is in memory, as in the self-test.
+    private var usesDefaults: Bool { persist && feedURL == nil }
+
     private func loadCache() -> String? {
-        persist ? UserDefaults.standard.string(forKey: Self.cacheKey) : memoryCache
+        usesDefaults ? UserDefaults.standard.string(forKey: Self.cacheKey) : memoryCache
     }
 
     func saveCache(_ raw: Any?) -> [String: Any] {
@@ -139,7 +143,7 @@ final class RigUpdate: RigShellFeature {
         guard text.utf8.count <= Self.maxCache else { return ["error": "cache too large"] }
         let parsed: Any? = try? JSONSerialization.jsonObject(with: Data(text.utf8))
         guard parsed is [String: Any] else { return ["error": "the cache is not a JSON object"] }
-        if persist {
+        if usesDefaults {
             UserDefaults.standard.set(text, forKey: Self.cacheKey)
         } else {
             memoryCache = text
@@ -220,9 +224,9 @@ final class RigUpdate: RigShellFeature {
     }
 
     /// update-check.js safeOpenUrl (v11-review-fixes R-5), re-applied here so the page alone can't open anything
-    /// else. The page sends its normalised `href`, which is ASCII, so this is stricter on raw input: printable ASCII
-    /// only, without 1.x's refused characters and without ? # ` { } (no query or fragment; the last three are what
-    /// `href` percent-encodes). Then: the exact prefix https://github.com/ryanmye/worship-rig/releases, then nothing
+    /// else. The page sends its normalised `href`, which is ASCII, so this is stricter on raw input: only RFC 3986's
+    /// path characters (unreserved, sub-delims without ', ':', '@', '%', '/'), so no query or fragment, and nothing
+    /// URLComponents could refuse (1.x lets | ^ [ ] through; no GitHub release URL has them). Then: the exact prefix https://github.com/ryanmye/worship-rig/releases, then nothing
     /// or "/…"; every path segment, percent-decoded, is a plain name (not . or .., no / \ or control character);
     /// URLComponents agrees (https, host github.com, no port, user, password, query or fragment). The self-test
     /// checks it against the page's copy on a list of vectors (`update-urls`).
@@ -249,11 +253,17 @@ final class RigUpdate: RigShellFeature {
         return u
     }
 
-    private static let refusedInURL: Set<Unicode.Scalar> = ["\"", "'", "<", ">", "\\", "?", "#", "`", "{", "}"]
+    /// RFC 3986 pchar and "/", without "'" (1.x refuses it); letters and digits are checked separately.
+    private static let pathPunctuation: Set<Unicode.Scalar> = ["-", ".", "_", "~", "!", "$", "&", "(", ")", "*", "+",
+                                                               ",", ";", "=", ":", "@", "%", "/"]
 
     private static func allowedInURL(_ c: Unicode.Scalar) -> Bool {
-        guard c.value > 0x20, c.value < 0x7f else { return false }
-        return !refusedInURL.contains(c)
+        let v: UInt32 = c.value
+        let lower: Bool = v >= 0x61 && v <= 0x7a
+        let upper: Bool = v >= 0x41 && v <= 0x5a
+        let digit: Bool = v >= 0x30 && v <= 0x39
+        if lower || upper || digit { return true }
+        return pathPunctuation.contains(c)
     }
 
     private static func isSegmentBreaker(_ c: Unicode.Scalar) -> Bool {

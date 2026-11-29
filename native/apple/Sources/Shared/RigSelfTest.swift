@@ -670,7 +670,7 @@ enum RigSelfTestScripts {
       out.otherPath = await s.call('updateOpen', { url: 'https://github.com/ryanmye/worship-rig/archive/main.zip' });
       const R = core.RELEASES_PAGE;
       const vectors = [R, R + '/', R + '/tag/v2.0.1', R + '/download/v2.0.1/Worship-Rig-arm64.dmg', R + '/latest',
-        R + '/tag/v2.0.1+build.5', R + '/tag/caf\u00e9', R + '/a|b',
+        R + '/tag/v2.0.1+build.5', R + '/tag/caf\u00e9',
         R + '/../../../evil/x', R + '/%2e%2e/%2e%2e/%2e%2e/evil/download', R + '/%2E%2E/x', R + '/.%2e/x',
         R + '/./x', R + '/%2e/x', R + '\\..\\evil', R + '/%5c..%5cevil', R + '/..%2f..%2fevil', R + '/%00',
         R + '/%zz', R + '/%ff', R + 'x', R + '/tag/v1?x=1', R + '/tag/v1#x', R + '/tag/v1 x', R + '/tag/v1"x',
