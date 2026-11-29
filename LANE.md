@@ -127,6 +127,7 @@ in the name.
       S3 family wording for unknown models of a known brand → fixed; S4 NFKC / dashes → fixed; S5 "a Arturia" → fixed
 - [x] S6 offer-only entries no longer listed while unplugged → fixed
 - [x] CONTRACT_CHANGES: forum quotes paraphrased, skeptic fixes logged
-- [ ] gates: shell-unit, unit, settings, ui-v6, ui-v6-edit, migration-1x
-- [ ] report native/docs/reviews/touch3-skeptic.md
+- [x] gates: all 6 PASS on 8d3e307a; after rebase onto 4b48bdda shell-unit + migration-1x PASS, unit 1 fail upstream
+      (hotkeys.test.mjs:374 ByteCount regex vs 97c40957)
+- [x] report native/docs/reviews/touch3-skeptic.md (verdict MERGE)
 Open for Ryan: toast at connect during a service (not locked); real port names.
