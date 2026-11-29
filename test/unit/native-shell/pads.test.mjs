@@ -23,7 +23,7 @@ test('pads: choosePadFolder / listPads on both platforms, usePadFolder on the Ma
   assert.equal(ipad.usePadFolder, undefined, 'the iPad cannot open a path it was not given by the picker');
 });
 
-test('pads: the answers keep 1.x\'s shapes (null on cancel; the listing parsed from the shell\'s JSON text)', async () => {
+test('pads: the answers keep 1.x\'s shapes (null on cancel; the listing parsed from the shell\'s JSON)', async () => {
   let pick = { path: '/Volumes/Rig/Pads', name: 'Pads' };
   let listing = JSON.stringify(LIST);
   const handler = fakeHandler({

@@ -188,6 +188,16 @@ function fakeShell(info) {
       return { states: b.accs.map((a) => (hk.taken.includes(a) ? 'taken' : 'ok')),
         codes: b.accs.map((a) => (hk.taken.includes(a) ? -9878 : 0)), held: hk.held.length };
     },
+    // lane N4: RigPads (the folder panel answers window.__shell.padPick; the listing is hostkit's JSON text of
+    // window.__shell.padList: an array, or 'missing' for an unplugged drive)
+    choosePadFolder: () => {
+      const r = window.__shell.padPick || { canceled: true };
+      if (r.path) window.__shell.padRoot = r.path;
+      return r;
+    },
+    listPads: () => ({ json: window.__shell.padList === 'missing' ? '{"error":"missing"}'
+      : JSON.stringify(window.__shell.padRoot ? window.__shell.padList || [] : []) }),
+    usePadFolder: (b) => ({ error: 'missing', path: b.path }),
     // lane N3: RigFiles (the Mac's save panel; here the user always picks the suggested name)
     saveFile: (b) => {
       window.__shell.saves.push(b);
@@ -991,6 +1001,84 @@ test('My Samples (lane N2): the folder, Open folder, Rescan through the shell, t
       const r = await ipad.ev(() => ({ reveal: typeof window.rig.revealFile,
         open: typeof window.rig.openUserSamplesFolder }));
       assert.deepEqual(r, { reveal: 'undefined', open: 'function' });
+      assert.deepEqual(ipad.errors, []);
+    } finally {
+      await ipad.context.close();
+    }
+  });
+
+test('My Pads (lane N4): Choose / Reload / unplugged / Rescan through the shell; the iPad shows the folder name',
+  { timeout: 180000 }, async (t) => {
+    const PADS = '/Volumes/Rig/Pads Ü';
+    const LIST = [{ name: 'C Pad.wav', path: 'C Pad.wav' }, { name: 'Am pad.wav', path: 'Minor/Am pad.wav' },
+      { name: 'Ambience.wav', path: 'Ambience.wav' }];
+    const a = await openApp({ platform: 'macos' });
+    let choosers = 0;
+    a.page.on('filechooser', () => { choosers += 1; });
+    try {
+      await t.test('the members exist; start-up listed the shell\'s folder (none yet: nothing attached)', async () => {
+        const has = await a.ev(() => ['choosePadFolder', 'listPads', 'usePadFolder']
+          .filter((m) => typeof window.rig[m] === 'function'));
+        assert.deepEqual(has, ['choosePadFolder', 'listPads', 'usePadFolder']);
+        assert.ok(await a.ev(() => window.__shell.calls.includes('listPads')));
+      });
+      await t.test('Settings › My Pads: Choose pad folder… goes to the shell (no file input, no FSA picker)', async () => {
+        await openSettings(a);
+        await cat(a, 'samples');
+        assert.equal(await a.page.textContent('.st-pads-choose'), 'Choose pad folder…');
+        await a.ev(([p, l]) => Object.assign(window.__shell, { padPick: { path: p, name: 'Pads Ü' }, padList: l }),
+          [PADS, LIST]);
+        await a.page.click('.st-pads-choose');
+        await a.until(() => /2 of 3 pad files matched to a key; not recognised: Ambience\.wav/
+          .test(document.querySelector('.st-pad-status')?.textContent || ''));
+        assert.deepEqual(await a.ev(() => window.__rig.store.get().settings.padFolder),
+          { kind: 'electron', path: PADS, name: 'Pads Ü' });
+        assert.equal(await a.page.textContent('.st-pad-info'), `Folder: ${PADS}`);
+        assert.equal(await a.page.textContent('.st-pads-reload'), 'Reload');
+        assert.equal(choosers, 0, 'no <input type=file> chooser');
+        const files = await a.ev(() => [...window.__rig.engine.drone.files.values()].map((f) => f.name).sort());
+        assert.deepEqual(files, ['Am pad.wav', 'C Pad.wav']);
+      });
+      await t.test('the drive unplugged: Reload says not found; plugged back in: Reload attaches again', async () => {
+        await a.ev(() => { window.__shell.padList = 'missing'; });
+        await a.page.click('.st-pads-reload');
+        await a.until(() => document.querySelector('.st-pad-status')?.textContent
+          === 'My Pads folder not found — is the drive plugged in?');
+        await a.ev((l) => { window.__shell.padList = l; }, LIST);
+        await a.page.click('.st-pads-reload');
+        await a.until(() => /^2 of 3 /.test(document.querySelector('.st-pad-status')?.textContent || ''));
+        await a.page.locator('#view-settings .st-close').first().click();
+        await a.until(() => !document.querySelector('#view-settings.open'));
+      });
+      await t.test('Perform: the drone\'s pad line offers Rescan (the shell lists again), as in Electron', async () => {
+        await a.ev(() => {
+          const id = window.__rig.store.get().settings.currentSongId;
+          window.__rig.store.set(`songs.${id}.drone.mode`, 'files');
+        });
+        // Perform's drone card (perform.js) or the v6 sidebar's drone module, whichever this layout mounts
+        const BTN = '[data-testid="pad-folder-btn"], [data-testid="v6-drone-pads"]';
+        await a.until((sel) => document.querySelector(sel)?.textContent === 'Rescan', BTN);
+        const n = await a.ev(() => window.__shell.calls.filter((m) => m === 'listPads').length);
+        await a.page.click(BTN);
+        await a.until((k) => window.__shell.calls.filter((m) => m === 'listPads').length === k + 1, n);
+        await a.until(() => /Pad folder rescanned: 2 keys found\./.test(document.body.textContent));
+      });
+      await t.test('zero console errors, no HTTP >= 400', async () => {
+        await a.page.waitForTimeout(300);
+        assert.deepEqual(a.errors, []);
+      });
+    } finally {
+      await a.context.close();
+    }
+    const ipad = await openApp({ platform: 'ipados' });
+    try {
+      assert.equal(await ipad.ev(() => typeof window.rig.usePadFolder), 'undefined');
+      await openSettings(ipad);
+      await cat(ipad, 'samples');
+      await ipad.ev((p) => Object.assign(window.__shell, { padPick: { path: p, name: 'Pads' },
+        padList: [{ name: 'C.wav', path: 'C.wav' }] }), '/private/var/mobile/Library/Mobile Documents/Pads');
+      await ipad.page.click('.st-pads-choose');
+      await ipad.until(() => document.querySelector('.st-pad-info')?.textContent === 'Folder: Pads');
       assert.deepEqual(ipad.errors, []);
     } finally {
       await ipad.context.close();
