@@ -59,6 +59,10 @@ export function chartPanel(c, where) {
     'data-testid': T('fit'), title: 'Biggest size where the longest line still fits',
   });
   const editBtn = btn('.ghost.v6-ch-edit', 'Edit chart…', { 'data-testid': T('edit') });
+  // D54: the chart's versions (Undo / Redo / Restore: views/chart/history.js), once the song has more than one (in
+  // the DOM only then: a song with no history draws the DOM it did)
+  const histBtn = btn('.ghost.v6-ch-hist', 'History', { 'data-testid': T('history'),
+    title: 'Undo, redo or restore an earlier version of this chart' });
   const placeBtn = btn('.ghost.v6-ch-place', [h('span', { text: where === 'stage' ? '⇥' : '⤢' }),
     h('span.v6-ch-lab', { text: where === 'stage' ? ' Sidebar' : ' Stage' })], {
     'data-testid': T('place'), 'aria-label': where === 'stage' ? 'Sidebar' : 'Stage',
@@ -177,6 +181,11 @@ export function chartPanel(c, where) {
     setText(editBtn, has || (s && s.chart) ? 'Edit chart…' : 'Add a chart…');
     editBtn.title = locked ? 'Perform lock is on: unlock to edit the chart' : 'Change the chart’s text';
     addBtn.title = editBtn.title;
+    // D54: shown once there is another version to go to (history.js hasHistory, inline: that module loads on use)
+    const hist = s && s.chartHistory;
+    const showHist = !!(hist && Array.isArray(hist.list) && hist.list.length > 1);
+    if (showHist && !histBtn.isConnected) editBtn.after(histBtn);
+    else if (!showHist && histBtn.isConnected) histBtn.remove();
   }
 
   // ---- the reading line: the line at it is lit, its section is the current one (and its jump button)
@@ -339,6 +348,7 @@ export function chartPanel(c, where) {
   // a keyboard-opened dialog gives focus back on close; a tapped one doesn't (Space = sustain, Esc = Panic)
   d.listen(editBtn, 'click', (e) => c.openEdit(e.detail === 0 ? editBtn : null));
   d.listen(addBtn, 'click', (e) => c.openEdit(e.detail === 0 ? addBtn : null));
+  d.listen(histBtn, 'click', (e) => c.openHistory?.(e.detail === 0 ? histBtn : null));
   d.listen(placeBtn, 'click', () => c.setPlacement(where === 'stage' ? 'side' : 'stage'));
 
   d.add(store.subscribe(() => core.render()));

@@ -33,7 +33,8 @@ const SECTIONS = Object.freeze([
  * Open the Edit chart dialog for one song.
  * @param {{store:object, toast?:Function}} ctx
  * @param {string} songId
- * @param {{host:HTMLElement, mode:() => 'hear'|'play', onClose?:() => void, opener?:Element|null}} o
+ * @param {{host:HTMLElement, mode:() => 'hear'|'play', onClose?:() => void, opener?:Element|null,
+ *   onHistory?:() => void}} o  onHistory (D54): a History… button that opens the chart's versions
  *   host: inside the v6 view (its styles are scoped under .v6); opener: focus goes back to it on close
  * @returns {{el:HTMLElement, close():void, state():object}}
  */
@@ -87,6 +88,10 @@ export function openChartEditor(ctx, songId, o) {
   const removeBtn = h('button.btn.ghost.warn.v6-ce-remove', { type: 'button', text: 'Remove chart',
     'data-testid': 'v6-ce-remove', hidden: !had });
   const cancelBtn = h('button.btn.ghost', { type: 'button', text: 'Cancel', 'data-testid': 'v6-ce-cancel' });
+  // D54: the chart's versions (o.onHistory: chart.js opens History; the editor closes first, never with unsaved text)
+  const hist0 = s0 && s0.chartHistory;
+  const histBtn = h('button.btn.ghost.v6-ce-hist', { type: 'button', text: 'History…', 'data-testid': 'v6-ce-history',
+    hidden: !(o.onHistory && hist0 && Array.isArray(hist0.list) && hist0.list.length > 1) });
   const saveBtn = h('button.btn.v6-ce-save', { type: 'button', text: 'Save chart', disabled: true,
     'data-testid': 'v6-ce-save' });
 
@@ -101,7 +106,7 @@ export function openChartEditor(ctx, songId, o) {
     tabindex: -1, 'data-testid': 'v6-chart-editor' },
   h('div.v6-ce-h', {}, h('b', { text: had ? 'Edit chart' : 'Add a chart' }), titleText),
   h('div.v6-ce-b', {}, src, prev),
-  h('div.v6-ce-foot', {}, status, removeBtn, cancelBtn, saveBtn));
+  h('div.v6-ce-foot', {}, status, histBtn, removeBtn, cancelBtn, saveBtn));
   const host = h('div.v6-ce-host', { 'data-testid': 'v6-chart-editor-host' }, dlg);
   o.host.append(host);
   markDialog(token, true);
@@ -248,6 +253,14 @@ export function openChartEditor(ctx, songId, o) {
   });
   removeBtn.addEventListener('click', remove);
   cancelBtn.addEventListener('click', () => close());
+  histBtn.addEventListener('click', () => {
+    if (text.value !== (had?.text || '')) {
+      rv.showError('Save or cancel your changes first, then open History.');
+      return;
+    }
+    close();
+    o.onHistory();
+  });
   saveBtn.addEventListener('click', save);
   // a modal keeps Tab inside it (chart-view V5); the app behind is covered, not inert
   dlg.addEventListener('keydown', (e) => {

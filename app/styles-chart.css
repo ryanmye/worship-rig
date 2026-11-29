@@ -75,3 +75,20 @@
 .chv-dlg-foot { display: flex; justify-content: flex-end; gap: 8px; }
 .chv-btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .chv-btn.primary:disabled { opacity: .5; }
+/* D54: the chart's History dialog (views/chart/history.js): the versions newest first beside a preview */
+.chv-hist { width: min(820px, 96vw); }
+.chv-hist-state { margin: 0; color: var(--muted); font-size: 13px; flex: 1; min-width: 160px; }
+.chv-hist-body { display: grid; grid-template-columns: minmax(180px, 2fr) 3fr; gap: 10px; min-height: 0; }
+.chv-hist-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px;
+  max-height: 50vh; overflow: auto; }
+.chv-hist-v { width: 100%; justify-content: flex-start; text-align: left; font-size: 13px; }
+.chv-hist-v[aria-pressed="true"] { background: var(--panel-2); color: var(--text); border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent); }
+.chv-hist-now { color: var(--accent); font-weight: 700; }
+.chv-hist-none { color: var(--muted); }
+.chv-hist-prev { margin: 0; max-height: 50vh; overflow: auto; white-space: pre-wrap; font: 13px/1.5 var(--mono);
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px; }
+@media (max-width: 640px) {
+  .chv-hist-body { grid-template-columns: 1fr; }
+  .chv-hist-list, .chv-hist-prev { max-height: 28vh; }
+}

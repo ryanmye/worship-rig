@@ -112,6 +112,7 @@ export function mountChartV6(ctx, mounts) {
     setPlacement,
     closeStage,
     openEdit,
+    openHistory: (opener) => openHistory(opener), // D54 (hoisted function below)
   };
   // Heard / Hands and the speed are one setting for both places: the other panel (if any) follows on its next render
 
@@ -224,8 +225,25 @@ export function mountChartV6(ctx, mounts) {
     if (editor || destroyed || locked() || store.currentSong()?.id !== s.id) return editor;
     editor = openChartEditor(ctx, s.id, {
       host: v.host, mode: () => prefs.mode, opener, onClose: () => (editor = null),
+      onHistory: () => openHistory(), // D54
     });
     return editor;
+  }
+
+  // ---------------------------------------------------------------- D54: History (dialog, loaded on first use)
+  let history = null;
+  let historyPending = null;
+  async function openHistory(opener = null) {
+    const s = store.currentSong();
+    if (!s || history || destroyed) return history;
+    historyPending ||= import('../../chart/history.js').catch((err) => {
+      historyPending = null;
+      throw err;
+    });
+    const { openChartHistory } = await historyPending;
+    if (history || destroyed || store.currentSong()?.id !== s.id) return history;
+    history = openChartHistory(ctx, s.id, { host: v.host, opener, onClose: () => (history = null) });
+    return history;
   }
 
   // ---------------------------------------------------------------- store: the song, Lock; the mini faders
@@ -235,6 +253,7 @@ export function mountChartV6(ctx, mounts) {
     if (id !== lastSongId) {
       lastSongId = id;
       editor?.close(); // the dialog belongs to the song it was opened for
+      history?.close();
       stage?.minis.cancelDrags();
     }
     if (state.settings.performLock) editor?.close(); // chart-view V4: Lock freezes editing, even mid-dialog
@@ -286,6 +305,11 @@ export function mountChartV6(ctx, mounts) {
     setPlacement,
     closeStage,
     openEdit: () => openEdit(),
+    /** D54: the chart's History (Undo / Redo / Restore). */
+    openHistory: (opener) => openHistory(opener),
+    get history() {
+      return history;
+    },
     get panel() {
       return stage?.panel || sidePanel;
     },
@@ -303,6 +327,7 @@ export function mountChartV6(ctx, mounts) {
     destroy() {
       destroyed = true;
       editor?.close();
+      history?.close();
       d.dispose();
       dropStage();
       side.removeModule('chart');

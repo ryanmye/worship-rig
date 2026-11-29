@@ -36,7 +36,7 @@ function readPrefs() {
  * @param {{after:HTMLElement, stage:HTMLElement, toggle?:HTMLButtonElement}} mounts perform.js `chartMounts`;
  *   `toggle`: main.js's placeholder Chart toggle (C-SHIP), taken over
  * @returns {{destroy():void, open():void, close():void, readonly isOpen:boolean, state():object,
- *   openImport():object|null}}
+ *   openImport():object|null, openHistory():object|null}}
  */
 export function mountChartView(ctx, mounts) {
   const { store } = ctx;
@@ -79,6 +79,10 @@ export function mountChartView(ctx, mounts) {
   const pageDown = btn('', '▼', { 'aria-label': 'Scroll down', 'data-testid': 'chart-page-down' });
   const addBtn = btn('', 'Add chart…', { 'data-testid': 'chart-add' });
   const removeBtn = btn('', 'Remove', { 'data-testid': 'chart-remove' });
+  // D54: the chart's versions (history.js), once the song has more than one; loaded on first use
+  // (in the DOM only then, so today's page with no history is the DOM it was: ui-v6's flag-off purity)
+  const histBtn = btn('', 'History', { 'data-testid': 'chart-history-open',
+    title: 'Undo, redo or restore an earlier version of this chart' });
   const closeBtn = btn('.chv-close', '×', { 'aria-label': 'Close the chart', 'data-testid': 'chart-close' });
   const sheet = h('div.chv-sheet', { 'data-testid': 'chart-sheet' });
   const emptyAdd = btn('', 'Add chart…', { 'data-testid': 'chart-add-empty' });
@@ -144,6 +148,10 @@ export function mountChartView(ctx, mounts) {
     removeBtn.hidden = !has;
     removeBtn.disabled = locked();
     setText(removeBtn, removeArmed ? 'Remove? Tap again' : 'Remove');
+    const hist = s && s.chartHistory; // D54 (history.js hasHistory, inline: that module loads on use)
+    const showHist = !!(hist && Array.isArray(hist.list) && hist.list.length > 1);
+    if (showHist && !histBtn.isConnected) removeBtn.after(histBtn);
+    else if (!showHist && histBtn.isConnected) histBtn.remove();
     const t = s && s.tempo ? '' : ` · no tempo, scrolls at ${FALLBACK_TEMPO} BPM`;
     autoBtn.title = `Scroll through the song at its tempo${t}`;
   }
@@ -207,6 +215,17 @@ export function mountChartView(ctx, mounts) {
   // a keyboard-opened dialog gives focus back on close; a tapped one doesn't (a focused button would hold off Space =
   // sustain and Esc = Panic, main.js)
   d.listen(addBtn, 'click', (e) => openImport(e.detail === 0 ? addBtn : null));
+  // D54: History (Undo / Redo / Restore), loaded on first use
+  let historyDlg = null;
+  async function openHistory(opener = null) {
+    const s = song();
+    if (!s || historyDlg || destroyed) return historyDlg;
+    const { openChartHistory } = await import('./history.js');
+    if (historyDlg || destroyed || song()?.id !== s.id) return historyDlg;
+    historyDlg = openChartHistory(ctx, s.id, { onClose: () => (historyDlg = null), opener });
+    return historyDlg;
+  }
+  d.listen(histBtn, 'click', (e) => openHistory(e.detail === 0 ? histBtn : null));
   d.listen(emptyAdd, 'click', (e) => openImport(e.detail === 0 ? emptyAdd : null));
   d.listen(removeBtn, 'click', () => {
     const s = song();
@@ -235,6 +254,7 @@ export function mountChartView(ctx, mounts) {
       lastSongId = id;
       removeArmed = 0;
       importDlg?.close(); // the dialog belongs to the song it was opened for
+      historyDlg?.close();
     }
     if (state.settings.performLock) importDlg?.close(); // skeptic V4: Lock freezes Add / Replace, even mid-dialog
     if (isOpen()) render();
@@ -252,6 +272,8 @@ export function mountChartView(ctx, mounts) {
     open: () => setOpen(true),
     close: () => setOpen(false),
     openImport: () => openImport(),
+    /** D54: the chart's History. */
+    openHistory: () => openHistory(),
     /** Test/debug: what the panel shows. */
     state() {
       return {
@@ -263,6 +285,7 @@ export function mountChartView(ctx, mounts) {
     destroy() {
       destroyed = true;
       importDlg?.close();
+      historyDlg?.close();
       d.dispose();
       toggle.remove();
       panel.remove();
