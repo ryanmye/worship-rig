@@ -11698,3 +11698,30 @@ rest of the full remote (nothing changes on the Mac: no file outside `app/remote
   (one reload), round 6's boot reload (now unrouting after its two failures, so the reloaded page has its HTTP cache),
   zero console errors and no HTTP ≥ 400 on every page. Every edit is checked on the Mac's store. The suite has a
   WebKit project when Playwright has WebKit (not on the cloud box). Its run-all timeout is now 10 min.
+
+## Full remote: Ryan's decisions 2026-11-29 (Mac side)
+
+lane-remote-mac2 from origin/v2-native. Swift unbuilt until CI mac-check.
+- **Allow variant**: `settings-remote.js` `ALLOW_VARIANT = 'pick'` (three two-digit numbers, "Which number does the
+  phone show?"; a wrong pick is Not now). 'confirm' stays built and tested (`mountRemote({allowVariant:'confirm'})`).
+  MAC_CHECK item 19's Allow step describes the pick card.
+- **Devices' times** (hostkit, additive): every entry of info's `devices` gains `lastSeenSec` (since its last hello
+  or message), `trustedSinceSec` and `trustEndsSec` (trusted only, else `null`; ends = the earlier of `lastSeen +
+  trustedIdleMs` (12 h) and `trustedSince + trustedMaxMs` (24 h), when the sweep drops it). Built in
+  `remote_v2.cpp` `Registry::devicesJson`; `remote_server.cpp` untouched. Settings shows a `remote-device-times`
+  line ("last seen 2 min ago · full access since 2 h ago · ends in 9 h 58 min"; title names the 12 h / 24 h rule),
+  counts on from when the info was read, and reads `rig.remote.info()` again every `TIMES_REFRESH_MS` (30 s) while
+  the list shows (last seen moves without a registry change). New exports `ago`, `inTime`, `deviceTimes`,
+  `TIMES_REFRESH_MS`; `deviceRows` rows carry the three fields.
+- **N7 status menu**: no "Memory: N MB" line in the native menu (`RigMenuBar.footprintMB` and its item removed; the
+  menu key no longer has the memory part). The `menubar` self-test step also checks no title starts "Memory: ".
+  The Electron tray (docs/menubar-mode.md "Tray", `test/phase1/shell/electron.boot.mjs`) keeps 1.x's line.
+- **Already built** (no change): a 9th pairing is refused 'too-many-phones' when all eight are kept (trusted or with
+  an open socket); otherwise the least recently used idle pairing is evicted (D45). With Full remote on, the screen
+  lock makes the basic page PANIC-only (remote-mac-skeptic B1). An unreadable session lock state at launch counts as
+  locked (S2).
+- **Numbers (Linux, 2026-11-29, tree a6cbc02)**: hostkit ctest 24/24 with g++ release, clang++-20 and ASan+UBSan
+  (the registry case asserts the three fields); `node --test test/unit/remote/*.test.mjs` 136; gates.mjs
+  native-shell 37/37, settings 119/119, unit 964, shell-unit, remote 30/30, remote-full 25/25 PASS; fixtures clean.
+  Logs: /home/claude/scratch/remote/gates-a6cbc02-*.log, rmac2-a6cbc02-*.log, rmac2-remote-suite.log,
+  rmac2-remote-full.log.
