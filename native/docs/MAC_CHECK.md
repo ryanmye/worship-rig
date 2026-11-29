@@ -693,6 +693,69 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     Leave the app open 15 minutes with no input (Energy settings shorter than that): the display does not sleep.
   - Minimise the window for a minute while a song plays: the sound is unaffected; restored, the meters move again
     (rig:window-visible). With the remote on, phone commands keep working while minimised and with the screen locked.
+  - **Full remote**: its checks are items **19a** (switch-on, about 15 minutes) and **19b** (the rarer checks, for a
+    later sitting), below (switch-on review B, native/docs/reviews/remote-switchon-b.md).
+  - With the 1.x Chrome page open (`npm run serve`), launch the app: "Worship Rig is also open in Google Chrome."
+  - Release build only: `defaults write com.ryanmye.worshiprig.native RigInspectable -bool true`, relaunch: Safari ›
+    Develop › this Mac lists the page.
+- [ ] 19a. **Full remote: switch-on** (about 15 minutes; switch-on review B's plan, adapted to what is built;
+  REMOTE-FULL, D49, D52). You need the Mac, your iPhone (Safari) and your laptop on the same Wi-Fi. A laptop private
+  window counts as a third device (it has its own pairing). Note anything that differs, with the step number.
+  1. **Switch on (1 min).** Settings › Mac › Remote: Remote on, then Full remote (beta) on. Scan the QR with the
+     iPhone's camera; it opens in **Safari**.
+     - Look for: the full page (a header with PANIC; tabs Play · Setlist · Chart · Edit · More) and "Control".
+     - Note the load time and anything unstyled or missing. If Safari shows the basic page instead, note the iOS
+       version (the full page needs iOS 17.5 or later).
+  2. **Full access (2 min).** On the iPhone tap the **Control** badge (it should open Device; if it doesn't, use More
+     › Device, and note it: review B B1), then ask for Full access.
+     - At the Mac (Settings › Mac › Remote, or the banner's Open) the card says "<phone> asks for full access." with
+       three numbers, each reading "Allow full access", and "Picking the number gives: Full access".
+     - Pick a **wrong** number first: the phone is told, and asking again at once waits about 30 s.
+     - Then pick the right one: the badge turns brass "Full access" and the Devices row says so.
+  3. **Play (2 min).** Next twice, then move a fader. The Mac follows within about ¼ s and toasts "Edited from
+     <phone>". Hold Revert on the phone: the fader goes back on both.
+     - Rotate the phone: the tabs go down the left, and PANIC and the faders stay on screen.
+  4. **Edit (2 min).** Edit › an instrument › More… › Tone EQ. Drag a point on the curve (not the number field): the
+     Mac's EQ moves. Hold a chord on the Mac: the spectrum shows behind the curve on the phone.
+  5. **Notes and the iOS keyboard (1 min).** More › Notes: type two lines and they appear in the Mac's Notes. With
+     the iOS keyboard up, check that **PANIC is still on screen and tappable** (views review N9).
+  6. **Laptop (2 min).** Open the address on the laptop and pair (the code is in Settings). Ask for full access,
+     allow it at the Mac, and check the layout (the rail plus the Mac layout).
+     - Import a `.cho` file into a song that is **not** playing: it appears on the Mac.
+     - Press ⌘. (PANIC), ⌘→ (Next) and ⌘E: say whether Safari or Chrome swallowed any of them (views review N8).
+  7. **Lock (1 min).** On the phone tap Lock: the Mac is locked, and the phone keeps working. On the laptop press
+     "Drop full access": it says Mac locked · PANIC only, its Next is greyed, and PANIC works. Unlock from the phone.
+     - Then ⌃⌘Q the Mac's screen: the laptop (Control) can only PANIC, and the phone still edits. Unlock the Mac.
+  8. **Helper, D52 (3 min).** In a laptop private window open the address and type the code the **phone** shows
+     (Device › Pairing code). Ask for **Full access**.
+     - On the phone a request card shows. Tick "Charts & notes only" if it isn't, and pick the number the private
+       window shows: it becomes "Charts & notes", and the Mac toasts "Allowed by <phone>: <guest> has charts & notes".
+       Settings' Devices row for the guest says "allowed by <phone>", and the phone's row lists it.
+     - (The Mac's own card does the same: its "☐ Charts & notes only" turns "☑" with an accent look, and every number
+       then reads "Allow charts & notes".)
+     - In the private window, Chart › Edit chart… on the **playing** song, change a line, Save. The private window
+       says it goes after this song; the Mac shows "Chart updated by <guest>" over Perform (note whether it covers the
+       song name or key, review B N9); the phone shows Show new chart / Keep.
+     - Tap **Show new chart** on the phone: the Mac's chart changes. Edit again and tap **Keep**: the Mac keeps the
+       old chart until you press Next, then shows the new one.
+     - Turn Lock on and say whether the helper should still be able to fix charts (review B S5, Ryan's call).
+  9. **Remove and Forget (1 min).** Remove the private window at the Mac: it says so and doesn't re-pair after a
+     reload. Then Forget phones: the phone and the laptop say so.
+  10. **Wi-Fi drop (1 min).** Pair the phone again (and allow it). Turn its Wi-Fi off for about 10 s, then on: it
+      shows "Connecting…", then it is back. Say whether it still had full access (it should, unless its address
+      changed: then it pairs again, O4).
+  11. **Full remote off, and an update (1 min).** With the phone on the page, switch Full remote off: the phone should
+      land on the basic page, not "not found" (review B S3). Switch it on again and pair again.
+      - The next time a new build is installed while a phone is on the page: it reloads into the new build and asks
+        for the code (trust is never saved). Note whether it says why (review B N6).
+  12. **Awake.** `pmset -g assertions | grep -i worship` lists "Worship Rig remote" while the remote is on, and not
+      after Remote off.
+  13. Quit with a trusted phone, relaunch: the phone has to pair and be allowed again (D49).
+- [ ] 19b. **Full remote: the rarer checks** (a later sitting): item 19's full-remote text from before switch-on review
+  B, unchanged. The switch, the main Allow, Edited from and the D52 helper flow are in 19a too; here they have their
+  finer points (the times, `<b>Test</b>` names, Make charts / Make control, "Phones can approve" off and its question,
+  the Mac cap, the chip's other states, the screen lock with another app in front, in menu-bar mode and at launch,
+  the basic page under the screen lock, 15 minutes trusted under the screen lock, the APFS curl matrix).
   - **Full remote, trusted under screen lock** (busv2-review round 4 S4-2; only once the full page is wired, §9 step
     8 of REMOTE-FULL; manual: it needs the real screen lock): pair a phone on the full page, Allow it at the Mac
     (Settings › Mac › Remote), lock the Mac's screen (⌃⌘Q) and leave it locked 15 minutes. Then from the phone move a
@@ -765,9 +828,6 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     `js/Engine-Bridge/bridge-engine.js` (all 404). Look for: every case variant is 404 (APFS is case-insensitive; the
     server refuses whatever `realpath` resolves to another name), and `curl -sI …/v/<build>/icons/icon.svg` shows
     `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox` (N5-1).
-  - With the 1.x Chrome page open (`npm run serve`), launch the app: "Worship Rig is also open in Google Chrome."
-  - Release build only: `defaults write com.ryanmye.worshiprig.native RigInspectable -bool true`, relaunch: Safari ›
-    Develop › this Mac lists the page.
 - [ ] 20. **Two keyboards, one layer each** (lane KBD, D42; CONTRACT_CHANGES "KBD (D42)"). FP-10 and Keystation
   both plugged in; Settings › Keyboards & MIDI › **All inputs**. The pedal on the FP-10 only.
   - Edit › a song with piano + pad: piano › Range (new layout) or Where it plays (old) › **Played from**: Keyboard
