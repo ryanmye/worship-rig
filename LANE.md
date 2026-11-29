@@ -18,11 +18,11 @@ lane-touch3 from origin/v2-native 1d4d4783. Spec: native/docs/lanes/IO-2.0.md "L
 - [x] main.js: connect-time offer toast (once per device) + Undo toast
 - [x] tests: settings (app + fixture + v6), shell-unit store, purity lists
 - [x] CONTRACT_CHANGES "TOUCH3 (D51)", MAC_CHECK item 23 extension
-- [ ] gates: shell-unit, unit, settings, ui-v6, ui-v6-edit (UI6_PURITY_BASE=origin/v2-native), migration-1x
-- [ ] final report here
+- [x] gates: shell-unit, unit, settings, ui-v6, ui-v6-edit (UI6_PURITY_BASE=origin/v2-native), migration-1x
+- [x] final report here
 
 ## Next step
-gates (node tools/cloud/gates.mjs shell-unit,unit,settings,ui-v6,ui-v6-edit,migration-1x; logs in the git dir)
+Done: hand back to the orchestrator for the skeptic review (see Report).
 
 ## Research (numbers only; all from forum.modartt.com, Pianoteq's forum; verified by a second verbatim fetch)
 | model | curve | poster, date | keyboard's own setting |
@@ -56,8 +56,65 @@ a brand + generic name ("Roland Digital Piano", "CASIO USB-MIDI") is a family (n
 nothing); a generic name alone ("USB MIDI", "Digital Piano", "MIDI Device") matches nothing.
 
 ## Decisions (tier 3, mine)
-- (filled in as built)
+- **Offer = a toast at connection** (main.js, on midi 'devices'), not a box inside Settings: the spec says it comes
+  when the keyboard connects. It shows once per device: `settings.keyboards[name].modelOffered = true` is saved when
+  the toast shows, so ignoring it counts as an answer (the menu is still there). There's no toast under Perform lock
+  or in a second window; it waits for the next connection.
+- **No offer for a family name** ("Roland Digital Piano", "CASIO USB-MIDI", or "Digital Piano" from Yamaha): several
+  models send these names, so following the brief's guard, the editor shows "Several Roland models send the name …:
+  pick yours" and preselects nothing. A generic name with no brand ("USB MIDI", "Digital Piano", "MIDI Device")
+  matches nothing. A name that also contains another brand, or two different models, never matches confidently.
+- **A model token must be in the port name.** The manufacturer string is only used for the brand.
+- **Choosing a model writes `{velocity, touch: null}` only.** Shape, Key balance and Fixed stay as they were; with
+  Fixed on, the status line says to turn it off to hear the curve. Undo writes the old `velocity` / `touch` back.
+  It hides once the curve is edited again, so it can never throw a later edit away.
+- **Two FP-10 entries.** The primary one is YvesTh's, posted with Key Touch Medium (the only FP-10 post that names a
+  setting). The second is Canon_D's, the one IO-2.0's example quotes (setting not stated). The menu lists both; only
+  the primary is offered.
+- **The summary names a starter curve**: "Own curve · from Roland FP-10". Old test changed: TOUCH's settings test
+  pastes Canon_D's curve, which is now a table row, so it reads "from Roland FP-10 (second curve)", not "7 points".
+- **The source URL is plain text**, not a link: a link would navigate the app window.
+- **The `modelOffered` field** is kept like `remember` (only `true`), so no SCHEMA bump. It is device-local and never
+  exported. An entry holding only it keeps the keyboard listed while unplugged; Forget clears it.
+- **"Shape is on"** sits in the presets row next to Calibrate…, live while a slider moves. It is set apart by its
+  dashed border and its words, not by colour.
 
-## Findings / open questions
-- Ryan's FP-10 may report "Roland Digital Piano" (as the tests assume): then it is a family name and gets no offer;
-  the menu still has the FP-10. Only his Mac can tell (MAC_CHECK).
+## Report (2026-11-29)
+**Tip:** this commit on lane-touch3, rebased onto origin/v2-native 1cc65654. Gates ran on 5e72c830; the only commit
+after it is this LANE.md report.
+
+**Models and sources** (13 entries, all from forum.modartt.com, numbers only; the full table with dates and settings
+is in "Research" above and in CONTRACT_CHANGES "TOUCH3 (D51)"):
+- Roland FP-10 ×2, FP-30
+- Yamaha P-45, P-515
+- Kawai ES110, ES100, ES7, MP11SE
+- Casio PX-S3000, PX-S5000, PX-S7000
+- Arturia KeyLab 88 MkII
+
+Searched with no public numeric curve found, so left out: FP-30X, FP-90(X), RD-88, RD-2000, A-88, P-125, P-225, ES120,
+ES920, PX-S1000, PX-S3100, CDP-S, Korg B2 and SV, Keystation, Nord, NI Kontrol. pianoteq.com/velocity_curves could not
+be fetched (permission not granted).
+
+**Evidence:**
+- Gates on 5e72c830: shell-unit, unit, settings (131/131: app, fixture, mac, bridge and v6), ui-v6, ui-v6-edit
+  (UI6_PURITY_BASE=origin/v2-native) and migration-1x all PASS.
+- The fixture and golden folders are unchanged. No diff in `app/js/engine` or `native/core`.
+- ui-v6 / ui-v6-edit flag-off purity failed once on each tree, then passed on a quiet rerun. The DOM diff was one
+  `<option>` in `select[setting-midi-clock]` (a MIDI output port listed or not within the 1.5 s settle). It went
+  base-has-it on one run and branch-has-it on another, so it is timing under load, not this lane. The isolated
+  ui-v6-edit purity probe (diff printing) passed 4/4.
+- Tests added:
+  - unit `keyboard-models.test.mjs` (7: every curve valid, monotone, round-trips as Pianoteq text, frozen, full source
+    record; 20 names that match, 37 that must not, 6 families; offer, write, undo);
+  - shell-unit `touch3.test.mjs` (2);
+  - settings `touch3.mjs` (app, fixture and v6, with both colour-blind modes and Daylight Day).
+- Purity lists add only `shared/keyboard-models.js`.
+
+**Only Ryan's FP-10 can verify** (MAC_CHECK step 4, item 23's TOUCH3 lines):
+- The port name the FP-10 really sends over USB and Bluetooth. The one public report says "Roland digital piano",
+  which is a family name, so no toast would appear. The menu still has the FP-10.
+- How the two FP-10 starter curves feel at Key Touch Medium, compared with Calibrate… alone. They are Pianoteq-forum
+  numbers, not checked on real hardware.
+
+**Unverified (no public source):** the MIDI names of every other model. The matchers accept the model token anywhere
+in the name.
