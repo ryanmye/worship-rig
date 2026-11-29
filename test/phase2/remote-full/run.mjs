@@ -290,6 +290,11 @@ try {
       await sleep(400); // the preview's debounce
       await page.click(tid('v6-ce-save'));
       const id = curId();
+      // D52: the song the Mac is playing keeps its chart; the edit is held until the song ends or the chooser's
+      // "Show new chart" (here the Mac's: host.applyPendingChart)
+      await until(() => mac.host.pendingCharts().some((x) => x.songId === id), 4000, 'the chart held on the Mac');
+      assert.ok(!(mac.store.getSong(id).chart && /Amazing/.test(mac.store.getSong(id).chart.text)), 'not written yet');
+      assert.equal(mac.host.applyPendingChart(id), true);
       await until(() => mac.store.getSong(id).chart && /Amazing \[C\]grace/.test(mac.store.getSong(id).chart.text),
         4000, 'the chart on the Mac');
       assert.equal(mac.store.getSong(id).chart.name, 'amazing-grace.cho');

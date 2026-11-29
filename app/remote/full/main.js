@@ -129,6 +129,10 @@ function buildChanged() {
 }
 let probeAt = -Infinity;
 let probeLater = null;
+// D52 lane (a flaky e2e): a HEAD sent while the Mac was down (it went "unpaired: remote-off" and restarts with another
+// build) failed, and nothing asked again; a failed HEAD now asks again, 1 a second, up to PROBE_RETRIES times
+const PROBE_RETRIES = 30;
+let probeFails = 0;
 /** Is our build still the Mac's? (HEAD of our own entry: a 404 means another build serves now.) At most 1 a second. */
 function probeBuild() {
   if (!BUILD || probeLater !== null) return;
@@ -143,8 +147,11 @@ function probeBuild() {
   probeAt = Date.now();
   globalThis.fetch(new URL('remote/full/boot.js', BASE).href, { method: 'HEAD', cache: 'no-store' })
     .then((r) => {
+      probeFails = 0;
       if (r.status === 404) buildChanged();
-    }, () => {});
+    }, () => {
+      if (++probeFails <= PROBE_RETRIES) probeBuild();
+    });
 }
 /** Listen for the signals (called once the transport exists). */
 function watchBuild() {
