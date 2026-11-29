@@ -586,3 +586,35 @@ test('remoteV2Probe (full remote, step 8): the page’s remote-host, the tier ma
     const bare = await probe('remoteV2Probe', { phase: 'tier', device: 'd1', check: 0, want: false })({});
     assert.deepEqual(JSON.parse(bare), { phase: 'tier', tier: null, screenLocked: null, mono: null });
   });
+
+test('remoteV2Probe D52 phases: playing (waits), held (pending count, chip, chart), applyChart, allowCharts',
+  async () => {
+    let state = 'idle';
+    let pending = 1;
+    let chart = { text: 'old' };
+    const { win, handler } = loadShell({ handlers: {
+      remoteAllowScope: (b) => ({ on: true, v2: true, ok: b.scope === 'charts', devices: [{ id: b.device,
+        tier: 'charts' }] }),
+    } });
+    win.__rig = {
+      controller: { songState: () => ({ state }) },
+      store: { get: () => ({ settings: { currentSongId: 's1' }, songs: { s1: { chart } } }) },
+      remoteMac: { on: true, host: { pendingCharts: () => Array(pending).fill({}), applyPendingChart: () => {
+        pending = 0;
+        chart = { text: 'new' };
+        return true;
+      } } },
+    };
+    const docWith = (chip) => ({ visibilityState: 'visible', querySelector: () => (chip ? {} : null) });
+    const run = (args, chip = false) => new AsyncFunction('window', 'document', 'navigator', 'phase', 'device', 'check',
+      'want', rawString('remoteV2Probe'))(win, docWith(chip), {}, args.phase, args.device ?? '', args.check ?? 0,
+      args.want ?? false).then(JSON.parse);
+    setTimeout(() => { state = 'playing'; }, 80);
+    assert.deepEqual(await run({ phase: 'playing' }), { phase: 'playing', songId: 's1', state: 'playing' });
+    assert.deepEqual(await run({ phase: 'held' }, true), { phase: 'held', pending: 1, chip: true, text: 'old' });
+    assert.deepEqual(await run({ phase: 'applyChart' }), { phase: 'applyChart', applied: true, text: 'new',
+      chip: false });
+    assert.deepEqual(await run({ phase: 'allowCharts', device: 'd5', check: 47 }), { phase: 'allowCharts', ok: true,
+      error: null, tier: 'charts' });
+    assert.equal(handler.calls[0].scope, 'charts');
+  });

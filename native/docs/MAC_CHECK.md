@@ -731,6 +731,20 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
         print(Quartz.CGSessionCopyCurrentDictionary())'` over ssh once locked and once unlocked: the key
         `CGSSessionScreenIsLocked` should be 1 while locked and absent while unlocked (what RigBus assumes; note what
         it prints). The self-test's `remote-session-lock` line reports what the app read at launch.
+    - **D52 Charts & notes** (Settings › Mac › Remote): on a phone ask for **Charts & notes**: the card says "<phone>
+      asks for charts & notes." with the three numbers; pick the phone's: the row says "Charts & notes · <address>"
+      with Make control (no Make charts). On a second phone ask for **full access** and press "Charts & notes only"
+      before picking: it gets charts & notes. On a full-access row, Make charts drops it to Charts & notes.
+    - **D52 phone approval**: with "Phones can approve requests" on (the default; it stays as set after a relaunch),
+      a third phone asks; on the full-access phone (allowed here at the Mac) its request shows; approve it there with
+      the number the asking phone shows: the Mac toasts "Allowed by <phone>: <guest> has …", the guest's row says
+      "allowed by <phone>". Remove the approving phone: the guest drops to Control too. Switch "Phones can approve"
+      off: the approving phone's list empties.
+    - **D52 Chart updated**: while a song plays, have the charts phone change its chart and press Done: the Mac's
+      chart does not change; over Perform (both layouts: Settings › Look › Try the new layout) a chip says "Chart
+      updated by <phone>". Peek shows the new text; "Keep until the song ends" hides the chip, and the next song
+      change writes the new chart; another edit and "Show new chart" writes it at once. With the remote off, no chip
+      ever.
     - **Edited from**: move a fader on the trusted phone: one "Edited from <phone>" toast (not again within 30 s for
       that song), and "Last change from <phone>" over Revert. Hold Revert on the Mac, or change songs: the line goes.
     - Quit with a trusted phone, relaunch: the phone has to pair (and be allowed) again: trust is never saved (D49).
@@ -1012,6 +1026,8 @@ Checks, in order (`required: false` ones are reported, not gated):
 | `remote-v2-lock` | Make control (`rig.remote.setControl`) → `tier control`; `RigBus.screenLockChanged(true)` (the DistributedNotificationCenter handler, called directly; the real notifications are MAC_CHECK item 19): `rig.remote.screenLocked()` true in the page, a `ctl` with `screenLocked:true` reaches the phone, a control `cmd droneOff` is acked `locked`; unlocked again |
 | `remote-v2-static` (full remote, step 4 + 8) | With Full remote on (`rig_remote_set_static(r, RigPaths.appDir, RigBus.staticBuild)`, CFBundleVersion): `/` is the browser detector (links `/full/`, not the basic page), `/full/` answers 200 with `/v/<build>/` in it, `/v/<build>/remote/full/remote.css` answers 200; after Full remote off, `/` is the basic page again ("Worship Rig Remote") |
 | `remote-session-lock` (not required) | remote-mac-skeptic S2: what `CGSessionCopyCurrentDictionary()`'s `CGSSessionScreenIsLocked` said at launch (locked / unlocked / unreadable, which RigBus treats as locked until the app is active or an unlock arrives); the remote-v2 steps then start from unlocked (`screenLockChanged(false)`) |
+| `remote-v2-d52` (D52) | A second fake phone B asks for full access and the Mac grants charts only (`rig.remote.allowScope` → `rig_remote_allow_scope`): B is told `charts`. After B's 5 s trust bucket it asks for full access again; phone A (full access, allowed at the Mac) gets `{"t":"requests"}` naming B (picks, no check), sends `allow` with B's check and is acked ok; B is told `trusted`, info's `lastApproval.by` is A and B's row has `approvedBy` A. B is removed |
+| `remote-v2-held` (not required) | D52: with the current song playing, B's (charts) `setChart` for it is acked `ret {pending:true}`, the Mac's chart is unchanged, `#view-perform` shows the `chart-chip`, `host.applyPendingChart` writes it and the chip goes. Not required: it needs the runner's song to be playing |
 | `remote-v2-power` | RigPower's `remote` count is 1 with Full remote on, after the Remove and after the v2-off restart, and 0 once the remote is off |
 | `power` (lane N5) | RigPower: the `display` reason has been held since launch (its IOPM assertion created), the `remote` one only while `startForTest()` runs the remote and not after `setEnabled(false)`; the web view's `inactiveSchedulingPolicy` is `.none` |
 | `power-os` (not required) | the same through the OS: IOPMCopyAssertionsByProcess lists "Worship Rig" throughout and "Worship Rig remote" only while the remote runs (what `pmset -g assertions` prints) |

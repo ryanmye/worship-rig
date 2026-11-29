@@ -47,6 +47,12 @@
 //              (the notification handler, called directly): the page and the phone's ctl say screenLocked, a control
 //              `cmd droneOff` is refused 'locked'; unlocked again. "remote-v2-power": the `remote` power reason held
 //              through the v2 restarts, released when the remote goes off
+//   remote-v2-d52  (D52) a second fake phone B asks for full access; the Mac allows charts only
+//              (rig.remote.allowScope); B asks again (after its 5 s trust bucket) and phone A, full access from the
+//              Mac, gets the `requests` list (no check in it) and allows B with B's check: B trusted, info's
+//              lastApproval by A, B's row approvedBy A; B removed. "remote-v2-held" (not required: the song must be
+//              playing): B's setChart on the playing song is acked pending, the Mac keeps its chart, the Perform chip
+//              shows, host.applyPendingChart writes it and the chip goes
 //   power      (lane N5) RigPower: the `display` reason is held from launch, the `remote` one only while the remote
 //              runs (started and stopped again here), the IOPM assertions exist exactly then, and the web view's
 //              inactiveSchedulingPolicy is .none. "power-os" (not required): the same names in the OS's own list
@@ -450,9 +456,31 @@ enum RigSelfTestScripts {
       } else if (phase === 'locked') {
         for (let i = 0; i < 20 && rm && rm.screenLocked() !== want; i++) await sleep(50);
         out.screenLocked = rm ? rm.screenLocked() : null;
-      } else if (phase === 'allow' || phase === 'control' || phase === 'remove') {
+      } else if (phase === 'playing') {
+        const c = window.__rig.controller;
+        const cur = window.__rig.store.get().settings.currentSongId;
+        const st = () => { try { return c.songState(cur).state; } catch (e) { return null; } };
+        for (let i = 0; i < 60 && st() !== 'playing'; i++) await sleep(50);
+        out.songId = cur;
+        out.state = st();
+      } else if (phase === 'held') {
+        const h = mac() && mac().host;
+        const cur = window.__rig.store.get().settings.currentSongId;
+        out.pending = h ? h.pendingCharts().length : -1;
+        out.chip = !!document.querySelector('#view-perform [data-testid="chart-chip"]');
+        const ch = window.__rig.store.get().songs[cur].chart;
+        out.text = ch && typeof ch.text === 'string' ? ch.text : null;
+      } else if (phase === 'applyChart') {
+        const h = mac() && mac().host;
+        const cur = window.__rig.store.get().settings.currentSongId;
+        out.applied = !!(h && h.applyPendingChart(cur));
+        const ch = window.__rig.store.get().songs[cur].chart;
+        out.text = ch && typeof ch.text === 'string' ? ch.text : null;
+        out.chip = !!document.querySelector('#view-perform [data-testid="chart-chip"]');
+      } else if (phase === 'allow' || phase === 'allowCharts' || phase === 'control' || phase === 'remove') {
         let res = null;
         if (phase === 'allow') res = await rm.allow(device, check);
+        else if (phase === 'allowCharts') res = await rm.allowScope(device, check, 'charts');
         else if (phase === 'control') res = await rm.setControl(device);
         else res = await rm.remove(device);
         out.ok = !!(res && res.ok === true);
@@ -849,6 +877,19 @@ final class RigSelfTestV2Run {
 
     var staticParts: [String] = []
     var staticOK = true
+    // D52: the second phone, the approval and the held chart
+    var wsB: RigSelfTestSocket?
+    var deviceB = ""
+    var checkB = 0
+    var d52Parts: [String] = []
+    var d52OK = true
+    var heldParts: [String] = []
+    var heldOK = false
+
+    func d52Note(_ name: String, _ good: Bool) {
+        d52Parts.append("\(name) \(good)")
+        if !good { d52OK = false }
+    }
 
     func staticNote(_ name: String, _ good: Bool) {
         staticParts.append("\(name) \(good)")
@@ -1581,7 +1622,115 @@ final class RigSelfTestRunner {
                 let patch = ws.find(["\"t\":\"patch\"", "settings.monoOutput"], from: mark)
                 run.note("its patch", patch != nil)
                 ws.send(Self.monoOp("st-op2", back))
-                waitFrame(ws, ["\"st-op2\""], from: mark, done: { [self] _ in remoteV2Lock(run, ws) })
+                waitFrame(ws, ["\"st-op2\""], from: mark, done: { [self] _ in remoteV2D52(run, ws) })
+            })
+        })
+    }
+
+    /// D52: a second fake phone B. It asks for full access and the Mac allows charts only (rig.remote.allowScope);
+    /// as charts it writes the playing song's chart, which is held (ack pending, the Perform chip) until
+    /// host.applyPendingChart; then it asks for full access again and phone A (full access, allowed at the Mac)
+    /// approves it with the check from the `requests` list it got. B is removed at the end.
+    private func remoteV2D52(_ run: RigSelfTestV2Run, _ wsA: RigSelfTestSocket) {
+        let port = run.port
+        let call = remoteCall("http://127.0.0.1:\(port)")
+        let code: String = (host.bus.info() as? [String: Any])?["code"] as? String ?? ""
+        call("/api/pair", "{\"code\":\"\(code)\"}", nil) { [self] st, body in
+            let tok = RigSelfTestSocket.object(body)["token"] as? String ?? ""
+            guard st == 200, !tok.isEmpty, let url = URL(string: "ws://127.0.0.1:\(port)/ws") else {
+                run.d52Note("B paired", false)
+                return remoteV2Lock(run, wsA)
+            }
+            let wsB = RigSelfTestSocket(url: url, origin: "http://127.0.0.1:\(port)")
+            run.wsB = wsB
+            wsB.send("{\"auth\":\"\(tok)\"}")
+            waitFrame(wsB, ["{"], done: { [self] _ in
+                wsB.send("{\"t\":\"hello\",\"v\":2,\"name\":\"Self-test guest\"}")
+                waitFrame(wsB, ["\"t\":\"welcome\""], done: { [self] welcome in
+                    run.deviceB = RigSelfTestSocket.object(welcome)["device"] as? String ?? ""
+                    run.d52Note("B welcome", !run.deviceB.isEmpty)
+                    wsB.send("{\"t\":\"trust\",\"want\":true,\"scope\":\"full\"}")
+                    waitFrame(wsB, ["\"t\":\"trust\"", "\"pending\":true"], done: { [self] trust in
+                        run.checkB = (RigSelfTestSocket.object(trust)["check"] as? NSNumber)?.intValue ?? 0
+                        let markB = wsB.texts.count
+                        v2js("allowCharts", run.deviceB, check: run.checkB, done: { [self] r in
+                            let ok: Bool = (r["ok"] as? Bool) == true && (r["tier"] as? String) == "charts"
+                            run.d52Note("Mac allowed charts only", ok)
+                            waitFrame(wsB, ["\"t\":\"tier\"", "\"charts\""], from: markB, done: { [self] t in
+                                run.d52Note("B told charts", t != nil)
+                                remoteV2Held(run, wsA, wsB)
+                            })
+                        })
+                    })
+                })
+            })
+        }
+    }
+
+    /// D52: B's chart write for the playing song is held (not required: it needs the song to be playing here).
+    private func remoteV2Held(_ run: RigSelfTestV2Run, _ wsA: RigSelfTestSocket, _ wsB: RigSelfTestSocket) {
+        v2js("playing", done: { [self] p in
+            let songId: String = p["songId"] as? String ?? ""
+            let playing: Bool = (p["state"] as? String) == "playing"
+            let mark = wsB.texts.count
+            let text = "[C]Self-test [G]chart"
+            let op: String = "{\"t\":\"op\",\"id\":\"st-ch1\",\"op\":\"setChart\",\"args\":[\"" + songId
+                + "\",{\"text\":\"" + text + "\"}]}"
+            wsB.send(op)
+            waitFrame(wsB, ["\"st-ch1\""], from: mark, done: { [self] ack in
+                let held: Bool = ack?.contains("\"pending\":true") == true
+                v2js("held", done: { [self] h in
+                    let chip: Bool = (h["chip"] as? Bool) == true
+                    let kept: Bool = (h["text"] as? String) != text
+                    v2js("applyChart", done: { [self] a in
+                        let applied: Bool = (a["applied"] as? Bool) == true && (a["text"] as? String) == text
+                        let gone: Bool = (a["chip"] as? Bool) == false
+                        run.heldParts = ["playing \(playing)", "acked pending \(held)", "Mac chart kept \(kept)",
+                                         "chip \(chip)", "Show applied \(applied)", "chip gone \(gone)"]
+                        run.heldOK = playing && held && kept && chip && applied && gone
+                        // B's next `trust` waits out its 1-per-5-s bucket (B2.4), which also covers the 1 s
+                        // decision gap (busv2-review S2) before the phone's approval
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 5.3) { [self] in
+                            remoteV2Approve(run, wsA, wsB)
+                        }
+                    })
+                })
+            })
+        })
+    }
+
+    /// D52: B asks for full access; A gets the `requests` list (picks, never which is the check) and allows B with
+    /// the check; B is trusted, info's lastApproval names A, B's row says approvedBy A. Then B is removed.
+    private func remoteV2Approve(_ run: RigSelfTestV2Run, _ wsA: RigSelfTestSocket, _ wsB: RigSelfTestSocket) {
+        let markA = wsA.texts.count
+        let markB = wsB.texts.count
+        wsB.send("{\"t\":\"trust\",\"want\":true,\"scope\":\"full\"}")
+        let needle: String = "\"device\":\"" + run.deviceB + "\""
+        waitFrame(wsA, ["\"t\":\"requests\"", needle], from: markA, done: { [self] list in
+            run.d52Note("A got the request list", list != nil)
+            let noCheck: Bool = list.map { !$0.contains("\"check\"") } ?? false
+            run.d52Note("the list names no check", noCheck)
+            let allow: String = "{\"t\":\"allow\",\"id\":\"st-ap1\",\"device\":\"" + run.deviceB
+                + "\",\"check\":" + String(run.checkB) + "}"
+            wsA.send(allow)
+            waitFrame(wsA, ["\"st-ap1\""], from: markA, done: { [self] ack in
+                run.d52Note("A's Allow acked ok", ack?.contains("\"ok\":true") == true)
+                waitFrame(wsB, ["\"t\":\"tier\"", "\"trusted\""], from: markB, done: { [self] t in
+                    run.d52Note("B told trusted", t != nil)
+                    let info = host.bus.info() as? [String: Any] ?? [:]
+                    let la = info["lastApproval"] as? [String: Any] ?? [:]
+                    run.d52Note("lastApproval by A", (la["by"] as? String) == run.device)
+                    var approvedBy = ""
+                    let devices: [[String: Any]] = (info["devices"] as? [[String: Any]]) ?? []
+                    for dev in devices where (dev["id"] as? String) == run.deviceB {
+                        approvedBy = (dev["approvedBy"] as? String) ?? ""
+                    }
+                    run.d52Note("B approvedBy A", approvedBy == run.device)
+                    v2js("remove", run.deviceB, done: { [self] _ in
+                        wsB.close()
+                        remoteV2Lock(run, wsA)
+                    })
+                })
             })
         })
     }
@@ -1653,6 +1802,7 @@ final class RigSelfTestRunner {
 
     private func finishRemoteV2(_ run: RigSelfTestV2Run) {
         run.ws?.close()
+        run.wsB?.close()
         host.bus.setEnabled(false)
         _ = host.bus.setV2ForTest(false)
         run.powerCounts.append(RigPower.shared.count(.remote))
@@ -1660,6 +1810,9 @@ final class RigSelfTestRunner {
         report.check("remote-v2", started && run.ok, ms: ms(since: run.t),
                      "port \(run.port), device \(run.device), check \(run.check): " + run.parts.joined(separator: ", "))
         report.check("remote-v2-lock", !run.lockParts.isEmpty && run.lockOK, run.lockParts.joined(separator: ", "))
+        report.check("remote-v2-d52", !run.d52Parts.isEmpty && run.d52OK,
+                     "device \(run.deviceB), check \(run.checkB): " + run.d52Parts.joined(separator: ", "))
+        report.check("remote-v2-held", run.heldOK, required: false, run.heldParts.joined(separator: ", "))
         report.check("remote-v2-static", run.staticParts.count == 4 && run.staticOK,
                      "build \(RigBus.staticBuild): " + run.staticParts.joined(separator: ", "))
         // held through both v2 restarts, released with the remote (counts: on, after bye, after v2 off, after off)
