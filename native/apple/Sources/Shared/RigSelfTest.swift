@@ -53,6 +53,15 @@
 //              lastApproval by A, B's row approvedBy A; B removed. "remote-v2-held" (not required: the song must be
 //              playing): B's setChart on the playing song is acked pending, the Mac keeps its chart, the Perform chip
 //              shows, host.applyPendingChart writes it and the chip goes
+//   update     (lane N9) the update check against a fake feed written to <temp>/update-feed.json (RigUpdate.feedURL;
+//              never the network, never a browser: opensBrowser false, the cache in memory): a release list with the
+//              bundle's major (<major>.999.0, the newest of its line), a newer major, a pre-release and an older
+//              major. rig.checkForUpdate: state `update`, latest <major>.999.0, current = CFBundleShortVersionString,
+//              downloadUrl its Worship-Rig-arm64.dmg; onUpdateStatus saw `checking`; the cache saved; openUpdate
+//              ('download') answers ok and RigUpdate recorded exactly that URL; updateOpen of another host and of a
+//              github.com path outside the releases is refused. "update-urls": RigUpdate.safeOpenUrl agrees with the
+//              page's copy on every vector of the probe (accepts the page's href of each accepted one, refuses
+//              each refused one)
 //   power      (lane N5) RigPower: the `display` reason is held from launch, the `remote` one only while the remote
 //              runs (started and stopped again here), the IOPM assertions exist exactly then, and the web view's
 //              inactiveSchedulingPolicy is .none. "power-os" (not required): the same names in the OS's own list
@@ -629,6 +638,58 @@ enum RigSelfTestScripts {
     return JSON.stringify(out);
     """#
 
+    /// callAsyncJavaScript body (lane N9), no arguments: Check now through window.rig (70-update.js) against the fake
+    /// feed, waits out a launch check already running (state `checking`, at most 5 s), then openUpdate('download') and
+    /// 'page', two updateOpen calls Swift must refuse, and the URL vectors with the page's safeOpenUrl verdict on
+    /// each (`js`: its href, or null). Returns a JSON string.
+    static let updateProbe = #"""
+    const out = {};
+    try {
+      const r = window.rig || null;
+      const s = window.__rigShell || null;
+      const core = s && s.updateCore;
+      if (!r || typeof r.checkForUpdate !== 'function' || !core) {
+        out.error = 'no update members';
+        return JSON.stringify(out);
+      }
+      const states = [];
+      const off = r.onUpdateStatus((x) => states.push(x.state));
+      out.before = await r.getUpdateStatus();
+      let st = await r.checkForUpdate();
+      const deadline = Date.now() + 5000;
+      while (st.state === 'checking' && Date.now() < deadline) {
+        await new Promise((res) => setTimeout(res, 100));
+        st = await r.getUpdateStatus();
+      }
+      off();
+      out.status = st;
+      out.states = states;
+      out.download = await r.openUpdate('download');
+      out.page = await r.openUpdate('page');
+      out.evil = await s.call('updateOpen', { url: 'https://evil.example/ryanmye/worship-rig/releases/x.dmg' });
+      out.otherPath = await s.call('updateOpen', { url: 'https://github.com/ryanmye/worship-rig/archive/main.zip' });
+      const R = core.RELEASES_PAGE;
+      const vectors = [R, R + '/', R + '/tag/v2.0.1', R + '/download/v2.0.1/Worship-Rig-arm64.dmg', R + '/latest',
+        R + '/tag/v2.0.1+build.5', R + '/tag/caf\u00e9', R + '/a|b',
+        R + '/../../../evil/x', R + '/%2e%2e/%2e%2e/%2e%2e/evil/download', R + '/%2E%2E/x', R + '/.%2e/x',
+        R + '/./x', R + '/%2e/x', R + '\\..\\evil', R + '/%5c..%5cevil', R + '/..%2f..%2fevil', R + '/%00',
+        R + '/%zz', R + '/%ff', R + 'x', R + '/tag/v1?x=1', R + '/tag/v1#x', R + '/tag/v1 x', R + '/tag/v1"x',
+        R + '/tag/v1\nx', R + '/tag/v1\u00a0x', 'https://user:pw@github.com/ryanmye/worship-rig/releases/tag/v1',
+        'https://github.com@evil.example/ryanmye/worship-rig/releases/tag/v1',
+        'https://github.com:443/ryanmye/worship-rig/releases/tag/v1',
+        'http://github.com/ryanmye/worship-rig/releases/tag/v1',
+        'https://github.com.evil.example/ryanmye/worship-rig/releases/tag/v1',
+        'https://GITHUB.com/ryanmye/worship-rig/releases/tag/v1', 'https://github.com/evil/worship-rig/releases/tag/v1',
+        'https://github.com/ryanmye/worship-rig-evil/releases/tag/v1',
+        'https://github.com/ryanmye/worship-rig/archive/main.zip', 'https://github.com//ryanmye/worship-rig/releases',
+        'file:///etc/passwd', 'javascript:alert(1)', R + '/' + 'a'.repeat(3000), ''];
+      out.urls = vectors.map((u) => ({ u, js: core.safeOpenUrl(u) }));
+    } catch (err) {
+      out.probeError = String((err && err.message) || err);
+    }
+    return JSON.stringify(out);
+    """#
+
     /// callAsyncJavaScript body (lane N7, the popover's page: app/mini.html with app/js/native-mini), arguments
     /// `phase` ('wait' | 'select' | 'forge'), `timeoutMs` and `id`. 'wait': until views/mini.js shows a state;
     /// 'select': selectMode `id` through the page's own bus (shared/bus.js → rig.miniCommand), until the state it
@@ -1067,6 +1128,8 @@ final class RigSelfTestRunner {
                      host.engine != nil ? String(cString: rig_version_string()) : "rig_create failed (see stderr)")
         report.set("host", hostInfo())
         guard host.engine != nil else { return finish() }
+        // lane N9: before the page's first updateInfo (after boot), so the checker it makes sees the fake feed
+        host.update.feedURL = writeUpdateFeed(tmp)
         host.files.saveDir = tmp.appendingPathComponent("Saves", isDirectory: true) // lane N3: never a panel here
 
         // WKWebView needs a window to run like a visible page (timers, rAF); this one is transparent and ignores the
@@ -1924,7 +1987,109 @@ final class RigSelfTestRunner {
         let held: Bool = run.powerCounts.count == 4 && run.powerCounts.dropLast().allSatisfy { $0 == 1 }
         let released: Bool = run.powerCounts.last == 0
         report.check("remote-v2-power", held && released, "remote reason counts \(run.powerCounts)")
-        stepPower()
+        stepUpdate()
+    }
+
+    // MARK: lane N9: the update check
+
+    /// The bundle's major version (CFBundleShortVersionString "2.0.0" → 2; 0 when it doesn't read).
+    private static var bundleMajor: Int {
+        let v: String = RigUpdate.currentVersion
+        let first: String = v.split(separator: ".").first.map { String($0) } ?? "0"
+        return Int(first) ?? 0
+    }
+
+    /// The newest release of the bundle's line in the fake feed.
+    private static var updateFeedLatest: String { "\(bundleMajor).999.0" }
+
+    /// One release of the fake feed (the API's fields the page reads), with N10's two asset names.
+    private static func feedRelease(_ tag: String, prerelease: Bool) -> [String: Any] {
+        let base: String = RigUpdate.releasesPage
+        let names: [String] = ["Worship-Rig-arm64.dmg", "Worship-Rig-arm64.zip"]
+        let assets: [[String: Any]] = names.map { (name: String) -> [String: Any] in
+            ["name": name, "browser_download_url": "\(base)/download/\(tag)/\(name)"]
+        }
+        return ["tag_name": tag, "draft": false, "prerelease": prerelease, "html_url": "\(base)/tag/\(tag)",
+                "assets": assets]
+    }
+
+    /// <temp>/update-feed.json: a release list as the API orders it (newest first). Only `<major>.999.0` may count:
+    /// the next major and the older one are other lines, the higher `<major>.1000.0` is a pre-release.
+    private func writeUpdateFeed(_ dir: URL) -> URL? {
+        let major: Int = Self.bundleMajor
+        let list: [[String: Any]] = [
+            Self.feedRelease("v\(major + 1).0.0", prerelease: false),
+            Self.feedRelease("v\(major).1000.0", prerelease: true),
+            Self.feedRelease("v\(major).999.0", prerelease: false),
+            Self.feedRelease("v\(max(major - 1, 0)).999.0", prerelease: false),
+        ]
+        let url = dir.appendingPathComponent("update-feed.json")
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let data = try JSONSerialization.data(withJSONObject: list, options: [.sortedKeys])
+            try data.write(to: url, options: .atomic)
+        } catch {
+            FileHandle.standardError.write(Data("selftest: update feed not written: \(error)\n".utf8))
+            return nil
+        }
+        return url
+    }
+
+    /// Check now against the fake feed (see the header); then RigUpdate.safeOpenUrl against the page's verdicts.
+    private func stepUpdate() {
+        let t = Date()
+        js(RigSelfTestScripts.updateProbe, [:]) { [self] d, err in
+            guard let d else {
+                report.check("update", false, "probe failed: \(err ?? "?")")
+                return stepPower()
+            }
+            report.set("update", d)
+            let latest: String = Self.updateFeedLatest
+            let dmg: String = RigUpdate.releasesPage + "/download/v" + latest + "/Worship-Rig-arm64.dmg"
+            let st: [String: Any] = (d["status"] as? [String: Any]) ?? [:]
+            let state: String = (st["state"] as? String) ?? "?"
+            let stateOK: Bool = state == "update"
+            let latestOK: Bool = (st["latest"] as? String) == latest
+            let currentOK: Bool = (st["current"] as? String) == RigUpdate.currentVersion
+            let downloadOK: Bool = (st["downloadUrl"] as? String) == dmg
+            let states: [String] = (d["states"] as? [String]) ?? []
+            let sawChecking: Bool = states.contains("checking")
+            let cacheOK: Bool = host.update.cachedLatest() == latest
+            let dl: [String: Any] = (d["download"] as? [String: Any]) ?? [:]
+            let opened: [String] = host.update.opened
+            let downloadOpened: Bool = (dl["ok"] as? Bool) == true && opened.first == dmg
+            let evil: [String: Any] = (d["evil"] as? [String: Any]) ?? [:]
+            let other: [String: Any] = (d["otherPath"] as? [String: Any]) ?? [:]
+            let refused: Bool = evil["error"] != nil && other["error"] != nil
+            let onlyReleases: Bool = !opened.isEmpty && opened.allSatisfy { RigUpdate.safeOpenUrl($0) == $0 }
+            let ok: Bool = stateOK && latestOK && currentOK && downloadOK && sawChecking && cacheOK && downloadOpened
+                && refused && onlyReleases
+            var detail = "state \(state), latest \(st["latest"] ?? "?") (want \(latest)), "
+            detail += "current \(st["current"] ?? "?"), "
+            detail += "download \(downloadOK), states \(states), cache \(cacheOK), opened \(opened.count) "
+            detail += "(download first \(downloadOpened)), other host / path refused \(refused)"
+            if let pe = d["probeError"] ?? d["error"] { detail += ", probe: \(pe)" }
+            report.check("update", ok, ms: ms(since: t), detail)
+
+            var mismatches: [String] = []
+            let urls: [[String: Any]] = (d["urls"] as? [[String: Any]]) ?? []
+            var accepted = 0
+            for v in urls {
+                let u: String = (v["u"] as? String) ?? ""
+                if let href = v["js"] as? String {
+                    accepted += 1
+                    // the page hands Swift its normalised href: Swift must accept exactly that
+                    if RigUpdate.safeOpenUrl(href) != href { mismatches.append("refused the page's \(href)") }
+                } else if RigUpdate.safeOpenUrl(u) != nil {
+                    mismatches.append("accepted \(u.prefix(120))")
+                }
+            }
+            let first: String = mismatches.first ?? ""
+            report.check("update-urls", urls.count >= 40 && accepted >= 7 && mismatches.isEmpty,
+                         "\(urls.count) vectors, \(accepted) accepted by the page, \(mismatches.count) disagree "
+                         + (mismatches.isEmpty ? "" : "(first: \(first))"))
+            stepPower()
+        }
     }
 
     // MARK: lane N5: power, menu, quit, window
