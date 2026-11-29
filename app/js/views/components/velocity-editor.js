@@ -34,7 +34,7 @@ import {
 import { COMPUTER_KEYBOARD } from '../../shared/touch-curve.js';
 import { keyBalance, keyName } from './key-balance.js';
 import {
-  KEYBOARD_MODELS, MODEL_BRANDS, keyboardModel, matchKeyboard, starterWrite, modelSourceText, modelAssumesText,
+  KEYBOARD_MODELS, MODEL_BRANDS, keyboardModel, matchKeyboard, starterWrite, modelSourceText, modelAssumesText, aModel,
 } from '../../shared/keyboard-models.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -414,7 +414,7 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
     const m = matchKeyboard(name, manufacturer());
     if (modelPick === null) modelPick = m && m.kind === 'model' ? m.model.id : '';
     if (modelSel.value !== modelPick) modelSel.value = modelPick;
-    setText(modelGuess, m && m.kind === 'model' ? `This looks like a ${m.model.name}.`
+    setText(modelGuess, m && m.kind === 'model' ? `This looks like ${aModel(m.model)}.`
       : m && m.kind === 'family' ? `Several ${m.brand} models send the name “${name}”: pick yours.` : '');
     const pick = keyboardModel(modelPick);
     modelUse.disabled = !pick;

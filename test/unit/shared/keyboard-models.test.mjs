@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   KEYBOARD_MODELS, MODEL_BRANDS, MODEL_CAVEAT, keyboardModel, matchKeyboard, starterOffer, starterWrite, modelOfCurve,
-  modelSourceText, modelAssumesText, checkTable,
+  modelSourceText, modelAssumesText, checkTable, aModel,
 } from '../../../app/js/shared/keyboard-models.js';
 import {
   checkCurve, parseVelocity, formatVelocity, compileCurve, calAt, CAL_PRESETS, presetOfCurve,
@@ -61,8 +61,10 @@ test('matchKeyboard: a model token is a confident match', () => {
     ['ES110', 'KAWAI', 'kawai-es110'], ['KAWAI ES110 MIDI', '', 'kawai-es110'], ['ES100', '', 'kawai-es100'],
     ['ES7', 'Kawai', 'kawai-es7'], ['MP11SE', '', 'kawai-mp11se'], ['PX-S3000', 'CASIO', 'casio-pxs3000'],
     ['PX-S5000', '', 'casio-pxs5000'], ['PX-S7000', '', 'casio-pxs7000'],
-    ['KeyLab 88 MkII MIDI', 'Arturia', 'arturia-keylab88mk2'], ['MIDIIN2 (KeyLab 88 MkII)', '', 'arturia-keylab88mk2'],
-    ['KeyLab 88 Mk2', '', 'arturia-keylab88mk2'],
+    ['KeyLab 88 MkII MIDI', 'Arturia', 'arturia-keylab88mk2'], ['KeyLab 88 Mk2', '', 'arturia-keylab88mk2'],
+    // touch3-skeptic S2 / S4: Arturia's other word order; typographic hyphens and fullwidth letters
+    ['KeyLab mkII 88 MIDI', 'Arturia', 'arturia-keylab88mk2'], ['KeyLab mkII 88', '', 'arturia-keylab88mk2'],
+    ['FP\u201110', '', 'roland-fp10'], ['\uff26\uff30-10', '', 'roland-fp10'], ['P\u201345', '', 'yamaha-p45'],
   ]) assert.equal(id(n, mf), want, `${n} / ${mf}`);
   // the first entry of a model is the one matched (the FP-10's second curve is a menu variant)
   assert.equal(matchKeyboard('FP-10').model.variant, undefined);
@@ -81,6 +83,9 @@ test('matchKeyboard: no false match on generic names, look-alike models or a sec
     ['Korg FP-10', ''], ['FP-10', 'Yamaha'], ['Roland P-45', ''], ['Casio ES110', ''], ['FP-10 / P-45', ''],
     // the on-screen keys
     ['@computer', ''],
+    // touch3-skeptic S1: a controller's DAW / control port is not where its notes come from
+    ['KeyLab mkII 88 DAW', 'Arturia'], ['KeyLab 88 MkII DAW', ''], ['MIDIIN2 (KeyLab 88 MkII)', ''],
+    ['MIDIIN3 (KeyLab mkII 88)', ''], ['FP-10 MCU', ''],
   ]) {
     const r = matchKeyboard(n, mf);
     assert.ok(!r || r.kind !== 'model', `${JSON.stringify(n)} / ${mf}: ${r && r.kind === 'model' ? r.model.id : ''}`);
@@ -103,6 +108,10 @@ test('matchKeyboard: a brand with a generic name is a family (no single model)',
   assert.equal(fam('CASIO USB-MIDI', 'CASIO'), 'Casio:3');
   assert.equal(fam('USB MIDI', 'KAWAI'), 'Kawai:4');
   assert.equal(fam('FP-10 / FP-30', ''), 'Roland:3', 'two models of one brand');
+  assert.equal(fam('Digital Piano Port1', 'Yamaha Corporation'), 'Yamaha:2');
+  // touch3-skeptic S3: a known brand with a model the table doesn't have is nothing, not "several models send …"
+  for (const n of ['Arturia KeyStep 37', 'Roland FP-30X', 'Roland A-88MKII', 'Yamaha MODX', 'KAWAI MP7SE',
+    'CASIO PX-S1100', 'Arturia KeyLab Essential 88', 'Keylab MkII DAW']) assert.equal(matchKeyboard(n), null, n);
   // a brand with no table entry is nothing
   assert.equal(matchKeyboard('Korg B2', 'KORG INC.'), null);
   assert.equal(matchKeyboard('Keystation 88 MK3', 'M-Audio'), null);
@@ -145,4 +154,6 @@ test('modelOfCurve and the UI texts', () => {
   assert.match(MODEL_CAVEAT, /starting point, not checked on real hardware/i);
   assert.match(modelAssumesText(fp), /Key Touch Medium/);
   assert.match(modelAssumesText(keyboardModel('kawai-es110')), /doesn’t say/);
+  assert.equal(aModel(fp), 'a Roland FP-10'); // touch3-skeptic S5
+  assert.equal(aModel(keyboardModel('arturia-keylab88mk2')), 'an Arturia KeyLab 88 MkII');
 });

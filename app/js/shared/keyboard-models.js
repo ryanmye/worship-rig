@@ -91,10 +91,38 @@ export const KEYBOARD_MODELS = Object.freeze([
     points: [[0, 10, 127], [0, 30, 127]], assumes: 'Touch Heavy 2',
     source: post('sigasa', '2025-08-02', 'id=12524') }),
   def({ id: 'arturia-keylab88mk2', brand: 'Arturia', model: 'KeyLab 88 MkII',
-    match: [tok('Key\\s?Lab\\s?88\\s?Mk\\s?(?:II|2)')],
+    // touch3-skeptic S2: Arturia's own pages write both "KeyLab 88 MkII" and "KeyLab mkII 88"
+    match: [tok('Key\\s?Lab\\s?(?:88\\s?Mk\\s?(?:II|2)|Mk\\s?(?:II|2)\\s?88)')],
     points: [[0, 14, 27, 37, 52, 72, 98, 113, 127], [1, 8, 24, 41, 65, 85, 106, 118, 127]], assumes: null,
     source: post('decredis', '2019-10-29', 'id=6899') }),
 ]);
+
+/**
+ * touch3-skeptic S1: a controller's DAW / control-surface port ("KeyLab mkII 88 DAW", Windows' "MIDIIN2 (…)") is the
+ * same keyboard's second port: it sends no notes, so it never gets an offer or a guess (the MIDI port does).
+ */
+const CONTROL_PORT_RE = /(?<![0-9a-z])(?:DAW|MCU|HUI)(?![0-9a-z])|^\s*MIDIIN[2-9]/i;
+/**
+ * touch3-skeptic S3: the words a port name may hold besides the brand and still say nothing about the model
+ * ("Roland Digital Piano", "CASIO USB-MIDI", "Digital Piano Port 1"). A name with anything else left ("Arturia
+ * KeyStep 37", "Roland FP-30X") names a model this table doesn't have: nothing, not a family.
+ */
+const GENERIC_WORD_RE = /^(?:digital|piano|keyboard|usb|midi|ble|bt|bluetooth|port\d{0,2}|device|in|input|\d{1,2})$/i;
+/** @param {string} n  a port name @returns {boolean} only the brand and generic words */
+function genericName(n) {
+  let rest = n;
+  for (const re of Object.values(BRAND_RE)) rest = rest.replace(new RegExp(re.source, 'gi'), ' ');
+  return rest.split(/[\s\-_()[\]/:,.]+/).filter(Boolean).every((w) => GENERIC_WORD_RE.test(w));
+}
+
+/**
+ * The model name with its article, for a sentence ("a Roland FP-10", "an Arturia KeyLab 88 MkII").
+ * @param {KeyboardModel} model
+ * @returns {string}
+ */
+export function aModel(model) {
+  return `${/^[aeiou]/i.test(model.name) ? 'an' : 'a'} ${model.name}`;
+}
 
 /**
  * A table entry by id, or null.
@@ -119,8 +147,10 @@ export const MODEL_BRANDS = Object.freeze([...new Set(KEYBOARD_MODELS.map((m) =>
  * @returns {{kind:'model', model:KeyboardModel} | {kind:'family', brand:string, models:KeyboardModel[]} | null}
  */
 export function matchKeyboard(name, manufacturer = '') {
-  const n = typeof name === 'string' ? name : '';
+  // touch3-skeptic S4: compare in one form (fullwidth letters, typographic hyphens / dashes and minus as ASCII)
+  const n = typeof name === 'string' ? name.normalize('NFKC').replace(/[\u2010-\u2015\u2212]/g, '-') : '';
   if (!n || n.startsWith('@')) return null; // '@computer': the on-screen and computer keys
+  if (CONTROL_PORT_RE.test(n)) return null; // touch3-skeptic S1
   const text = `${n} ${typeof manufacturer === 'string' ? manufacturer : ''}`;
   const brands = Object.keys(BRAND_RE).filter((b) => BRAND_RE[b].test(text));
   if (brands.length > 1) return null;
@@ -129,7 +159,8 @@ export function matchKeyboard(name, manufacturer = '') {
     && (!brands.length || brands[0] === m.brand));
   const models = [...new Set(hits.map((m) => `${m.brand} ${m.model}`))];
   if (models.length === 1) return { kind: 'model', model: hits[0] };
-  const brand = models.length > 1 ? [...new Set(hits.map((m) => m.brand))] : brands;
+  // a family: two of the table's models of one brand, or a brand with only generic words (touch3-skeptic S3)
+  const brand = models.length > 1 ? [...new Set(hits.map((m) => m.brand))] : genericName(n) ? brands : [];
   if (brand.length === 1 && MODEL_BRANDS.includes(brand[0])) {
     return { kind: 'family', brand: brand[0], models: KEYBOARD_MODELS.filter((m) => m.brand === brand[0]) };
   }

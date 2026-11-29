@@ -15,7 +15,7 @@ import {
   resolveThemeId, themeAttrs, THEME_MIRROR_KEY, effectiveThemeId, lightSiblings, LIGHT_AUTO_KEY,
 } from './shared/themes.js';
 import { mirrorShellSettings } from './shell-mirror.js';
-import { starterOffer, starterWrite, MODEL_CAVEAT } from './shared/keyboard-models.js';
+import { starterOffer, starterWrite, aModel, MODEL_CAVEAT } from './shared/keyboard-models.js';
 import { sameCurve } from './shared/velocity-cal.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1016,7 +1016,7 @@ function offerKeyboardModels() {
     if (!model) continue;
     modelOffersShown.add(i.name);
     store.setKeyboard(i.name, { modelOffered: true });
-    toast(`This looks like a ${model.name}: start from its touch curve?`, 'info', { ms: 20000,
+    toast(`This looks like ${aModel(model)}: start from its touch curve?`, 'info', { ms: 20000,
       action: { label: 'Use its curve', run: () => useStarterCurve(i.name, model) } });
   }
 }
