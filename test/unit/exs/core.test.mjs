@@ -190,3 +190,30 @@ test('an adapter error while installing fails that instrument (reason "error"), 
     L.cleanup();
   }
 });
+
+test('n6a-skeptic F3: an out folder with a trailing "/" or "./" imports through the scope guard', async () => {
+  const L = buildLibrary();
+  try {
+    const M = memoryAdapter({
+      env: { home: '/Users/t', cwd: '/', pid: 9, cpus: 4, repoRoot: null },
+      convert: async (job, ctx, A) => {
+        await A.write(job.dst, await A.read(job.src));
+        return { ok: true };
+      },
+    });
+    loadInto(M, L.T);
+    const S = C.scopedAdapter(M, { readRoots: [L.lib], outHome: L.out, cache: L.cache });
+    const core = C.createImporterCore(S);
+    for (const out of [`${L.out}/`, `${L.out}/./sub`]) {
+      const r = await core.importInstruments({
+        roots: [L.lib], out, cache: L.cache, allowedOut: [L.out], freeBytes: 1e12,
+        exsPaths: [`${L.lib}/Sampler Instruments/Test Grand Piano.exs`],
+      });
+      assert.deepEqual(r.results.map((x) => [x.ok, x.reason ?? null]), [[true, null]], out);
+    }
+    assert.ok(M.filesUnder(L.out)['sub/test-grand-piano/manifest.json'] instanceof Uint8Array);
+    assert.deepEqual(S.violations.filter((v) => v.method !== 'realpath'), []);
+  } finally {
+    L.cleanup();
+  }
+});

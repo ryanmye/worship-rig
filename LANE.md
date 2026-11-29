@@ -25,5 +25,6 @@ Base: origin/v2-native 43620c13.
 - [x] helpers: SHA-1 (FIPS + 1M 'a' + 12k random) and posix-path (162k calls) = Node
 - [x] F1 fixed: buffer-shim stripped a leading BOM in toString('utf8') (Node keeps it)
 - [x] F2 fixed: runSync left the refused Promise unhandled (fatal unhandledRejection under Node)
+- [x] F3 fixed: importInstruments handed the adapter an unnormalized `out` (trailing '/', './'): a scoped adapter refused every write
 - [ ] gates: exs+importer-host, unit, shell-unit, electron, build-lint --no-boot; packaging simulation
 - [ ] report native/docs/reviews/n6a-skeptic.md

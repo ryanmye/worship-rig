@@ -851,9 +851,12 @@ export async function importInstruments(A, o) {
     if (!/\.exs$/i.test(p) || !P.isAbsolute(p) || !(await go(underRootsG(A, p, present)))) return refuse('bad-path');
   }
   if (!o.out || !P.isAbsolute(o.out) || (await go(checkOutDirG(A, o.out))).error) return refuse('bad-out');
+  // n6a-skeptic F3: the adapter gets normalized paths only (a trailing '/' or './' passed every check above, then a
+  // scoped adapter refused each write); node:fs and every 1.x path.join saw the same folder either way
+  const outDir = P.resolveFrom('/', o.out);
   if (Array.isArray(o.allowedOut)) {
     let ok = false;
-    for (const r of o.allowedOut) if (!ok && (await go(insideDirG(A, o.out, r)))) ok = true;
+    for (const r of o.allowedOut) if (!ok && (await go(insideDirG(A, outDir, r)))) ok = true;
     if (!ok) return refuse('bad-out');
   }
   const enc = await go(appEncoderG(A));
@@ -884,7 +887,7 @@ export async function importInstruments(A, o) {
   const chosen = dedupe(entries);
   const total = chosen.reduce((s, e) => s + estimateBytes(e.plan.layers, e.parsed.samples, st.format, estOpts(st)), 0);
   if (total > APP_LIMITS.maxTotalMb * 1048576) return refuse('too-big', { estBytes: total });
-  const free = o.freeBytes !== undefined ? o.freeBytes : await A.freeBytes(o.out);
+  const free = o.freeBytes !== undefined ? o.freeBytes : await A.freeBytes(outDir);
   if (free != null && total + APP_LIMITS.spareMb * 1048576 > free) {
     return refuse('no-space', { estBytes: total, freeBytes: free });
   }
@@ -901,7 +904,7 @@ export async function importInstruments(A, o) {
     let r;
     try {
       r = await importOne(A, e, {
-        out: o.out,
+        out: outDir,
         signal: o.signal,
         onStart: (files) => emit({ event: 'instrument', index: i, files }),
         onFile: (done, files) => emit({ event: 'file', index: i, done, files }),
