@@ -12180,3 +12180,8 @@ Ryan's decisions (2026-11-29; DECISIONS D52). The plan, wire format and security
   - ctests `hostkit-remote-v2-d52` (4 cases) and `hostkit-remote-d52` (4 cases).
   - remote-ops "D52: tiers in rank order…", which runs the ctest's gate case table.
   - remote-host: 4 D52 cases.
+- Also: the remote-full "phone Chart" e2e now expects the import to be held (the fake Mac plays that song) and writes
+  it with the Mac's Show. The full page's build probe (`main.js` `probeBuild`) retries a failed HEAD, 1 a second up to
+  30 times. A HEAD sent while the Mac was down (unpaired: remote-off, then a restart with another build) was never
+  asked again. That made the S5 e2e fail on timing: with this branch's page it failed in 3 of 5 runs, and passed in 5
+  of 5 after the fix.
