@@ -16,7 +16,7 @@ import {
   shapeReturn, TIERS, tierRank,
 } from './shared/remote-ops.js';
 import { encodeMeters, cleanSub } from './shared/meter-feed.js';
-import { DEVICE_LOCAL_SETTINGS, chartError } from './store.js';
+import { DEVICE_LOCAL_SETTINGS, chartError, historyTarget } from './store.js';
 
 export const PATCH_MIN_MS = 50;
 export const CTL_MIN_MS = 100;
@@ -458,9 +458,10 @@ export function createRemoteHost(o) {
     flushPatches();
     attributing = { device: x.by, name: x.name, by: x.by, cause: null };
     try {
-      if (x.how === 'set') ok = store.set(`songs.${songId}.chart`, x.value) !== false;
+      const by = (fn) => (store.withAuthor ? store.withAuthor(x.name, fn) : fn()); // D54: the version is theirs
+      if (x.how === 'set') ok = by(() => store.set(`songs.${songId}.chart`, x.value)) !== false;
       else {
-        const r = store.setChart(songId, x.value);
+        const r = by(() => store.setChart(songId, x.value));
         ok = !!(r && r.ok);
         if (!ok && r && typeof r.code === 'string') code = r.code;
       }
@@ -534,6 +535,14 @@ export function createRemoteHost(o) {
       const a = checkArgs(HELPERS.setChart, msg.args);
       if (!a.ok) return null;
       [songId, value] = a.args;
+      how = 'setChart';
+    } else if (msg.op === 'chartHistory') { // D54: an undo / redo / restore is a chart write: held as one (a restore)
+      const a = checkArgs(HELPERS.chartHistory, msg.args);
+      if (!a.ok) return null;
+      const t = hasOwn(store.get().songs, a.args[0]) ? historyTarget(store.getSong(a.args[0]), 'chart', a.args[1],
+        a.args[2]) : undefined;
+      if (!t) return null; // nothing to step to: runHelper says so
+      [songId, value] = [a.args[0], t.value];
       how = 'setChart';
     } else return null;
     if (!hasOwn(store.get().songs, songId) || !playing(songId)) return null; // N7-3: own songs only
@@ -1075,7 +1084,10 @@ export function createRemoteHost(o) {
       // D52: a chart edit for the playing song is held until that song ends
       const held = msg.t === 'op' ? holdChart(msg, device, name, tier) : null;
       if (held) r = held;
-      else if (msg.t === 'op') r = msg.op === 'set' ? runSet(msg) : runHelper(msg);
+      else if (msg.t === 'op') { // D54: the chart / notes versions it records are this device's
+        const run = () => (msg.op === 'set' ? runSet(msg) : runHelper(msg));
+        r = store.withAuthor ? store.withAuthor(name, run) : run();
+      }
       else if (msg.t === 'cmd') r = runCmd(msg, tier);
       else if (msg.t === 'act') {
         const x = prepareAction(msg, tier);

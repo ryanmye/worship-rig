@@ -189,13 +189,15 @@ test('D52: tiers in rank order; the charts level writes charts and notes only, u
   assert.deepEqual(TIERS.map(tierRank), [0, 1, 2]);
   assert.equal(tierRank('admin'), -1);
   assert.ok(ERRORS.includes('wrong-pick') && ERRORS.includes('not-allowed'));
-  assert.deepEqual([...CHARTS_HELPERS], ['setChart']);
+  assert.deepEqual([...CHARTS_HELPERS], ['setChart', 'chartHistory', 'notesHistory']); // D54: + the history steps
   assert.deepEqual([...CHARTS_FIELDS], ['chart', 'notes']);
   // the same cases as test_remote_v2.cpp "D52 gate" (remote_v2.cpp chartsOp)
   const ok = [
     { t: 'op', op: 'set', path: 'songs.song_a1.chart', value: null },
     { t: 'op', op: 'set', path: 'songs.factory:way-maker.notes', value: 'x' },
     { t: 'op', op: 'setChart', args: ['song_a1', { text: 'x' }] },
+    { t: 'op', op: 'chartHistory', args: ['song_a1', 'undo'] },
+    { t: 'op', op: 'notesHistory', args: ['song_a1', 'restore', 2] },
   ];
   const no = [
     { t: 'op', op: 'set', path: 'songs.song_a1.name', value: 'x' },

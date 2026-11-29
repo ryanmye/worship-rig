@@ -238,6 +238,9 @@ export const HELPERS = Object.freeze({
   setCurrentSetlist: { args: ['id?'], ret: 'scalar' },
   // REVIEW-7 N7-3: 'result': a refusal is an error ack ('invalid' / 'too-large'), never ok with a null ret
   setChart: { args: ['id', 'any'], ret: 'result' },
+  // D54: a song's chart / notes history: 'undo' | 'redo' | 'restore' (+ the version's index); a refusal is an error ack
+  chartHistory: { args: ['id', 'str', 'int?'], ret: 'result' },
+  notesHistory: { args: ['id', 'str', 'int?'], ret: 'result' },
 });
 
 /**
@@ -390,7 +393,8 @@ export const TIER_TYPES = Object.freeze({
 });
 
 /** D52: the helpers the charts level may run (as remote_v2.cpp chartsOp). */
-export const CHARTS_HELPERS = Object.freeze(['setChart']);
+// D54: and the history steps (an undo, redo or restore is a chart / notes write, which this level makes already)
+export const CHARTS_HELPERS = Object.freeze(['setChart', 'chartHistory', 'notesHistory']);
 /** D52: the song fields the charts level may `set` (written whole: `songs.<id>.<field>`, nothing deeper). */
 export const CHARTS_FIELDS = Object.freeze(['chart', 'notes']);
 const CHARTS_PATH_RE = /^songs\.([A-Za-z0-9_:-]+)\.(chart|notes)$/;

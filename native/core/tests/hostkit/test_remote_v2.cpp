@@ -522,6 +522,10 @@ TEST_SUITE("hostkit-remote-v2-d52") {
     CHECK(g(C, R"({"t":"op","op":"set","path":"songs.song_a1.chart","value":null})", false) == "ok");
     CHECK(g(C, R"({"t":"op","op":"set","path":"songs.factory:way-maker.notes","value":"x"})", false) == "ok");
     CHECK(g(C, R"({"t":"op","op":"setChart","args":["song_a1",{"text":"x"}]})", false) == "ok");
+    // D54: the history steps are chart / notes writes
+    CHECK(g(C, R"({"t":"op","op":"chartHistory","args":["song_a1","undo"]})", false) == "ok");
+    CHECK(g(C, R"({"t":"op","op":"notesHistory","args":["song_a1","restore",2]})", false) == "ok");
+    CHECK(g(Tier::Control, R"({"t":"op","op":"chartHistory","args":["s","undo"]})", false) == "not-trusted");
     CHECK(g(C, R"({"t":"op","op":"set","path":"songs.song_a1.name","value":"x"})", false) == "not-trusted");
     CHECK(g(C, R"({"t":"op","op":"set","path":"songs.song_a1.chart.text","value":"x"})", false) == "not-trusted");
     CHECK(g(C, R"({"t":"op","op":"set","path":"songs.__proto__.chart","value":1})", false) == "not-trusted");
