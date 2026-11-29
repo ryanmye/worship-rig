@@ -211,6 +211,100 @@ export function chartError(raw) {
   return null;
 }
 
+/**
+ * D54 (chart and notes history, Ryan 2026-11-29): a song's chart and notes keep their last versions, so an edit (a
+ * helper's from a phone mid-service, or the Mac's own) can be undone, redone or restored. Optional song fields,
+ * absent until the first edit after this version:
+ *   chartHistory: {pos, list:[{chart:object|null, by:string|null, t:number|null}, …]}   oldest first
+ *   notesHistory: {pos, list:[{notes:string, by, t}, …]}
+ * `list[pos]` is the version the song shows now: Undo / Redo move `pos` and write that version back without a new
+ * entry; a save after an Undo is appended (the versions undone stay in the list: nothing is lost); Restore appends a
+ * copy of an older version. `chart: null` is "no chart" (removed). `by` is the device's name at the Mac (null = this
+ * Mac), `t` epoch ms (null = from before the history began). Unknown fields of an entry are kept. Caps:
+ * CHART_HISTORY_MAX versions and CHART_HISTORY_MAX_CHARS of JSON per song (the oldest go first; the library's own
+ * 2 MB cap is shared with them, so the per-song cap is far under the 400 KB first proposed); notes:
+ * NOTES_HISTORY_MAX, ..._MAX_CHARS, and an edit by the same author within NOTES_MERGE_MS replaces the last version
+ * (notes are typed, 300 ms per write).
+ */
+export const CHART_HISTORY_MAX = 20;
+export const CHART_HISTORY_MAX_CHARS = 131072;
+export const NOTES_HISTORY_MAX = 10;
+export const NOTES_HISTORY_MAX_CHARS = 32768;
+export const NOTES_MERGE_MS = 60000;
+/** The longest author name an entry keeps (a device name at the Mac is ≤ 40 code points). */
+export const HISTORY_BY_MAX = 80;
+/** D54: the two histories: their song field, the field they version, caps. */
+export const HISTORIES = Object.freeze({
+  chart: Object.freeze({ key: 'chartHistory', max: CHART_HISTORY_MAX, chars: CHART_HISTORY_MAX_CHARS, merge: 0 }),
+  notes: Object.freeze({ key: 'notesHistory', max: NOTES_HISTORY_MAX, chars: NOTES_HISTORY_MAX_CHARS,
+    merge: NOTES_MERGE_MS }),
+});
+
+/** One version's value, cleaned (undefined = unusable). */
+function historyValue(field, v) {
+  if (field === 'chart') return v === null || v === undefined ? null : normalizeChart(v) || undefined;
+  return typeof v === 'string' ? v.slice(0, 10000) : undefined;
+}
+/** Drop the oldest versions past the caps (count, then JSON size; the newest one always stays). */
+function capHistory(field, h) {
+  const c = HISTORIES[field];
+  while (h.list.length > c.max) {
+    h.list.shift();
+    h.pos -= 1;
+  }
+  while (h.list.length > 1 && JSON.stringify(h.list).length > c.chars) {
+    h.list.shift();
+    h.pos -= 1;
+  }
+  if (h.pos < 0) h.pos = 0;
+  return h;
+}
+
+/**
+ * D54: a song's chartHistory / notesHistory, cleaned (migrate, store writes). Idempotent; unknown entry fields kept.
+ * @param {*} raw
+ * @param {'chart'|'notes'} field
+ * @returns {{pos:number, list:object[]}|null} null = none (drop the field)
+ */
+export function normalizeHistory(raw, field) {
+  if (!isObj(raw) || !Array.isArray(raw.list) || !HISTORIES[field]) return null;
+  const list = [];
+  for (const e of raw.list) {
+    if (!isObj(e)) continue;
+    const value = historyValue(field, e[field]);
+    if (value === undefined) continue;
+    const out = {};
+    for (const [k, v] of Object.entries(e)) if (!isReservedKey(k)) out[k] = clone(v);
+    out[field] = value;
+    out.by = typeof e.by === 'string' && e.by.trim() ? e.by.trim().slice(0, HISTORY_BY_MAX) : null;
+    out.t = Number.isFinite(e.t) ? e.t : null;
+    list.push(out);
+  }
+  if (!list.length) return null;
+  const pos = Number.isInteger(raw.pos) ? Math.min(list.length - 1, Math.max(0, raw.pos)) : list.length - 1;
+  return capHistory(field, { ...raw, pos, list });
+}
+
+/**
+ * D54: the version an undo / redo / restore of a song's history would bring back (remote-host holds a remote's one on
+ * the playing song as it holds a chart write, D52), or undefined when the op does nothing. Pure.
+ * @param {object} song
+ * @param {'chart'|'notes'} field
+ * @param {'undo'|'redo'|'restore'} op
+ * @param {number} [n] restore: the version's index in the list
+ * @returns {{value:*, pos:number}|undefined}
+ */
+export function historyTarget(song, field, op, n) {
+  const c = HISTORIES[field];
+  const h = c && isObj(song) ? song[c.key] : null;
+  if (!isObj(h) || !Array.isArray(h.list) || !h.list.length) return undefined;
+  const pos = op === 'undo' ? h.pos - 1 : op === 'redo' ? h.pos + 1 : op === 'restore' ? n : NaN;
+  if (!Number.isInteger(pos) || pos < 0 || pos >= h.list.length || (op === 'restore' && pos === h.pos)) {
+    return undefined;
+  }
+  return { value: clone(h.list[pos][field]), pos };
+}
+
 /** v11-metronome: settings.midiClockOut (optional, absent = off) is a Web MIDI output name; ids change on re-plug. */
 export const MIDI_CLOCK_NAME_MAX = 120;
 /**
@@ -857,6 +951,13 @@ export function normalizeSong(raw, id, { legacy = false } = {}) {
     const chart = normalizeChart(out.chart);
     if (chart) out.chart = chart;
     else delete out.chart;
+  }
+  // D54: optional, absent until the first chart / notes edit; an unusable one is dropped (idempotent)
+  for (const [field, c] of Object.entries(HISTORIES)) {
+    if (!hasOwn(out, c.key)) continue;
+    const hist = normalizeHistory(out[c.key], field);
+    if (hist) out[c.key] = hist;
+    else delete out[c.key];
   }
   return out;
 }
@@ -1746,6 +1847,72 @@ export function createStore(opts = {}) {
     changed(paths);
     return true;
   }
+  // ---- D54: chart / notes history (normalizeHistory). Who wrote: withAuthor()'s name (a remote's, remote-host), else
+  // null = this Mac. An undo / redo writes a version back with put() (moveHistory), so set() never records it again.
+  let author = null;
+  /**
+   * Record `after` (the song's new chart / notes) in its history; the first time, `before` too (the version from
+   * before the history began). A notes edit by the same author within NOTES_MERGE_MS replaces the newest version.
+   * @returns {string|null} the history's path when it changed
+   */
+  function recordHistory(id, field, before, after) {
+    const c = HISTORIES[field];
+    const song = state.songs[id];
+    if (!song) return null;
+    const t = now();
+    const h = isObj(song[c.key]) ? { ...song[c.key], list: song[c.key].list.map((e) => ({ ...e })) }
+      : { pos: -1, list: [] };
+    const entry = (val, by, at) => ({ [field]: historyValue(field, val) ?? (field === 'chart' ? null : ''), by,
+      t: at });
+    if (!h.list.length) {
+      const had = field === 'chart' ? before !== undefined && before !== null : typeof before === 'string' && before;
+      if (had) h.list.push(entry(before, null, null));
+    }
+    const last = h.list[h.list.length - 1];
+    if (c.merge && last && h.pos === h.list.length - 1 && last.by === author && Number.isFinite(last.t)
+      && t - last.t < c.merge) {
+      h.list[h.list.length - 1] = entry(after, author, t);
+    } else {
+      h.list.push(entry(after, author, t));
+    }
+    h.pos = h.list.length - 1;
+    return put(['songs', id, c.key], capHistory(field, h));
+  }
+  /** D54: chartHistory / notesHistory (the API's). */
+  function historyOp(id, field, op, n) {
+    if (typeof id !== 'string' || !hasOwn(state.songs, id)) {
+      return { ok: false, code: 'no-song', error: 'That song is no longer in the library.' };
+    }
+    if (!['undo', 'redo', 'restore'].includes(op)) return { ok: false, code: 'invalid', error: 'Unknown step.' };
+    const song = state.songs[id];
+    const target = historyTarget(song, field, op, n);
+    if (!target) {
+      return { ok: false, code: 'invalid', error: op === 'undo' ? 'Nothing earlier to go back to.'
+        : op === 'redo' ? 'Nothing later to go forward to.' : 'That version is not in the history.' };
+    }
+    if (field === 'chart' && target.value) {
+      const full = restoreCapRefusal(chartLibrarySize(id, target.value),
+        `The chart for “${song.name}” was not changed`);
+      if (full) return { ok: false, code: 'too-large', error: full };
+    }
+    if (op === 'restore') { // a new version (recorded by set())
+      const ok = field === 'chart' ? api.set(`songs.${id}.chart`, target.value)
+        : api.set(`songs.${id}.notes`, target.value);
+      return { ok: true, changed: ok, pos: state.songs[id][HISTORIES[field].key].pos };
+    }
+    changed(moveHistory(id, field, target.pos));
+    return { ok: true, changed: true, pos: target.pos };
+  }
+  /** D54: an undo / redo: the song shows version `pos` again (no new version). @returns {string[]} the paths */
+  function moveHistory(id, field, pos) {
+    const c = HISTORIES[field];
+    const h = state.songs[id][c.key];
+    const value = h.list[pos][field];
+    const paths = [put(['songs', id, field], field === 'chart' ? (value === null ? undefined : value) : value)];
+    paths.push(put(['songs', id, c.key], { ...h, pos }));
+    return paths;
+  }
+
   const put = (segs, value) => {
     const sid = segs[0] === 'songs' && typeof segs[1] === 'string' ? segs[1] : null;
     if (sid) noteLayout(sid); // D23: the layout before the write (a Revert snapshot may be this one)
@@ -1986,6 +2153,13 @@ export function createStore(opts = {}) {
         // CAP: past the restore cap a raw write is refused (setChart checks first and says so)
         if (!chart || chartLibrarySize(id, chart) > LIBRARY_RESTORE_MAX_CHARS) return null;
         return { segs, value: chart };
+      }
+      // D54: a history is written whole and cleaned (store.set records versions itself; this is a restore / import)
+      if (field === 'chartHistory' || field === 'notesHistory') {
+        if (rest.length) return null;
+        if (value === null || value === undefined) return { segs, value: undefined };
+        const hist = normalizeHistory(value, field === 'chartHistory' ? 'chart' : 'notes');
+        return hist ? { segs, value: hist } : null;
       }
       if (rest.length) return { segs, value: clone(value) }; // unknown nested fields
       switch (field) {
@@ -2662,6 +2836,11 @@ export function createStore(opts = {}) {
       }
       if (pcOn) paths.push(put(['settings', 'programChangeAction'], PC_ACTION_DEFAULT));
       if (v.segs[0] === 'settings' && DEVICE_BLOCK_SETTINGS.includes(v.segs[1])) noteDeviceWrites(prev, state); // DS1
+      // D54: a song's chart / notes written: the new version goes in its history (in the same change)
+      if (v.segs.length === 3 && v.segs[0] === 'songs' && HISTORIES[v.segs[2]]) {
+        const hp = recordHistory(v.segs[1], v.segs[2], getIn(prev, v.segs), v.value);
+        if (hp) paths.push(hp);
+      }
       changed(paths);
       if (re) emitSlotMap(sid, re.order);
       return true;
@@ -3242,6 +3421,46 @@ export function createStore(opts = {}) {
       const full = restoreCapRefusal(chartLibrarySize(id, n), what);
       if (full) return { ok: false, code: 'too-large', error: full };
       return { ok: true, changed: api.set(`songs.${id}.chart`, n) };
+    },
+
+    /**
+     * D54: step through a song's chart history: 'undo' / 'redo' show the version before / after the one shown (no new
+     * version: a later save is appended, so the ones undone stay); 'restore' makes version `n` the newest (a new
+     * version: nothing is lost). Under withAuthor() a restore is that device's. The library cap applies as setChart's.
+     * @param {string} id song id
+     * @param {'undo'|'redo'|'restore'} op
+     * @param {number} [n] restore: the version's index in chartHistory.list (oldest first)
+     * @returns {{ok:true, changed:boolean, pos:number} | {ok:false, error:string, code:string}}
+     */
+    chartHistory(id, op, n) {
+      return historyOp(id, 'chart', op, n);
+    },
+    /**
+     * D54: the same for a song's notes (notesHistory).
+     * @param {string} id
+     * @param {'undo'|'redo'|'restore'} op
+     * @param {number} [n]
+     * @returns {{ok:true, changed:boolean, pos:number} | {ok:false, error:string, code:string}}
+     */
+    notesHistory(id, op, n) {
+      return historyOp(id, 'notes', op, n);
+    },
+    /**
+     * D54: run `fn` with `name` as the author of the chart / notes versions it records (remote-host: the device that
+     * sent the write); outside it they are this Mac's (null).
+     * @template T
+     * @param {string|null} name
+     * @param {() => T} fn
+     * @returns {T}
+     */
+    withAuthor(name, fn) {
+      const was = author;
+      author = typeof name === 'string' && name.trim() ? name.trim().slice(0, HISTORY_BY_MAX) : null;
+      try {
+        return fn();
+      } finally {
+        author = was;
+      }
     },
 
     // ---- factory / import / export
