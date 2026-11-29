@@ -48,6 +48,10 @@ constexpr double kMaxGapMs = kSanitized ? 250.0 : 50.0;
  *  next to other builds: 51 ms seen once at load 4) needs more slack; still far below one organ build (60-70 ms each,
  *  ~0.6-1.6 s for these songs before CORE3). The bound runtime_preload uses. */
 constexpr double kLongGapMs = kSanitized ? 250.0 : 100.0;
+/** An answer time (post → reply), not a tick gap: a reply waits for the next 30 Hz tick (33 ms), so 50 ms left
+ *  ~17 ms for a macos-15 runner (591775f's run: line 332 failed there after KBD2). These checks guard against an
+ *  inline build (≥ 600 ms for these songs), so kLongGapMs keeps them 6 x below that. */
+constexpr double kAnswerMs = kLongGapMs;
 
 /** An idle box: the loop's own largest gap is one 30 Hz tick (33 ms) plus scheduling jitter (37 ms on this box). */
 constexpr double kIdleLoopMs = 40;
@@ -329,7 +333,7 @@ TEST_SUITE("core3") {
     const double prepMs = ms(t0, Clock::now());
     REQUIRE(Rt::tokenOf(pr) > 0);
     MESSAGE("prepare of the prebuilt neighbour answered after " << prepMs << " ms");
-    CHECK(prepMs < kMaxGapMs);  // nothing left to build (10 organs take ~0.7 s)
+    CHECK(prepMs < kAnswerMs);  // nothing left to build (10 organs take ~0.7 s)
     CHECK(contains(rt.call("\"op\":\"commit\",\"token\":" + std::to_string(Rt::tokenOf(pr))), "\"committed\":true"));
     CHECK(rt.stat("prebuildHits") - hits0 == 10);
     CHECK(rt.stat("buildsAtCommit") == commit0);
@@ -365,8 +369,8 @@ TEST_SUITE("core3") {
     REQUIRE(Rt::tokenOf(ra.second) > Rt::tokenOf(rb.second));
     MESSAGE("superseded B answered " << ms(t1, rb.first) << " ms, prebuilt A " << ms(t1, ra.first)
                                      << " ms after A's prepare");
-    CHECK(ms(t1, rb.first) < kMaxGapMs);
-    CHECK(ms(t1, ra.first) < kMaxGapMs);
+    CHECK(ms(t1, rb.first) < kAnswerMs);
+    CHECK(ms(t1, ra.first) < kAnswerMs);
     CHECK(rt.replyIndex(pb) < rt.replyIndex(pa));
     CHECK(contains(rt.call("\"op\":\"commit\",\"token\":" + std::to_string(Rt::tokenOf(rb.second))), "\"ok\":false"));
     CHECK(contains(rt.call("\"op\":\"commit\",\"token\":" + std::to_string(Rt::tokenOf(ra.second))),
@@ -410,7 +414,7 @@ TEST_SUITE("core3") {
     REQUIRE(cOpen);
     MESSAGE("C answered " << ms(tD, rc.first) << " ms after D's prepare was posted (" << ms(t3, rc.first)
                           << " ms after its own)");
-    CHECK(ms(tD, rc.first) < kMaxGapMs);  // before CORE3: after C's inline build, 0.6 s on this box
+    CHECK(ms(tD, rc.first) < kAnswerMs);  // before CORE3: after C's inline build, 0.6 s on this box
     MESSAGE("D (newest) built after " << ms(tD, rd.first) << " ms; C's units done then: " << rt.stat("prebuiltDone")
                                       << " of 10");
     // C's 10 units (built, building, or queued in the prebuild lane) are kept for a switch back. That D never waits
@@ -543,7 +547,7 @@ TEST_SUITE("core3") {
     REQUIRE(cOpen);
     REQUIRE(Rt::tokenOf(rc.second) > 0);
     MESSAGE("older prepare answered " << ms(tD, rc.first) << " ms after the newer one (no id) was posted");
-    CHECK(ms(tD, rc.first) < kMaxGapMs);  // before: never (its build callback died with the superseded plan)
+    CHECK(ms(tD, rc.first) < kAnswerMs);  // before: never (its build callback died with the superseded plan)
     rt.switchTo(lightSong());
   }
 
