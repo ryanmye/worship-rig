@@ -277,3 +277,47 @@ test('every store method is classified: read, forwarded helper, refused or set (
   for (const k of fns) assert.equal(typeof r.store[k], 'function', k);
   for (const k of READ_METHODS) assert.ok(!REFUSED_METHODS.includes(k) && !(k in HELPERS), k);
 });
+
+test('D52 page 2 follow-up: a resync (the Mac\'s cached snapshot + the patches since) replays no song change; the '
+  + 'song moves once, to a newer one', async () => {
+  const mac = macStore();
+  const ids = mac.songsInOrder().map((x) => x.id);
+  assert.ok(ids.length >= 4);
+  const r = remote();
+  const cached = snapOf(mac, 10); // the Mac's snapshot cache: song 0 current
+  r.store.applySnap(cached);
+  const nav = (i) => ({ t: 'patch', by: 'mac', cause: null, set: [['settings.currentSongId', ids[i]]], del: [] });
+  const ring = [];
+  for (let i = 1; i <= 3; i++) { // the Mac moves song 0 → 1 → 2 → 3 (and edits a name on the way)
+    const p = { ...nav(i), seq: 10 + i };
+    if (i === 2) p.set.push([`songs.${ids[0]}.name`, 'Renamed']);
+    ring.push(p);
+    assert.equal(r.store.applyPatch(p), 'ok');
+  }
+  assert.equal(r.store.get().settings.currentSongId, ids[3]);
+  await tick();
+  // a refused op asks for a resync; the server answers with the cached snapshot (seq 10) and the ring (11..13), then
+  // one newer song change (14)
+  const seen = [];
+  r.store.subscribe((st) => seen.push(st.settings.currentSongId));
+  r.store.resync();
+  assert.deepEqual(r.sent.at(-1).msg, { t: 'get', what: 'snapshot' });
+  assert.equal(r.store.applySnap(cached), true);
+  await tick(); // each frame is its own task on the page: the views hear each step
+  for (const p of ring) {
+    assert.equal(r.store.applyPatch(p), 'ok');
+    await tick();
+  }
+  assert.ok(seen.length > 0);
+  assert.ok(seen.every((s) => s === ids[3]), `no song change replayed: ${seen.join(',')}`);
+  assert.equal(r.store.getSong(ids[0]).name, 'Renamed', 'the other edits in the catch-up still land');
+  assert.equal(r.store.applyPatch({ ...nav(1), seq: 14 }), 'ok'); // past the mirror's seq: a real song change
+  await tick();
+  assert.equal(r.store.get().settings.currentSongId, ids[1]);
+  assert.equal(seen.at(-1), ids[1]);
+  // a base that is not a resync's (a new hello) applies its nav as before
+  const fresh = snapOf(mac, 3);
+  fresh.lib.settings.currentSongId = ids[2];
+  r.store.applySnap(fresh);
+  assert.equal(r.store.get().settings.currentSongId, ids[2]);
+});

@@ -517,7 +517,8 @@ std::string Server::infoJson() {
       return "{\"device\":" + quote(p.device) + ",\"name\":" + quote(p.name) + ",\"address\":" + quote(p.address)
              + ",\"check\":" + std::to_string(p.check) + ",\"sec\":" + std::to_string((p.msLeft + 999) / 1000)
              + ",\"scope\":\"" + v2::scopeName(p.want) + "\",\"picks\":[" + std::to_string(p.picks[0]) + ","
-             + std::to_string(p.picks[1]) + "," + std::to_string(p.picks[2]) + "]}";
+             + std::to_string(p.picks[1]) + "," + std::to_string(p.picks[2]) + "],\"macLimited\":"
+             + (p.macLimited ? "true" : "false") + "}";
     };
     // D52: the "Phones can approve" switch and the last phone approval (Settings toasts "Allowed by …" when n moves)
     j += std::string(",\"phonesCanApprove\":") + (phonesApprove_.load() ? "true" : "false")
@@ -613,13 +614,22 @@ void Server::loopOnce() {
         expired = registry_.expire();
         // round 5 N5-4: a trusted device idle past trustedIdleMs is control again; its sockets hear it at once.
         // REVIEW-7 S7-2: with it, the devices it allowed from its phone
+        std::map<std::string, std::string> approverOf;  // D52 page 2: lastRevocation names the approver
+        registry_.forEach([&](v2::Device &d) {
+          if (!d.approvedBy.empty()) approverOf[d.id] = d.approvedBy;
+        });
         std::vector<std::string> cascaded;
         for (const std::string &id : registry_.dropIdleTrust(&cascaded)) {
           const bool adm = std::find(cascaded.begin(), cascaded.end(), id) != cascaded.end();
           batch.push_back({OutItem::Tier, id, tierMsg(v2::Tier::Control, adm ? "approver-ended" : "expired"), 0,
                            v2::Tier::Control, {}});
         }
-        noteRevocation("approver-ended", cascaded);
+        std::map<std::string, std::vector<std::string>> byApprover;
+        for (const std::string &id : cascaded) byApprover[approverOf[id]].push_back(id);
+        for (const auto &[by, ids] : byApprover) {
+          const v2::Device *a = registry_.byId(by);
+          noteRevocation("approver-ended", ids, by, a ? a->name : std::string());
+        }
         v2TierNotices();  // REVIEW-7 S7-1: remote-host drops a lowered or gone author's held charts
       }
       for (const std::string &id : expired) {
@@ -1692,9 +1702,13 @@ void Server::setPhonesCanApprove(bool on) {
   notifyInfo();
 }
 
-void Server::noteRevocation(const std::string &reason, const std::vector<std::string> &ids) {
+void Server::noteRevocation(const std::string &reason, const std::vector<std::string> &ids, const std::string &by,
+                            const std::string &byName) {
   if (ids.empty()) return;
-  std::string j = "{\"n\":" + std::to_string(++revocationSeq_) + ",\"reason\":" + quote(reason) + ",\"devices\":[";
+  // D52 page 2: by / byName name the approver whose drop cascaded, so the Mac's toast names the phone exactly
+  std::string j = "{\"n\":" + std::to_string(++revocationSeq_) + ",\"reason\":" + quote(reason)
+                  + ",\"by\":" + (by.empty() ? std::string("null") : quote(by))
+                  + ",\"byName\":" + (by.empty() ? std::string("null") : quote(byName)) + ",\"devices\":[";
   for (std::size_t i = 0; i < ids.size(); ++i) {
     const v2::Device *d = registry_.byId(ids[i]);
     j += std::string(i ? "," : "") + "{\"id\":" + quote(ids[i]) + ",\"name\":" + (d ? quote(d->name) : "null") + "}";
@@ -1702,12 +1716,16 @@ void Server::noteRevocation(const std::string &reason, const std::vector<std::st
   lastRevocation_ = j + "]}";
 }
 
-void Server::dropApprovedBy(const std::string &approver) {
+void Server::dropApprovedBy(const std::string &approver, const std::string &approverName) {
+  std::string name = approverName;
+  if (name.empty()) {
+    if (const v2::Device *a = registry_.byId(approver)) name = a->name;
+  }
   const std::vector<std::string> ids = registry_.dropApprovedBy(approver);
   for (const std::string &id : ids) {
     outbox_.push_back({OutItem::Tier, id, tierMsg(v2::Tier::Control, "approver-ended"), 0, v2::Tier::Control, {}});
   }
-  noteRevocation("approver-ended", ids);
+  noteRevocation("approver-ended", ids, approver, name);
 }
 
 void Server::v2TierNotices() {
@@ -1763,6 +1781,8 @@ bool Server::removeDevice(const std::string &device) {
   bool ok;
   {
     std::lock_guard<std::mutex> g(mu_);
+    const v2::Device *gone = registry_.byId(device);
+    const std::string goneName = gone ? gone->name : std::string();  // (for lastRevocation's byName)
     const std::string tok = registry_.remove(device);
     ok = !tok.empty();
     if (ok) {
@@ -1770,7 +1790,7 @@ bool Server::removeDevice(const std::string &device) {
       noteEnded(tok, "removed");  // busv2-review S5: the token sweep sends bye "removed", then closes 4001
       purgePending(device);     // S6: nothing it sent runs after this
       svc_.noteRemove();        // Ryan 2026-11-29: two Removes in a row close the window until New code
-      dropApprovedBy(device);   // D52: a removed (stolen?) phone's admissions drop to control
+      dropApprovedBy(device, goneName);  // D52: a removed (stolen?) phone's admissions drop to control
     }
   }
   if (ok) {
@@ -1789,9 +1809,10 @@ bool Server::removePairing(const std::string &pairingId) {
     if (ok) {
       if (const v2::Device *d = registry_.byToken(tok)) {  // it said hello meanwhile: the device goes too
         const std::string id = d->id;
+        const std::string name = d->name;
         registry_.remove(id);
         purgePending(id);
-        dropApprovedBy(id);  // D52
+        dropApprovedBy(id, name);  // D52
       }
       noteEnded(tok, "removed");  // S5: the sweep tells a v2 socket why; a v1 socket gets 4001 as before
       svc_.noteRemove();          // Ryan 2026-11-29: counts with removeDevice (kRemovesToClose in a row)
@@ -2256,8 +2277,10 @@ void Server::v2PushRequests() {
         // never the check itself: which of the three it is stays with the requesting device's screen
         list += std::string(i ? "," : "") + "{\"device\":" + quote(p.device) + ",\"name\":" + quote(p.name)
                 + ",\"address\":" + quote(p.address) + ",\"scope\":\"" + v2::scopeName(p.want) + "\",\"picks\":["
-                + picks + "],\"sec\":" + std::to_string((p.msLeft + 999) / 1000) + "}";
-        key += p.device + ":" + picks + ":" + v2::scopeName(p.want) + ";";
+                + picks + "],\"sec\":" + std::to_string((p.msLeft + 999) / 1000)
+                // D52 page 2: the Mac's "Charts & notes only" cap up front (a full grant would be not-allowed)
+                + ",\"macLimited\":" + (p.macLimited ? "true" : "false") + "}";
+        key += p.device + ":" + picks + ":" + v2::scopeName(p.want) + (p.macLimited ? ":m" : "") + ";";
       }
       list += "]";
     }

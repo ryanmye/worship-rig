@@ -204,6 +204,7 @@ struct Pending {
   std::int64_t msLeft = 0;
   Tier want = Tier::Trusted;  // D52: the scope asked for
   int picks[3] = {0, 0, 0};   // D52: what an approving phone is shown
+  bool macLimited = false;    // REVIEW-7 N7-2: the Mac limited it to Charts & notes (a phone can't grant full)
 };
 
 /** D52: how an Allow decision came out (Registry::decide). */

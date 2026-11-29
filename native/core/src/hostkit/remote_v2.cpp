@@ -690,7 +690,7 @@ std::vector<Pending> Registry::pendingAll() const {
   for (const Device &d : devices_) {
     if (d.pending(t)) {
       out.push_back(Pending{d.id, d.name, d.bindKey, d.check, d.pendingUntil - t, d.want,
-                            {d.picks[0], d.picks[1], d.picks[2]}});
+                            {d.picks[0], d.picks[1], d.picks[2]}, d.macLimited});
     }
   }
   std::stable_sort(out.begin(), out.end(), [](const Pending &a, const Pending &b) { return a.msLeft < b.msLeft; });

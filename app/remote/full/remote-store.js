@@ -169,6 +169,12 @@ export function createRemoteStore(o) {
   // round 5 S5-2: an edit (or a resync) failed 'offline' / 'timeout': the Mac may or may not have it, and a catch-up
   // from `have` would not say. The next hello asks for a whole base (main.js: have → null); a live socket resyncs.
   let needsBase = false;
+  // D52 page 2 follow-up: a resync's base is the Mac's cached snapshot, older than this mirror, followed by the
+  // patches since; applied as they come, its nav replayed every song change since (song1 → song2 → … → now), and a
+  // song-tied dialog closed. A resync keeps this mirror's nav (the Mac's as of `seq`: nav is only ever written by
+  // patches) through the base and the patches up to that seq, so the song changes at most once, to a newer one.
+  let resyncFrom = null; // {seq, nav} while a resync's base is awaited
+  let navHoldUntil = null; // the seq up to which incoming nav is already this mirror's
   const lost = (err) => err === 'offline' || err === 'timeout';
 
   // ---- this device's own settings (R13)
@@ -443,6 +449,10 @@ export function createRemoteStore(o) {
   function resync() {
     if (resyncing) return;
     resyncing = true;
+    if (seq !== null && !needsBase) {
+      const cur = mirror.get().settings;
+      resyncFrom = { seq, nav: Object.fromEntries(NAV_SETTINGS.map((k) => [k, clone(cur[k] ?? null)])) };
+    }
     o.request({ t: 'get', what: 'snapshot' }).then((ack) => {
       resyncing = false;
       if (ack && lost(ack.error)) needsBase = true; // round 5 S5-2: the next welcome asks for a whole base
@@ -574,7 +584,13 @@ export function createRemoteStore(o) {
     for (const [, e] of out) if (e.timer !== null) timers.clearTimeout(e.timer);
     out.clear();
     inflight.clear();
-    const lib = snap.lib;
+    // a resync's base older than this mirror: keep the nav it already has (see resyncFrom)
+    const r = resyncFrom;
+    resyncFrom = null;
+    const keepNav = !!(r && seq !== null && snap.seq <= r.seq && !needsBase);
+    navHoldUntil = keepNav ? r.seq : null;
+    const libSettings = isObj(snap.lib.settings) ? snap.lib.settings : {};
+    const lib = keepNav ? { ...snap.lib, settings: { ...libSettings, ...r.nav } } : snap.lib;
     mem.setItem(STORAGE_KEY, JSON.stringify(lib));
     mirror.reload();
     const st = mirror.get();
@@ -601,6 +617,10 @@ export function createRemoteStore(o) {
     if (p.seq <= seq) return 'stale';
     if (p.seq !== seq + 1) return 'gap';
     seq = p.seq;
+    // a resync's catch-up up to the seq this mirror had: its nav is already here (no song change replayed)
+    const holdNav = navHoldUntil !== null && p.seq <= navHoldUntil;
+    if (navHoldUntil !== null && p.seq >= navHoldUntil) navHoldUntil = null;
+    const navPath = (path) => holdNav && path.startsWith('settings.') && NAV_SETTINGS.includes(path.split('.')[1]);
     const sets = [];
     for (const e of Array.isArray(p.set) ? p.set : []) {
       if (!Array.isArray(e) || typeof e[0] !== 'string') continue;
@@ -608,8 +628,11 @@ export function createRemoteStore(o) {
       if (path === 'settings' && isObj(v)) { // a whole settings write: ours stay ours (R13)
         const cur = mirror.get().settings;
         const merged = { ...v };
-        for (const k of Object.keys(cur)) if (ownSetting(k)) merged[k] = cur[k];
+        const keepHere = (k) => ownSetting(k) || (holdNav && NAV_SETTINGS.includes(k));
+        for (const k of Object.keys(cur)) if (keepHere(k)) merged[k] = cur[k];
         sets.push([path, merged]);
+      } else if (navPath(path)) {
+        continue;
       } else if (!(path.startsWith('settings.') && ownSetting(path.split('.')[1]))) sets.push([path, v]);
     }
     const dels = (Array.isArray(p.del) ? p.del : []).filter((x) => typeof x === 'string');

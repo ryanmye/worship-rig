@@ -12853,3 +12853,28 @@ self-test's D52 step and MAC_CHECK (no Swift API change).
   PASS; fixtures clean; `node --test test/unit/remote/*.test.mjs test/unit/native-shell/*.test.mjs
   test/unit/selftest/*.test.mjs` 275. Logs: /home/claude/scratch/remote/gates-bf06802-*.log, d52mac2-bf06802-*.log, d52mac2b-affected.log,
   d52mac2b-ui-v6.log.
+
+## Full remote: D52 core follow-ups (requests macLimited, lastRevocation by, resync without song replays)
+
+- **`{"t":"requests"}` entries gain `"macLimited"`** (additive; `v2::Pending::macLimited`). The approvals card can
+  show "Mac allowed Charts & notes only" before the phone tries a full grant, which stays `not-allowed`. Info
+  `requests[]` cards carry it too. The list is re-sent when it changes.
+- **Info `lastRevocation` gains `"by"` and `"byName"`** (additive). For `approver-ended` they name the approver whose
+  drop cascaded:
+  - On a Remove, the removed phone's name is taken before it leaves the registry.
+  - On an idle or 24 h drop there is one record per approver.
+  - For `approvals-off` (the Mac's switch) both are null.
+- **RemoteStore resync** (`app/remote/full/remote-store.js`):
+  - The problem: a refused op resyncs with `get snapshot`, and the Mac answers with its cached snapshot, older than
+    the mirror, plus the patches since. Applied frame by frame, its nav replayed every song change since (song1 →
+    song2 → … → now), so a song-tied dialog closed.
+  - The fix: a resync remembers the mirror's nav (`settings.currentSongId`, `setlistIndex`, `currentSetlistId`,
+    `setlistGap`: the Mac's as of the mirror's seq, since nav is only ever written by patches). It reloads the base
+    with that nav, and skips nav in the catch-up patches up to that seq. The song moves at most once, to a newer one.
+  - The other edits in the catch-up still land.
+  - A base that is not a resync's (a hello), or a snapshot newer than the mirror, applies its nav as before.
+- **Tests:**
+  - ctests `hostkit-remote-d52-core2`: the list's and info's `macLimited`, and by / byName for a Remove and for the
+    switch. The S7-2 idle test also checks `by`.
+  - full-store "D52 page 2 follow-up: a resync … replays no song change". It fails on the old code with
+    `song0,1,2,3` seen.

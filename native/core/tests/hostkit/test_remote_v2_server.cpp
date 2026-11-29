@@ -2677,8 +2677,8 @@ TEST_SUITE("hostkit-remote-review7") {
     CHECK(tierNow(f, aid) == "control");
     CHECK(tierNow(f, xid) == "control");  // before: still "trusted" until the shared 24 h
     CHECK(!x.waitFor(R"({"t":"tier","tier":"control","reason":"approver-ended"})", 2000, &at).empty());
-    CHECK(f.server.infoJson().find("\"reason\":\"approver-ended\",\"devices\":[{\"id\":\"" + xid + "\"")
-          != std::string::npos);
+    CHECK(f.server.infoJson().find("\"reason\":\"approver-ended\",\"by\":\"" + aid + "\"") != std::string::npos);
+    CHECK(f.server.infoJson().find("\"devices\":[{\"id\":\"" + xid + "\"") != std::string::npos);
     // the switch: Ryan's phone (allowed again at the Mac) admits x again; Phones can approve off ends it
     a.send(R"({"t":"ping"})");
     a.pump(20);
@@ -2780,5 +2780,65 @@ TEST_SUITE("hostkit-remote-review7") {
     REQUIRE(f.server.removeDevice(xid));
     const auto m = f.pageWait("{\"t\":\"tier\",\"device\":\"" + xid + "\",\"tier\":null}", 2000, &at);
     CHECK(m.first == "{\"device\":null}");  // a server notice
+  }
+}
+
+// ---- D52 page 2 follow-up: the phones' request list says when the Mac capped a device at Charts & notes
+TEST_SUITE("hostkit-remote-d52-core2") {
+  TEST_CASE("requests list: macLimited on each entry (false, then true after the Mac's 'Charts & notes only')") {
+    V2Fixture f(true, relaxed());
+    Ws a(f.port(), f.token());
+    liveDevice(f, a);
+    makeTrusted(f, a, deviceOf(a));
+    Ws x(f.port(), f.token());
+    liveDevice(f, x);
+    const std::string xid = deviceOf(x);
+    std::size_t at = 0;
+    int check = requestScope(x, "full");
+    std::string l = a.waitFor("\"device\":\"" + xid + "\"", 2000, &at);
+    REQUIRE(!l.empty());
+    CHECK(l.find("\"macLimited\":false}") != std::string::npos);
+    REQUIRE(f.server.allowDeviceAs(xid, check, v2::Tier::Charts));  // Ryan at the Mac: "Charts & notes only"
+    check = requestScope(x, "full");  // the guest asks for full again
+    l = a.waitFor("\"device\":\"" + xid + "\"", 2000, &at);
+    REQUIRE(!l.empty());
+    CHECK(l.find("\"macLimited\":true}") != std::string::npos);
+    const std::string info = f.server.infoJson();  // Settings' request cards carry it too
+    const auto rq = info.find("\"requests\":[");
+    REQUIRE(rq != std::string::npos);
+    CHECK(info.find("\"macLimited\":true}", rq) != std::string::npos);
+    // a phone's full grant is refused, as the cap says
+    a.send(allowMsg("m1", xid, check));
+    CHECK(ackOf(a, "m1").find("\"error\":\"not-allowed\"") != std::string::npos);
+  }
+}
+
+
+TEST_SUITE("hostkit-remote-d52-core2") {
+  TEST_CASE("lastRevocation names the approver whose drop cascaded (by / byName); the Mac's switch is by null") {
+    V2Fixture f(true, relaxed());
+    Ws a(f.port(), f.token());
+    liveDevice(f, a, R"(,"name":"Ryan's iPhone")");
+    const std::string aid = deviceOf(a);
+    makeTrusted(f, a, aid);
+    Ws x(f.port(), f.token());
+    liveDevice(f, x);
+    const std::string xid = deviceOf(x);
+    a.send(allowMsg("a1", xid, requestScope(x, "charts")));
+    REQUIRE(ackOf(a, "a1").find("\"ok\":true") != std::string::npos);
+    // the switch: the Mac's, so no approver
+    f.server.setPhonesCanApprove(false);
+    std::string info = f.server.infoJson();
+    CHECK(info.find("\"lastRevocation\":{\"n\":1,\"reason\":\"approvals-off\",\"by\":null,\"byName\":null,")
+          != std::string::npos);
+    f.server.setPhonesCanApprove(true);
+    a.send(allowMsg("a2", xid, requestScope(x, "charts")));
+    REQUIRE(ackOf(a, "a2").find("\"ok\":true") != std::string::npos);
+    // Remove the approving phone: its name, though it is gone from the registry
+    REQUIRE(f.server.removeDevice(aid));
+    info = f.server.infoJson();
+    CHECK(info.find("\"lastRevocation\":{\"n\":2,\"reason\":\"approver-ended\",\"by\":\"" + aid
+                    + "\",\"byName\":\"Ryan's iPhone\",\"devices\":[{\"id\":\"" + xid + "\"")
+          != std::string::npos);
   }
 }
