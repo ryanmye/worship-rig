@@ -12445,7 +12445,7 @@ copied. `assumes` is the keyboard's own touch setting the poster named, or null 
 
 | id | curve (Pianoteq text) | source (forum.modartt.com/viewtopic.php?…) | the keyboard's own setting |
 |---|---|---|---|
-| roland-fp10 | [0, 15, 30, 50, 70, 90, 127; 0, 27, 47, 62, 75, 90, 127] | YvesTh, 2021-07-15, id=6745 (posted as (x, y) pairs) | Key Touch Medium ("the medium velocity curve setting of the fp10") |
+| roland-fp10 | [0, 15, 30, 50, 70, 90, 127; 0, 27, 47, 62, 75, 90, 127] | YvesTh, 2021-07-15, id=6745 (posted as (x, y) pairs) | Key Touch Medium (named in the post) |
 | roland-fp10-b | [0, 1, 18, 32, 50, 108, 127; 0, 0, 30, 57, 84, 127, 127] | Canon_D, 2022-09-15, id=9765 | not stated |
 | roland-fp30 | [0, 5, 7, 10, 14, 18, 24, 32, 127; 0, 5, 10, 21, 33, 41, 47, 56, 127] | Awfa, 2021-11-14, id=6745 | Key Touch Medium (the poster's next post); Pianoteq Dynamics 50 dB |
 | yamaha-p45 | [0, 18, 108, 127; 0, 0, 127, 127] | Jolivier, 2025-02-21, id=4527 | Touch Medium |
@@ -12457,14 +12457,14 @@ copied. `assumes` is the keyboard's own touch setting the poster named, or null 
 | casio-pxs3000 | [0, 38, 72, 103, 127; 0, 23, 53, 85, 127] | kybdsammer, 2021-11-01, id=6631 | not stated |
 | casio-pxs5000 | [1, 25, 127; 1, 35, 127] | sigasa, 2023-10-31, pid=993458 | default touch (Medium) |
 | casio-pxs7000 | [0, 10, 127; 0, 30, 127] | sigasa, 2025-08-02, id=12524 | Touch Heavy 2 |
-| arturia-keylab88mk2 | [0, 14, 27, 37, 52, 72, 98, 113, 127; 1, 8, 24, 41, 65, 85, 106, 118, 127] | decredis, 2019-10-29, id=6899 (his "preferred" one) | not stated |
+| arturia-keylab88mk2 | [0, 14, 27, 37, 52, 72, 98, 113, 127; 1, 8, 24, 41, 65, 85, 106, 118, 127] | decredis, 2019-10-29, id=6899 (the first of his two; the second only changes the first point) | not stated |
 
 Searched, no public numeric curve, so no entry (D51: "a model with no public curve gets none"): Roland FP-30X
 (id=12268: preset names only), FP-90 / FP-90X (id=6889), RD-88, RD-2000 (id=11566 holds a 13-point RD-700NX curve:
 another model and over the 12-point limit), A-88 (id=3396); Yamaha P-125 (id=6980: an image only), P-225; Kawai ES120
 (id=11079), ES920; Casio PX-S1000, PX-S3100, CDP-S; Korg B2 (id=7796; id=13164 has anchor points only), SV; M-Audio
 Keystation 49 / 61 / 88 (id=3318: Pianoteq preset names only); Nord (id=2155); NI Kontrol S88 (id=11184 reuses the
-KeyLab curve, "not sure if the keybed is exactly the same"). pianoteq.com/velocity_curves could not be fetched here.
+KeyLab curve and isn't sure the keybed is the same). pianoteq.com/velocity_curves could not be fetched here.
 
 **Matching** (`matchKeyboard(name, manufacturer)`): a model token (`FP-?10`, `P-?45(B)`, `ES-?110`, `PX-?S3000`,
 `KeyLab 88 Mk(II|2)`, …) not inside a longer word or number, in the port name → `{kind:'model'}`; a brand (name or
@@ -12516,3 +12516,15 @@ ui-v6-edit purity lists allow the one new module (`shared/keyboard-models.js`).
 
 **Needs Ryan's FP-10** (MAC_CHECK step 4 item 23, TOUCH3 lines): the port name it really sends (USB and Bluetooth),
 hence whether the offer appears; how the two FP-10 starter curves feel at Key Touch Medium next to Calibrate… alone.
+
+**Skeptic fixes** (native/docs/reviews/touch3-skeptic.md; every one of the 13 posts fetched again on 2026-11-28 and the
+numbers, poster, date and setting confirmed): `matchKeyboard` now
+- returns null for a controller's DAW / control-surface port (`DAW`, `MCU`, `HUI` as a word, or a name starting
+  `MIDIIN2`..`MIDIIN9`): the KeyLab's "… DAW" port and Windows' "MIDIIN2 (…)" send no notes, and two matching ports of
+  one keyboard gave two offers whose toasts merge by text (the button wrote the curve to whichever came first);
+- takes Arturia's other word order, "KeyLab mkII 88" (both orders are on Arturia's own pages);
+- calls a name a family only when it holds a known brand and generic words alone (digital, piano, keyboard, usb,
+  midi, ble, bt, bluetooth, port, device, in, input, a port number): "Arturia KeyStep 37" or "Roland FP-30X" used to
+  say "Several <brand> models send the name …: pick yours", which isn't true; they now match nothing;
+- compares the name after NFKC and with typographic hyphens / dashes / minus as "-".
+The offer and the guess say "an Arturia KeyLab 88 MkII" (`aModel`). Forum wording in this section is paraphrased.

@@ -118,3 +118,14 @@ be fetched (permission not granted).
 
 **Unverified (no public source):** the MIDI names of every other model. The matchers accept the model token anywhere
 in the name.
+
+## Skeptic (touch3-skeptic, 2026-11-28)
+- [x] Read rules, LANE, D51, IO-2.0 TOUCH3, CONTRACT_CHANGES; already on origin/v2-native 1cc65654 (no rebase needed)
+- [x] Data: all 13 posts refetched (WebFetch; curl to forum.modartt.com is proxy-blocked): numbers, poster, date,
+      setting all match; nothing for another model
+- [x] S1 DAW/control ports matched (KeyLab "… DAW", "MIDIIN2 (…)") → fixed; S2 "KeyLab mkII 88" order → fixed;
+      S3 family wording for unknown models of a known brand → fixed; S4 NFKC / dashes → fixed; S5 "a Arturia" → fixed
+- [x] CONTRACT_CHANGES: forum quotes paraphrased, skeptic fixes logged
+- [ ] gates: shell-unit, unit, settings, ui-v6, ui-v6-edit, migration-1x
+- [ ] report native/docs/reviews/touch3-skeptic.md
+Open for Ryan: toast at connect during a service (not locked); real port names.
