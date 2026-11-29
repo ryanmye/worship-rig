@@ -812,3 +812,18 @@ Tier 2 (remote lane, Claude's proposals; each is one line in REMOTE-FULL.md):
   - the two-file version bump;
   - NOTICE.webaudio possibly crediting a few files that were only read.
 
+## D51: Touch follow-ups (Ryan, 2026-11-29)
+- **Silent below still silences Fixed layers for those presses**, so a graze doesn't fire a pad. Ryan: "yes for now
+  subject to change".
+- **Calibrate keeps the Shape sliders** (Ryan asked why it should reset them; nothing needs it to). (Mine, tier 3:)
+  while any slider is off zero, the editor shows a "Shape is on" line next to Calibrate, so a fresh calibration isn't
+  mistaken for the whole curve.
+- **Touch data stays on the device for 2.0**, meaning the calibration, key balance and saved curves: no export and no
+  disk backup. Ryan: "sure ig".
+- **Starter curves for common keyboard models** (Ryan: "we can save some common piano keyboard models for touch"):
+  - Built-in, read-only starting curves for popular stage and home keyboards (Roland FP-10 / FP-30X, Yamaha P-45 /
+    P-125, Kawai ES110, Casio PX-S1000, Korg B2, M-Audio Keystation…), each picked from a menu. When a keyboard
+    connects with a known MIDI name, Rig offers its curve once.
+  - Sources: published community curves (for example Pianoteq forum posts) as numbers only, each with its source and
+    marked as a starting point, unverified on real hardware. Lane TOUCH3, small, after KBD2.
+

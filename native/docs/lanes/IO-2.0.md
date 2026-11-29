@@ -156,3 +156,24 @@ Leave out release velocity: no Rig instrument uses note-off velocity (check and 
 
 **Then:** UI in the old layout and v6, then Ryan's FP-10 check in MAC_CHECK step 4. **Estimate:** about 2 agent-days
 [E].
+
+## Lane TOUCH3: starter curves for common keyboards (D51)
+
+- **The table.** `shared/keyboard-models.js` (pure) holds about 8–15 models. Each entry has:
+  - the display name;
+  - a MIDI-name matcher (CoreMIDI/Web MIDI names, e.g. "Roland Digital Piano", "FP-10", "P-125", "Keystation");
+  - a points curve, plus the keyboard's own touch setting it assumes (e.g. FP-10 Key Touch "Light" / 30);
+  - a source link and a "starting point, unverified" note.
+
+  Curve numbers come from public posts, as data only (no copied text); a model with no public curve gets none.
+- **Settings › Keyboards › Calibration:** a "Start from a keyboard model" menu. When a keyboard with a known name
+  connects for the first time, Rig shows one dismissible offer, "This looks like a Roland FP-10: start from its
+  curve?". Choosing a model writes its points into that keyboard's curve (Shape and Balance stay as they were), and
+  Undo is available.
+- **"Shape is on":** a line next to Calibrate while any shape slider is off zero (D51).
+- **Tests:**
+  - every table curve is valid and monotone;
+  - name matching, including no false match on a generic "USB MIDI" name;
+  - the offer appears once per device;
+  - choosing a model, then Undo.
+- **Estimate:** about 1 agent-day [E]. Research for the curves: WebSearch, citing sources in the table.
