@@ -273,6 +273,8 @@ class Perform {
   bool pressFiltered(std::uint16_t src, int note, int vel, double when, const Touch *kbd);
   bool releaseSrc(std::uint16_t src, int note, double when);
   bool sustainPort(std::uint16_t port, bool down, double when);
+  /** KBD3: `group`'s pedal (and with `sustainUp` the sustain as a whole, 0) is up: off every still-held voice. */
+  void liftHeld(std::uint16_t group, bool sustainUp);
   void releasePedaled(std::uint16_t group, bool sustainUp, double t);
   void repedal(double t);
   /** NoteOff of sounding note `sn` on channel `ch` at t, to the unit that holds it AT t (T13 review O4). */

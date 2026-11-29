@@ -644,6 +644,10 @@ bool Perform::sustainPort(std::uint16_t p, bool down, double when) {
   if (!routed_) {  // controller.js updatePedal: the sustain is the OR of the inputs' pedals, sent when it changes
     portPedal_[p - 1u] = down ? 1 : 0;
     const bool any = anyPortDown();
+    // kbd3-skeptic F1: a KBD3 pedal left on a still-held voice comes off at its lift here too, so a pedal lifted and
+    // pressed again while filters are off no longer holds that voice once they are back (it rang until that pedal's
+    // next lift). Sends nothing: an unrouted release ignores these pedals (releaseSrc / noteOff clear them).
+    if (!down && !groupDown(groupOf(p))) liftHeld(groupOf(p), !any);
     return any == pedal_ ? true : sustain(any, when);
   }
   if (sleep_->hold(SleepCall{SleepCall::Sustain, 0, 0, down, false, Touch{}, p})) return true;
@@ -672,12 +676,17 @@ bool liftPedals(std::vector<std::uint16_t> &pedals, F gone) {
 }
 }  // namespace
 
+void Perform::liftHeld(std::uint16_t group, bool sustainUp) {
+  auto mine = [&](std::uint16_t owner) { return (owner != 0 && owner == group) || (sustainUp && owner == 0); };
+  for (auto &[n, entries] : sounding_)
+    for (Entry &e : entries) liftPedals(e.pedals, mine);
+}
+
 void Perform::releasePedaled(std::uint16_t group, bool sustainUp, double t) {
   // this keyboard's pedal is up; with the sustain as a whole up, also any pedal (pedals 0). KBD3: a voice goes when
   // the last pedal holding it is up, so another holder's pedal still down keeps it
   auto mine = [&](std::uint16_t owner) { return (owner != 0 && owner == group) || (sustainUp && owner == 0); };
-  for (auto &[n, entries] : sounding_)  // KBD3: keyboards that let go of a still-held voice: their pedal holds no more
-    for (Entry &e : entries) liftPedals(e.pedals, mine);
+  liftHeld(group, sustainUp);  // KBD3: keyboards that let go of a still-held voice: their pedal holds no more
   for (std::size_t k = 0; k < pedaled_.size();) {
     if (!liftPedals(pedaled_[k].pedals, mine)) {
       ++k;

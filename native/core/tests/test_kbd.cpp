@@ -859,4 +859,48 @@ TEST_SUITE("kbd") {
     CHECK(k.perf().soundingCount() == 0);
     CHECK_FALSE(k.perf().pedal());
   }
+
+  // kbd3-skeptic F1: the builder's "known edge" (a pedal lifted and pressed again while filters are off, with the
+  // other keyboard still holding the key): the pedal left on the shared voice came off only at that pedal's next lift
+  TEST_CASE("kbd3-skeptic: a pedal lifted and pressed again while filters are off doesn't hold the shared voice") {
+    K k({probe(), probe(), probe(R"("highNote":127,"mono":"off")")});
+    const std::string F = R"([{"keyboard":"FP-10"},{"keyboard":"Keystation 49"},null])";
+    k.inputs(F);
+    k.pedal(false, 0.01, KS);
+    k.pedal(true, 0.02, FP);
+    k.on(60, 0.05, FP);
+    k.on(60, 0.06, KS);
+    k.off(60, 0.07, FP);  // the FP-10's pedal on the Any voice (layer 2); its own layer 0 under its pedal
+    k.inputs("[]");
+    k.pedal(false, 0.10, FP);  // every pedal up: layer 0 goes (the sustain as a whole), the Any voice's pedal too
+    k.pedal(true, 0.11, FP);   // pressed again: it holds only what the FP-10 lets go of from now on
+    k.inputs(F);
+    k.off(60, 0.12, KS);  // the Keystation's pedal is up: the Any voice goes (before F1: it rang until 0.20)
+    k.e.until(0.14);
+    CHECK(log() == "N60@0 N60@2 N60@1 F60@0 F60@2 F60@1 ");
+    CHECK(k.perf().pedaledCount() == 0);
+    k.pedal(false, 0.20, FP);
+    k.e.until(0.22);
+    t14::clear();
+    // the same with the Keystation's pedal down throughout (the sustain as a whole never goes up while unrouted)
+    k.pedal(true, 0.30, KS);
+    k.pedal(true, 0.31, FP);
+    k.on(62, 0.32, FP);
+    k.on(62, 0.33, KS);
+    k.off(62, 0.34, FP);  // layer 0 under the FP-10's pedal; the FP-10's pedal on the Any voice
+    k.inputs("[]");
+    k.pedal(false, 0.36, FP);  // the OR keeps sounding (the Keystation's pedal): nothing goes
+    k.pedal(true, 0.37, FP);
+    k.inputs(F);
+    k.off(62, 0.38, KS);  // the Keystation lets go with its pedal down: layers 1 and 2 under its pedal
+    k.pedal(false, 0.40, KS);  // the Any voice goes with it (before F1: it waited for the FP-10's next lift)
+    k.e.until(0.42);
+    CHECK(log() == "N62@0 N62@2 N62@1 F62@2 F62@1 ");
+    CHECK(k.perf().pedaledCount() == 1);  // layer 0 (the FP-10's own): under its pedal, as KBD2's repedal leaves it
+    k.pedal(false, 0.44, FP);
+    k.e.until(0.46);
+    CHECK(log() == "N62@0 N62@2 N62@1 F62@2 F62@1 F62@0 ");
+    CHECK(k.perf().pedaledCount() == 0);
+    CHECK(k.perf().soundingCount() == 0);
+  }
 }
