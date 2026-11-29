@@ -61,7 +61,8 @@ std::string log() {
 }
 
 const std::string FP = from("in-1", "FP-10", 1), KS = from("in-2", "Keystation 49", 1),
-                  KS2 = from("in-2", "Keystation 49", 2), PC = from("kb", "@computer", 0);
+                  KS2 = from("in-2", "Keystation 49", 2), PC = from("@kb", "@computer", 0),
+                  UI = from("@ui", "@computer", 0), NORD = from("in-3", "Nord", 1);
 
 }  // namespace
 
@@ -166,16 +167,16 @@ TEST_SUITE("kbd") {
     k.on(60, 0.10, FP);
     k.on(62, 0.12, KS);
     k.on(64, 0.14, KS2);  // Keystation channel 2: slot 1 (its keyboard), slot 2 (channel 2) and slot 3 (Any)
-    k.on(65, 0.16, PC);   // the computer keys: the Any layer only
+    k.on(65, 0.16, PC);   // the computer keys: every layer (D50, "Play every layer")
     k.e.until(0.3);
-    CHECK(log() == "N60@0 N60@3 N62@1 N62@3 N64@1 N64@2 N64@3 N65@3 ");
+    CHECK(log() == "N60@0 N60@3 N62@1 N62@3 N64@1 N64@2 N64@3 N65@0 N65@1 N65@2 N65@3 ");
     t14::clear();
     k.off(60, 0.30, FP);
     k.off(62, 0.31, KS);
     k.off(64, 0.32, KS2);
     k.off(65, 0.33, PC);
     k.e.until(0.4);
-    CHECK(log() == "F60@0 F60@3 F62@1 F62@3 F64@1 F64@2 F64@3 F65@3 ");
+    CHECK(log() == "F60@0 F60@3 F62@1 F62@3 F64@1 F64@2 F64@3 F65@0 F65@1 F65@2 F65@3 ");
     CHECK(k.perf().held().empty());
     CHECK(k.perf().soundingCount() == 0);
   }
@@ -199,27 +200,132 @@ TEST_SUITE("kbd") {
     CHECK(k.perf().held().empty());
   }
 
-  TEST_CASE("the pedal on one keyboard doesn't hold the other's notes") {
+  TEST_CASE("D50 one pedal: a keyboard that never sent a pedal message is held by any pedal (option C)") {
     K k({probe(), probe(), probe(R"("highNote":127,"mono":"off")")});
     k.inputs(R"([{"keyboard":"FP-10"},{"keyboard":"Keystation 49"},null])");
     k.pedal(true, 0.05, FP);
     CHECK(k.perf().pedal());  // the readout: the sustain as a whole
+    CHECK(k.perf().pedalKnown("FP-10"));
+    CHECK_FALSE(k.perf().pedalKnown("Keystation 49"));
     k.on(62, 0.10, KS);
-    k.off(62, 0.15, KS);  // Keystation's notes: no pedal of its own, so released at once (its layer and Any)
+    k.off(62, 0.15, KS);  // the Keystation has no pedal: the FP-10's holds its notes (its layer and Any)
     k.on(60, 0.20, FP);
-    k.off(60, 0.25, FP);  // FP-10's notes: under its pedal
+    k.off(60, 0.25, FP);  // the FP-10's notes: under its own pedal
+    k.e.until(0.3);
+    CHECK(log() == "N62@1 N62@2 N60@0 N60@2 ");
+    CHECK(k.perf().pedaledCount() == 4);
+    t14::clear();
+    k.pedal(false, 0.30, FP);  // the one pedal lets go of everything, in the order it was held
+    k.e.until(0.35);
+    CHECK(log() == "F62@1 F62@2 F60@0 F60@2 ");
+    CHECK_FALSE(k.perf().pedal());
+    CHECK(k.perf().pedaledCount() == 0);
+    // a mono layer from the pedal-less keyboard: its final release waits for the FP-10's pedal too
+    K m({probe(), probe(R"("highNote":127,"mono":"lowest")")});
+    m.inputs(R"([{"keyboard":"FP-10"},null])");
+    m.pedal(true, 0.05, FP);
+    m.on(48, 0.10, KS);
+    m.off(48, 0.12, KS);
+    m.e.until(0.2);
+    CHECK(log() == "N48@1 ");
+    m.pedal(false, 0.20, FP);
+    m.e.until(0.25);
+    CHECK(log() == "N48@1 F48@1 ");
+  }
+
+  TEST_CASE("D50 two pedals: once a keyboard has sent a pedal message, its notes are held by its own pedal only") {
+    K k({probe(), probe(), probe(R"("highNote":127,"mono":"off")")});
+    k.inputs(R"([{"keyboard":"FP-10"},{"keyboard":"Keystation 49"},null])");
+    k.pedal(false, 0.02, KS);  // the Keystation's first CC64 is "up" (the controller still sends it): it has a pedal
+    CHECK(k.perf().pedalKnown("Keystation 49"));
+    k.pedal(true, 0.05, FP);
+    k.on(62, 0.10, KS);
+    k.off(62, 0.15, KS);  // its own pedal is up: released at once, the FP-10's pedal doesn't hold it
+    k.on(60, 0.20, FP);
+    k.off(60, 0.25, FP);  // under the FP-10's pedal
     k.e.until(0.3);
     CHECK(log() == "N62@1 N62@2 F62@1 F62@2 N60@0 N60@2 ");
     t14::clear();
     k.pedal(true, 0.30, KS);
-    k.pedal(false, 0.35, KS);  // the Keystation's pedal lets go of nothing of the FP-10's
-    k.e.until(0.4);
+    k.on(64, 0.32, KS);
+    k.off(64, 0.34, KS);  // under the Keystation's pedal
+    k.pedal(false, 0.40, KS);  // lets go of its own only
+    k.e.until(0.45);
+    CHECK(log() == "N64@1 N64@2 F64@1 F64@2 ");
+    t14::clear();
+    k.pedal(false, 0.50, FP);
+    k.e.until(0.55);
+    CHECK(log() == "F60@0 F60@2 ");
+    CHECK(k.perf().pedaledCount() == 0);
+  }
+
+  TEST_CASE("D50: a pedal-less keyboard's notes under the others' pedals go when the last of them goes up") {
+    K k({probe(), probe(), probe(R"("highNote":127,"mono":"off")")});
+    k.inputs(R"([{"keyboard":"FP-10"},{"keyboard":"Keystation 49"},null])");
+    k.pedal(true, 0.05, FP);
+    k.pedal(true, 0.06, KS);
+    k.on(67, 0.10, NORD);  // a third keyboard, no pedal: the Any layer only
+    k.off(67, 0.12, NORD);  // held by any pedal
+    k.on(60, 0.14, KS);
+    k.off(60, 0.16, KS);  // under the Keystation's pedal
+    k.pedal(false, 0.20, KS);
+    k.e.until(0.25);
+    CHECK(log() == "N67@2 N60@1 N60@2 F60@1 F60@2 ");  // the Nord's 67 stays: the FP-10's pedal is still down
+    t14::clear();
+    k.pedal(false, 0.30, FP);
+    k.e.until(0.35);
+    CHECK(log() == "F67@2 ");
+    CHECK(k.perf().pedaledCount() == 0);
+  }
+
+  TEST_CASE("D50: the memory is by device name (a re-plug keeps it), for the session (panic keeps it)") {
+    K k({probe(), probe(R"("highNote":127,"mono":"off")")});
+    k.inputs(R"([{"keyboard":"FP-10"},null])");
+    k.pedal(true, 0.02, KS);
+    // unplug: the controller's releaseSource sends the input's pedal up; the re-plugged Keystation is a new input id
+    k.pedal(false, 0.04, KS);
+    const std::string KSb = from("in-7", "Keystation 49", 1);
+    k.pedal(true, 0.05, FP);
+    k.on(62, 0.10, KSb);
+    k.off(62, 0.12, KSb);  // still the Keystation, which has a pedal (up): not held by the FP-10's
+    k.e.until(0.2);
+    CHECK(log() == "N62@1 F62@1 ");
+    k.e.call(R"({"v":1,"id":22,"op":"play","e":"panic","when":0.2})");
+    CHECK(k.perf().pedalKnown("Keystation 49"));
+    CHECK(k.perf().pedalKnown("FP-10"));
+    // an input whose first calls came without a name (no 'devices' event yet): its pedal counts for the name
+    K u({probe(), probe(R"("highNote":127,"mono":"off")")});
+    u.inputs(R"([{"keyboard":"FP-10"},null])");
+    u.pedal(false, 0.02, from("in-9", "", 1));
+    CHECK(u.perf().pedalKnown("\x1fin-9"));
+    u.pedal(true, 0.03, FP);
+    u.on(62, 0.10, from("in-9", "Nord", 1));
+    u.off(62, 0.12, from("in-9", "Nord", 1));  // the Nord (named now) has a pedal: the FP-10's doesn't hold it
+    u.e.until(0.2);
+    CHECK(u.perf().pedalKnown("Nord"));
+    CHECK(log() == "N62@1 F62@1 ");
+  }
+
+  TEST_CASE("D50: the on-screen keys and the computer keys play every layer, under the same pedal rule") {
+    K k({probe(), probe(), probe(R"("highNote":127,"mono":"off")")});
+    k.inputs(R"([{"keyboard":"FP-10"},{"keyboard":"Keystation 49","channel":2},null])");
+    k.on(60, 0.10, UI);
+    k.on(62, 0.11, PC);
+    k.e.until(0.2);
+    CHECK(log() == "N60@0 N60@1 N60@2 N62@0 N62@1 N62@2 ");
+    t14::clear();
+    k.pedal(true, 0.20, FP);
+    k.off(60, 0.22, UI);  // the on-screen keys never sent a pedal: the FP-10's holds them
+    k.e.until(0.25);
     CHECK(log() == "");
+    k.pedal(true, 0.30, UI);  // the on-screen pedal: now the computer keyboard ('@computer') has its own
+    k.pedal(false, 0.31, UI);
+    k.off(62, 0.32, PC);  // the computer keys share the name: released (their pedal is up)
     k.pedal(false, 0.40, FP);
     k.e.until(0.45);
-    CHECK(log() == "F60@0 F60@2 ");
-    CHECK_FALSE(k.perf().pedal());
+    CHECK(log() == "F62@0 F62@1 F62@2 F60@0 F60@1 F60@2 ");
     CHECK(k.perf().pedaledCount() == 0);
+    CHECK(k.perf().held().empty());
   }
 
   TEST_CASE("unplugging a keyboard mid-note releases its notes and its pedal's (the controller's releaseSource)") {

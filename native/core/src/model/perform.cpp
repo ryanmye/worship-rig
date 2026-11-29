@@ -283,13 +283,13 @@ bool Perform::noteOff(int note, double when) {
   return true;
 }
 
-void Perform::releaseEntry(Entry &e, int n, double t, bool pedalDown, std::uint16_t port) {
+void Perform::releaseEntry(Entry &e, int n, double t, bool pedalDown, std::uint16_t by) {
   const SlotPatch *cfg = cfgOf(e.ch);
   if (!cfg) return;  // disposed with its instrument
   if (e.mono) {
-    monoOff(e.ch, n, t, pedalDown, port);
+    monoOff(e.ch, n, t, pedalDown, by);
   } else if (pedalDown && cfg->sustain) {
-    e.pedalPort = port;
+    e.pedalBy = by;
     pedalHold(e, t);
   } else {
     release(e, t);
@@ -378,6 +378,15 @@ bool Perform::sustain(bool down, double when) {
 // sends every source's note and every input's pedal. With no layer filter the netting is the controller's own (the
 // first source plays, the last releases, the sustain is the OR of the pedals) and the calls go through the unchanged
 // noteOnTouch / noteOff / sustain, so the sound is today's bit for bit. With a filter, see pressFiltered.
+//
+// KBD2 (D50, Ryan 2026-11-29: "can we detect separate pedals or no? if not then C"): with a filter, a note let go goes
+// under its own keyboard's pedal if that keyboard has sent a pedal message (CC64, any value) since launch, else under
+// any pedal (the sustain as a whole, pedalBy 0). A one-pedal rig thus holds everything with its one pedal; a two-pedal
+// rig holds each keyboard's notes with its own. A keyboard is a pedal group: the inputs with one device name (a
+// re-plug gets a new input id but keeps its name, so it keeps the memory; two identical keyboards share a name, so
+// they share the pedal, as they share their layers: kbd-skeptic O4); an input without a name is its own group.
+// '@kb' and '@ui' (the computer and the on-screen keys) play every layer, so Edit can audition a layer set to a
+// keyboard ("Play every layer"); their pedal group is theirs ('@computer'), under the same rule.
 
 namespace {
 constexpr std::size_t kMaxSources = 4096;  // interned (input, channel) pairs; past it a call plays source-less
@@ -395,12 +404,45 @@ std::uint16_t Perform::portId(const std::string &port) {
   if (ports_.size() >= kMaxSources) return 0;
   ports_.push_back(port);
   portPedal_.push_back(0);
+  portGroup_.push_back(0);  // named by the first call that brings it (nameKeyboard)
   const auto id = static_cast<std::uint16_t>(ports_.size());
   portIndex_.emplace(port, id);
   return id;
 }
 
-std::uint16_t Perform::srcId(const NoteFrom &f) {
+void Perform::nameKeyboard(std::uint16_t port, const NoteFrom &f, double when) {
+  // the group key: the device name, or (no name: the controller had no 'devices' event yet) the input itself
+  std::string key = f.keyboard.empty() ? std::string("\x1f") + ports_[port - 1u] : f.keyboard;
+  const std::uint16_t old = portGroup_[port - 1u];
+  if (old && groups_[old - 1u] == key) return;
+  std::uint16_t g = 0;
+  if (auto it = groupIndex_.find(key); it != groupIndex_.end()) {
+    g = it->second;
+  } else {
+    if (groups_.size() >= kMaxSources) return;  // keeps its old group (or none: the sustain as a whole)
+    groups_.push_back(key);
+    groupKnown_.push_back(0);
+    g = static_cast<std::uint16_t>(groups_.size());
+    groupIndex_.emplace(std::move(key), g);
+  }
+  portGroup_[port - 1u] = g;
+  if (!old) return;
+  // a renamed input (its name came late, or the id now names another device): a pedal it sent unnamed counts for
+  // the name; a pedal it holds down moves along, and what the old group held goes if nothing holds it now
+  if (groupKnown_[old - 1u] && groups_[old - 1u][0] == '\x1f') groupKnown_[g - 1u] = 1;
+  if (routed_ && portDown(port) && !groupDown(old)) releasePedaled(old, false, tOf(when));
+}
+
+std::uint16_t Perform::groupOf(std::uint16_t port) const {
+  return port && port <= portGroup_.size() ? portGroup_[port - 1u] : 0;
+}
+
+bool Perform::pedalKnown(const std::string &name) const {
+  auto it = groupIndex_.find(name);
+  return it != groupIndex_.end() && groupKnown_[it->second - 1u] != 0;
+}
+
+std::uint16_t Perform::srcId(const NoteFrom &f, double when) {
   const int ch = f.channel >= 1 && f.channel <= 16 ? f.channel : 0;
   std::string key = f.port;
   key += '\x1f';
@@ -408,13 +450,17 @@ std::uint16_t Perform::srcId(const NoteFrom &f) {
   auto it = srcIndex_.find(key);
   if (it != srcIndex_.end()) {
     Src &s = srcs_[it->second - 1u];
-    if (s.keyboard != f.keyboard) s.keyboard = f.keyboard;  // the name an input id has can change (re-plug)
+    if (s.keyboard != f.keyboard) {  // the name an input id has can change (re-plug)
+      s.keyboard = f.keyboard;
+      nameKeyboard(s.port, f, when);
+    }
     return it->second;
   }
   if (srcs_.size() >= kMaxSources) return 0;
   const std::uint16_t port = portId(f.port);
   if (!port) return 0;
-  srcs_.push_back(Src{port, f.keyboard, ch});
+  nameKeyboard(port, f, when);
+  srcs_.push_back(Src{port, f.keyboard, ch, f.port == "@kb" || f.port == "@ui"});
   const auto id = static_cast<std::uint16_t>(srcs_.size());
   srcIndex_.emplace(std::move(key), id);
   return id;
@@ -424,11 +470,19 @@ bool Perform::portDown(std::uint16_t port) const {
   return port && port <= portPedal_.size() && portPedal_[port - 1u] != 0;
 }
 
+bool Perform::groupDown(std::uint16_t group) const {
+  if (!group) return false;
+  for (std::size_t k = 0; k < portGroup_.size(); ++k)
+    if (portGroup_[k] == group && portPedal_[k] != 0) return true;
+  return false;
+}
+
 bool Perform::anyPortDown() const {
   return std::any_of(portPedal_.begin(), portPedal_.end(), [](char d) { return d != 0; });
 }
 
 bool Perform::accepts(const LayerInput &in, const Src &s) const {
+  if (s.every) return true;  // KBD2 (D50): the on-screen / computer keys preview every layer
   return (in.keyboard.empty() || in.keyboard == s.keyboard) && (in.channel == 0 || in.channel == s.channel);
 }
 
@@ -438,7 +492,7 @@ std::size_t Perform::sourcesHolding(int note) const {
 }
 
 bool Perform::noteOnSrc(const NoteFrom &from, int note, int vel, double when, const yyjson_val *touch) {
-  const std::uint16_t s = srcId(from);
+  const std::uint16_t s = srcId(from, when);
   if (!s) return noteOn(note, vel, when, touch);  // past kMaxSources: source-less, as before KBD
   if (!(vel > 0)) return noteOffSrc(from, note, when);  // MIDI convention: velocity 0 = note-off
   const int n = std::clamp(note, 0, 127);
@@ -510,7 +564,7 @@ bool Perform::pressFiltered(std::uint16_t s, int n, int vel, double when, const 
 }
 
 bool Perform::noteOffSrc(const NoteFrom &from, int note, double when) {
-  const std::uint16_t s = srcId(from);
+  const std::uint16_t s = srcId(from, when);
   if (!s) return noteOff(note, when);
   return releaseSrc(s, std::clamp(note, 0, 127), when);
 }
@@ -530,7 +584,12 @@ bool Perform::releaseSrc(std::uint16_t s, int n, double when) {
   }
   noteInput(when);
   const double t = tOf(when);
-  const std::uint16_t port = srcs_[s - 1u].port;
+  // D50: under its keyboard's own pedal once that keyboard has sent one, else under any pedal (the sustain as a
+  // whole); with filters gone again, under the sustain as a whole (today's rule)
+  const std::uint16_t g = groupOf(srcs_[s - 1u].port);
+  const bool ownPedal = routed_ && g && groupKnown_[g - 1u] != 0;
+  const bool down = ownPedal ? groupDown(g) : pedal_;
+  const std::uint16_t by = ownPedal ? g : std::uint16_t{0};
   std::vector<Entry> &entries = snd->second;
   for (std::size_t k = 0; k < entries.size();) {
     Entry &e = entries[k];
@@ -543,8 +602,7 @@ bool Perform::releaseSrc(std::uint16_t s, int n, double when) {
     }
     Entry x = std::move(e);
     entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(k));
-    // under this input's pedal only (a filtered song); with filters gone again, under the sustain as a whole
-    releaseEntry(x, n, t, routed_ ? portDown(port) : pedal_, routed_ ? port : std::uint16_t{0});
+    releaseEntry(x, n, t, down, by);
   }
   if (ns.empty()) {
     noteSrc_.erase(it);
@@ -559,6 +617,10 @@ bool Perform::releaseSrc(std::uint16_t s, int n, double when) {
 bool Perform::sustainSrc(const NoteFrom &from, bool down, double when) {
   const std::uint16_t p = portId(from.port);
   if (!p) return sustain(down, when);
+  nameKeyboard(p, from, when);
+  // D50: this keyboard has a pedal (any pedal message counts, also one that changes nothing: the controller sends a
+  // keyboard's first CC64 even when it is "up"); remembered whether or not filters are on, so they find it known
+  if (const std::uint16_t g = groupOf(p)) groupKnown_[g - 1u] = 1;
   return sustainPort(p, down, when);
 }
 
@@ -579,15 +641,17 @@ bool Perform::sustainPort(std::uint16_t p, bool down, double when) {
     if (any) pedalDownAt_ = t;
     syncPedalSwell(t);
   }
-  if (!down) releasePedaled(p, !any, t);
+  // D50: what this keyboard's pedal held goes once none of its inputs holds it down (two identical keyboards share
+  // one); with the sustain as a whole up, also what any pedal held (pedalBy 0)
+  if (!down && !groupDown(groupOf(p))) releasePedaled(groupOf(p), !any, t);
   return true;
 }
 
-void Perform::releasePedaled(std::uint16_t port, bool sustainUp, double t) {
-  // this input's pedaled notes; with the sustain as a whole up, also those under it (pedalPort 0)
-  auto mine = [&](std::uint16_t owner) { return owner == port || (sustainUp && owner == 0); };
+void Perform::releasePedaled(std::uint16_t group, bool sustainUp, double t) {
+  // this keyboard's pedaled notes; with the sustain as a whole up, also those under it (pedalBy 0)
+  auto mine = [&](std::uint16_t owner) { return (owner != 0 && owner == group) || (sustainUp && owner == 0); };
   for (std::size_t k = 0; k < pedaled_.size();) {
-    if (!mine(pedaled_[k].pedalPort)) {
+    if (!mine(pedaled_[k].pedalBy)) {
       ++k;
       continue;
     }
@@ -596,7 +660,7 @@ void Perform::releasePedaled(std::uint16_t port, bool sustainUp, double t) {
     release(e, t);
   }
   for (auto &[ch, mo] : mono_) {
-    if (!(mo.pedalHold && mo.notes.empty() && mo.cur) || !mine(mo.pedalPort)) continue;
+    if (!(mo.pedalHold && mo.notes.empty() && mo.cur) || !mine(mo.pedalBy)) continue;
     sendOff(ch, mo.curSn, t);
     mo.cur = false;
     mo.pedalHold = false;
@@ -604,11 +668,11 @@ void Perform::releasePedaled(std::uint16_t port, bool sustainUp, double t) {
 }
 
 void Perform::repedal(double t) {
-  // filters came on: a note under an input's pedal that is up now (it went up while the sustain as a whole held)
-  // would wait for that input's next press; release it
+  // filters came on: a note under a keyboard's pedal that is up now (it went up while the sustain as a whole held)
+  // would wait for that keyboard's next press; release it
   for (std::size_t k = 0; k < pedaled_.size();) {
-    const std::uint16_t o = pedaled_[k].pedalPort;
-    if (o == 0 || portDown(o)) {
+    const std::uint16_t o = pedaled_[k].pedalBy;
+    if (o == 0 || groupDown(o)) {
       ++k;
       continue;
     }
@@ -617,7 +681,7 @@ void Perform::repedal(double t) {
     release(e, t);
   }
   for (auto &[ch, mo] : mono_) {
-    if (!(mo.pedalHold && mo.notes.empty() && mo.cur) || mo.pedalPort == 0 || portDown(mo.pedalPort)) continue;
+    if (!(mo.pedalHold && mo.notes.empty() && mo.cur) || mo.pedalBy == 0 || groupDown(mo.pedalBy)) continue;
     sendOff(ch, mo.curSn, t);
     mo.cur = false;
     mo.pedalHold = false;
@@ -709,7 +773,7 @@ void Perform::monoOn(const Channel &c, int phys, int sn, double v, int vel, doub
   if (!M.cur || M.curPhys != target.phys || M.pedalHold) monoSwitch(c.id, target, t);
 }
 
-void Perform::monoOff(std::uint32_t ch, int phys, double t, bool pedalDown, std::uint16_t port) {
+void Perform::monoOff(std::uint32_t ch, int phys, double t, bool pedalDown, std::uint16_t by) {
   Mono &M = mono(ch);
   M.notes.erase(std::remove_if(M.notes.begin(), M.notes.end(), [phys](const MonoNote &x) { return x.phys == phys; }),
                 M.notes.end());
@@ -724,7 +788,7 @@ void Perform::monoOff(std::uint32_t ch, int phys, double t, bool pedalDown, std:
   }
   if (pedalDown && cfg->sustain) {
     M.pedalHold = true;  // the pedal only defers the final release
-    M.pedalPort = port;  // KBD: whose pedal (0 = the sustain)
+    M.pedalBy = by;  // KBD: whose pedal (D50: a keyboard's pedal group; 0 = the sustain as a whole)
     const double hold = cfg->pedalHold;
     if (std::isfinite(hold) && hold > 0) {  // a numeric pedalHold fades the held mono note too
       const std::uint32_t gen = M.gen, cur = M.curId;

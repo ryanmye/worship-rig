@@ -5,6 +5,11 @@
 //    must be memcmp-identical.
 //  - "filtered": layer filters switched at random while notes are held, unplugs, panics, fades, mono and pedalHold
 //    layers. Once every key and pedal is up, every probe voice must have had its note-off (or fade): no stuck note.
+//  - KBD2 (D50): the pedal rule under filters. "one pedal": only the FP-10 sends CC64; the same stream into a routed
+//    engine (a filter on an empty slot, every layer on Any) and an unrouted one gives the same probe log, frame for
+//    frame: one pedal is the global pedal (option C). "two pedals": FP-10 -> layer 0, Keystation -> layer 1, each
+//    with its own pedal; the routed engine's log per layer is the log of an engine that gets only that keyboard (two
+//    separate rigs: option A). Both with unplugs mid-note (pedal down too), fades and panics; nothing left sounding.
 #include <cstring>
 #include <map>
 #include <random>
@@ -57,6 +62,7 @@ struct Ctl {
   std::map<int, int> count;                   // heldCount
   std::map<std::string, bool> pedalBy;        // pedalBySrc (by port)
   std::set<std::string> pedalSent;            // KBD
+  std::set<std::string> heard;                // KBD2 (D50): MIDI inputs whose first CC64 the engine has had
   bool pedalDown = false;
 
   void on(const Src &s, int n, int vel, double t) {
@@ -105,6 +111,9 @@ struct Ctl {
   void pedal(const std::string &port, bool d, double t) {
     pedalBy[port] = d;
     updatePedal(t);
+    // KBD2 (D50): controller.js cc 64 sends a MIDI keyboard's first CC64 even when it changes nothing (an "up")
+    if (src && port[0] != '@' && heard.insert(port).second && !pedalSent.count(port))
+      src->call(playPedal(false, t, portFrom(port)));
   }
   static std::string portFrom(const std::string &p) {
     for (const Src &s : kSrcs)
@@ -130,7 +139,7 @@ struct Ctl {
     count.clear();
     pedalBy.clear();
     pedalSent.clear();
-    pedalDown = false;
+    pedalDown = false;  // (heard stays: the engine keeps which keyboards have a pedal)
   }
   void fade(double t) {
     const std::string m = R"({"v":1,"op":"play","e":"fade","seconds":0.2,"when":)" + Eng::num(t) + "}";
@@ -148,6 +157,104 @@ struct Ctl {
     updatePedal(t);
   }
 };
+
+/** KBD2: one generated event, replayed into several engines (the probe log is global: one engine at a time). */
+struct Ev {
+  enum Kind { On, Off, Pedal, Unplug, Fade, Panic } kind;
+  std::size_t src;
+  int n, vel;
+  bool down;
+  double t;
+};
+/** A random stream over the sources `srcs` (indexes into kSrcs); pedals only from the ports in `pedals`. */
+std::vector<Ev> stream(unsigned seed, const std::vector<std::size_t> &srcs, const std::set<std::string> &pedals,
+                       double until) {
+  std::mt19937 rng(seed);
+  auto U = [&](int lo, int hi) { return std::uniform_int_distribution<int>(lo, hi)(rng); };
+  std::vector<Ev> out;
+  for (double t = 0.05; t < until; t += 0.002 + 0.001 * U(0, 20)) {
+    const std::size_t s = srcs[static_cast<std::size_t>(U(0, static_cast<int>(srcs.size()) - 1))];
+    const int r = U(0, 199), n = 50 + U(0, 12);
+    if (r < 80) out.push_back({Ev::On, s, n, U(1, 127), false, t});
+    else if (r < 160) out.push_back({Ev::Off, s, n, 0, false, t});
+    else if (r < 190) {
+      if (pedals.count(kSrcs[s].port)) out.push_back({Ev::Pedal, s, 0, 0, U(0, 2) != 0, t});
+    } else if (r < 196) out.push_back({Ev::Unplug, s, 0, 0, false, t});
+    else if (r < 198) out.push_back({Ev::Fade, s, 0, 0, false, t});
+    else if (r < 199) out.push_back({Ev::Panic, s, 0, 0, false, t});
+  }
+  return out;
+}
+/** Replay `evs` into `e` through the controller model (only the events `keep(src, kind)` accepts), release every key
+ *  and pedal at the end, render on; returns the probe log (op, layer, note, note2, frame, level, velocity). */
+template <class Keep>
+std::vector<t14::Call> replay(Eng &e, const std::vector<Ev> &evs, Keep keep) {
+  t14::clear();
+  Ctl c;
+  c.src = &e;
+  double t = 0.05;
+  for (const Ev &x : evs) {
+    t = x.t;
+    e.until(t - 0.004);
+    const Src &s = kSrcs[x.src];
+    const bool mine = keep(s, x.kind);
+    switch (x.kind) {
+      case Ev::On:
+        if (mine) c.on(s, x.n, x.vel, t);
+        break;
+      case Ev::Off:
+        if (mine) c.off(s, x.n, t);
+        break;
+      case Ev::Pedal:
+        if (mine) c.pedal(s.port, x.down, t);
+        break;
+      case Ev::Unplug:
+        if (mine) c.unplug(s.port, t);
+        break;
+      case Ev::Fade:
+        c.fade(t);
+        break;
+      case Ev::Panic:
+        c.panic(t);
+        break;
+    }
+  }
+  c.releaseAll(t);
+  e.until(t + 1.0);
+  rig::Perform &p = e.model().perform();
+  CHECK(p.held().empty());
+  CHECK(p.soundingCount() == 0);
+  CHECK(p.pedaledCount() == 0);
+  CHECK_FALSE(p.pedal());
+  return t14::calls();
+}
+std::string callsText(const std::vector<t14::Call> &v, int channel = -1) {
+  std::string s;
+  for (const auto &c : v) {
+    if (channel >= 0 && c.channel != channel) continue;
+    s += c.op;
+    s += std::to_string(c.channel) + ":" + std::to_string(c.note) + ">" + std::to_string(c.note2) + "@" +
+         std::to_string(c.frame) + "/" + Eng::num(c.a) + "/" + std::to_string(c.vel) + " ";
+  }
+  return s;
+}
+/** Voices left without a note-off in a probe log (N starts, F / D end, L moves the mono line, A / K end all). */
+std::string leftSounding(const std::vector<t14::Call> &v) {
+  std::map<int, std::set<int>> on;
+  for (const auto &x : v) {
+    std::set<int> &s = on[x.channel];
+    if (x.op == 'N') s.insert(x.note);
+    else if (x.op == 'F' || x.op == 'D') s.erase(x.note);
+    else if (x.op == 'L') {
+      s.erase(x.note);
+      s.insert(x.note2);
+    } else if (x.op == 'A' || x.op == 'K') s.clear();
+  }
+  std::string left;
+  for (auto &[ch, s] : on)
+    for (int x : s) left += std::to_string(x) + "@" + std::to_string(ch) + " ";
+  return left;
+}
 
 /** Render both engines up to just before `t`, so timers (pedalHold, fadeOutAll) interleave with the calls. */
 void advance(Eng *a, Eng *b, double t) {
@@ -184,7 +291,7 @@ TEST_SUITE("kbd-fuzz") {
         const int n = 48 + U(0, 18);  // a narrow range, so sources share notes often
         if (r < 42) c.on(s, n, U(1, 127), t);
         else if (r < 84) c.off(s, n, t);
-        else if (r < 95) c.pedal(s.port, U(0, 1) == 1, t);
+        else if (r < 95) c.pedal(s.port, U(0, 1) == 1, t);  // incl. "up" while up (D50: a first CC64 is sent)
         else if (r < 98) c.unplug(s.port, t);
         else if (r < 99) c.fade(t);
         else if (seed % 2) c.panic(t);
@@ -292,6 +399,76 @@ TEST_SUITE("kbd-fuzz") {
         for (int x : v) left += std::to_string(x) + "@" + std::to_string(ch) + " ";
       CHECK_MESSAGE(left.empty(), "still sounding: " << left);
       CHECK(doubles == 0);
+    }
+  }
+
+  TEST_CASE("D50 one pedal under filters: the same probe log as the global pedal, frame for frame") {
+    auto probe = [](const std::string &extra) { return slot("t14probe", "p", 1, extra); };
+    const std::string P = patch({
+        probe(R"("lowNote":0,"highNote":127,"mono":"off")"),
+        probe(R"("lowNote":0,"highNote":127,"mono":"off","pedalHold":0.15)"),
+        probe(R"("lowNote":0,"highNote":127,"mono":"off","sustain":false)"),
+        probe(R"("lowNote":0,"highNote":127,"mono":"lowest")"),
+    });
+    // every source; the FP-10 is the only keyboard with a pedal (the computer keys never press Space here)
+    const std::vector<std::size_t> all = {0, 1, 2, 3, 4};
+    for (unsigned seed = 31; seed <= 38; ++seed) {
+      CAPTURE(seed);
+      const std::vector<Ev> evs = stream(seed, all, {"in-1"}, 3.0);
+      auto every = [](const Src &, Ev::Kind) { return true; };
+      Eng a, b;
+      REQUIRE(a.use(P));
+      REQUIRE(b.use(P));
+      a.until(0.01);
+      b.until(0.01);
+      // b: routed (a filter on the empty slot 4: every layer still on Any), so the D50 rule decides each release
+      b.call(R"({"v":1,"id":40,"op":"song","inputs":[null,null,null,null,{"keyboard":"Nord"}]})");
+      REQUIRE(b.model().perform().routed());
+      const std::vector<t14::Call> la = replay(a, evs, every), lb = replay(b, evs, every);
+      CHECK(la.size() > 100);
+      CHECK(callsText(la) == callsText(lb));
+      CHECK_MESSAGE(leftSounding(lb).empty(), "still sounding: " << leftSounding(lb));
+      CHECK(b.model().perform().pedalKnown("FP-10"));
+      CHECK_FALSE(b.model().perform().pedalKnown("Keystation 49"));
+    }
+  }
+
+  TEST_CASE("D50 two pedals under filters: each keyboard's layer sounds as if it were a rig of its own") {
+    auto probe = [](const std::string &extra) { return slot("t14probe", "p", 1, extra); };
+    const std::string L0 = probe(R"("lowNote":0,"highNote":127,"mono":"off","pedalHold":0.15)");
+    const std::string L1 = probe(R"("lowNote":0,"highNote":127,"mono":"lowest")");
+    const std::string L2 = probe(R"("lowNote":0,"highNote":127,"mono":"off")");
+    // the FP-10 (in-1) and the Keystation (in-2, channels 1 and 2), each with its own pedal
+    const std::vector<std::size_t> kb = {0, 1, 2};
+    auto fp = [](const Src &s, Ev::Kind) { return s.port == "in-1"; };
+    auto ks = [](const Src &s, Ev::Kind) { return s.port == "in-2"; };
+    // the Keystation's channel 2 notes, with its pedal and its unplugs (they come from either channel's source)
+    auto ks2 = [](const Src &s, Ev::Kind k) {
+      return s.port == "in-2" && (s.ch == 2 || k == Ev::Pedal || k == Ev::Unplug);
+    };
+    for (unsigned seed = 51; seed <= 58; ++seed) {
+      CAPTURE(seed);
+      const std::vector<Ev> evs = stream(seed, kb, {"in-1", "in-2"}, 3.0);
+      // the references are unrouted engines (no filter: today's path, one keyboard each)
+      Eng r, ef, ek, ek2;
+      REQUIRE(r.use(patch({L0, L1, L2})));
+      REQUIRE(ef.use(patch({L0, "null", "null"})));
+      REQUIRE(ek.use(patch({"null", L1, "null"})));
+      REQUIRE(ek2.use(patch({"null", "null", L2})));
+      for (Eng *x : {&r, &ef, &ek, &ek2}) x->until(0.01);
+      // layer 0: the FP-10; layer 1: the Keystation (either channel); layer 2: the Keystation's channel 2 only
+      r.call(R"({"v":1,"id":40,"op":"song","inputs":[{"keyboard":"FP-10"},{"keyboard":"Keystation 49"},)"
+             R"({"keyboard":"Keystation 49","channel":2}]})");
+      const std::vector<t14::Call> lr = replay(r, evs, [](const Src &, Ev::Kind) { return true; });
+      const std::vector<t14::Call> lf = replay(ef, evs, fp);
+      const std::vector<t14::Call> lk = replay(ek, evs, ks);
+      const std::vector<t14::Call> lk2 = replay(ek2, evs, ks2);
+      CHECK(lr.size() > 100);
+      CHECK(!callsText(lr, 2).empty());
+      CHECK(callsText(lr, 0) == callsText(lf, 0));
+      CHECK(callsText(lr, 1) == callsText(lk, 1));
+      CHECK(callsText(lr, 2) == callsText(lk2, 2));
+      CHECK_MESSAGE(leftSounding(lr).empty(), "still sounding: " << leftSounding(lr));
     }
   }
 }

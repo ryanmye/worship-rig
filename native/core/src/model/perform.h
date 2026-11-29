@@ -81,8 +81,10 @@ struct Touch {
 };
 
 /** INTERFACE-CHANGE(KBD, D42): where a note or a pedal came from (`play {from}`): the input (the controller's input
- *  id; 'kb' / 'ui' for the computer keys), the keyboard's device name (what a layer's Keyboard matches) and the MIDI
- *  channel 1..16 (0 = none). The pedal belongs to the input (port); notes to the input and channel. */
+ *  id; '@kb' / '@ui' for the computer keys and the on-screen keys), the keyboard's device name (what a layer's
+ *  Keyboard matches) and the MIDI channel 1..16 (0 = none). The pedal belongs to the input (port); notes to the input
+ *  and channel. KBD2 (D50): a pedal holds the notes of its keyboard (its device name, so a re-plug keeps it);
+ *  '@kb' / '@ui' play every layer. */
 struct NoteFrom {
   std::string port, keyboard;
   int channel = 0;
@@ -125,9 +127,11 @@ class Perform {
   //   - no layer filter set (every layer on Any): note-level netting across sources, exactly controller.js
   //     heldCount / updatePedal (the first source's note-on plays, the last note-off releases, the sustain is the OR
   //     of the inputs' pedals) through the unchanged noteOnTouch / noteOff / sustain: today's sound bit for bit;
-  //   - a filter set: a source plays only the layers that accept it; a layer's voice of a note lives while any
-  //     accepting source holds it (the same note on two keyboards never cuts itself off), and a note let go goes
-  //     under its own input's pedal only.
+  //   - a filter set: a source plays only the layers that accept it (the on-screen keys and the computer keys,
+  //     '@ui' / '@kb', play every layer: D50); a layer's voice of a note lives while any accepting source holds it
+  //     (the same note on two keyboards never cuts itself off), and a note let go goes under (D50) its own
+  //     keyboard's pedal if that keyboard has sent a pedal message since launch, else under any pedal (the sustain
+  //     as a whole).
   bool noteOnSrc(const NoteFrom &from, int note, int vel, double when, const yyjson_val *touch);
   bool noteOffSrc(const NoteFrom &from, int note, double when);
   bool sustainSrc(const NoteFrom &from, bool down, double when);
@@ -138,6 +142,9 @@ class Perform {
   const LayerInput &layerInput(int slot) const { return inputs_[slot]; }
   /** Sources (input + channel) holding a note through the source path. */
   std::size_t sourcesHolding(int note) const;
+  /** KBD2 (D50): whether the keyboard `name` (a device name; for an input without one, its port) has sent a pedal
+   *  message since launch, so its pedal holds its own notes only. */
+  bool pedalKnown(const std::string &name) const;
 
   void allNotesOff(double when);
   void fadeOutAll(double seconds, double when);
@@ -197,16 +204,17 @@ class Perform {
     bool mono = false;
     std::uint32_t hold = 0;  // pedalHold timer token (0 = none)
     // KBD (D42): `own` = this layer's voice has its own holders (sources, made by a filtered note-on); otherwise every
-    // source holding the note holds it (note-level netting). pedalPort = the input whose pedal holds it (0 = the
-    // sustain as a whole, today's rule).
+    // source holding the note holds it (note-level netting). pedalBy = the keyboard (pedal group, D50) whose pedal
+    // holds it (0 = the sustain as a whole: today's rule, and a keyboard that never sent a pedal message).
     bool own = false;
-    std::uint16_t pedalPort = 0;
+    std::uint16_t pedalBy = 0;
     std::vector<std::uint16_t> holders;
   };
   struct Src {  // KBD: one source = input + channel
     std::uint16_t port;
     std::string keyboard;
     int channel;
+    bool every = false;  // KBD2 (D50): '@kb' / '@ui', the computer and on-screen keys: every layer accepts it
   };
   struct MonoNote {
     int phys, sn;
@@ -220,7 +228,7 @@ class Perform {
     bool pedalHold = false;
     std::uint32_t gen = 0;    // a reset (allNotesOff / fadeOutAll) makes a fresh object: stale timers see a new gen
     std::uint32_t curId = 0;  // identity of `cur` (JS object identity: every switch makes a new one)
-    std::uint16_t pedalPort = 0;  // KBD: the input whose pedal defers the final release (0 = the sustain)
+    std::uint16_t pedalBy = 0;  // KBD: the keyboard (pedal group) whose pedal defers the final release (0 = sustain)
   };
   struct WheelGlide {
     double from = 0, to = 0, t0 = 0, dur = 0;
@@ -246,17 +254,21 @@ class Perform {
   /** One slot of a note-on (audio.js noteOn's loop body after the split check): false = skipped (out of range). */
   bool startSlot(int i, const Channel &ch, const SlotPatch &c, int n, int vel, const Touch &kbd, double t, Entry &e);
   /** One entry of a note-off (audio.js noteOff's loop body): mono, under the pedal, or released. */
-  void releaseEntry(Entry &e, int n, double t, bool pedalDown, std::uint16_t port);
+  void releaseEntry(Entry &e, int n, double t, bool pedalDown, std::uint16_t by);
   // KBD (D42) internals; `src` / `port` are interned ids (1-based; 0 = none)
-  std::uint16_t srcId(const NoteFrom &f);
+  std::uint16_t srcId(const NoteFrom &f, double when);
   std::uint16_t portId(const std::string &port);
+  /** KBD2 (D50): the input's keyboard (pedal group) by the name `f` gives it; a change of name moves the input. */
+  void nameKeyboard(std::uint16_t port, const NoteFrom &f, double when);
+  std::uint16_t groupOf(std::uint16_t port) const;
   bool portDown(std::uint16_t port) const;
+  bool groupDown(std::uint16_t group) const;
   bool anyPortDown() const;
   bool accepts(const LayerInput &in, const Src &s) const;
   bool pressFiltered(std::uint16_t src, int note, int vel, double when, const Touch *kbd);
   bool releaseSrc(std::uint16_t src, int note, double when);
   bool sustainPort(std::uint16_t port, bool down, double when);
-  void releasePedaled(std::uint16_t port, bool sustainUp, double t);
+  void releasePedaled(std::uint16_t group, bool sustainUp, double t);
   void repedal(double t);
   /** NoteOff of sounding note `sn` on channel `ch` at t, to the unit that holds it AT t (T13 review O4). */
   void sendOff(std::uint32_t ch, int sn, double t);
@@ -265,7 +277,7 @@ class Perform {
   void unpedalAll();
   Mono &mono(std::uint32_t ch);
   void monoOn(const Channel &c, int phys, int sn, double v, int vel, double t);
-  void monoOff(std::uint32_t ch, int phys, double t, bool pedalDown, std::uint16_t port);
+  void monoOff(std::uint32_t ch, int phys, double t, bool pedalDown, std::uint16_t by);
   void monoSwitch(std::uint32_t ch, const MonoNote &target, double t);
   bool monoTarget(std::uint32_t ch, const SlotPatch &cfg, MonoNote &out);
   void resetMono();
@@ -323,6 +335,13 @@ class Perform {
   std::map<std::string, std::uint16_t> portIndex_;
   std::vector<char> portPedal_;                      // by port id - 1
   std::map<int, std::vector<std::uint16_t>> noteSrc_;  // physical note -> sources holding it (press order)
+  // KBD2 (D50): keyboards (pedal groups, by device name; an input without a name is its own) and which of them have
+  // sent a pedal message since launch. Never cleared (panic, fades, song switches, unplugs keep it): it says which
+  // hardware has a pedal, not where the pedal is.
+  std::vector<std::uint16_t> portGroup_;  // by port id - 1 -> group id (1-based)
+  std::vector<std::string> groups_;
+  std::map<std::string, std::uint16_t> groupIndex_;
+  std::vector<char> groupKnown_;  // by group id - 1
 };
 
 /** SongGraph -> perform (song.cpp): |bend| in morph mode (audio.js _morphFor). */
