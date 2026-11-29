@@ -59,8 +59,8 @@
       (<code>api.github.com</code>) for the list of Worship Rig releases:</p>
     <ul>
       <li><strong>How often</strong>: at most once a day, starting about 20 seconds after launch. If a check fails
-        because you are offline, it tries again an hour later. Pressing <strong>Check now</strong> in Settings › About
-        checks straight away.</li>
+        because you are offline, it tries again an hour later. While it is on, <strong>Check now</strong> in
+        Settings › About checks straight away.</li>
       <li><strong>What is sent</strong>: one HTTPS request with the app's version in it (for example
         <code>Worship-Rig/2.0.0</code>). No cookies, no identifier, nothing about you or your songs.</li>
       <li><strong>What GitHub sees</strong>: like any website, GitHub sees your IP address and the time of the
@@ -68,10 +68,11 @@
         <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub
         General Privacy Statement</a>.</li>
       <li><strong>Turning it off</strong>: switch off <strong>Check for updates</strong> in Settings › Mac ›
-        Updates. The app then contacts nothing on the internet by itself.</li>
+        Updates (it is on when you install the app). Then the app sends no update request at all, and Check now is
+        hidden.</li>
     </ul>
-    <p>Nothing is ever downloaded or installed by itself. <strong>Download</strong> opens the download in your
-      browser. The iPad app has no update check.</p>
+    <p>Nothing is ever downloaded or installed by itself. <strong>Download</strong> and <strong>What's new</strong>
+      open GitHub in your browser, only when you click them. The iPad app has no update check.</p>
 
     <h2>The remote (phones and laptops)</h2>
     <p>The Mac app can serve a small web page so a phone or laptop on the same network can control it. It is

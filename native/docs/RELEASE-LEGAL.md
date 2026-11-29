@@ -1,7 +1,7 @@
 # 2.0 release: privacy and legal checklist (lane-privacy, 2026-11-29)
 
 Not legal advice: these are the checks the code and the cited pages support, and the questions they leave for Ryan.
-Marks: **[C]** checked in this tree (v2-native at 02e1e5c, plus lane-n9 at 6b57c0b where noted); **[V]** read on the
+Marks: **[C]** checked in this tree (v2-native at 02e1e5c, plus lane-n9 at bf25792 where noted); **[V]** read on the
 linked page on 2026-11-29; **[U]** not verified (from memory: check before acting on it).
 
 ## 1. Before the 2.0 tag
@@ -66,13 +66,14 @@ All **[U]**: from memory, to check on Apple's current pages before a submission.
 ## 3. Data-flow facts behind privacy.html (file:line, checked 2026-11-29)
 
 Network, Mac app 2.0:
-- Update check (lane-n9, `/home/claude/wt-n9`): one GET of
+- Update check (lane-n9 at bf25792, `/home/claude/wt-n9`): one GET of
   `https://api.github.com/repos/ryanmye/worship-rig/releases?per_page=20`
   (`native/apple/Sources/Shared/RigUpdate.swift:33`), ephemeral URLSession, no cookies or cache (`:64`), User-Agent
   `Worship-Rig/<version>` (`:182`); off in Debug builds, the self-test and with `RIG_UPDATE_CHECK=0` (`:97`). Once a
   day, 1 h after an offline failure, first try 20 s after launch (`app/js/native-shell/70-update.js:44-45, 231`); macOS
   only (`:36`). The switch: `settings.updateCheck`, absent = on (`app/js/shell-mirror.js:31`), "Check for updates"
-  in Settings › Mac › Updates (`app/js/views/settings-mac.js:328, 361`; `app/js/views/settings.js` places it).
+  in Settings › Mac › Updates (`app/js/views/settings-mac.js:328, 361`; `app/js/views/settings.js` places it); off
+  means no request, Check now included and hidden (lane-n9 `settings-mac.js:383`, self-test `update-off`).
   Download opens only this repo's GitHub release URLs in the browser (`RigUpdate.swift` `safeOpenUrl`).
 - Loopback only: once, 4 s after launch, `http://127.0.0.1:8437/api/health` to spot the Chrome version
   (`native/apple/Sources/Shared/RigApp.swift:412-424`, `RigAppDelegate.swift:50`).
