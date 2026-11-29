@@ -827,3 +827,23 @@ Tier 2 (remote lane, Claude's proposals; each is one line in REMOTE-FULL.md):
   - Sources: published community curves (for example Pianoteq forum posts) as numbers only, each with its source and
     marked as a starting point, unverified on real hardware. Lane TOUCH3, small, after KBD2.
 
+
+## D52: Charts & notes level and phone approval (remote lane; Ryan, 2026-11-29)
+- **A third access level, "Charts & notes"** (`charts`), between Control and Full access. It is Control plus chord
+  charts (view, edit, import) and song notes. Nothing else: no sound, mixer, EQ, settings or library structure.
+  - (Mine, tier 2:) under Perform Lock or the screen lock it is Control (PANIC only).
+  - The 12 h idle and 24 h absolute limits apply to it.
+- **Ryan's full-access phone may approve requests and get a new pairing code.** This deliberately changes D49's "only
+  the Mac raises trust". The phone verifies a request with the same three picks and the same wrong-pick and 1 s rules.
+  The Mac setting "Phones can approve" is on by default.
+  - (Mine, tier 2:) no chains: a phone-approved device can't approve.
+  - Admissions end with their approver's 24 h, and Remove or Make control of the approver drops them.
+  - At most 4 decisions an hour per approver, and only if the approver was heard from within 60 s.
+  - A phone's New code never reopens a window that two Removes closed.
+  - Every approval shows on the Mac ("Allowed by …").
+- **A chart edit for the playing song waits until the song ends.** Ryan: "we can wait, then choose to move there after
+  pressing it on chooser". The Mac's "Chart updated" chip (and a full-access remote) offers "Show new chart" / "Keep
+  current until the song ends". The charts-level device that made the edit can't switch it.
+  - (Mine, tier 3:) the held copy is in memory only.
+  - A Mac edit of that chart drops the held copy.
+- Plan and security analysis: REMOTE-FULL "Charts & notes level and phone approval (D52, 2026-11-29)".

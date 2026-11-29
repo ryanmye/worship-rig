@@ -1003,3 +1003,181 @@ Review: `native/docs/reviews/remote-views-skeptic.md` (B1–B2, S1–S8, N1–N1
   listeners on the Mac too) and `v6/chart/chart.js` (a failed editor import is forgotten).
 - Not done: N7 (gate map, coordinator), N8 (browser-reserved ⌘ keys: check on a Mac browser), N9 (iOS keyboard
   shifting the fixed frame: check on the iPhone), N11 (gzip, server side), S8 (server side).
+
+## Charts & notes level and phone approval (D52, 2026-11-29)
+
+The use case: someone joins mid-service to fix a chord chart, and Ryan never leaves Perform. Ryan decided three things
+(DECISIONS D52). There is a third access level. Ryan's own full-access phone may approve requests and show the pairing
+code, which deliberately changes D49's "only the Mac raises trust". A chart edit for the song that is playing waits,
+and a chooser can show it at once. The protocol and core are on lane-charts-tier. The UI lane builds the screens from
+this section.
+
+### Tiers
+
+- `control` (Control): D34's page commands (`cmd`), `get snapshot`, `trust`, `sub`. Under Perform Lock or the
+  screen lock, PANIC only.
+- `charts` (Charts & notes): Control, plus `op set songs.<id>.chart`, `op set songs.<id>.notes` (both written
+  whole), `op setChart` and `get pendingChart`. Under either Lock, PANIC only, as Control. (Mine, tier 2: Lock means
+  "nothing changes but PANIC" for anyone without full access; Ryan may say otherwise.)
+- `trusted` (Full access): everything (§4.3, §4.4), plus answering requests and New code, also under Lock.
+- The rank order is control < charts < trusted. The gates are the C++ `remote_v2` `gate` / `chartsOp` and
+  remote-ops.js `tierError` / `chartsOp`, which share one case table (a node test reads the ctest's paths).
+- The charts level has no `act` (so no sound, mixer, EQ or song changes beyond D34's commands), no other set path, no
+  helper but setChart, and no settings or library structure. Chart import on the remote reads and parses on the
+  device and sends `setChart` only. The importer's other offers (tempo, key, CSV placeholder songs) are refused at this
+  level, so the UI hides them.
+- The charts level's messages may be as large as full access's (256 KB, for a whole chart). Its main-thread budget is
+  full access's pool (remote-host). It never gets the spectrum (N8).
+- The idle and absolute limits (`trustedIdleMs` 12 h, `trustedMaxMs` 24 h) apply to the charts level too.
+- `rig_remote_v2_tier` returns 3 for charts (2 trusted, 1 control, 0 gone). The info JSON, `from`, `welcome`, `tier`
+  and `deviceTier` carry `"charts"`.
+
+### Requests, scopes, raising and lowering
+
+- `{"t":"trust","want":true,"scope":"charts"|"full"}`, where an absent scope means `full` (as before). Any other scope
+  is `invalid`.
+  - Asking for a level the device already has, or less, answers `{"t":"tier",…}`. Asking for less lowers it at once.
+  - Otherwise the request goes pending with the device's session check number, and the answer is
+    `{"t":"trust","pending":true,"check":47,"sec":120,"scope":"charts"}`.
+  - Asking again while pending changes the scope and keeps the same number.
+- Raising always needs a pending request and the check number, at the Mac or from a phone.
+  - `rig_remote_allow(device, check)` grants what was asked.
+  - `rig_remote_allow_scope(device, check, "charts")` grants less (Settings' "Charts & notes only" on a full-access
+    request). It never grants more.
+  - Charts → full access keeps the device's 24 h clock.
+- Lowering never needs a request: Make control (`rig_remote_set_control`), Make charts (`rig_remote_set_charts`, from
+  full access only), or the device's own `trust` with less.
+- Info `requests[]` gain `"scope"` and `"picks":[a,b,c]`. `devices[]` gain `"scope"` (a pending request's, else null)
+  and `"approvedBy"` (the approving phone's id, or null for the Mac).
+
+### Approval from a full-access phone
+
+- **The list.** While "Phones can approve" is on, every socket of a full-access device that no phone approved gets:
+
+  ```json
+  {"t":"requests","list":[{"device":"d3","name":"Guest","address":"192.168.1.30","scope":"charts",
+                            "picks":[12,47,80],"sec":110}]}
+  ```
+
+  It is sent again whenever the list changes, and an empty list is sent when it empties or the switch goes off.
+  - The three picks are drawn by the server when the request starts: the check number and two other two-digit
+    numbers, shuffled. The message never says which one is the check.
+  - Control and charts devices never get the list.
+- **The answer.** `{"t":"allow","id":"a1","device":"d3","check":47}`, optionally with `"scope":"charts"` to grant
+  less, or `{"t":"deny","id":"a2","device":"d3"}`. The ack is `{"t":"ack","id":"a1","ok":true}`, or `ok:false` with
+  one of these errors:
+  - `not-trusted`: the sender is not full access.
+  - `not-allowed`: one of these:
+    - the Mac's switch is off;
+    - the sender was itself approved by a phone;
+    - the sender was silent for over 60 s before this message;
+    - the request is the sender's own;
+    - the grant is more than was asked, or more than the sender's own level;
+    - New code while two Removes keep pairing closed.
+  - `invalid`: no such pending request.
+  - `rate-limited`: within 1 s of another decision (S2's rule), or over 4 decisions or New codes an hour per approver.
+  - `wrong-pick`: the number is not the check. As on the Mac, a wrong pick is Not now: the requester gets
+    `{"t":"trust","pending":false}` and its cooldown starts.
+- **The record.** On success the requester gets its `tier`, and info `lastApproval`
+  `{"n":1,"device","name","tier","by","byName"}` changes (n counts up). Settings toasts "Allowed by <byName>" when n
+  moves, and shows "allowed by <name>" on the device row (`approvedBy`).
+- **New code.** `{"t":"newCode","id":"n1"}` → `{"t":"ack","id":"n1","ok":true,"ret":{"code":"123456",
+  "url":"http://<the Host this phone used>/#p=123456","sec":300}}`, to that socket only.
+  - It opens the pairing window and rolls the code (the Mac's Settings shows the new code).
+  - It never reopens a window that two Removes closed, never ends a brute-force pause, and leaves the Remove count
+    alone. Only the Mac's New code does those.
+- **The switch.** `rig_remote_set_phones_can_approve(r, on)`, on by default (Ryan). The setting lives in the Mac's
+  settings; the UI lane persists it and calls this at start and on change. Info carries `"phonesCanApprove"`.
+
+### Security analysis (phone approval)
+
+- **What changes.** Before D52 only a person at the Mac could raise a tier, so a stolen token was at most one device's
+  Full access for at most 24 h. Now a full-access token can admit others. The check number and picks don't defend
+  against this, because a thief who holds both phones reads the number off the requester.
+- **What bounds it** (all built):
+  - **No chains.** A device a phone allowed can't approve or ask for New code, and gets no list. The tree is one level
+    deep.
+  - **The clock is inherited.** An admission's 24 h clock is its approver's (`trustedSince` copied), so admitting a
+    second phone never buys more time. Everything a stolen token admitted ends when the original Allow at the Mac
+    would.
+  - **Remove takes the admissions with it.** Remove, Remove pairing, Make control or Make charts of an approver, or
+    the approver lowering itself, drops every device it allowed to control. "My phone was stolen, Remove it" undoes
+    everything it did.
+  - **4 decisions an hour** per approver (`approvalsPerHour`). Wrong picks and Not now count too.
+  - **Never above itself, never itself.** The charts level can't approve at all.
+  - **The Mac sees every approval** (toast and row), and its switch turns phone approval off at once.
+  - **New code from a phone** can't undo two Removes. Removing the stolen phone twice in a row (or it plus one more)
+    closes pairing against it.
+- **What is weak.** The 60 s rule ("heard from within 60 s before the message") only stops a tab woken in a bag, or a
+  replay from a page left idle. A thief with an active socket passes it. It is kept because it is cheap and stops
+  accidents, but it is not a security boundary.
+- **What is not covered.** A stolen phone within its 24 h can admit up to 4 devices an hour at full access, and change
+  the library itself anyway. The answers are the Mac's toast, Remove, and the switch. If that is too much, the
+  options are a lower cap, phones approving charts only, or the switch off by default. That is Ryan's call; the
+  current state is "default on", per Ryan.
+
+### Chart edits on the playing song
+
+- The page sends a chart edit on Done, not per keystroke. That is UI; the protocol carries whole charts.
+- **Holding.** remote-host holds a remote's chart write (`setChart`, or `set songs.<id>.chart`) when that song is the
+  one the Mac is playing (`controller.songState(id).state === 'playing'`). This applies at any tier; notes are never
+  held.
+  - The ack is `{"ok":true,"ret":{"pending":true}}`.
+  - The store keeps the real chart, so the Mac keeps showing its chart, and no patch goes out. The page must drop its
+    optimistic chart for the Mac's and show "Waiting for this song to end".
+  - A newer edit replaces the held one.
+- **ctl.** `chartPending` is `{"songId","by","name"}` or null. Events are
+  `{"t":"ev","type":"chartPending","detail":{"songId","state":"held"|"applied"|"dropped"|"failed","by","name"}}`.
+- **The peek.** `{"t":"get","what":"pendingChart","arg":"<songId>"}` (charts and trusted) returns
+  `{"songId","by","name","chart"}` or null.
+- **Applying.** On the next song change (any controller song or status event once the song no longer plays), the held
+  chart is written, tagged with its author, and ev `applied` is sent. A store refusal sends `failed`.
+- **The chooser** (Ryan's clarification: "we can wait, then choose to move there after pressing it on chooser"). The
+  Mac's chip "Chart updated" offers "Show new chart" / "Keep current until the song ends", and so does the full-access
+  remote's equivalent.
+  - Show is `host.applyPendingChart(songId)` on the Mac (remote-mac / the chip), or `{"t":"act","fn":
+    "applyPendingChart","args":["<songId>"]}` from a full-access device. That act returns `true`, or `invalid` when
+    nothing is held.
+  - The charts-level device that made the edit can't send it (no `act`).
+  - Keep is the default and needs no message.
+  - `APPLY_NOW_FROM_REMOTE` in remote-host turns the remote's Show off if Ryan ever wants that.
+- **A Mac edit wins.** If the Mac edits that song's chart while one is held, the held copy is dropped (ev `dropped`).
+  Otherwise the song's end would overwrite Ryan's own fix.
+- **Memory only (my call).** The held copy lives in remote-host and is lost when the Mac page goes, for example on a
+  restart or Full remote off. Keeping it under `meta` would put a guest's unconfirmed draft into the library, the
+  backups and every remote's snapshot, and a restart mid-song is rare. The chip says the copy is held, and Show writes
+  it at once.
+- Mac side: `createRemoteHost({onChartPending})` gets `{songId, state, by, name, pending}`. `host.pendingCharts()` /
+  `host.pendingChart(id)` serve the chip's peek.
+
+### For the UI lane (not done here)
+
+- **RigBus.swift.** `deliverV2` must map `rig_remote_v2_tier` 3 to `"charts"`, rank the stamp the same way (never
+  above it), and pass `now: "charts"`. Until then a charts device is stamped control on the Mac app (the safe side).
+  Settings calls are also needed: `remoteAllowScope`, `remoteSetCharts`, `remoteSetPhonesCanApprove` (the C API
+  above).
+- **settings-remote.js.**
+  - `deviceRows` must accept tier `charts`, labelled "Charts & notes", with Make charts / Make control.
+  - The request card shows its scope, plus "Charts & notes only" on a full-access request.
+  - The pick variant may use the server's `picks`.
+  - Add the "Phones can approve" switch.
+  - Toast "Allowed by …" on `lastApproval.n`.
+- **The full page.**
+  - Ask for "Charts & notes" or "Full access".
+  - The charts level's views: chart view and edit, import with setChart only, notes; everything else read-only.
+  - A full-access phone's request cards (three picks, Not now) and New code with its QR.
+  - Chart edits on Done; the held-chart line and the chooser.
+- **The Mac's chip.** Draw it in Perform from `onChartPending`, with the chooser.
+
+### Tests
+
+- ctests:
+  - `hostkit-remote-v2-d52`: parse, the gate table, registry scopes and picks, lowering, limits, the phone rules and
+    the inherited clock.
+  - `hostkit-remote-d52`: the charts level end to end with both locks, raising and lowering; phone approval (the
+    list, success, wrong pick, self, over-scope, the 1 s rule, no chains, Remove cascades); the switch, the hourly cap
+    and the silent approver; New code from a phone and the two-Removes rule.
+- Node:
+  - `remote-ops.test.mjs` "D52: tiers in rank order…".
+  - `remote-host.test.mjs`, four D52 cases: the charts level, holding and applying, Show from the Mac and a
+    full-access device but never the charts device, and a Mac edit winning.

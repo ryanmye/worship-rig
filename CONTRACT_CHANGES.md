@@ -12133,3 +12133,50 @@ app/js/engine` is empty, and the Chrome version never builds the pickers.
   (app/js/shared/remote-ops.js; device-local, like `setKeyboard`); Settings' Output names row and click pair select
   are inserted only when the engine reports output pairs (Chrome's Settings DOM unchanged; ui-v6-edit purity), and the
   ui-v6 / ui-v6-edit purity filters allow `views/edit/output-pick.js`.
+
+## Full remote: Charts & notes level and phone approval (D52)
+
+Ryan's decisions (2026-11-29; DECISIONS D52). The plan, wire format and security analysis are in REMOTE-FULL
+"Charts & notes level and phone approval (D52, 2026-11-29)". Protocol and core only; the screens are the UI lane's.
+
+- **Tier `charts`** (`v2::Tier::Charts`, between Control and Trusted; remote-ops `TIERS` in rank order, `tierRank`):
+  - It may `set songs.<id>.chart` / `songs.<id>.notes` (exactly), `setChart`, `get pendingChart`, and everything
+    Control may. Under Perform Lock or the screen lock it is Control.
+  - It has a 256 KB message size, full access's main-thread pool and the same idle / absolute limits. It never gets
+    the spectrum.
+  - `rig_remote_v2_tier` 3 = charts (an older caller sees "not 2" = control: safe).
+  - `from` / `welcome` / `tier` / info carry `"charts"`. 40-bus.js keeps it in the tier map.
+- **Scopes.** `trust` has `scope: "charts"|"full"` (absent = full). Raising needs a pending request and the check
+  number: `rig_remote_allow`, or `rig_remote_allow_scope` to grant less. Lowering is immediate: `rig_remote_set_charts`,
+  set_control, or the device asking for less. A pending `trust` answer carries `scope`. Info `requests[]` add `scope`
+  and `picks`; `devices[]` add `scope` and `approvedBy`.
+- **Phone approval.**
+  - Full-access devices that no phone approved get `{"t":"requests","list":[…picks, never the check…]}`.
+  - New messages: `allow {device, check, scope?}`, `deny {device}` and `newCode` (the server's own; remote-host never
+    sees them).
+  - New ack errors: `not-allowed` and `wrong-pick` (remote-ops `ERRORS`).
+  - Rules: the Mac's switch (`rig_remote_set_phones_can_approve`, default on), no chains, heard from within 60 s
+    (`V2Limits::approveSeenMs`), never itself or above itself, the 1 s rule, at most 4 an hour
+    (`approvalsPerHour`). A wrong pick is Not now.
+  - An admission inherits its approver's `trustedSince`, and drops to control when the approver is removed, made
+    control or charts, or lowers itself.
+  - Info adds `phonesCanApprove` and `lastApproval {n, device, name, tier, by, byName}`.
+  - `newCode` returns `{code, url, sec}` to that socket. `Service::newCodeFromPhone` never reopens a window that two
+    Removes closed, ends no pause, and keeps the Remove count.
+- **Held charts** (remote-host):
+  - A remote's chart write for the song the Mac is playing is held. The ack is `ret {pending:true}`, and no store
+    write or patch happens.
+  - ctl `chartPending {songId, by, name}|null`, and ev `chartPending` with state held / applied / dropped / failed.
+  - The held chart is written on the next song change. "Show new chart" writes it at once, through
+    `host.applyPendingChart` on the Mac or `act applyPendingChart [songId]` (a new ACTIONS row, ret bool, trusted
+    only; `APPLY_NOW_FROM_REMOTE` = true).
+  - A Mac edit of that chart drops the held copy. The copy is in memory only (lost with the Mac page).
+  - `createRemoteHost({onChartPending})`, `host.pendingCharts()` and `host.pendingChart(id)` are new.
+- **rig-remote-dev:** `allow <device> <check> charts|full`, `charts <device>` and `phonesapprove 0|1`.
+- **Test changes:** test_remote_v2.cpp's device-row checks now end at `trustEndsSec` with `,`, because `scope` and
+  `approvedBy` follow it. remote-host's real-controller ACTIONS check skips `applyPendingChart`, which is remote-host's
+  own.
+- **New tests:**
+  - ctests `hostkit-remote-v2-d52` (4 cases) and `hostkit-remote-d52` (4 cases).
+  - remote-ops "D52: tiers in rank order…", which runs the ctest's gate case table.
+  - remote-host: 4 D52 cases.
