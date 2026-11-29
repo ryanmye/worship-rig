@@ -21,7 +21,9 @@ import assert from 'node:assert/strict';
 import {
   APP, BASIC, sleep, until, findDevHost, realInstruments, startMac, watchPage, pairPage,
 } from './fake-mac.mjs';
-import { FRIENDLY_HIDDEN, MAC_ONLY_HIDDEN, PHONE_HIDDEN, CONTROL_HIDDEN } from '../../../app/remote/full/layout.js';
+import {
+  FRIENDLY_HIDDEN, MAC_ONLY_HIDDEN, PHONE_HIDDEN, CONTROL_HIDDEN, CONTROL_ONLY_HIDDEN,
+} from '../../../app/remote/full/layout.js';
 import { ENGINE_DETECTED, CONTROLLER_DETECTED } from '../../../app/remote/full/views.js';
 
 const VERBOSE = !!process.env.VERBOSE;
@@ -593,7 +595,7 @@ try {
     await until(() => ctlPage.evaluate(() => document.querySelector('.v6-perform').classList.contains('locked')),
       3000, 'the views show Lock');
     // views review S2: the trusted-only controls the Lock look left enabled are gone; the strips are not touchable
-    for (const sel of CONTROL_HIDDEN) {
+    for (const sel of [...CONTROL_HIDDEN, ...CONTROL_ONLY_HIDDEN]) {
       const shown = await ctlPage.locator(sel).evaluateAll((els) => els.filter((e) => e.getClientRects().length)
         .length);
       assert.equal(shown, 0, `${sel} hidden on Control`);
@@ -671,6 +673,147 @@ try {
   // real network are two): the laptop and the Control phone leave before the next pages load
   await laptop.context().close();
   await ctlPage.context().close();
+
+  // ======================================================================== D52: Charts & notes, phone approval
+  const chartsPage = await newPage({ width: 390, height: 844 }, true);
+  let chartsDevice = null;
+  const tierOf = (p) => p.evaluate(() => window.__remote.transport.tier);
+
+  await T('D52: a Control phone asks to edit charts & notes: the check number and the scope show; `allow <device> '
+    + '<check> charts` makes it Charts & notes', async () => {
+    chartsDevice = await pairPage(chartsPage, mac, origin, { trusted: false });
+    await viewsUp(chartsPage);
+    await select(chartsPage, 'device');
+    assert.equal(await text('rf-trust-charts', chartsPage), 'Edit charts & notes');
+    assert.equal(await text('rf-trust', chartsPage), 'Full access');
+    await chartsPage.click(tid('rf-trust-charts'));
+    const shown = await until(async () => {
+      const m = /Check number (\d+) \(asking for Charts & notes\)/.exec(await text('rf-check', chartsPage) || '');
+      return m && Number(m[1]);
+    }, 4000, 'the check number with the scope');
+    const info = await mac.info();
+    const req = info.requests.find((r) => r.device === chartsDevice);
+    assert.equal(req.scope, 'charts');
+    assert.equal(req.check, shown);
+    mac.send(`allow ${chartsDevice} ${shown} charts`);
+    await until(() => tierOf(chartsPage).then((t) => t === 'charts'), 4000, 'charts');
+    assert.equal(await text('rf-tier', chartsPage), 'Charts & notes');
+    assert.equal(await text('rf-trust', chartsPage), 'Ask for full access');
+    assert.equal(await text('rf-trust-charts', chartsPage), 'Drop to Control');
+  });
+
+  await T('D52: a Charts & notes phone can’t change a fader or open Edit; it writes notes; under the Mac’s Lock it is '
+    + 'PANIC only, and says so', async () => {
+    await select(chartsPage, 'play');
+    const i = firstSlot();
+    const fader = chartsPage.locator(`${tid(`v6-strip-${i}`)} input[type="range"]`).first();
+    assert.equal(await fader.evaluate((e) => getComputedStyle(e).pointerEvents), 'none', 'not touchable');
+    const id = curId();
+    const g0 = mac.store.getSong(id).patch.slots[i].gain;
+    const ok = await chartsPage.evaluate(([p, g]) => window.__remote.store.set(p, g),
+      [`songs.${id}.patch.slots.${i}.gain`, Math.max(0, g0 - 0.2)]);
+    assert.equal(ok, false, 'refused on the page');
+    for (const sel of CONTROL_HIDDEN) {
+      const shown = await chartsPage.locator(sel).evaluateAll((els) => els.filter((e) => e.getClientRects().length)
+        .length);
+      assert.equal(shown, 0, `${sel} hidden on Charts & notes`);
+    }
+    await chartsPage.click(tid('rf-tab-edit'));
+    await until(() => text('rf-toast', chartsPage).then((t) => /full access to edit/.test(t)), 2000, 'Edit refused');
+    await chartsPage.click(tid('rf-tab-more'));
+    await chartsPage.click(tid('rf-more-notes'));
+    await chartsPage.locator(tid('rf-notes-text')).fill('Guest: capo 3');
+    await until(() => mac.store.getSong(id).notes === 'Guest: capo 3', 3000, 'the notes on the Mac (never held)');
+    await sleep(300);
+    assert.equal(mac.store.getSong(id).patch.slots[i].gain, g0, 'the fader never moved on the Mac');
+    mac.store.set('settings.performLock', true);
+    // shown, not only its text (the badge's text is kept up to date while it is hidden)
+    await until(async () => await visible(chartsPage, tid('rf-lock'))
+      && /Mac locked · PANIC only/.test(await text('rf-lock', chartsPage)), 3000, 'said');
+    try {
+      // One render puts the badge and the notes box's state on screen together (store.macLocked, D52).
+      assert.equal(await chartsPage.getAttribute(tid('rf-notes-text'), 'readonly'), '', 'notes read-only under Lock');
+      assert.match(await text('rf-notes-state', chartsPage), /Read-only while the Mac is locked/);
+      const n = panics();
+      await chartsPage.click(tid('rf-panic'));
+      await until(() => panics() > n, 3000, 'PANIC still works');
+    } finally {
+      mac.store.set('settings.performLock', false);
+    }
+    await until(async () => !(await visible(chartsPage, tid('rf-lock'))), 3000, 'unlocked');
+  });
+
+  await T('D52: a chart edit of the playing song is held: the editor’s phone says it goes after this song; the '
+    + 'full-access phone’s “Show new chart” puts it on the Mac', async () => {
+    const id = curId();
+    const before = JSON.stringify(mac.store.getSong(id).chart ?? null);
+    await select(chartsPage, 'chart');
+    await chartsPage.evaluate(() => window.__remote.views.chart.openEdit());
+    await until(() => visible(chartsPage, tid('v6-ce-text')), 3000, 'the editor (Charts & notes may)');
+    assert.equal(await chartsPage.locator(tid('chart-offers')).count(), 0, 'no offers to change the song');
+    await chartsPage.fill(tid('v6-ce-text'), '{title: Guest fix}\n[G]Fixed by the guest');
+    await sleep(400);
+    await chartsPage.click(tid('v6-ce-save'));
+    await until(() => mac.host.pendingCharts().some((x) => x.songId === id && x.by === chartsDevice), 4000, 'held');
+    assert.equal(JSON.stringify(mac.store.getSong(id).chart ?? null), before, 'the Mac keeps its chart');
+    await until(() => text('rf-held-text', chartsPage).then((t) => /goes to the Mac’s screen after this song/.test(t)),
+      3000, 'the editor’s phone says so');
+    await until(() => chartsPage.evaluate((id) => JSON.stringify(window.__remote.store.getSong(id).chart ?? null), id)
+      .then((c) => c === before), 3000, 'its optimistic chart dropped for the Mac’s');
+    // the peek (get pendingChart): the editor's phone sees what it sent, read-only
+    await chartsPage.click(tid('rf-held-peek'));
+    await until(() => text('rf-held-peek-text', chartsPage).then((t) => /Fixed by the guest/.test(t || '')), 3000,
+      'the peek on the editor’s phone');
+    // the full-access phone: the held line, its peek and the chooser
+    await until(() => visible(page, tid('rf-held-show')), 3000, 'the held line on the full-access phone');
+    assert.match(await text('rf-held-text'), /updated the chart/);
+    await page.click(tid('rf-held-peek'));
+    await until(() => text('rf-held-peek-text').then((t) => /Fixed by the guest/.test(t || '')), 3000, 'its peek');
+    assert.equal(await text('rf-held-peek'), 'Hide the new chart');
+    await page.click(tid('rf-held-show'));
+    await until(() => /Fixed by the guest/.test((mac.store.getSong(id).chart || {}).text || ''), 4000, 'on the Mac');
+    await until(() => text('rf-held-text', chartsPage).then((t) => /on the Mac’s screen now/.test(t)), 3000,
+      'the editor’s phone is told');
+    await until(async () => !(await visible(page, tid('rf-held'))), 3000, 'the line goes');
+  });
+
+  await T('D52: a full-access phone approves a second phone: the request card with three picks, “Charts & notes '
+    + 'only”, the right number', async () => {
+    const second = await newPage({ width: 390, height: 844 }, true);
+    const dev2 = await pairPage(second, mac, origin, { trusted: false });
+    await viewsUp(second);
+    await select(second, 'device');
+    await second.click(tid('rf-trust')); // Full access
+    const check = await until(async () => {
+      const r = (await mac.info()).requests.find((x) => x.device === dev2);
+      return r && r.check;
+    }, 4000, 'the request');
+    await until(() => visible(page, tid(`rf-req-${dev2}`)), 4000, 'the card on the full-access phone');
+    const picks = await page.locator(`${tid(`rf-req-${dev2}`)} .rf-pick`).allTextContents();
+    assert.equal(picks.length, 3);
+    assert.ok(picks.includes(String(check)), 'the check is one of the picks');
+    await page.check(tid(`rf-approve-only-${dev2}`));
+    await until(() => page.isEnabled(tid(`rf-pick-${dev2}-${check}`)), 2000, 'after the 1 s rule');
+    await page.click(tid(`rf-pick-${dev2}-${check}`));
+    await until(() => tierOf(second).then((t) => t === 'charts'), 4000, 'charts, not more than the card allowed');
+    await until(() => text('rf-approve-msg').then((t) => /Allowed/.test(t || '')), 2000, 'said on the approver');
+    const row = (await mac.info()).devices.find((d) => d.id === dev2);
+    assert.ok(row && row.approvedBy, `the Mac records who allowed it (${JSON.stringify(row)})`);
+    await second.context().close();
+  });
+
+  await T('D52: “Pairing code” on the full-access phone: a new code and its link; the Mac’s code is that one',
+    async () => {
+      await select(page, 'device');
+      await page.click(tid('rf-newcode'));
+      const code = await until(() => text('rf-newcode-code').catch(() => null)
+        .then((t) => (/^\d{6}$/.test(t || '') ? t : null)), 3000, 'the code');
+      assert.match(await text('rf-newcode-url'), new RegExp(`#p=${code}$`));
+      assert.equal((await mac.info()).code, code);
+      await select(chartsPage, 'device');
+      assert.equal(await visible(chartsPage, tid('rf-newcode-row')), false, 'not below full access');
+      await chartsPage.context().close();
+    });
 
   await T('views review S6: a phone in landscape (844 × 390, 932 × 430) is a phone: tabs down the left, PANIC and the '
     + 'strips on screen', async () => {
