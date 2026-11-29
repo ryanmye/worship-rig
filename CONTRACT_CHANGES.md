@@ -12249,3 +12249,16 @@ lane-d52-mac on b586e36 (the core: 61caa64, CONTRACT_CHANGES "Full remote: Chart
   fixtures clean; `node --test test/unit/remote/*.test.mjs test/unit/native-shell/*.test.mjs
   test/unit/selftest/*.test.mjs` 233. Logs: /home/claude/scratch/remote/gates-1cfa7f6-*.log, d52mac-1cfa7f6-*.log,
   d52mac-affected.log.
+
+## Full remote D52: CI follow-up (remote-v2-d52)
+
+- CI mac-check at 02e1e5c: `remote-v2-d52` (required) failed. The parts were: B welcome true, Mac allowed charts only
+  false, B told charts false, A got the request list false, the list names no check false, A's Allow acked ok true,
+  B told trusted true, lastApproval by A true, B approvedBy A true. `remote-v2-held` (report only) also failed:
+  acked pending false, chip false, Show applied false.
+- Cause (read from the code, not observed): the Mac's `allowScope` came well under 1 s after remote-v2's own Allow
+  of phone A, so `Registry::decide` answered TooSoon (`decisionGapMs` 1000, busv2-review S2). B stayed Control with
+  its first request still pending, so the held chart was refused. B's second `trust` raised no new `requests` list,
+  so A's Allow decided the first request (which is why the last four parts passed).
+- Fix (self-test only): `remoteV2AllowCharts` runs `decisionGapWait` (1.1 s) after B's request is pending. When the
+  Mac refuses, the part names the probe's error. About +1.1 s to the run.

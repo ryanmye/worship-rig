@@ -1652,19 +1652,34 @@ final class RigSelfTestRunner {
                     wsB.send("{\"t\":\"trust\",\"want\":true,\"scope\":\"full\"}")
                     waitFrame(wsB, ["\"t\":\"trust\"", "\"pending\":true"], done: { [self] trust in
                         run.checkB = (RigSelfTestSocket.object(trust)["check"] as? NSNumber)?.intValue ?? 0
-                        let markB = wsB.texts.count
-                        v2js("allowCharts", run.deviceB, check: run.checkB, done: { [self] r in
-                            let ok: Bool = (r["ok"] as? Bool) == true && (r["tier"] as? String) == "charts"
-                            run.d52Note("Mac allowed charts only", ok)
-                            waitFrame(wsB, ["\"t\":\"tier\"", "\"charts\""], from: markB, done: { [self] t in
-                                run.d52Note("B told charts", t != nil)
-                                remoteV2Held(run, wsA, wsB)
-                            })
-                        })
+                        // CI 02e1e5c: A's Allow (remote-v2) was well under 1 s before, so the server answered
+                        // TooSoon (decisionGapMs, busv2-review S2) and every D52 part after it failed
+                        DispatchQueue.main.asyncAfter(deadline: .now() + Self.decisionGapWait) { [self] in
+                            remoteV2AllowCharts(run, wsA, wsB)
+                        }
                     })
                 })
             })
         }
+    }
+
+    /// The server refuses a second Allow within decisionGapMs (1 s, remote_v2.h; busv2-review S2) of the last
+    /// decision: the D52 part waits this long after remote-v2's own Allow before the Mac's allowScope.
+    static let decisionGapWait: TimeInterval = 1.1
+
+    /// D52: the Mac allows B's full request as charts only (rig.remote.allowScope); B hears its tier.
+    private func remoteV2AllowCharts(_ run: RigSelfTestV2Run, _ wsA: RigSelfTestSocket, _ wsB: RigSelfTestSocket) {
+        let markB = wsB.texts.count
+        v2js("allowCharts", run.deviceB, check: run.checkB, done: { [self] r in
+            let allowed: Bool = (r["ok"] as? Bool) == true
+            let charts: Bool = (r["tier"] as? String) == "charts"
+            let why: String = (r["error"] as? String).map { " (\($0))" } ?? ""
+            run.d52Note("Mac allowed charts only" + (allowed ? "" : why), allowed && charts)
+            waitFrame(wsB, ["\"t\":\"tier\"", "\"charts\""], from: markB, done: { [self] t in
+                run.d52Note("B told charts", t != nil)
+                remoteV2Held(run, wsA, wsB)
+            })
+        })
     }
 
     /// D52: B's chart write for the playing song is held (not required: it needs the song to be playing here).
