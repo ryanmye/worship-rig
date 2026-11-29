@@ -12205,3 +12205,47 @@ The ui-v6 case "U7c song menu (skeptic checks)… Delete in the Mac app (simulat
 - Numbers (2 CPUs, the case alone, `UI6_ONLY`, 30 runs each): before, 1/30 passed without load and 30/30 with two
   busy-loop CPU hogs (the slower boot lets the MIDI warning expire first). The new test on the old app: 0/10 passed
   under load (deterministic now). After the fix: 30/30 without load and 30/30 with load.
+
+## Full remote D52: Mac side (Charts & notes, phone approval, held charts)
+
+lane-d52-mac on b586e36 (the core: 61caa64, CONTRACT_CHANGES "Full remote: Charts & notes level and phone approval
+(D52)"). Swift unbuilt until CI mac-check.
+- **RigBus.swift**: `deliverV2` names `rig_remote_v2_tier` 3 `"charts"` and ranks control < charts < trusted; the
+  message goes at the lower of its stamp and the reading (`from.now` = the reading). The tier map carries charts.
+  New shell methods: `remoteAllowScope {device, check, scope}` (`rig_remote_allow_scope`), `remoteSetCharts {device}`
+  (`rig_remote_set_charts`), both answering info + `ok`; `remoteSetPhonesCanApprove {on}`
+  (`rig_remote_set_phones_can_approve`, UserDefaults `rig.remote.phonesCanApprove.v1`, absent = on, applied at every
+  start). Info always has `phonesCanApprove` (the setting while the remote is off).
+- **40-bus.js** `rig.remote`: `allowScope(device, check, 'charts'|'full')`, `setCharts(device)`,
+  `setTier(device, 'charts')`, `setPhonesCanApprove(on)`.
+- **settings-remote.js**:
+  - `deviceRows` takes `charts` ("Charts & notes"; Make control; Make charts on Full access rows only). Rows carry
+    `scope`, `approvedBy` and `approvedByName`, and the times line ends "· allowed by <phone>". The charts level shows
+    "charts & notes since … · ends in …".
+  - Request cards say what is asked (`data-scope`; "asks for charts & notes" / "full access") and use the server's
+    `picks` when valid. On a full request: in 'pick', a "Charts & notes only" toggle (`remote-req-charts-only`,
+    `aria-pressed`; a choice, no lock) makes the right pick call `allowScope(…, 'charts')`; in 'confirm', an "Allow
+    charts & notes only" button. The 1 s lock signature adds scope, picks and approvedBy.
+  - "Phones can approve requests" switch (`setting-remote-phones-approve`, `PHONES_APPROVE_HINT`).
+  - New exports: `scopeWords`, `PHONES_APPROVE_HINT`.
+- **remote-mac.js**:
+  - Toasts "Allowed by <byName>: <name> has …" when `info.lastApproval.n` grows (`approvalToast`). An approval
+    already there when the page loads is not toasted.
+  - The **"Chart updated" chip**. It is drawn from `createRemoteHost({onChartPending})` and `host.pendingCharts()` /
+    `pendingChart()`. It reads "Chart updated by <name>", with Peek (`peekText`, ≤ `PEEK_MAX_CHARS` 4000), "Show new
+    chart" (`host.applyPendingChart`) and "Keep until the song ends" (local only: still held, written at the song's
+    end).
+  - **The ctx hook**: `startRemoteMac({performRoot})`, which main.js passes as `els.perform`, the root both Perform
+    views mount into. The chip is one element appended there, put back if a Perform remount drops it, and hidden
+    with Perform. Neither Perform view is edited.
+  - With no remote-host (the remote or Full remote off) there is no chip. `rm.chartChip` is exposed for tests. Test
+    ids: `chart-chip`, `chart-chip-text`, `chart-chip-peek`, `chart-chip-peek-text`, `chart-chip-show`,
+    `chart-chip-keep`. CSS `.remote-chart-chip` is in styles.css (fixed, under the top bar and banners).
+- **Self-test**: `remote-v2-d52` and `remote-v2-held` (not required), plus `remoteV2Probe` phases `playing`, `held`,
+  `applyChart` and `allowCharts`. The run is about 5 s longer, because the second phone's trust bucket allows one
+  `trust` per 5 s.
+- **Numbers (Linux, 2026-11-29, tree 1cfa7f6)**: gates.mjs native-shell 38/38 (+1 D52 case), settings 126/126,
+  ui-v6 98/98, ui-v6-edit 51/51, remote 30/30, remote-full 33/33, unit 999, shell-unit PASS; dev-remote-tools PASS;
+  fixtures clean; `node --test test/unit/remote/*.test.mjs test/unit/native-shell/*.test.mjs
+  test/unit/selftest/*.test.mjs` 233. Logs: /home/claude/scratch/remote/gates-1cfa7f6-*.log, d52mac-1cfa7f6-*.log,
+  d52mac-affected.log.
