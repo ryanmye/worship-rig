@@ -62,9 +62,14 @@ export const AUDIO_EXT = new Set(['.wav', '.wave', '.aif', '.aiff', '.aifc', '.c
 export const MAX_INDEX_AGE_MS = 7 * 24 * 3600 * 1000;
 export const EXIT_INCOMPLETE = 3;
 
-/** Encoder → formats it can produce. */
-export const FORMATS = { ffmpeg: ['mp3', 'm4a', 'wav'], afconvert: ['m4a', 'wav'] };
-const FALLBACKS = { ffmpeg: ['mp3', 'm4a', 'wav'], afconvert: ['m4a', 'wav'] };
+/**
+ * Encoder → formats it can produce. `native` (N6a, for N6b): the Mac app's own converter (AVFoundation decode, AAC or
+ * 16-bit WAV encode, resampled to 48 kHz), which an adapter announces with `encoders().native`. Node never does.
+ */
+export const FORMATS = { ffmpeg: ['mp3', 'm4a', 'wav'], afconvert: ['m4a', 'wav'], native: ['m4a', 'wav'] };
+const FALLBACKS = { ffmpeg: ['mp3', 'm4a', 'wav'], afconvert: ['m4a', 'wav'], native: ['m4a', 'wav'] };
+/** Encoders whose jobs run in parallel (`st.jobs`); afconvert is synchronous and keeps one source cached at a time. */
+const parallel = (encoder) => encoder !== 'afconvert';
 
 // DC_PACKS: four packs (claverotor, learner-s-piano, record-collection-grand, rise-above-piano) tripped the
 // importer's own --validate DC-offset check (|dc|/peak > 5e-4). Mirrors tools/samples/process-musyngkite.mjs's S2
@@ -174,21 +179,26 @@ export function sourceLabel(exsPath, origin) {
   return `${origin} ${m ? m[1] : P.basename(exsPath)}`;
 }
 
-/** Pick the encoder and output format for a run. Returns { encoder, format, bitrate, rate, note? } or { error }. */
-export function chooseEncoder(o, { ffmpeg, afconvert }) {
+/**
+ * Pick the encoder and output format for a run. Returns { encoder, format, bitrate, rate, note? } or { error }.
+ * `native` (an adapter's own converter, N6b) ranks after ffmpeg and before afconvert.
+ */
+export function chooseEncoder(o, { ffmpeg, afconvert, native = false }) {
   let encoder = o.encoder;
-  if (encoder === 'auto') encoder = ffmpeg ? 'ffmpeg' : afconvert ? 'afconvert' : null;
+  if (encoder === 'auto') encoder = ffmpeg ? 'ffmpeg' : native ? 'native' : afconvert ? 'afconvert' : null;
+  if (encoder === 'native' && !native) return { error: 'The built-in converter is not available here.' };
   if (!encoder) return { error: 'Neither ffmpeg nor afconvert was found. Install ffmpeg (brew install ffmpeg), or run on a Mac (afconvert ships with macOS). --list, --dry and --dump work anywhere.' };
   if (encoder === 'ffmpeg' && !ffmpeg) return { error: 'ffmpeg not found (brew install ffmpeg), or use --encoder afconvert.' };
   if (encoder === 'afconvert' && !afconvert) return { error: 'afconvert not found. It ships with macOS; elsewhere install ffmpeg and use --encoder ffmpeg.' };
   let format = o.format || (encoder === 'ffmpeg' ? 'mp3' : 'm4a');
   let note;
   if (!FORMATS[encoder].includes(format)) {
-    note = `afconvert cannot write ${format}; using m4a (install ffmpeg for mp3)`;
+    note = `${encoder} cannot write ${format}; using m4a (install ffmpeg for mp3)`;
     format = 'm4a';
   }
   const bitrate = o.bitrate || (format === 'm4a' ? 192000 : 160000);
   const rate = o.rate || (format === 'mp3' && encoder === 'ffmpeg' ? 48000 : 0);
+  if (encoder === 'native') return { encoder, format, bitrate, rate: o.rate || 48000, note };
   return { encoder, format, bitrate, rate: encoder === 'ffmpeg' ? rate : 0, note };
 }
 
@@ -269,7 +279,7 @@ export function libraryRoots(roots, env = {}) {
 function publicEncoder(enc) {
   return {
     encoder: enc.encoder || null, format: enc.format || null, ffmpeg: !!enc.ffmpeg, afconvert: !!enc.afconvert,
-    error: enc.error ? 'no-encoder' : null,
+    ...(enc.native ? { native: true } : {}), error: enc.error ? 'no-encoder' : null,
   };
 }
 
@@ -520,12 +530,14 @@ function* presentG(A, roots) {
   return out;
 }
 
-/** In-app encoder choice: ffmpeg → mp3; else afconvert → m4a (what the adapter's `encoders()` reports). */
+/** In-app encoder choice: ffmpeg → mp3; else native → m4a; else afconvert → m4a (the adapter's `encoders()`). */
 function* appEncoderG(A) {
   const e = (yield A.encoders()) || {};
   const ffmpeg = !!e.ffmpeg;
   const afconvert = !!e.afconvert;
-  return { ...chooseEncoder({ encoder: 'auto' }, { ffmpeg, afconvert }), ffmpeg, afconvert, ffmpegPath: e.ffmpegPath ?? null };
+  const native = !!e.native;
+  const enc = chooseEncoder({ encoder: 'auto' }, { ffmpeg, afconvert, native });
+  return { ...enc, ffmpeg, afconvert, ...(native ? { native } : {}), ffmpegPath: e.ffmpegPath ?? null };
 }
 
 /**
@@ -745,13 +757,13 @@ export async function importOne(A, entry, o, st, log) {
   const resumed = jobs.filter((j) => j.src).length - todo.length;
   if (st.encoder === 'afconvert') todo.sort((a, b) => (a.src < b.src ? -1 : a.src > b.src ? 1 : 0)); // one cached source at a time
   const now = st.batch ? todo.slice(0, st.batch) : todo;
-  log(`\n${entry.name} (${entry.origin}) → ${finalDir}: ${jobs.length} file(s)${resumed ? `, ${resumed} already converted` : ''}, converting ${now.length} with ${st.encoder}${st.encoder === 'ffmpeg' ? ` ×${st.jobs}` : ''}`);
+  log(`\n${entry.name} (${entry.origin}) → ${finalDir}: ${jobs.length} file(s)${resumed ? `, ${resumed} already converted` : ''}, converting ${now.length} with ${st.encoder}${parallel(st.encoder) ? ` ×${st.jobs}` : ''}`);
   if (o.onStart) o.onStart(now.length);
   const failures = [];
   const cache = new Map();
   let n = 0;
   const t0 = Date.now();
-  await pool(now, st.encoder === 'ffmpeg' ? st.jobs : 1, async (j) => {
+  await pool(now, parallel(st.encoder) ? st.jobs : 1, async (j) => {
     const truncated = j.seg.truncated;
     const totalSec = j.seg.frames != null ? j.seg.frames / j.rate : 0;
     const r = await convert(A, st.encoder, j.src, outOf(j), { format: st.format, bitrate: st.bitrate, rate: st.rate, segments: j.seg.segments, gainDb: j.gainDb, fadeOutSec: truncated ? 0.25 : 0, totalSec, highpassHz: HPF_HZ, signal: o.signal }, work, cache);
@@ -977,7 +989,8 @@ export function scopedAdapter(A, scope) {
     violations.push({ method: m, args });
     const e = new Error(`${m}: outside the importer scope: ${args.join(', ')}`);
     e.code = 'ESCOPE';
-    throw e;
+    if (A.sync) throw e;
+    return Promise.reject(e); // an async adapter fails the way its own methods do
   };
   const W = { ...A, violations };
   const guard = (m, ok) => {
