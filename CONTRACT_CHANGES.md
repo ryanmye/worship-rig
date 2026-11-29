@@ -13640,3 +13640,21 @@ note" did while unrouted. (kbd3-skeptic F1: fixed, the unrouted lift now takes i
   `app/js/engine` or `params.js`; the one conflict was this file's appends, both kept): g++ incremental build,
   fixtures 117/117 `cmp`-identical to the same base renders, unit.kbd + kbd-fuzz + core3 40/40 cases. (The SHAs
   above are pre-rebase: 5d43f1be = 38afeb29, fc7d5854 = 6b0ca8a9.)
+
+## kbd3-skeptic (KBD3 review, native/docs/reviews/kbd3-skeptic.md)
+
+- **F1 (fix, `model/perform.{h,cpp}`)**: the unrouted `sustainPort` takes a lifted pedal off still-held voices too
+  (`liftHeld`, shared with `releasePedaled`). Before, a pedal lifted and pressed again while filters were off stayed
+  on a shared voice, which rang until that pedal's next lift once filters were back. Sends nothing while unrouted
+  (an unrouted release clears these pedals). unit.kbd +1 case; without the line it fails 4 checks.
+- unit.kbd +1: three keyboards on a mono Any layer, a pedalHold voice timed from the last release (2 s, pedalHold's
+  minimum), the mono line moving to the other keyboard's note.
+- unit.kbd-fuzz +1: a reference model of D50 + KBD3 written from the rule (voices, holders, pedal tokens), fed the
+  controller model's calls; the probe's N / F / D compared per call frame. 7 sources (incl. a second "FP-10" and
+  the computer keys), random pedal sets (first CC64 mid-hold), unplugs, panics, routed layer changes. 2000 seeds
+  pass (109 058 call groups); the KBD2 rule fails it. 24 seeds in ctest (`KBD3_MODEL_SEEDS` overrides).
+- unit.core3: comment only (kAnswerMs is ~2 x below a macos-15 inline build, not 6 x). Mutations: adoption off /
+  inline build fail :336 at 788 / 697 ms; a 150 ms stall per supersede fails :372 :373 :417 :550 at 151-154 ms.
+- Measurements (rebased on 9572a01c, 5a3f6157): fixtures 117/117 `cmp`-identical to my g++ base of 8cde90d2 (g++ 13
+  and clang++-20 Release; that base is identical to the builder's); ctest g++ Release 122/122 and clang++-20 122/122
+  (0 warnings); unit.core3 alone 5/5 (load 0.6-1.6). Not rerun: ASan + UBSan, JS suites (no JS in the lane).

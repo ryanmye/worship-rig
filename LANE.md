@@ -10,15 +10,11 @@ Base: origin/v2-native 964ac3d6.
 - [x] DECISIONS D50 amendment line, CONTRACT_CHANGES, MAC_CHECK item 20 line
 - [x] gates
 
-## kbd3-skeptic (review in progress)
-Brief: adversarial review of KBD3 (D50 amendment) + core3 answer bound; report native/docs/reviews/kbd3-skeptic.md.
-- [ ] g++ Release full ctest (build in /home/claude/scratch/kbd3-skeptic/build-gxx)
-- [ ] reference-model fuzz (unit.kbd-fuzz "kbd3-skeptic: ... reference model"), many seeds
-- [ ] mutation: model catches the KBD2 rule
-- [ ] directed cases (rename, first CC64 mid-hold, 3 keyboards, re-strike while pedal-held, voice limit)
-- [ ] own base render of 8cde90d2 + fixtures cmp (g++, clang)
-- [ ] clang++-20 -Werror, ASan+UBSan ctest
-- [ ] core3 mutation (prebuild adoption off / inline build), core3 5x
-- [ ] JS shell-unit, unit, native-midi
-- [ ] report
-Findings so far: (none yet)
+## kbd3-skeptic (done, wrap-up requested; report native/docs/reviews/kbd3-skeptic.md)
+- [x] g++ Release / clang++-20 full ctest on the rebased tree (122/122 each); fixtures cmp 117/117 both
+- [x] reference-model fuzz, 2000 seeds; mutation: the KBD2 rule fails it
+- [x] directed cases (F1; mono + pedalHold with three keyboards)
+- [x] core3 mutations M1-M3, core3 5x
+- [ ] ASan + UBSan ctest (stopped for the wrap-up)
+- [ ] JS shell-unit, unit, native-midi (no JS in the lane)
+Findings: F1 fixed (pedal lifted and re-pressed while unrouted); O1-O5 in the report. No blocker.
