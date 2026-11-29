@@ -124,7 +124,7 @@ test('M2: the native picker fired twice imports the picked file once; one pre-im
   const own = mk('own');
   const eDir = mk('electron');
   writeAged(rotationName(eDir), v1('deleted-factory'));
-  const shell = nativeShell({ ownDir: own, electronDirs: [eDir], platform: 'darwin' });
+  const shell = nativeShell({ ownDir: own, electronDirs: [eDir], platform: 'macos' });
   const { store, ctl } = await setup({ rig: shell.rig });
   store.set('song.tempo', 97);
   const file = writeAged(path.join(mk('inbox'), 'Worship Rig library.json'), v1('rich', 'export'));

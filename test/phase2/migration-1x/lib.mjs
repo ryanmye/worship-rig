@@ -142,7 +142,7 @@ export function electronHost(dir, { keep = 10, fail = null } = {}) {
  * RigLibrary.swift in JS. `electronDirs` stand in for ~/Library/Application Support/<any>/backups (RIG_ELECTRON_BACKUPS);
  * iPad: pass none. `confirm(title, message) => boolean` answers the native dialogs.
  */
-export function nativeShell({ ownDir, electronDirs = [], platform = 'darwin', confirm = () => true, defaults = new Map() }) {
+export function nativeShell({ ownDir, electronDirs = [], platform = 'macos', confirm = () => true, defaults = new Map() }) {
   let staged = null;
   const menu = [];
   const calls = [];
