@@ -114,8 +114,8 @@ class Server {
   /** "Make control": drop a device's full access without unpairing it. */
   bool setDeviceControl(const std::string &device);
   /**
-   * Remove one device: its pairing ends ("bye" removed, close 4001 "removed"). The pairing window closes until New
-   * code (Ryan, 2026-11-29); removePairing too.
+   * Remove one device: its pairing ends ("bye" removed, close 4001 "removed"). Service::kRemovesToClose (2) Removes
+   * in a row, this or removePairing, close the pairing window until New code (Ryan, 2026-11-29).
    */
   bool removeDevice(const std::string &device);
   /**

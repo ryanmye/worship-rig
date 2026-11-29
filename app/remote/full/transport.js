@@ -61,9 +61,7 @@ export function pairMessage(error, status, retryAfter) {
 /** What the person reads after the Mac ended this device's pairing (bye / close 4001 reason). */
 export function endedMessage(reason) {
   switch (reason) {
-    // Ryan 2026-11-29: a Remove closes the pairing window until New code
-    case 'removed': return 'This device was removed at the Mac. To pair it again, press New code on the Mac, then '
-      + 'enter the new code.';
+    case 'removed': return 'This device was removed at the Mac. Enter the code to pair it again.';
     case 'forgotten': return 'The Mac forgot all devices. Enter the code to pair again.';
     case 'evicted': return 'Another device took this one’s place. Pair again to come back.';
     case 'address-changed': return 'This device’s Wi-Fi address changed. Pair again (and ask for full access again).';

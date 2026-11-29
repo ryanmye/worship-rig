@@ -77,6 +77,7 @@ void Service::newCode(bool byUser) {
     pausedUntil_ = 0;
     rotations_ = 0;
     pairingUntil_ = now_() + lim_.pairWindowMs;
+    removesInRow_ = 0;  // Ryan 2026-11-29: New code starts the Remove count over
   }
   std::uint32_t limit = 1;
   for (int i = 0; i < lim_.codeDigits; ++i) limit *= 10;
@@ -100,12 +101,17 @@ void Service::newCode(bool byUser) {
 
 void Service::openPairing() {
   pairingUntil_ = now_() + lim_.pairWindowMs;
+  removesInRow_ = 0;  // switched on: a fresh window, a fresh count
   ++infoVersion_;
 }
 
-void Service::closePairing() {
+bool Service::noteRemove() {
+  if (++removesInRow_ < kRemovesToClose) return false;
+  removesInRow_ = 0;
+  const bool wasOpen = pairingMs() > 0;
   pairingUntil_ = 0;
-  ++infoVersion_;
+  if (wasOpen) ++infoVersion_;
+  return wasOpen;
 }
 
 std::int64_t Service::pairingMs() const {
@@ -246,6 +252,7 @@ PairResult Service::pair(const std::string &ip, std::string_view code, const std
   r.token = tok.value;
   tokens_.push_back(std::move(tok));
   rotations_ = 0;  // a phone paired: whoever was guessing is not winning, start the backoff over
+  removesInRow_ = 0;  // Ryan 2026-11-29: a pairing between two Removes means they are not "in a row"
   ++infoVersion_;
   return r;
 }

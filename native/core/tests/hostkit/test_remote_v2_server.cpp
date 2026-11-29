@@ -1824,7 +1824,6 @@ TEST_SUITE("hostkit-remote-round5") {
       CHECK(w.closes[0] == 4001);
       CHECK(w.closeWhy[0] == "removed");
     }
-    f.server.newCode();  // Ryan 2026-11-29: a Remove closed the pairing window
     const std::string t2 = f.token();
     f.server.forgetAll();
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
@@ -2026,7 +2025,6 @@ TEST_SUITE("hostkit-remote-round6") {
       REQUIRE(f.server.removeDevice("d1"));
       CHECK(!w.waitFor("\"reason\":\"removed\"").empty());
     }
-    f.server.newCode();  // Ryan 2026-11-29: a Remove closed the pairing window
     for (int i = 0; i < 90; ++i) {  // each pairing past the 8th evicts the least recent ("evicted" ×82)
       f.token();
       std::this_thread::sleep_for(std::chrono::milliseconds(40));  // under v1's 30/s per address
@@ -2224,8 +2222,8 @@ TEST_SUITE("hostkit-remote-fix8") {
   }
 }
 
-// ---- fix 8, Ryan's decisions (2026-11-29): a Remove closes the pairing window until New code; N8 the spectrum (RTA)
-// for trusted devices only.
+// ---- fix 8, Ryan's decisions (2026-11-29): two Removes in a row close the pairing window until New code; N8 the
+// spectrum (RTA) for trusted devices only.
 namespace {
 /** A pairing POST with `code`: the whole HTTP response. */
 std::string pairRaw(std::uint16_t port, const std::string &code) {
@@ -2236,33 +2234,45 @@ std::string pairRaw(std::uint16_t port, const std::string &code) {
 }  // namespace
 
 TEST_SUITE("hostkit-remote-fix8") {
-  TEST_CASE("Remove (device or pairing) closes the pairing window: pairing-closed until New code") {
+  TEST_CASE("two Removes in a row close the pairing window until New code; one does not; a pairing between resets") {
+    REQUIRE(Service::kRemovesToClose == 2);
     V2Fixture f;
-    {
+    const auto closed = [&] { return f.server.infoJson().find("\"pairingSec\":0,") != std::string::npos; };
+    const std::string basicId = [&] {  // a phone on the basic page (Remove pairing in Settings)
+      f.token();
+      const std::string info = f.server.infoJson();
+      const auto bi = info.find("\"basic\":[{\"id\":\"");
+      REQUIRE(bi != std::string::npos);
+      return info.substr(bi + 16, info.find('"', bi + 16) - bi - 16);
+    }();
+    for (int k = 0; k < 3; ++k) {  // d1, d2, d3: three devices
       Ws w(f.port(), f.token());
       helloWithBase(w);
     }
-    f.token();  // a second phone pairs: the window is open
-    REQUIRE(f.server.infoJson().find("\"pairingSec\":0,") == std::string::npos);
+    REQUIRE(!closed());
+    // one Remove: still open, the removed phone can pair straight back
     REQUIRE(f.server.removeDevice("d1"));
-    CHECK(f.server.infoJson().find("\"pairingSec\":0,") != std::string::npos);
-    std::string r = pairRaw(f.port(), f.code());  // the right code, even
+    CHECK(!closed());
+    CHECK(f.token().size() == 32);  // a successful pairing: the count starts over
+    // one more Remove after that pairing: still open (not in a row)
+    REQUIRE(f.server.removeDevice("d2"));
+    CHECK(!closed());
+    // a second Remove in a row (a basic page's pairing counts too): closed, pairing-closed even with the right code
+    REQUIRE(f.server.removePairing(basicId));
+    CHECK(closed());
+    std::string r = pairRaw(f.port(), f.code());
     CHECK(r.find("403") != std::string::npos);
     CHECK(r.find("\"error\":\"pairing-closed\"") != std::string::npos);
+    // New code reopens it and resets the count: one Remove after it leaves it open
     f.server.newCode();
-    CHECK(f.server.infoJson().find("\"pairingSec\":0,") == std::string::npos);
+    CHECK(!closed());
+    REQUIRE(f.server.removeDevice("d3"));
+    CHECK(!closed());
     CHECK(f.token().size() == 32);
-    // a basic page's pairing (Remove pairing in Settings) closes it too
-    const std::string info = f.server.infoJson();
-    const auto bi = info.find("\"basic\":[{\"id\":\"");
-    REQUIRE(bi != std::string::npos);
-    REQUIRE(f.server.removePairing(info.substr(bi + 16, info.find('"', bi + 16) - bi - 16)));
-    r = pairRaw(f.port(), f.code());
-    CHECK(r.find("\"error\":\"pairing-closed\"") != std::string::npos);
-    // a Remove that finds nothing changes nothing
-    f.server.newCode();
+    // a Remove that finds nothing is no Remove
     CHECK_FALSE(f.server.removeDevice("d9"));
-    CHECK(f.token().size() == 32);
+    CHECK_FALSE(f.server.removePairing("p999"));
+    CHECK(!closed());
   }
 
   TEST_CASE("N8: a control device's rta is ignored (levels kept, no spectrum in its meters); trusted only; Make "

@@ -80,10 +80,16 @@ class Service {
    */
   void openPairing();
   /**
-   * Close the pairing window now (Ryan, 2026-11-29: after a Remove it stays closed until New code, so a removed phone
-   * can't pair straight back from its old QR link). Bumps infoVersion().
+   * Ryan, 2026-11-29 ("two Removes close it"): Removes in a row (no successful pairing and no New code between them)
+   * that close the pairing window until New code. One Remove leaves it open, so a phone removed by mistake can pair
+   * straight back; a second one means someone is clearing devices out.
    */
-  void closePairing();
+  static constexpr int kRemovesToClose = 2;
+  /**
+   * A Remove (device or pairing) happened: count it, and close the window at kRemovesToClose in a row. Returns true
+   * when this one closed it. Bumps infoVersion() when it closes.
+   */
+  bool noteRemove();
   /** ms left in the pairing window, 0 = closed. */
   std::int64_t pairingMs() const;
   /**
@@ -196,6 +202,7 @@ class Service {
   int rotations_ = 0;  // automatic rotations since the last pairing or user "New code": the pause doubles
   std::int64_t lastFailure_ = 0;
   std::int64_t pairingUntil_ = 0;
+  int removesInRow_ = 0;  // Removes since the last successful pairing / New code / switch on (kRemovesToClose)
   std::int64_t pausedUntil_ = 0;
   std::vector<Token> tokens_;
   std::uint64_t nextTokenId_ = 1;

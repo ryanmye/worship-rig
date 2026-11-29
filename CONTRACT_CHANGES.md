@@ -11851,3 +11851,12 @@ hostkit only; no page change.
     ignored…" (`hostkit-remote-fix8`), `withoutSpectrum (N8)` and `subsJson` (`test_remote_v2.cpp`). The union test
     now trusts device b before its `rta` counts. S5-1 and N6-1 press New code after their Remove. `remote-host.test.mjs`
     "N8: the spectrum is read only while a device the union names (rtaBy) is trusted now…".
+  - *Correction (Ryan, relayed 2026-11-29: "two Removes close it"):* the pairing-window rule above is replaced. **Two
+    Removes in a row** close the window until New code, and a single Remove leaves it open. The count is
+    `Service::kRemovesToClose = 2`. "In a row" means no successful pairing and no New code between the two Removes,
+    and New code (or switching the remote on) resets the count. A Remove that finds nothing does not count, and
+    `removeDevice` and `removePairing` count together (`Service::noteRemove()`, which replaces `closePairing()`). The
+    page's "removed" text and the remote-full e2e Remove case are back as they were: after one Remove the phone pairs
+    straight back from the filled-in code. The 403 that the closed-window e2e step caused would also have broken that
+    suite's zero-console-error case. ctest: "two Removes in a row close the pairing window until New code; one does
+    not; a pairing between resets". S5-1 and N6-1 need no New code any more.

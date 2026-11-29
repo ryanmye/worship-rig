@@ -1676,7 +1676,7 @@ bool Server::removeDevice(const std::string &device) {
       svc_.removeToken(tok);
       noteEnded(tok, "removed");  // busv2-review S5: the token sweep sends bye "removed", then closes 4001
       purgePending(device);     // S6: nothing it sent runs after this
-      svc_.closePairing();      // Ryan 2026-11-29: closed until New code (a removed phone can't pair straight back)
+      svc_.noteRemove();        // Ryan 2026-11-29: two Removes in a row close the window until New code
     }
   }
   if (ok) {
@@ -1699,7 +1699,7 @@ bool Server::removePairing(const std::string &pairingId) {
         purgePending(id);
       }
       noteEnded(tok, "removed");  // S5: the sweep tells a v2 socket why; a v1 socket gets 4001 as before
-      svc_.closePairing();        // Ryan 2026-11-29: as removeDevice, closed until New code
+      svc_.noteRemove();          // Ryan 2026-11-29: counts with removeDevice (kRemovesToClose in a row)
     }
   }
   if (ok) {

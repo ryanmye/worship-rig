@@ -443,8 +443,9 @@ S8); PANIC its own bucket (5/s); static GETs their own per-IP budget (120/s, bur
 ### 4.10 Security and trust
 
 - Everything in REMOTE.md §2.4 stays: off by default, LAN peers only, Host / Origin checks, header token not
-  cookie, JSON-only bodies, no CORS, pairing window, brute-force backoff. A Remove (device or pairing) closes the
-  pairing window until New code (Ryan 2026-11-29): pair attempts get `pairing-closed`.
+  cookie, JSON-only bodies, no CORS, pairing window, brute-force backoff. Two Removes in a row (device or pairing; no
+  successful pairing or New code between them; `Service::kRemovesToClose`) close the pairing window until New code
+  (Ryan 2026-11-29): pair attempts get `pairing-closed`. One Remove leaves it open.
 - **Device registry (C++):** at pairing the page sends a name (≤ 40 code points, control characters removed; default
   from the user agent: iPhone, iPad, Android, Mac, Windows; "#2" if taken). Each token gets a device id, a name, a tier
   (`control` at pairing) and the address it paired from.

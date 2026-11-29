@@ -729,29 +729,22 @@ try {
     assert.match(await full.text(), /\/v\/e2e1\/remote\/full\/boot\.js/);
   });
 
-  await T('Remove at the Mac: the page says so and never pairs again by itself, not even from the QR link reloaded; '
-    + 'the window stays closed until New code', async () => {
-    mac.send('remove d1');
-    await until(() => page.isVisible(tid('rf-pair')), 4000, 'the pairing card');
-    assert.match(await text('rf-pair-note'), /removed at the Mac.*New code/);
-    const { code, pairingSec } = await mac.info();
-    assert.equal(pairingSec, 0, 'Ryan 2026-11-29: a Remove closes the pairing window');
-    const posts = pairPosts.length;
-    await page.goto(`${origin}/#p=${code}`); // the same QR link again
-    await page.waitForURL(/\/full\//);
-    await until(() => page.isVisible(tid('rf-pair')), 4000, 'the pairing card');
-    await sleep(500);
-    assert.equal(pairPosts.length, posts, 'no POST /api/pair');
-    assert.equal(await page.inputValue(tid('rf-code')), code, 'offered: the code is filled in');
-    await page.click(tid('rf-pair-btn'));
-    await until(() => text('rf-pair-note').then((t) => /Pairing is closed/.test(t)), 4000, 'the closed-window answer');
-    mac.send('code'); // New code at the Mac
-    const fresh = await mac.info();
-    assert.ok(fresh.pairingSec > 0);
-    await page.fill(tid('rf-code'), fresh.code);
-    await page.click(tid('rf-pair-btn'));
-    await until(() => text('rf-tier').then((t) => t === 'Control'), 6000, 'paired again');
-  });
+  await T('Remove at the Mac: the page says so and never pairs again by itself, not even from the QR link reloaded',
+    async () => {
+      mac.send('remove d1');
+      await until(() => page.isVisible(tid('rf-pair')), 4000, 'the pairing card');
+      assert.match(await text('rf-pair-note'), /removed at the Mac/);
+      const { code } = await mac.info();
+      const posts = pairPosts.length;
+      await page.goto(`${origin}/#p=${code}`); // the same QR link again, the pairing window still open
+      await page.waitForURL(/\/full\//);
+      await until(() => page.isVisible(tid('rf-pair')), 4000, 'the pairing card');
+      await sleep(500);
+      assert.equal(pairPosts.length, posts, 'no POST /api/pair');
+      assert.equal(await page.inputValue(tid('rf-code')), code, 'offered: the code is filled in');
+      await page.click(tid('rf-pair-btn'));
+      await until(() => text('rf-tier').then((t) => t === 'Control'), 6000, 'paired again');
+    });
 
   await T('round 6 S6-1: a module that fails to load (the first time) makes the page reload once, then it works',
     async () => {
