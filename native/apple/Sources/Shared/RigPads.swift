@@ -25,11 +25,9 @@ import UniformTypeIdentifiers
 #endif
 
 final class RigPads: NSObject, RigShellFeature {
-    #if os(macOS)
+    /// One list for both platforms (test/unit/native-shell checks each method has one owner); the iPad answers
+    /// usePadFolder `not available`, and 55-pads.js defines it on the Mac only.
     let methods: [String] = ["choosePadFolder", "listPads", "usePadFolder"]
-    #else
-    let methods: [String] = ["choosePadFolder", "listPads"]
-    #endif
     weak var host: RigHost?
     /// False in the self-test: nothing is read from or written to UserDefaults.
     var persist = true

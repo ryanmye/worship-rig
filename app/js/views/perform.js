@@ -33,7 +33,7 @@ import { KEY_MAP } from '../controller.js';
 import { openOverlay } from './components/overlay.js';
 import { say, onVoiceChange } from './components/voice.js';
 
-/** Lane N0: a shell that rescans a pad folder itself (Electron; the native app once lane N4 adds rig.listPads). */
+/** A shell that rescans a pad folder itself: Electron, and the native app since lane N4 (its rig.listPads). */
 const shellPads = (rig) => !!(rig
   && (rig.isElectron || (rig.shell === 'native' && typeof rig.listPads === 'function')));
 

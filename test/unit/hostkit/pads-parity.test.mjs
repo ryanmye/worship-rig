@@ -85,7 +85,9 @@ function mainTree(dir, outside) {
     '.hidden.wav', 'x.wav.bak', 'combining é.wav', 'precomposed é.wav']) touch(path.join(dir, n));
   touch(path.join(dir, '.git', 'objects', 'x.wav'));
   touch(path.join(dir, '.Trashes', 'old.wav'));
-  for (let d = 1; d <= 7; d++) touch(path.join(dir, 'deep', ...Array.from({ length: d }, (_, j) => `L${j + 1}`), `d${d}.wav`));
+  for (let d = 1; d <= 7; d++) {
+    touch(path.join(dir, 'deep', ...Array.from({ length: d }, (_, j) => `L${j + 1}`), `d${d}.wav`));
+  }
   fs.mkdirSync(path.join(dir, 'empty'), { recursive: true });
   touch(path.join(outside, 'Outside.wav'));
   touch(path.join(outside, 'odir', 'X.wav'));

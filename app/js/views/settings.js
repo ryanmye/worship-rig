@@ -1136,7 +1136,10 @@ export function mountSettings(el, ctx) {
         }
         return;
       }
-      store.set('settings.padFolder', { kind: 'electron', path: r.path });
+      // D53 (lane N4): the native app's folder is kind 'electron' too: a folder the shell opens by path (the store,
+      // D11 and this view treat both shells alike); `name` is what the iPad shows (its path is a container path)
+      store.set('settings.padFolder', { kind: 'electron', path: r.path, ...(typeof r.name === 'string' && r.name
+        ? { name: r.name } : {}) });
       padSummary(await controller.reloadPads());
       renderPadInfo();
       return;
@@ -1193,7 +1196,7 @@ export function mountSettings(el, ctx) {
           ? 'Using the pad files you picked (pick them again after a restart).'
           : 'No My Pads folder yet — songs set to My Pads use the synth drone.'
         : pf.kind === 'electron'
-          ? `Folder: ${pf.path}`
+          ? `Folder: ${nativeShell && rig.platform === 'ipados' && pf.name ? pf.name : pf.path}`
           : `Folder: ${pf.name || 'chosen folder'}${attachedThisSession ? '' : ' — press Reconnect to use it this session.'}`,
     );
     const kids = [

@@ -3,8 +3,9 @@
 //                    padsRoot, userSamplesDir, userSampleRoots, recordingsDir, backupsDir, licenses} | {error}
 // licenses: the relative paths in the bundle's Licenses folder (LIC-F1), for Settings › About.
 // The 1.x shape (main.js 'rig:getInfo') minus `electron`; port 0 / portChanged false / otherLibrary null because the
-// rig://app origin never changes (no M5 "other library"). padsRoot stays null until lane N4 (the D11 pad check reads
-// it). userSamplesDir stays null so Settings › My Samples asks /api/user-samples (lane N1: the iPad's Files name).
+// rig://app origin never changes (no M5 "other library"). padsRoot: the pad folder RigPads hands the core, or
+// null (lane N4; the D11 pad check reads it). userSamplesDir stays null so Settings › My Samples asks
+// /api/user-samples (lane N1: the iPad's Files name).
 (function () {
   'use strict';
   var rig = window.rig;

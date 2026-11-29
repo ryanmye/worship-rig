@@ -16,7 +16,7 @@ import { droneOnMode } from '../../../shared/song-diff.js';
 import { holdGate, brightnessWord, movementWord } from '../../perform.js';
 import { button } from '../lib.js';
 
-/** Lane N0: a shell that rescans a pad folder itself (Electron; the native app once lane N4 adds rig.listPads). */
+/** A shell that rescans a pad folder itself: Electron, and the native app since lane N4 (its rig.listPads). */
 const shellPads = (rig) => !!(rig
   && (rig.isElectron || (rig.shell === 'native' && typeof rig.listPads === 'function')));
 

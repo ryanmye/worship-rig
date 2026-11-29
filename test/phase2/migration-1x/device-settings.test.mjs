@@ -300,6 +300,83 @@ test('native shell: the first-launch import and "Import latest backup" apply the
   for (const x of [a, b, c]) x.ctl.dispose?.();
 });
 
+test('D53 (lane N4): the native Mac app adopts the block\'s pad folder only when it is there; never the iPad',
+  async () => {
+  const PADS = '/Volumes/Rig/Pads';
+  const LIST = [{ name: 'C Pad.wav', path: 'C Pad.wav' }, { name: 'Am.wav', path: 'Minor/Am.wav' }];
+  /** The native shell with 55-pads.js's members over a fake RigPads: `here` = the folders that exist. */
+  const pads = (shell, here) => {
+    const st = { root: null, uses: [], lists: 0 };
+    shell.rig.getInfo = async () => ({ padsRoot: st.root });
+    shell.rig.choosePadFolder = async () => null;
+    shell.rig.listPads = async () => {
+      st.lists += 1;
+      return st.root ? LIST : [];
+    };
+    if (shell.rig.platform === 'macos') {
+      shell.rig.usePadFolder = async (p) => {
+        st.uses.push(p);
+        if (!here.includes(p)) return { error: 'missing' };
+        st.root = p;
+        return { path: p, name: 'Pads' };
+      };
+    }
+    return st;
+  };
+  const { padsRoot: _drop, ...elsewhere } = HERE; // the shell has no folder yet (a fresh 2.0 install)
+  // found: the first-launch import of this Mac's 1.1.1 backup carries the folder, and its pads attach at once
+  const s1 = nativeShell({ ownDir: mk('n4own'), electronDirs: [electronFolder(f111('devices'))] });
+  const p1 = pads(s1, [PADS]);
+  const a = await setup({ rig: s1.rig, ...elsewhere });
+  const listsAtStart = p1.lists;
+  const seen = [];
+  a.ctl.addEventListener('pads', (e) => seen.push(e.detail));
+  assert.equal(await s1.firstLaunch(a.store), 'imported');
+  const [r] = await s1.shell.settled;
+  assert.equal(r.ok, true, r.error);
+  assert.ok(r.device.applied.includes('padFolder'), JSON.stringify(r.device));
+  assert.deepEqual(p1.uses, [PADS]);
+  assert.deepEqual(plain(S(a.store).padFolder), { kind: 'electron', path: PADS });
+  assert.equal(p1.lists, listsAtStart + 1, 'listed once after the folder was adopted');
+  assert.deepEqual(seen.map((x) => [x.count, x.total]), [[2, 2]]);
+  assert.deepEqual(a.warns.filter((w) => /Not found on this computer/.test(w)), []);
+  // missing (the drive is not plugged in): skipped with the one line, the shell keeps no folder
+  const s2 = nativeShell({ ownDir: mk('n4own2'), electronDirs: [electronFolder(f111('devices'))] });
+  const p2 = pads(s2, []);
+  const b = await setup({ rig: s2.rig, ...elsewhere });
+  assert.equal(await s2.firstLaunch(b.store), 'imported');
+  const [r2] = await s2.shell.settled;
+  assert.ok(r2.device.skipped.includes('padFolder'));
+  assert.equal(S(b.store).padFolder, null);
+  assert.equal(p2.root, null);
+  assert.equal(b.warns.filter((w) => /Not found on this computer.*My Pads folder/.test(w)).length, 1);
+  // already the shell's folder (RIG_PADS_DIR, or chosen before): found through getInfo, nothing adopted
+  const s3 = nativeShell({ ownDir: mk('n4own3'), electronDirs: [electronFolder(f111('devices'))] });
+  const p3 = pads(s3, [PADS]);
+  p3.root = PADS;
+  const c = await setup({ rig: s3.rig, ...elsewhere });
+  assert.equal(await s3.firstLaunch(c.store), 'imported');
+  await s3.shell.settled;
+  assert.deepEqual(p3.uses, []);
+  assert.deepEqual(plain(S(c.store).padFolder), { kind: 'electron', path: PADS });
+  // an FSA folder from a Chrome profile is never adopted
+  const s4 = nativeShell({ ownDir: mk('n4own4'), electronDirs: [] });
+  const p4 = pads(s4, [PADS]);
+  const d = await setup({ rig: s4.rig, ...elsewhere });
+  const r4 = await d.ctl.applyDeviceSettings(RICH, { sameMachine: true });
+  assert.ok(r4.skipped.includes('padFolder'));
+  assert.deepEqual(p4.uses, []);
+  // the iPad has no usePadFolder: a block's folder is skipped there even when offered and ticked
+  const s5 = nativeShell({ ownDir: mk('n4own5'), electronDirs: [], platform: 'ipados' });
+  const p5 = pads(s5, [PADS]);
+  const e = await setup({ rig: s5.rig, ...elsewhere });
+  assert.equal(typeof s5.rig.usePadFolder, 'undefined');
+  const r5 = await e.ctl.applyDeviceSettings(DEV, { sameMachine: false });
+  assert.ok(r5.skipped.includes('padFolder'));
+  assert.equal(p5.root, null);
+  for (const x of [a, b, c, d, e]) x.ctl.dispose?.();
+});
+
 test('a shell payload without `via` is this machine only in Electron (main.js serves just its own folder)', async () => {
   const text = f111('devices');
   const rig = { isElectron: false, platform: 'darwin', onMenu: () => () => {}, backupNow: async () => ({ path: '/x' }),

@@ -2831,7 +2831,9 @@ export function createController(o) {
    * @returns {{count:number, total:number, unmatched:string[]}} unmatched = names whose key couldn't be read
    */
   function attachPads(list) {
-    padList = Array.isArray(list) ? list.filter((f) => f && f.url) : [];
+    // lane N4: the native shell's listPads gives {name, path} (the core opens <pad folder>/<path> itself), Electron
+    // {name, path, url}, Chrome {name, url}
+    padList = Array.isArray(list) ? list.filter((f) => f && (f.url || f.path)) : [];
     const n = droneCall('attachFiles', padList);
     const unmatched = padList.filter((f) => !detectKeyFromName(f.name || '')).map((f) => f.name);
     const info = { count: Number.isFinite(n) ? n : padList.length - unmatched.length, total: padList.length, unmatched };
@@ -2896,7 +2898,7 @@ export function createController(o) {
     }
   }
 
-  /** Electron: re-list the chosen pad folder (main.js remembers it) and attach. */
+  /** Electron and the native app (lane N4): re-list the chosen pad folder (the shell remembers it) and attach. */
   async function reloadPads() {
     if (!rig || typeof rig.listPads !== 'function') return null;
     const r = await rig.listPads();
@@ -3790,7 +3792,8 @@ export function createController(o) {
    * validators (unknown and invalid ones are dropped, with one warning); a setting already set here is never changed
    * (store.applyDeviceSettings decides at write time). Device selections apply only if found here: the MIDI input
    * (by name, then id) and the clock output among the connected ports, the audio output among enumerateDevices(),
-   * an Electron pad folder only when it is the folder the shell serves now (getInfo().padsRoot); an FSA pad folder
+   * an Electron pad folder only when it is the folder the shell serves now (getInfo().padsRoot) or, in the native Mac
+   * app, a folder that is there and which the shell then adopts (rig.usePadFolder; DECISIONS D53); an FSA pad folder
    * never (its handle belongs to the origin that picked it). Missing ones are skipped with one line.
    * @param {*} raw the block
    * @param {{sameMachine?:boolean}} [o] sameMachine: remember the block's marker as this computer's
@@ -3857,6 +3860,7 @@ export function createController(o) {
       }
       if (!found) skip(['outputDeviceId'], deviceLabel('outputDeviceId'));
     }
+    let padsAdopted = false;
     if (values.padFolder) {
       const pf = values.padFolder;
       let found = false;
@@ -3868,9 +3872,25 @@ export function createController(o) {
           found = false;
         }
       }
+      // D53 (lane N4): the native Mac app takes a 1.1.1 block's folder when it is a folder on this Mac (the shell
+      // checks; a missing one, an unplugged drive, is skipped like any other device). The iPad has no such member.
+      if (!found && pf.kind === 'electron' && rig && typeof rig.usePadFolder === 'function') {
+        try {
+          const r = await rig.usePadFolder(pf.path);
+          found = !!r && !r.error && typeof r.path === 'string';
+          if (found) {
+            values.padFolder = { ...pf, path: r.path };
+            padsAdopted = true;
+          }
+        } catch {
+          found = false;
+        }
+      }
       if (!found) skip(['padFolder'], deviceLabel('padFolder'));
     }
     const w = store.applyDeviceSettings(values);
+    // the adopted folder is the shell's now: list it, so its pads play without a Rescan
+    if (padsAdopted && typeof rig.listPads === 'function') await reloadPads().catch(() => null);
     res.applied = w.applied;
     res.kept.push(...w.kept);
     res.dropped.push(...w.dropped);
