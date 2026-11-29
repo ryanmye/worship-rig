@@ -143,6 +143,12 @@ class BuildWorker {
   /** The wait above (control thread; tests only). Held, it still waits ms / 100 for lane 1 to start a job, which it
    *  must not (core3f-skeptic S1: returning at once let a hold that lane 1 ignores pass the core3f case, 5/5). */
   void testWaitPrebuildStart(int ms);
+  /** Tests only (unit.core3, kbd2): while true, a lane-0 job that lane 0 has claimed waits before it builds (a switch
+   *  lane that is still building, however fast the machine and however late the test thread wakes);
+   *  testSwitchHeldJobs counts the jobs waiting there. Interruptible by the destructor. false = off. (macos-15 CI
+   *  run 46180844691: a 10-organ switch built in the ~190 ms the test thread overslept a 50 ms sleep_for.) */
+  static std::atomic<bool> testHoldSwitchLane;
+  static std::atomic<int> testSwitchHeldJobs;
 };
 
 }  // namespace rig

@@ -41,6 +41,8 @@ void BuildJob::run() {
 
 std::atomic<int> BuildWorker::testPrebuildDelayMs{0};
 std::atomic<int> BuildWorker::testSwitchSlotWaitMs{0};
+std::atomic<bool> BuildWorker::testHoldSwitchLane{false};
+std::atomic<int> BuildWorker::testSwitchHeldJobs{0};
 
 BuildWorker::BuildWorker(std::function<void()> wake) : wake_(std::move(wake)) {
   for (int l = 0; l < kLanes; ++l) threads_[l] = std::thread([this, l] { loop(l); });
@@ -162,6 +164,13 @@ void BuildWorker::loop(int lane) {
         std::unique_lock<std::mutex> l(mu_);
         cv_[lane].wait_for(l, std::chrono::milliseconds(d), [this] { return stop_; });
       }
+    }
+    if (mine && lane == 0 && testHoldSwitchLane.load(std::memory_order_acquire)) {  // tests only (kbd2, core3)
+      testSwitchHeldJobs.fetch_add(1, std::memory_order_acq_rel);
+      std::unique_lock<std::mutex> l(mu_);
+      while (!stop_ && testHoldSwitchLane.load(std::memory_order_acquire))
+        cv_[lane].wait_for(l, std::chrono::milliseconds(2));
+      testSwitchHeldJobs.fetch_sub(1, std::memory_order_acq_rel);
     }
     if (mine) job->run();
     std::function<void()> wake;

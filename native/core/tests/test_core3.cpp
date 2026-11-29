@@ -220,6 +220,29 @@ std::string lightSong() {
   return std::string(R"({"slots":[)") + slot("synth", "warm-pad") + "]}";
 }
 
+/** kbd2 (macos-15 CI run 46180844691, a09c7b28: `CHECK(!rt.replied(pb))` after a 50 ms sleep_for failed; the
+ *  10-organ song B answered 14.9 ms before the test thread woke, i.e. that sleep returned >= ~170 ms late on a
+ *  runner whose idle tick gap was 94 ms; D, the same size, took 193 ms). "The switch is still building" was a
+ *  timing assumption about the test thread. While a SwitchHold lives, the switch lane (lane 0) holds the job it
+ *  claimed before building it, so the prepare is building for certain at the check, however late this thread runs.
+ *  Declare it after the Rt (destroyed first: the lane is let go before the engine). */
+struct SwitchHold {
+  SwitchHold() { rig::BuildWorker::testHoldSwitchLane = true; }
+  ~SwitchHold() { release(); }
+  SwitchHold(const SwitchHold &) = delete;
+  SwitchHold &operator=(const SwitchHold &) = delete;
+  void release() { rig::BuildWorker::testHoldSwitchLane = false; }
+  /** Until the switch lane holds a job it claimed (a condition, bounded only so a broken hook fails, not hangs). */
+  static bool waitHeld(int msMax = 30000) {
+    const auto end = Clock::now() + std::chrono::milliseconds(msMax);
+    while (rig::BuildWorker::testSwitchHeldJobs.load() < 1) {
+      if (Clock::now() >= end) return false;
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return true;
+  }
+};
+
 }  // namespace
 
 // ctest unit.core3 (TSan: the suite builds on two threads)
@@ -239,8 +262,9 @@ TEST_SUITE("core3") {
 
     const auto t0 = Clock::now();
     const int pid = rt.nextId++;
+    SwitchHold hold;  // kbd2: the switch is building at the play for certain (not "30 ms into a ~1 s build")
     rt.post("{\"v\":1,\"op\":\"prepare\",\"id\":" + std::to_string(pid) + ",\"patch\":" + heavySong(0) + "}");
-    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    REQUIRE(SwitchHold::waitHeld());
     const int nid = rt.nextId++;
     const auto tPlay = Clock::now();
     rt.post("{\"v\":1,\"op\":\"play\",\"e\":\"on\",\"n\":64,\"vel\":90,\"id\":" + std::to_string(nid) + "}");
@@ -248,6 +272,7 @@ TEST_SUITE("core3") {
     REQUIRE(!pl.second.empty());
     const double playMs = ms(tPlay, pl.first);
     const bool replyBeforePlay = rt.replied(pid);
+    hold.release();
     MESSAGE("play sent 30 ms into the switch answered after " << playMs << " ms");
     CHECK(playMs < bound);
     CHECK(!replyBeforePlay);  // the song was still being built (the reply waits for it)
@@ -327,13 +352,15 @@ TEST_SUITE("core3") {
 
     const auto t0 = Clock::now();
     const int pb = rt.nextId++, pa = rt.nextId++;
+    SwitchHold hold;  // kbd2: B is still building when A comes (the macos-15 failure: B had finished meanwhile)
     rt.post("{\"v\":1,\"op\":\"prepare\",\"id\":" + std::to_string(pb) + ",\"patch\":" + heavySong(3, 10) + "}");
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    REQUIRE(SwitchHold::waitHeld());
     CHECK(!rt.replied(pb));
     const auto t1 = Clock::now();
     rt.post("{\"v\":1,\"op\":\"prepare\",\"id\":" + std::to_string(pa) + ",\"patch\":" + heavySong(2, 10) + "}");
     const auto rb = rt.reply(pb, 10000);  // superseded: answered at once, with its token
-    const auto ra = rt.reply(pa, 10000);  // prebuilt: nothing to wait for
+    const auto ra = rt.reply(pa, 10000);  // prebuilt: nothing to wait for (the held switch lane is not needed)
+    hold.release();  // B's claimed job builds now in the switch lane; its 9 queued ones went to the prebuild lane
     REQUIRE(Rt::tokenOf(rb.second) > 0);
     REQUIRE(Rt::tokenOf(ra.second) > Rt::tokenOf(rb.second));
     MESSAGE("superseded B answered " << ms(t1, rb.first) << " ms, prebuilt A " << ms(t1, ra.first)
@@ -366,14 +393,17 @@ TEST_SUITE("core3") {
     // the sleep / test thread was late).
     const int pc = rt.nextId++, pd = rt.nextId++;
     const auto t3 = Clock::now();
+    SwitchHold hold2;  // kbd2: C is still building when D comes (it was "10 organs: >= 0.2 s anywhere")
     rt.post("{\"v\":1,\"op\":\"prepare\",\"id\":" + std::to_string(pc) + ",\"patch\":" + heavySong(4, 10) + "}");
     const std::string dBody = "{\"v\":1,\"op\":\"prepare\",\"id\":" + std::to_string(pd) + ",\"patch\":" +
                               heavySong(5, 10) + "}";
     CHECK(rt.stat("buildsPending") > 0);  // answered after C (FIFO): C is prepared, its units are building
-    const bool cOpen = !rt.replied(pc);  // C is still building (10 organs: >= 0.2 s anywhere)
+    REQUIRE(SwitchHold::waitHeld());
+    const bool cOpen = !rt.replied(pc);  // C is still building: the switch lane holds its first job
     const auto tD = Clock::now();
     rt.post(dBody);
     const auto rc = rt.reply(pc, 10000);
+    hold2.release();  // D's jobs queue in the switch lane behind C's held one
     const auto rd = rt.reply(pd, kSanitized ? 300000 : 60000);
     REQUIRE(Rt::tokenOf(rc.second) > 0);
     REQUIRE(Rt::tokenOf(rd.second) > 0);
@@ -496,12 +526,15 @@ TEST_SUITE("core3") {
     rt.boot();
     rt.switchTo(lightSong());
     const int pc = rt.nextId++;
+    SwitchHold hold;  // kbd2: C is still building when the newer prepare comes
     rt.post("{\"v\":1,\"op\":\"prepare\",\"id\":" + std::to_string(pc) + ",\"patch\":" + heavySong(13, 10) + "}");
     CHECK(rt.stat("buildsPending") > 0);  // C is prepared
+    REQUIRE(SwitchHold::waitHeld());
     const bool cOpen = !rt.replied(pc);
     const auto tD = Clock::now();
     rt.post("{\"v\":1,\"op\":\"prepare\",\"patch\":" + heavySong(14, 4) + "}");  // no id: no reply of its own
     const auto rc = rt.reply(pc, kSanitized ? 300000 : 20000);
+    hold.release();
     REQUIRE(cOpen);
     REQUIRE(Rt::tokenOf(rc.second) > 0);
     MESSAGE("older prepare answered " << ms(tD, rc.first) << " ms after the newer one (no id) was posted");
