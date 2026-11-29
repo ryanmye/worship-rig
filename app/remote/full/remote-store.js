@@ -106,7 +106,8 @@ const failValue = (name, err) => {
  * @param {(songId:string) => void} [o.onChartHeld] D52: the Mac held a chart write for the song it is playing (ack
  *   `ret.pending`); the mirror has already taken the Mac's chart back
  * @param {() => (boolean|null)} [o.macLocked] D52: either of the Mac's Locks from ctl (null = no ctl yet)
- * @param {(error:string, what:string) => void} [o.onRefuse] a write refused here or by the Mac (the shell toasts)
+ * @param {(error:string, what:string, detail?:string) => void} [o.onRefuse] a write refused here or by the Mac (the
+ *   shell toasts); detail is the Mac store's own sentence when it gave one (a refused setChart)
  * @param {Storage|null} [o.localStorage] where this device keeps its own settings (R13)
  * @param {(prefix:string) => string} [o.mintId]
  * @param {{setTimeout:Function, clearTimeout:Function}} [o.timers]
@@ -234,9 +235,9 @@ export function createRemoteStore(o) {
   // ---- outgoing sets (coalesced per path) and what is still in flight
   const out = new Map(); // path → {value, timer, lastAt, unsent}
   const inflight = new Map(); // path → {n, value}
-  function refuse(error, what) {
+  function refuse(error, what, detail) {
     try {
-      onRefuse(error, what);
+      onRefuse(error, what, detail);
     } catch {
       /* a toast must not break a write */
     }
@@ -505,6 +506,9 @@ export function createRemoteStore(o) {
       ids = minted;
       minted = null;
     }
+    // D52 page: a chart the store here refuses (empty, a song gone, the library full) is not sent: the Mac would say
+    // the same, and the dialog shows ret.error
+    if (name === 'setChart' && isObj(ret) && ret.ok === false) return ret;
     const msg = { t: 'op', op: name, args: chk.args };
     if (ids.length) msg.ids = ids;
     const chartPath = name === 'setChart' && typeof args[0] === 'string' ? `songs.${args[0]}.chart` : null;
@@ -514,10 +518,14 @@ export function createRemoteStore(o) {
     }
     sendOp(msg).then((ack) => {
       if (chartPath) chartBack(chartPath, ack);
-      if (ack && ack.ok) return;
-      const err = (ack && ack.error) || 'failed';
+      // REVIEW-7 N7-3: once setChart answers the store's result, {ok:false, error} in ret is a refusal (before, the
+      // ack said ok either way); an error ack (invalid / failed / too-large / held-by-other) is one as well
+      const chartNo = !!(chartPath && ack && ack.ok && isObj(ack.ret) && ack.ret.ok === false);
+      if (ack && ack.ok && !chartNo) return;
+      const err = chartNo ? 'failed' : (ack && ack.error) || 'failed';
       if (lost(err)) needsBase = true; // round 5 S5-2
       resync(); // the mirror ran it; the Mac did not: take the Mac's library again
+      if (chartNo) return refuse(err, name, typeof ack.ret.error === 'string' ? ack.ret.error : undefined);
       refuse(lost(err) ? 'not-saved' : err, name);
     });
     return ret;

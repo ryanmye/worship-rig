@@ -25,7 +25,7 @@ function remote(o = {}) {
   const store = createRemoteStore({
     request: (msg) => new Promise((resolve) => sent.push({ msg, resolve })),
     tier: () => tier,
-    onRefuse: (e, w) => refusals.push([e, w]),
+    onRefuse: (e, w, detail) => refusals.push(detail === undefined ? [e, w] : [e, w, detail]),
     onChartHeld: (id) => heldFor.push(id),
     macLocked: () => ctlLocked,
     localStorage: fakeStorage(), timers: clock.timers, now: clock.now,
@@ -141,3 +141,25 @@ test('under either of the Mac’s Locks the Charts & notes level writes nothing 
     assert.equal(r.refusals.at(-1)[0], 'not-trusted');
     assert.equal(r.sent.length, 0, 'nothing sent yet (text waits 300 ms)');
   });
+
+test('a refused chart (REVIEW-7 N7-3): the store here refuses first, nothing sent; the Mac’s {ok:false} result or '
+  + 'error ack (held-by-other, too-large) takes the Mac’s library back and says why', async () => {
+  const { mac, id } = withChart();
+  const r = remote();
+  r.store.applySnap(snapOf(mac));
+  const local = r.store.setChart('no-such-song', { v: 1, text: '[G]x' });
+  assert.equal(local.ok, false, 'the real store’s answer');
+  assert.equal(r.sent.length, 0, 'not sent');
+  r.store.setChart(id, { v: 1, text: '[G]One' });
+  await r.answer(0, { ok: true, ret: { ok: false, error: 'The library is full.' } });
+  assert.deepEqual(r.refusals.at(-1), ['failed', 'setChart', 'The library is full.']);
+  assert.deepEqual(r.sent.at(-1).msg, { t: 'get', what: 'snapshot' }, 'the Mac’s library again');
+  await r.answer(r.sent.length - 1, { ok: true, ret: snapOf(mac, 9) });
+  r.store.applySnap(snapOf(mac, 9));
+  assert.equal(r.store.getSong(id).chart.text, CHART.text);
+  r.store.setChart(id, { v: 1, text: '[G]Two' });
+  await r.answer(r.sent.length - 1, { ok: false, error: 'held-by-other' });
+  assert.deepEqual(r.refusals.at(-1), ['held-by-other', 'setChart']);
+  assert.deepEqual(r.sent.at(-1).msg, { t: 'get', what: 'snapshot' });
+  assert.deepEqual(r.heldFor, [], 'not held for this device');
+});
