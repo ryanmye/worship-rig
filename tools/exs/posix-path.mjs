@@ -1,7 +1,7 @@
 // Pure POSIX path helper for the importer core (N6a): the subset of node:path (posix) that tools/exs/core.mjs uses,
 // with the same results, so the core runs in a WKWebView page (N6) where there is no node:path. Separator '/' only:
 // the importer is a Mac tool (GarageBand / Logic libraries); Windows paths are out of scope. Parity with
-// node:path.posix is checked by test/unit/exs/core-path.test.mjs (fixed cases + a randomized sweep).
+// node:path.posix is checked by test/unit/exs/core.test.mjs (a seeded sweep of ~180k calls).
 
 export const sep = '/';
 

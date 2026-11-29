@@ -49,9 +49,10 @@ The packs go to `~/Music/Worship Rig/Samples/` (never into the app). The convers
 process at low priority, with at most 4 parallel encoders (two cores fewer than the Mac has), so the app keeps
 playing. Without ffmpeg the dialog says so and uses macOS's afconvert (AAC .m4a, slower); it also finds a Homebrew
 ffmpeg that is not on the app's PATH (`/opt/homebrew/bin`, `/usr/local/bin`). The Chrome version has no import
-button: use the commands below. The code is `tools/exs/importer.mjs` (shared with the CLI),
+button: use the commands below. The code is `tools/exs/core.mjs` (the importer itself, over an injected filesystem;
+see "Importer core (N6a)" below), `tools/exs/importer.mjs` (its Node binding, shared with the CLI),
 `tools/exs/import-worker.mjs` (the worker) and `importer-host.js` (Electron main); see CONTRACT_CHANGES
-"## v11-importer".
+"## v11-importer" and "## N6a: importer core".
 
 ## Quick start (Terminal)
 
@@ -347,17 +348,132 @@ leading silence.
 | Wrong pitch | `--dump` the file and check the root notes. |
 | Too big | `--max-mb 60`, or `--max-notes-per-layer 30` (every minor third across 88 keys). |
 
+## Importer core (N6a)
+
+The importer's orchestration lives in `tools/exs/core.mjs`: the library walk, the sample index and its cache, sample
+resolution with the S7 path checks, the plan and the 120 MB thinning, the conversion jobs, install and manifest,
+`checkOutDir`, the in-app limits, cancel and progress. It imports nothing from Node (only `posix-path.mjs`,
+`parser.mjs` and `mapping.mjs`), so the 2.0 Mac app's importer page can run it in a WKWebView (NATIVE-GAPS N6 steps
+2-4). Every filesystem and process step goes through an **adapter** that the caller injects:
+
+- **Node** (`tools/exs/node-adapter.mjs`): node:fs plus convert.mjs's ffmpeg / afconvert runner. `importer.mjs`,
+  `sample-index.mjs` and the CLI keep their 1.x API on it (the scan side synchronous); the Electron worker runs the
+  core through its async driver over the same adapter.
+- **The Mac app** (N6b): Swift primitives behind the page, with the same contract.
+
+`createImporterCore(adapter)` returns `{ scanLibrary, importInstruments, importOne, checkOutDir, insideDir, discover,
+entryFor, resolvePlan, loadOrBuildIndex, buildIndex, walkFiles, resolveSample, underRoots, appEncoder, libraryRoots,
+locations, defaultJobs }`. With `adapter.sync === true` (Node only) the scan-side calls return plain values; with any
+other adapter every call returns a Promise. `importOne` / `importInstruments` are always async. The arguments, results
+and progress events are those of 1.x's `importer.mjs` (`scanLibrary`, `importInstruments`, above and in
+`importer-host.js`).
+
+### The adapter
+
+Every method may return its value or a Promise of it. Paths are absolute, normalized POSIX strings (no `.`, `..`,
+`//` or trailing `/`), exactly as the core builds them.
+
+| member | does | scope |
+|---|---|---|
+| `env` | plain data: `{ home, cwd, pid, cpus, repoRoot }`. `home`: the default Apple roots under `~`, the index cache (`~/Library/Caches/worship-rig-exs-index.json`), the default output (`~/Music/Worship Rig/Samples`). `cwd`: resolves relative `roots` (`'/'` in a page). `pid`: in the names `.probe-<pid>.<ext>` and `.<id>.old-<pid>`. `cpus`: `defaultJobs` (cpus − 2, 1..4). `repoRoot`: checkOutDir refuses `<repoRoot>/app` (null: no such rule) | — |
+| `list(dir)` | `[{ name, type: 'file' \| 'dir' \| 'symlink' \| 'other' }]`, lstat semantics, any order, dot-files included (the core skips them and does not descend into symlinked folders) | read |
+| `stat(p)` | `{ size, mtimeMs, isFile, isDir }`, following symlinks | read |
+| `read(p)` | the whole file as a `Uint8Array` (an `.exs`, the index cache, a work folder's `settings.json`; never audio) | read |
+| `realpath(p)` | the canonical path (symlinks resolved) | read, or an ancestor of the output home or of `repoRoot` (the checkOutDir / insideDir walk-up) |
+| `mkdir(p)` | recursive; an existing folder is fine | write, or the cache file's folder |
+| `write(p, data)` | create or replace; `data` is a string (UTF-8) or a `Uint8Array` | write, or the cache file |
+| `rename(from, to)` | atomic rename; `to` does not exist | write (both) |
+| `remove(p)` | recursive and forced (missing is fine); a symlink itself, never its target | write |
+| `link(from, to)` | hard link, or a copy where it can't; `to` does not exist | write (both) |
+| `freeBytes(dir)` | free bytes on the volume of `dir` or its nearest existing parent; `null` when unknown | the output home or an ancestor |
+| `encoders()` | `{ ffmpeg, afconvert, native?, ffmpegPath }` booleans: what can convert. `native` is the app's own converter (m4a / 16-bit WAV at 48 kHz, jobs in parallel); Node never reports it | — |
+| `convert(job, ctx)` | the convert job runner (below) | `job.src` read; `job.dst`, `ctx.tmpDir` write |
+| `tick()` | optional: a macrotask turn between jobs while a cancel is possible (Node: `setImmediate`; default `setTimeout 0`) | — |
+| `sync` | optional: `true` only for an adapter that never returns a Promise | — |
+
+**Scope.** *read* = inside one of the library roots in use (instrument and sample roots), inside the output home (the
+My Samples folder the import writes to), or the index cache file. *write* = inside the output home (including the home
+itself), plus the index cache file. The checks are lexical on the normalized path; symlinks are followed by the
+filesystem as in 1.x (a link inside the library that points elsewhere is read; the S7 checks still compare
+realpaths for the `.exs` an import names and for absolute sample paths stored in an `.exs`). `scopedAdapter(adapter,
+{ readRoots, outHome, cache, repoRoot })` in core.mjs wraps any adapter with exactly these rules and records what it
+refused; the tests run the core through it, and the only refusals are the lookups the S7 rules exist to refuse (an
+`.exs` or a stored sample path outside the roots, an output folder outside the home).
+
+**Errors.** A failed call throws (or rejects with) an `Error` whose `code` is Node's: `ENOENT`, `ENOTDIR`, `EISDIR`,
+`EEXIST`, `ENOTEMPTY`, `EACCES`, `ENOSPC`…, and `ESCOPE` for a request outside the scope. The core treats a failed
+`list` / `stat` / `read` / `realpath` as "not there" (1.x did the same with node:fs), logs a failed index-cache write
+and goes on, and fails the instrument being installed on any other write error (`reason: 'error'`, `message` = the
+error's message). It never inspects `code`, so a precise code is for logs and tests.
+
+**Convert jobs.** `convert(job, ctx)` gets plain data:
+`job = { encoder, src, dst, format, bitrate, rate, segments, gainDb, fadeOutSec, totalSec, highpassHz }` and
+`ctx = { tmpDir, signal, cache }`. `src` is the resolved source file, `dst` a file in the work folder
+(`<out>/.<id>.importing/_src/<hash>.<ext>`, or `.probe-<pid>.<ext>` for the run's probe), `segments` the source-frame
+ranges `[start, end)` (`end: null` = to the end) from `planSegments`, `rate` the output rate (0 = the source's). The
+runner writes `dst` atomically (via a `.part` file and a rename), may use `tmpDir` for scratch files named
+`whole-*` / `cut-*` (the core deletes those), and resolves `{ ok: true }` or `{ ok: false, msg, cancelled? }`; it does
+not throw for a failed conversion. `signal` (an AbortSignal) aborts a running conversion at once. `cache` is an opaque
+per-instrument object a runner may use (Node's afconvert path keeps the decoded source there). The maths a native
+runner must reproduce is in "Converter test vectors".
+
+### Converter test vectors
+
+`tools/exs/convert-vectors.json` (about 100 KB) specifies what one job does to the source samples **before
+resampling and encoding**, as the 1.x ffmpeg chain does it: cut each segment, a 10 Hz high-pass per segment, join,
+gain, fade-out. The executable spec is `tools/exs/convert-ref.mjs`; `test/unit/exs/convert-vectors.test.mjs`
+checks the file against it, against the importer's own planning (`planSegments`), against ffmpeg (bit-exact cuts;
+the high-pass within 1 LSB at ffmpeg's `precision=f64`) and against the afconvert path's slicer.
+`node test/unit/exs/convert-vectors.gen.mjs` rewrites it.
+
+```
+{ format, version: 1, spec,
+  highpass: { hz: 10, q: 0.707, form },
+  tolerances: { native: 1e-5, ffmpegLsb: { plain, highpass, highpassF64 }, afconvertLsb, note },
+  vectors: [{
+    id, note, rate,                               // source sample rate (Hz)
+    signal: { kind: 'index' | 'noise', frames, channels, seed?, amp?, dc? },
+    plan?: { zone, sampleLength, maxSeconds },    // the zone this job came from (planSegments)
+    job: { segments: [{ start, end|null }], gainDb, fadeOutSec, totalSec, highpassHz },
+    expect: {
+      frames,                                     // output length, exact
+      cuts: [[outFrame, srcFrame, length], ...],  // output frame outFrame + i is source frame srcFrame + i
+      gain,                                       // the factor applied (1 = none: |gainDb| < 0.05)
+      fade: { start, frames } | null,             // output frames: gain (start + frames - t) / frames, clamped 0..1
+      highpass: { b0, b1, b2, a1, a2 } | null,    // normalized, y = b0 x + b1 x1 + b2 x2 - a1 y1 - a2 y2
+      checks: [[frame, [ch0, ch1]], ...],         // expected float samples (±1 full scale) at these output frames
+      rms: [ch0, ch1],                            // over the whole output
+      afconvert,                                  // true: cut + gain only (the afconvert path does these too)
+    } }] }
+```
+
+Signals are integer-only so any language makes the same int16 frames (float = int16 / 32768): `index` is
+ch0 = `i & 0x7fff`, ch1 = `i >> 15`; `noise` is xorshift32 from `seed` (`x ^= x << 13; x ^= x >>> 17; x ^= x << 5`
+on a uint32, one step per sample, frame-major), sample = `trunc(((x >>> 16) - 32768) × amp / 32768) + dc[c]`, clamped.
+The chain: (1) clamp each segment to the file; (2) when `highpassHz` > 0, an RBJ 2-pole high-pass at Q 0.707
+(ffmpeg's `highpass` default), direct form I, **state reset to zero at the start of each segment**; (3) join;
+(4) × `gain`; (5) the fade, where ffmpeg derives `start = round(us(round6(totalSec - fadeOutSec)) × rate / 1e6)` and
+`frames = round(us(fadeOutSec) × rate / 1e6)`. A replay passes when `frames` and the cut map match exactly and every
+check and rms is within `tolerances.native` (1e-5 ≈ ⅓ of a 16-bit step). Run the biquad in double precision: a
+float32 one drifts ~5e-4 at 10 Hz (ffmpeg's own default precision drifts up to ~30 LSB, hence its wider
+`ffmpegLsb.highpass`). Resampling to 48 kHz and the encoder come after this and are not covered (the CI self-test
+checks cuts "within the codec's priming").
+
 ## Files
 
 - `tools/import-garageband.mjs`: the CLI (flags, `--list` / `--dump` output, the run loop)
-- `tools/exs/importer.mjs`: discover → resolve → thin → convert → install, shared by the CLI and the Mac app
+- `tools/exs/core.mjs`: discover → resolve → thin → convert → install over an injected adapter (no Node imports;
+  N6a); `tools/exs/posix-path.mjs` its path helper; `tools/exs/buffer-shim.mjs` the Buffer slice parser.mjs needs
+  in a page
+- `tools/exs/importer.mjs`, `tools/exs/node-adapter.mjs`: the core bound to Node, shared by the CLI and the 1.x Mac app
   (`scanLibrary` / `importInstruments` add progress, cancel, path checks and limits for the app)
+- `tools/exs/convert-ref.mjs`, `tools/exs/convert-vectors.json`: the converter maths and its replayable vectors
 - `tools/exs/import-worker.mjs`, `importer-host.js`: the app's worker process and its Electron-main side
 - `tools/exs/layout.mjs`: binary layout (offsets, flags, what was verified and how)
 - `tools/exs/parser.mjs`: defensive `.exs` parser
 - `tools/exs/writer.mjs`: synthetic `.exs` writer (`node tools/exs/writer.mjs desc.json out.exs`)
 - `tools/exs/mapping.mjs`: zones → manifest layers, segments, levels, name → category/release, note thinning
-- `tools/exs/sample-index.mjs`: sample-file index and resolution
+- `tools/exs/sample-index.mjs`: sample-file index and resolution (the core's, synchronous over Node)
 - `tools/exs/convert.mjs`, `tools/exs/wav.mjs`: ffmpeg / afconvert conversion and WAV slicing
 - `tools/exs/validate-pack.mjs`: `--validate` (reuses `tools/samples/audio-stats.mjs`)
 - `tools/exs/fixtures/*.json`: synthetic instrument descriptions. The real Apple

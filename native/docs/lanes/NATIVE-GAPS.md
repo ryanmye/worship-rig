@@ -449,7 +449,11 @@ Total [E]: N1 2.0 + N0 1.5 + N10 1.0 + N2 2.0 + N3 1.5 + N5 1.5 + N4 1.5 + N8 1.
 
 - **Scope:** row 1e. Steps, each a commit:
   1. Factor the importer orchestration out into an injected-fs ESM core (the CLI and Electron use it; all exs tests,
-     the importer-host tests and electron.importer green unchanged).
+     the importer-host tests and electron.importer green unchanged). **Done (lane N6a)**: `tools/exs/core.mjs` over an
+     adapter (contract: docs/garageband-import.md "Importer core (N6a)"), parity with 1.x on 9 scenarios, loads in a
+     page with `tools/exs/{core,posix-path,parser,layout,mapping,buffer-shim}.mjs` only; the converter maths as
+     vectors in `tools/exs/convert-vectors.json` for step 3's self-test; a `native` encoder slot
+     (CONTRACT_CHANGES "N6a: importer core").
   2. The importer page plus the Swift fs primitives (scoped: read under the Apple roots, write under the My Samples
      home only, `checkOutDir` rules, importer.mjs:41-63).
   3. The Swift converter (AVAudioFile / AVAudioConverter / ExtAudioFile AAC, sample-exact segments, gain / fade / HPF,

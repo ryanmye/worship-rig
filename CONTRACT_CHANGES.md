@@ -13155,3 +13155,70 @@ runs them there in a job of their own. No app code changes.
   The YAML parses with PyYAML and js-yaml. Unverified until pushed: this box's Playwright CDN is blocked, so WebKit
   never ran here. Both suites pass under Chromium with the switch at its default and set to chromium (remote 30/30,
   remote-full 42/42).
+
+## N6a: importer core (tools/exs/core.mjs, posix-path.mjs, node-adapter.mjs, buffer-shim.mjs, convert-ref.mjs, convert-vectors.json; importer.mjs, sample-index.mjs, import-worker.mjs, convert.mjs FORMATS; package.json build.files; build-lint list)
+
+NATIVE-GAPS N6 step 1 (row 1e): the importer's orchestration is now one ESM core over an injected adapter, so the 2.0
+Mac app's importer page can run it in WKWebView over Swift primitives (N6b). No behaviour change for the CLI or the
+1.x app.
+- **Core** (`tools/exs/core.mjs`, no `node:*` import): the library walk, the sample index and cache, sample resolution
+  with the S7 checks, `checkOutDir` / `insideDir`, discover / plan / `fitToBudget`, `planJobs` (now exported, pure),
+  the probe and its format fallback, `importOne` (resumable work folder, install, manifest), `importInstruments`
+  (limits, refusals, progress, cancel) and the scan. Every filesystem step is a generator that yields the adapter's
+  answer: `runSync` drives it for an adapter with `sync: true` (Node: importer.mjs and sample-index.mjs keep their
+  synchronous 1.x API), `runAsync` for any other (a rejection is thrown back in at the `yield`, so the same try/catch
+  handles both). `createImporterCore(adapter)` binds it. The adapter contract (members, scope, errors, convert jobs) is
+  in docs/garageband-import.md "Importer core (N6a)".
+- **Pure replacements** for what node gave: `posix-path.mjs` (normalize / join / resolveFrom(cwd) / dirname /
+  basename / extname / isAbsolute; identical to node:path.posix on a seeded 180k-call sweep), `sha1Hex` (the work-file
+  names `_src/<sha1(settings|key|maxSec)[0..16]>.<ext>` stay byte-identical, so an import half-done by 1.x resumes),
+  `TextDecoder` with the BOM kept (as `readFileSync(p, 'utf8')`), the pool's macrotask turn as `adapter.tick`.
+- **Node binding**: `node-adapter.mjs` (sync node:fs; convert.mjs's runner; `findFfmpeg` / `freeBytes` /
+  `FFMPEG_DIRS` moved here and re-exported by importer.mjs). `importer.mjs` 631 → 104 lines and `sample-index.mjs`
+  181 → 61 are now bindings with every 1.x export unchanged; the CLI is untouched. The Electron worker
+  (`import-worker.mjs`) runs both requests through the core's **async** driver over the Node adapter.
+  `convert.mjs` re-exports `FORMATS` from the core (one table).
+- **Scope guard** `scopedAdapter(adapter, { readRoots, outHome, cache, repoRoot })`: reads under the library roots,
+  the output home or the cache file; writes under the output home plus the cache file (and its folder); realpath also
+  on ancestors of the home / repoRoot; lexical checks on normalized paths; refusals are `{code:'ESCOPE'}` and are
+  recorded. The Node adapter does not enforce it (1.x's trust model); the tests run the core through it.
+- **`native` encoder slot** (for N6b): `encoders()` may report `native: true`; `chooseEncoder` ranks it after ffmpeg
+  and before afconvert, m4a (or wav) at `rate` 48000, jobs in parallel like ffmpeg (afconvert stays serial and
+  source-sorted). Node never reports it, so nothing changes in 1.x; the scan's `encoder` gains `native: true` only
+  when it is set. `chooseEncoder`'s "cannot write" note now names the encoder (the afconvert text is unchanged).
+- **Packaging**: build.files and build-lint's shipped-from-tools list gain `core`, `posix-path`, `node-adapter`
+  (`buffer-shim` is for pages only and is not packaged).
+- **Browser**: `buffer-shim.mjs` is the slice of Node's Buffer that parser.mjs uses (isBuffer, from, toString
+  latin1/utf8, readUInt32LE/BE, readInt32LE/BE, readInt8; subarray keeps the class), installed only where there is no
+  Buffer. core-browser.test.mjs loads exactly `tools/exs/{core,posix-path,parser,layout,mapping,buffer-shim}.mjs` in
+  Chromium (no Buffer / process / require in the page), parses both fixtures, scans and imports over the in-memory
+  adapter, and gets the same JSON as Node; 0 console errors, 0 HTTP >= 400. That module list is the native page's
+  scheme-handler whitelist.
+- **Parity** (`test/unit/exs/core-parity.test.mjs`): 9 scenarios (scan + cache reuse, no library, no encoder, missing
+  sounds, import of two instruments with progress / logs / every converter argv / output tree / manifests, a reinstall
+  over an installed pack, cancel between files and inside a conversion, 13 refusals incl. a symlink out of the library,
+  traversal, `<repo>/app` and an output outside the home, checkOutDir on 7 folders, the afconvert path, and the CLI's
+  --list / --dry / --batch resume / wav / refused --out). Recorded once from the base 43620c13 importer.mjs + CLI
+  (`parity-golden.mjs`, 92 KB, machine values normalized) and compared, deep-equal, with the new importer.mjs + CLI
+  (all 9), the core over the Node adapter through the async driver and the scope guard (8, no CLI) and the core over
+  an in-memory async adapter through the scope guard (7: not the CLI or afconvert, which need processes). Under the
+  guard the only refusals are realpath of the fixtures' stored Apple sample paths, of `<T>/Elsewhere.exs` /
+  traversal and of `<T>/not-a-scan-root`: the lookups S7 exists to refuse. A one-character change to the level
+  rounding fails the "import" scenario. ~14 s.
+- **Converter vectors** (`tools/exs/convert-vectors.json`, 96 KB, 15 vectors; spec `convert-ref.mjs`; format in
+  docs/garageband-import.md "Converter test vectors"): cuts (one slice, open end, two segments either order, clamped),
+  gain (−3.4 dB, below / at the 0.05 dB threshold), the 10 Hz HPF (whole file, 48 kHz, two segments = state reset),
+  fades (44.1 / 48 kHz) and two jobs planned from zones by planSegments. Checked against the reference (1e-9), the
+  planner, ffmpeg 6.1 to 16-bit WAV (worst |error|: cuts 0, gain 0.5, fades 1, default-precision HPF 12-28 LSB,
+  HPF with `precision=f64` 0.5 LSB: the reference is ffmpeg's filter, its default precision drifts), and
+  `sliceWavSegments` (≤ 1 LSB). Native tolerance 1e-5 with a double-precision biquad.
+- **Hard to keep at parity**: (1) `scanLibrary` and the sample-index functions are synchronous in 1.x and their tests
+  call them so; an async-only core would have meant editing those tests, hence the generator drivers. (2) Node's
+  `path.dirname` keeps inner doubled slashes (`a//b` → `a/`) and `'//x'` → `'//'`; the helper copies that. (3) The
+  work-file hashes must match node:crypto to keep 1.x resumes. (4) `readFileSync(…, 'utf8')` keeps a BOM, TextDecoder
+  drops it by default. (5) The afconvert path's temp names hash the absolute source path and a random suffix: the
+  golden normalizes them. (6) A converter killed by a cancel may not have logged its argv, so that scenario compares
+  results, events and files only. `localeCompare` sorting (discover, the scan list) is the engine's: identical for
+  ASCII names; WebKit vs Node may order non-ASCII names differently.
+- Tests: exs + importer-host 91 (84 pass, 7 skipped = the opt-in real-Apple-file tests, as on the base); new files
+  core.test.mjs (5), core-parity.test.mjs (3), core-browser.test.mjs (2), convert-vectors.test.mjs (5).
