@@ -13102,3 +13102,56 @@ the `rtaBy` tier check. The Mac page doesn't change.
     has the new wording.
   - remote-full: the phone-approval case extended (default ticked, untick for full, the Mac's cap, the charts-only
     grant).
+
+## Full remote: WebKit CI job (step 10)
+
+The two remote suites can now run in WebKit (Safari's engine; the phones' floor is Safari / iOS 17.5, O3), and CI
+runs them there in a job of their own. No app code changes.
+
+- **Browser switch.** `RIG_PW_BROWSER=chromium|webkit` (default chromium; anything else exits 2). It lives in
+  `test/phase2/pw-browser.mjs` and drives `test/phase2/remote/run.mjs` and `test/phase2/remote-full/run.mjs`.
+  - Each suite prints `(browser: <name> <version>)` first, which CI checks.
+  - Cases that need a Chromium-only tool print `- SKIP [webkit] <case>: <why>`. The summary counts them:
+    `passed (n skipped on webkit)`.
+- **Chromium-only parts (skipped under WebKit):**
+  - remote: B1, R1 + R3 and Q2 send raw multi-finger touches through CDP `Input.dispatchTouchEvent`.
+  - remote-full: views review S3's 30-visit node and listener count (CDP `Memory.getDOMCounters` /
+    `HeapProfiler.collectGarbage`). Its Song bank check runs on both browsers.
+  - remote-full's end-of-run WebKit smoke case isn't needed when the whole suite ran on WebKit.
+- **WebKit-specific expectation (one).** remote's offline case allows WebKit's own console wording for a request
+  aborted with `internetdisconnected`: "The Internet connection appears to be offline." or "The network connection
+  was lost." Chromium logs `net::ERR_INTERNET_DISCONNECTED` for the same abort. Every other expectation is the same
+  on both browsers.
+- **Touch targets** (remote-full, new case, both browsers). At 320 × 568, 375 × 667 and 390 × 844, PANIC, the play
+  bar's Previous / Next and the five tabs must be at least 44 × 44 CSS px, on screen, with nothing over their
+  centre, and with no sideways scroll.
+
+  | Control | Chromium today |
+  |---|---|
+  | PANIC | 92 × 46 |
+  | Play bar | 76 × 52 |
+  | Tabs | 62–76 × 60 |
+- **What WebKit really checks**, covered by cases that already run on both browsers:
+  - ES modules through `/v/<build>/`: the views mount, and steps 6–7's module-failure reload.
+  - The warm-up: round 6 S6-1 and steps 6–7.
+  - WebSocket reconnect: B1's reconnect, remote S3 / S4 / R4 / S5.
+  - The pairing fragment and history: the code leaves the address bar, R10, N2, the QR link reopened.
+  - Phone layouts: S6 landscape, the new touch-target case, remote B1 + R2's six sizes.
+- **The Safari 17.5 parse / API lint** (`test/unit/remote/full-page.test.mjs`) stays as it is.
+- **`.github/workflows/native-core.yml` job `remote-webkit`** (macos-15, 30 min, `continue-on-error: true` until two
+  green runs; not a build-test step):
+  1. checkout;
+  2. setup-node 22 with the npm cache;
+  3. `npm ci`;
+  4. `npx playwright install webkit` (Playwright browsers aren't cached: no existing job caches them);
+  5. ninja;
+  6. `cmake --preset release` + `--target rig-remote-dev`;
+  7. both suites with `RIG_PW_BROWSER=webkit`. The second runs even if the first fails.
+
+  A suite that skipped (no server, no Playwright) or didn't drive WebKit fails its step. `test/logs` and the
+  screenshots are uploaded on failure.
+
+  The workflow's paths gain `test/phase2/remote/**`, `test/phase2/remote-full/**` and `test/phase2/pw-browser.mjs`.
+  The YAML parses with PyYAML and js-yaml. Unverified until pushed: this box's Playwright CDN is blocked, so WebKit
+  never ran here. Both suites pass under Chromium with the switch at its default and set to chromium (remote 30/30,
+  remote-full 42/42).
