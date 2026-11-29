@@ -1012,6 +1012,43 @@ try {
       await chartsPage.context().close();
     });
 
+  // §9 step 10: touch targets at phone sizes, the layout WebKit (Safari) has to get right as Chromium does
+  await T('step 10: phone touch targets (320 × 568, 375 × 667, 390 × 844): PANIC, the play bar and the tabs are ≥ 44 × '
+    + '44 CSS px, on screen, nothing over them, no sideways scroll', async () => {
+    for (const [w, hgt] of [[320, 568], [375, 667], [390, 844]]) {
+      const c = await browser.newContext({ viewport: { width: w, height: hgt }, hasTouch: true, isMobile: true });
+      const p = await c.newPage();
+      const watch = watchPage(p, `targets-${w}`);
+      await pairPage(p, mac, origin, { trusted: true });
+      await viewsUp(p);
+      await select(p, 'play');
+      await sleep(300);
+      const r = await p.evaluate(() => {
+        const sel = '[data-testid="rf-panic"], [data-testid="rf-play-prev"], [data-testid="rf-play-next"], .rf-tab';
+        return {
+          items: [...document.querySelectorAll(sel)].filter((e) => e.getClientRects().length).map((e) => {
+            const b = e.getBoundingClientRect();
+            const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+            return { id: e.dataset.testid, w: b.width, h: b.height, top: b.top, bottom: b.bottom, left: b.left,
+              right: b.right, hit: !!hit && (hit === e || e.contains(hit)) };
+          }),
+          sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        };
+      });
+      const where = `${w} × ${hgt}`;
+      assert.ok(r.items.length >= 8, `${where}: PANIC, the play bar and 5 tabs (${r.items.length})`);
+      for (const it of r.items) {
+        assert.ok(it.w >= 44 && it.h >= 44, `${where}: ${it.id} ${it.w.toFixed(1)} × ${it.h.toFixed(1)}`);
+        assert.ok(it.top >= 0 && it.bottom <= hgt + 0.5 && it.left >= 0 && it.right <= w + 0.5,
+          `${where}: ${it.id} on screen`);
+        assert.ok(it.hit, `${where}: nothing covers ${it.id}`);
+      }
+      assert.ok(r.sideways <= 0, `${where}: no sideways scroll (${r.sideways} px)`);
+      assert.deepEqual([...watch.errors, ...watch.bad], []);
+      await c.close();
+    }
+  });
+
   await T('views review S6: a phone in landscape (844 × 390, 932 × 430) is a phone: tabs down the left, PANIC and the '
     + 'strips on screen', async () => {
     for (const [w, hgt] of [[844, 390], [932, 430]]) {
