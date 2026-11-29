@@ -12999,3 +12999,66 @@ only, kbd-skeptic O3.)
   unit.core3 alone 10x at load 0.7-1.4: 10/10. Mutation: with the switch-lane counter never raised, the supersede case
   fails its `REQUIRE(waitHeld())` after 30 s and exits (no hang).
 - MAC_CHECK step 4 item 20: one line for a Keystation that sends a pedal message by itself.
+
+## Full remote: meters and spectrum (step 9)
+
+REMOTE-FULL §4.5 / §9 step 9, the page side. The wire format (`shared/meter-feed.js`), remote-host's reader and the
+C++ `sub` / `m` rules were already in place: the 32 KB drop, N8's strip of `f` for sockets below full access, and
+the `rtaBy` tier check. The Mac page doesn't change.
+
+- **The analyser facade** moves to `app/js/shared/analyser-facade.js` (`AnalyserFacade`, exported).
+  - BridgeEngine imports it, unchanged.
+  - The plan's `engine-bridge/analyser-facade.js` isn't served by the static route (busv2-review round 2). The class
+    is pure, so it goes in `js/shared/`, which the route serves, rather than allowlisting one file of a folder the
+    route keeps closed.
+- **meter-feed.js:** `toBase64` / `fromBase64` are renamed `bytesToB64` / `b64ToBytes`. The full page's Safari 17.5
+  lint reads those names as Safari 18.2's `Uint8Array` methods, and the lint stays as strict.
+- **`app/remote/full/meters.js`** (new): `createMeterFeed({send, tier, visible?, hidden?, wake?, timers?, now?})`.
+  - What the views read is what the device subscribes to: `{t:'sub', meters:{slots, out, rta}}`, sent once per
+    change.
+  - A topic nobody read for `IDLE_MS` (2 s) is dropped, except while a meter of its kind is on screen asleep
+    (meterClock's counts, `views.meters.visible()`). Without that, a silent strip would never light again.
+  - A frame with sound in it calls `wakeMeters()`, at most every 250 ms.
+  - A hidden page sends an empty sub at once. A new socket (`welcome`) gets the current one again.
+  - Levels older than `STALE_MS` (700 ms) read as none. A malformed frame is counted and ignored.
+  - Members: `slotLevel(i)`, `analyserL/R` (with their `context`), `ctx`, `onMeters(m)`, `onWelcome()`,
+    `onHidden()` / `onTier()`, `sub`, `stats()`, `dispose()`.
+- **Spectrum (N8):**
+  - `engine.ctx.state` never reads `'running'` below full access, so eq-keyboard draws the curve without a spectrum,
+    and `rta` is never asked for.
+  - For full access, `ctx.state` reads `'running'` only while a spectrum frame is new since the last draw. eq-keyboard
+    redraws its whole graph every frame it has an analyser, so on a phone that is at most 15 redraws/s, not 60.
+    Reading `ctx.state` is what keeps `rta` subscribed.
+  - A stale spectrum is drawn once at the floor.
+  - The analysers' own `context` (which meter.js checks) runs while levels are fresh, for every tier.
+- **The stub:**
+  - `createRemoteEngine({meters})` carries the feed's `analyserL`, `analyserR` and `ctx`. `ABSENT` no longer lists
+    them.
+  - `RemoteController.slotLevel(i)` reads the feed (`createRemoteController({meters})`).
+  - The v6 strip meters and eq-keyboard read them as on the native Mac, with no view change.
+- **Output meter:**
+  - `views.js` returns `outMeter`: the same `meter({engine})` component the Mac's top bar uses. It also returns
+    `meters` (meterClock hooks).
+  - The shell's header has a slot for it: `rf-out-meter`, `shell.setOutMeter`.
+  - The meter shows with the stage only: on Play, and beside a side module on a tablet or laptop. A phone's side
+    module replaces the stage, so the meter hides there. Hidden, it reads nothing.
+- **main.js:** `m` goes to `meters.onMeters` without a shell render. `welcome`, tier changes and `visibilitychange`
+  reach the feed. `__remote.meters` is a test hook.
+- **Size** (measured with `encodeMeters`):
+
+  | Frame | Size | At 15 Hz |
+  |---|---|---|
+  | Output only | 21 B | 0.3 KB/s |
+  | Output + 4 strips | 59 B | 0.9 KB/s |
+  | Output + 16 strips | 155 B | 2.3 KB/s |
+  | Output + 4 strips + spectrum | 194 B | 2.8 KB/s |
+- **Tests:**
+  - `test/unit/remote/full-meters.test.mjs` (6 cases): subscription lifecycle, keep-alive, hidden, welcome,
+    decoding, stale and malformed frames, wake throttling, the spectrum by tier, and the engine stub.
+  - remote-full e2e, through `rig-remote-dev --v2 --static`. The fake Mac's engine plays a tone that remote-host reads
+    as on the Mac:
+    - the strip meter and the output meter move on the full-access phone and on Control;
+    - the full-access phone's EQ gets spectrum frames;
+    - a Control page that sends `rta:true` itself gets levels and never `f`;
+    - closing the EQ, a module without meters, and a hidden page each unsubscribe;
+    - silence lets the bars fall back.
