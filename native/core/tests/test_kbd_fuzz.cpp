@@ -11,6 +11,8 @@
 //    with its own pedal; the routed engine's log per layer is the log of an engine that gets only that keyboard (two
 //    separate rigs: option A). Both with unplugs mid-note (pedal down too) and panics; nothing left sounding. (No fades
 //    there: fadeOutAll is the master's and the filtered path's own, see the cases.)
+#include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <random>
@@ -55,10 +57,107 @@ std::string playPedal(bool d, double t, const std::string &extra) {
          Eng::num(t) + extra + "}";
 }
 
+/** kbd3-skeptic: a reference model of D50 and its KBD3 amendment for poly layers under filters, written from the
+ *  rule's words (DECISIONS D50), not from perform.cpp. A voice is (layer, note). It sounds while a source that
+ *  struck or joined it still holds its key, or while a pedal "token" is on it. A source letting go of the voice
+ *  leaves a token if that source's D50 pedal is down at that moment: its keyboard's own pedal (any input with that
+ *  name) once the keyboard has sent a pedal message, else "any pedal" ('*'). A token goes when its pedal goes up
+ *  (a keyboard's: no input with that name down; '*': no input down). A press on a voice that no key holds re-strikes
+ *  it (fade + new voice, no tokens); a press on a held voice joins it. A layer with sustain off ignores tokens. It
+ *  gets the calls the controller model sends, and predicts the probe's N / F / D per call. */
+struct Ref {
+  struct Layer {
+    std::string kb;
+    int ch = 0;
+    bool sustain = true;
+  };
+  struct Voice {
+    std::set<std::string> holders, tokens;
+  };
+  std::vector<Layer> layers;
+  std::map<std::pair<int, int>, Voice> v;
+  std::map<std::string, bool> down;          // port -> its pedal
+  std::map<std::string, std::string> name;   // port -> keyboard name
+  std::set<std::string> known;               // keyboards that have sent a pedal message
+  std::vector<std::string> out;              // the probe calls expected so far for the current event
+  static bool every(const Src &s) { return s.port == "@kb" || s.port == "@ui"; }
+  bool accepts(const Layer &l, const Src &s) const {
+    return every(s) || ((l.kb.empty() || l.kb == s.kb) && (l.ch == 0 || l.ch == s.ch));
+  }
+  bool kbDown(const std::string &kb) const {
+    for (auto &[p, d] : down)
+      if (d && name.at(p) == kb) return true;
+    return false;
+  }
+  bool anyDown() const {
+    for (auto &[p, d] : down)
+      if (d) return true;
+    return false;
+  }
+  void emit(char op, int layer, int n) { out.push_back(op + std::to_string(layer) + ":" + std::to_string(n)); }
+  void on(const Src &s, int n) {
+    for (int i = 0; i < static_cast<int>(layers.size()); ++i) {
+      if (!accepts(layers[static_cast<std::size_t>(i)], s)) continue;
+      auto it = v.find({i, n});
+      if (it != v.end() && !it->second.holders.empty()) {
+        it->second.holders.insert(s.key());
+        continue;
+      }
+      if (it != v.end()) emit('D', i, n);
+      emit('N', i, n);
+      v[{i, n}] = Voice{{s.key()}, {}};
+    }
+  }
+  void off(const Src &s, int n) {
+    const std::string tok = known.count(s.kb) ? s.kb : std::string("*");
+    const bool pd = tok == "*" ? anyDown() : kbDown(s.kb);
+    for (auto it = v.begin(); it != v.end();) {
+      Voice &x = it->second;
+      if (it->first.second != n || !x.holders.erase(s.key())) {
+        ++it;
+        continue;
+      }
+      if (pd) x.tokens.insert(tok);
+      if (x.holders.empty() && (x.tokens.empty() || !layers[static_cast<std::size_t>(it->first.first)].sustain)) {
+        emit('F', it->first.first, n);
+        it = v.erase(it);
+      } else {
+        ++it;
+      }
+    }
+  }
+  void pedal(const Src &s, bool d) {
+    name[s.port] = s.kb;
+    known.insert(s.kb);
+    if (down[s.port] == d) return;
+    down[s.port] = d;
+    if (d) return;
+    const bool kbUp = !kbDown(s.kb), allUp = !anyDown();
+    for (auto it = v.begin(); it != v.end();) {
+      Voice &x = it->second;
+      if (kbUp) x.tokens.erase(s.kb);
+      if (allUp) x.tokens.erase("*");
+      if (x.holders.empty() && x.tokens.empty()) {
+        emit('F', it->first.first, it->first.second);
+        it = v.erase(it);
+      } else {
+        ++it;
+      }
+    }
+  }
+  void panic() {
+    v.clear();
+    for (auto &[p, d] : down) d = false;
+  }
+};
+
 /** controller.js's note path, for both engines: `legacy` gets the netted source-less calls (pre-KBD), `src` gets
- *  every source's call with `from` (sourceMode()). Either may be null. */
+ *  every source's call with `from` (sourceMode()). Either may be null. kbd3-skeptic: `table` = the sources (ports)
+ *  it knows; `ref` (may be null) gets the same calls as `src`. */
 struct Ctl {
   Eng *legacy = nullptr, *src = nullptr;
+  const std::vector<Src> *table = &kSrcs;
+  Ref *ref = nullptr;
   std::map<std::string, std::set<int>> held;  // heldBySrc
   std::map<int, int> count;                   // heldCount
   std::map<std::string, bool> pedalBy;        // pedalBySrc (by port)
@@ -73,6 +172,7 @@ struct Ctl {
     const int c = count[n]++;
     const std::string touch = s.port == "in-1" ? kTouch : "";
     if (src) src->call(playOn(n, vel, t, touch + s.from()));
+    if (ref) ref->on(s, n);
     if (legacy && c == 0) legacy->call(playOn(n, vel, t, touch));
   }
   void off(const Src &s, int n, double t) {
@@ -82,6 +182,7 @@ struct Ctl {
     const int c = --count[n];
     if (c <= 0) count.erase(n);
     if (src) src->call(playOff(n, t, s.from()));
+    if (ref) ref->off(s, n);
     if (legacy && c <= 0) legacy->call(playOff(n, t, ""));
   }
   void updatePedal(double t) {
@@ -93,6 +194,7 @@ struct Ctl {
         if (d) pedalSent.insert(p);
         else pedalSent.erase(p);
         src->call(playPedal(d, t, portFrom(p)));
+        if (ref) ref->pedal(srcOf(p), d);
       }
       for (auto it = pedalSent.begin(); it != pedalSent.end();) {
         if (pedalBy.count(*it)) {
@@ -102,6 +204,7 @@ struct Ctl {
         const std::string p = *it;
         it = pedalSent.erase(it);
         src->call(playPedal(false, t, portFrom(p)));
+        if (ref) ref->pedal(srcOf(p), false);
       }
     }
     if (any != pedalDown) {
@@ -113,20 +216,27 @@ struct Ctl {
     pedalBy[port] = d;
     updatePedal(t);
     // KBD2 (D50): controller.js cc 64 sends a MIDI keyboard's first CC64 even when it changes nothing (an "up")
-    if (src && port[0] != '@' && heard.insert(port).second && !pedalSent.count(port))
+    if (src && port[0] != '@' && heard.insert(port).second && !pedalSent.count(port)) {
       src->call(playPedal(false, t, portFrom(port)));
+      if (ref) ref->pedal(srcOf(port), false);
+    }
   }
-  static std::string portFrom(const std::string &p) {
-    for (const Src &s : kSrcs)
+  std::string portFrom(const std::string &p) const {
+    for (const Src &s : *table)
       if (s.port == p) return s.from(false);
     return "";
+  }
+  const Src &srcOf(const std::string &p) const {
+    for (const Src &s : *table)
+      if (s.port == p) return s;
+    return table->front();
   }
   /** releaseSource(inputId): every channel's notes, then its pedal. */
   void unplug(const std::string &port, double t) {
     for (auto &[k, set] : held) {
       if (k.rfind(port + ":", 0) != 0) continue;
       const Src *s = nullptr;
-      for (const Src &x : kSrcs)
+      for (const Src &x : *table)
         if (x.key() == k) s = &x;
       for (int n : std::vector<int>(set.begin(), set.end())) off(*s, n, t);
     }
@@ -136,6 +246,7 @@ struct Ctl {
     const std::string m = R"({"v":1,"op":"play","e":"panic","when":)" + Eng::num(t) + "}";
     if (src) src->call(m);
     if (legacy) legacy->call(m);
+    if (ref) ref->panic();
     held.clear();
     count.clear();
     pedalBy.clear();
@@ -150,7 +261,7 @@ struct Ctl {
   void releaseAll(double t) {
     for (auto &[k, set] : held) {
       const Src *s = nullptr;
-      for (const Src &x : kSrcs)
+      for (const Src &x : *table)
         if (x.key() == k) s = &x;
       for (int n : std::vector<int>(set.begin(), set.end())) off(*s, n, t);
     }
@@ -483,5 +594,131 @@ TEST_SUITE("kbd-fuzz") {
       CHECK(callsText(lr, 2) == callsText(lk2, 2));
       CHECK_MESSAGE(leftSounding(lr).empty(), "still sounding: " << leftSounding(lr));
     }
+  }
+
+  TEST_CASE("kbd3-skeptic: D50 + KBD3 against a reference model, 3 keyboards, a twin, the computer keys, random "
+            "pedals, unplugs, panics, routed layer changes") {
+    // seven sources: the FP-10, the Keystation (channels 1 and 2), a Nord, a second "FP-10" (one name: one pedal
+    // group), the computer and the on-screen keys (they play every layer; their pedal group is '@computer')
+    const std::vector<Src> srcs = {{"in-1", "FP-10", 1}, {"in-2", "Keystation 49", 1}, {"in-2", "Keystation 49", 2},
+                                   {"in-3", "Nord", 1},  {"in-4", "FP-10", 1},          {"@kb", "@computer", 0},
+                                   {"@ui", "@computer", 0}};
+    const std::vector<std::string> ports = {"in-1", "in-2", "in-3", "in-4", "@kb", "@ui"};
+    auto probe = [](const std::string &extra) { return slot("t14probe", "p", 1, extra); };
+    const std::string P = patch({
+        probe(R"("lowNote":0,"highNote":127,"mono":"off")"),
+        probe(R"("lowNote":0,"highNote":127,"mono":"off")"),
+        probe(R"("lowNote":0,"highNote":127,"mono":"off","sustain":false)"),
+        probe(R"("lowNote":0,"highNote":127,"mono":"off")"),
+        probe(R"("lowNote":0,"highNote":127,"mono":"off")"),
+    });
+    // every config has a filter (routed: the D50 rule decides every release); Any layers in each
+    struct Cfg {
+      std::string json;
+      std::vector<std::pair<std::string, int>> in;
+    };
+    const std::vector<Cfg> cfgs = {
+        {R"([null,null,null,{"keyboard":"FP-10"},{"keyboard":"Keystation 49","channel":2}])",
+         {{"", 0}, {"", 0}, {"", 0}, {"FP-10", 0}, {"Keystation 49", 2}}},
+        {R"([{"keyboard":"Nord"},null,null,{"channel":1},{"keyboard":"Keystation 49"}])",
+         {{"Nord", 0}, {"", 0}, {"", 0}, {"", 1}, {"Keystation 49", 0}}},
+        {R"([null,{"keyboard":"FP-10"},null,null,{"keyboard":"Nobody"}])",
+         {{"", 0}, {"FP-10", 0}, {"", 0}, {"", 0}, {"Nobody", 0}}},
+    };
+    const char *env = std::getenv("KBD3_MODEL_SEEDS");
+    const unsigned seeds = env ? static_cast<unsigned>(std::atoi(env)) : 24u;
+    std::size_t compared = 0, held2 = 0;
+    for (unsigned seed = 1; seed <= seeds; ++seed) {
+      CAPTURE(seed);
+      std::mt19937 rng(seed * 7919u + 3u);
+      auto U = [&](int lo, int hi) { return std::uniform_int_distribution<int>(lo, hi)(rng); };
+      // which inputs have a pedal this run (at least one; a pedal-less keyboard is held by any pedal)
+      std::set<std::string> pedals;
+      while (pedals.empty())
+        for (const std::string &p : ports)
+          if (U(0, 1)) pedals.insert(p);
+      Eng e;
+      REQUIRE(e.use(P));
+      e.until(0.01);
+      Ref ref;
+      std::size_t cfg = static_cast<std::size_t>(U(0, static_cast<int>(cfgs.size()) - 1));
+      auto setCfg = [&](double t) {
+        e.call(R"({"v":1,"id":40,"op":"song","inputs":)" + cfgs[cfg].json + ",\"when\":" + Eng::num(t) + "}");
+        ref.layers.clear();
+        for (std::size_t i = 0; i < cfgs[cfg].in.size(); ++i)
+          ref.layers.push_back({cfgs[cfg].in[i].first, cfgs[cfg].in[i].second, i != 2});
+      };
+      setCfg(0.02);
+      REQUIRE(e.model().perform().routed());
+      t14::clear();
+      Ctl c;
+      c.src = &e;
+      c.table = &srcs;
+      c.ref = &ref;
+      std::vector<std::vector<std::string>> want;
+      auto close = [&] {
+        if (ref.out.empty()) return;
+        std::sort(ref.out.begin(), ref.out.end());
+        want.push_back(std::move(ref.out));
+        ref.out.clear();
+      };
+      double t = 0.05;
+      for (; t < 4.0; t += 0.002 + 0.001 * U(0, 20)) {
+        e.until(t - 0.004);
+        const Src &s = srcs[static_cast<std::size_t>(U(0, static_cast<int>(srcs.size()) - 1))];
+        const int r = U(0, 199), n = 55 + U(0, 6);  // seven notes: sources share notes often
+        if (r < 78) c.on(s, n, U(1, 127), t);
+        else if (r < 150) c.off(s, n, t);
+        else if (r < 188) {
+          if (pedals.count(s.port)) c.pedal(s.port, U(0, 1) == 1, t);
+        } else if (r < 193) {
+          c.unplug(s.port, t);
+        } else if (r < 197) {
+          cfg = static_cast<std::size_t>(U(0, static_cast<int>(cfgs.size()) - 1));
+          setCfg(t);
+        } else if (r < 198) {
+          c.panic(t);
+        }
+        for (auto &[k, x] : ref.v)
+          if (x.holders.size() + x.tokens.size() >= 2) ++held2;
+        close();
+      }
+      c.releaseAll(t);
+      close();
+      e.until(t + 0.5);
+      // the probe's N / F / D, one group per call frame (each event has its own `when`)
+      std::vector<std::vector<std::string>> got;
+      std::int64_t frame = -1;
+      for (const auto &x : t14::calls()) {
+        if (x.op != 'N' && x.op != 'F' && x.op != 'D') continue;
+        if (x.frame != frame || got.empty()) got.emplace_back();
+        frame = x.frame;
+        got.back().push_back(x.op + std::to_string(x.channel) + ":" + std::to_string(x.note));
+      }
+      for (auto &g : got) std::sort(g.begin(), g.end());
+      std::size_t k = 0;
+      while (k < want.size() && k < got.size() && want[k] == got[k]) ++k;
+      auto text = [](const std::vector<std::vector<std::string>> &v, std::size_t k) {
+        std::string s;
+        for (std::size_t i = k; i < v.size() && i < k + 3; ++i) {
+          s += "[";
+          for (const auto &x : v[i]) s += x + " ";
+          s += "] ";
+        }
+        return s;
+      };
+      CHECK_MESSAGE(k == want.size(), "first difference at group " << k << ": want " << text(want, k) << " got "
+                                                                   << text(got, k));
+      CHECK(want.size() == got.size());
+      CHECK(ref.v.empty());
+      rig::Perform &p = e.model().perform();
+      CHECK(p.soundingCount() == 0);
+      CHECK(p.pedaledCount() == 0);
+      CHECK_FALSE(p.pedal());
+      compared += want.size();
+    }
+    MESSAGE("kbd3-skeptic model: " << compared << " call groups compared; " << held2
+                                   << " event-voices with two or more holders / pedals");
+    CHECK(held2 > seeds * 20);
   }
 }
