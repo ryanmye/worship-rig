@@ -12936,6 +12936,22 @@ only, kbd-skeptic O3.)
   with unplugs mid-note (pedal down too), fades, panics and nothing left sounding; the KBD "filtered" no-stuck case
   (12 seeds, pedals from every source) passes under the new rule.
 - shell-unit kbd.test.mjs (+3): the first CC64 "up" once; pedalInvert; the web engine path unchanged.
+- Mutation checks: KBD's old rule (own input's pedal whether or not it ever sent one) fails 4 cases (both one-pedal
+  ones among them); a global pedal under filters fails 6 (both two-pedal ones among them).
+
+**Measurements**
+- Fixtures: `rig_render` of this lane vs a g++ Release build of the base ff4a8ed5 (`git archive` of native/core +
+  native/contract + app/js) on native/golden/manifest.json: **117/117 `cmp`-identical** with g++ 13 and with
+  clang++-20 (pre-rebase), and 117/117 again with g++ after the rebase onto 1cc65654 (OUT merged: still identical).
+- ctest: clang++-20 Release (`-Werror`) 113/113 (0 warnings); g++ ASan + UBSan RelWithDebInfo 113/113, no sanitizer
+  report; g++ Release 112/113 and, rebased, 116/117: only unit.core3's tick-gap bounds (50 / 100 ms; 84-460 ms seen)
+  with another lane's Playwright on the 2-CPU box (load 3-6). An interleaved A/B under the same load (this test file
+  with and without the switch-lane hold, 3 runs each) failed those bounds in both variants (hold 1 of 3, no hold 2 of
+  3); the hold binary passed the whole suite on the other two runs, and clang's ctest passed it.
+- JS (tools/cloud/gates.mjs): shell-unit, unit, native-midi, native-shell, settings, edit-v2, migration-1x PASS on
+  3b1fdcea; after the rebase shell-unit, unit, native-shell, ui-v6-edit PASS on 7070d6f7 (`UI6_PURITY_BASE=
+  origin/v2-native`; the first ui-v6-edit run compared against a stale local `v2-native` and failed its DOM purity
+  check on other lanes' changes).
 
 ## kbd2: unit.core3 on macos-15 (CI run 46180844691, a09c7b28): a test assumption, not an ordering bug (tests/test_core3.cpp, model/build_worker.{h,cpp} test hook)
 
