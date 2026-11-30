@@ -1339,3 +1339,26 @@ test('switch-on A S2: every snap and ctl carries the feed epoch; a new host (the
     a.host.dispose();
     b.host.dispose();
   });
+
+test('D55 review S4 / S2: a remote’s version keeps its device id (one named “this Mac” shows as remote); a stale '
+  + 'history step from a remote is refused `stale`, a step with no version `invalid`', async () => {
+  const { store, host, id, charts } = playingSetup({
+    tierOf: (d) => (d === 'd3' || d === 'd4' ? 'charts' : 'trusted') });
+  const spoof = { device: 'd4', tier: 'charts', name: 'this Mac', session: 4 };
+  store.setChart(id, chart('Mac’s'));
+  let a = await host.receive(spoof, { t: 'op', id: 's1', op: 'setChart', args: [id, chart('spoofed')] });
+  assert.equal(a.ok, true);
+  const e = store.getSong(id).chartHistory.list.at(-1);
+  assert.deepEqual([e.by, e.dev], ['this Mac (remote)', 'd4']);
+  await host.receive(charts, { t: 'op', id: 's2', op: 'set', path: `songs.${id}.notes`, value: 'Capo 2' });
+  assert.equal(store.getSong(id).notesHistory.list.at(-1).dev, 'd3', 'a raw set too');
+  const shown = store.getSong(id).chartHistory.list.at(-1).id;
+  a = await host.receive(charts, { t: 'op', id: 's3', op: 'chartHistory', args: [id, 'undo', shown] });
+  assert.equal(a.ok, true);
+  assert.equal(store.getSong(id).chart.text, 'Mac’s');
+  a = await host.receive(spoof, { t: 'op', id: 's4', op: 'chartHistory', args: [id, 'undo', shown] });
+  assert.equal(a.error, 'stale', 'the same tap from another phone: not a second step');
+  assert.equal(store.getSong(id).chart.text, 'Mac’s');
+  a = await host.receive(charts, { t: 'op', id: 's5', op: 'chartHistory', args: [id, 'undo'] });
+  assert.equal(a.error, 'invalid');
+});

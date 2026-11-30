@@ -13662,7 +13662,7 @@ note" did while unrouted. (kbd3-skeptic F1: fixed, the unrouted lift now takes i
 ## Chart and notes history (D55)
 
 Ryan 2026-11-29 asked for chart edits to be revertable (undo, redo, restore), and for a Charts & notes device to keep
-its chart and notes writes under Lock (the page side here; the gate is the server lane's).
+its chart and notes writes under Lock (the page side here; the server's gate takes them since 591d79c).
 
 - **store.js** (schema unchanged, `SCHEMA = 2`):
   - **New optional song fields `chartHistory` / `notesHistory`:** `{pos, list:[{chart|notes, by, t}]}`, oldest first,
@@ -13719,5 +13719,71 @@ its chart and notes writes under Lock (the page side here; the gate is the serve
   - `full-store-d52.test.mjs` (the Lock case rewritten, plus a history-step case).
   - remote-ops' charts table.
   - `test_remote_v2.cpp`: 20/20 hostkit-remote ctests.
-  - remote-full gains 3 D55 cases, and the two Lock cases are rewritten for Ryan's decision. It is 50/50 with one SKIP
-    line: the Charts & notes save under Lock waits for the server's gate change (`locked` today).
+  - remote-full gains 3 D55 cases, and the two Lock cases are rewritten for Ryan's decision. (The SKIP it had for a
+    Charts & notes save under Lock is a real case since the review fixes: the gate takes it, 591d79c.)
+
+## D55 review fixes
+
+The skeptic review of D55 (`REVIEW-chart-history.md`, FIX-FIRST; probe `probe-d55.mjs`). Schema unchanged (`SCHEMA =
+2`); the history fields stay optional. One test per finding in `test/phase1/shell/chart-history-review.test.mjs`
+(15 cases), plus `full-store-d52.test.mjs` (S1, S2 on the page), `remote-host.test.mjs` (S4, S2 through the host) and
+remote-full (S9). Each was checked to fail with its fix taken out (18 mutations; each fails its own case).
+
+- **B1, a library-wide budget (store.js).**
+  - New exports: `HISTORY_BUDGET_CHARS` (500 000 = `LIBRARY_RESTORE_MAX_CHARS - LIBRARY_MAX_CHARS`),
+    `HISTORY_TRIM_TO` (0.9), `historiesChars(songs)`, `planHistoryTrim(songs, need, keep?)` (pure),
+    `withoutHistory(song)`.
+  - Every recorded version, and every raw history write, keeps the chart and notes histories together under the
+    budget, trimmed to 90 % of it: first the oldest unpinned versions across songs (by time), then whole histories,
+    least recently changed first.
+  - Before a size refusal, the history goes (`roomFor`): setChart, a raw chart set, a history Restore, addSong /
+    duplicateSong, addPackSong and topUpPacks. When nothing is left to free, the refusal adds "(earlier versions of
+    charts and notes were already let go to make room)".
+  - `persistNow` and `exportJSON` trim the library to the restore cap (4 KB under it) while it has history, and a
+    replace import over the cap drops the file's oldest history before it refuses.
+  - Numbers: 200 songs of ~9 KB notes, each written 3 times, were 2.1 MB with 3.6 MB of notes versions before the
+    budget. Now 464 KB of versions, and the export fits and restores. A 60 000-char chart on a library 0.1 MB under the
+    cap is saved: history 482 KB → 315 KB.
+- **S1:** a mirror store (`{mirror:true}`, the full remote's) records no version. The Mac's patch brings its history,
+  so the phone's list and ids are the Mac's. A held or refused write leaves no phantom.
+- **S2, version ids.** Every entry has `id`: its time in base 36, `-2`… on a clash, `'0'` for no time.
+  `normalizeHistory` assigns missing or duplicate ids, idempotently.
+  - `chartHistory(id, op, ref)` / `notesHistory(id, op, ref)`. `ref` is, for undo / redo, the id of the version shown
+    when it was asked: another version shown now gives `{ok:false, code:'stale'}`. On the Mac `ref` is optional. For
+    restore, `ref` is the version's id (an index is refused). Success adds `id`.
+  - remote-ops HELPERS: `chartHistory` / `notesHistory` args `['id', 'str', 'str']`, so the ref is required from a
+    remote. remote-host maps `stale` to the ack error `stale`. The page has the `stale` refusal texts. History's
+    buttons carry `data-version`.
+- **S3:** a Restore is `kind: 'restore'` and is never merged. The notes merge only joins a typed edit (no `kind`) of
+  the same device.
+- **S4, the device id.** `withAuthor(who, fn)` takes `{name, device}` (a string = a name). The entry keeps `dev`, and
+  the notes merge needs the same `dev`.
+  - `authorName(name)`: a remote named "this Mac" / "Mac" / "the Mac" / "my Mac" is kept as "<name> (remote)". The
+    same holds in `normalizeHistory` (a file) and in History's `whoOf`.
+  - remote-host passes `{name, device}` for ops and for held charts.
+- **S5, pinning.** The caps never drop the version shown, the newest, or the newest without `dev` (the Mac's own, or
+  the version from before).
+- **S6, `from`.** Each new version records `from`, the id of the version shown when it was made.
+  - `historyTarget`: Undo goes to `from` (else the one before). Redo goes to the newest version made from the one
+    shown (else the next one, if that has no `from`).
+  - A, B, C; Undo; save D; Undo gives B (it gave C). C stays in the list.
+- **S7:** `exportSong`, `duplicateSong`, `addSong(from)`, a merge import and pack songs (`packSongOf`) drop both
+  histories. Library exports, backups and replace imports keep them.
+- **S8:**
+  - A whole-song `set('songs.<id>', …)` that changes the chart or notes is recorded, unless the written song's own
+    history already shows it.
+  - Before a step, a song whose chart or notes differ from `list[pos]` gets that value appended first, as
+    `kind: 'found'` (nobody's, the time found). Probe P2's chart is no longer lost.
+- **N1:** `normalizeHistory` keeps unknown top-level fields only up to 1 KB of JSON. An entry over its history's size
+  cap on its own keeps only its known fields.
+- **N2:** an Undo / Redo is measured with no new version (chart before → after only).
+- **N6:** `capHistory` is one pass. `normalizeHistory` reads only the newest 4 × max entries of a long list: 20 000
+  entries normalise in well under a second.
+- **N8:** the first version is `kind: 'before'`, and History shows it as "Before the history began" (`labelOf`).
+- **Not done:**
+  - N3 (patch size: the whole history with each chart patch) and N4 (Control devices get the histories): both stand.
+    N3 is bounded by the per-song caps and the budget.
+  - N7 (a held step's toast) is left to D56, which retires held steps.
+- **S9:** remote-full's Lock case asserts instead of SKIPping. It also writes another song's chart, the notes and a
+  history step under Lock, all at once (and checks that the phone's version ids are the Mac's).
+

@@ -238,9 +238,11 @@ export const HELPERS = Object.freeze({
   setCurrentSetlist: { args: ['id?'], ret: 'scalar' },
   // REVIEW-7 N7-3: 'result': a refusal is an error ack ('invalid' / 'too-large'), never ok with a null ret
   setChart: { args: ['id', 'any'], ret: 'result' },
-  // D55: a song's chart / notes history: 'undo' | 'redo' | 'restore' (+ the version's index); a refusal is an error ack
-  chartHistory: { args: ['id', 'str', 'int?'], ret: 'result' },
-  notesHistory: { args: ['id', 'str', 'int?'], ret: 'result' },
+  // D55: a song's chart / notes history: 'undo' | 'redo' | 'restore', and a version id (review S2): for undo / redo
+  // the version shown when it was asked (a stale step is refused 'stale'), for restore the version to restore. A
+  // refusal is an error ack
+  chartHistory: { args: ['id', 'str', 'str'], ret: 'result' },
+  notesHistory: { args: ['id', 'str', 'str'], ret: 'result' },
 });
 
 /**

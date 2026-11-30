@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   migrate, normalizeChart, chartError, CHART_MAX_CHARS, LIBRARY_MAX_CHARS, LIBRARY_RESTORE_MAX_CHARS, SCHEMA,
-  DEVICE_LOCAL_SETTINGS, memoryStorage, STORAGE_KEY,
+  DEVICE_LOCAL_SETTINGS, memoryStorage, STORAGE_KEY, historiesChars, withoutHistory,
 } from '../../../app/js/store.js';
 import { makeStore } from './helpers.mjs';
 
@@ -61,6 +61,9 @@ test('chart: the size cap (CHART_MAX_CHARS) refuses with a message; exactly the 
 // CAP (UI6-cship O1; D9 + the O4 note under D33): one size rule for every add. A chart that takes the library past
 // LIBRARY_MAX_CHARS is saved and the save warns ('library-size'); one that would take it past
 // LIBRARY_RESTORE_MAX_CHARS is refused, writes nothing, and says so ('library-full' notice = the error).
+/** D55 review B1: the library without its histories (what a refusal must leave as it was). */
+const withoutHistories = (st) => ({ ...st, songs: Object.fromEntries(Object.entries(st.songs)
+  .map(([k, v]) => [k, withoutHistory(v)])) });
 test('CAP: a chart past 2 MB is saved with the D9 warning; past the restore cap refused, nothing written', () => {
   const storage = memoryStorage();
   const store = makeStore({ storage, debounceMs: 0 });
@@ -73,10 +76,12 @@ test('CAP: a chart past 2 MB is saved with the D9 warning; past the restore cap 
   let refusedId = null;
   let pastCap = 0;
   for (const [i, id] of ids.entries()) {
-    const before = JSON.stringify(store.get());
+    const before = JSON.stringify(withoutHistories(store.get()));
     const r = store.setChart(id, { text: String(i % 10).repeat(CHART_MAX_CHARS - 10) });
     if (!r.ok) {
-      assert.equal(JSON.stringify(store.get()), before, 'a refused chart writes nothing');
+      // D55 review B1: the history is let go of before a refusal; nothing else is written
+      assert.equal(JSON.stringify(withoutHistories(store.get())), before, 'a refused chart writes nothing');
+      assert.equal(historiesChars(store.get().songs), 0, 'no history was left to let go of');
       refused = r;
       refusedId = id;
       break;
@@ -87,7 +92,7 @@ test('CAP: a chart past 2 MB is saved with the D9 warning; past the restore cap 
   }
   assert.ok(pastCap >= 3, `charts past 2 MB go through (${pastCap})`);
   assert.ok(refused, 'one of them is refused');
-  // D55: each chart is also a history version (about twice the cost), so the cap may land on a factory song
+  // D55: each chart is also a history version, let go of first (review B1), so the cap may land on a factory song
   assert.match(refused.error, /^The chart for “[^”]+” was not saved: the library would be 2\.[5-9] MB, /);
   assert.match(refused.error, /and a backup over 2\.5 MB cannot be restored/);
   assert.equal(store.getSong(refusedId).chart, undefined);

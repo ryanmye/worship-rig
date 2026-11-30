@@ -215,16 +215,20 @@ export function chartError(raw) {
  * D55 (chart and notes history, Ryan 2026-11-29): a song's chart and notes keep their last versions, so an edit (a
  * helper's from a phone mid-service, or the Mac's own) can be undone, redone or restored. Optional song fields,
  * absent until the first edit after this version:
- *   chartHistory: {pos, list:[{chart:object|null, by:string|null, t:number|null}, …]}   oldest first
- *   notesHistory: {pos, list:[{notes:string, by, t}, …]}
- * `list[pos]` is the version the song shows now: Undo / Redo move `pos` and write that version back without a new
- * entry; a save after an Undo is appended (the versions undone stay in the list: nothing is lost); Restore appends a
- * copy of an older version. `chart: null` is "no chart" (removed). `by` is the device's name at the Mac (null = this
- * Mac), `t` epoch ms (null = from before the history began). Unknown fields of an entry are kept. Caps:
- * CHART_HISTORY_MAX versions and CHART_HISTORY_MAX_CHARS of JSON per song (the oldest go first; the library's own
- * 2 MB cap is shared with them, so the per-song cap is far under the 400 KB first proposed); notes:
- * NOTES_HISTORY_MAX, ..._MAX_CHARS, and an edit by the same author within NOTES_MERGE_MS replaces the last version
- * (notes are typed, 300 ms per write).
+ *   chartHistory: {pos, list:[{chart:object|null, by:string|null, t:number|null, id, dev?, from?, kind?}, …]}
+ *   notesHistory: {pos, list:[{notes:string, by, t, id, dev?, from?, kind?}, …]}           oldest first
+ * `list[pos]` is the version the song shows now. `id` names a version for good (review S2: Restore and a step's
+ * starting point go by it, never by index); `from` is the version it was made from (S6: Undo goes there); `kind` is
+ * 'before' (the version from before the history began, nobody's: N8), 'restore' (S3: never merged) or 'found' (S8:
+ * a value the song had that no write recorded). `chart: null` is "no chart" (removed). `by` is the device's name at
+ * the Mac (null = this Mac; a remote can't take that name: S4), `dev` the remote's device id, `t` epoch ms (null =
+ * from before the history began). Undo / Redo move `pos` and write that version back without a new entry; a save
+ * after an Undo is appended (the versions undone stay in the list); Restore appends a copy. Caps: CHART_HISTORY_MAX
+ * versions and CHART_HISTORY_MAX_CHARS of JSON per song, NOTES_HISTORY_MAX and NOTES_HISTORY_MAX_CHARS for notes; the
+ * oldest go first, never the one shown, the newest or the newest of this Mac's (S5). One device's typed notes within
+ * NOTES_MERGE_MS are one version (a write every 300 ms). All histories together keep HISTORY_BUDGET_CHARS, and they
+ * are the first thing let go of when the library would pass its restore cap (B1). Versions are dropped by these caps,
+ * so "nothing is lost" holds within them only. Song exports, copies, merges and pack songs carry no history (S7).
  */
 export const CHART_HISTORY_MAX = 20;
 export const CHART_HISTORY_MAX_CHARS = 131072;
@@ -245,64 +249,286 @@ function historyValue(field, v) {
   if (field === 'chart') return v === null || v === undefined ? null : normalizeChart(v) || undefined;
   return typeof v === 'string' ? v.slice(0, 10000) : undefined;
 }
-/** Drop the oldest versions past the caps (count, then JSON size; the newest one always stays). */
+/** The song field's value as a version holds it (no chart = null, no notes = ''). */
+const versionOf = (field, v) => historyValue(field, v) ?? (field === 'chart' ? null : '');
+/** True when a version holds this value of the song's field. */
+export const sameVersion = (field, a, b) => JSON.stringify(versionOf(field, a)) === JSON.stringify(versionOf(field, b));
+/**
+ * D55 review: the library's histories together keep at most this many characters of JSON. A library under
+ * LIBRARY_MAX_CHARS with its histories then still fits LIBRARY_RESTORE_MAX_CHARS, so its own backup restores (D9). The
+ * oldest versions across songs go first (B1).
+ */
+export const HISTORY_BUDGET_CHARS = 500000; // = LIBRARY_RESTORE_MAX_CHARS - LIBRARY_MAX_CHARS (a test checks it)
+/** B1: a trim for the budget takes it this far under, so the next few saves don't each trim again. */
+export const HISTORY_TRIM_TO = 0.9;
+/** B1: a trim for the restore cap frees this much more than the write needs (a backup's envelope, migrate's keys). */
+const HISTORY_TRIM_SLACK = 4096;
+/** A version's own keys (by, dev, t, id, from, kind) in JSON, at most: what a recorded value costs on top of itself. */
+const HISTORY_ENTRY_SLACK = 160;
+/** D55 review S2: a version's id ([0-9a-z-], unique in its list). */
+const VERSION_ID_RE = /^[0-9a-z-]{1,40}$/;
+/** S4: a remote's device id (the server's `d7`). */
+const DEVICE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+/** S3 / S8 / N8: how a version came to be (absent = an edit). */
+export const VERSION_KINDS = Object.freeze(['before', 'restore', 'found']);
+/** S4: names a remote may not show as: they are this Mac's ("this Mac" is how History names the Mac's versions). */
+const RESERVED_AUTHOR_RE = /^(?:this|the|my)?\s*mac$/i;
+/**
+ * S4: a remote device's name as a version keeps it. A remote named like the Mac gets " (remote)", so History never
+ * shows a remote's version as this Mac's.
+ * @param {*} name
+ * @returns {string|null}
+ */
+export function authorName(name) {
+  if (typeof name !== 'string' || !name.trim()) return null;
+  const n = name.trim().replace(/\s+/g, ' ');
+  const cut = (s) => s.slice(0, HISTORY_BY_MAX);
+  return RESERVED_AUTHOR_RE.test(n) ? cut(`${n.slice(0, HISTORY_BY_MAX - 9)} (remote)`) : cut(n);
+}
+/** S2: a new version id: its time in base 36, unique in the list (`-2`, `-3`… on a clash; '0' = no time). */
+function versionId(list, t) {
+  const base = Number.isFinite(t) && t >= 0 ? Math.round(t).toString(36) : '0';
+  const have = new Set(list.map((e) => e.id));
+  if (!have.has(base)) return base;
+  for (let k = 2; ; k += 1) if (!have.has(`${base}-${k}`)) return `${base}-${k}`;
+}
+/**
+ * S5: the versions a cap never drops: the one shown (`pos`), the newest, and the newest of this Mac's (no `dev`: the
+ * Mac's own, or the version from before the history), so no run of remote saves can push out every version Ryan made.
+ */
+function pinnedOf(h) {
+  const pin = new Set([h.pos, h.list.length - 1]);
+  for (let i = h.list.length - 1; i >= 0; i -= 1) {
+    if (!h.list[i].dev) {
+      pin.add(i);
+      break;
+    }
+  }
+  return pin;
+}
+/**
+ * Drop the oldest versions past the caps (count, then JSON size), never a pinned one (S5). One pass over the list
+ * (N6: an imported list of thousands of versions is not shifted one by one).
+ */
 function capHistory(field, h) {
   const c = HISTORIES[field];
-  while (h.list.length > c.max) {
-    h.list.shift();
-    h.pos -= 1;
+  const n = h.list.length;
+  const pin = pinnedOf(h);
+  const keep = new Array(n).fill(false);
+  let count = 0;
+  for (const i of pin) {
+    keep[i] = true;
+    count += 1;
   }
-  while (h.list.length > 1 && JSON.stringify(h.list).length > c.chars) {
-    h.list.shift();
-    h.pos -= 1;
+  for (let i = n - 1; i >= 0 && count < c.max; i -= 1) {
+    if (!keep[i]) {
+      keep[i] = true;
+      count += 1;
+    }
   }
-  if (h.pos < 0) h.pos = 0;
-  return h;
+  const size = h.list.map((e) => JSON.stringify(e).length + 1);
+  let total = 1 + size.reduce((a, s, i) => a + (keep[i] ? s : 0), 0);
+  for (let i = 0; i < n && total > c.chars; i += 1) {
+    if (keep[i] && !pin.has(i)) {
+      keep[i] = false;
+      total -= size[i];
+    }
+  }
+  if (count === n && keep.every(Boolean)) return h;
+  const list = [];
+  let pos = 0;
+  for (let i = 0; i < n; i += 1) {
+    if (!keep[i]) continue;
+    if (i === h.pos) pos = list.length;
+    list.push(h.list[i]);
+  }
+  return { ...h, pos, list };
 }
+/** N1: unknown fields at the top of a history are kept up to this much JSON (else all of them are dropped). */
+const HISTORY_EXTRA_MAX_CHARS = 1024;
 
 /**
- * D55: a song's chartHistory / notesHistory, cleaned (migrate, store writes). Idempotent; unknown entry fields kept.
+ * D55: a song's chartHistory / notesHistory, cleaned (migrate, store writes). Idempotent. Unknown entry fields are
+ * kept unless the entry is then over its history's size cap on its own (N1), and unknown top-level fields up to
+ * HISTORY_EXTRA_MAX_CHARS. Every entry gets an `id` (S2); `from` (S6), `kind` and `dev` (S4) are kept when valid.
  * @param {*} raw
  * @param {'chart'|'notes'} field
  * @returns {{pos:number, list:object[]}|null} null = none (drop the field)
  */
 export function normalizeHistory(raw, field) {
   if (!isObj(raw) || !Array.isArray(raw.list) || !HISTORIES[field]) return null;
+  const c = HISTORIES[field];
   const list = [];
-  for (const e of raw.list) {
+  const ids = new Set();
+  const src = raw.list.length > 4 * c.max ? raw.list.slice(-4 * c.max) : raw.list; // N6: the newest ones decide
+  const skipped = raw.list.length - src.length;
+  for (const e of src) {
     if (!isObj(e)) continue;
     const value = historyValue(field, e[field]);
     if (value === undefined) continue;
-    const out = {};
+    let out = {};
     for (const [k, v] of Object.entries(e)) if (!isReservedKey(k)) out[k] = clone(v);
     out[field] = value;
-    out.by = typeof e.by === 'string' && e.by.trim() ? e.by.trim().slice(0, HISTORY_BY_MAX) : null;
+    const dev = typeof e.dev === 'string' && DEVICE_ID_RE.test(e.dev) ? e.dev : undefined;
+    out.by = dev ? authorName(e.by) : typeof e.by === 'string' && e.by.trim() ? e.by.trim().slice(0, HISTORY_BY_MAX)
+      : null;
+    if (out.by !== null && !dev && RESERVED_AUTHOR_RE.test(out.by)) out.by = null; // a Mac version, as it says
     out.t = Number.isFinite(e.t) ? e.t : null;
+    if (dev) out.dev = dev;
+    else delete out.dev;
+    if (typeof e.from === 'string' && VERSION_ID_RE.test(e.from)) out.from = e.from;
+    else delete out.from;
+    if (VERSION_KINDS.includes(e.kind)) out.kind = e.kind;
+    else delete out.kind;
+    if (JSON.stringify(out).length > c.chars) { // N1: only the known fields of an oversized entry
+      out = { [field]: value, by: out.by, t: out.t, ...(dev ? { dev } : {}),
+        ...(out.from ? { from: out.from } : {}), ...(out.kind ? { kind: out.kind } : {}) };
+    }
+    out.id = typeof e.id === 'string' && VERSION_ID_RE.test(e.id) && !ids.has(e.id) ? e.id : versionId(list, out.t);
+    ids.add(out.id);
     list.push(out);
   }
   if (!list.length) return null;
-  const pos = Number.isInteger(raw.pos) ? Math.min(list.length - 1, Math.max(0, raw.pos)) : list.length - 1;
-  return capHistory(field, { ...raw, pos, list });
+  const at = Number.isInteger(raw.pos) ? raw.pos - skipped : list.length - 1;
+  const pos = Math.min(list.length - 1, Math.max(0, at));
+  const extra = {};
+  for (const [k, v] of Object.entries(raw)) if (k !== 'pos' && k !== 'list' && !isReservedKey(k)) extra[k] = clone(v);
+  const keepExtra = JSON.stringify(extra).length <= HISTORY_EXTRA_MAX_CHARS ? extra : {};
+  return capHistory(field, { ...keepExtra, pos, list });
 }
 
+/** A version's index in a history by its id (-1 = not there). */
+const indexOfVersion = (h, id) => (typeof id === 'string' ? h.list.findIndex((e) => e.id === id) : -1);
+
 /**
- * D55: the version an undo / redo / restore of a song's history would bring back (remote-host holds a remote's one on
- * the playing song as it holds a chart write, D52), or undefined when the op does nothing. Pure.
+ * D55: the version an undo / redo / restore of a song's history would bring back, or undefined when the op does
+ * nothing. Pure. Review S6: Undo goes to the version the one shown was made from (`from`), so after Undo, a save, and
+ * Undo again, the version first undone stays undone; Redo goes to the newest version made from the one shown. A
+ * version with no `from` (the first, or one from an older file) steps by position. Review S2: Restore names its
+ * version by id (`ref`), never by index.
  * @param {object} song
  * @param {'chart'|'notes'} field
  * @param {'undo'|'redo'|'restore'} op
- * @param {number} [n] restore: the version's index in the list
- * @returns {{value:*, pos:number}|undefined}
+ * @param {string} [ref] restore: the version's id
+ * @returns {{value:*, pos:number, id:string}|undefined}
  */
-export function historyTarget(song, field, op, n) {
+export function historyTarget(song, field, op, ref) {
   const c = HISTORIES[field];
   const h = c && isObj(song) ? song[c.key] : null;
-  if (!isObj(h) || !Array.isArray(h.list) || !h.list.length) return undefined;
-  const pos = op === 'undo' ? h.pos - 1 : op === 'redo' ? h.pos + 1 : op === 'restore' ? n : NaN;
-  if (!Number.isInteger(pos) || pos < 0 || pos >= h.list.length || (op === 'restore' && pos === h.pos)) {
+  if (!isObj(h) || !Array.isArray(h.list) || !h.list.length || !Number.isInteger(h.pos) || !h.list[h.pos]) {
     return undefined;
   }
-  return { value: clone(h.list[pos][field]), pos };
+  const cur = h.list[h.pos];
+  let pos = -1;
+  if (op === 'undo') {
+    pos = cur.from !== undefined ? indexOfVersion(h, cur.from) : -1;
+    if (pos < 0 || pos === h.pos) pos = h.pos - 1;
+  } else if (op === 'redo') {
+    for (let i = h.list.length - 1; i >= 0; i -= 1) {
+      if (i !== h.pos && h.list[i].from === cur.id) {
+        pos = i;
+        break;
+      }
+    }
+    if (pos < 0 && h.list[h.pos + 1] && h.list[h.pos + 1].from === undefined) pos = h.pos + 1;
+  } else if (op === 'restore') {
+    pos = indexOfVersion(h, ref);
+    if (pos === h.pos) pos = -1;
+  }
+  if (!Number.isInteger(pos) || pos < 0 || pos >= h.list.length) return undefined;
+  return { value: clone(h.list[pos][field]), pos, id: h.list[pos].id };
+}
+
+/** The JSON size of a history (cached: histories are frozen in the state, so an unchanged one is measured once). */
+const historyChars = (() => {
+  const cache = new WeakMap();
+  return (h) => {
+    if (!isObj(h)) return 0;
+    let n = cache.get(h);
+    if (n === undefined) {
+      n = JSON.stringify(h).length;
+      if (Object.isFrozen(h)) cache.set(h, n);
+    }
+    return n;
+  };
+})();
+/** B1: every history's JSON together (+ its key), in a library's songs. */
+export function historiesChars(songs) {
+  let n = 0;
+  for (const s of Object.values(songs || {})) {
+    if (!isObj(s)) continue;
+    for (const c of Object.values(HISTORIES)) if (isObj(s[c.key])) n += historyChars(s[c.key]) + c.key.length + 4;
+  }
+  return n;
+}
+/**
+ * B1: which versions to drop to free `need` characters of a library's histories: first the oldest unpinned
+ * versions across every song (by time; those from before the history first), then whole histories, the least
+ * recently changed first. `keep` (a song's history and the version ids an op is about to use) is never touched.
+ * Pure: returns the new histories, the caller writes them.
+ * @param {object} songs
+ * @param {number} need characters
+ * @param {{id:string, key:string, ids:string[]}|null} [keep]
+ * @returns {{freed:number, writes:Array<{id:string, key:string, value:(object|undefined)}>}}
+ */
+export function planHistoryTrim(songs, need, keep = null) {
+  const recs = [];
+  const units = [];
+  for (const [id, s] of Object.entries(songs || {})) {
+    if (!isObj(s)) continue;
+    for (const [field, c] of Object.entries(HISTORIES)) {
+      const h = s[c.key];
+      if (!isObj(h) || !Array.isArray(h.list) || !h.list.length) continue;
+      const mine = !!keep && keep.id === id && keep.key === c.key;
+      const kept = new Set(mine ? keep.ids || [] : []);
+      const pin = pinnedOf(h);
+      const rec = { id, key: c.key, field, h, drop: new Set(), mine, chars: historyChars(h) + c.key.length + 4 };
+      recs.push(rec);
+      h.list.forEach((e, i) => {
+        if (!pin.has(i) && !kept.has(e.id)) {
+          units.push({ rec, i, t: Number.isFinite(e.t) ? e.t : -Infinity, chars: JSON.stringify(e).length + 1 });
+        }
+      });
+    }
+  }
+  units.sort((a, b) => a.t - b.t);
+  let freed = 0;
+  for (const u of units) {
+    if (freed >= need) break;
+    u.rec.drop.add(u.i);
+    u.rec.chars -= u.chars;
+    freed += u.chars;
+  }
+  if (freed < need) {
+    const newest = (h) => h.list.reduce((a, e) => Math.max(a, Number.isFinite(e.t) ? e.t : -Infinity), -Infinity);
+    for (const r of recs.filter((x) => !x.mine).sort((a, b) => newest(a.h) - newest(b.h))) {
+      if (freed >= need) break;
+      r.whole = true;
+      freed += r.chars;
+    }
+  }
+  const writes = [];
+  for (const r of recs) {
+    if (r.whole) writes.push({ id: r.id, key: r.key, value: undefined });
+    else if (r.drop.size) {
+      const list = [];
+      let pos = 0;
+      r.h.list.forEach((e, i) => {
+        if (r.drop.has(i)) return;
+        if (i === r.h.pos) pos = list.length;
+        list.push(e);
+      });
+      writes.push({ id: r.id, key: r.key, value: { ...r.h, pos, list } });
+    }
+  }
+  return { freed, writes };
+}
+/** S7: a song without its histories (a song export, a copy, a merge import or a pack song starts its own). */
+export function withoutHistory(song) {
+  if (!isObj(song)) return song;
+  const out = { ...song };
+  for (const c of Object.values(HISTORIES)) delete out[c.key];
+  return out;
 }
 
 /** v11-metronome: settings.midiClockOut (optional, absent = off) is a Web MIDI output name; ids change on re-plug. */
@@ -1771,7 +1997,7 @@ export function createStore(opts = {}) {
     if (mirror) return false; // D49: a mirror is never saved
     if (readOnlyReason !== null) return false; // dirty stays; written after allowOverwrite()/setReadOnly(false)
     clearRetry();
-    const json = JSON.stringify(persisted()); // U7a: never a trial song
+    const json = fitSaved(JSON.stringify(persisted())); // U7a: never a trial song; B1: its backup restores
     try {
       try {
         storage.setItem(key, json);
@@ -1817,6 +2043,20 @@ export function createStore(opts = {}) {
       return false;
     }
   }
+  /**
+   * D55 review B1: the library as saved (and so its backups and exports) fits LIBRARY_RESTORE_MAX_CHARS while it has
+   * history to let go of: the oldest versions go first, so the library's own backup always restores (D9). Only a
+   * library past that cap without any history left is saved as it is (warned: checkSize).
+   * @param {string} json the library as it would be saved
+   * @returns {string} the library as it is saved
+   */
+  function fitSaved(json) {
+    if (mirror || json.length <= LIBRARY_RESTORE_MAX_CHARS - HISTORY_TRIM_SLACK) return json;
+    const cut = trimHistories(json.length - LIBRARY_RESTORE_MAX_CHARS + 2 * HISTORY_TRIM_SLACK);
+    if (!cut.paths.length) return json;
+    changed(cut.paths);
+    return JSON.stringify(persisted());
+  }
   // D9 (review E5 M3): saves are not capped. Past the cap the user is told once per session, then at +10 % steps.
   let sizeWarnedAt = 0;
   function checkSize(chars) {
@@ -1847,61 +2087,146 @@ export function createStore(opts = {}) {
     changed(paths);
     return true;
   }
-  // ---- D55: chart / notes history (normalizeHistory). Who wrote: withAuthor()'s name (a remote's, remote-host), else
-  // null = this Mac. An undo / redo writes a version back with put() (moveHistory), so set() never records it again.
-  let author = null;
+  // ---- D55: chart / notes history (normalizeHistory). Who wrote: withAuthor()'s author (a remote's name and device
+  // id, remote-host), else null = this Mac. An undo / redo writes a version back with put() (moveHistory), so set()
+  // never records it again. Review S1: a mirror (the full remote's) records nothing: the Mac's patch brings its
+  // history, so the phone's list is the Mac's (no phantom version, the same ids).
+  let author = null; // {name, dev} | null
+  let recordKind = null; // S3: 'restore' while historyOp restores (a version of its own, never merged)
   /**
    * Record `after` (the song's new chart / notes) in its history; the first time, `before` too (the version from
-   * before the history began). A notes edit by the same author within NOTES_MERGE_MS replaces the newest version.
+   * before the history began, N8: kind 'before', nobody's). S8: when the history's shown version is not what the song
+   * had (a write by a path that records nothing, a build without D55), that is recorded first (kind 'found'), so an
+   * Undo never loses it. A typed notes edit by the same device within NOTES_MERGE_MS replaces the newest version, if
+   * that one was a typed edit too (S3).
    * @returns {string|null} the history's path when it changed
    */
   function recordHistory(id, field, before, after) {
+    if (mirror) return null;
     const c = HISTORIES[field];
     const song = state.songs[id];
     if (!song) return null;
     const t = now();
     const h = isObj(song[c.key]) ? { ...song[c.key], list: song[c.key].list.map((e) => ({ ...e })) }
       : { pos: -1, list: [] };
-    const entry = (val, by, at) => ({ [field]: historyValue(field, val) ?? (field === 'chart' ? null : ''), by,
-      t: at });
+    const push = (val, o) => {
+      const shown = h.list[h.pos];
+      h.list.push({ [field]: versionOf(field, val), by: o.by ?? null, ...(o.dev ? { dev: o.dev } : {}), t: o.t,
+        id: versionId(h.list, o.t), ...(shown && !o.first ? { from: shown.id } : {}),
+        ...(o.kind ? { kind: o.kind } : {}) });
+      h.pos = h.list.length - 1;
+    };
     if (!h.list.length) {
       const had = field === 'chart' ? before !== undefined && before !== null : typeof before === 'string' && before;
-      if (had) h.list.push(entry(before, null, null));
+      if (had) push(before, { t: null, kind: 'before', first: true });
+    } else if (!sameVersion(field, h.list[h.pos][field], before)) {
+      push(before, { t, kind: 'found' }); // S8
     }
     const last = h.list[h.list.length - 1];
-    if (c.merge && last && h.pos === h.list.length - 1 && last.by === author && Number.isFinite(last.t)
-      && t - last.t < c.merge) {
-      h.list[h.list.length - 1] = entry(after, author, t);
+    const by = author ? author.name : null;
+    const dev = author ? author.dev : undefined;
+    if (c.merge && !recordKind && last && h.pos === h.list.length - 1 && !last.kind && last.by === by
+      && last.dev === dev && Number.isFinite(last.t) && t - last.t < c.merge) {
+      h.list[h.list.length - 1] = { ...last, [field]: versionOf(field, after), t }; // the same version (id, from)
     } else {
-      h.list.push(entry(after, author, t));
+      push(after, { by, dev, t, kind: recordKind });
     }
-    h.pos = h.list.length - 1;
     return put(['songs', id, c.key], capHistory(field, h));
   }
+  /**
+   * B1: drop history (planHistoryTrim: the oldest versions across songs first, then whole histories) until `need`
+   * characters are free. History is the first thing to go, the user's own data the last.
+   * @returns {{freed:number, paths:string[]}}
+   */
+  function trimHistories(need, keep = null) {
+    if (mirror || !(need > 0)) return { freed: 0, paths: [] };
+    const plan = planHistoryTrim(state.songs, need, keep);
+    return { freed: plan.freed, paths: plan.writes.map((w) => put(['songs', w.id, w.key], w.value)) };
+  }
+  /** B1: keep the histories under HISTORY_BUDGET_CHARS (to HISTORY_TRIM_TO of it). @returns {string[]} paths */
+  function fitHistoryBudget(keep = null) {
+    const total = historiesChars(state.songs);
+    if (mirror || total <= HISTORY_BUDGET_CHARS) return [];
+    return trimHistories(total - Math.floor(HISTORY_BUDGET_CHARS * HISTORY_TRIM_TO), keep).paths;
+  }
+  /**
+   * B1: a write that takes the library to `sizeFn()` characters: past LIBRARY_RESTORE_MAX_CHARS the history is
+   * trimmed first (notified at once), and only then is the write refused (restoreCapRefusal's notice and words).
+   * @param {() => number} sizeFn the library's size after the write
+   * @param {string} what
+   * @param {{id:string, key:string, ids:string[]}|null} [keep]
+   * @returns {string|null} the refusal, or null (the write fits)
+   */
+  function roomFor(sizeFn, what, keep = null) {
+    // a mirror trims nothing (the Mac does, and its patch says so): it counts the history the Mac would let go of
+    let size = sizeFn() - (mirror ? historiesChars(state.songs) : 0);
+    if (size <= LIBRARY_RESTORE_MAX_CHARS) return null;
+    const cut = trimHistories(size - LIBRARY_RESTORE_MAX_CHARS + HISTORY_TRIM_SLACK, keep);
+    if (cut.paths.length) {
+      changed(cut.paths);
+      size = sizeFn();
+    }
+    return restoreCapRefusal(size, what, cut.paths.length > 0);
+  }
   /** D55: chartHistory / notesHistory (the API's). */
-  function historyOp(id, field, op, n) {
+  function historyOp(id, field, op, ref) {
     if (typeof id !== 'string' || !hasOwn(state.songs, id)) {
       return { ok: false, code: 'no-song', error: 'That song is no longer in the library.' };
     }
     if (!['undo', 'redo', 'restore'].includes(op)) return { ok: false, code: 'invalid', error: 'Unknown step.' };
-    const song = state.songs[id];
-    const target = historyTarget(song, field, op, n);
+    const c = HISTORIES[field];
+    let h = state.songs[id][c.key];
+    // S2: an undo / redo names the version it started from (the one shown then); another one shown now is a stale
+    // step (another device stepped, or saved, meanwhile): refused, never applied twice
+    const shownNow = isObj(h) && h.list[h.pos] ? h.list[h.pos].id : null;
+    if (op !== 'restore' && ref !== undefined && ref !== null && shownNow !== ref) {
+      return { ok: false, code: 'stale', error: 'The history changed meanwhile: look again, then try again.' };
+    }
+    // S8: the song shows something its history doesn't: that is a version first, so the step can't lose it
+    if (isObj(h) && h.list[h.pos] && !sameVersion(field, h.list[h.pos][field], state.songs[id][field])) {
+      const p = recordHistoryFound(id, field);
+      if (p) changed([p]);
+      h = state.songs[id][c.key];
+    }
+    const target = historyTarget(state.songs[id], field, op, ref);
     if (!target) {
       return { ok: false, code: 'invalid', error: op === 'undo' ? 'Nothing earlier to go back to.'
         : op === 'redo' ? 'Nothing later to go forward to.' : 'That version is not in the history.' };
     }
+    const song = state.songs[id];
     if (field === 'chart' && target.value) {
-      const full = restoreCapRefusal(chartLibrarySize(id, target.value),
-        `The chart for “${song.name}” was not changed`);
+      // N2: an undo / redo adds no version (only the chart changes); a restore adds one, as setChart's
+      const size = () => (op === 'restore' ? chartLibrarySize(id, target.value)
+        : JSON.stringify(state).length - JSON.stringify(state.songs[id].chart || null).length
+          + JSON.stringify(target.value).length);
+      const full = roomFor(size, `The chart for “${song.name}” was not changed`,
+        { id, key: c.key, ids: [target.id, h.list[h.pos].id] });
       if (full) return { ok: false, code: 'too-large', error: full };
     }
-    if (op === 'restore') { // a new version (recorded by set())
-      const ok = field === 'chart' ? api.set(`songs.${id}.chart`, target.value)
-        : api.set(`songs.${id}.notes`, target.value);
-      return { ok: true, changed: ok, pos: state.songs[id][HISTORIES[field].key].pos };
+    if (op === 'restore') { // a new version (recorded by set(), S3: never merged into the last)
+      recordKind = 'restore';
+      let ok;
+      try {
+        ok = api.set(`songs.${id}.${field}`, target.value);
+      } finally {
+        recordKind = null;
+      }
+      return { ok: true, changed: ok, pos: state.songs[id][c.key].pos, id: state.songs[id][c.key].list.at(-1).id };
     }
-    changed(moveHistory(id, field, target.pos));
-    return { ok: true, changed: true, pos: target.pos };
+    const pos = indexOfVersion(state.songs[id][c.key], target.id); // a trim above may have moved it
+    if (pos < 0) return { ok: false, code: 'invalid', error: 'That version is not in the history.' };
+    changed(moveHistory(id, field, pos));
+    return { ok: true, changed: true, pos, id: target.id };
+  }
+  /** S8: the song's current chart / notes as a version of its own (kind 'found', nobody's). @returns {string|null} */
+  function recordHistoryFound(id, field) {
+    const c = HISTORIES[field];
+    const h = state.songs[id][c.key];
+    const shown = h.list[h.pos];
+    const t = now();
+    const list = [...h.list, { [field]: versionOf(field, state.songs[id][field]), by: null, t, id: versionId(h.list, t),
+      from: shown.id, kind: 'found' }];
+    return put(['songs', id, c.key], capHistory(field, { ...h, pos: list.length - 1, list }));
   }
   /** D55: an undo / redo: the song shows version `pos` again (no new version). @returns {string[]} the paths */
   function moveHistory(id, field, pos) {
@@ -2079,12 +2404,13 @@ export function createStore(opts = {}) {
    * @param {string} what the message's start: what was not written
    * @returns {string|null} the notice's message when refused; null when the add fits
    */
-  function restoreCapRefusal(size, what) {
+  function restoreCapRefusal(size, what, trimmed = false) {
     if (size <= LIBRARY_RESTORE_MAX_CHARS) return null;
     const mb = (n) => (n / 1e6).toFixed(1);
+    // D55 review B1: the history goes first (roomFor), so when this is said there is none left to let go of
     const message = `${what}: the library would be ${mb(size)} MB, and a backup over `
       + `${mb(LIBRARY_RESTORE_MAX_CHARS)} MB cannot be restored. Remove songs, charts or long notes you no longer `
-      + 'need first.';
+      + `need first${trimmed ? ' (earlier versions of charts and notes were already let go to make room)' : ''}.`;
     notice({ type: 'library-full', chars: size, cap: LIBRARY_RESTORE_MAX_CHARS, message });
     return message;
   }
@@ -2100,8 +2426,8 @@ export function createStore(opts = {}) {
     const next = JSON.stringify(chart).length;
     // D55: the chart is also recorded in the song's history (the first time with the one before), which keeps at
     // most CHART_HISTORY_MAX_CHARS, the newest always (an over-estimate by an entry's few keys refuses a hair early)
-    const hist = song && song.chartHistory ? JSON.stringify(song.chartHistory).length : 0;
-    const grow = next + 48 + (!hist && old ? JSON.stringify(old).length + 48 : 0);
+    const hist = song && song.chartHistory ? historyChars(song.chartHistory) : 0;
+    const grow = next + HISTORY_ENTRY_SLACK + (!hist && old ? JSON.stringify(old).length + HISTORY_ENTRY_SLACK : 0);
     const after = Math.min(hist + grow, Math.max(CHART_HISTORY_MAX_CHARS + 64, grow));
     return JSON.stringify(state).length - (old ? JSON.stringify(old).length : 0) + next + (after - hist);
   }
@@ -2114,8 +2440,8 @@ export function createStore(opts = {}) {
    * @returns {boolean} true = refused (notice sent, nothing written)
    */
   function songOverflows(song) {
-    const size = JSON.stringify(state).length + JSON.stringify(song).length + 64;
-    return restoreCapRefusal(size, `“${song.name}” was not added`) !== null;
+    const grow = JSON.stringify(song).length + 64;
+    return roomFor(() => JSON.stringify(state).length + grow, `“${song.name}” was not added`) !== null; // B1
   }
 
   /** @returns {{segs:string[], value:*}|null} */
@@ -2157,8 +2483,10 @@ export function createStore(opts = {}) {
         if (rest.length) return null;
         if (value === null || value === undefined) return { segs, value: undefined };
         const chart = normalizeChart(value);
-        // CAP: past the restore cap a raw write is refused (setChart checks first and says so)
-        if (!chart || chartLibrarySize(id, chart) > LIBRARY_RESTORE_MAX_CHARS) return null;
+        // CAP: past the restore cap a raw write is refused (setChart checks first and says so); B1: once the history
+        // that could go has gone
+        if (!chart || roomFor(() => chartLibrarySize(id, chart), `The chart for “${song.name}” was not saved`,
+          { id, key: 'chartHistory', ids: [] })) return null;
         return { segs, value: chart };
       }
       // D55: a history is written whole and cleaned (store.set records versions itself; this is a restore / import)
@@ -2518,7 +2846,7 @@ export function createStore(opts = {}) {
     if (typeof src.name !== 'string' && e.bank && typeof e.bank.title === 'string') src.name = e.bank.title;
     const lib = migrate({ ...sch, songs: [{ ...src, id: 'pack0' }] });
     const s = lib.songs[lib.songOrder[0]];
-    return s ? normalizeSong({ ...s }, id) : null;
+    return s ? normalizeSong(withoutHistory({ ...s }), id) : null; // D55 review S7: a pack song has no history here
   }
   const skipLine = (e, why) => `${(e && typeof e.packId === 'string' && e.packId) || '(unknown pack song)'}: ${why}`;
   function tryPackSong(e, id, res) {
@@ -2843,10 +3171,27 @@ export function createStore(opts = {}) {
       }
       if (pcOn) paths.push(put(['settings', 'programChangeAction'], PC_ACTION_DEFAULT));
       if (v.segs[0] === 'settings' && DEVICE_BLOCK_SETTINGS.includes(v.segs[1])) noteDeviceWrites(prev, state); // DS1
-      // D55: a song's chart / notes written: the new version goes in its history (in the same change)
-      if (v.segs.length === 3 && v.segs[0] === 'songs' && HISTORIES[v.segs[2]]) {
-        const hp = recordHistory(v.segs[1], v.segs[2], getIn(prev, v.segs), v.value);
-        if (hp) paths.push(hp);
+      // D55: a song's chart / notes written: the new version goes in its history (in the same change). Review S8: a
+      // whole-song write (a trusted remote's raw set, an import onto the id) too, when it changes them
+      if (v.segs[0] === 'songs' && (v.segs.length === 2 || (v.segs.length === 3 && HISTORIES[v.segs[2]]))) {
+        const sid2 = v.segs[1];
+        const fields = v.segs.length === 3 ? [v.segs[2]] : Object.keys(HISTORIES);
+        for (const f of fields) {
+          const was = prev.songs[sid2] ? prev.songs[sid2][f] : undefined;
+          const is = state.songs[sid2] ? state.songs[sid2][f] : undefined;
+          if (v.segs.length === 2) {
+            const nh = state.songs[sid2] && state.songs[sid2][HISTORIES[f].key];
+            if (!prev.songs[sid2] || sameVersion(f, was, is)) continue;
+            if (isObj(nh) && nh.list[nh.pos] && sameVersion(f, nh.list[nh.pos][f], is)) continue; // it says so itself
+          }
+          const hp = recordHistory(sid2, f, was, is);
+          if (hp) paths.push(hp);
+        }
+      }
+      // B1: the library's histories stay under their budget (a raw history write included)
+      if (v.segs[0] === 'songs' && (v.segs.length === 2 || HISTORIES[v.segs[2]] || v.segs[2] === 'chartHistory'
+        || v.segs[2] === 'notesHistory')) {
+        paths.push(...fitHistoryBudget());
       }
       changed(paths);
       if (re) emitSlotMap(sid, re.order);
@@ -2988,7 +3333,7 @@ export function createStore(opts = {}) {
      */
     addSong(from, o = {}) {
       const id = idGen('song');
-      const src = from ? clone(from) : blankSong();
+      const src = from ? withoutHistory(clone(from)) : blankSong(); // D55 review S7: a copy starts its own history
       if (typeof src.id === 'string' && src.id.startsWith('factory:') && !src.factoryId) src.factoryId = src.id;
       const song = normalizeSong({ ...src, name: o.name ?? src.name }, id);
       if (songOverflows(song)) return null; // C-SHIP (chart-view O4): nothing written
@@ -3013,7 +3358,8 @@ export function createStore(opts = {}) {
       if (!s || isTrialId(id)) return null; // U7a: a trial song becomes a library song only by keeping it
       const newId = idGen('song');
       const before = navState(navBase()); // U7a skeptic F1
-      const copy = normalizeSong({ ...clone(s), name: `${s.name} (copy)` }, newId);
+      // D55 review S7: a duplicate starts its own history (the original's versions and their devices stay there)
+      const copy = normalizeSong({ ...withoutHistory(clone(s)), name: `${s.name} (copy)` }, newId);
       if (songOverflows(copy)) return null; // C-SHIP (chart-view O4): nothing written
       const paths = [put(['songs', newId], copy)];
       const order = state.songOrder.slice();
@@ -3425,44 +3771,53 @@ export function createStore(opts = {}) {
       const n = normalizeChart(chart);
       // CAP: nothing written; the 'library-full' notice says the same
       const what = `The chart for “${state.songs[id].name}” was not saved`;
-      const full = restoreCapRefusal(chartLibrarySize(id, n), what);
+      const full = roomFor(() => chartLibrarySize(id, n), what, { id, key: 'chartHistory', ids: [] }); // B1
       if (full) return { ok: false, code: 'too-large', error: full };
       return { ok: true, changed: api.set(`songs.${id}.chart`, n) };
     },
 
     /**
-     * D55: step through a song's chart history: 'undo' / 'redo' show the version before / after the one shown (no new
-     * version: a later save is appended, so the ones undone stay); 'restore' makes version `n` the newest (a new
-     * version: nothing is lost). Under withAuthor() a restore is that device's. The library cap applies as setChart's.
+     * D55: step through a song's chart history. 'undo' shows the version the one shown was made from, 'redo' the
+     * newest one made from the one shown (review S6; no new version: a later save is appended, so the ones undone
+     * stay); 'restore' makes version `ref` the newest (a new version, never merged: S3). Review S2: an undo / redo
+     * passes the id of the version shown when it was asked (`ref`), and a stale one is refused (`stale`); a restore
+     * names its version by id. Under withAuthor() a restore is that device's. The library cap applies as setChart's,
+     * after the history that may go has gone (B1).
      * @param {string} id song id
      * @param {'undo'|'redo'|'restore'} op
-     * @param {number} [n] restore: the version's index in chartHistory.list (oldest first)
-     * @returns {{ok:true, changed:boolean, pos:number} | {ok:false, error:string, code:string}}
+     * @param {string} [ref] undo / redo: the version shown (optional on the Mac); restore: the version's id
+     * @returns {{ok:true, changed:boolean, pos:number, id:string} | {ok:false, error:string, code:string}}
+     *   code: 'no-song' | 'invalid' | 'stale' | 'too-large'
      */
-    chartHistory(id, op, n) {
-      return historyOp(id, 'chart', op, n);
+    chartHistory(id, op, ref) {
+      return historyOp(id, 'chart', op, ref);
     },
     /**
      * D55: the same for a song's notes (notesHistory).
      * @param {string} id
      * @param {'undo'|'redo'|'restore'} op
-     * @param {number} [n]
-     * @returns {{ok:true, changed:boolean, pos:number} | {ok:false, error:string, code:string}}
+     * @param {string} [ref]
+     * @returns {{ok:true, changed:boolean, pos:number, id:string} | {ok:false, error:string, code:string}}
      */
-    notesHistory(id, op, n) {
-      return historyOp(id, 'notes', op, n);
+    notesHistory(id, op, ref) {
+      return historyOp(id, 'notes', op, ref);
     },
     /**
-     * D55: run `fn` with `name` as the author of the chart / notes versions it records (remote-host: the device that
-     * sent the write); outside it they are this Mac's (null).
+     * D55: run `fn` with `who` as the author of the chart / notes versions it records (remote-host: the device that
+     * sent the write); outside it they are this Mac's (null). Review S4: `who` is `{name, device}` (a string = a name
+     * alone); the device id is kept with the version (`dev`) and the notes merge goes by it, and a remote named like
+     * the Mac is shown as "<name> (remote)" (authorName).
      * @template T
-     * @param {string|null} name
+     * @param {{name?:string, device?:string}|string|null} who
      * @param {() => T} fn
      * @returns {T}
      */
-    withAuthor(name, fn) {
+    withAuthor(who, fn) {
       const was = author;
-      author = typeof name === 'string' && name.trim() ? name.trim().slice(0, HISTORY_BY_MAX) : null;
+      const w = typeof who === 'string' ? { name: who } : isObj(who) ? who : null;
+      const dev = w && typeof w.device === 'string' && DEVICE_ID_RE.test(w.device) ? w.device : undefined;
+      const name = w ? (dev ? authorName(w.name) || dev : authorName(w.name)) : null;
+      author = name || dev ? { name, dev } : null;
       try {
         return fn();
       } finally {
@@ -3535,6 +3890,11 @@ export function createStore(opts = {}) {
       const full = []; // CAP: {name, size, verb} of each song refused at the restore cap
       const fits = (delta, name, verb) => {
         if (size === null) size = JSON.stringify(state).length;
+        if (size + delta > LIBRARY_RESTORE_MAX_CHARS) { // B1: the history goes before a pack song is refused
+          const cut = trimHistories(size + delta - LIBRARY_RESTORE_MAX_CHARS + HISTORY_TRIM_SLACK);
+          paths.push(...cut.paths);
+          if (cut.paths.length) size = JSON.stringify(state).length;
+        }
         if (size + delta > LIBRARY_RESTORE_MAX_CHARS) {
           full.push({ name, size: size + delta, verb });
           return false;
@@ -3629,7 +3989,7 @@ export function createStore(opts = {}) {
       if (!song) return { ok: false, error: res.skipped[0] || 'That song could not be read.' };
       const grow = JSON.stringify(song).length + (rec ? 0 : e.packId.length + id.length + 64); // PP-5: the record
       // CAP (D9): past LIBRARY_MAX_CHARS it is added and the save warns; refused only past the restore cap
-      const full = restoreCapRefusal(JSON.stringify(state).length + grow, `“${song.name}” was not added`);
+      const full = roomFor(() => JSON.stringify(state).length + grow, `“${song.name}” was not added`); // B1
       if (full) return { ok: false, error: full, notified: true }; // notified: the 'library-full' notice is toasted
       const paths = [put(['songs', id], song), put(['songOrder'], [...state.songOrder, id])];
       recs[e.packId] = { id, hash: e.hash, sig: songFingerprint(state.songs[id]) };
@@ -3717,6 +4077,7 @@ export function createStore(opts = {}) {
 
     /** Whole library as JSON (for export files and Electron auto-backups). */
     exportJSON({ pretty = true } = {}) {
+      fitSaved(JSON.stringify(persisted())); // D55 review B1: the history goes before a backup could stop restoring
       const lib = persisted(); // U7a: a trial song is never exported or backed up
       const { songs, songOrder, setlists, setlistOrder, meta } = lib;
       // security S3: device-local settings stay on this machine. The pad folder's absolute path carries the account
@@ -3732,7 +4093,10 @@ export function createStore(opts = {}) {
     exportSong(id, { pretty = true } = {}) {
       const s = state.songs[id];
       if (!s) return null;
-      return JSON.stringify({ app: 'worship-rig', kind: 'song', schema: SCHEMA, exportedAt: new Date(now()).toISOString(), song: s }, null, pretty ? 2 : 0);
+      // D55 review S7: a shared song leaves its history (earlier notes, device names) here
+      const doc = { app: 'worship-rig', kind: 'song', schema: SCHEMA, exportedAt: new Date(now()).toISOString(),
+        song: withoutHistory(s) };
+      return JSON.stringify(doc, null, pretty ? 2 : 0);
     },
 
     /**
@@ -3799,8 +4163,19 @@ export function createStore(opts = {}) {
       // security S2: the library after the import must still fit localStorage (unknown fields are kept, uncapped).
       // D9 (review E5 M3): a whole library replacing this one (a restore) may be up to 1.25× the cap, so a library
       // grown past the cap by edits can still restore its own backup; a merge or a song file still has to fit the cap.
-      const after = JSON.stringify(lib).length + (asReplace ? 0 : JSON.stringify(state).length);
-      if (after > (asReplace && wholeLibrary ? LIBRARY_RESTORE_MAX_CHARS : LIBRARY_MAX_CHARS)) return tooBig;
+      // D55 review: a merge brings no history (S7), and a file's history goes before the file is refused (B1)
+      if (!asReplace) for (const sid of Object.keys(lib.songs)) lib.songs[sid] = withoutHistory(lib.songs[sid]);
+      const cap = asReplace && wholeLibrary ? LIBRARY_RESTORE_MAX_CHARS : LIBRARY_MAX_CHARS;
+      let after = JSON.stringify(lib).length + (asReplace ? 0 : JSON.stringify(state).length);
+      if (after > cap && asReplace) {
+        const plan = planHistoryTrim(lib.songs, after - cap + HISTORY_TRIM_SLACK);
+        for (const w of plan.writes) {
+          lib.songs[w.id] = { ...lib.songs[w.id], [w.key]: w.value };
+          if (w.value === undefined) delete lib.songs[w.id][w.key];
+        }
+        after = JSON.stringify(lib).length;
+      }
+      if (after > cap) return tooBig;
       if (asReplace) {
         const keep = Object.fromEntries(DEVICE_LOCAL_SETTINGS.map((k) => [k, state.settings[k]]));
         // an imported library is the user's data, whatever it says (round2-shell #2)
@@ -3823,7 +4198,8 @@ export function createStore(opts = {}) {
       for (const oldId of lib.songOrder) {
         const id = idGen('song');
         map.set(oldId, id);
-        paths.push(put(['songs', id], normalizeSong({ ...lib.songs[oldId] }, id)));
+        // D55 review S7: songs merged in start their own history (only a restore / replace keeps the file's)
+        paths.push(put(['songs', id], normalizeSong(withoutHistory({ ...lib.songs[oldId] }), id)));
         songIds.push(id);
       }
       paths.push(put(['songOrder'], [...state.songOrder, ...songIds]));

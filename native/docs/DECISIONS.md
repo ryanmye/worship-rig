@@ -903,17 +903,18 @@ Tier 2 (remote lane, Claude's proposals; each is one line in REMOTE-FULL.md):
 - **Ask (Ryan):** chord-chart edits should be revertable, with undo and redo in general, especially for a helper's
   edits from a phone mid-service.
 - **Also decided (Ryan, the same day):** a Charts & notes device may save charts and notes under Perform Lock and
-  under the screen lock. Everything else stays PANIC-only for it. The server's gate is the server lane's change, and
-  the page follows (the views of a charts device see no Lock).
+  under the screen lock. Everything else stays PANIC-only for it. The server's gate takes them (591d79c), and the page
+  follows (the views of a charts device see no Lock).
 - **Design (remote lane):**
   - **Where:** in the library, on the song, as two optional fields that stay absent until the first edit:
     `chartHistory` and `notesHistory`. Each is `{pos, list:[{chart|notes, by, t}]}`, oldest first, and `list[pos]` is
-    the version the song shows. They are persisted, and they travel in backups, library exports and song exports.
-    `migrate()` is idempotent and keeps unknown fields.
-  - **What is recorded:** every write of `songs.<id>.chart` or `.notes`, by any path (setChart, a raw set, a remote op,
-    a held chart applied). `by` is the device's name at the Mac, or "this Mac" (null). `t` is the time.
+    the version the song shows. They are persisted, and they travel in backups and library exports (not in song
+    exports, copies or merges: review S7). `migrate()` is idempotent and keeps unknown fields.
+  - **What is recorded:** every write of `songs.<id>.chart` or `.notes` (setChart, a raw set, a whole-song set, a remote
+    op, a held chart applied), and before any step a chart the history doesn't hold (review S8). `by` is the device's
+    name at the Mac, or "this Mac" (null); a remote never shows as this Mac (S4). `t` is the time.
   - **Undo / Redo:** they move `pos` and show that version without adding one. A save after an Undo is appended, so the
-    versions undone stay in the list: nothing is ever lost (no redo branch is dropped).
+    versions undone stay in the list (no redo branch is dropped); within the caps below nothing is lost.
   - **Restore this version:** appends a copy, so it too can be undone.
   - **Caps:**
     - chart: 20 versions and 128 KB of JSON per song, oldest first;
@@ -938,3 +939,14 @@ Tier 2 (remote lane, Claude's proposals; each is one line in REMOTE-FULL.md):
 - **Ryan, 2026-11-30 (switch-on re-check S5 note):** notes edits do not wait. Under Lock a Charts & notes device's
   notes edit to the playing song is written at once, as it is today; only chart edits (and chart history steps) for the
   playing song are held for Show now / Keep.
+- **D55 review (FIX-FIRST, 2026-11-30), remote lane:**
+  - **One budget for the whole library** (B1): all histories together keep at most 500 000 characters, the room
+    between the 2 MB library cap and the 2.5 MB restore cap. The oldest versions across songs go first. History is the
+    first thing let go of before any save, add or import is refused for size, and a saved library is trimmed to the
+    restore cap while it has history, so a library's own backup always restores (D9).
+  - **Versions have ids** (S2): Restore names its version, and Undo / Redo name the version they started from, so a
+    step another device made stale is refused, never applied twice.
+  - **Undo follows where a version came from** (S6): after Undo, a save and Undo again, the version first undone stays
+    undone (Redo comes back; Restore still reaches it).
+  - **The Mac's newest version is pinned** (S5): no run of remote saves pushes it out.
+  - **A phone records nothing** (S1): its History is the Mac's, with the same ids.

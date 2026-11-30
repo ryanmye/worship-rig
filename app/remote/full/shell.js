@@ -25,6 +25,8 @@ export const REFUSAL_TEXT = Object.freeze({
   invalid: 'That did not work.',
   failed: 'That did not work.',
   'too-large': 'That is too big to send.',
+  // D55 review S2: an Undo / Redo / Restore from a version another device changed meanwhile
+  stale: 'Not done: the history changed meanwhile. Look again, then try again.',
 });
 
 /**

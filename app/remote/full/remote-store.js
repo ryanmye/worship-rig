@@ -102,6 +102,8 @@ export const CHART_REFUSED = Object.freeze({
   'too-large': 'Not saved: that chart is too big for the Mac.',
   failed: 'Not saved: the Mac could not take that chart.',
   'held-by-other': 'Not saved: someone with more access already has a change waiting for this song.',
+  // D55 review S2: a history step from a version another device changed meanwhile
+  stale: 'Not done: the chart’s history changed meanwhile. Look again, then try again.',
   'rate-limited': 'Not saved: the Mac is busy. Try again in a moment.',
 });
 const failValue = (name, err) => {

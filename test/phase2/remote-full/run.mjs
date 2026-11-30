@@ -1129,9 +1129,13 @@ try {
     }
   });
 
+  // D55 review S9: the Mac's gate takes these under Lock since 591d79c, so a `locked` here is a failure, not a SKIP
   await T('D55 (Ryan 2026-11-29): a Charts & notes phone under the Mac’s Lock: its chart editor, Save and History stay '
-    + 'on; the chart is saved (the server’s gate permitting)', async () => {
+    + 'on; the playing song’s chart is held; another song’s chart, the notes and a history step are written at once',
+  async () => {
     const id = curId();
+    const other = mac.store.get().songOrder.find((x) => x !== id);
+    mac.store.setChart(other, { text: '[C]The Mac’s chart of another song', format: 'chordpro' });
     mac.store.set('settings.performLock', true);
     try {
       await until(async () => await visible(chartsPage, tid('rf-lock'))
@@ -1139,19 +1143,34 @@ try {
       await select(chartsPage, 'chart');
       assert.equal(await chartsPage.isDisabled(tid('v6-chart-edit')), false, 'Edit chart stays on');
       await editChart(chartsPage, '{title: Under Lock}\n[G]Saved under Lock');
-      const out = await until(async () => {
-        if (mac.host.pendingCharts().some((x) => x.songId === id)) return 'held';
-        const t = await chartsPage.textContent(tid('chart-error')).catch(() => '');
-        return /locked/.test(t || '') ? 'locked' : null;
-      }, 4000, 'held, or refused by the Mac');
-      if (out === 'locked') {
-        skip('D55: a Charts & notes chart write under Lock', 'the Mac’s gate still refuses it (`locked`): the server '
-          + 'agent’s lane-switchon-a-fix changes remote_v2 gate / remote-ops tierError; the page side is ready');
-        await chartsPage.click(tid('v6-ce-cancel'));
-        return;
-      }
+      await until(() => mac.host.pendingCharts().some((x) => x.songId === id), 4000, 'held (never `locked`)');
       assert.equal(mac.host.applyPendingChart(id), true);
       await until(() => /Saved under Lock/.test(mac.store.getSong(id).chart?.text || ''), 3000, 'on the Mac');
+      // a song that is not playing: written at once, under Lock
+      const r = await chartsPage.evaluate(async (o) => {
+        const x = window.__remote.store.setChart(o, { text: '[C]Other song under Lock', format: 'chordpro' });
+        return x && x.wait ? x.wait : x;
+      }, other);
+      assert.equal(r.ok, true, JSON.stringify(r));
+      assert.equal(!!r.held, false, 'not held: that song is not playing');
+      await until(() => /Other song under Lock/.test(mac.store.getSong(other).chart?.text || ''), 3000,
+        'the other song’s chart on the Mac');
+      // the notes: at once (never held, Ryan 2026-11-30)
+      await chartsPage.evaluate((i) => window.__remote.store.set(`songs.${i}.notes`, 'Lock notes'), id);
+      await chartsPage.evaluate(() => window.__remote.store.flushOut());
+      await until(() => mac.store.getSong(id).notes === 'Lock notes', 3000, 'the notes on the Mac');
+      // a history step (Undo, from the version shown) of the song that is not playing: at once
+      const before = histTexts(other).at(-2);
+      assert.match(before, /The Mac’s chart of another song/);
+      await until(() => chartsPage.evaluate((o) => window.__remote.store.getSong(o).chartHistory?.list?.length ?? 0,
+        other).then((n) => n >= 1), 3000, 'the phone has the Mac’s versions');
+      const shownId = await chartsPage.evaluate((o) => {
+        const h = window.__remote.store.getSong(o).chartHistory;
+        return h.list[h.pos].id;
+      }, other);
+      assert.equal(shownId, mac.store.getSong(other).chartHistory.list.at(-1).id, 'review S1: the same ids');
+      await chartsPage.evaluate(([o, v]) => window.__remote.store.chartHistory(o, 'undo', v), [other, shownId]);
+      await until(() => (mac.store.getSong(other).chart?.text ?? null) === (before ?? null), 3000, 'undone at once');
     } finally {
       mac.store.set('settings.performLock', false);
     }

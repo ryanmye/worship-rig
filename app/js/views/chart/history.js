@@ -1,9 +1,11 @@
 // D55 (Ryan 2026-11-29): a song's chart history: Undo / Redo / the versions ("<who> · <when>", a preview, Restore this
 // version). One dialog for the chart views on the Mac (H-v2's views/chart/index.js, v6's chart panel and editor) and
 // on the full remote (the same v6 views over its mirror). It reads song.chartHistory (store.js normalizeHistory) and
-// writes only through store.chartHistory(id, op, n): on the Mac that changes the library at once; on a remote the
+// writes only through store.chartHistory(id, op, ref): on the Mac that changes the library at once; on a remote the
 // RemoteStore sends it and the Mac's patch brings the result (a held one, for the song the Mac plays, says so in the
-// remote's own line). Undo / Redo show another version without adding one; Restore adds one, so nothing is lost.
+// remote's own line). Undo / Redo show another version without adding one; Restore adds one. Review S2: a version
+// is named by its id (Restore, and the version shown when Undo / Redo is pressed), so a change made meanwhile on
+// another device makes the step refused ('stale'), never applied to another version.
 // The Mac's Perform Lock freezes it here as it freezes chart edits (the views' `performLock`, which a full-access or
 // Charts & notes remote doesn't see: D49, D55).
 import { h, setText } from '../components/util.js';
@@ -11,8 +13,31 @@ import { openOverlay } from '../components/overlay.js';
 import { markDialog } from '../_fallback-components.js';
 import { keepClearOfPanic } from './import.js';
 
-/** A version's author in words (null = this Mac). */
-export const whoOf = (e) => (e && typeof e.by === 'string' && e.by ? e.by : 'this Mac');
+/** S4: a name only the Mac's own versions show as. */
+const MAC_NAME_RE = /^(?:this|the|my)?\s*mac$/i;
+/**
+ * A version's author in words: null = this Mac; a remote's name (review S4: one that looks like the Mac's says
+ * "(remote)", so no device shows as this Mac).
+ * @param {{by?:string|null, dev?:string}|null} e
+ * @returns {string}
+ */
+export function whoOf(e) {
+  const by = e && typeof e.by === 'string' && e.by.trim() ? e.by.trim() : null;
+  if (!by) return e && e.dev ? 'a remote' : 'this Mac';
+  return MAC_NAME_RE.test(by) ? `${by} (remote)` : by;
+}
+/**
+ * A version's line in the list: "<who> · <when>"; N8: the version from before the history began is nobody's; S8: a
+ * value found without a recorded write says so.
+ * @param {object} e
+ * @param {number} [now]
+ * @returns {string}
+ */
+export function labelOf(e, now = Date.now()) {
+  if (e && (e.kind === 'before' || !Number.isFinite(e.t))) return 'Before the history began';
+  if (e && e.kind === 'found') return `Changed without a record · ${whenOf(e.t, now)}`;
+  return `${whoOf(e)} · ${whenOf(e.t, now)}${e && e.kind === 'restore' ? ' · restored' : ''}`;
+}
 
 /**
  * A version's time in words: today's as the time, another day's with its date; null = from before the history.
@@ -53,7 +78,7 @@ export function openChartHistory(ctx, songId, o = {}) {
   const token = {};
   const song = () => store.getSong(songId);
   const locked = () => !!store.get().settings.performLock;
-  let picked = null; // the version's index shown in the preview (null = the one the song shows)
+  let picked = null; // the version's id shown in the preview (null = the one the song shows; S2: an id, not an index)
 
   const title = h('h2.chv-dlg-h', {});
   const undoBtn = h('button.btn.chv-btn', { type: 'button', 'data-testid': 'chart-hist-undo', text: '↶ Undo' });
@@ -76,13 +101,19 @@ export function openChartHistory(ctx, songId, o = {}) {
   document.body.classList.add('chart-dlg-open');
   const unclear = keepClearOfPanic(host);
 
-  const step = (op, n) => {
-    const r = store.chartHistory(songId, op, n);
+  /** S2: every step names a version: undo / redo the one shown now, restore the one picked. */
+  const shownId = () => {
+    const hst = historyOf(song());
+    return hst && hst.list[hst.pos] ? hst.list[hst.pos].id : null;
+  };
+  const step = (op, ref) => {
+    if (typeof ref !== 'string') return;
+    const r = store.chartHistory(songId, op, ref);
     if (r && r.ok === false && r.error) ctx.toast?.(r.error, 'warn');
     if (op === 'restore' && r && r.ok !== false) picked = null;
   };
-  undoBtn.addEventListener('click', () => step('undo'));
-  redoBtn.addEventListener('click', () => step('redo'));
+  undoBtn.addEventListener('click', () => step('undo', shownId()));
+  redoBtn.addEventListener('click', () => step('redo', shownId()));
   restoreBtn.addEventListener('click', () => {
     if (picked !== null) step('restore', picked);
   });
@@ -101,23 +132,25 @@ export function openChartHistory(ctx, songId, o = {}) {
     setText(state, !hst ? 'No versions yet: they start with the next change.'
       : lock ? 'Perform lock is on: unlock to change the chart.'
         : `Showing version ${pos + 1} of ${n}.`);
-    if (picked !== null && (!hst || picked >= n)) picked = null;
-    const shown = picked === null ? pos : picked;
+    // S2: the pick is a version id; one that left the list (a cap) is no pick
+    const pickedAt = picked !== null && hst ? hst.list.findIndex((e) => e.id === picked) : -1;
+    if (pickedAt < 0) picked = null;
+    const shown = picked === null ? pos : pickedAt;
     list.replaceChildren(...(hst ? hst.list.map((e, i) => ({ e, i })).reverse().map(({ e, i }) => {
       const b = h('button.btn.chv-btn.chv-hist-v', { type: 'button', 'data-testid': `chart-hist-v-${i}`,
-        'aria-pressed': String(i === shown) },
-      h('span.chv-hist-who', { text: `${whoOf(e)} · ${whenOf(e.t)}` }),
+        'data-version': e.id, 'aria-pressed': String(i === shown) },
+      h('span.chv-hist-who', { text: labelOf(e) }),
       i === pos ? h('span.chv-hist-now', { text: ' · showing' }) : null,
       e.chart ? null : h('span.chv-hist-none', { text: ' · no chart' }));
       b.addEventListener('click', () => {
-        picked = i;
+        picked = e.id;
         render();
       });
       return h('li', {}, b);
     }) : []));
     const e = hst && shown >= 0 ? hst.list[shown] : null;
     setText(preview, e ? (e.chart ? e.chart.text : '(no chart in this version)') : '');
-    restoreBtn.disabled = lock || !hst || picked === null || picked === pos;
+    restoreBtn.disabled = lock || !hst || picked === null || pickedAt === pos;
   }
   const off = store.subscribe((_st, paths) => {
     if (!paths || paths.some((p) => p.startsWith(`songs.${songId}`) || p === 'settings.performLock')) render();

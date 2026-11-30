@@ -84,7 +84,9 @@ export const APPLY_NOW_FROM_REMOTE = true;
 export const PENDING_CHART_MAX_CHARS = 400000;
 const ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
 /** REVIEW-7 N7-3: a store refusal's code (store.setChart) → the ack error. */
-const HELPER_CODES = Object.freeze({ 'no-song': 'invalid', invalid: 'invalid', 'too-large': 'too-large' });
+// D55 review S2: 'stale', a history step that started from a version no longer shown
+const HELPER_CODES = Object.freeze({ 'no-song': 'invalid', invalid: 'invalid', 'too-large': 'too-large',
+  stale: 'stale' });
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 /** busv2-review Q1: actions that refuse under Lock on their own; remote-host passes them the device's tier. */
@@ -458,7 +460,8 @@ export function createRemoteHost(o) {
     flushPatches();
     attributing = { device: x.by, name: x.name, by: x.by, cause: null };
     try {
-      const by = (fn) => (store.withAuthor ? store.withAuthor(x.name, fn) : fn()); // D55: the version is theirs
+      // D55: the version is theirs (review S4: their name and device id)
+      const by = (fn) => (store.withAuthor ? store.withAuthor({ name: x.name, device: x.by }, fn) : fn());
       if (x.how === 'set') ok = by(() => store.set(`songs.${songId}.chart`, x.value)) !== false;
       else {
         const r = by(() => store.setChart(songId, x.value));
@@ -539,8 +542,11 @@ export function createRemoteHost(o) {
     } else if (msg.op === 'chartHistory') { // D55: an undo / redo / restore is a chart write: held as one (a restore)
       const a = checkArgs(HELPERS.chartHistory, msg.args);
       if (!a.ok) return null;
-      const t = hasOwn(store.get().songs, a.args[0]) ? historyTarget(store.getSong(a.args[0]), 'chart', a.args[1],
-        a.args[2]) : undefined;
+      const song = hasOwn(store.get().songs, a.args[0]) ? store.getSong(a.args[0]) : null;
+      const h = song && song.chartHistory;
+      // review S2: a step from a version no longer shown is not held: runHelper refuses it ('stale')
+      if (a.args[1] !== 'restore' && !(h && h.list[h.pos] && h.list[h.pos].id === a.args[2])) return null;
+      const t = song ? historyTarget(song, 'chart', a.args[1], a.args[2]) : undefined;
       if (!t) return null; // nothing to step to: runHelper says so
       [songId, value] = [a.args[0], t.value];
       how = 'setChart';
@@ -1086,7 +1092,7 @@ export function createRemoteHost(o) {
       if (held) r = held;
       else if (msg.t === 'op') { // D55: the chart / notes versions it records are this device's
         const run = () => (msg.op === 'set' ? runSet(msg) : runHelper(msg));
-        r = store.withAuthor ? store.withAuthor(name, run) : run();
+        r = store.withAuthor ? store.withAuthor({ name, device }, run) : run(); // review S4: and its device id
       }
       else if (msg.t === 'cmd') r = runCmd(msg, tier);
       else if (msg.t === 'act') {

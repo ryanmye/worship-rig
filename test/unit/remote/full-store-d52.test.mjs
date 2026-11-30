@@ -145,21 +145,45 @@ test('D55: chartHistory / notesHistory from a remote go to the Mac as they are (
   const r = remote();
   r.store.applySnap(snapOf(mac));
   const before = JSON.stringify(r.store.getSong(id));
-  assert.deepEqual(r.store.chartHistory(id, 'undo'), { ok: true, changed: false, sent: true });
+  const shown = r.store.getSong(id).chartHistory.list.at(-1).id; // review S2: the version shown, by id
+  assert.deepEqual(r.store.chartHistory(id, 'undo', shown), { ok: true, changed: false, sent: true });
   assert.equal(JSON.stringify(r.store.getSong(id)), before, 'the mirror waits for the Mac’s patch');
-  assert.deepEqual(r.sent.at(-1).msg, { t: 'op', op: 'chartHistory', args: [id, 'undo'] });
+  assert.deepEqual(r.sent.at(-1).msg, { t: 'op', op: 'chartHistory', args: [id, 'undo', shown] });
   await r.answer(r.sent.length - 1, { ok: true, ret: { pending: true } });
   assert.deepEqual(r.heldFor, [id], 'held: the shell says it goes after this song');
-  r.store.notesHistory(id, 'restore', 0);
-  assert.deepEqual(r.sent.at(-1).msg, { t: 'op', op: 'notesHistory', args: [id, 'restore', 0] });
+  r.store.notesHistory(id, 'restore', 'v0');
+  assert.deepEqual(r.sent.at(-1).msg, { t: 'op', op: 'notesHistory', args: [id, 'restore', 'v0'] });
   await r.answer(r.sent.length - 1, { ok: false, error: 'invalid' });
   assert.deepEqual(r.refusals.at(-1), ['invalid', 'notesHistory']);
+  r.store.chartHistory(id, 'undo', shown);
+  await r.answer(r.sent.length - 1, { ok: false, error: 'stale' });
+  assert.deepEqual(r.refusals.at(-1), ['stale', 'chartHistory'], 'review S2: a stale step is refused, said why');
   const n = r.sent.length;
-  r.store.chartHistory(id, 'sideways');
+  r.store.chartHistory(id, 'sideways', shown);
   assert.equal(r.sent.length, n + 1, 'the op word is the Mac’s to check (str)');
+  assert.equal(r.store.chartHistory(id, 'undo'), null, 'review S2: a step names its version');
+  assert.equal(r.sent.length, n + 1);
   r.setTier('control');
-  assert.equal(r.store.chartHistory(id, 'undo'), null);
+  assert.equal(r.store.chartHistory(id, 'undo', shown), null);
   assert.deepEqual(r.refusals.at(-1), ['not-trusted', 'chartHistory']);
+});
+
+test('D55 review S1: the phone records no phantom version: a held or refused chart leaves the mirror’s history the '
+  + 'Mac’s (the same versions, the same ids)', async () => {
+  const { mac, id } = withChart();
+  mac.setChart(id, { v: 1, text: 'two' });
+  const r = remote();
+  r.store.applySnap(snapOf(mac));
+  const macHist = JSON.stringify(mac.getSong(id).chartHistory);
+  assert.equal(JSON.stringify(r.store.getSong(id).chartHistory), macHist);
+  r.store.setChart(id, { v: 1, text: 'phone edit' });
+  assert.equal(r.store.getSong(id).chart.text, 'phone edit', 'optimistic chart');
+  assert.equal(JSON.stringify(r.store.getSong(id).chartHistory), macHist, 'no version recorded on the phone');
+  await r.answer(r.sent.length - 1, { ok: true, ret: { pending: true } });
+  assert.equal(r.store.getSong(id).chart.text, 'two', 'held: the Mac’s chart back');
+  assert.equal(JSON.stringify(r.store.getSong(id).chartHistory), macHist, 'and its history (probe P7)');
+  r.store.set(`songs.${id}.notes`, 'phone notes');
+  assert.equal(r.store.getSong(id).notesHistory, undefined, 'notes neither');
 });
 
 test('a refused chart (REVIEW-7 N7-3): the store here refuses first, nothing sent; the Mac’s {ok:false} result or '

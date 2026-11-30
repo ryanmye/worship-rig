@@ -1,8 +1,9 @@
 // D55 (Ryan 2026-11-29): a song's chart and notes keep their last versions (song.chartHistory / song.notesHistory,
 // optional, absent until the first edit). Undo / Redo move along them without a new version, a save after an Undo is
 // appended (nothing lost), Restore appends a copy; caps by count and size; who (withAuthor, null = this Mac) and when;
-// migrate() idempotent with unknown fields kept; persisted and exported; Revert leaves it alone. CONTRACT_CHANGES
-// "Chart and notes history (D55)".
+// migrate() idempotent with unknown fields kept; persisted and in library exports; Revert leaves it alone.
+// CONTRACT_CHANGES "Chart and notes history (D55)"; the review fixes (REVIEW-chart-history) are in
+// chart-history-review.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -18,6 +19,9 @@ function clocked(o = {}) {
 }
 const texts = (store, id) => store.getSong(id).chartHistory.list.map((e) => (e.chart ? e.chart.text : null));
 const pos = (store, id) => store.getSong(id).chartHistory.pos;
+/** Review S2: a version's id by its place in the list. */
+const vid = (store, id, i) => store.getSong(id).chartHistory.list.at(i).id;
+const shown = (store, id) => vid(store, id, pos(store, id));
 
 test('absent until the first edit; each chart write is a version (who, when); the chart from before is the first',
   () => {
@@ -32,6 +36,7 @@ test('absent until the first edit; each chart write is a version (who, when); th
     const h = store.getSong(id).chartHistory;
     assert.deepEqual(texts(store, id), ['one', 'two', 'three']);
     assert.deepEqual(h.list.map((e) => e.by), [null, 'Sam’s iPhone', null], 'null = this Mac');
+    assert.equal(new Set(h.list.map((e) => e.id)).size, 3, 'review S2: each version has its own id');
     assert.equal(h.list[1].t, now());
     assert.equal(h.pos, 2);
     store.setChart(id, null); // removing the chart is a version too
@@ -43,7 +48,7 @@ test('Undo / Redo move without a new version; a save after Undo is appended (the
   + 'version', () => {
   const { store, id } = clocked();
   for (const t of ['a', 'b', 'c']) store.setChart(id, { text: t });
-  assert.deepEqual(store.chartHistory(id, 'undo'), { ok: true, changed: true, pos: 1 });
+  assert.deepEqual(store.chartHistory(id, 'undo'), { ok: true, changed: true, pos: 1, id: vid(store, id, 1) });
   assert.equal(store.getSong(id).chart.text, 'b');
   store.chartHistory(id, 'undo');
   assert.equal(store.getSong(id).chart.text, 'a');
@@ -55,13 +60,15 @@ test('Undo / Redo move without a new version; a save after Undo is appended (the
   assert.deepEqual(texts(store, id), ['a', 'b', 'c', 'd'], 'appended: c is still there');
   assert.equal(pos(store, id), 3);
   assert.equal(store.chartHistory(id, 'redo').ok, false, 'nothing later');
-  const r = store.withAuthor('Ryan’s phone', () => store.chartHistory(id, 'restore', 2));
+  const r = store.withAuthor('Ryan’s phone', () => store.chartHistory(id, 'restore', vid(store, id, 2)));
   assert.equal(r.ok, true);
   assert.equal(store.getSong(id).chart.text, 'c');
   assert.deepEqual(texts(store, id), ['a', 'b', 'c', 'd', 'c'], 'a restore is a new version');
   assert.equal(store.getSong(id).chartHistory.list.at(-1).by, 'Ryan’s phone');
-  assert.equal(store.chartHistory(id, 'restore', 4).ok, false, 'the version shown: nothing to do');
-  assert.equal(store.chartHistory(id, 'restore', 99).ok, false);
+  assert.equal(store.getSong(id).chartHistory.list.at(-1).kind, 'restore');
+  assert.equal(store.chartHistory(id, 'restore', vid(store, id, 4)).ok, false, 'the version shown: nothing to do');
+  assert.equal(store.chartHistory(id, 'restore', 'nope').ok, false);
+  assert.equal(store.chartHistory(id, 'restore', 2).ok, false, 'S2: an index is no version id');
   assert.equal(store.chartHistory(id, 'sideways').code, 'invalid');
   assert.equal(store.chartHistory('nope', 'undo').code, 'no-song');
   // undo back to "no chart": the chart field goes, and Redo brings it back
@@ -125,8 +132,8 @@ test('normalizeHistory / migrate: idempotent, unknown fields kept, bad entries d
   const raw = { pos: 9, extra: 1, list: [{ chart: { text: 'a' }, by: '  Sam ', t: 5, note: 'kept' }, { chart: 'bad' },
     'junk', { chart: null, by: '', t: 'x' }] };
   const h = normalizeHistory(raw, 'chart');
-  assert.deepEqual(h, { pos: 1, extra: 1, list: [{ chart: { text: 'a' }, by: 'Sam', t: 5, note: 'kept' },
-    { chart: null, by: null, t: null }] });
+  assert.deepEqual(h, { pos: 1, extra: 1, list: [{ chart: { text: 'a' }, by: 'Sam', t: 5, note: 'kept', id: '5' },
+    { chart: null, by: null, t: null, id: '0' }] }, 'review S2: an id for each');
   assert.deepEqual(normalizeHistory(h, 'chart'), h, 'idempotent');
   assert.equal(normalizeHistory({ list: [] }, 'chart'), null);
   assert.equal(normalizeHistory({ list: [{ notes: 3 }] }, 'notes'), null);
@@ -143,7 +150,7 @@ test('normalizeHistory / migrate: idempotent, unknown fields kept, bad entries d
   assert.equal(store.set(`songs.${id}.chartHistory`, null), true, 'and may remove it');
 });
 
-test('persisted, exported and imported with the song; historyTarget (remote-host’s held rule) is pure', () => {
+test('persisted, in library exports and restores; historyTarget (remote-host’s held rule) is pure', () => {
   const storage = memoryStorage();
   const a = makeStore({ storage, debounceMs: 0 });
   const id = a.currentSong().id;
@@ -154,10 +161,11 @@ test('persisted, exported and imported with the song; historyTarget (remote-host
   const b = makeStore({ storage });
   assert.deepEqual(b.getSong(id).chartHistory.list.map((e) => e.chart.text), ['old', 'new']);
   const c = makeStore();
-  const r = c.importJSON(a.exportSong(id));
-  assert.deepEqual(c.getSong(r.songIds[0]).chartHistory.list.map((e) => e.chart.text), ['old', 'new']);
+  assert.equal(c.importJSON(a.exportJSON(), { replace: true }).ok, true);
+  assert.deepEqual(c.getSong(id).chartHistory.list.map((e) => e.chart.text), ['old', 'new'], 'a restore keeps it');
   const song = a.getSong(id);
-  assert.deepEqual(historyTarget(song, 'chart', 'undo'), { value: { text: 'old' }, pos: 0 });
+  assert.deepEqual(historyTarget(song, 'chart', 'undo'),
+    { value: { text: 'old' }, pos: 0, id: song.chartHistory.list[0].id });
   assert.equal(historyTarget(song, 'chart', 'redo'), undefined);
   assert.equal(historyTarget(song, 'notes', 'undo'), undefined);
   assert.deepEqual(a.getSong(id), song, 'nothing written');
