@@ -935,3 +935,6 @@ Tier 2 (remote lane, Claude's proposals; each is one line in REMOTE-FULL.md):
     as a new version.
 - **Not built:** a notes Undo / Redo control. The notes history is recorded and the `notesHistory` helper works, but
   only the store and the remote's protocol carry it so far.
+- **Ryan, 2026-11-30 (switch-on re-check S5 note):** notes edits do not wait. Under Lock a Charts & notes device's
+  notes edit to the playing song is written at once, as it is today; only chart edits (and chart history steps) for the
+  playing song are held for Show now / Keep.
