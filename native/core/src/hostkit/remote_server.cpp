@@ -770,6 +770,13 @@ void Server::loopOnce() {
       if (c->closing && c->out.empty() && c->fileFd < 0) c->dead = true;
       // cifix S1: a paired socket's address stays proven for kProvenMs after it goes (a phone's reconnect)
       if (c->dead && c->fd >= 0 && c->authed) prove(c->key, t);
+      // reserve follow-ups E1: a floored reserve upgrade that ends without authenticating (a bogus auth's 4001, or
+      // the peer closing it) strikes as its floor running out would. Squatters that sent {"auth":"x"} just inside
+      // the floor were never struck (64 such addresses: an unproven reconnect 1/10, the strike's B1 bound void)
+      if (c->dead && c->fd >= 0 && c->reserve && c->ws && !c->authed) {
+        if (c->wsShielded) strikeShield(*c, t);
+        if (c->wsProven) strikeProven(*c, t);
+      }
       if (c->dead && c->fd >= 0) close(c->fd);
     }
     clients_.erase(std::remove_if(clients_.begin(), clients_.end(), [](const auto &c) { return c->dead; }),

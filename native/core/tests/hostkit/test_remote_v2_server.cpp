@@ -3693,3 +3693,54 @@ TEST_SUITE("hostkit-remote-round7") {
     CHECK(Server::kReserveProvenMax == 2);
   }
 }
+
+TEST_SUITE("hostkit-remote-reserve2") {
+  TEST_CASE("E1: a shielded reserve upgrade that ends with a bogus auth strikes its address (its next upgrade is "
+            "evictable at once)") {
+    for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.10", "127.0.0.11", "127.0.0.12",
+                           "127.0.0.13", "127.0.0.14"}) {
+      if (!canBind(ip)) {
+        MESSAGE("no " << std::string(ip) << ": skipped");
+        return;
+      }
+    }
+    SmallApp a;
+    V2Fixture f(true, relaxed(), true, a.app);  // the fake clock: no floor or grace runs out unless the test says so
+    REQUIRE(f.server.fullOn());
+    // the normal room full of paired sockets (20, the non-trusted cap): newcomers go to the reserve
+    std::vector<std::string> toks;
+    for (int k = 0; k < 7; ++k) toks.push_back(f.token("127.0.0.2"));
+    std::vector<int> paired;
+    for (int k = 0; k < 20; ++k) {
+      const int fd = authedV1(f.port(), k < 8 ? "127.0.0.2" : k < 16 ? "127.0.0.3" : "127.0.0.4",
+                              toks[static_cast<std::size_t>(k / 3)]);
+      REQUIRE(fd >= 0);
+      paired.push_back(fd);
+    }
+    f.advance(10);
+    std::vector<std::string> bufs;
+    REQUIRE(openCount(paired, bufs) == 20);
+    // a squatter's shielded upgrade from .10 answers its floor with {"auth":"x"}: 4001, and (now) a strike
+    const int first = upgradedOnly(f.port(), "127.0.0.10");
+    REQUIRE(first >= 0);
+    sendAll(first, frame(R"({"auth":"0123456789abcdef0123456789abcdef"})"));
+    CHECK(eofWithin(first, 2000));
+    close(first);
+    f.advance(1600);  // past kGraceMs: the address's next upgrade would be shielded again, unless struck
+    const int s = upgradedOnly(f.port(), "127.0.0.10");
+    REQUIRE(s >= 0);
+    // four half heads in one pass: the fourth needs a victim, the oldest squatter
+    holdServer(f, paired[0]);
+    std::vector<int> half;
+    for (int i = 11; i <= 14; ++i) {
+      half.push_back(dialBuf(f.port(), ("127.0.0." + std::to_string(i)).c_str(), 0));
+      sendAll(half.back(), "GET /v/b1/js/st");
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    f.hold = false;
+    CHECK(eofWithin(s, 1500));  // struck, so a squatter: evicted. Before: still shielded (the clock never moved)
+    close(s);
+    for (int fd : half) close(fd);
+    for (int fd : paired) close(fd);
+  }
+}
