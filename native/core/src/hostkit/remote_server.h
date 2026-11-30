@@ -38,6 +38,26 @@ struct ServerHooks {
  */
 using V2Hook = std::function<void(const std::string &from, const std::string &msg)>;
 
+/**
+ * Switch-on A re-check 2 (strike map): addresses struck from a reserve floor, each for `ttlMs`. Only strikes younger
+ * than ttlMs count. Expired ones are pruned at every strike, and a map still holding `cap` live strikes drops its
+ * oldest, so a full map never refuses a new address (it used to: once 4096 strikes had accumulated, every address
+ * never struck before got no shield until a restart). Server thread.
+ */
+class StrikeMap {
+ public:
+  StrikeMap(std::int64_t ttlMs, std::size_t cap) : ttl_(ttlMs), cap_(cap) {}
+  void strike(const std::string &key, std::int64_t now);
+  bool struck(const std::string &key, std::int64_t now) const;
+  std::size_t size() const { return at_.size(); }
+  void clear() { at_.clear(); }
+
+ private:
+  std::int64_t ttl_;
+  std::size_t cap_;
+  std::map<std::string, std::int64_t> at_;  // key → when struck
+};
+
 struct StartOptions {
   std::string bind;         // empty = every interface (IPv6 dual stack, else IPv4); tests use "127.0.0.1"
   int port = 0;             // 0 = the first free of 8450..8459; > 0 = exactly that port
@@ -95,6 +115,8 @@ class Server {
   bool setStaticRoot(const std::string &dir, const std::string &build);
   /** The static route is on (v2 and a root): what the caps and `/` follow. */
   bool fullOn() const { return v2On_.load() && staticOn_; }
+  /** cifix N2 (tests): reserve sockets read by reserveAdmit's pre-read so far (only when a newcomer needs room). */
+  std::uint64_t reservePreReads() const { return preReads_.load(); }
   /**
    * From the main page: snap (cached as the base for new devices), patch (ring), ctl, ev (to every synced device),
    * m (to devices with a meter subscription; dropped for one with more than 32 KB queued, the newest kept). false
@@ -198,13 +220,28 @@ class Server {
   // switch-on A S1: authed sockets (WebSockets, long polls) one non-trusted token may hold; a further one closes the
   // token's oldest with 1013 (the full page uses 1, a second tab 1, the basic page 1). Trusted tokens: as before
   static constexpr int kMaxSocketsPerToken = 3;
-  // switch-on A re-check: and at most this many per address across non-trusted tokens (a code holder can mint 8)
-  static constexpr int kMaxPairedPerIp = 4;
+  // switch-on A re-check: and at most this many per address across non-trusted tokens (a code holder can mint 8).
+  // Re-check 2: 8 (it was 4): 5 phones behind one NAT address rotated each other off with 1013s for good; the bound
+  // that matters is the global one below
+  static constexpr int kMaxPairedPerIp = 8;
+  // re-check 2 (S1 across addresses): non-trusted authed sockets in all, so the reserve's kReserve slots stay free:
+  // maxClients() - kReserve (20 of 24). v1 auth binds no token to its pairing address, so 8 tokens over 6 addresses
+  // held all 24. A band of 8 phones uses at most 16
+  int maxPairedNonTrusted() const { return maxClients() - kReserve; }
   // switch-on A re-check (B1): a struck address gets no shielded reserve upgrade for this long
   static constexpr std::int64_t kShieldStrikeMs = 60000;
   static constexpr std::size_t kStrikesMax = 4096;
   // switch-on A re-check (B1): shielded reserve upgrades at once, across addresses (of kReserve)
   static constexpr int kReserveShieldMax = 2;
+  // cifix S1 (a reconnect whose auth comes one congested Wi-Fi round trip after its 101): an upgrade from a "proven"
+  // address (one that paired, or authenticated a socket, within kProvenMs, or holds an authed socket now) is kept
+  // kReserveProvenFloorMs, at most kReserveProvenMax at once, apart from the shields. Squatters without a token are
+  // never proven, so for them nothing changed (B1). A proven floor that runs out unauthenticated strikes the
+  // address's proof (its own strike map, kShieldStrikeMs) and the proof itself
+  static constexpr std::int64_t kReserveProvenFloorMs = 750;
+  static constexpr int kReserveProvenMax = 2;
+  static constexpr std::int64_t kProvenMs = 30 * 60 * 1000;
+  static constexpr std::size_t kProvenMax = 256;
   // round 6 N6-1: end reasons kept for the service: evicted (the newest 64), removed / forgotten (the newest 256)
   static constexpr std::size_t kEndedMax = 64;
   static constexpr std::size_t kEndedFinalMax = 256;
@@ -278,9 +315,19 @@ class Server {
   bool fullVictim(const std::string &key, std::int64_t now, Client **victim);
   bool reserveAdmit(const std::string &key, Client **victim);
   std::map<std::string, std::int64_t> reserveWsAt_;  // B1: an address's last upgrade in the reserve (server thread)
-  std::map<std::string, std::int64_t> reserveStrikes_;  // B1 re-check: struck addresses (server thread)
+  StrikeMap reserveStrikes_{kShieldStrikeMs, kStrikesMax};  // B1 re-check: struck addresses (server thread)
   void strikeShield(Client &c, std::int64_t now);
   bool shieldStruck(const std::string &key, std::int64_t now) const;
+  // cifix S1: proven addresses (key → last proof) and their own strikes (server thread)
+  std::map<std::string, std::int64_t> provenAt_;
+  StrikeMap provenStrikes_{kShieldStrikeMs, kStrikesMax};
+  void prove(const std::string &key, std::int64_t now);
+  bool proven(const std::string &key, std::int64_t now) const;
+  void strikeProven(Client &c, std::int64_t now);
+  /** Re-check 2: 169.254/16 peers are local only while the Mac holds such an address (getifaddrs, at most 1/2 s). */
+  bool hostLinkLocal();
+  std::int64_t linkLocalAt_ = 0;
+  bool linkLocalHeld_ = false, linkLocalKnown_ = false;
   std::map<std::string, std::pair<double, std::int64_t>> reserveBuckets_;  // B1: reserve admissions per address
   /** switch-on A S1: `c` just authenticated: keep its token within kMaxSocketsPerToken (unless trusted). */
   void capTokenSockets(Client &c);
@@ -373,6 +420,7 @@ class Server {
   std::map<std::string, std::pair<double, std::int64_t>> staticBuckets_;  // address → (tokens, last), server thread
   std::atomic<std::uint64_t> forgetEpoch_{0};
   std::uint64_t seenForgetEpoch_ = 0;
+  std::atomic<std::uint64_t> preReads_{0};  // cifix N2
 };
 
 /** The machine's local-network IPv4 addresses, best first (en0, en1, then the rest; link-local last). */

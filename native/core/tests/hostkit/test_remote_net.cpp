@@ -153,6 +153,34 @@ TEST_SUITE("hostkit-remote-net") {
     CHECK_FALSE(isLocalIPv6(a));  // ::
   }
 
+  TEST_CASE("filters (switch-on A re-check 2): 169.254/16 only when the Mac holds one; fe80::/10 is one key") {
+    CHECK(isLinkLocalIPv4(v4(169, 254, 0, 1)));
+    CHECK(isLinkLocalIPv4(v4(169, 254, 255, 255)));
+    CHECK_FALSE(isLinkLocalIPv4(v4(169, 253, 0, 1)));
+    CHECK_FALSE(isLinkLocalIPv4(v4(192, 168, 1, 2)));
+    CHECK(isLocalIPv4(v4(169, 254, 3, 4), true));
+    CHECK_FALSE(isLocalIPv4(v4(169, 254, 3, 4), false));
+    CHECK(isLocalIPv4(v4(169, 254, 3, 4)));  // v1's rule as before
+    for (auto x : {v4(127, 0, 0, 1), v4(10, 1, 2, 3), v4(192, 168, 1, 20), v4(100, 64, 0, 1)}) {
+      CHECK(isLocalIPv4(x, false));
+    }
+    CHECK_FALSE(isLocalIPv4(v4(8, 8, 8, 8), true));
+    // fe80::/10: bits 11-64 are the host's to pick, so the /64 rule gave one host 2^54 keys
+    std::array<std::uint8_t, 16> x{0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+    std::array<std::uint8_t, 16> y{0xfe, 0x80, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+    std::array<std::uint8_t, 16> z{0xfe, 0xbf, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 9};
+    CHECK(ipv6Key(x, true) == "fe80::/10");
+    CHECK(ipv6Key(y, true) == ipv6Key(z, true));
+    CHECK(ipv6Key(x, false) == "fe80::/64");  // v1 (v2 off): the /64 as before
+    CHECK(ipv6Key(y, false) == "fe80:1::/64");
+    CHECK(ipv6Key(y, false) != ipv6Key(z, false));
+    std::array<std::uint8_t, 16> g{0x20, 0x01, 0x0d, 0xb8, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 5};
+    CHECK(ipv6Key(g, true) == "2001:db8:1:2::/64");  // any other address: its /64, either way
+    CHECK(ipv6Key(g, false) == "2001:db8:1:2::/64");
+    std::array<std::uint8_t, 16> u{0xfd, 0x12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5};
+    CHECK(ipv6Key(u, true) == "fd12::/64");
+  }
+
   TEST_CASE("filters: Host (DNS rebinding) and Origin (cross-site)") {
     for (const char *h : {"192.168.1.20:8450", "192.168.1.20", "10.0.0.1:1", "localhost:8450", "LOCALHOST",
                           "ryans-macbook.local:8450", "Ryans-MacBook-Pro.local", "a.b.local", "[::1]:8450",

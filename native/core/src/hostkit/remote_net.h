@@ -56,8 +56,21 @@ std::string httpResponse(int code, std::string_view contentType, std::string_vie
 
 /** Loopback, RFC 1918, link-local, CGNAT 100.64/10 (host byte order: 192.168.1.2 = 0xC0A80102). */
 bool isLocalIPv4(std::uint32_t addr);
+/**
+ * Switch-on A re-check 2: the same, except that 169.254/16 is local only when `linkLocal` (the Mac itself holds a
+ * 169.254 address). A Mac with a link route but no such address would take all 65 k of them as separate peers.
+ */
+bool isLocalIPv4(std::uint32_t addr, bool linkLocal);
+/** 169.254/16 (host byte order). */
+bool isLinkLocalIPv4(std::uint32_t addr);
 /** ::1, fe80::/10, fc00::/7, and IPv4-mapped ::ffff:a.b.c.d by the IPv4 rule. */
 bool isLocalIPv6(const std::array<std::uint8_t, 16> &addr);
+/**
+ * The per-address key of an IPv6 peer: its /64 ("2001:db8:1:2::/64"). With `oneLinkLocal` (the full remote, switch-on
+ * A re-check 2) every fe80::/10 address is the one key "fe80::/10": bits 11–64 are free for a host to set, so the
+ * /64 rule gave one host 2^54 keys there. A real link-local address is fe80::/64 either way.
+ */
+std::string ipv6Key(const std::array<std::uint8_t, 16> &addr, bool oneLinkLocal);
 
 /**
  * The Host header must name this machine by an IP literal (IPv4 dotted quad, [IPv6]), `localhost`, or a `.local`

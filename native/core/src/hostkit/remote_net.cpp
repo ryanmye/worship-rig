@@ -1,6 +1,9 @@
 // The browser remote's wire pieces (remote lane, D45). See remote_net.h.
 #include "remote_net.h"
 
+#include <arpa/inet.h>
+#include <netinet/in.h>
+
 #include <algorithm>
 #include <cctype>
 #include <cstring>
@@ -224,10 +227,23 @@ std::string httpResponse(int code, std::string_view contentType, std::string_vie
 
 // ---- filters
 
-bool isLocalIPv4(std::uint32_t a) {
+bool isLocalIPv4(std::uint32_t a) { return isLocalIPv4(a, true); }
+
+bool isLocalIPv4(std::uint32_t a, bool linkLocal) {
   const auto b0 = a >> 24, b1 = (a >> 16) & 0xFF;
   return b0 == 127 || b0 == 10 || (b0 == 172 && (b1 & 0xF0) == 16) || (b0 == 192 && b1 == 168)
-         || (b0 == 169 && b1 == 254) || (b0 == 100 && (b1 & 0xC0) == 64);
+         || (linkLocal && isLinkLocalIPv4(a)) || (b0 == 100 && (b1 & 0xC0) == 64);
+}
+
+bool isLinkLocalIPv4(std::uint32_t a) { return (a >> 16) == 0xA9FE; }
+
+std::string ipv6Key(const std::array<std::uint8_t, 16> &a, bool oneLinkLocal) {
+  if (oneLinkLocal && a[0] == 0xFE && (a[1] & 0xC0) == 0x80) return "fe80::/10";
+  std::array<std::uint8_t, 16> net{};
+  std::memcpy(net.data(), a.data(), 8);
+  char buf[INET6_ADDRSTRLEN] = {0};
+  inet_ntop(AF_INET6, net.data(), buf, sizeof buf);
+  return std::string(buf) + "/64";
 }
 
 bool isLocalIPv6(const std::array<std::uint8_t, 16> &a) {
