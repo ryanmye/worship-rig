@@ -13931,3 +13931,106 @@ fix has a test that fails with the fix taken out (5 store / host mutations, and 
   591775f, cd45bce and 4c2e010. The one failure in between, 972e0ee, was a test bug (the D55 author on a WebKit UA),
   fixed in 933f011. The job now fails the workflow like build-test, and the line at its step 10 entry above is
   superseded.
+
+## Reserve follow-ups (switch-on A re-check 2; cifix-933f011 S1, N1–N3)
+
+The queued robustness items for the full remote's control-plane reserve (`remote_server.cpp`, `remote_net.cpp`).
+No wire change. v1 is unchanged: every rule below is gated on v2 on (`v2On_`) or the full page on (`fullOn()`),
+except N3, which only changes an exception path. PoC `scratch/remote/reserve-followups/` (`poc_reserve.cpp`,
+`build.sh`, `matrix.sh`; before = 4c2e010, after = this lane, both ASan+UBSan Debug).
+
+- **Strike map** (re-check 2 (a)2). `shieldStruck` treated a map holding `kStrikesMax` (4096) entries as "struck"
+  for every new address, and pruned expired entries only once full, so after ~4096 strikes no new address got a
+  shield until a restart. New `StrikeMap` (`remote_server.h`): only strikes younger than `kShieldStrikeMs` (60 s)
+  count, expired ones are pruned at every strike, and a map still holding 4096 live strikes drops its oldest (live
+  strikes are ≤ ~480 a minute under the shield cap, so that is never reached). A full map never refuses anyone.
+- **Link-local** (re-check 2 (a)1). With v2 on:
+  - a 169.254/16 peer is local only while the Mac holds a 169.254 address on an interface that is up and not
+    loopback (`Server::hostLinkLocal`, getifaddrs at most every 2 s, only when such a peer connects). Else it is
+    closed unanswered, like any off-LAN peer. A link route alone gave one LAN host 65 k address keys.
+  - every fe80::/10 address is the one key `fe80::/10` (`ipv6Key`). Bits 11–64 are the host's to set, so the /64 rule
+    gave one host 2^54 keys. A real link-local address was already the one key `fe80::/64`, so no phone sees a change.
+  - `remote_net.h`: `isLocalIPv4(addr, linkLocal)`, `isLinkLocalIPv4`, `ipv6Key(addr, oneLinkLocal)`. The 1-argument
+    `isLocalIPv4` and v2 off are as before.
+- **Global non-trusted cap** (re-check 2 (c)). v1 auth binds no token to its pairing address, so 8 tokens used from
+  6 addresses stayed within the per-token 3 and the per-address 4 and held all 24 slots; the reserve refuses at 24.
+  Full page on: non-trusted authed sockets (WebSockets and long polls) in all stay within `maxPairedNonTrusted()` =
+  `maxClients() - kReserve` = 20. Past it, the oldest socket of the token holding the most closes (1013, or 503 for a
+  long poll), never one whose session has a PANIC queued; when only those are left, the newcomer. Trusted tokens are
+  neither counted nor closed. `kMaxPairedPerIp` 4 → 8: five phones behind one NAT address rotated each other off with
+  1013s for good. A band of 8 phones uses ≤ 16.
+  - NAT note (re-check 2 (a)4): phones behind one address share every per-address budget: one reserve slot, 2 reserve
+    entries a second, one shield per 1.5 s, one strike, one proof, and 8 authed sockets.
+- **cifix S1: proven floors.** A reconnect whose auth came one Wi-Fi round trip after its 101 was evicted under
+  reserve squatters when its upgrade had no shield (a retry within 1.5 s, a struck address, or both shields held),
+  or past the 250 ms floor. An upgrade into the reserve from a *proven* address now keeps
+  `kReserveProvenFloorMs` = 750 ms (a congested Wi-Fi round trip), at most `kReserveProvenMax` = 2 at once, apart
+  from the shields and without the shields' one-per-1.5 s rule.
+  - Proven: the address paired (200), or authenticated a WebSocket or a long poll, within `kProvenMs` (30 min,
+    stamped again when an authed socket ends), or holds an authed socket now. At most 256 addresses (the oldest
+    goes); Forget all clears them.
+  - Its own strike: a proven floor that runs out (or ends, E1) unauthenticated strikes the address in a second
+    `StrikeMap` for 60 s and drops its proof.
+  - Why not the review's (i) "a 150–250 ms floor for every unauthed reserve WebSocket, with its strike" or (ii) "a
+    500 ms floor": every fresh address then buys its floor, so with the 2-floor cap 2 / 0.5 s × 60 = 240 fresh
+    addresses a minute hold it, within one /24 (it is ~480 at 250 ms); without the cap, 32 fresh addresses held all 4
+    slots for seconds at the start (why the cap exists). The proven floor goes only to addresses that hold a pairing.
+  - B1 is not reopened: squatters without a token are never proven, so the shields, their cap, their strike and the
+    "2 slots always open" bound are exactly as before for them; proven floors have their own cap. Measured below at 32
+    and 64 addresses (paced and unpaced).
+  - Code holder (anyone who saw the code in the window): each proven address buys one proven floor a minute if it
+    never authenticates, so holding both takes 2 / 0.75 s × 60 = 160 proven addresses a minute. One that authenticates
+    just inside the floor is not struck, but each such socket is then paired, under the token and global caps; at worst
+    band phones are back on the shield rules (the state before this change). The same slow-auth trick already works on
+    shields. While 2 proven floors and 2 shields are live, all 4 reserve slots are floored and a pairing waits.
+  - A phone paired from one address and reconnecting from another is unproven there until its first auth from it.
+- **E1 (found here): strike evasion.** A shielded upgrade that answered its floor with `{"auth":"x"}` (4001, so
+  closing) or closed itself was never struck: each address kept one shield per 1.5 s and the strike's B1 bound did not
+  hold. The reap now strikes a shielded or proven reserve WebSocket that ends without authenticating, as its floor
+  running out would. Cost: a phone with a stale token (4001) loses its floor for 60 s; it pairs again by POST, which
+  needs none.
+- **cifix N1.** After the pre-read, a reserve socket that is closing and flushed is marked dead: the end-of-turn reap
+  closes it, and it no longer counts in this pass (four answered bogus requests refused every later newcomer).
+- **cifix N2.** The pre-read runs only when someone may have to go (the address holds its reserve socket, the reserve
+  is full, or all 24 are taken); then the counts are taken again. `Server::reservePreReads()` counts its reads (tests).
+- **cifix N3.** `acceptAll` owns the newcomer's fd (a guard) until `clients_` holds it, so an exception on the way (a
+  bad_alloc in the pre-read, or anywhere after `accept`) no longer leaks it past `loop()`'s catch.
+- The 933f011 section's "Left as it was" line (a retry with its auth in flight could be evicted) is fixed by the
+  proven floor. Its round-7 ctest was loopback-only (auth ~0 ms after the 101); the delayed-auth case below is not.
+- **ctests** (each fails with its fix undone, `reserve-followups/without-fix.sh`, log `without-fix.log`):
+  - `hostkit-remote-reserve2`: "re-check 2 strike map" (fail-closed map: 4 errors); "re-check 2 link-local" (needs
+    169.254.77.2 on lo, else skipped; before: a v2 server answered it); "cifix N1 / N2" (before: the pairing in the
+    pass got no answer; 2 pre-reads with free slots); "cifix N3" (before: the newcomer's socket never saw EOF);
+    "E1" (fake clock; before: the struck address's next upgrade was still shielded).
+  - `hostkit-remote-net`: "filters (switch-on A re-check 2)".
+  - `hostkit-remote-switchon-a`: "re-check 2: 8 tokens used from 6 addresses" (before: 24 open, pairing 0/10);
+    "5 phones behind one NAT address" (before: 4 open); "the global cap never closes a socket whose PANIC is queued"
+    (in one turn a v2 device's PANIC and a 21st socket's auth; the device's token's next oldest goes).
+  - `hostkit-remote-round7`: "cifix S1: … auth 300 ms after its 101" (alternating 300 / 150 ms, phone paired from its
+    address; before: 6/10).
+  - `S1 re-check: 8 tokens minted from one address` now checks `kMaxPairedPerIp == 8`.
+- **PoC** (`matrix.log`, `final.log`), before → after:
+
+  | case | before | after |
+  |---|---|---|
+  | 8 tokens over 6 addresses: authed sockets / pairing | 24 / 0/10 | 20 / 10/10 |
+  | 5 phones behind one address: open | 4 | 5 |
+  | round-7 mix, auth +150 ms, 0.6 s spacing (v1, 30 tries) | 25/30 | 30/30 |
+  | same, phone paired from .7 | 22/30 | 30/30 |
+  | round-7 mix, auth +300 ms, 2 s spacing (15 tries) | 10/15 | 15/15 |
+  | same, paired from .7 | 10/15 | 15/15 |
+  | round-7 mix, auth +500 ms, 0.6 s spacing, paired from .7 | 0/15 | 15/15 |
+  | B1 32 paced addresses: pairing / v1 / trusted | 10 / 10 / 10 | 10 / 10 / 10 |
+  | B1 32 paced, v1 auth +300 ms, paired from .7 | 10 / **0** / 10 | 10 / 10 / 10 |
+  | B1 64 paced | 10 / 10 / 10 | 10 / 10 / 10 |
+  | B1 64 paced, v1 auth +300 ms, paired from .7 | 10 / **0** / 10 | 10 / 10 / 10 |
+  | B1 32 unpaced | 10 / 10 / 10 | 10 / 10 / 10 |
+  | B1 64 unpaced, v1 auth +300 ms, paired from .7 | 10 / **0** / 10 | 10 / 10 / 10 |
+  | E1: 32 / 64 evading addresses, unproven v1 auth +150 ms | 5/10, 1/10 | 9/10, 8/10 |
+  | whole bogus heads, 32 addresses, LAN budget (3 × 30): pairing / v1 | 89 / 89 of 90 | 89 / 89 of 90 |
+
+  Pairing was 30/30 or 15/15 in every round-7 row, before and after. No reader was cut except where a run outlasts
+  the 6 MB transfer (~24 s), the same before and after (the cifix skeptic's note).
+- **Stress** (ASan+UBSan Debug, `taskset -c 0,1` plus one busy loop, `reserve-followups/stress.sh`, final code):
+  `hostkit-remote-round7` 0/20 failed, `hostkit-remote-switchon-a` 0/20, `hostkit-remote-reserve2` 0/10 (with
+  169.254.77.2 on lo, so the link-local case ran). ctest `-R hostkit` (ASan): 32/32.
