@@ -244,7 +244,12 @@ export async function pairPage(page, mac, origin, { trusted = false } = {}) {
     const i = await mac.info();
     return i.pending && i.pending.device === device ? i.pending.check : null;
   }, 4000, 'the request');
+  // the server refuses a second Allow within decisionGapMs (1 s, busv2-review S2) of the last one: pairing pages in a
+  // row (step 10's three phones, faster since D56 retired the held-chart lines) waits it out
+  const gap = 1100 - (Date.now() - (mac.lastAllowAt || 0));
+  if (gap > 0) await sleep(gap);
   mac.send(`allow ${device} ${check}`);
+  mac.lastAllowAt = Date.now();
   await until(() => page.evaluate(() => window.__remote.transport.tier === 'trusted'), 4000, 'Full access');
   return device;
 }
