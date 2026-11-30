@@ -2,8 +2,8 @@
 // version). One dialog for the chart views on the Mac (H-v2's views/chart/index.js, v6's chart panel and editor) and
 // on the full remote (the same v6 views over its mirror). It reads song.chartHistory (store.js normalizeHistory) and
 // writes only through store.chartHistory(id, op, ref): on the Mac that changes the library at once; on a remote the
-// RemoteStore sends it and the Mac's patch brings the result (a held one, for the song the Mac plays, says so in the
-// remote's own line). Undo / Redo show another version without adding one; Restore adds one. Review S2: a version
+// RemoteStore sends it and the Mac's patch brings the result (D56: for the song on the Mac's screen the page asks
+// "Update it live?" first). Undo / Redo show another version without adding one; Restore adds one. Review S2: a version
 // is named by its id (Restore, and the version shown when Undo / Redo is pressed), so a change made meanwhile on
 // another device makes the step refused ('stale'), never applied to another version.
 // The Mac's Perform Lock freezes it here as it freezes chart edits (the views' `performLock`, which a full-access or

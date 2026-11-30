@@ -57,9 +57,9 @@
 //              (rig.remote.allowScope: "Mac: charts only", macLimited); B is made control and asks (after its 5 s
 //              trust bucket) for charts & notes; phone A, full access from the Mac, gets the `requests` list (no
 //              check in it) and allows B with B's check: B charts, info's lastApproval by A, B's row approvedBy A;
-//              B removed. "remote-v2-held" (not required: the song must be
-//              playing): B's setChart on the playing song is acked pending, the Mac keeps its chart, the Perform chip
-//              shows, host.applyPendingChart writes it and the chip goes
+//              B removed. "remote-v2-live" (not required: the song must be
+//              playing; D56): B's setChart on the playing song without `live` is refused need-confirm and the Mac
+//              keeps its chart; sent again with `live: true` (the page's "Update it live?") it is written at once
 //   update     (lane N9) the update check against a fake feed written to <temp>/update-feed.json (RigUpdate.feedURL;
 //              never the network, never a browser: opensBrowser false, the cache in memory): a release list with the
 //              bundle's major (<major>.999.0, the newest of its line), a newer major, a pre-release and an older
@@ -527,20 +527,10 @@ enum RigSelfTestScripts {
         for (let i = 0; i < 60 && st() !== 'playing'; i++) await sleep(50);
         out.songId = cur;
         out.state = st();
-      } else if (phase === 'held') {
-        const h = mac() && mac().host;
+      } else if (phase === 'chart') {
         const cur = window.__rig.store.get().settings.currentSongId;
-        out.pending = h ? h.pendingCharts().length : -1;
-        out.chip = !!document.querySelector('#view-perform [data-testid="chart-chip"]');
         const ch = window.__rig.store.get().songs[cur].chart;
         out.text = ch && typeof ch.text === 'string' ? ch.text : null;
-      } else if (phase === 'applyChart') {
-        const h = mac() && mac().host;
-        const cur = window.__rig.store.get().settings.currentSongId;
-        out.applied = !!(h && h.applyPendingChart(cur));
-        const ch = window.__rig.store.get().songs[cur].chart;
-        out.text = ch && typeof ch.text === 'string' ? ch.text : null;
-        out.chip = !!document.querySelector('#view-perform [data-testid="chart-chip"]');
       } else if (phase === 'allow' || phase === 'allowCharts' || phase === 'control' || phase === 'remove') {
         let res = null;
         if (phase === 'allow') res = await rm.allow(device, check);
@@ -1901,9 +1891,9 @@ final class RigSelfTestRunner {
     }
 
     /// D52: a second fake phone B. It asks for full access and the Mac allows charts only (rig.remote.allowScope);
-    /// as charts it writes the playing song's chart, which is held (ack pending, the Perform chip) until
-    /// host.applyPendingChart; then it asks for full access again and phone A (full access, allowed at the Mac)
-    /// approves it with the check from the `requests` list it got. B is removed at the end.
+    /// as charts it writes the playing song's chart (D56: refused need-confirm without `live`, written at once with
+    /// it); then it asks for full access again and phone A (full access, allowed at the Mac) approves it with the
+    /// check from the `requests` list it got. B is removed at the end.
     private func remoteV2D52(_ run: RigSelfTestV2Run, _ wsA: RigSelfTestSocket) {
         let port = run.port
         let call = remoteCall("http://127.0.0.1:\(port)")
@@ -1955,32 +1945,37 @@ final class RigSelfTestRunner {
         })
     }
 
-    /// D52: B's chart write for the playing song is held (not required: it needs the song to be playing here).
+    /// D56: B's chart write for the song on the Mac's screen needs `live` (the page's "Update it live?"): without it
+    /// the Mac answers need-confirm and keeps its chart; with it the chart is written at once (not required: it needs
+    /// the song to be playing here).
     private func remoteV2Held(_ run: RigSelfTestV2Run, _ wsA: RigSelfTestSocket, _ wsB: RigSelfTestSocket) {
         v2js("playing", done: { [self] p in
             let songId: String = p["songId"] as? String ?? ""
             let playing: Bool = (p["state"] as? String) == "playing"
             let mark = wsB.texts.count
             let text = "[C]Self-test [G]chart"
-            let op: String = "{\"t\":\"op\",\"id\":\"st-ch1\",\"op\":\"setChart\",\"args\":[\"" + songId
-                + "\",{\"text\":\"" + text + "\"}]}"
-            wsB.send(op)
+            let args: String = "[\"" + songId + "\",{\"text\":\"" + text + "\"}]"
+            wsB.send("{\"t\":\"op\",\"id\":\"st-ch1\",\"op\":\"setChart\",\"args\":" + args + "}")
             waitFrame(wsB, ["\"st-ch1\""], from: mark, done: { [self] ack in
-                let held: Bool = ack?.contains("\"pending\":true") == true
-                v2js("held", done: { [self] h in
-                    let chip: Bool = (h["chip"] as? Bool) == true
+                let asked: Bool = ack?.contains("\"need-confirm\"") == true
+                v2js("chart", done: { [self] h in
                     let kept: Bool = (h["text"] as? String) != text
-                    v2js("applyChart", done: { [self] a in
-                        let applied: Bool = (a["applied"] as? Bool) == true && (a["text"] as? String) == text
-                        let gone: Bool = (a["chip"] as? Bool) == false
-                        run.heldParts = ["playing \(playing)", "acked pending \(held)", "Mac chart kept \(kept)",
-                                         "chip \(chip)", "Show applied \(applied)", "chip gone \(gone)"]
-                        run.heldOK = playing && held && kept && chip && applied && gone
-                        // B's next `trust` waits out its 1-per-5-s bucket (B2.4), which also covers the 1 s
-                        // decision gap (busv2-review S2) before the phone's approval
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 5.3) { [self] in
-                            remoteV2Approve(run, wsA, wsB)
-                        }
+                    let mark2 = wsB.texts.count
+                    wsB.send("{\"t\":\"op\",\"id\":\"st-ch2\",\"op\":\"setChart\",\"args\":" + args
+                        + ",\"live\":true}")
+                    waitFrame(wsB, ["\"st-ch2\""], from: mark2, done: { [self] ack2 in
+                        let acked: Bool = ack2?.contains("\"ok\":true") == true
+                        v2js("chart", done: { [self] a in
+                            let written: Bool = (a["text"] as? String) == text
+                            run.heldParts = ["playing \(playing)", "asked first \(asked)", "Mac chart kept \(kept)",
+                                             "live acked \(acked)", "written live \(written)"]
+                            run.heldOK = playing && asked && kept && acked && written
+                            // B's next `trust` waits out its 1-per-5-s bucket (B2.4), which also covers the 1 s
+                            // decision gap (busv2-review S2) before the phone's approval
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 5.3) { [self] in
+                                remoteV2Approve(run, wsA, wsB)
+                            }
+                        })
                     })
                 })
             })
@@ -2119,7 +2114,7 @@ final class RigSelfTestRunner {
         report.check("remote-v2-lock", !run.lockParts.isEmpty && run.lockOK, run.lockParts.joined(separator: ", "))
         report.check("remote-v2-d52", !run.d52Parts.isEmpty && run.d52OK,
                      "device \(run.deviceB), check \(run.checkB): " + run.d52Parts.joined(separator: ", "))
-        report.check("remote-v2-held", run.heldOK, required: false, run.heldParts.joined(separator: ", "))
+        report.check("remote-v2-live", run.heldOK, required: false, run.heldParts.joined(separator: ", "))
         report.check("remote-v2-static", run.staticParts.count == 4 && run.staticOK,
                      "build \(RigBus.staticBuild): " + run.staticParts.joined(separator: ", "))
         // held through both v2 restarts, released with the remote (counts: on, after bye, after v2 off, after off)

@@ -1192,17 +1192,6 @@ body.chart-dlg-open .btn-panic { position: relative; z-index: 61; }
 .hold-btn[data-edited-from]::after { content: attr(data-edited-from); position: absolute; left: 50%;
   bottom: calc(100% + 4px); transform: translateX(-50%); width: max-content; max-width: 240px; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; font-size: 11px; font-weight: 600; line-height: 1.3; color: var(--faint); pointer-events: none; }
-/* D52 (remote-mac.js): "Chart updated by <name>" over Perform while a remote's chart edit for the playing song
-   is held */
-.remote-chart-chip { position: fixed; z-index: 45; left: 50%; transform: translateX(-50%);
-  top: calc(var(--topbar-h, 56px) + var(--banner-h, 0px) + 8px); max-width: min(560px, calc(100vw - 24px));
-  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 10px; border-radius: 12px;
-  background: var(--panel, #1b1f26); color: var(--text, #e8ecf1); border: 1px solid var(--accent, #d9a52c);
-  box-shadow: 0 10px 30px #0008; font-size: 14px; }
-.remote-chart-chip .remote-chip-text { font-weight: 700; flex: 1 1 auto; overflow-wrap: anywhere; }
-.remote-chart-chip .remote-chip-btn { min-height: 36px; }
-.remote-chart-chip .remote-chip-peek { flex: 1 1 100%; max-height: 40vh; overflow: auto; margin: 4px 0 0;
-  white-space: pre-wrap; font-size: 13px; }
 /* remote-mac-skeptic N6: the hold caption sits in the same place while Revert is held */
 .hold-btn.holding[data-edited-from]::after { visibility: hidden; }
 .btn-fade { background: #182231; border-color: #2f4058; }

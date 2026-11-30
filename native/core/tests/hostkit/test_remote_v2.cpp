@@ -523,8 +523,11 @@ TEST_SUITE("hostkit-remote-v2-d52") {
     CHECK(g(C, R"({"t":"op","op":"set","path":"songs.factory:way-maker.notes","value":"x"})", false) == "ok");
     CHECK(g(C, R"({"t":"op","op":"setChart","args":["song_a1",{"text":"x"}]})", false) == "ok");
     // D55: the history steps are chart / notes writes
-    CHECK(g(C, R"({"t":"op","op":"chartHistory","args":["song_a1","undo"]})", false) == "ok");
-    CHECK(g(C, R"({"t":"op","op":"notesHistory","args":["song_a1","restore",2]})", false) == "ok");
+    CHECK(g(C, R"({"t":"op","op":"chartHistory","args":["song_a1","undo","v1"]})", false) == "ok");
+    CHECK(g(C, R"({"t":"op","op":"notesHistory","args":["song_a1","restore","v2"]})", false) == "ok");
+    // D56: a confirmed chart write for the song on the Mac's screen (`live`, remote-host's to read), under Lock too
+    CHECK(g(C, R"({"t":"op","op":"setChart","args":["song_a1",{"text":"x"}],"live":true})", true) == "ok");
+    CHECK(g(C, R"({"t":"op","op":"set","path":"songs.song_a1.chart","value":null,"live":true})", true) == "ok");
     CHECK(g(Tier::Control, R"({"t":"op","op":"chartHistory","args":["s","undo"]})", false) == "not-trusted");
     CHECK(g(C, R"({"t":"op","op":"set","path":"songs.song_a1.name","value":"x"})", false) == "not-trusted");
     CHECK(g(C, R"({"t":"op","op":"set","path":"songs.song_a1.chart.text","value":"x"})", false) == "not-trusted");
@@ -543,8 +546,10 @@ TEST_SUITE("hostkit-remote-v2-d52") {
     CHECK(g(C, R"({"t":"op","op":"setChart","args":["s",{}]})", true) == "ok");
     CHECK(g(C, R"({"t":"op","op":"set","path":"songs.s.notes","value":""})", true) == "ok");
     CHECK(g(C, R"({"t":"op","op":"set","path":"songs.s.name","value":""})", true) == "not-trusted");
-    CHECK(g(C, R"({"t":"get","what":"pendingChart","arg":"s"})", false) == "ok");
-    CHECK(g(Tier::Control, R"({"t":"get","what":"pendingChart","arg":"s"})", false) == "not-trusted");
+    // D56: D52's peek of a held chart is gone: an unknown get at every tier (remote-ops GETS: the same)
+    CHECK(g(C, R"({"t":"get","what":"pendingChart","arg":"s"})", false) == "invalid");
+    CHECK(g(Tier::Control, R"({"t":"get","what":"pendingChart","arg":"s"})", false) == "invalid");
+    CHECK(g(Tier::Trusted, R"({"t":"get","what":"pendingChart","arg":"s"})", false) == "invalid");
     CHECK(g(C, R"({"t":"get","what":"packs"})", false) == "not-trusted");
     CHECK(g(C, R"({"t":"get","what":"baseline"})", false) == "not-trusted");
     CHECK(g(Tier::Control, R"({"t":"op","op":"setChart","args":["s",{}]})", false) == "not-trusted");

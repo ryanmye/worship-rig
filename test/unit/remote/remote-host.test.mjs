@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createStore, memoryStorage, DEVICE_LOCAL_SETTINGS } from '../../../app/js/store.js';
 import {
   createRemoteHost, mirrorState, PATCH_MIN_MS, METER_MS, EDITED_TOAST_MS, BUDGET, feedFrame, LAG_TICK_MS, LAG_MAX_MS,
-  SERIAL_MIN_MS, LAG_CONTROL_MS, SERIAL_CMDS, APPLY_NOW_FROM_REMOTE,
+  SERIAL_MIN_MS, LAG_CONTROL_MS, SERIAL_CMDS, LIVE_FLAG,
 } from '../../../app/js/remote-host.js';
 import { ACTIONS, PAGE_COMMANDS } from '../../../app/js/shared/remote-ops.js';
 import { decodeMeters } from '../../../app/js/shared/meter-feed.js';
@@ -405,7 +405,7 @@ test('Edited from: a toast at most once per device per song per 30 s; the line c
     await set(1, 0.1);
     await set(2, 0.2);
     assert.equal(edited.length, 1);
-    assert.deepEqual(edited[0], { device: 'd1', name: "Ryan's iPhone", songId: id });
+    assert.deepEqual(edited[0], { device: 'd1', name: "Ryan's iPhone", songId: id, chart: false });
     await host.receive({ ...trusted, device: 'd3', name: 'Laptop' }, { t: 'op', id: 'l1', op: 'set',
       path: `songs.${id}.patch.slots.0.gain`, value: 0.3 });
     assert.equal(edited.length, 2, 'another device toasts on its own');
@@ -563,7 +563,7 @@ test('real controller: every ACTIONS name exists; trusted cmd passes Lock, contr
   await ctl.start();
   await tick();
   for (const name of Object.keys(ACTIONS)) {
-    if (name === 'revert' || name === 'applyPendingChart') continue; // remote-host's own (baseline, D52 held charts)
+    if (name === 'revert') continue; // remote-host's own (the baseline)
     const fn = name.startsWith('scenes.') ? ctl.scenes[name.slice(7)] : ctl[name];
     assert.equal(typeof fn, 'function', name);
   }
@@ -1081,86 +1081,119 @@ test('D52: the charts level sets charts and notes only, under Lock too (S5); tie
     assert.equal(a.error, 'not-trusted');
   });
 
-test('D52: a chart edit for the playing song is held (the Mac keeps its chart); it applies when the song changes',
-  async () => {
-    const { store, host, id, out, charts, play } = playingSetup({
-      tierOf: (d) => (d === 'd3' ? 'charts' : 'trusted') });
-    store.setChart(id, chart('old'));
-    play(id);
-    const a = await host.receive(charts, { t: 'op', id: 'p1', op: 'setChart', args: [id, chart('new')] });
-    assert.deepEqual(a, { t: 'ack', id: 'p1', ok: true, ret: { pending: true } });
-    assert.equal(store.get().songs[id].chart.text, 'old', 'the Mac keeps showing its chart');
-    assert.deepEqual(host.pendingCharts().map((x) => [x.songId, x.by, x.name]), [[id, 'd3', 'Guest']]);
-    const ev = out.filter((m) => m.t === 'ev' && m.type === 'chartPending');
-    assert.deepEqual(ev.at(-1).detail, { songId: id, state: 'held', by: 'd3', name: 'Guest' });
-    const ctl = host.flush();
-    assert.deepEqual(ctl.chartPending, { songId: id, by: 'd3', name: 'Guest', waiting: 'song' });
-    // the peek
-    const g = await host.receive(charts, { t: 'get', id: 'g1', what: 'pendingChart', arg: id });
-    assert.equal(g.ret.chart.text, 'new');
-    assert.equal(g.ret.by, 'd3');
-    // a newer edit replaces the held one (a `set` too)
-    await host.receive(charts, { t: 'op', id: 'p2', op: 'set', path: `songs.${id}.chart`, value: chart('newer') });
-    assert.equal(host.pendingChart(id).value.text, 'newer');
-    // notes are never held
-    await host.receive(charts, { t: 'op', id: 'p3', op: 'set', path: `songs.${id}.notes`, value: 'n' });
-    assert.equal(store.get().songs[id].notes, 'n');
-    // the song ends (another one plays): the held chart is written, tagged with its author
+// ---- D56 (Ryan 2026-11-30): a chart write to the song on the Mac's screen needs the page's "Update it live?"
+test('D56: a chart write to the song on screen without `live` is refused need-confirm (nothing written or sent); '
+  + 'with it, written at once, tagged; another song needs nothing; notes never ask', async () => {
+  const { store, host, id, out, charts, play } = playingSetup({
+    tierOf: (d) => (d === 'd3' ? 'charts' : 'trusted') });
+  assert.equal(LIVE_FLAG, 'live');
+  store.setChart(id, chart('old'));
+  play(id);
+  const other = Object.keys(store.get().songs).find((x) => x !== id);
+  const shown = () => store.getSong(id).chartHistory.list.at(-1).id;
+  host.flush(); // the Mac's own chart above goes out first
+  const asks = [
+    { op: 'setChart', args: [id, chart('new')] },
+    { op: 'set', path: `songs.${id}.chart`, value: chart('new') },
+    { op: 'chartHistory', args: [id, 'undo', shown()] },
+  ];
+  let n = 0;
+  for (const m of asks) {
     const before = patches(out).length;
-    play('another');
-    assert.equal(store.get().songs[id].chart.text, 'newer');
-    assert.deepEqual(host.pendingCharts(), []);
-    const p = patches(out).slice(before);
-    assert.ok(p.some((x) => x.by === 'd3' && x.set.some(([path]) => path === `songs.${id}.chart`)));
-    assert.equal(out.filter((m) => m.t === 'ev' && m.type === 'chartPending').at(-1).detail.state, 'applied');
-    assert.equal(host.flush()?.chartPending ?? null, null);
-    // a song that is not playing is written at once
-    const a2 = await host.receive(charts, { t: 'op', id: 'p4', op: 'setChart', args: [id, chart('direct')] });
-    assert.deepEqual(a2.ret, { ok: true }); // REVIEW-7 N7-3: setChart's ret is a 'result'
-    assert.equal(store.get().songs[id].chart.text, 'direct');
-  });
+    const a = await host.receive(charts, { t: 'op', id: `a${++n}`, ...m });
+    assert.deepEqual(a, { t: 'ack', id: `a${n}`, ok: false, error: 'need-confirm',
+      ret: { needConfirm: true, songId: id } }, m.op);
+    assert.equal(store.getSong(id).chart.text, 'old', `${m.op}: nothing written`);
+    host.flush();
+    assert.equal(patches(out).length, before, `${m.op}: nothing published`);
+  }
+  // confirmed: written at once (no hold, no waiting for the song to end), the patch tagged with the device
+  const before = patches(out).length;
+  let a = await host.receive(charts, { t: 'op', id: 'l1', op: 'setChart', args: [id, chart('live')], live: true });
+  assert.deepEqual(a.ret, { ok: true });
+  assert.equal(store.getSong(id).chart.text, 'live');
+  assert.ok(patches(out).slice(before).some((x) => x.by === 'd3' && x.set.some(([p]) => p === `songs.${id}.chart`)));
+  assert.equal(store.getSong(id).chartHistory.list.at(-1).dev, 'd3');
+  a = await host.receive(charts, { t: 'op', id: 'l2', op: 'chartHistory', args: [id, 'undo', shown()], live: true });
+  assert.equal(a.ok, true);
+  assert.equal(store.getSong(id).chart.text, 'old');
+  a = await host.receive(charts, { t: 'op', id: 'l3', op: 'set', path: `songs.${id}.chart`, value: chart('raw'),
+    live: true });
+  assert.equal(a.ok, true);
+  assert.equal(store.getSong(id).chart.text, 'raw');
+  // `live` must be true itself
+  a = await host.receive(charts, { t: 'op', id: 'l4', op: 'setChart', args: [id, chart('x')], live: 'yes' });
+  assert.equal(a.error, 'need-confirm');
+  // a song not on screen: at once, no flag needed; a `live` flag there is harmless
+  a = await host.receive(charts, { t: 'op', id: 'o1', op: 'setChart', args: [other, chart('other')] });
+  assert.equal(a.ok, true);
+  a = await host.receive(charts, { t: 'op', id: 'o2', op: 'setChart', args: [other, chart('other 2')], live: true });
+  assert.equal(a.ok, true);
+  assert.equal(store.getSong(other).chart.text, 'other 2');
+  // notes (and their history steps) never ask (Ryan's earlier answer)
+  a = await host.receive(charts, { t: 'op', id: 'n1', op: 'set', path: `songs.${id}.notes`, value: 'Capo 2' });
+  assert.equal(a.ok, true);
+  assert.equal(store.getSong(id).notes, 'Capo 2');
+  const nv = store.getSong(id).notesHistory.list.at(-1).id;
+  a = await host.receive(charts, { t: 'op', id: 'n2', op: 'notesHistory', args: [id, 'undo', nv] });
+  assert.notEqual(a.error, 'need-confirm');
+  // the song changes: the old one needs nothing, the new one asks
+  play(other);
+  assert.equal((await host.receive(charts, { t: 'op', id: 'c1', op: 'setChart', args: [id, chart('after')] })).ok,
+    true);
+  assert.equal((await host.receive(charts, { t: 'op', id: 'c2', op: 'setChart', args: [other, chart('y')] })).error,
+    'need-confirm');
+});
 
-test('D52: "Show new chart" applies at once: the Mac (host) and a full-access device; never the charts device',
-  async () => {
-    const { store, host, id, charts, trusted, play } = playingSetup({
-      tierOf: (d) => (d === 'd3' ? 'charts' : 'trusted') });
-    assert.equal(APPLY_NOW_FROM_REMOTE, true);
-    store.setChart(id, chart('old'));
-    play(id);
-    await host.receive(charts, { t: 'op', id: 'q1', op: 'setChart', args: [id, chart('new')] });
-    // the charts device that made the edit can't switch the Mac's chart
-    const r1 = await host.receive(charts, { t: 'act', id: 'q2', fn: 'applyPendingChart', args: [id] });
-    assert.equal(r1.error, 'not-trusted');
-    assert.equal(store.get().songs[id].chart.text, 'old');
-    // a full-access device's chooser: Show new chart
-    const r2 = await host.receive(trusted, { t: 'act', id: 'q3', fn: 'applyPendingChart', args: [id] });
-    assert.equal(r2.ok, true);
-    assert.equal(r2.ret, true);
-    assert.equal(store.get().songs[id].chart.text, 'new');
-    assert.equal((await host.receive(trusted, { t: 'act', id: 'q4', fn: 'applyPendingChart', args: [id] })).error,
-      'invalid', 'nothing held any more');
-    // the Mac's chip
-    await host.receive(charts, { t: 'op', id: 'q5', op: 'setChart', args: [id, chart('again')] });
-    assert.equal(host.applyPendingChart(id), true);
-    assert.equal(store.get().songs[id].chart.text, 'again');
-    assert.equal(host.applyPendingChart(id), false);
-  });
+test('D56: full access asks too; under Perform Lock and the screen lock a confirmed charts-level write goes at '
+  + 'once; D52’s hold is gone (no ctl chartPending, no applyPendingChart, no pendingChart get)', async () => {
+  let screen = false;
+  const { store, host, id, charts, trusted, play } = playingSetup({
+    tierOf: (d) => (d === 'd3' ? 'charts' : 'trusted'), screenLocked: () => screen });
+  store.setChart(id, chart('old'));
+  play(id);
+  let a = await host.receive(trusted, { t: 'op', id: 't1', op: 'setChart', args: [id, chart('ryan')] });
+  assert.equal(a.error, 'need-confirm', 'full access is asked as well');
+  a = await host.receive(trusted, { t: 'op', id: 't2', op: 'setChart', args: [id, chart('ryan')], live: true });
+  assert.equal(a.ok, true);
+  store.set('settings.performLock', true);
+  a = await host.receive(charts, { t: 'op', id: 'k1', op: 'setChart', args: [id, chart('locked')] });
+  assert.equal(a.error, 'need-confirm');
+  a = await host.receive(charts, { t: 'op', id: 'k2', op: 'setChart', args: [id, chart('locked')], live: true });
+  assert.equal(a.ok, true);
+  assert.equal(store.getSong(id).chart.text, 'locked', 'Perform Lock: in place, at once');
+  store.set('settings.performLock', false);
+  screen = true;
+  a = await host.receive(charts, { t: 'op', id: 'k3', op: 'setChart', args: [id, chart('screen')], live: true });
+  assert.equal(a.ok, true);
+  assert.equal(store.getSong(id).chart.text, 'screen', 'the screen lock: the same');
+  screen = false;
+  assert.equal(host.flush()?.chartPending, undefined, 'no chartPending in ctl');
+  assert.equal(typeof host.pendingCharts, 'undefined');
+  assert.equal(typeof host.applyPendingChart, 'undefined');
+  assert.equal((await host.receive(trusted, { t: 'act', id: 'q1', fn: 'applyPendingChart', args: [id] })).error,
+    'invalid');
+  assert.equal((await host.receive(trusted, { t: 'get', id: 'q2', what: 'pendingChart', arg: id })).error,
+    'invalid');
+  // the server's tier notice still arrives (S7-1's); nothing is held, so it changes nothing
+  assert.equal(await host.receive({ device: null }, { t: 'tier', device: 'd3', tier: 'control' }), null);
+});
 
-test('D52: the Mac editing the held song\'s chart wins (the held copy is dropped); a full-access edit is held too',
-  async () => {
-    const { store, host, id, trusted, play } = playingSetup();
-    store.setChart(id, chart('old'));
-    play(id);
-    const a = await host.receive(trusted, { t: 'op', id: 'm1', op: 'setChart', args: [id, chart('remote')] });
-    assert.equal(a.ret.pending, true);
-    store.setChart(id, chart('mac')); // Ryan fixes it on the Mac meanwhile
-    store.flush();
-    assert.deepEqual(host.pendingCharts(), []);
-    play('another');
-    assert.equal(store.get().songs[id].chart.text, 'mac');
-  });
+test('D56: a remote’s chart write tells the Mac with `chart: true`, every time (the "Chart updated by" toast); other '
+  + 'edits keep R6’s once per 30 s', async () => {
+  const { store, host, id, charts, play, edited } = playingSetup({
+    tierOf: (d) => (d === 'd3' ? 'charts' : 'trusted') });
+  play(id);
+  for (const [k, t] of [['e1', 'one'], ['e2', 'two']]) {
+    await host.receive(charts, { t: 'op', id: k, op: 'setChart', args: [id, chart(t)], live: true });
+  }
+  assert.deepEqual(edited.map((e) => [e.songId, e.name, e.chart]), [[id, 'Guest', true], [id, 'Guest', true]]);
+  await host.receive(charts, { t: 'op', id: 'e3', op: 'set', path: `songs.${id}.notes`, value: 'n1' });
+  await host.receive(charts, { t: 'op', id: 'e4', op: 'set', path: `songs.${id}.notes`, value: 'n2' });
+  assert.equal(edited.length, 2, 'notes: within the 30 s of the last toast, no second one');
+  assert.equal(store.getSong(id).chart.text, 'two');
+});
 
-// ---- REVIEW-7 (the reviewer's round7/charts.test.mjs PoCs, and the fixes they check)
 test('REVIEW-7 PoC: the charts level\'s fence on a real store; N7-3: refusals are errors, inherited names no songs',
   async () => {
     const { store, host, id, charts } = playingSetup({ tierOf: (d) => (d === 'd3' ? 'charts' : 'trusted') });
@@ -1196,7 +1229,7 @@ test('REVIEW-7 PoC: the charts level\'s fence on a real store; N7-3: refusals ar
       { ok: true });
     for (const [m, want] of [[{ t: 'act', fn: 'applyPendingChart', args: [id] }, 'not-trusted'],
       [{ t: 'act', fn: 'selectSong', args: [other] }, 'not-trusted'], [{ t: 'get', what: 'packs' }, 'not-trusted'],
-      [{ t: 'get', what: 'baseline' }, 'not-trusted'], [{ t: 'get', what: 'pendingChart', arg: id }, 'ok']]) {
+      [{ t: 'get', what: 'baseline' }, 'not-trusted'], [{ t: 'get', what: 'pendingChart', arg: id }, 'invalid']]) {
       const a = await host.receive(charts, { id: `x${++n}`, ...m });
       assert.equal(a.ok ? 'ok' : a.error, want, JSON.stringify(m));
     }
@@ -1205,106 +1238,6 @@ test('REVIEW-7 PoC: the charts level\'s fence on a real store; N7-3: refusals ar
     assert.equal(store.setChart('hasOwnProperty', c).code, 'no-song'); // the store: own songs only
     assert.equal(store.setChart(id, { text: '' }).code, 'invalid');
   });
-
-test('S7-1: a held chart whose author was removed or made control is dropped, not written (the PoC\'s DEFACED)',
-  async () => {
-    const tiers = { d1: 'trusted', d3: 'charts' };
-    const { store, host, id, out, charts, play } = playingSetup({ tierOf: (d) => tiers[d] ?? null });
-    store.setChart(id, chart('the Mac\'s'));
-    play(id);
-    const a = await host.receive(charts, { t: 'op', id: 'h1', op: 'setChart', args: [id, chart('DEFACED')] });
-    assert.deepEqual(a.ret, { pending: true });
-    delete tiers.d3; // Ryan removes the helper (or the cascade from its approving phone drops it)
-    play('another');
-    assert.equal(store.get().songs[id].chart.text, 'the Mac\'s');
-    const ev = out.filter((m) => m.t === 'ev' && m.type === 'chartPending').map((m) => m.detail);
-    assert.deepEqual(ev.map((d) => d.state), ['held', 'dropped']);
-    assert.equal(ev[1].reason, 'author-gone');
-    // the server's notice drops it at once (no song change needed); Show then has nothing to write
-    tiers.d3 = 'charts';
-    play(id);
-    await host.receive(charts, { t: 'op', id: 'h2', op: 'setChart', args: [id, chart('DEFACED 2')] });
-    tiers.d3 = 'control';
-    await host.receive({ device: null }, { t: 'tier', device: 'd3', tier: 'control' });
-    assert.deepEqual(host.pendingCharts(), []);
-    assert.equal(out.filter((m) => m.t === 'ev' && m.type === 'chartPending').at(-1).detail.reason, 'author-lowered');
-    // Show (the Mac) on a held chart whose author fell meanwhile: dropped, false
-    tiers.d3 = 'charts';
-    await host.receive(charts, { t: 'op', id: 'h3', op: 'setChart', args: [id, chart('DEFACED 3')] });
-    tiers.d3 = 'control';
-    assert.equal(host.applyPendingChart(id), false);
-    assert.equal(store.get().songs[id].chart.text, 'the Mac\'s');
-    // Forget all ({device:null, tier:null}) drops every held chart
-    tiers.d3 = 'charts';
-    await host.receive(charts, { t: 'op', id: 'h4', op: 'setChart', args: [id, chart('x')] });
-    await host.receive({ device: null }, { t: 'tier', device: null, tier: null });
-    assert.deepEqual(host.pendingCharts(), []);
-  });
-
-test('S7-1: under Lock a held chart outlasts its song; it is written at the first song change after the unlock, or by '
-  + 'Show', async () => {
-  const tiers = { d1: 'trusted', d3: 'charts' };
-  const { store, host, id, charts, trusted, play } = playingSetup({ tierOf: (d) => tiers[d] ?? null });
-  const other = Object.keys(store.get().songs).find((x) => x !== id);
-  store.setChart(id, chart('old'));
-  play(id);
-  await host.receive(charts, { t: 'op', id: 'l1', op: 'setChart', args: [id, chart('NEW')] });
-  store.set('settings.performLock', true);
-  // switch-on S5: an edit under Lock is taken too; for the playing song it is held as before (it replaces its own)
-  const locked = await host.receive(charts, { t: 'op', id: 'l2', op: 'setChart', args: [id, chart('NEWER')] });
-  assert.deepEqual(locked.ret, { pending: true });
-  play(other); // the song ends under Lock: kept (the PoC: written while performLock was true)
-  assert.equal(store.get().songs[id].chart.text, 'old');
-  assert.equal(host.pendingCharts()[0].waiting, 'unlock');
-  assert.equal(host.flush()?.chartPending?.waiting ?? host.pendingCharts()[0].waiting, 'unlock');
-  store.set('settings.performLock', false);
-  store.flush();
-  play(other); // the unlock itself is no song change
-  assert.equal(store.get().songs[id].chart.text, 'old');
-  const third = Object.keys(store.get().songs).find((x) => x !== id && x !== other);
-  play(third); // the first song change after the unlock (to a song other than the held one: it would show it)
-  assert.equal(store.get().songs[id].chart.text, 'NEWER');
-  // Show writes it under Lock: a full-access device's chooser
-  play(id);
-  await host.receive(charts, { t: 'op', id: 'l3', op: 'setChart', args: [id, chart('SHOWN')] });
-  store.set('settings.performLock', true);
-  play(other);
-  assert.equal(store.get().songs[id].chart.text, 'NEWER');
-  // S5: under Lock, a chart of a song that is not playing is written at once
-  const w = await host.receive(charts, { t: 'op', id: 'l3b', op: 'setChart', args: [third, chart('NOT PLAYING')] });
-  assert.equal(w.ok, true);
-  assert.equal(store.get().songs[third].chart.text, 'NOT PLAYING');
-  const r = await host.receive(trusted, { t: 'act', id: 'l4', fn: 'applyPendingChart', args: [id] });
-  assert.equal(r.ret, true);
-  assert.equal(store.get().songs[id].chart.text, 'SHOWN');
-  // a full-access author's held chart passes the Lock at the song's end, as its own edits do
-  play(id);
-  await host.receive(trusted, { t: 'op', id: 'l5', op: 'setChart', args: [id, chart('FULL')] });
-  play(other);
-  assert.equal(store.get().songs[id].chart.text, 'FULL');
-});
-
-test('N7-5: a lower level can\'t replace another author\'s held edit (held-by-other); the same or higher can, and '
-  + 'the earlier author is told', async () => {
-  const tiers = { d1: 'trusted', d3: 'charts', d4: 'charts' };
-  const { store, host, id, out, charts, trusted, play } = playingSetup({ tierOf: (d) => tiers[d] ?? null });
-  const guest2 = { device: 'd4', tier: 'charts', name: 'Guest 2', session: 4 };
-  store.setChart(id, chart('old'));
-  play(id);
-  await host.receive(trusted, { t: 'op', id: 'r1', op: 'setChart', args: [id, chart('Ryan')] });
-  const r2 = await host.receive(charts, { t: 'op', id: 'r2', op: 'setChart', args: [id, chart('guest')] });
-  assert.equal(r2.error, 'held-by-other');
-  assert.equal(host.pendingChart(id).value.text, 'Ryan');
-  assert.equal(host.applyPendingChart(id), true);
-  await host.receive(charts, { t: 'op', id: 'r3', op: 'setChart', args: [id, chart('guest')] });
-  await host.receive(charts, { t: 'op', id: 'r4', op: 'setChart', args: [id, chart('guest again')] }); // its own
-  const r5 = await host.receive(guest2, { t: 'op', id: 'r5', op: 'setChart', args: [id, chart('guest 2')] });
-  assert.deepEqual(r5.ret, { pending: true });
-  const rep = out.filter((m) => m.t === 'ev' && m.type === 'chartPending' && m.detail.state === 'replaced');
-  assert.equal(rep.length, 1);
-  assert.deepEqual(rep[0].detail, { songId: id, state: 'replaced', by: 'd3', name: 'Guest', replacedBy: 'd4',
-    replacedByName: 'Guest 2' });
-});
 
 test('N7-6: the charts level spends its own pool, not full access\'s', async () => {
   assert.ok(BUDGET.chartsMsPerSec > 0 && BUDGET.chartsBurstMs <= BUDGET.trustedBurstMs);

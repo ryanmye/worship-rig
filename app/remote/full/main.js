@@ -80,8 +80,19 @@ function onProgress(p) {
     shell.toast(`The Mac took ${p.done} of ${p.total}; it refused ${p.refused}.`, 'warn', { ms: 8000 });
   } else shell.toast(`Done on the Mac: ${p.done} of ${p.total}.`, 'ok', { ms: 4000 });
 }
+/**
+ * D56: is this the song on the Mac's screen now? The ctl's status (the song playing, whose chart Perform shows) or
+ * its song states; before any ctl, no (the Mac still asks back with `need-confirm` if it is).
+ */
+function showing(songId) {
+  const c = controller && controller.ctl;
+  if (!c || typeof songId !== 'string') return false;
+  if (c.status && c.status.songId === songId) return true;
+  return !!c.songs && Object.entries(c.songs)
+    .some(([k, v]) => k.startsWith(`${songId}@`) && v && v.state === 'playing');
+}
 const store = createRemoteStore({ request, tier, onRefuse: refuse, warn: (m) => console.warn(`[remote] ${m}`),
-  controlWrite, onProgress, onChartHeld: (songId) => shell?.chartHeld(songId),
+  controlWrite, onProgress, showing, confirmLive: () => (shell ? shell.confirmLive() : false),
   macLocked: () => (controller.ctl ? !!(controller.ctl.locked || controller.ctl.screenLocked) : null) });
 const controller = createRemoteController({ request, tier, store, onRefuse: refuse, meters });
 

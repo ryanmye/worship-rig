@@ -214,20 +214,21 @@ export function chartReview(ctx, songId) {
       return { done: false, error: r.error };
     }
     // D52 page (round 7): the full remote's store answers at once and the Mac later (r.wait, absent on the Mac): the
-    // dialog stays open until the Mac's answer, and a refusal (invalid / too-large / failed / held-by-other) is shown
-    // here with the text still there; a held chart has its own message on the page, not "Chart saved."
+    // dialog stays open until the Mac's answer, and a refusal (invalid / too-large / failed) is shown here with the
+    // text still there. D56: a Cancel at "Update it live?" keeps the dialog and its text, with nothing to say
     if (r.wait && typeof r.wait.then === 'function') {
       return { done: false, wait: r.wait.then((a) => {
-        if (a && a.ok) return finish(s, !!a.held);
+        if (a && a.ok) return finish(s);
+        if (a && a.cancelled) return { done: false, cancelled: true };
         const msg = (a && a.error) || 'The chart was not saved.';
         showError(msg);
         return { done: false, error: msg };
       }) };
     }
-    return finish(s, false);
+    return finish(s);
   }
-  /** The rest of a save once the chart is the song's: the ticked offers, and the toast (not for a held chart). */
-  function finish(s, held) {
+  /** The rest of a save once the chart is the song's: the ticked offers, and the toast. */
+  function finish(s) {
     const ticked = offerBoxes.filter((x) => x.box.checked).map((x) => x.offer);
     const writes = offerWrites(ticked, s);
     const t = tempoIn && tempoIn.value.trim() ? Math.round(Number(tempoIn.value)) : null;
@@ -235,7 +236,6 @@ export function chartReview(ctx, songId) {
     for (const [p, v] of writes) store.set(`songs.${songId}.${p}`, v);
     // skeptic UI6-U7b F4: a trial song (Song bank Try it, D17) is never saved; Back drops the chart, Keep it keeps it.
     // UI6-U7b O3: unless that bank song is already in the library: Keep it then plays the library copy as it is
-    if (held) return { done: true };
     ctx.toast?.(!isTrialId(songId) ? 'Chart saved.' : trialKeepsLibraryCopy(ctx, songId)
       ? 'Chart set for this try only: this song is already in your library, and Keep it plays your copy as it is.'
       : 'Chart set for this try. Keep it to save it with the song.', 'ok', { ms: isTrialId(songId) ? 5000 : 2500 });

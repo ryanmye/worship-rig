@@ -196,8 +196,11 @@ test('D52: tiers in rank order; the charts level writes charts and notes only, u
     { t: 'op', op: 'set', path: 'songs.song_a1.chart', value: null },
     { t: 'op', op: 'set', path: 'songs.factory:way-maker.notes', value: 'x' },
     { t: 'op', op: 'setChart', args: ['song_a1', { text: 'x' }] },
-    { t: 'op', op: 'chartHistory', args: ['song_a1', 'undo'] },
-    { t: 'op', op: 'notesHistory', args: ['song_a1', 'restore', 2] },
+    { t: 'op', op: 'chartHistory', args: ['song_a1', 'undo', 'v1'] },
+    { t: 'op', op: 'notesHistory', args: ['song_a1', 'restore', 'v2'] },
+    // D56: a chart write the page confirmed for the song on the Mac's screen: the flag is remote-host's to read
+    { t: 'op', op: 'setChart', args: ['song_a1', { text: 'x' }], live: true },
+    { t: 'op', op: 'set', path: 'songs.song_a1.chart', value: null, live: true },
   ];
   const no = [
     { t: 'op', op: 'set', path: 'songs.song_a1.name', value: 'x' },
@@ -221,14 +224,15 @@ test('D52: tiers in rank order; the charts level writes charts and notes only, u
     assert.equal(tierError('charts', m, { locked: true }), 'not-trusted', JSON.stringify(m));
   }
   assert.equal(tierError('charts', { t: 'act', fn: 'go' }), 'not-trusted');
+  // D56: D52's chooser act is gone (trusted passes the gate as any act, and remote-host has no such action)
   assert.equal(tierError('charts', { t: 'act', fn: 'applyPendingChart', args: ['s'] }), 'not-trusted');
-  assert.equal(tierError('trusted', { t: 'act', fn: 'applyPendingChart', args: ['s'] }), null);
+  assert.ok(!('applyPendingChart' in ACTIONS));
   assert.equal(tierError('charts', { t: 'act', fn: 'panic' }, { locked: true }), null);
   assert.equal(tierError('charts', { t: 'cmd', cmd: 'nextSong' }), null);
   assert.equal(tierError('charts', { t: 'cmd', cmd: 'nextSong' }, { locked: true }), 'locked');
   assert.equal(tierError('charts', { t: 'cmd', cmd: 'panic' }, { locked: true }), null);
-  assert.equal(tierError('charts', { t: 'get', what: 'pendingChart', arg: 's' }), null);
-  assert.equal(tierError('control', { t: 'get', what: 'pendingChart', arg: 's' }), 'not-trusted');
+  // D56: D52's peek of a held chart is gone: an unknown get at every tier (remote_v2.cpp: the same)
+  for (const tier of TIERS) assert.equal(tierError(tier, { t: 'get', what: 'pendingChart', arg: 's' }), 'invalid');
   assert.equal(tierError('charts', { t: 'get', what: 'packs' }), 'not-trusted');
   assert.equal(tierError('charts', { t: 'get', what: 'baseline' }), 'not-trusted');
   // allow / deny / newCode are the native server's: never a remote-host message at any tier

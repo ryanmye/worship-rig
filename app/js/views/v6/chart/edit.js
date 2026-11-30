@@ -203,7 +203,21 @@ export function openChartEditor(ctx, songId, o) {
       }, REMOVE_CONFIRM_MS);
       return;
     }
-    store.setChart(songId, null);
+    const r = store.setChart(songId, null);
+    // D56: on the full remote the Mac answers later (r.wait); a Cancel at "Update it live?" keeps the dialog
+    if (r && r.wait && typeof r.wait.then === 'function') {
+      removeBtn.disabled = true;
+      r.wait.then((a) => {
+        removeBtn.disabled = false;
+        removeArmed = false;
+        setText(removeBtn, 'Remove chart');
+        if (a && a.ok) {
+          ctx.toast?.('Chart removed.', 'ok', { ms: 2500 });
+          close();
+        } else if (a && !a.cancelled && a.error) rv.showError(a.error);
+      });
+      return;
+    }
     ctx.toast?.('Chart removed.', 'ok', { ms: 2500 });
     close();
   }

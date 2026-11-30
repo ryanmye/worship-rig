@@ -78,6 +78,14 @@ const tid = (id) => `[data-testid="${id}"]`;
 const text = (id, p = page) => p.textContent(tid(id));
 const curName = () => mac.store.currentSong().name;
 const curId = () => mac.store.get().settings.currentSongId;
+/** D56: the page's "Update it live?" for a chart edit of the song on the Mac's screen: its words, then Update. */
+const LIVE_TEXT = 'This song is on the Mac’s screen now. Update it live?';
+async function updateLive(p, answer = 'update') {
+  await until(() => p.locator('[data-testid="rf-live"]').isVisible(), 4000, '“Update it live?” on the phone');
+  assert.equal(await p.textContent('[data-testid="rf-live-text"]'), LIVE_TEXT);
+  await p.click(`[data-testid="rf-live-${answer}"]`);
+  await until(async () => !(await p.locator('[data-testid="rf-live"]').isVisible()), 2000, 'the question goes');
+}
 const select = (p, m) => p.evaluate((m) => window.__remote.layout.select(m), m);
 const viewsUp = (p) => until(() => p.evaluate(() => !!(window.__remote && window.__remote.views)).catch(() => false),
   20000, 'the views'); // (a reload in between: asked again)
@@ -298,11 +306,10 @@ try {
       await sleep(400); // the preview's debounce
       await page.click(tid('v6-ce-save'));
       const id = curId();
-      // D52: the song the Mac is playing keeps its chart; the edit is held until the song ends or the chooser's
-      // "Show new chart" (here the Mac's: host.applyPendingChart)
-      await until(() => mac.host.pendingCharts().some((x) => x.songId === id), 4000, 'the chart held on the Mac');
+      // D56: the song on the Mac's screen: the phone asks first, and nothing is written before Update
+      await until(() => page.locator(tid('rf-live')).isVisible(), 4000, 'asked first');
       assert.ok(!(mac.store.getSong(id).chart && /Amazing/.test(mac.store.getSong(id).chart.text)), 'not written yet');
-      assert.equal(mac.host.applyPendingChart(id), true);
+      await updateLive(page);
       await until(() => mac.store.getSong(id).chart && /Amazing \[C\]grace/.test(mac.store.getSong(id).chart.text),
         4000, 'the chart on the Mac');
       assert.equal(mac.store.getSong(id).chart.name, 'amazing-grace.cho');
@@ -931,8 +938,9 @@ try {
     await until(async () => !(await chartsPage.isDisabled(tid('v6-chart-edit'))), 3000, 'on again');
   });
 
-  await T('D52: a chart edit of the playing song is held: the editor’s phone says it goes after this song; the '
-    + 'full-access phone’s “Show new chart” puts it on the Mac', async () => {
+  await T('D56 (Ryan 2026-11-30): a chart edit of the song on the Mac’s screen asks “Update it live?”: Cancel sends '
+    + 'nothing and keeps the editor’s text; Update writes it on the Mac at once; a write without `live` is refused '
+    + 'need-confirm', async () => {
     const id = curId();
     const before = JSON.stringify(mac.store.getSong(id).chart ?? null);
     await select(chartsPage, 'chart');
@@ -942,27 +950,31 @@ try {
     await chartsPage.fill(tid('v6-ce-text'), '{title: Guest fix}\n[G]Fixed by the guest');
     await sleep(400);
     await chartsPage.click(tid('v6-ce-save'));
-    await until(() => mac.host.pendingCharts().some((x) => x.songId === id && x.by === chartsDevice), 4000, 'held');
-    assert.equal(JSON.stringify(mac.store.getSong(id).chart ?? null), before, 'the Mac keeps its chart');
-    await until(() => text('rf-held-text', chartsPage).then((t) => /goes to the Mac’s screen after this song/.test(t)),
-      3000, 'the editor’s phone says so');
-    await until(() => chartsPage.evaluate((id) => JSON.stringify(window.__remote.store.getSong(id).chart ?? null), id)
-      .then((c) => c === before), 3000, 'its optimistic chart dropped for the Mac’s');
-    // the peek (get pendingChart): the editor's phone sees what it sent, read-only
-    await chartsPage.click(tid('rf-held-peek'));
-    await until(() => text('rf-held-peek-text', chartsPage).then((t) => /Fixed by the guest/.test(t || '')), 3000,
-      'the peek on the editor’s phone');
-    // the full-access phone: the held line, its peek and the chooser
-    await until(() => visible(page, tid('rf-held-show')), 3000, 'the held line on the full-access phone');
-    assert.match(await text('rf-held-text'), /updated the chart/);
-    await page.click(tid('rf-held-peek'));
-    await until(() => text('rf-held-peek-text').then((t) => /Fixed by the guest/.test(t || '')), 3000, 'its peek');
-    assert.equal(await text('rf-held-peek'), 'Hide the new chart');
-    await page.click(tid('rf-held-show'));
-    await until(() => /Fixed by the guest/.test((mac.store.getSong(id).chart || {}).text || ''), 4000, 'on the Mac');
-    await until(() => text('rf-held-text', chartsPage).then((t) => /on the Mac’s screen now/.test(t)), 3000,
-      'the editor’s phone is told');
-    await until(async () => !(await visible(page, tid('rf-held'))), 3000, 'the line goes');
+    await updateLive(chartsPage, 'cancel');
+    await sleep(300);
+    assert.equal(JSON.stringify(mac.store.getSong(id).chart ?? null), before, 'Cancel: nothing written');
+    assert.equal(await visible(chartsPage, tid('v6-ce-text')), true, 'the editor stays open');
+    assert.match(await chartsPage.inputValue(tid('v6-ce-text')), /Fixed by the guest/, 'with the text');
+    assert.equal(await chartsPage.isDisabled(tid('v6-ce-save')), false, 'Save works again');
+    assert.equal((await chartsPage.textContent(tid('chart-error')).catch(() => '')) || '', '', 'nothing to say');
+    await chartsPage.click(tid('v6-ce-save'));
+    await updateLive(chartsPage);
+    await until(() => /Fixed by the guest/.test((mac.store.getSong(id).chart || {}).text || ''), 4000,
+      'on the Mac at once (no hold, no chooser)');
+    await until(async () => !(await visible(chartsPage, tid('v6-ce-text'))), 3000, 'saved: the editor closes');
+    assert.equal(mac.store.getSong(id).chartHistory.list.at(-1).dev, chartsDevice, 'the guest’s version');
+    // the race: a write that says nothing of the question (the song came on screen after the page checked)
+    const ack = await chartsPage.evaluate((i) => window.__remote.transport.request({ t: 'op', op: 'setChart',
+      args: [i, { text: '[C]Unasked', format: 'chordpro' }] }), id);
+    assert.equal(ack.ok, false);
+    assert.equal(ack.error, 'need-confirm');
+    assert.deepEqual(ack.ret, { needConfirm: true, songId: id });
+    assert.match(mac.store.getSong(id).chart.text, /Fixed by the guest/, 'nothing written');
+    // notes are never asked about
+    await chartsPage.evaluate((i) => window.__remote.store.set(`songs.${i}.notes`, 'Never asked'), id);
+    await chartsPage.evaluate(() => window.__remote.store.flushOut());
+    await until(() => mac.store.getSong(id).notes === 'Never asked', 3000, 'the notes at once');
+    assert.equal(await chartsPage.locator(tid('rf-live')).isVisible(), false);
   });
 
   await T('D52: a full-access phone approves a second phone: the request card with three picks, “Charts & notes '
@@ -1047,7 +1059,6 @@ try {
     await second.context().close();
   });
 
-  // d4f66dc (REVIEW-7 N7-5 / S7-1): a lower level can't replace a held edit; a held edit goes with its author
   const editChart = async (p, body) => {
     await select(p, 'chart');
     await p.evaluate(() => window.__remote.views.chart.openEdit());
@@ -1056,24 +1067,6 @@ try {
     await sleep(400); // the preview's debounce
     await p.click(tid('v6-ce-save'));
   };
-  await T('D52 round 7: a held edit from full access is not replaced by Charts & notes: held-by-other, the editor '
-    + 'stays open and says why', async () => {
-    const id = curId();
-    const trustedId = await page.evaluate(() => window.__remote.transport.device);
-    await editChart(page, '{title: Ryan}\n[G]From the full-access phone');
-    await until(() => mac.host.pendingCharts().some((x) => x.songId === id && x.by === trustedId), 4000, 'held');
-    await until(async () => !(await visible(page, tid('v6-ce-text'))), 3000, 'held: the editor closes');
-    await editChart(chartsPage, '{title: Guest}\n[G]From the guest');
-    await until(() => text('chart-error', chartsPage).then((t) => /someone with more access already has a change /
-      .test(t || '')), 4000, 'held-by-other, said in the editor');
-    assert.equal(await visible(chartsPage, tid('v6-ce-text')), true, 'the editor stays open');
-    assert.match(await chartsPage.inputValue(tid('v6-ce-text')), /From the guest/, 'with the text');
-    assert.equal(mac.host.pendingCharts().find((x) => x.songId === id).by, trustedId, 'the held edit is Ryan’s');
-    await chartsPage.click(tid('v6-ce-cancel'));
-    assert.equal(mac.host.applyPendingChart(id), true);
-    await until(() => /From the full-access phone/.test((mac.store.getSong(id).chart || {}).text || ''), 3000,
-      'on the Mac');
-  });
 
   // ======================================================================== D55: chart history (Ryan 2026-11-29)
   const histTexts = (id) => (mac.store.getSong(id).chartHistory?.list || [])
@@ -1086,8 +1079,7 @@ try {
     };
     const name = await nameOf(chartsPage);
     await editChart(chartsPage, '{title: Helper fix}\n[G]Fixed by the helper');
-    await until(() => mac.host.pendingCharts().some((x) => x.songId === id), 4000, 'held (the playing song)');
-    assert.equal(mac.host.applyPendingChart(id), true);
+    await updateLive(chartsPage); // D56: the song on screen
     await until(() => /Fixed by the helper/.test(mac.store.getSong(id).chart?.text || ''), 3000, 'on the Mac');
     const h = mac.store.getSong(id).chartHistory;
     assert.equal(h.list.at(-1).by, name, 'the version is the helper’s');
@@ -1103,7 +1095,7 @@ try {
   });
 
   await T('D55: a full-access phone restores an old version under the Mac’s Lock (History › a version › Restore): a '
-    + 'new version, its name; held on the playing song as any chart write', async () => {
+    + 'new version, its name; the song on screen asks first (D56), as any chart write', async () => {
     const id = curId();
     await select(page, 'chart');
     await until(() => visible(page, tid('v6-chart-history')), 3000, 'History');
@@ -1116,8 +1108,7 @@ try {
       await page.click(tid('chart-hist-v-0'));
       assert.equal(await text('chart-hist-preview'), want ?? '(no chart in this version)', 'the preview');
       await page.click(tid('chart-hist-restore'));
-      await until(() => mac.host.pendingCharts().some((x) => x.songId === id), 4000, 'held');
-      assert.equal(mac.host.applyPendingChart(id), true);
+      await updateLive(page);
       await until(() => histTexts(id).length === n0 + 1, 3000, 'a new version');
       assert.equal(mac.store.getSong(id).chart?.text ?? null, want, 'the old version, back');
       const dev = await page.evaluate(() => window.__remote.transport.device);
@@ -1131,7 +1122,8 @@ try {
 
   // D55 review S9: the Mac's gate takes these under Lock since 591d79c, so a `locked` here is a failure, not a SKIP
   await T('D55 (Ryan 2026-11-29): a Charts & notes phone under the Mac’s Lock: its chart editor, Save and History stay '
-    + 'on; the playing song’s chart is held; another song’s chart, the notes and a history step are written at once',
+    + 'on; the song on screen asks, then is written at once (D56); another song’s chart, the notes and a history step '
+    + 'are written at once',
   async () => {
     const id = curId();
     const other = mac.store.get().songOrder.find((x) => x !== id);
@@ -1143,8 +1135,7 @@ try {
       await select(chartsPage, 'chart');
       assert.equal(await chartsPage.isDisabled(tid('v6-chart-edit')), false, 'Edit chart stays on');
       await editChart(chartsPage, '{title: Under Lock}\n[G]Saved under Lock');
-      await until(() => mac.host.pendingCharts().some((x) => x.songId === id), 4000, 'held (never `locked`)');
-      assert.equal(mac.host.applyPendingChart(id), true);
+      await updateLive(chartsPage); // never `locked`
       await until(() => /Saved under Lock/.test(mac.store.getSong(id).chart?.text || ''), 3000, 'on the Mac');
       // a song that is not playing: written at once, under Lock
       const r = await chartsPage.evaluate(async (o) => {
@@ -1152,7 +1143,7 @@ try {
         return x && x.wait ? x.wait : x;
       }, other);
       assert.equal(r.ok, true, JSON.stringify(r));
-      assert.equal(!!r.held, false, 'not held: that song is not playing');
+      assert.equal(await chartsPage.locator(tid('rf-live')).isVisible(), false, 'not on screen: not asked');
       await until(() => /Other song under Lock/.test(mac.store.getSong(other).chart?.text || ''), 3000,
         'the other song’s chart on the Mac');
       // the notes: at once (never held, Ryan 2026-11-30)
@@ -1176,20 +1167,14 @@ try {
     }
   });
 
-  await T('D52 round 7: Remove the author while its chart is held: discarded, and the full-access phone says so',
+  await T('D56: nothing waits on the Mac for a device: Remove of the Charts & notes phone leaves the chart as it is',
     async () => {
       const id = curId();
-      await editChart(chartsPage, '{title: Guest again}\n[G]Held, then removed');
-      await until(() => mac.host.pendingCharts().some((x) => x.songId === id && x.by === chartsDevice), 4000,
-        'held');
-      await until(() => visible(page, tid('rf-held-show')), 3000, 'the chooser on the full-access phone');
       const before = JSON.stringify(mac.store.getSong(id).chart);
       mac.send(`remove ${chartsDevice}`);
-      await until(() => text('rf-held-text').then((t) => /waiting chart for .* was discarded: that device was removed/
-        .test(t || '')), 4000, 'discarded, and why');
-      assert.equal(mac.host.pendingCharts().length, 0);
+      await until(async () => !(await mac.info()).devices.some((d) => d.id === chartsDevice), 4000, 'removed');
       await sleep(300);
-      assert.equal(JSON.stringify(mac.store.getSong(id).chart), before, 'never written');
+      assert.equal(JSON.stringify(mac.store.getSong(id).chart), before, 'nothing written for it later');
     });
 
   await T('D52: “Pairing code” on the full-access phone: a new code and its link; the Mac’s code is that one',

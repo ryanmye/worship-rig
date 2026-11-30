@@ -300,9 +300,7 @@ export const ACTIONS = Object.freeze({
   'scenes.adjust': { args: ['str', 'any'] },
   'scenes.take': { args: ['str', 'any'] },
   revert: { args: [] },
-  // D52: the chooser's "Show new chart": write the held chart of the playing song now (full access only; the
-  // charts level never sends act)
-  applyPendingChart: { args: ['id'], ret: 'bool' },
+  // D56: D52's `applyPendingChart` (the chooser's "Show new chart") is gone with the hold: nothing waits to be shown
 });
 
 const RET_ID_RE = /^[A-Za-z0-9_:#.-]{1,96}$/;
@@ -377,9 +375,9 @@ export function checkArgs(row, args) {
  */
 export const GETS_BY_TIER = Object.freeze({
   control: Object.freeze(['snapshot']),
-  // D52: the held copy of the playing song's chart (remote-host's pending chart), for the Mac chip's peek on a remote
-  charts: Object.freeze(['snapshot', 'pendingChart']),
-  trusted: Object.freeze(['snapshot', 'packs', 'bankSong', 'baseline', 'pendingChart']), // S2-3: the Revert song
+  // D56: D52's `pendingChart` (the held chart's peek) is gone with the hold (remote_v2.cpp gate: the same)
+  charts: Object.freeze(['snapshot']),
+  trusted: Object.freeze(['snapshot', 'packs', 'bankSong', 'baseline']), // S2-3: the Revert song
 });
 /** Every `get` there is (the trusted list). */
 export const GETS = GETS_BY_TIER.trusted;

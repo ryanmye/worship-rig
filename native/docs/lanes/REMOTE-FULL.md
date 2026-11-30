@@ -1018,19 +1018,20 @@ Review: `native/docs/reviews/remote-views-skeptic.md` (B1–B2, S1–S8, N1–N1
 
 The use case: someone joins mid-service to fix a chord chart, and Ryan never leaves Perform. Ryan decided three things
 (DECISIONS D52). There is a third access level. Ryan's own full-access phone may approve requests and show the pairing
-code, which deliberately changes D49's "only the Mac raises trust". A chart edit for the song that is playing waits,
-and a chooser can show it at once. The protocol and core are on lane-charts-tier. The UI lane builds the screens from
-this section.
+code, which deliberately changes D49's "only the Mac raises trust". A chart edit for the song that is playing waited,
+and a chooser could show it at once; D56 (2026-11-30) replaced that: the editor's page asks "Update it live?" and the
+Mac writes it at once. The protocol and core are on lane-charts-tier. The UI lane builds the screens from this
+section.
 
 ### Tiers
 
 - `control` (Control): D34's page commands (`cmd`), `get snapshot`, `trust`, `sub`. Under Perform Lock or the
   screen lock, PANIC only.
 - `charts` (Charts & notes): Control, plus `op set songs.<id>.chart`, `op set songs.<id>.notes` (both written
-  whole), `op setChart` and `get pendingChart`. Under Perform Lock or the screen lock it still saves chart and notes
-  edits (Ryan 2026-11-29, switch-on S5: a helper fixes a chart mid-service). Every other op of it is refused there,
-  and its commands are PANIC-only, as Control's. A held chart of the playing song still waits for Show or the song
-  change (below).
+  whole), `op setChart` and the D55 history steps (`op chartHistory` / `op notesHistory`). Under Perform Lock or the
+  screen lock it still saves chart and notes edits (Ryan 2026-11-29, switch-on S5: a helper fixes a chart
+  mid-service). Every other op of it is refused there, and its commands are PANIC-only, as Control's. A chart edit
+  of the song on the Mac's screen is asked about on the page and written at once (D56, below).
 - `trusted` (Full access): everything (§4.3, §4.4), plus answering requests and New code, also under Lock.
 - The rank order is control < charts < trusted. The gates are the C++ `remote_v2` `gate` / `chartsOp` and
   remote-ops.js `tierError` / `chartsOp`, which share one case table (a node test reads the ctest's paths).
@@ -1136,9 +1137,9 @@ this section.
     the approver lowering itself, or its idle or 24 h drop (review 7 S7-2) drops every device it allowed to control.
     "My phone was stolen, Remove it" undoes everything it did.
   - **The switch revokes.** "Phones can approve" off ends every phone admission at once (review 7 S7-2).
-  - **Held charts follow their author.** A held chart is written only while its author is still at the charts level
-    or above, and is dropped the moment it falls (review 7 S7-1). A Remove therefore also takes the author's held
-    edit.
+  - **Nothing is held for an author** (D56). Every chart write runs when it arrives, at the tier the device has then
+    (tierOf), so a Remove ends a device's writes at once. Review 7 S7-1's "held charts follow their author" needs no
+    rule any more.
   - **4 decisions an hour** per approver (`approvalsPerHour`). Wrong picks and Not now count too.
   - **Never above itself, never itself.** The charts level can't approve at all.
   - **The Mac sees every approval** (toast and row), and its switch turns phone approval off at once.
@@ -1153,53 +1154,38 @@ this section.
   options are a lower cap, phones approving charts only, or the switch off by default. That is Ryan's call; the
   current state is "default on", per Ryan.
 
-### Chart edits on the playing song
+### Chart edits on the song on the Mac's screen (D56, 2026-11-30; D52's hold, retired)
+
+Ryan: "when updating a song while the song is showing, show a are you sure prompt then edit in place", "remote
+control user sees confirm prompt", and "this is just to prevent misclicks". The prompt is a misclick guard, not a
+security or permission step: no approval on the Mac, no new restriction.
 
 - The page sends a chart edit on Done, not per keystroke. That is UI; the protocol carries whole charts.
-- **Holding.** remote-host holds a remote's chart write (`setChart`, or `set songs.<id>.chart`) when that song is the
-  one the Mac is playing (`controller.songState(id).state === 'playing'`). This applies at any tier; notes are never
-  held.
-  - The ack is `{"ok":true,"ret":{"pending":true}}`.
-  - The store keeps the real chart, so the Mac keeps showing its chart, and no patch goes out. The page must drop its
-    optimistic chart for the Mac's and show "Waiting for this song to end".
-  - A chart the store would refuse (`chartError`) is refused now (`invalid`), not held to fail later.
-  - A newer edit by the same author replaces the held one. Another author replaces it only from the same level or
-    higher; the earlier author hears ev `replaced` with `replacedBy` / `replacedByName`. A lower level gets
-    `held-by-other` (review 7 N7-5: Ryan's own phone's held edit can't be silently overwritten by a guest).
-- **ctl.** `chartPending` is `{"songId","by","name","waiting":"song"|"unlock"}` or null. Events are
-  `{"t":"ev","type":"chartPending","detail":{"songId","state","by","name",…}}`, with these states:
-  - `held`;
-  - `applied`;
-  - `replaced` (`replacedBy`, `replacedByName`);
-  - `dropped` (`reason`: `author-gone`, `author-lowered` or `mac-edit`);
-  - `failed` (`reason`: the store's code).
-- **The peek.** `{"t":"get","what":"pendingChart","arg":"<songId>"}` (charts and trusted) returns
-  `{"songId","by","name","chart"}` or null.
-- **Applying.** On the next song change (any controller song or status event once the song no longer plays), the held
-  chart is written, tagged with its author, and ev `applied` is sent. A store refusal sends `failed`.
-  - The author must still be at the charts level or above, then and on Show. Otherwise the held copy is dropped
-    (review 7 S7-1).
-  - **Under Lock** (Perform Lock or the screen lock), a charts edit is taken (S5): written at once for a song that is
-    not playing, held for the playing one. A non-full author's chart whose song ends is kept (`waiting:
-    "unlock"`). It is written by Show, or at the first song change after the unlock (to a song other than its own).
-    A full-access author's held chart passes the Lock, as its own edits do.
-- **The chooser** (Ryan's clarification: "we can wait, then choose to move there after pressing it on chooser"). The
-  Mac's chip "Chart updated" offers "Show new chart" / "Keep current until the song ends", and so does the full-access
-  remote's equivalent.
-  - Show is `host.applyPendingChart(songId)` on the Mac (remote-mac / the chip), or `{"t":"act","fn":
-    "applyPendingChart","args":["<songId>"]}` from a full-access device. That act returns `true`; `false` when the
-    author fell meanwhile (the copy is dropped); `invalid` when nothing is held.
-  - The charts-level device that made the edit can't send it (no `act`).
-  - Keep is the default and needs no message.
-  - `APPLY_NOW_FROM_REMOTE` in remote-host turns the remote's Show off if Ryan ever wants that.
-- **A Mac edit wins.** If the Mac edits that song's chart while one is held, the held copy is dropped (ev `dropped`).
-  Otherwise the song's end would overwrite Ryan's own fix.
-- **Memory only (my call).** The held copy lives in remote-host and is lost when the Mac page goes, for example on a
-  restart or Full remote off. Keeping it under `meta` would put a guest's unconfirmed draft into the library, the
-  backups and every remote's snapshot, and a restart mid-song is rare. The chip says the copy is held, and Show writes
-  it at once.
-- Mac side: `createRemoteHost({onChartPending})` gets `{songId, state, by, name, reason?, replacedBy?, pending}`.
-  `host.pendingCharts()` (each entry with `waiting`) and `host.pendingChart(id)` serve the chip's peek.
+- **The page asks.** For a chart write (setChart, `set songs.<id>.chart`, or a chart history step, D55) to the song
+  the Mac shows now (ctl `status.songId`, or a ctl song state `playing`), the full page (charts or trusted) shows
+  "This song is on the Mac’s screen now. Update it live?" with **Update** and **Cancel**. Update sends the write
+  with `"live": true`. Cancel sends nothing, and the editor keeps its text (r.wait `{ok:false, cancelled:true}`).
+  - Notes and notes history steps never ask (Ryan's earlier answer: notes are never held).
+  - Another song never asks.
+  - Edits made on the Mac itself never ask.
+- **The Mac writes at once.** remote-host writes a chart write that carries `live: true` at once, at any tier, also
+  under Perform Lock and the screen lock (the charts tier passes the gate there since D52/S5). The Mac's screen
+  updates in place. Its toast says "Chart updated by <device>" (remote-mac's onEdited, `chart: true`), every time.
+  There is no chip and no chooser.
+- **The race.** The song on the Mac's screen is decided when the op runs. If it is that song and the op lacks
+  `live: true` (the song changed after the page checked), the Mac refuses it and writes nothing:
+  `{"t":"ack","ok":false,"error":"need-confirm","ret":{"needConfirm":true,"songId":"<id>"}}`. The page then asks
+  and, on Update, sends the write again with the flag. On Cancel it puts the Mac's chart back in its mirror. `live`
+  must be the JSON `true`.
+- **The gate.** The native server's gate (remote_v2 `gate` / `chartsOp`) doesn't read `live`. It passes the field
+  through in the message it gives the page (`Message::json`), and remote-ops `tierError` does the same. Neither can
+  know the Mac's screen, so the check is remote-host's alone.
+- **Retired with the hold:** remote-host's held charts (`holdChart`, `applyPending`, `checkPending`,
+  `pendingCharts()` / `pendingChart()` / `applyPendingChart()`, `onChartPending`, `APPLY_NOW_FROM_REMOTE`,
+  `PENDING_CHART_MAX_CHARS`), ctl `chartPending`, ev `chartPending`, `act applyPendingChart`, and `get
+  pendingChart`. The last two are unknown now: `invalid`, in remote-ops and remote_v2 alike. Also retired: the
+  error `held-by-other`, the Mac's "Chart updated" chip, the page's held line (`rf-held*`), and remote-store's
+  `onChartHeld`. Nothing of the hold is kept: no write waits for a reason that is not live.
 - **setChart errors** (review 7 N7-3). `setChart`'s ret kind is `result`. A refusal is an error ack: `invalid` (no
   such song, an inherited name, an empty or bad chart), `too-large` (the restore cap) or `failed`. A success is
   `ret {ok:true}`. store.setChart checks own songs only and returns `code`.
@@ -1222,8 +1208,8 @@ this section.
   - Ask for "Charts & notes" or "Full access".
   - The charts level's views: chart view and edit, import with setChart only, notes; everything else read-only.
   - A full-access phone's request cards (three picks, Not now) and New code with its QR.
-  - Chart edits on Done; the held-chart line and the chooser.
-- **The Mac's chip.** Draw it in Perform from `onChartPending`, with the chooser.
+  - Chart edits on Done; D56's "Update it live?" for the song on the Mac's screen (built: shell `confirmLive`).
+- **The Mac's chip** (D52) is gone with the hold (D56); the toast says "Chart updated by <device>".
 
 ### Tests
 
@@ -1238,7 +1224,7 @@ this section.
     page's tier notices).
 - Node:
   - `remote-ops.test.mjs` "D52: tiers in rank order…".
-  - `remote-host.test.mjs`, four D52 cases: the charts level, holding and applying, Show from the Mac and a
-    full-access device but never the charts device, and a Mac edit winning.
-  - Five review-7 cases: the PoC's fence table with N7-3's errors, a fallen author's held chart dropped (by tierOf,
-    by the server's notice, on Show, on Forget all), the Lock rule, N7-5 and the charts pool.
+  - `remote-host.test.mjs`: the charts level; D56's three cases (need-confirm without `live`, at once with it, notes
+    never; full access too, both Locks, the hold retired; the "Chart updated by" toast every time); the PoC's fence
+    table with N7-3's errors and the charts pool. The held-chart cases (Show, a Mac edit winning, S7-1, N7-5) went
+    with the hold.

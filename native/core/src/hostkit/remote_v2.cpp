@@ -260,8 +260,9 @@ std::optional<std::string> gate(Tier tier, const Message &m, bool locked) {
     case Kind::Act:
       if (tier == Tier::Trusted) return std::nullopt;
       // D52: the charts level writes charts and notes only. Ryan 2026-11-29 (switch-on S5): also under Perform Lock
-      // and the screen lock (a helper fixes a chart mid-service); every other op of it stays refused, and a held chart
-      // of the playing song still waits for Show or the song change (remote-host)
+      // and the screen lock (a helper fixes a chart mid-service); every other op of it stays refused. D56: a chart
+      // write to the song on the Mac's screen carries `live: true` (the page asked first); remote-host checks that,
+      // this gate passes the field through untouched (Message::json)
       if (tier == Tier::Charts && chartsOp(m)) return std::nullopt;
       return std::string("not-trusted");
     case Kind::Cmd:
@@ -275,9 +276,7 @@ std::optional<std::string> gate(Tier tier, const Message &m, bool locked) {
     case Kind::Get:  // busv2-review B1 / Q2: the Song bank list and previews are trusted-only (REMOTE-FULL §3.4);
                      // round 2 S2-3: so is the Revert baseline song
       if (m.what == "snapshot") return std::nullopt;
-      // D52: the held copy of a playing song's chart (remote-host), for the charts level and full access
-      if (m.what == "pendingChart") return tier == Tier::Control ? std::optional<std::string>("not-trusted")
-                                                                 : std::nullopt;
+      // D56: D52's `pendingChart` (a held chart's peek) is gone with the hold: an unknown get, as remote-ops GETS
       if (m.what != "packs" && m.what != "bankSong" && m.what != "baseline") return std::string("invalid");
       if (tier != Tier::Trusted) return std::string("not-trusted");
       return std::nullopt;

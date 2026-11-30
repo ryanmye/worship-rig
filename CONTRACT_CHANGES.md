@@ -13787,3 +13787,74 @@ remote-full (S9). Each was checked to fail with its fix taken out (18 mutations;
 - **S9:** remote-full's Lock case asserts instead of SKIPping. It also writes another song's chart, the notes and a
   history step under Lock, all at once (and checks that the phone's version ids are the Mac's).
 
+## Live chart edit confirm (D56)
+
+Ryan 2026-11-30: a remote's chart edit to the song the Mac shows is asked about on the remote ("are you sure"), then
+written in place: "this is just to prevent misclicks". It supersedes D52's hold of such an edit (DECISIONS D56). The
+hello version is unchanged. One op field is new, and two messages are retired.
+
+- **Protocol.**
+  - **New op field `live`.** A chart write (`op setChart`, `op set songs.<id>.chart`, `op chartHistory`) that the
+    page confirmed carries `"live": true`.
+  - **New refusal `need-confirm`.** The song is the one on the Mac's screen (controller `songState(id).state ===
+    'playing'`, D52's rule) and the op lacks `live: true` (exactly `true`). The Mac answers `{"t":"ack","id":…,
+    "ok":false,"error":"need-confirm","ret":{"needConfirm":true,"songId":"<id>"}}` and writes nothing.
+  - **Not asked.** With the flag, or for any other song, the write runs at once at its tier, also under Perform Lock
+    and the screen lock. Notes (`set songs.<id>.notes`, `op notesHistory`) are never asked about.
+  - **Retired.** `act applyPendingChart` (ACTIONS row gone: `invalid`), `get pendingChart` (remote-ops `GETS_BY_TIER`
+    and remote_v2 `gate`: `invalid` at every tier), ctl `chartPending`, ev `chartPending`, and the ack ret
+    `{pending:true}` and error `held-by-other`.
+- **remote_v2.cpp:**
+  - The gate no longer has a `pendingChart` case. The comment says `live` passes through `Message::json`.
+  - No other C++ change: the gate can't know the Mac's screen, and remote-ops `tierError` reads `live` no more than it
+    does.
+  - ctests: test_remote_v2 "D52 gate" adds the `live` setChart / set cases under Lock (ok), and `pendingChart` is
+    `invalid` at the three tiers. test_remote_v2_server's charts case checks the `pendingChart` ack is `invalid`, and
+    that a `live` setChart reaches the page with `"live":true`. remote-ops.test's shared table has the two `live`
+    cases.
+- **remote-host.js:**
+  - New export `LIVE_FLAG` ('live'). `needConfirm(msg)` replaces `holdChart`.
+  - Gone: `pendingCharts` / `applyPending` / `checkPending` / `dropHeldBy` / `noteMacChartEdits`,
+    `APPLY_NOW_FROM_REMOTE`, `PENDING_CHART_MAX_CHARS`, `o.onChartPending`, and the host's `pendingCharts()`,
+    `pendingChart()` and `applyPendingChart()`.
+  - The server's `{t:'tier', device}` notice is still taken, and needs nothing.
+  - `o.onEdited` gains `chart` (the edit wrote that song's chart). A chart edit is reported every time, not once per
+    30 s.
+- **remote-mac.js:**
+  - The chip is gone: `chartChip`, `peekText`, `PEEK_MAX_CHARS`, and its CSS in styles.css (`.remote-chart-chip`).
+  - The toast is "Chart updated by <device>" for a chart, else "Edited from <device>".
+- **Full remote page:**
+  - remote-store takes `o.showing(songId)` and `o.confirmLive(songId)`, and drops `o.onChartHeld`.
+    - setChart, a chart step and a raw chart set to the shown song ask first, and on Update run with `live: true`.
+      Cancel sends nothing; `wait` resolves `{ok:false, cancelled:true, code:'cancelled', error:''}`.
+    - A `need-confirm` ack asks then: Update sends it again with the flag, Cancel puts the Mac's chart back.
+    - An invalid chart is refused before the question.
+    - History steps' results carry `wait`.
+    - `CHART_REFUSED` drops `held-by-other` and gains `need-confirm`.
+  - shell: `confirmLive()` shows `rf-live` (`rf-live-text` "This song is on the Mac’s screen now. Update it live?",
+    `rf-live-update` Update, `rf-live-cancel` Cancel, Esc = Cancel). It is centred over the chart dialogs (z-index 65:
+    above `.chv-dlg-host` 60, below the header with PANIC at 70). The held line (`rf-held*`, its peek and Show / Keep)
+    is gone. `chartHeld` becomes `confirmLive`.
+  - main.js: `showing` reads ctl `status.songId`, or a ctl song state `playing`.
+- **Views:**
+  - The chart import / editor's save: `{cancelled}` keeps the dialog with its text and says nothing. `finish` loses
+    its `held` branch.
+  - v6 edit's Remove waits for `r.wait` on the remote (Cancel keeps the dialog).
+- **Swift self-test:** `remote-v2-held` becomes `remote-v2-live` (not required): B's setChart without `live` is
+  refused `need-confirm` and the chart is unchanged; with `live: true` it is written. The probe phase is `chart`
+  (`held` and `applyChart` are gone). Unbuilt here until CI mac-check.
+- **Kept:** nothing of the hold. Every reason it had (the song playing, the Lock at the song's end, an author falling
+  meanwhile, a Mac edit racing it) is gone or answered at write time. The tier is read when the op runs, and the Mac
+  writes or refuses at once.
+- **Tests:**
+  - remote-host: 3 D56 cases replace 6 held ones.
+  - full-store-d52: 2 D56 cases (asks / Update / Cancel / raw set; the race) plus the history step's question.
+  - remote-mac: 1 D56 case replaces 2 chip cases.
+  - remote-full: 49/49. "Update it live?" Cancel / Update and the `need-confirm` race end to end, the import, D55 and
+    Lock cases through the question, and Remove of the charts device (it replaces the held-author case).
+  - native-shell: the D56 case through the real shell.
+  - selftest-scripts: the `chart` phase.
+  - Mutation checks: with `needConfirm` off, 2 remote-host cases fail; with the page's question off, 2 full-store
+    cases; with the race handling off, 1; with the toast throttle back, 1.
+- **Numbers:** app/ and the C++ source are +275 / −594 lines against the D55 review fixes' commit.
+

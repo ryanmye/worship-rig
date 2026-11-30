@@ -2516,8 +2516,11 @@ TEST_SUITE("hostkit-remote-d52") {
     CHECK(ackOf(w, "x4").find("\"error\":\"not-trusted\"") != std::string::npos);
     w.send(R"({"t":"allow","id":"x5","device":"d9","check":10})");
     CHECK(ackOf(w, "x5").find("\"error\":\"not-trusted\"") != std::string::npos);
+    // D56: D52's peek is gone (an unknown get); a confirmed chart write reaches the page with its `live` flag
     w.send(R"({"t":"get","id":"g1","what":"pendingChart","arg":"a"})");
-    CHECK(!f.pageWait("\"g1\"").first.empty());
+    CHECK(ackOf(w, "g1").find("\"error\":\"invalid\"") != std::string::npos);
+    w.send(R"({"t":"op","id":"c4","op":"setChart","args":["a",{"text":"G"}],"live":true})");
+    CHECK(f.pageWait("\"c4\"").second.find("\"live\":true") != std::string::npos);
     // Perform Lock: Ryan 2026-11-29 (switch-on S5): charts and notes still go; its commands are PANIC-only
     REQUIRE(f.server.publishState(busState(true)));
     std::this_thread::sleep_for(std::chrono::milliseconds(100));

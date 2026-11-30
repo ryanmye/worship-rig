@@ -16,7 +16,7 @@ import {
   shapeReturn, TIERS, tierRank,
 } from './shared/remote-ops.js';
 import { encodeMeters, cleanSub } from './shared/meter-feed.js';
-import { DEVICE_LOCAL_SETTINGS, chartError, historyTarget } from './store.js';
+import { DEVICE_LOCAL_SETTINGS } from './store.js';
 
 export const PATCH_MIN_MS = 50;
 export const CTL_MIN_MS = 100;
@@ -73,15 +73,14 @@ export const SERIAL_CMDS = Object.freeze(['nextSong', 'prevSong']);
  */
 export const SERIAL_MIN_MS = 40;
 /**
- * D52 (Ryan 2026-11-29: "we can wait, then choose to move there after pressing it on chooser"): a remote's chart edit
- * for the song the Mac is playing is held (not written) until that song ends; the Mac keeps showing its chart, with a
- * "Chart updated" chip whose chooser offers "Show new chart" / "Keep current until the song ends". Show applies it at
- * once: on the Mac (host.applyPendingChart) and from a full-access device (`act applyPendingChart`, trusted only, so
- * never the charts-level device that made the edit). This switch turns the remote's Show off again if Ryan wants.
+ * D56 (Ryan 2026-11-30: "when updating a song while the song is showing, show a are you sure prompt then edit in
+ * place"; "this is just to prevent misclicks"): a remote's chart write (setChart, `set songs.<id>.chart`, a chart
+ * history step) to the song the Mac shows now carries `live: true` once its page asked "Update it live?". Without it
+ * the Mac refuses with `need-confirm` (ret {needConfirm:true, songId}) and writes nothing: the song changed under the
+ * page after it checked. With it the write is made at once, as any other. It replaces D52's hold (the page asks now,
+ * so nothing waits for Show or a song change). Notes are never asked about (Ryan's earlier answer).
  */
-export const APPLY_NOW_FROM_REMOTE = true;
-/** D52: a held chart is at most this big (JSON), as a `set` from a remote may be. */
-export const PENDING_CHART_MAX_CHARS = 400000;
+export const LIVE_FLAG = 'live';
 const ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
 /** REVIEW-7 N7-3: a store refusal's code (store.setChart) → the ack error. */
 // D55 review S2: 'stale', a history step that started from a version no longer shown
@@ -287,10 +286,8 @@ export function mirrorState(state) {
  *   when its message runs: a Make control / Remove at the Mac after the message was queued still counts (busv2-review
  *   S6). null = the device is gone (the message is dropped). Never raises a message above its stamped tier.
  *   Required (round 2 N2-5): createRemoteHost throws without it, so the wiring can't forget it.
- * @param {(e:{device:string, name:string, songId:string}) => void} [o.onEdited] "Edited from" toast (R6)
- * @param {(e:{songId:string, state:'held'|'applied'|'dropped'|'failed', by:string|null, name:string|null,
- *   pending:Array}) => void} [o.onChartPending] D52: a held chart changed (the Mac's "Chart updated — applies after
- *   this song" chip)
+ * @param {(e:{device:string, name:string, songId:string, chart:boolean}) => void} [o.onEdited] "Edited from" toast
+ *   (R6); D56: `chart` when the edit wrote the song's chart (the Mac says "Chart updated by …")
  * @param {string} [o.macVersion]
  * @param {(cb:Function) => void} [o.probe] run `cb` as a new main-thread task soon (default: a MessageChannel
  *   message; tests use their clock): the lag governor's busy-time measurement (round 4 S4-2)
@@ -362,7 +359,6 @@ export function createRemoteHost(o) {
   cleanups.push(store.subscribe((_st, paths) => {
     for (const p of paths) queued.add(p);
     noteEdits(paths);
-    noteMacChartEdits(paths);
     if (!attributing) schedulePatches();
     scheduleCtl();
   }));
@@ -373,17 +369,24 @@ export function createRemoteHost(o) {
   function noteEdits(paths) {
     if (!attributing || !attributing.device) return;
     const ids = new Set();
-    for (const p of paths) if (p.startsWith('songs.')) ids.add(p.split('.')[1]);
+    const charts = new Set(); // D56: the songs whose chart this edit wrote (said every time: a live update)
+    for (const p of paths) {
+      if (!p.startsWith('songs.')) continue;
+      const segs = p.split('.');
+      ids.add(segs[1]);
+      if (segs[2] === 'chart') charts.add(segs[1]);
+    }
     for (const songId of ids) {
       lastEditor.set(songId, { device: attributing.device, name: attributing.name, at: now() });
       const k = `${attributing.device}\u0000${songId}`;
       const t = toasted.get(k);
-      if (t === undefined || now() - t >= EDITED_TOAST_MS) {
+      const chart = charts.has(songId);
+      if (chart || t === undefined || now() - t >= EDITED_TOAST_MS) {
         toasted.set(k, now());
         if (toasted.size > 256) toasted.delete(toasted.keys().next().value);
         if (o.onEdited) {
           try {
-            o.onEdited({ device: attributing.device, name: attributing.name, songId });
+            o.onEdited({ device: attributing.device, name: attributing.name, songId, chart });
           } catch {
             /* a view's toast must not break the op */
           }
@@ -396,191 +399,32 @@ export function createRemoteHost(o) {
     if (lastEditor.delete(songId)) scheduleCtl();
   };
 
-  // ---- D52: held charts (a remote's edit of the playing song's chart waits until that song ends)
-  // songId → {songId, how:'set'|'setChart', value, by, name, tier, at, endedLocked, unlockKey}. In memory only: lost
-  // with the Mac page (a restart, Full remote off); REMOTE-FULL "Charts & notes level and phone approval" says why it
-  // is not kept under meta.
-  // REVIEW-7 S7-1: a held chart is written only while its author is still at the charts level or above (dropped, with
-  // a reason, the moment it is not: Remove, a cascade, Make control, idle); a non-full author's chart whose song ends
-  // under Perform Lock or the screen lock is kept until Show (the Mac or full access) or the first song change after
-  // the unlock. N7-5: another author replaces a held edit only from the same level or higher (the earlier author is
-  // told: ev `replaced`); from a lower one it is refused 'held-by-other'.
-  const pendingCharts = new Map();
-  let applyingPending = false;
-  const playing = (songId) => safe(() => controller.songState(songId), null)?.state === 'playing';
-  const tierNow = (device) => {
-    const t = safe(() => o.tierOf(device));
-    return TIERS.includes(t) ? t : null;
-  };
-  const authorOk = (x) => tierRank(tierNow(x.by)) >= tierRank('charts');
-  /** The song the Mac plays now (the controller's status, else the selection): what "a song change" means. */
-  const songKey = () => (isObj(status) && typeof status.songId === 'string' ? status.songId
-    : store.get().settings.currentSongId);
-  function pendingList() {
-    return [...pendingCharts.values()].map((x) => ({ songId: x.songId, by: x.by, name: x.name, at: x.at,
-      waiting: x.endedLocked ? 'unlock' : 'song' }));
-  }
-  function pendingChanged(songId, state, x, extra = {}) {
-    const detail = { songId, state, by: x ? x.by : null, name: x ? x.name : null, ...extra };
-    publish(JSON.stringify({ t: 'ev', type: 'chartPending', detail }));
-    scheduleCtl();
-    if (o.onChartPending) {
-      try {
-        o.onChartPending({ ...detail, pending: pendingList() });
-      } catch {
-        /* the Mac's chip must not break the host */
-      }
-    }
-  }
-  function dropPending(songId, reason) {
-    const x = pendingCharts.get(songId);
-    if (!x) return;
-    pendingCharts.delete(songId);
-    pendingChanged(songId, 'dropped', x, { reason });
-  }
-  /** S7-1: a device's tier fell (or it is gone): its held charts go. */
-  function dropHeldBy(device, reason) {
-    for (const [songId, x] of [...pendingCharts]) if (x.by === device) dropPending(songId, reason);
-  }
+  // ---- D56: a chart write to the song the Mac shows needs the page's "Update it live?" (`live: true`)
+  /** The song the Mac shows now (Perform's: the one playing, whose chart is on screen). D52's rule, kept. */
+  const showing = (songId) => safe(() => controller.songState(songId), null)?.state === 'playing';
   /**
-   * Write a held chart now (the song changed, or Show). S7-1: only while its author is still at the charts level or
-   * above; else it is dropped. @returns {boolean}
+   * D56: the song a chart write from a remote is for (setChart, `set songs.<id>.chart`, chartHistory), or null for
+   * every other op (notes included: never asked about).
    */
-  function applyPending(songId) {
-    const x = pendingCharts.get(songId);
-    if (!x) return false;
-    if (!authorOk(x)) {
-      dropPending(songId, tierNow(x.by) ? 'author-lowered' : 'author-gone');
-      return false;
-    }
-    pendingCharts.delete(songId);
-    let ok = false;
-    let code = null;
-    applyingPending = true;
-    flushPatches();
-    attributing = { device: x.by, name: x.name, by: x.by, cause: null };
-    try {
-      // D55: the version is theirs (review S4: their name and device id)
-      const by = (fn) => (store.withAuthor ? store.withAuthor({ name: x.name, device: x.by }, fn) : fn());
-      if (x.how === 'set') ok = by(() => store.set(`songs.${songId}.chart`, x.value)) !== false;
-      else {
-        const r = by(() => store.setChart(songId, x.value));
-        ok = !!(r && r.ok);
-        if (!ok && r && typeof r.code === 'string') code = r.code;
-      }
-    } catch {
-      ok = false;
-    }
-    store.flush?.();
-    attributing = null;
-    applyingPending = false;
-    flushPatches({ by: x.by, cause: null });
-    pendingChanged(songId, ok ? 'applied' : 'failed', x, ok ? {} : { reason: code || 'failed' });
-    return ok;
-  }
-  /** On every song / status change: held charts whose song no longer plays are written (S7-1: Lock and authors). */
-  function checkPending() {
-    if (!pendingCharts.size || disposed) return;
-    const locked = macLocked();
-    const key = songKey();
-    for (const [songId, x] of [...pendingCharts]) {
-      if (!authorOk(x)) {
-        dropPending(songId, tierNow(x.by) ? 'author-lowered' : 'author-gone');
-        continue;
-      }
-      if (playing(songId)) continue;
-      if (tierNow(x.by) === 'trusted') { // full access passes the Lock, as its own edits do
-        applyPending(songId);
-        continue;
-      }
-      if (locked) {
-        if (!x.endedLocked) {
-          x.endedLocked = true;
-          x.unlockKey = undefined;
-          scheduleCtl();
-        }
-        continue;
-      }
-      if (!x.endedLocked) {
-        applyPending(songId);
-        continue;
-      }
-      // ended under Lock: the first song change after the unlock writes it
-      if (x.unlockKey === undefined) x.unlockKey = key;
-      else if (key !== x.unlockKey) applyPending(songId);
-    }
-  }
-  /** The Mac's own edit of a song's chart while one is held: the Mac wins, the held copy goes. */
-  function noteMacChartEdits(paths) {
-    if (attributing || applyingPending || !pendingCharts.size) return;
-    for (const p of paths) {
-      const segs = p.split('.');
-      const songId = segs[0] === 'songs' ? segs[1] : null;
-      const whole = p === 'songs' || (songId && (segs.length === 2 || segs[2] === 'chart'));
-      if (songId && whole && pendingCharts.has(songId)) dropPending(songId, 'mac-edit');
-    }
-  }
-  /**
-   * D52: an op that writes a chart for the song the Mac is playing: hold it (ack ok with ret {pending:true}) instead
-   * of running it. null = not such an op (run it as usual).
-   */
-  function holdChart(msg, device, name, tier) {
-    let songId = null;
-    let how = null;
-    let value;
+  function chartWriteSong(msg) {
     if (msg.op === 'set' && typeof msg.path === 'string') {
       const m = /^songs\.([^.]+)\.chart$/.exec(msg.path);
-      if (!m) return null;
-      songId = m[1];
-      how = 'set';
-      value = msg.value;
-    } else if (msg.op === 'setChart') {
-      const a = checkArgs(HELPERS.setChart, msg.args);
-      if (!a.ok) return null;
-      [songId, value] = a.args;
-      how = 'setChart';
-    } else if (msg.op === 'chartHistory') { // D55: an undo / redo / restore is a chart write: held as one (a restore)
-      const a = checkArgs(HELPERS.chartHistory, msg.args);
-      if (!a.ok) return null;
-      const song = hasOwn(store.get().songs, a.args[0]) ? store.getSong(a.args[0]) : null;
-      const h = song && song.chartHistory;
-      // review S2: a step from a version no longer shown is not held: runHelper refuses it ('stale')
-      if (a.args[1] !== 'restore' && !(h && h.list[h.pos] && h.list[h.pos].id === a.args[2])) return null;
-      const t = song ? historyTarget(song, 'chart', a.args[1], a.args[2]) : undefined;
-      if (!t) return null; // nothing to step to: runHelper says so
-      [songId, value] = [a.args[0], t.value];
-      how = 'setChart';
-    } else return null;
-    if (!hasOwn(store.get().songs, songId) || !playing(songId)) return null; // N7-3: own songs only
-    if (how === 'set') {
-      if (setPathError(msg.path) || store.canonicalPath(msg.path) !== msg.path) return null; // runSet refuses it
-      const v = setValueOf(msg.path, value);
-      if (!v.ok) return null;
-      value = v.value;
+      return m ? m[1] : null;
     }
-    // N7-3: a chart the store would refuse is refused now, not held to fail at the song's end
-    if (value !== null && value !== undefined && chartError(value)) return { ok: false, error: 'invalid' };
-    let size = Infinity;
-    try {
-      size = JSON.stringify(value ?? null).length;
-    } catch {
-      /* refused below */
+    if (msg.op === 'setChart' || msg.op === 'chartHistory') {
+      const a = checkArgs(HELPERS[msg.op], msg.args);
+      return a.ok ? a.args[0] : null;
     }
-    if (size > PENDING_CHART_MAX_CHARS) return { ok: false, error: 'too-large' };
-    const old = pendingCharts.get(songId);
-    if (old && old.by !== device) {
-      // N7-5: only an author at the same level or higher replaces another's held edit; the earlier one is told
-      const holder = tierNow(old.by);
-      if (holder && tierRank(tier) < tierRank(holder)) return { ok: false, error: 'held-by-other' };
-    }
-    const x = { songId, how, value: value === undefined ? null : value, by: device, name, tier, at: now(),
-      endedLocked: false, unlockKey: undefined };
-    pendingCharts.set(songId, x);
-    if (old && old.by !== device) {
-      pendingChanged(songId, 'replaced', old, { replacedBy: device, replacedByName: name });
-    }
-    pendingChanged(songId, 'held', x);
-    return { ok: true, ret: { pending: true } };
+    return null;
+  }
+  /**
+   * D56: refuse a chart write to the shown song that the page did not confirm (no `live: true`): it checked before
+   * the song changed under it. Nothing is written; the page asks, then sends it again with the flag. null = go on.
+   */
+  function needConfirm(msg) {
+    const songId = chartWriteSong(msg);
+    if (!songId || !hasOwn(store.get().songs, songId) || !showing(songId) || msg[LIVE_FLAG] === true) return null;
+    return { ok: false, error: 'need-confirm', ret: { needConfirm: true, songId } };
   }
 
   // ---- ctl
@@ -599,7 +443,6 @@ export function createRemoteHost(o) {
   if (typeof controller.onStatus === 'function') {
     const off = controller.onStatus((s) => {
       status = s;
-      checkPending();
       scheduleCtl();
     });
     if (typeof off === 'function') cleanups.push(off);
@@ -629,10 +472,6 @@ export function createRemoteHost(o) {
       screenLocked: !!safe(screenLocked, false),
       baseline: baselineView(b),
       edited: ed ? { songId: cur, device: ed.device, name: ed.name } : null,
-      // D52: the held chart of the playing song (the Mac's chip), or null
-      // (S7-1: `waiting` 'song' | 'unlock': its song ended under Lock, so it waits for a song change after the unlock)
-      chartPending: pendingCharts.size ? (({ songId, by, name, waiting }) => ({ songId, by, name, waiting }))(
-        pendingList()[0]) : null,
       mac: str(o.macVersion, 40),
     };
   }
@@ -671,10 +510,7 @@ export function createRemoteHost(o) {
     }, Math.max(0, CTL_MIN_MS - (now() - lastCtlAt)));
   }
   for (const type of ['scene', 'trial', 'song', 'songSelected', 'song-loading', 'action', 'statechange']) {
-    const fn = () => {
-      checkPending(); // D52: the held chart's song ended: write it
-      scheduleCtl();
-    };
+    const fn = () => scheduleCtl();
     controller.addEventListener?.(type, fn);
     cleanups.push(() => controller.removeEventListener?.(type, fn));
   }
@@ -926,11 +762,7 @@ export function createRemoteHost(o) {
     const a = checkArgs(ACTIONS[name], msg.args);
     if (!a.ok) return { ok: false, error: 'invalid' };
     let fn;
-    if (name === 'applyPendingChart') { // D52: the chooser's "Show new chart" from a full-access device
-      if (!APPLY_NOW_FROM_REMOTE) return { ok: false, error: 'not-allowed' };
-      if (!pendingCharts.has(a.args[0])) return { ok: false, error: 'invalid' }; // nothing held (applied, dropped)
-      fn = () => applyPending(a.args[0]);
-    } else if (name === 'revert') {
+    if (name === 'revert') {
       if (!o.baseline || typeof o.baseline.revert !== 'function') return { ok: false, error: 'failed' };
       fn = () => o.baseline.revert();
     } else if (name.startsWith('scenes.')) {
@@ -977,11 +809,6 @@ export function createRemoteHost(o) {
       if (typeof msg.arg !== 'string' || msg.arg.length > 200) return { ok: false, error: 'invalid' };
       return { ok: true, ret: scrubPaths(jsonRet(safe(() => controller.bankSong(msg.arg)))) };
     }
-    if (msg.what === 'pendingChart') { // D52: charts / trusted (tierError): the held copy, for a remote's peek
-      if (typeof msg.arg !== 'string' || msg.arg.length > 200) return { ok: false, error: 'invalid' };
-      const x = pendingCharts.get(msg.arg);
-      return { ok: true, ret: x ? { songId: x.songId, by: x.by, name: x.name, chart: x.value } : null };
-    }
     if (msg.what === 'baseline') { // round 2 S2-3: trusted only (tierError); the song the ctl's {id, rev} names
       const b = o.baseline ? safe(() => o.baseline.get()) : null;
       const v = baselineView(b);
@@ -1011,14 +838,9 @@ export function createRemoteHost(o) {
     if (!isObj(msg) || !isObj(from)) return null;
     if (from.device === null || from.device === undefined) { // the server itself
       if (msg.t === 'subs') setSubs(msg.meters);
-      else if (msg.t === 'tier' && (typeof msg.device === 'string' || msg.device === null)) {
-        // REVIEW-7 S7-1: the server's notice of a tier change or a device gone (null = every device: Forget all)
-        const fell = msg.tier === null || tierRank(msg.tier) < tierRank('charts');
-        if (fell && msg.device === null) {
-          for (const songId of [...pendingCharts.keys()]) dropPending(songId, 'author-gone');
-        }
-        else if (fell) dropHeldBy(msg.device, msg.tier === null ? 'author-gone' : 'author-lowered');
-      }
+      // REVIEW-7 S7-1's `{t:'tier', device}` notice dropped a fallen author's held chart; D56 holds none (each
+      // message is checked with tierOf when it runs), so the notice is taken and needs nothing here
+      else if (msg.t === 'tier') { /* nothing held to drop (D56) */ }
       else if (msg.t === 'need' && msg.what === 'snapshot') publish(feedFrame(snapshot()));
       else if (msg.t === 'refused' && !refusedWarned) { // round 2 N2-6: the server refused a snap / patch
         refusedWarned = true;
@@ -1087,9 +909,9 @@ export function createRemoteHost(o) {
     let r;
     let later = null; // an action's promise: awaited after this device's attribution ends
     try {
-      // D52: a chart edit for the playing song is held until that song ends
-      const held = msg.t === 'op' ? holdChart(msg, device, name, tier) : null;
-      if (held) r = held;
+      // D56: a chart edit for the song on the Mac's screen is written at once, once the page asked (live: true)
+      const ask = msg.t === 'op' ? needConfirm(msg) : null;
+      if (ask) r = ask;
       else if (msg.t === 'op') { // D55: the chart / notes versions it records are this device's
         const run = () => (msg.op === 'set' ? runSet(msg) : runHelper(msg));
         r = store.withAuthor ? store.withAuthor({ name, device }, run) : run(); // review S4: and its device id
@@ -1152,12 +974,6 @@ export function createRemoteHost(o) {
       flushPatches();
       return flushCtl();
     },
-    /** D52: the held charts (the Mac's chip): [{songId, by, name, at}]. */
-    pendingCharts: () => pendingList(),
-    /** D52: a held chart's text for the chip's peek, or null. @param {string} songId */
-    pendingChart: (songId) => (pendingCharts.has(songId) ? { ...pendingCharts.get(songId) } : null),
-    /** D52: the Mac's "show now": write a held chart at once. @param {string} songId @returns {boolean} */
-    applyPendingChart: (songId) => applyPending(songId),
     /** The last remote writer of a song (R6 "last change from …"), or null. */
     lastEditor: (songId) => lastEditor.get(songId) || null,
     /**

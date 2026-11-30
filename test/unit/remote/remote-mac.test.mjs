@@ -13,7 +13,7 @@ import * as realHost from '../../../app/js/remote-host.js';
 import { loadShell, plain } from '../native-shell/fake-shell.mjs';
 import { tick } from '../../phase1/shell/helpers.mjs';
 import { El } from './mini-dom.mjs';
-import { approvalToast, peekText, revocationToast } from '../../../app/js/remote-mac.js';
+import { approvalToast, revocationToast } from '../../../app/js/remote-mac.js';
 
 const ON = { on: true, v2: true, fullRemote: true, screenLocked: false, devices: [], requests: [], basic: [] };
 
@@ -361,49 +361,28 @@ test('D52: "Allowed by <phone>" toasts when lastApproval.n moves (not for the on
     s.rm.dispose();
   });
 
-test('D52: the "Chart updated" chip: held chart of the playing song, Peek, Keep, Show (applyPendingChart); none '
-  + 'without a host', async () => {
+test('D56: a remote’s chart edit of the song on screen is written in place once its page confirmed (`live`); the '
+  + 'Mac says "Chart updated by <name>"; no chip, no chooser', async () => {
   const s = setup({ info: ON, module: realHost, playing: () => s.store.get().settings.currentSongId });
   await s.rm.ready;
   await s.rm.loaded();
   const id = s.store.get().settings.currentSongId;
   const before = JSON.stringify(s.store.get().songs[id].chart ?? null);
   s.shell.win.__rigShell.remoteTiers('{"d7":"charts"}');
-  v2(s, { device: 'd7', tier: 'charts', name: 'Guest <b>', now: 'charts' }, { t: 'op', id: 'h1', op: 'setChart',
-    args: [id, { text: '[C]Amazing [G]grace', format: 'chordpro' }] });
+  const from = { device: 'd7', tier: 'charts', name: 'Guest <b>', now: 'charts' };
+  v2(s, from, { t: 'op', id: 'h1', op: 'setChart', args: [id, { text: '[C]Amazing [G]grace', format: 'chordpro' }] });
   await tick();
   await tick();
-  assert.equal(JSON.stringify(s.store.get().songs[id].chart ?? null), before, 'held: the Mac keeps its chart');
-  const chip = s.rm.chartChip;
-  assert.ok(chip, 'the chip shows');
-  assert.equal(chip.parentNode, s.performRoot, 'over Perform');
-  const q = (t) => chip.querySelector(`[data-testid="${t}"]`);
-  assert.equal(q('chart-chip-text').textContent, 'Chart updated by Guest <b>', 'the name as text');
-  q('chart-chip-peek').click();
-  assert.equal(s.rm.chartChip.querySelector('[data-testid="chart-chip-peek-text"]').textContent,
-    '[C]Amazing [G]grace');
-  q('chart-chip-keep').click();
-  assert.equal(s.rm.chartChip, null, 'Keep: the chip goes, the chart stays held');
-  assert.equal(s.rm.host.pendingCharts().length, 1);
-  // a newer edit is a new held copy: the chip comes back; Show writes it at once
-  v2(s, { device: 'd7', tier: 'charts', name: 'Guest <b>', now: 'charts' }, { t: 'op', id: 'h2', op: 'setChart',
-    args: [id, { text: '[D]Amazing [A]grace', format: 'chordpro' }] });
+  assert.equal(JSON.stringify(s.store.get().songs[id].chart ?? null), before, 'not confirmed: nothing written');
+  assert.equal(s.toasts.length, 0);
+  v2(s, from, { t: 'op', id: 'h2', op: 'setChart', args: [id, { text: '[D]Amazing [A]grace', format: 'chordpro' }],
+    live: true });
   await tick();
   await tick();
-  assert.ok(s.rm.chartChip);
-  s.rm.chartChip.querySelector('[data-testid="chart-chip-show"]').click();
-  assert.equal(s.store.get().songs[id].chart.text, '[D]Amazing [A]grace');
-  assert.equal(s.rm.chartChip, null);
-  assert.equal(peekText(null), 'The new chart is empty: Show removes this song’s chart.');
-  // remote off: the host goes, and with it any chip
-  v2(s, { device: 'd7', tier: 'charts', name: 'Guest', now: 'charts' }, { t: 'op', id: 'h3', op: 'setChart',
-    args: [id, { text: 'x', format: 'chordpro' }] });
-  await tick();
-  await tick();
-  assert.ok(s.rm.chartChip);
-  s.push({ on: false });
-  assert.equal(s.rm.chartChip, null);
-  assert.equal(s.performRoot.children.length, 0);
+  assert.equal(s.store.get().songs[id].chart.text, '[D]Amazing [A]grace', 'in place, at once');
+  assert.deepEqual(s.toasts.at(-1), ['Chart updated by Guest <b>', 'info', 3000], 'the name as text');
+  assert.equal(s.performRoot.children.length, 0, 'no chip over Perform');
+  assert.equal('chartChip' in s.rm, false);
   s.rm.dispose();
 });
 
@@ -426,39 +405,6 @@ test('REVIEW-7: lastRevocation toasts (approver-ended names the phone from the i
       8000]);
     assert.equal(revocationToast({ n: 1, reason: 'approver-ended', devices: [{ id: 'x', name: 'X' }] }),
       'The phone that allowed them was removed or timed out: X lost access');
-    s.rm.dispose();
-  });
-
-test('REVIEW-7 chip: "Waits until Lock is off", the replacing author, a drop hides it, Show false says why',
-  async () => {
-    let list = [];
-    let applyResult = false;
-    const mod = { createRemoteHost(opts) {
-      const h = { opts, receive: async () => null, flush() {}, dispose() {}, lastEditor: () => null,
-        clearEditor() {}, pendingCharts: () => list.slice(), pendingChart: () => ({ value: { text: 'x' } }),
-        applyPendingChart: () => applyResult };
-      mod.h = h;
-      return h;
-    } };
-    const s = setup({ info: ON, module: mod });
-    await s.rm.ready;
-    await s.rm.loaded();
-    const cur = s.store.get().settings.currentSongId;
-    const fire = (state, extra = {}) => mod.h.opts.onChartPending({ songId: cur, state, ...extra, pending: list });
-    list = [{ songId: cur, by: 'd5', name: 'Guest', at: 1, waiting: 'unlock' }];
-    fire('held');
-    const q = (t) => s.rm.chartChip && s.rm.chartChip.querySelector(`[data-testid="${t}"]`);
-    assert.equal(q('chart-chip-waiting').textContent, 'Waits until Lock is off');
-    list = [{ songId: cur, by: 'd1', name: 'Ryan’s iPhone', at: 2, waiting: 'song' }];
-    fire('replaced', { replacedBy: 'd1', replacedByName: 'Ryan’s iPhone' });
-    assert.equal(q('chart-chip-text').textContent, 'Chart updated by Ryan’s iPhone', 'the new author');
-    assert.equal(q('chart-chip-waiting'), null);
-    q('chart-chip-show').click(); // the author fell meanwhile: false
-    assert.deepEqual(s.toasts.at(-1), ['The author no longer has access: the new chart was not written.', 'warn',
-      6000]);
-    list = [];
-    fire('dropped', { reason: 'author-gone' });
-    assert.equal(s.rm.chartChip, null, 'a drop takes the chip away');
     s.rm.dispose();
   });
 

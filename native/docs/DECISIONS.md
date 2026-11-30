@@ -950,3 +950,30 @@ Tier 2 (remote lane, Claude's proposals; each is one line in REMOTE-FULL.md):
     undone (Redo comes back; Restore still reaches it).
   - **The Mac's newest version is pinned** (S5): no run of remote saves pushes it out.
   - **A phone records nothing** (S1): its History is the Mac's, with the same ids.
+
+## D56: A chart edit of the song on screen asks "Update it live?", then edits in place (remote lane, 2026-11-30)
+- **Ryan:** "when updating a song while the song is showing, show a are you sure prompt then edit in place";
+  "remote control user sees confirm prompt"; "this is just to prevent misclicks".
+- **It supersedes D52's hold** for the song the Mac shows. D52 held such an edit until the song ended, with "Show new
+  chart" / "Keep current until the song ends". The D52 correction and D55 repeat that hold for the Lock and for
+  history steps. Now the remote's page asks first, and the Mac writes the edit at once. Nothing waits for an unlock,
+  a song change or a chooser.
+- **What asks.** A chart save, or a chart Undo / Redo / Restore (D55), to the song the Mac is showing. It asks on the
+  full remote page, at the Charts & notes and Full access levels, under Perform Lock and the screen lock too. The
+  page shows "This song is on the Mac’s screen now. Update it live?" with Update and Cancel.
+  - Update writes the edit at once, and the Mac's screen updates in place. The Mac toasts "Chart updated by
+    <device>".
+  - Cancel sends nothing, and the editor keeps its text.
+- **What never asks:** notes (Ryan's earlier answer), another song's chart, and edits made on the Mac.
+- **A misclick guard, nothing more.** It is no security or permission step. There is no approval on the Mac, and no
+  new restriction: whoever could write the chart before still can.
+- **The race.** The op carries `live: true` once the page asked. If the song is on the Mac's screen when the op runs
+  and the flag is missing (the song changed after the page checked), the Mac refuses it with `need-confirm` and
+  writes nothing. The page asks then, and sends it again with the flag. Only remote-host knows the Mac's screen, so
+  the C++ gate and remote-ops pass the flag through and check nothing new. They stay in agreement.
+- **Retired:** the held-chart machinery: the hold itself, `act applyPendingChart`, `get pendingChart`, ctl and ev
+  `chartPending`, `held-by-other`, the Mac's chip and the page's held line. Nothing of it is kept, because no other
+  reason to hold a chart is left.
+- Protocol and numbers: CONTRACT_CHANGES "Live chart edit confirm (D56)". The plan is in REMOTE-FULL "Chart edits on
+  the song on the Mac's screen".
+

@@ -15,7 +15,8 @@
 // header shows the Mac's real Lock (rawLocked()). A control device's views see performLock:true (their read-only
 // look), its mirror is read-only (setReadOnly) and every write is refused with 'not-trusted'. Pure (no DOM): node
 // tests drive it with a fake link.
-import { createStore, memoryStorage, STORAGE_KEY, DEVICE_LOCAL_SETTINGS, isTrialId } from '../../js/store.js';
+import { createStore, memoryStorage, STORAGE_KEY, DEVICE_LOCAL_SETTINGS, isTrialId, chartError } from
+  '../../js/store.js';
 import { setPathError, HELPERS, MAC_ONLY_HELPERS, NAV_SETTINGS, HEAVY_OPS, checkArgs, CHARTS_HELPERS } from
   '../../js/shared/remote-ops.js';
 
@@ -90,7 +91,7 @@ export function mintId(prefix, random = null) {
 // same shape (a charts phone under the screen Lock, or offline, used to get null and the dialog threw)
 /**
  * D52 page: why a chart was not saved, by the refusal's code: refused here, or the Mac's ack (REVIEW-7 N7-3: invalid
- * / too-large / failed; N7-5: held-by-other). The shell's toasts and the chart dialog (r.wait) say the same.
+ * / too-large / failed). The shell's toasts and the chart dialog (r.wait) say the same.
  */
 export const CHART_REFUSED = Object.freeze({
   locked: 'Not saved: the Mac is locked (PANIC only).',
@@ -101,7 +102,8 @@ export const CHART_REFUSED = Object.freeze({
   invalid: 'Not saved: the Mac could not take that chart (is the song still in the library?).',
   'too-large': 'Not saved: that chart is too big for the Mac.',
   failed: 'Not saved: the Mac could not take that chart.',
-  'held-by-other': 'Not saved: someone with more access already has a change waiting for this song.',
+  // D56: the Mac still wants the "Update it live?" answer (only if the question could not be asked again)
+  'need-confirm': 'Not saved: that song is on the Mac’s screen now. Save again to update it live.',
   // D55 review S2: a history step from a version another device changed meanwhile
   stale: 'Not done: the chart’s history changed meanwhile. Look again, then try again.',
   'rate-limited': 'Not saved: the Mac is busy. Try again in a moment.',
@@ -116,8 +118,10 @@ const failValue = (name, err) => {
  * @param {object} o
  * @param {(msg:object) => Promise<object>} o.request send a message and get its ack (transport.request)
  * @param {() => ('control'|'charts'|'trusted'|null)} o.tier this device's tier now (null = not connected)
- * @param {(songId:string) => void} [o.onChartHeld] D52: the Mac held a chart write for the song it is playing (ack
- *   `ret.pending`); the mirror has already taken the Mac's chart back
+ * @param {(songId:string) => boolean} [o.showing] D56: is this the song on the Mac's screen now (ctl)? A chart write
+ *   to it asks first
+ * @param {(songId:string) => (boolean|Promise<boolean>)} [o.confirmLive] D56: "This song is on the Mac’s screen now.
+ *   Update it live?" (the shell); true = Update. Absent: never sent live (the question can't be asked)
  * @param {() => (boolean|null)} [o.macLocked] D52: either of the Mac's Locks from ctl (null = no ctl yet)
  * @param {(error:string, what:string, detail?:string) => void} [o.onRefuse] a write refused here or by the Mac (the
  *   shell toasts); detail is the Mac store's own sentence when it gave one (a refused setChart)
@@ -334,48 +338,59 @@ export function createRemoteStore(o) {
   /** Ops still waiting in order (tests, the shell). */
   const queued = () => queue.length;
 
-  // ---- D52: chart writes the Mac holds (the song it is playing keeps its chart until it ends or "Show new chart")
-  // chart path → {before, n, pending}: the Mac's chart before this device's first optimistic write still out, the
-  // writes still out, and whether the last ack was held. Two Dones in a row keep the first one's "before" (the
-  // second's mirror already shows the first's optimistic chart).
+  // ---- D56 (Ryan 2026-11-30): a chart write to the song on the Mac's screen asks "Update it live?" first (a
+  // misclick guard, nothing more), and goes with `live: true` on Update; on Cancel nothing is sent. If the song came
+  // on screen after the page checked, the Mac refuses `need-confirm` and the page asks then, and sends it again.
+  const showing = (songId) => {
+    try {
+      return !!(o.showing && o.showing(songId));
+    } catch {
+      return false;
+    }
+  };
+  const confirmLive = (songId) => (o.confirmLive
+    ? Promise.resolve().then(() => o.confirmLive(songId)).then((v) => v === true, () => false)
+    : Promise.resolve(false));
+  const needsConfirm = (ack) => !!(ack && ack.ok === false && ack.error === 'need-confirm');
+  const CANCELLED = Object.freeze({ ok: false, cancelled: true, code: 'cancelled', error: '' });
+  let liveNow = false; // while a confirmed write runs (helper / set): it goes with `live: true`, no second question
+  const asLive = (fn) => {
+    const was = liveNow;
+    liveNow = true;
+    try {
+      return fn();
+    } finally {
+      liveNow = was;
+    }
+  };
+  // chart path → {before, n, refused}: the Mac's chart before this device's first optimistic write still out, and
+  // the writes still out. Two Dones in a row keep the first one's "before" (the second's mirror already shows the
+  // first's optimistic chart). A write the Mac refused (or the user cancelled) puts that chart back, no resync.
   const chartsOut = new Map();
   /** A chart write (set or setChart) is made here: keep the Mac's chart from before the first one still out. */
   function chartWritten(path, before) {
-    if (!chartsOut.has(path)) chartsOut.set(path, { before, n: 0, pending: false });
+    if (!chartsOut.has(path)) chartsOut.set(path, { before, n: 0, refused: false });
   }
   /** ... and leaves for the Mac. */
   function chartOut(path) {
     const e = chartsOut.get(path);
     if (e) e.n += 1;
   }
-  /**
-   * Its ack came. Once none is out and the last was held (`ret.pending`), the Mac's own chart stays on its screen
-   * and no patch comes, so the mirror shows that chart again. A refusal goes the usual way (rollback / resync).
-   */
-  function chartBack(path, ack, refused = false) {
+  /** Its answer came (or it was cancelled). Once none is out, a refused last one puts the Mac's chart back. */
+  function chartBack(path, refused = false) {
     const e = chartsOut.get(path);
     if (!e) return;
     e.n -= 1;
-    e.pending = !refused && !!(ack && ack.ok && isObj(ack.ret) && ack.ret.pending);
     e.refused = refused;
     if (e.n > 0) return;
     chartsOut.delete(path);
-    if (e.pending) held(path.split('.')[1], e.before);
-    else if (e.refused) putBack(path, e.before);
+    if (e.refused) putBack(path, e.before);
   }
   /** The Mac's chart for that song again (it never took this device's), without a resync. */
   function putBack(path, before) {
     if (!mirror.getSong(path.split('.')[1])) return;
     if (before === undefined || before === null) mirror.applyMirror([], [path]);
     else mirror.applyMirror([[path, before]]);
-  }
-  function held(songId, before) {
-    putBack(`songs.${songId}.chart`, before);
-    try {
-      if (o.onChartHeld) o.onChartHeld(songId);
-    } catch {
-      /* a note must not break the store */
-    }
   }
 
   function sendSet(path) {
@@ -386,18 +401,31 @@ export function createRemoteStore(o) {
     if (!e.unsent) return;
     e.unsent = false;
     const value = e.value;
+    const live = !!e.live; // D56: this write was confirmed ("Update it live?")
+    e.live = false;
     const f = inflight.get(path) || { n: 0, value };
     f.n += 1;
     f.value = value;
     inflight.set(path, f);
     if (CHART_PATH_RE.test(path)) chartOut(path);
-    sendOp({ t: 'op', op: 'set', path, value }).then((ack) => {
+    const msg = { t: 'op', op: 'set', path, value };
+    if (live) msg.live = true;
+    sendOp(msg).then((ack) => {
       const g = inflight.get(path);
       if (g) {
         g.n -= 1;
         if (g.n <= 0) inflight.delete(path);
       }
-      if (CHART_PATH_RE.test(path)) chartBack(path, ack);
+      // D56: the song came on the Mac's screen meanwhile: ask now; Update sends it again (live), Cancel takes the
+      // Mac's chart back
+      if (CHART_PATH_RE.test(path) && needsConfirm(ack)) {
+        confirmLive(path.split('.')[1]).then((yes) => {
+          if (yes && !(out.get(path) || {}).unsent) queueSet(path, value, true);
+          chartBack(path, !yes);
+        });
+        return;
+      }
+      if (CHART_PATH_RE.test(path)) chartBack(path, !(ack && ack.ok));
       if (ack && ack.ok) return;
       const err = (ack && ack.error) || 'failed';
       if (err === 'rate-limited' && !(out.get(path) || {}).unsent) { // views review S7: sent again, the newest value
@@ -423,14 +451,15 @@ export function createRemoteStore(o) {
       refuse(err, path);
     });
   }
-  function queueSet(path, value) {
+  function queueSet(path, value, live = false) {
     let e = out.get(path);
     if (!e) {
-      e = { value, timer: null, lastAt: -Infinity, unsent: false };
+      e = { value, timer: null, lastAt: -Infinity, unsent: false, live: false };
       out.set(path, e);
     }
     e.value = value;
     e.unsent = true;
+    if (live) e.live = true; // D56
     if (typeof value === 'string') { // text: whole-string last-writer-wins, 300 ms after the last change
       if (e.timer !== null) timers.clearTimeout(e.timer);
       e.timer = timers.setTimeout(() => sendSet(path), TEXT_MS);
@@ -497,6 +526,12 @@ export function createRemoteStore(o) {
     if (t !== 'trusted' && o.controlWrite && o.controlWrite(canonical, value)) return true;
     if (t === 'charts' && !CHARTS_PATH_RE.test(canonical)) return refuseSet('not-trusted', canonical);
     if (t !== 'trusted' && t !== 'charts') return refuseSet('not-trusted', canonical);
+    // D56: the chart of the song on the Mac's screen: ask first; on Update the write is made (and sent live)
+    if (CHART_PATH_RE.test(canonical) && !liveNow && showing(segs[1])) {
+      confirmLive(segs[1]).then((yes) => yes && asLive(() => set(canonical, value)));
+      notifyAll([canonical]);
+      return false;
+    }
     const chartBefore = CHART_PATH_RE.test(canonical) ? clone(getIn(mirror.get(), segs)) : undefined;
     if (!mirror.set(canonical, value)) return false; // refused by the real validation (or no change)
     if (CHART_PATH_RE.test(canonical)) chartWritten(canonical, chartBefore);
@@ -504,29 +539,37 @@ export function createRemoteStore(o) {
     // a slot's `muted: false`) goes as given, and the Mac's store drops it the same way (steps 6–7: it used to go as
     // undefined, which JSON leaves out, and the Mac kept the old value)
     const kept = getIn(mirror.get(), segs);
-    queueSet(canonical, kept === undefined ? clone(value) : clone(kept));
+    queueSet(canonical, kept === undefined ? clone(value) : clone(kept), liveNow && CHART_PATH_RE.test(canonical));
     return true;
   }
   /**
    * D55: an undo / redo / restore goes to the Mac as it is (no run on the mirror first): the Mac's patch brings the
-   * version back and the history moved, or, for the song it plays, the Mac holds it (D52: onChartHeld says so).
-   * @returns {{ok:true, changed:false, sent:true}}
+   * version back and the history moved. D56: a chart step of the song on the Mac's screen asks first (helper), and
+   * one the Mac answers `need-confirm` (the song came on screen meanwhile) asks then; notes steps never ask.
+   * @returns {{ok:true, changed:false, sent:true, wait:Promise<object>}} wait: {ok} | {ok:false, code, cancelled?}
    */
-  function historyStep(name, args) {
-    sendOp({ t: 'op', op: name, args }).then((ack) => {
-      if (ack && ack.ok && isObj(ack.ret) && ack.ret.pending) {
-        try {
-          if (o.onChartHeld) o.onChartHeld(args[0]);
-        } catch {
-          /* a note must not break the store */
+  function historyStep(name, args, live) {
+    const msg = { t: 'op', op: name, args };
+    if (live) msg.live = true;
+    const wait = new Promise((resolve) => {
+      const handle = (ack) => {
+        if (name === 'chartHistory' && needsConfirm(ack) && !msg.live) {
+          confirmLive(args[0]).then((yes) => {
+            if (!yes) return resolve(CANCELLED);
+            msg.live = true;
+            return sendOp({ ...msg }).then(handle);
+          });
+          return;
         }
-        return;
-      }
-      if (ack && ack.ok) return;
-      const err = (ack && ack.error) || 'failed';
-      refuse(lost(err) ? 'not-saved' : err, name);
+        if (ack && ack.ok) return resolve({ ok: true });
+        const err = (ack && ack.error) || 'failed';
+        const code = lost(err) ? 'not-saved' : err;
+        refuse(code, name);
+        return resolve({ ok: false, code });
+      };
+      sendOp({ ...msg }).then(handle);
     });
-    return { ok: true, changed: false, sent: true };
+    return { ok: true, changed: false, sent: true, wait };
   }
   function helper(name, args) {
     const t = tierNow();
@@ -543,11 +586,26 @@ export function createRemoteStore(o) {
     }
     const chk = checkArgs(HELPERS[name], plain);
     if (!chk.ok) return refuse('invalid', name) || failValue(name, 'invalid');
-    if (name === 'chartHistory' || name === 'notesHistory') return historyStep(name, chk.args);
+    // D56: a chart write (setChart, a chart step) to the song on the Mac's screen asks first: Update runs it now and
+    // sends it live; Cancel sends nothing (the editor keeps its text: wait says {cancelled})
+    if ((name === 'setChart' || name === 'chartHistory') && !liveNow && showing(chk.args[0])
+      && mirror.getSong(chk.args[0])) {
+      const c = chk.args[1];
+      if (name === 'setChart' && c !== null && c !== undefined && chartError(c)) { // said now, no question first
+        return { ok: false, code: 'invalid', error: chartError(c) };
+      }
+      const wait = confirmLive(chk.args[0]).then((yes) => {
+        if (!yes) return CANCELLED;
+        const r = asLive(() => helper(name, args));
+        return isObj(r) && r.wait ? r.wait : r;
+      });
+      return { ok: true, changed: false, ...(name === 'chartHistory' ? { sent: false } : {}), wait };
+    }
+    if (name === 'chartHistory' || name === 'notesHistory') return historyStep(name, chk.args, liveNow);
     minted = [];
     let ret;
     let ids;
-    // D52: the chart as it was, for a write the Mac holds (it keeps showing its own chart)
+    // D52 / D56: the chart as it was, put back if the Mac refuses the write or it is cancelled
     const before = name === 'setChart' && typeof args[0] === 'string'
       ? clone((mirror.getSong(args[0]) || {}).chart) : undefined;
     try {
@@ -561,26 +619,40 @@ export function createRemoteStore(o) {
     if (name === 'setChart' && isObj(ret) && ret.ok === false) return ret;
     const msg = { t: 'op', op: name, args: chk.args };
     if (ids.length) msg.ids = ids;
+    if (liveNow && name === 'setChart') msg.live = true; // D56: confirmed ("Update it live?")
     const chartPath = name === 'setChart' && typeof args[0] === 'string' ? `songs.${args[0]}.chart` : null;
     if (chartPath) {
       chartWritten(chartPath, before);
       chartOut(chartPath);
     }
     // D52 page (round 7): the chart dialog waits for the Mac's answer through r.wait (views/chart/import.js), so a
-    // refusal keeps it open with the reason; it resolves {ok:true, held} or {ok:false, error, code}
+    // refusal keeps it open with the reason; it resolves {ok:true} or {ok:false, error, code} (D56: or cancelled)
     let answered = null;
     const wait = chartPath ? new Promise((r) => { answered = r; }) : null;
-    sendOp(msg).then((ack) => {
-      // REVIEW-7 N7-3 (d4f66dc): a refusal is an error ack (invalid / too-large / failed / held-by-other) and a
-      // success ret {ok:true} (or {pending:true}, held); an older core's {ok:false, error} ret is a refusal too
+    const handle = (ack) => {
+      // D56: the song came on the Mac's screen after this page checked: ask now; Update sends it again, live
+      if (chartPath && needsConfirm(ack) && !msg.live) {
+        confirmLive(args[0]).then((yes) => {
+          if (!yes) {
+            chartBack(chartPath, true); // the Mac's chart back here; the editor keeps its text
+            if (answered) answered(CANCELLED);
+            return;
+          }
+          msg.live = true;
+          sendOp({ ...msg }).then(handle);
+        });
+        return;
+      }
+      // REVIEW-7 N7-3 (d4f66dc): a refusal is an error ack (invalid / too-large / failed) and a success ret
+      // {ok:true}; an older core's {ok:false, error} ret is a refusal too
       const chartNo = !!(chartPath && ack && ack.ok && isObj(ack.ret) && ack.ret.ok === false);
       const err = ack && ack.ok && !chartNo ? null : chartNo ? 'failed' : (ack && ack.error) || 'failed';
       // a chart the Mac answered no to changed only that chart here: put the Mac's back, no resync (a resync replays
       // the Mac's song changes, and the chart dialog closes on a song change: it must stay open, saying why)
       const exact = !!(chartPath && err && !lost(err));
-      if (chartPath) chartBack(chartPath, ack, exact);
+      if (chartPath) chartBack(chartPath, exact);
       if (!err) {
-        if (answered) answered({ ok: true, held: !!(isObj(ack.ret) && ack.ret.pending) });
+        if (answered) answered({ ok: true });
         return;
       }
       if (lost(err)) needsBase = true; // round 5 S5-2
@@ -592,7 +664,8 @@ export function createRemoteStore(o) {
           || CHART_REFUSED.failed });
       }
       refuse(code, name, detail);
-    });
+    };
+    sendOp({ ...msg }).then(handle);
     if (wait && isObj(ret)) return { ...ret, wait };
     return ret;
   }
