@@ -13924,3 +13924,10 @@ fix has a test that fails with the fix taken out (5 store / host mutations, and 
   :132, `v1Ok == tries` 9 == 10 :2216). After: 0/20 and 0/20. Two busy loops don't reproduce it (0/20 before too).
 - **Left as it was:** a retry within kGraceMs whose auth frame is still in flight (one Wi-Fi round trip) is unshielded,
   so it can still be evicted (switch-on A B1's one shield per address per kGraceMs).
+
+## remote-webkit is required (remote lane, 2026-11-30)
+
+- The `.github/workflows/native-core.yml` job `remote-webkit` no longer has `continue-on-error`. It was green on
+  591775f, cd45bce and 4c2e010. The one failure in between, 972e0ee, was a test bug (the D55 author on a WebKit UA),
+  fixed in 933f011. The job now fails the workflow like build-test, and the line at its step 10 entry above is
+  superseded.

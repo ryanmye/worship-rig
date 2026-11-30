@@ -202,13 +202,12 @@ jobs:
 
   # Full remote §9 step 10: the two remote suites (the D34 basic page and the full page, each against the real native
   # server, rig-remote-dev) in WebKit, Safari's engine; the phones' browser floor is Safari / iOS 17.5 (O3). Its own
-  # job, not a build-test step, and not required yet (continue-on-error): it becomes required after two green runs.
+  # job, not a build-test step. Required since 2026-11-30, after green runs on 591775f, cd45bce and 4c2e010 (the
+  # 972e0ee failure was a test bug, fixed in 933f011).
   # Playwright's browsers are not cached (no job here caches them; test.yml downloads its Chromium the same way).
-  # UNVERIFIED until pushed: written on a box whose Playwright CDN is blocked (the Chromium runs pass there).
   remote-webkit:
     runs-on: macos-15
     timeout-minutes: 30
-    continue-on-error: true
     env:
       RIG_PW_BROWSER: webkit
     steps:
