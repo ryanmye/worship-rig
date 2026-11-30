@@ -995,6 +995,16 @@ bool Server::shieldStruck(const std::string &key, std::int64_t now) const {
  */
 bool Server::reserveAdmit(const std::string &key, Client **victim) {
   *victim = nullptr;
+  // CI 46354327471 (round-7 flake): what already arrived on a reserve socket is read before it may be judged a
+  // squatter. One acceptAll pass takes many newcomers (squatters re-dial as fast as they are closed), and a pairing
+  // POST or a reconnect admitted earlier in the same pass, its head or auth frame waiting unread, was evicted 0-22 ms
+  // old as "no whole head yet" / "an unauthed WebSocket" (9/10 under ASan on 2 CPUs). Reading it here makes its head
+  // seen, or its auth done (it leaves the reserve); a real squatter's half head stays half
+  for (std::size_t i = 0; i < clients_.size(); ++i) {
+    Client &o = *clients_[i];
+    if (o.dead || o.fd < 0 || !o.reserve || o.closing || (o.ws ? o.authed : o.headSeen)) continue;
+    onReadable(o);
+  }
   int inReserve = 0, ownReserve = 0, total = 0;
   for (const auto &c : clients_) {
     if (c->dead) continue;

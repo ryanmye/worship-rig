@@ -13905,3 +13905,22 @@ fix has a test that fails with the fix taken out (5 store / host mutations, and 
   pairPage and the direct Allows (the check-number case, the charts case) all use it.
 - **Not done:** R2-N1, N2, N3, N5, N6, N7, N9 and N10 (nits).
 
+
+## Reserve reads before it evicts (CI 46354327471, round-7 flake)
+
+- **What (remote_server.cpp `reserveAdmit`):** before a newcomer may evict a reserve socket, the server reads what
+  already arrived on every reserve socket that has no whole head yet, or is a WebSocket not yet authenticated
+  (`onReadable`). A pairing POST's head is then seen, and a reconnect's auth frame is processed (the socket leaves the
+  reserve). A squatter's half head stays half, so it is still evictable. No wire change, and no limit changed
+  (kReserve, kReservePerIp, the 2/s budget, the shields and strikes are as before).
+- **Why:** one `acceptAll` pass takes many newcomers, because the squatters re-dial as fast as they are closed. A
+  phone admitted earlier in the same pass hadn't been read yet. It was evicted at 0–22 ms old as "no whole head" (a
+  pairing POST, a v1 reconnect before its 101) or as an unshielded unauthed WebSocket (a v1 retry within kGraceMs of
+  its last upgrade, its auth frame already waiting). The 2/s entry budget never refused it. A real band phone under
+  the same squatters meets the same eviction, more often the slower the Mac's loop is. D52-ui3's fix (read the polled
+  sockets before accepting) only covered sockets from earlier passes.
+- **Numbers:** `unit.hostkit-remote-round7` "reserve: pairing within 2 s and v1 / v2 reconnects…", ASan Debug,
+  `taskset -c 0,1` plus one busy loop, 20 runs each. Before: 5/20 and 7/20 failed (pairing :88 / :2215, Ws no 101
+  :132, `v1Ok == tries` 9 == 10 :2216). After: 0/20 and 0/20. Two busy loops don't reproduce it (0/20 before too).
+- **Left as it was:** a retry within kGraceMs whose auth frame is still in flight (one Wi-Fi round trip) is unshielded,
+  so it can still be evicted (switch-on A B1's one shield per address per kGraceMs).

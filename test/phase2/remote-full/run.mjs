@@ -16,6 +16,8 @@
 // one Chromium-only part (S3's node and listener counts, CDP Memory.getDOMCounters) prints a SKIP line there
 // (../pw-browser.mjs). Under Chromium a WebKit smoke case still runs at the end when PLAYWRIGHT_BROWSERS_PATH has it.
 // Browsers: PLAYWRIGHT_BROWSERS_PATH (the cloud box: /home/claude/pw).
+// RF_PHONE_UA: the phone pages' User-Agent (CI 46354327471: on the macOS WebKit runner a phone's default name is
+// "Mac", which the store keeps as "Mac (remote)"; RF_PHONE_UA='… (Macintosh; …)' gets that name under Chromium).
 import path from 'node:path';
 import net from 'node:net';
 import fs from 'node:fs';
@@ -28,6 +30,7 @@ import {
 } from '../../../app/remote/full/layout.js';
 import { ENGINE_DETECTED, CONTROLLER_DETECTED } from '../../../app/remote/full/views.js';
 import { launch, skip, skippedNote, IS_CHROMIUM, IS_WEBKIT, BROWSER } from '../pw-browser.mjs';
+import { authorName } from '../../../app/js/store.js';
 
 const VERBOSE = !!process.env.VERBOSE;
 const results = [];
@@ -64,8 +67,10 @@ console.log(`  (browser: ${BROWSER} ${browser.version()})`);
 const origin = `http://127.0.0.1:${mac.port}`;
 const watched = [];
 const pairPosts = [];
+const PHONE_UA = process.env.RF_PHONE_UA || '';
 async function newPage(viewport, phone) {
-  const ctx = await browser.newContext({ viewport, hasTouch: phone, isMobile: phone, acceptDownloads: true });
+  const ctx = await browser.newContext({ viewport, hasTouch: phone, isMobile: phone, acceptDownloads: true,
+    ...(phone && PHONE_UA ? { userAgent: PHONE_UA } : {}) });
   const page = await ctx.newPage();
   watched.push(watchPage(page, `${viewport.width}#${watched.length}`));
   return page;
@@ -1080,13 +1085,17 @@ try {
   // ======================================================================== D55: chart history (Ryan 2026-11-29)
   const histTexts = (id) => (mac.store.getSong(id).chartHistory?.list || [])
     .map((e) => (e.chart ? e.chart.text : null));
+  /**
+   * A phone's versions' author, as the store records it (withAuthor → authorName): its name at the Mac, but a name
+   * like the Mac's (WebKit on the macOS runner: "Mac", from the User-Agent) gets " (remote)" (D55 review S4).
+   */
+  const authorOf = async (p) => {
+    const dev = await p.evaluate(() => window.__remote.transport.device);
+    return authorName((await mac.info()).devices.find((d) => d.id === dev).name);
+  };
   await T('D55: a helper’s chart edit is a version with their name; the Mac undoes it, then redoes it', async () => {
     const id = curId();
-    const nameOf = async (p) => {
-      const dev = await p.evaluate(() => window.__remote.transport.device);
-      return (await mac.info()).devices.find((d) => d.id === dev).name;
-    };
-    const name = await nameOf(chartsPage);
+    const name = await authorOf(chartsPage);
     await editChart(chartsPage, '{title: Helper fix}\n[G]Fixed by the helper');
     await updateLive(chartsPage); // D56: the song on screen
     await until(() => /Fixed by the helper/.test(mac.store.getSong(id).chart?.text || ''), 3000, 'on the Mac');
@@ -1120,9 +1129,9 @@ try {
       await updateLive(page);
       await until(() => histTexts(id).length === n0 + 1, 3000, 'a new version');
       assert.equal(mac.store.getSong(id).chart?.text ?? null, want, 'the old version, back');
-      const dev = await page.evaluate(() => window.__remote.transport.device);
-      const phone = (await mac.info()).devices.find((d) => d.id === dev).name;
+      const phone = await authorOf(page);
       assert.equal(mac.store.getSong(id).chartHistory.list.at(-1).by, phone, 'the phone’s version, not this Mac’s');
+      assert.doesNotMatch(phone, /^(?:this |the |my )?mac$/i, 'never named as the Mac (S4)');
       await page.click(tid('chart-hist-close'));
     } finally {
       mac.store.set('settings.performLock', false);
