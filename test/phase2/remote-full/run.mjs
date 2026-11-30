@@ -163,7 +163,7 @@ try {
       const info = await mac.info();
       assert.equal(info.pending.check, shown);
       assert.equal(info.pending.device, 'd1');
-      mac.send(`allow d1 ${shown}`);
+      await mac.allow('d1', shown);
       await until(() => text('rf-tier').then((t) => t === 'Full access'), 4000, 'Full access');
       assert.equal(await page.isVisible(tid('rf-check')), false);
       assert.equal(await page.isVisible(tid('rf-lock-btn')), true, 'trusted: Lock / Unlock in the header');
@@ -867,7 +867,7 @@ try {
     const req = info.requests.find((r) => r.device === chartsDevice);
     assert.equal(req.scope, 'charts');
     assert.equal(req.check, shown);
-    mac.send(`allow ${chartsDevice} ${shown} charts`);
+    await mac.allow(chartsDevice, shown, 'charts');
     await until(() => tierOf(chartsPage).then((t) => t === 'charts'), 4000, 'charts');
     assert.equal(await text('rf-tier', chartsPage), 'Charts & notes');
     assert.equal(await text('rf-trust', chartsPage), 'Ask for full access');
@@ -957,6 +957,15 @@ try {
     assert.match(await chartsPage.inputValue(tid('v6-ce-text')), /Fixed by the guest/, 'with the text');
     assert.equal(await chartsPage.isDisabled(tid('v6-ce-save')), false, 'Save works again');
     assert.equal((await chartsPage.textContent(tid('chart-error')).catch(() => '')) || '', '', 'nothing to say');
+    // re-review R2-S4: Esc is Cancel too: the question goes, the editor and its text stay, nothing is written
+    await chartsPage.click(tid('v6-ce-save'));
+    await until(() => chartsPage.locator(tid('rf-live')).isVisible(), 4000, 'asked again');
+    await chartsPage.keyboard.press('Escape');
+    await until(async () => !(await chartsPage.locator(tid('rf-live')).isVisible()), 2000, 'Esc: the question goes');
+    await sleep(300);
+    assert.equal(await visible(chartsPage, tid('v6-ce-text')), true, 'Esc: the editor stays open');
+    assert.match(await chartsPage.inputValue(tid('v6-ce-text')), /Fixed by the guest/, 'Esc: with the text');
+    assert.equal(JSON.stringify(mac.store.getSong(id).chart ?? null), before, 'Esc: nothing written');
     await chartsPage.click(tid('v6-ce-save'));
     await updateLive(chartsPage);
     await until(() => /Fixed by the guest/.test((mac.store.getSong(id).chart || {}).text || ''), 4000,

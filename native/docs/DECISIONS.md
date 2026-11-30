@@ -976,4 +976,10 @@ Tier 2 (remote lane, Claude's proposals; each is one line in REMOTE-FULL.md):
   reason to hold a chart is left.
 - Protocol and numbers: CONTRACT_CHANGES "Live chart edit confirm (D56)". The plan is in REMOTE-FULL "Chart edits on
   the song on the Mac's screen".
+- **D55 re-review (2026-11-30), remote lane:**
+  - A remote's save never makes room by letting a song's newest Mac version go (the safety net D55 is for). When the
+    history budget can't be met without those, the remote's save is refused (`history-full`: "Save it at the Mac").
+    The Mac's own saves may still use the room.
+  - The notes history stays on the Mac: the remote feed leaves it out (deleted notes text), and no remote screen uses
+    it.
 

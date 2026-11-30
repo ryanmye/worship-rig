@@ -186,8 +186,17 @@ export async function startMac(bin, o = {}) {
   };
   store.subscribe(pubState);
   pubState();
+  // 48b173b / re-review R2-N8: the server refuses a second Allow within decisionGapMs (1 s, busv2-review S2) of the
+  // last one, so every Allow the tests make at the Mac goes through allow(), which waits that out
+  let lastAllowAt = -Infinity;
+  async function allow(device, check, scope = '') {
+    const gap = 1100 - (Date.now() - lastAllowAt);
+    if (gap > 0) await sleep(gap);
+    send(`allow ${device} ${check}${scope ? ` ${scope}` : ''}`);
+    lastAllowAt = Date.now();
+  }
   return {
-    port, store, ctl, host, send, errors, actions, engine,
+    port, store, ctl, host, send, allow, errors, actions, engine,
     get baseline() {
       return base;
     },
@@ -244,12 +253,7 @@ export async function pairPage(page, mac, origin, { trusted = false } = {}) {
     const i = await mac.info();
     return i.pending && i.pending.device === device ? i.pending.check : null;
   }, 4000, 'the request');
-  // the server refuses a second Allow within decisionGapMs (1 s, busv2-review S2) of the last one: pairing pages in a
-  // row (step 10's three phones, faster since D56 retired the held-chart lines) waits it out
-  const gap = 1100 - (Date.now() - (mac.lastAllowAt || 0));
-  if (gap > 0) await sleep(gap);
-  mac.send(`allow ${device} ${check}`);
-  mac.lastAllowAt = Date.now();
+  await mac.allow(device, check); // waits out the server's 1 s between Allows (step 10's three phones in a row)
   await until(() => page.evaluate(() => window.__remote.transport.tier === 'trusted'), 4000, 'Full access');
   return device;
 }

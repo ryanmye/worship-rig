@@ -462,16 +462,32 @@ export function historiesChars(songs) {
   return n;
 }
 /**
+ * Re-review R2-S3: the version of a song's history that keeps Ryan's safety net: the newest one this Mac made (no
+ * `dev`; the version from before the history counts, a 'found' one doesn't), while the song now shows something else
+ * (a remote's chart). Its index, or -1 (none, or the song shows it anyway: then the history needn't keep a copy).
+ */
+function protectedOf(h, field, current) {
+  for (let i = h.list.length - 1; i >= 0; i -= 1) {
+    const e = h.list[i];
+    if (e.dev || e.kind === 'found') continue;
+    return sameVersion(field, e[field], current) ? -1 : i;
+  }
+  return -1;
+}
+/**
  * B1: which versions to drop to free `need` characters of a library's histories: first the oldest unpinned
  * versions across every song (by time; those from before the history first), then whole histories, the least
  * recently changed first. `keep` (a song's history and the version ids an op is about to use) is never touched.
- * Pure: returns the new histories, the caller writes them.
+ * Re-review R2-S3: with `protectMac` (a remote's write makes the room), a history whose song shows a remote's version
+ * keeps its newest Mac version (protectedOf) instead of going whole; if that can't free `need`, `freed < need` and the
+ * caller refuses the remote's write. Pure: returns the new histories, the caller writes them (or doesn't: R2-S2).
  * @param {object} songs
  * @param {number} need characters
  * @param {{id:string, key:string, ids:string[]}|null} [keep]
+ * @param {{protectMac?:boolean}} [o]
  * @returns {{freed:number, writes:Array<{id:string, key:string, value:(object|undefined)}>}}
  */
-export function planHistoryTrim(songs, need, keep = null) {
+export function planHistoryTrim(songs, need, keep = null, { protectMac = false } = {}) {
   const recs = [];
   const units = [];
   for (const [id, s] of Object.entries(songs || {})) {
@@ -482,10 +498,12 @@ export function planHistoryTrim(songs, need, keep = null) {
       const mine = !!keep && keep.id === id && keep.key === c.key;
       const kept = new Set(mine ? keep.ids || [] : []);
       const pin = pinnedOf(h);
-      const rec = { id, key: c.key, field, h, drop: new Set(), mine, chars: historyChars(h) + c.key.length + 4 };
+      const guard = protectMac ? protectedOf(h, field, s[field]) : -1;
+      const rec = { id, key: c.key, field, h, drop: new Set(), mine, guard,
+        chars: historyChars(h) + c.key.length + 4 };
       recs.push(rec);
       h.list.forEach((e, i) => {
-        if (!pin.has(i) && !kept.has(e.id)) {
+        if (!pin.has(i) && !kept.has(e.id) && i !== guard) {
           units.push({ rec, i, t: Number.isFinite(e.t) ? e.t : -Infinity, chars: JSON.stringify(e).length + 1 });
         }
       });
@@ -503,13 +521,23 @@ export function planHistoryTrim(songs, need, keep = null) {
     const newest = (h) => h.list.reduce((a, e) => Math.max(a, Number.isFinite(e.t) ? e.t : -Infinity), -Infinity);
     for (const r of recs.filter((x) => !x.mine).sort((a, b) => newest(a.h) - newest(b.h))) {
       if (freed >= need) break;
-      r.whole = true;
-      freed += r.chars;
+      if (r.guard >= 0) { // R2-S3: down to Ryan's version (pos 0: an Undo records the song's chart first, S8)
+        const one = { ...r.h, pos: 0, list: [r.h.list[r.guard]] };
+        const left = historyChars(one) + r.key.length + 4;
+        if (left >= r.chars) continue;
+        r.only = one;
+        freed += r.chars - left;
+        r.chars = left;
+      } else {
+        r.whole = true;
+        freed += r.chars;
+      }
     }
   }
   const writes = [];
   for (const r of recs) {
     if (r.whole) writes.push({ id: r.id, key: r.key, value: undefined });
+    else if (r.only) writes.push({ id: r.id, key: r.key, value: r.only });
     else if (r.drop.size) {
       const list = [];
       let pos = 0;
@@ -2052,7 +2080,8 @@ export function createStore(opts = {}) {
    */
   function fitSaved(json) {
     if (mirror || json.length <= LIBRARY_RESTORE_MAX_CHARS - HISTORY_TRIM_SLACK) return json;
-    const cut = trimHistories(json.length - LIBRARY_RESTORE_MAX_CHARS + 2 * HISTORY_TRIM_SLACK);
+    const cut = trimHistories(json.length - LIBRARY_RESTORE_MAX_CHARS + 2 * HISTORY_TRIM_SLACK, null,
+      { partial: true });
     if (!cut.paths.length) return json;
     changed(cut.paths);
     return JSON.stringify(persisted());
@@ -2092,6 +2121,7 @@ export function createStore(opts = {}) {
   // never records it again. Review S1: a mirror (the full remote's) records nothing: the Mac's patch brings its
   // history, so the phone's list is the Mac's (no phantom version, the same ids).
   let author = null; // {name, dev} | null
+  let budgetRefused = false; // R2-S3: the last set() was a remote's write refused for the history budget
   let recordKind = null; // S3: 'restore' while historyOp restores (a version of its own, never merged)
   /**
    * Record `after` (the song's new chart / notes) in its history; the first time, `before` too (the version from
@@ -2135,23 +2165,44 @@ export function createStore(opts = {}) {
   }
   /**
    * B1: drop history (planHistoryTrim: the oldest versions across songs first, then whole histories) until `need`
-   * characters are free. History is the first thing to go, the user's own data the last.
-   * @returns {{freed:number, paths:string[]}}
+   * characters are free. History is the first thing to go, the user's own data the last. Re-review R2-S2: unless
+   * `partial`, nothing is dropped when the plan can't free `need` (a write refused anyway keeps the history). R2-S3:
+   * `protectMac` (a remote's write) keeps each song's newest Mac version (protectedOf).
+   * @returns {{freed:number, paths:string[], short:boolean}}
    */
-  function trimHistories(need, keep = null) {
-    if (mirror || !(need > 0)) return { freed: 0, paths: [] };
-    const plan = planHistoryTrim(state.songs, need, keep);
-    return { freed: plan.freed, paths: plan.writes.map((w) => put(['songs', w.id, w.key], w.value)) };
+  function trimHistories(need, keep = null, { protectMac = false, partial = false } = {}) {
+    if (mirror || !(need > 0)) return { freed: 0, paths: [], short: false };
+    const plan = planHistoryTrim(state.songs, need, keep, { protectMac });
+    if (plan.freed < need && !partial) return { freed: 0, paths: [], short: true };
+    return { freed: plan.freed, paths: plan.writes.map((w) => put(['songs', w.id, w.key], w.value)),
+      short: plan.freed < need };
   }
-  /** B1: keep the histories under HISTORY_BUDGET_CHARS (to HISTORY_TRIM_TO of it). @returns {string[]} paths */
-  function fitHistoryBudget(keep = null) {
+  /** R2-S3: a remote's chart write refused for the history budget (setChart's and a Restore's answer). */
+  const historyFull = (name) => ({ ok: false, code: 'history-full', error: `The chart for “${name}” was not saved `
+    + 'from this device: the room the library keeps for earlier versions is full, and this Mac’s own versions stay. '
+    + 'Save it at the Mac, or remove songs you no longer need.' });
+  /** R2-S3: the write being made is a remote's (withAuthor with a device id). */
+  const remoteWrite = () => !!(author && author.dev);
+  /**
+   * B1: keep the histories under HISTORY_BUDGET_CHARS (to HISTORY_TRIM_TO of it). Re-review R2-S3: for a remote's
+   * write the Mac's newest version of each song is kept; when the budget can't be met without it, `refused` (set()
+   * takes the write back).
+   * @returns {{paths:string[], refused:boolean}}
+   */
+  function fitHistoryBudget() {
     const total = historiesChars(state.songs);
-    if (mirror || total <= HISTORY_BUDGET_CHARS) return [];
-    return trimHistories(total - Math.floor(HISTORY_BUDGET_CHARS * HISTORY_TRIM_TO), keep).paths;
+    if (mirror || total <= HISTORY_BUDGET_CHARS) return { paths: [], refused: false };
+    const to = total - Math.floor(HISTORY_BUDGET_CHARS * HISTORY_TRIM_TO);
+    if (!remoteWrite()) return { paths: trimHistories(to, null, { partial: true }).paths, refused: false };
+    let cut = trimHistories(to, null, { protectMac: true });
+    if (cut.short) cut = trimHistories(total - HISTORY_BUDGET_CHARS, null, { protectMac: true });
+    return { paths: cut.paths, refused: cut.short };
   }
   /**
    * B1: a write that takes the library to `sizeFn()` characters: past LIBRARY_RESTORE_MAX_CHARS the history is
    * trimmed first (notified at once), and only then is the write refused (restoreCapRefusal's notice and words).
+   * Re-review R2-S2: only when the trim makes it fit; a write refused anyway lets no history go. R2-S3: a remote's
+   * write never takes the Mac's newest version of a song with it.
    * @param {() => number} sizeFn the library's size after the write
    * @param {string} what
    * @param {{id:string, key:string, ids:string[]}|null} [keep]
@@ -2159,14 +2210,15 @@ export function createStore(opts = {}) {
    */
   function roomFor(sizeFn, what, keep = null) {
     // a mirror trims nothing (the Mac does, and its patch says so): it counts the history the Mac would let go of
-    let size = sizeFn() - (mirror ? historiesChars(state.songs) : 0);
+    const size = sizeFn() - (mirror ? historiesChars(state.songs) : 0);
     if (size <= LIBRARY_RESTORE_MAX_CHARS) return null;
-    const cut = trimHistories(size - LIBRARY_RESTORE_MAX_CHARS + HISTORY_TRIM_SLACK, keep);
+    const cut = trimHistories(size - LIBRARY_RESTORE_MAX_CHARS + HISTORY_TRIM_SLACK, keep,
+      { protectMac: remoteWrite() });
     if (cut.paths.length) {
       changed(cut.paths);
-      size = sizeFn();
+      return restoreCapRefusal(sizeFn(), what);
     }
-    return restoreCapRefusal(size, what, cut.paths.length > 0);
+    return restoreCapRefusal(size, what);
   }
   /** D55: chartHistory / notesHistory (the API's). */
   function historyOp(id, field, op, ref) {
@@ -2211,6 +2263,7 @@ export function createStore(opts = {}) {
       } finally {
         recordKind = null;
       }
+      if (!ok && budgetRefused) return historyFull(song.name);
       return { ok: true, changed: ok, pos: state.songs[id][c.key].pos, id: state.songs[id][c.key].list.at(-1).id };
     }
     const pos = indexOfVersion(state.songs[id][c.key], target.id); // a trim above may have moved it
@@ -2404,13 +2457,13 @@ export function createStore(opts = {}) {
    * @param {string} what the message's start: what was not written
    * @returns {string|null} the notice's message when refused; null when the add fits
    */
-  function restoreCapRefusal(size, what, trimmed = false) {
+  function restoreCapRefusal(size, what) {
     if (size <= LIBRARY_RESTORE_MAX_CHARS) return null;
     const mb = (n) => (n / 1e6).toFixed(1);
-    // D55 review B1: the history goes first (roomFor), so when this is said there is none left to let go of
+    // D55 review B1: the history goes first when that makes room (roomFor); re-review R2-S2: when it can't, it stays
     const message = `${what}: the library would be ${mb(size)} MB, and a backup over `
       + `${mb(LIBRARY_RESTORE_MAX_CHARS)} MB cannot be restored. Remove songs, charts or long notes you no longer `
-      + `need first${trimmed ? ' (earlier versions of charts and notes were already let go to make room)' : ''}.`;
+      + 'need first.';
     notice({ type: 'library-full', chars: size, cap: LIBRARY_RESTORE_MAX_CHARS, message });
     return message;
   }
@@ -3131,6 +3184,7 @@ export function createStore(opts = {}) {
      * @returns {boolean} true when the state changed
      */
     set(path, value) {
+      budgetRefused = false;
       const segs = resolvePath(path);
       if (!segs) {
         warn(`set: cannot resolve "${path}"`);
@@ -3188,10 +3242,18 @@ export function createStore(opts = {}) {
           if (hp) paths.push(hp);
         }
       }
-      // B1: the library's histories stay under their budget (a raw history write included)
+      // B1: the library's histories stay under their budget (a raw history write included). Re-review R2-S3: a
+      // remote's write that could only fit by letting the Mac's own newest versions go is taken back, refused
       if (v.segs[0] === 'songs' && (v.segs.length === 2 || HISTORIES[v.segs[2]] || v.segs[2] === 'chartHistory'
         || v.segs[2] === 'notesHistory')) {
-        paths.push(...fitHistoryBudget());
+        const fit = fitHistoryBudget();
+        if (fit.refused) {
+          state = prev;
+          budgetRefused = true;
+          warn(`set: refused ${path}: the history budget is full of other devices' versions`);
+          return false;
+        }
+        paths.push(...fit.paths);
       }
       changed(paths);
       if (re) emitSlotMap(sid, re.order);
@@ -3765,7 +3827,10 @@ export function createStore(opts = {}) {
       if (typeof id !== 'string' || !hasOwn(state.songs, id)) {
         return { ok: false, code: 'no-song', error: 'That song is no longer in the library.' };
       }
-      if (chart === null || chart === undefined) return { ok: true, changed: api.set(`songs.${id}.chart`, null) };
+      if (chart === null || chart === undefined) {
+        const gone = api.set(`songs.${id}.chart`, null);
+        return !gone && budgetRefused ? historyFull(state.songs[id].name) : { ok: true, changed: gone };
+      }
       const err = chartError(chart);
       if (err) return { ok: false, code: 'invalid', error: err };
       const n = normalizeChart(chart);
@@ -3773,7 +3838,8 @@ export function createStore(opts = {}) {
       const what = `The chart for “${state.songs[id].name}” was not saved`;
       const full = roomFor(() => chartLibrarySize(id, n), what, { id, key: 'chartHistory', ids: [] }); // B1
       if (full) return { ok: false, code: 'too-large', error: full };
-      return { ok: true, changed: api.set(`songs.${id}.chart`, n) };
+      const ok = api.set(`songs.${id}.chart`, n);
+      return !ok && budgetRefused ? historyFull(state.songs[id].name) : { ok: true, changed: ok };
     },
 
     /**
@@ -3891,6 +3957,7 @@ export function createStore(opts = {}) {
       const fits = (delta, name, verb) => {
         if (size === null) size = JSON.stringify(state).length;
         if (size + delta > LIBRARY_RESTORE_MAX_CHARS) { // B1: the history goes before a pack song is refused
+          // re-review R2-S2: only if that makes it fit (a pack song too big is tried again at every rescan)
           const cut = trimHistories(size + delta - LIBRARY_RESTORE_MAX_CHARS + HISTORY_TRIM_SLACK);
           paths.push(...cut.paths);
           if (cut.paths.length) size = JSON.stringify(state).length;
@@ -4174,6 +4241,16 @@ export function createStore(opts = {}) {
           if (w.value === undefined) delete lib.songs[w.id][w.key];
         }
         after = JSON.stringify(lib).length;
+      }
+      // re-review R2-S1: a merge (a song file) is measured with this library's history, so that history goes first,
+      // oldest first, when that makes the file fit (a dry run only checks it would)
+      if (after > cap && !asReplace) {
+        const need = after - cap + HISTORY_TRIM_SLACK;
+        const plan = mirror ? { freed: 0, writes: [] } : planHistoryTrim(state.songs, need);
+        if (plan.freed >= need) {
+          if (!dryRun) changed(plan.writes.map((w) => put(['songs', w.id, w.key], w.value)));
+          after = dryRun ? after - plan.freed : JSON.stringify(lib).length + JSON.stringify(state).length;
+        }
       }
       if (after > cap) return tooBig;
       if (asReplace) {

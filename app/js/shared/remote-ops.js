@@ -27,7 +27,8 @@ export const tierRank = (tier) => TIERS.indexOf(tier);
  * while two Removes keep pairing closed).
  */
 export const ERRORS = Object.freeze(['not-trusted', 'locked', 'invalid', 'mac-only', 'rate-limited', 'too-large',
-  'failed', 'wrong-pick', 'not-allowed']);
+  'failed', 'wrong-pick', 'not-allowed',
+  'stale', 'history-full', 'need-confirm']); // D55 review S2, re-review R2-S3, D56
 
 /**
  * The page commands (D34, as the basic page sends them) → bus v1 commands. droneOn / droneOff set, never flip

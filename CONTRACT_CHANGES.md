@@ -13858,3 +13858,50 @@ hello version is unchanged. One op field is new, and two messages are retired.
     cases; with the race handling off, 1; with the toast throttle back, 1.
 - **Numbers:** app/ and the C++ source are +275 / −594 lines against the D55 review fixes' commit.
 
+## D55 / D56 re-review fixes
+
+The re-review of D55's fixes and D56 (`REVIEW-chart-history-2.md`, OK-AFTER-FIXES; probes `probe-d55-2*.mjs`). Each
+fix has a test that fails with the fix taken out (5 store / host mutations, and the Esc one in remote-full).
+
+- **R2-S1 (store.js importJSON):** a merge import is still measured against `LIBRARY_MAX_CHARS` with this library's
+  history in it. That history now goes first (`planHistoryTrim`, oldest first) when that makes the file fit. A dry run
+  only checks. Probe Q1: 1.56 MB of songs plus 482 K of history refused a one-song file; now it imports and only the
+  history needed goes. Test: `chart-history-review` "R2-S1".
+- **R2-S2 (`trimHistories`, `roomFor`, topUpPacks `fits`):** the plan comes first, and history is let go of only when
+  the write then fits (`{partial}` only for `fitSaved` and the Mac's own budget trim). A write refused anyway keeps
+  every version, so a pack song too big for the library no longer wipes the history at each rescan.
+  - `restoreCapRefusal` drops 5bb96e8's "(earlier versions … were already let go)": there is never a trim before a
+    refusal now.
+  - Probe Q6: the duplicate is refused with the history at 482 K (it went to 0 before).
+  - Tests: "R2-S2" (duplicateSong, 3 rescans), the B1 chart case, and chart-store's CAP case (a refusal writes
+    nothing, history included).
+- **R2-S3, the Mac's own versions.** New `protectedOf(h, field, current)`: the newest version without `dev` (a
+  'before' counts, a 'found' doesn't), while the song shows something else.
+  - `planHistoryTrim(songs, need, keep, {protectMac})`: in its last step, a history with such a version is cut down to
+    `[that version]` (pos 0, so an Undo records the song's chart first, S8) instead of going whole.
+  - A remote's write (`withAuthor` with a device id) plans with `protectMac`. If the budget can't be met that way,
+    `set()` takes the write back (the state before it) and setChart / a Restore answer
+    `{ok:false, code:'history-full'}`. remote-host maps it to the ack error `history-full`, and the page says "Not
+    saved from here: the room for earlier versions is full, and the Mac’s own versions stay. Save it at the Mac."
+  - The Mac's own writes may still let any history go.
+  - `ERRORS` gains `stale`, `history-full` and `need-confirm`.
+  - probe-d55-2-evict: 10 songs, one 65 K helper save each. Every song keeps Ryan's original (4 of 10 were lost), and
+    Undo brings it back.
+  - With 12 × 50 K of Ryan's charts overwritten by a helper, the helper's saves are refused once those versions fill
+    the budget.
+  - Test: "R2-S3".
+- **R2-S4 (shell.js):** "Update it live?" opens as the top overlay (`openOverlay`, `closeOnOutside: false`). Esc
+  answers Cancel there, and never reaches the chart editor or History under it: the editor and its text stay, and
+  nothing is written. remote-full's D56 case presses Esc between Cancel and Update. With the old handler it fails ("Esc:
+  the question goes"), and it passes now.
+- **N4 (remote-host.js):** `mirrorState` (snapshots) and patches leave out `songs.<id>.notesHistory`
+  (`FEED_HIDDEN_SONG_FIELDS`: the path is hidden, and whole songs / `songs` are stripped). No remote screen uses it.
+  It held deleted notes text for every paired device, and was republished with each 300 ms notes write. The chart
+  history still goes out.
+  - The `notesHistory` op stays in the protocol (remote-ops, the C++ gate): no wire change. A remote can't learn a
+    notes version id any more, so its steps are refused `invalid` until a screen needs the feed.
+  - Test: remote-host "re-review N4".
+- **R2-N8 (remote-full):** fake-mac's `mac.allow(device, check, scope?)` waits out the server's 1 s between Allows.
+  pairPage and the direct Allows (the check-number case, the charts case) all use it.
+- **Not done:** R2-N1, N2, N3, N5, N6, N7, N9 and N10 (nits).
+

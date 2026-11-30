@@ -9,6 +9,7 @@
 // devices go in with textContent only (busv2-review S2: no innerHTML anywhere).
 import { RATE_LIMITED } from './remote-controller.js';
 import { CHART_REFUSED } from './remote-store.js';
+import { openOverlay } from '../../js/views/components/overlay.js';
 
 /** What a refusal says (the remote's own toasts; ack errors are REMOTE-FULL §4.7's). */
 export const REFUSAL_TEXT = Object.freeze({
@@ -263,11 +264,6 @@ export function mountShell(root, ctx) {
     onclick: () => answerLive(false) });
   const liveCard = h('div.rf-live', { 'data-testid': 'rf-live', role: 'alertdialog', 'aria-modal': 'true',
     'aria-labelledby': 'rf-live-text', hidden: true }, liveText, h('span.rf-live-acts', {}, liveUpdate, liveCancel));
-  liveCard.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
-    e.stopPropagation();
-    answerLive(false);
-  });
   // switch-on review S3: Full remote was switched off at the Mac (the static route is gone): say so, and offer the
   // basic page, which a server without Full remote serves at `/` (its /basic/ is gone too)
   const goneCard = h('section.rf-card.rf-gone', { 'data-testid': 'rf-gone', hidden: true },
@@ -356,10 +352,14 @@ export function mountShell(root, ctx) {
   }
   // ---- D56: "Update it live?"
   let liveAsk = null; // the open question's resolve
+  let liveClose = null; // its overlay entry (re-review R2-S4)
   function answerLive(yes) {
     const ask = liveAsk;
     liveAsk = null;
     liveCard.hidden = true;
+    const close = liveClose;
+    liveClose = null;
+    if (close) close('api');
     if (ask) ask(yes);
   }
   /**
@@ -371,6 +371,9 @@ export function mountShell(root, ctx) {
     answerLive(false);
     liveText.textContent = 'This song is on the Mac’s screen now. Update it live?';
     liveCard.hidden = false;
+    // re-review R2-S4: the question is the top overlay while it is up, so Esc answers Cancel and never reaches the
+    // chart editor (or History) under it: the editor and its text stay, nothing is written
+    liveClose = openOverlay({ el: liveCard, closeOnOutside: false, onClose: () => answerLive(false) });
     return new Promise((resolve) => {
       liveAsk = resolve;
       queueMicrotask(() => liveUpdate.focus({ preventScroll: true }));

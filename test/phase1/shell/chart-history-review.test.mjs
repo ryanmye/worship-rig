@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createStore, memoryStorage, normalizeHistory, historiesChars, HISTORY_BUDGET_CHARS, LIBRARY_MAX_CHARS,
-  LIBRARY_RESTORE_MAX_CHARS, CHART_HISTORY_MAX, NOTES_HISTORY_MAX, STORAGE_KEY, authorName,
+  LIBRARY_RESTORE_MAX_CHARS, CHART_HISTORY_MAX, NOTES_HISTORY_MAX, STORAGE_KEY, authorName, withoutHistory,
 } from '../../../app/js/store.js';
 import { whoOf, labelOf } from '../../../app/js/views/chart/history.js';
 import { makeStore } from './helpers.mjs';
@@ -76,22 +76,24 @@ test('B1: notes history counts; a library past 2 MB of notes still restores its 
   assert.ok(storage.getItem(STORAGE_KEY).length <= LIBRARY_RESTORE_MAX_CHARS, 'saved within the restore cap');
 });
 
-test('B1: a chart save is never refused while history could go; once none is left the refusal says so', () => {
+test('B1: a chart save is never refused while history could make room; R2-S2: a refusal anyway lets none go', () => {
   const { store, ids } = notesLibrary(200);
   assert.ok(JSON.stringify(store.get()).length > LIBRARY_RESTORE_MAX_CHARS - 2 * 62000, 'near the cap');
   const before = historiesChars(store.get().songs);
   const r = store.setChart(ids[0], { text: 'C'.repeat(60000) });
   assert.equal(r.ok, true, r.error);
   assert.ok(historiesChars(store.get().songs) < before, 'the history went first');
-  // fill the rest of the room with what no trim can free: then a refusal, and it says the history is gone already
+  // fill the room with what no trim can free (filler past what the history left could make up for): refused
   const rest = () => JSON.stringify(store.get()).length - historiesChars(store.get().songs);
   let i = 0;
   while (rest() < LIBRARY_RESTORE_MAX_CHARS - 39000) store.set(`songs.${ids[++i]}.filler`, 'f'.repeat(9000));
+  const kept = historiesChars(store.get().songs);
+  assert.ok(kept > 0, 'some history left, too little to make room');
   const r2 = store.setChart(ids[1], { text: 'D'.repeat(60000) });
   assert.equal(r2.ok, false);
   assert.equal(r2.code, 'too-large');
-  assert.match(r2.error, /were already let go to make room/);
-  assert.ok(JSON.stringify(store.get()).length <= LIBRARY_RESTORE_MAX_CHARS);
+  assert.equal(historiesChars(store.get().songs), kept, 'R2-S2: refused anyway, so no history went');
+  assert.ok(rest() <= LIBRARY_RESTORE_MAX_CHARS, 'the chart was not written');
 });
 
 test('B1: a whole library past the restore cap because of its history is trimmed on import, not refused', () => {
@@ -323,4 +325,100 @@ test('N8: the version from before the history began is nobody’s', () => {
   assert.equal(first.kind, 'before');
   assert.equal(labelOf(first), 'Before the history began');
   assert.match(labelOf(hist(store, id).list[1]), /^Sam · /);
+});
+
+// ---- re-review (REVIEW-chart-history-2.md)
+/** A library of `n` songs, each with a chart saved `v` times over time (history), plus `real` chars of notes. */
+function chartLibrary(n, v, real) {
+  const c = clocked();
+  const ids = withSongs(c.store, n);
+  for (let k = 0; k < v; k++) {
+    for (const id of ids) {
+      c.advance(1000);
+      c.store.setChart(id, { text: `${id}:${k}:${'x'.repeat(3000)}` });
+    }
+  }
+  let i = 0;
+  const rest = () => JSON.stringify(c.store.get()).length - historiesChars(c.store.get().songs);
+  while (rest() < real) c.store.set(`songs.${ids[i++ % n]}.filler${i}`, 'r'.repeat(Math.min(9000, real - rest())));
+  return { ...c, ids };
+}
+
+test('R2-S1: a merge import (a song file) is measured with this library’s history, and that history goes first', () => {
+  const { store, ids } = chartLibrary(100, 3, 1_550_000);
+  const hist = historiesChars(store.get().songs);
+  assert.ok(hist > 400_000, `${hist}`);
+  assert.ok(JSON.stringify(store.get()).length + 20000 > LIBRARY_MAX_CHARS, 'past 2 MB only with its history');
+  const file = store.exportSong(ids[0]);
+  assert.equal(store.importJSON(file, { dryRun: true }).ok, true, 'a dry run says it fits');
+  assert.equal(historiesChars(store.get().songs), hist, 'and lets nothing go');
+  const r = store.importJSON(file);
+  assert.equal(r.ok, true, r.error);
+  assert.ok(historiesChars(store.get().songs) < hist, 'the oldest history went');
+  assert.ok(historiesChars(store.get().songs) > 0, 'only what was needed');
+});
+
+test('R2-S2: a song add or a pack song that can’t fit even without history is refused and lets no history go '
+  + '(probe Q6; a pack song is tried at every rescan)', () => {
+  const { store, ids } = chartLibrary(100, 4, LIBRARY_RESTORE_MAX_CHARS - 30_000);
+  store.set(`songs.${ids[1]}.filler`, 'g'.repeat(40000));
+  const h0 = historiesChars(store.get().songs);
+  assert.ok(h0 > 0);
+  const before = JSON.stringify(store.get());
+  assert.equal(store.duplicateSong(ids[1]), null, 'refused');
+  assert.equal(JSON.stringify(store.get()), before, 'nothing written, the history included');
+  const big = { packId: 'pk:big.json', hash: 'h1', mode: 'auto',
+    song: { ...withoutHistory(store.getSong(ids[1])), id: 'x', filler: 'p'.repeat(600000) } };
+  for (let k = 0; k < 3; k++) {
+    const res = store.topUpPacks([big]);
+    assert.equal(res.added.length, 0, 'skipped');
+    assert.equal(historiesChars(store.get().songs), h0, `rescan ${k + 1}: the history stays`);
+  }
+});
+
+test('R2-S3: remote saves on many songs never take this Mac’s own newest versions (probe evict); once those fill the '
+  + 'budget, the remote save is refused', () => {
+  const { store, advance } = clocked();
+  const ids = withSongs(store, 10);
+  for (const [i, id] of ids.entries()) {
+    advance(1000);
+    store.setChart(id, { text: `Ryan original ${i}` });
+  }
+  for (const id of ids) {
+    advance(1000);
+    const r = store.withAuthor({ name: 'helper', device: 'd9' }, () => store.setChart(id, { text: 'X'.repeat(65000) }));
+    assert.equal(r.ok, true, 'room is made from the helper’s own copies');
+  }
+  assert.ok(historiesChars(store.get().songs) <= HISTORY_BUDGET_CHARS);
+  for (const [i, id] of ids.entries()) {
+    assert.ok(hist(store, id).list.some((e) => e.chart && e.chart.text === `Ryan original ${i}`),
+      `song ${i}: Ryan’s version kept (4 of 10 were lost before)`);
+    const h = hist(store, id);
+    assert.equal(store.chartHistory(id, 'undo', h.list[h.pos].id).ok, true);
+    assert.equal(store.getSong(id).chart.text, `Ryan original ${i}`, 'and Undo brings it back');
+  }
+  // big charts of Ryan's on 12 songs, then a helper's small edit on each: Ryan's versions alone pass the budget
+  const big = withSongs(store, 12);
+  for (const [i, id] of big.entries()) {
+    advance(1000);
+    assert.equal(store.setChart(id, { text: String.fromCharCode(65 + i).repeat(50000) }).ok, true);
+  }
+  const results = big.map((id) => {
+    advance(1000);
+    return store.withAuthor({ name: 'helper', device: 'd9' }, () => store.setChart(id, { text: '[G]oops' }));
+  });
+  const refused = results.filter((r) => !r.ok);
+  assert.ok(refused.length > 0, 'the budget ran out: remote saves refused');
+  assert.equal(refused[0].code, 'history-full');
+  assert.match(refused[0].error, /Save it at the Mac/);
+  for (const [i, id] of big.entries()) {
+    const ryan = String.fromCharCode(65 + i).repeat(50000);
+    const kept = store.getSong(id).chart.text === ryan
+      || hist(store, id).list.some((e) => e.chart && e.chart.text === ryan);
+    assert.ok(kept, `big song ${i}: Ryan’s chart is shown or kept`);
+  }
+  assert.ok(historiesChars(store.get().songs) <= HISTORY_BUDGET_CHARS);
+  // the Mac's own save may still use the room (its own versions are its to let go of)
+  advance(1000);
+  assert.equal(store.setChart(big.at(-1), { text: 'Y'.repeat(65000) }).ok, true);
 });

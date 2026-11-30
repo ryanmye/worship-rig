@@ -76,12 +76,12 @@ test('CAP: a chart past 2 MB is saved with the D9 warning; past the restore cap 
   let refusedId = null;
   let pastCap = 0;
   for (const [i, id] of ids.entries()) {
-    const before = JSON.stringify(withoutHistories(store.get()));
+    const before = JSON.stringify(store.get());
     const r = store.setChart(id, { text: String(i % 10).repeat(CHART_MAX_CHARS - 10) });
     if (!r.ok) {
-      // D55 review B1: the history is let go of before a refusal; nothing else is written
-      assert.equal(JSON.stringify(withoutHistories(store.get())), before, 'a refused chart writes nothing');
-      assert.equal(historiesChars(store.get().songs), 0, 'no history was left to let go of');
+      // D55 review B1: history goes first when that makes room; re-review R2-S2: a refusal lets none of it go
+      assert.equal(JSON.stringify(store.get()), before, 'a refused chart writes nothing, its history included');
+      assert.ok(historiesChars(store.get().songs) >= 0);
       refused = r;
       refusedId = id;
       break;

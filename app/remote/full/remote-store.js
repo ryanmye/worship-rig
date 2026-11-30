@@ -102,6 +102,9 @@ export const CHART_REFUSED = Object.freeze({
   invalid: 'Not saved: the Mac could not take that chart (is the song still in the library?).',
   'too-large': 'Not saved: that chart is too big for the Mac.',
   failed: 'Not saved: the Mac could not take that chart.',
+  // re-review R2-S3: the history budget is full of other devices' versions, and the Mac's own stay
+  'history-full': 'Not saved from here: the room for earlier versions is full, and the Mac’s own versions stay. Save '
+    + 'it at the Mac.',
   // D56: the Mac still wants the "Update it live?" answer (only if the question could not be asked again)
   'need-confirm': 'Not saved: that song is on the Mac’s screen now. Save again to update it live.',
   // D55 review S2: a history step from a version another device changed meanwhile

@@ -1295,3 +1295,24 @@ test('D55 review S4 / S2: a remote’s version keeps its device id (one named �
   a = await host.receive(charts, { t: 'op', id: 's5', op: 'chartHistory', args: [id, 'undo'] });
   assert.equal(a.error, 'invalid');
 });
+
+test('re-review N4: the feed carries no notes history (snapshot, a notes write’s patch, a whole song); the chart '
+  + 'history goes out', async () => {
+  const { store, host, out, trusted, id } = setup();
+  store.set(`songs.${id}.notes`, 'Deleted later');
+  store.set(`songs.${id}.notes`, '');
+  store.setChart(id, { text: '[G]One', format: 'chordpro' });
+  assert.ok(store.getSong(id).notesHistory, 'the Mac keeps it');
+  host.flush();
+  const snap = host.snapshot();
+  assert.equal(snap.lib.songs[id].notesHistory, undefined, 'snapshot');
+  assert.ok(snap.lib.songs[id].chartHistory, 'the chart history goes out');
+  await host.receive(trusted, { t: 'op', id: 'n1', op: 'set', path: `songs.${id}.notes`, value: 'Capo 2' });
+  await host.receive(trusted, { t: 'op', id: 'n2', op: 'set', path: `songs.${id}`,
+    value: { ...store.getSong(id), name: 'Renamed' } });
+  host.flush();
+  const text = JSON.stringify(patches(out));
+  assert.ok(!text.includes('notesHistory'), 'no patch names it or carries it');
+  assert.ok(!text.includes('Deleted later'), 'deleted notes text stays on the Mac');
+  assert.ok(store.getSong(id).notesHistory.list.some((e) => e.notes === 'Capo 2'), 'still recorded on the Mac');
+});

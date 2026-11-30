@@ -84,8 +84,9 @@ export const LIVE_FLAG = 'live';
 const ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
 /** REVIEW-7 N7-3: a store refusal's code (store.setChart) → the ack error. */
 // D55 review S2: 'stale', a history step that started from a version no longer shown
+// re-review R2-S3: 'history-full', a remote's chart save the history budget can't take without the Mac's own versions
 const HELPER_CODES = Object.freeze({ 'no-song': 'invalid', invalid: 'invalid', 'too-large': 'too-large',
-  stale: 'stale' });
+  stale: 'stale', 'history-full': 'history-full' });
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 /** busv2-review Q1: actions that refuse under Lock on their own; remote-host passes them the device's tier. */
@@ -97,7 +98,7 @@ const TIERED_ACTIONS = Object.freeze(['tryBankSong', 'keepTrial']);
  */
 export const HIDDEN_SETTINGS = Object.freeze([...DEVICE_LOCAL_SETTINGS, 'view']);
 const HIDDEN = new Set(HIDDEN_SETTINGS.map((k) => `settings.${k}`));
-const hiddenPath = (p) => HIDDEN.has(p) || [...HIDDEN].some((h) => p.startsWith(`${h}.`));
+const hiddenPath = (p) => HIDDEN.has(p) || [...HIDDEN].some((h) => p.startsWith(`${h}.`)) || FEED_HIDDEN_RE.test(p);
 
 function getIn(obj, segs) {
   let o = obj;
@@ -269,8 +270,27 @@ export function feedFrame(msg) {
 export function mirrorState(state) {
   const settings = { ...state.settings };
   for (const k of HIDDEN_SETTINGS) delete settings[k];
-  return { ...state, settings };
+  return isObj(state.songs) ? { ...state, settings, songs: feedSongs(state.songs) } : { ...state, settings };
 }
+/**
+ * Re-review N4 (D55): a song's notes history stays on the Mac. No remote screen shows it, and it holds notes text
+ * Ryan deleted, which would otherwise reach every paired device (Control too) and be republished with each 300 ms
+ * notes write. The chart history goes out (History on the remote). The notesHistory op stays in the protocol: it
+ * names its version by id, which a remote can't learn now, so it is refused there ('invalid') until a screen needs
+ * the feed.
+ */
+export const FEED_HIDDEN_SONG_FIELDS = Object.freeze(['notesHistory']);
+const feedSong = (song) => {
+  if (!isObj(song) || !FEED_HIDDEN_SONG_FIELDS.some((k) => hasOwn(song, k))) return song;
+  const out = { ...song };
+  for (const k of FEED_HIDDEN_SONG_FIELDS) delete out[k];
+  return out;
+};
+const feedSongs = (songs) => {
+  if (!Object.values(songs).some((s) => isObj(s) && FEED_HIDDEN_SONG_FIELDS.some((k) => hasOwn(s, k)))) return songs;
+  return Object.fromEntries(Object.entries(songs).map(([id, s]) => [id, feedSong(s)]));
+};
+const FEED_HIDDEN_RE = new RegExp(`^songs\\.[^.]+\\.(?:${FEED_HIDDEN_SONG_FIELDS.join('|')})(?:\\.|$)`);
 
 /**
  * @param {object} o
@@ -340,6 +360,8 @@ export function createRemoteHost(o) {
       const v = getIn(st, p.split('.'));
       if (v === undefined) del.push(p);
       else if (p === 'settings') set.push([p, mirrorState({ settings: v }).settings]); // a whole settings write
+      else if (p === 'songs') set.push([p, feedSongs(v)]); // re-review N4: no notes history
+      else if (/^songs\.[^.]+$/.test(p)) set.push([p, feedSong(v)]);
       else set.push([p, v]);
     }
     seq += 1;
