@@ -303,7 +303,7 @@ TEST_SUITE("core3") {
     // the Mac mini's M4 builds all 16 in ~145-180 ms: about 3 x the 50 ms bound, but under a constant fitted to
     // slower boxes. The bound is this box's own (gapBound of its idle loop), so the check scales with the box and
     // its load. On an idle box the floor is 1.5 x the 50 ms spec bound, so the build beats the bound by a margin,
-    // not a hair (M4: a 4-organ song, 64-68 ms, fails it; 8 organs, 95-98 ms, pass). Above that floor the requirement
+    // not a hair (M4: a 4-organ song, 53-67 ms idle, fails it; 8 organs, 95-112 ms, pass). Above that floor the requirement
     // is the bound itself, not a multiple of it: a multiple would grow with the idle loop's worst gap, a tail event
     // (checksh-skeptic S1). That the build ran off the control thread is shown apart from timing: the switch lane
     // held the job (waitHeld) while a play was answered, and buildsOffThread counts all 16 below.
