@@ -52,6 +52,10 @@ Items marked *(unverified)* were written from the cloud without access to the mi
   - The fixtures check is unchanged (`cmp`, and `git status --porcelain native/golden native/core/tests/fixtures
     test/fixtures` empty).
   - Swift is now buildable locally: `bash tools/mac/check.sh --quick` (compile) and `--stage selftest`.
+  - **llvm@20 and the macOS 27 SDK** (seen on the mini, 2026-12-02, lane K2CI-FIX): llvm@20 20.1.8 `clang++` can't
+    build `rig_core` against the Xcode 27.2 / macOS 27 SDK. It fails at `param.h:36` with `FLT_MAX undeclared`,
+    because the SDK's `math.h` takes `<float.h>` ahead of `<cfloat>`. For the `-Werror` gate, point it at the older
+    CLT SDK: `-DCMAKE_OSX_SYSROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk`. Apple clang builds fine.
   - Linux-only test tricks: the N-6 link-local case needs `169.254.77.2` on loopback (on macOS:
     `sudo ifconfig lo0 alias 169.254.77.2/32`, needs Ryan's admin password, so leave it to CI); the K2CI slow-reader
     repro used a Linux netns + `tbf` (macOS has dummynet via `dnctl`/`pfctl`, also sudo). Without sudo, CI is the proof.
