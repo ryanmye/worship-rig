@@ -26,14 +26,14 @@ It runs three ways, with the same screens:
 - **In Google Chrome**: double-click `Start Worship Rig.command`. Chrome plays through the browser's own audio
   engine, which plays the first four sounds of a song.
 
-Nothing is downloaded while you play. Everything, the sounds included, lives on your Mac (or iPad). The 1.x Mac app's
-only trip online is a once-a-day check for a newer version, which you can switch off in Settings › About; the 2.0 app
-doesn't check yet.
+Nothing is downloaded while you play. Everything, the sounds included, lives on your Mac (or iPad). The Mac app's
+only trip online is a once-a-day check for a newer version, which you can switch off (Settings › Mac › Updates in
+2.0, Settings › About in 1.x). The phone remote (2.0, off by default) works only on your local network.
 
-**Not in the 2.0 Mac and iPad app yet** (they work in Chrome and in the 1.x Mac app): My Samples, patch packs and the
-Song bank, the GarageBand importer, My Pads (pad files for the drone), menu-bar mode, global shortcuts, the update
-check, MIDI clock out, Open at login, keeping the screen awake, and most of the 1.x Rig and Help menus. The sections
-below say where a feature needs Chrome or the 1.x app.
+**Not on the iPad:** the GarageBand importer, menu-bar mode, global shortcuts, the update check and the phone remote
+(the Mac serves it). The full 2.0 list, with what has not been tried on real hardware yet, is in the
+[2.0 release notes](docs/release-notes-2.0.md). Some sections below still describe the 1.x Mac app; where they differ
+from 2.0, the release notes are right.
 
 ---
 
@@ -257,7 +257,7 @@ glance which space each one is in.
 
 ## My Samples: GarageBand and your own sounds
 
-*In Chrome and the 1.x Mac app; the 2.0 Mac and iPad app don't read My Samples yet.*
+*In the Mac app (1.x and 2.0), the iPad app (from its own Samples folder, no importer) and Chrome.*
 
 Worship Rig can also play sampled instruments that live outside the app, in a **My Samples** folder:
 
@@ -336,8 +336,8 @@ and can keep going across song changes.
 - **Spread Worship** pads in all 12 keys (12 MP3s, about 19 minutes each): the free download link is in
   <https://spreadworship.com/blog/how-to-use-pads-in-worship/> (their "Simple Pads" pack on Gumroad is a paid,
   larger set).
-Download one, unzip it anywhere (e.g. `Music/Pads`), then choose **Settings → Pad folder** (Chrome and the 1.x Mac
-app; the 2.0 Mac and iPad app can't pick a pad folder yet). Worship Rig works out
+Download one, unzip it anywhere (e.g. `Music/Pads`), then choose **Settings → Pad folder** (in 2.0: **Settings ›
+Sounds & Samples › My Pads › Choose pad folder…**, on the iPad from Files). Worship Rig works out
 each file's key from its name ("Pad - C#.mp3", "Warm Pad in Eb", "Ambient_Pad_-_F#m.mp3" …). Files it can't read
 are listed so you can set their key by hand. Then set a song's drone to **Files**. For a minor song it plays the
 relative major's file (A minor → C) unless you turn that off. Your pad files are never copied into the app.
@@ -349,7 +349,7 @@ Press **REC** (or **⌘R**) to record exactly what comes out of Worship Rig. Pre
 - **Mac app:** recordings go straight to **Music → Worship Rig** as `Rig 2026-10-04 1030.wav`. No dialog. (In 2.0
   the engine writes the file itself; on the iPad it goes to **Files › On My iPad › Worship Rig › Recordings**.)
   The file is written as you play, so even if something crashes, everything up to the last few seconds is saved.
-  In the 1.x app, **Help → Open Recordings Folder** takes you there (the 2.0 app has no such menu item yet).
+  **Help → Open Recordings Folder** takes you there.
 - **Chrome:** Chrome asks where to save each recording. Be aware that Chrome only creates the real file when you
   press stop: if the Chrome window crashes or is force-quit mid-recording, that take is lost. If Chrome can't show
   the save dialog, it records internally and downloads the file to your **Downloads** folder when you stop.
@@ -389,9 +389,9 @@ menu: use the new layout's **Settings › MIDI Learn › Learn on Perform**.
   Playing, the faders, PANIC, Go and the scene numbers stay live.
 - The Mac app saves a backup of all your songs now and then and every time you close it (the last 10 are kept).
   **Settings › Library & Backup › Import latest backup…** puts the newest one back (your current songs are backed up
-  first); in the 1.x app also **Rig → Import Latest Backup…** and **Help → Open Backups Folder**. The 1.x app also
-  keeps your Mac's screen from going to sleep while it's open; the 2.0 app doesn't yet.
-- Closing or quitting the 1.x Mac app while recording asks first. The part recorded so far is always kept.
+  first); also **Rig → Import Latest Backup…** and **Help → Open Backups Folder**. The Mac app also keeps your Mac's
+  screen from going to sleep while it's open.
+- Closing or quitting the Mac app while recording asks first. The part recorded so far is always kept.
 - In the 1.x app, if audio has to restart during a recording (Restart audio, or the output device disappears), the
   take is split: the first part is saved and recording continues in a new file (a message says where).
 
