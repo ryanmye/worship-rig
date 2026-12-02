@@ -32,3 +32,11 @@ lines 4598/4599 (the reader `w` that keeps up is dropped before seq 7), in build
 
 ## Next
 Wait for the loop, record the numbers here and in CONTRACT_CHANGES, delete build/asan, report.
+
+## Handoff (2026-12-02 21:35Z, cloud orchestrator → Mac mini)
+- Pushed **unreviewed** so the work survives the cloud box: full remote is off by default; hostkit 33/33 on g++ Release,
+  clang++-20 -Werror and ASan+UBSan were reported by the builder before the stop (Release 33/33 re-confirmed in its last
+  message); the x20 stress loop reached 8/20 per suite, all PASS, then was stopped for the move.
+- **Still owed before switch-on:** the skeptic review (stub with its checklist in
+  `native/docs/reviews/k2ci-skeptic.md`, verdict pending) incl. the memory-bound PoC for `kMaxOut + 2 x publishMax`;
+  the remaining 12/20 loop iterations; CI green on Linux.
