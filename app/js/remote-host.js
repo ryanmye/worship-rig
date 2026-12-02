@@ -21,8 +21,13 @@ import { DEVICE_LOCAL_SETTINGS } from './store.js';
 export const PATCH_MIN_MS = 50;
 export const CTL_MIN_MS = 100;
 export const METER_MS = 66;
-/** METER: a send may come this much early, so a 30 Hz pulse (33 ms) sends on every 2nd tick, not every 3rd. */
-export const METER_SLACK_MS = 10;
+/**
+ * METER: a send may come this much early, so a 30 Hz pulse (33.3 ms) sends on every 2nd tick, not every 3rd.
+ * meter-skeptic N1 / meter-skeptic-2 N1: 16, not 10, centres the gate (50 ms) between one tick (33.3) and two (66.7),
+ * so a tick may come up to 16.7 ms late either way (was +23 / -10.7: a send on a late tick then skipped to the 3rd
+ * tick, a 100 ms hole). Visible (timer plus pulse) the cap is 1000 / 50 = 20/s. Pinned by the N1 jitter test.
+ */
+export const METER_SLACK_MS = 16;
 export const DEDUPE_MS = 30000;
 export const DEDUPE_PER_DEVICE = 128;
 export const EDITED_TOAST_MS = 30000;

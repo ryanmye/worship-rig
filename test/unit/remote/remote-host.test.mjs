@@ -1393,7 +1393,9 @@ test('METER: a visible page (timer on time) plus the pulse does not double the r
   await m.host.receive({ device: null }, { t: 'subs', meters: { out: true } });
   m.run(3000);
   const n = m.meters().length;
-  assert.ok(n >= 40 && n <= 54, `${n} frames in 3 s (want ≤ 1000 / (METER_MS - METER_SLACK_MS) a second)`);
+  // meter-skeptic-2 N1: the bound follows the slack (66 - 16 ms: ≤ 60 in 3 s; was ≤ 54 at a 10 ms slack)
+  const cap = Math.floor(3000 / (METER_MS - METER_SLACK_MS));
+  assert.ok(n >= 40 && n <= cap, `${n} frames in 3 s (want ≤ ${cap}: 1000 / (METER_MS - METER_SLACK_MS) a second)`);
 });
 
 test('METER: the pulse is taken only while a remote subscribes, once, and given back on unsubscribe and dispose; '
@@ -1516,4 +1518,30 @@ test('METER (meter-skeptic-2 N5): without o.monoNow the gate uses performance.no
   }
   assert.equal(out.filter((x) => x.t === 'm').length, 3, 'one frame per pulse burst, METER_MS apart in real time');
   host.dispose();
+});
+
+// meter-skeptic-2 N1 / meter-skeptic N1: the slack is what keeps a jittery tick stream on every 2nd tick. Ticks
+// arrive up to JITTER_MS late (evaluateJavaScript delivery on a busy main thread). A frame on a late tick followed by
+// an on-time one two ticks on is 66.7 - 15 = 51.7 ms apart; two adjacent ticks are at most 33.3 + 15 = 48.3 ms
+// apart. The gate (METER_MS - METER_SLACK_MS = 50) sits between them: too little slack skips to the 3rd tick (a
+// 100 ms hole), too much sends on adjacent ticks.
+const JITTER_MS = 15;
+test('METER (meter-skeptic-2 N1): ticks up to 15 ms late still send on exactly every 2nd tick: the slack', async () => {
+  const m = meterRig({ throttleMs: 1e7 }); // the page timer never fires: the pulse alone paces the feed
+  await m.host.receive({ device: null }, { t: 'subs', meters: { out: true } });
+  let seed = 7;
+  const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const t0 = m.ck.now();
+  const sentOn = [];
+  for (let k = 1; k <= 240; k++) { // 8 s of 30 Hz ticks
+    const at = t0 + (k * 1000) / 30 + rand() * JITTER_MS;
+    m.ck.advance(at - m.ck.now());
+    const before = m.meters().length;
+    for (const cb of [...m.cbs]) cb();
+    if (m.meters().length > before) sentOn.push(k);
+  }
+  const steps = sentOn.slice(1).map((k, i) => k - sentOn[i]);
+  const odd = steps.map((d, i) => [sentOn[i], d]).filter(([, d]) => d !== 2);
+  assert.deepEqual(odd, [], `frames not 2 ticks apart ([tick, ticks to the next]); slack ${METER_SLACK_MS} ms`);
+  assert.ok(sentOn.length >= 119, `${sentOn.length} frames from 240 ticks`);
 });
