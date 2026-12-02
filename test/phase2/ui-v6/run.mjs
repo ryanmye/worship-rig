@@ -159,7 +159,9 @@ async function purityBoot(base, q = '') {
             + '[data-testid="settings-keyboards"] .st-kb-edit, '
             // E2: the MIDI port lists (clock out, input) depend on the box's ports and, on a base before E2, on
             // whether MIDI answered before Settings was built (the clock list then stayed empty): not compared
-            + '[data-testid="setting-midi-clock"] > option, select.st-midi-input > option'))
+            // e2-skeptic: the input list's two fixed choices (First keyboard, All inputs) are still compared
+            + '[data-testid="setting-midi-clock"] > option, '
+            + 'select.st-midi-input > option:not([value="first"]):not([value="all"])'))
           .map(shape).join('\n'),
         chart: [...document.querySelectorAll('[data-testid="chart-toggle"], [class*="chv-"], #perform-chart')]
           .map((e) => e.dataset.testid || e.id || e.className),

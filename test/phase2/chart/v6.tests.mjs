@@ -1059,7 +1059,9 @@ async function v6PurityBoot(browser, base, q = '?ui6=1') {
     if (!(await waitMidiSettled(page))) throw new Error('controller.midiReady() did not settle');
     await page.waitForTimeout(1500);
     const r = await page.evaluate(() => {
-      const MIDI_LISTS = '[data-testid="setting-midi-clock"] > option, select.st-midi-input > option';
+      // e2-skeptic: the input list's two fixed choices (First keyboard, All inputs) are still compared
+      const MIDI_LISTS = '[data-testid="setting-midi-clock"] > option, '
+        + 'select.st-midi-input > option:not([value="first"]):not([value="all"])';
       const shape = (el) => {
         const tid = el.getAttribute('data-testid');
         const id = el.id.replace(/-[a-z0-9]{6}$/, '-*').replace(/\d+/g, '#');

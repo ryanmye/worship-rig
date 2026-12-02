@@ -274,6 +274,10 @@ enum RigSelfTestScripts {
       };
       anchor('N3 click.json', false);
       anchor('N3 download.json', true);
+      // e2-skeptic S1: a quiet second (no navigation) before the after-reads, as the page load's second gave the
+      // anchors before E2's reorder: a click that turned into a main-frame load would commit (and stop the recording)
+      // after a same-tick read, so samePageAfter / stillRecording checked nothing
+      await new Promise((r) => setTimeout(r, 1000));
       out.samePageAfter = window.__n3Marker === 'still this page';
       out.stillRecording = recording();
       con.warn = warn0;

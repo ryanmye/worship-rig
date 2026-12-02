@@ -97,7 +97,11 @@ Not in v1.1: EQ simple mode, shimmer/choir, chord charts, stage display, Plannin
 
 ### 2.0.x: engineering leftovers (E2 triage, 2026-12-01; reasons in native/docs/reviews/E2-triage.md)
 
-None of these is user-audible in 2.0 as shipped; each needs its own check (fixture, parity or Mac measurement).
+Each needs its own check (fixture, parity or Mac measurement). Most are unreachable or inaudible; three can be heard
+(e2-skeptic): T14 monoSwitch legato on a stolen voice (the mono line stays silent until the next key; JS
+retriggers), the T15 drawbar rebuild (live input waits up to ~60 ms per drawbar step on this box; unmeasured on the
+Mac), and W3A R5 (a `user:` sampler param set in one song carries into the next song that leaves it out; 1.x does the
+same).
 - [ ] **Core, measure first:** CORE3 O6 (one 148 ms first `cache estimate`; in-memory path, not reproduced); T15
       drawbar change rebuilds 8 PeriodicWaves (~60 ms) on the control thread (CORE3 builder item 3).
 - [ ] **Core, cache / prepare edges:** CORE2A O3 (`prepare` waits for reused samplers still loading), O4 (load after
