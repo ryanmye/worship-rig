@@ -33,5 +33,8 @@ Totals: **7 fixed** (R2-N2, R2-N3, R2-N5, R2-N9, R2-N10, N-4, N-9), **1 no longe
   library and history caps count UTF-16 characters: up to 2.5 M characters, ≤ 7.5 MB as CJK. A library whose charts
   and notes hold more than about 1.3 M CJK characters can't be mirrored at all (the server refuses the snapshot and
   every phone waits). Real Chinese charts are 1–3 K characters, so this needs roughly 450–1 300 of them in one
-  library: not reachable in practice. Moved: raising `snapshotMax`, or counting the library cap in bytes, is a
+  library: not reachable in practice. Skeptic correction (nits-skeptic.md): the chart history counts too (each
+  version is a whole copy; up to `HISTORY_BUDGET_CHARS` = 500 K characters across the library), so a library edited
+  in Chinese a lot gets there with roughly 270–400 all-Chinese charts. Unlikely for one band, not impossible, and
+  the failure is silent (phones never load). Ryan decides (question in nits-skeptic.md). Moved: raising `snapshotMax`, or counting the library cap in bytes, is a
   decision for the remote's owner.

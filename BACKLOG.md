@@ -133,7 +133,8 @@ The full remote stays off by default; none of these is reachable with it off.
 - [ ] **CI:** N-6 (add `sudo ip addr add 169.254.77.2/32 dev lo` to the Linux test jobs so the link-local accept
       side of `hostkit-remote-reserve2` runs).
 - [ ] **Snapshot size, S-A:** `snapshotMax` (4 MB UTF-8) against library caps in UTF-16 characters: a library with
-      more than ~1.3 M CJK characters can't be mirrored. Not reachable with real charts.
+      more than ~1.3 M CJK characters (charts and chart history together) can't be mirrored, and the phones then
+      never load, silently. Unlikely (~270–400 all-Chinese charts with a full history budget), not impossible.
 
 ## 2.x — the big update after 2.0 (Ryan, 2026-11-22; nothing here gates 2.0)
 
