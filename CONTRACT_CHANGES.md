@@ -14279,3 +14279,69 @@ mac-check.
   native-shell 51/51, settings 134/134; electron (xvfb-run, boot + importer) 23 + 1 macOS-only skip; build-lint
   `--no-boot` 46/46, 2 skipped. Unit at a quiet moment, uncapped: 94.5 s, well under run-all's 180 s cap (the builder's
   TIMEOUT was load 8); exs-host.test.mjs (Chromium) is the only heavy new file, 12 s alone.
+
+## E2: leftovers (lane E2, 2026-12-01)
+
+Builder lane E2 on `c3466aec`: three flaky tests fixed for real, then the BUILD_PLAN "Open items by owner" triage
+(`native/docs/reviews/E2-triage.md`; the moved items are in BACKLOG "2.0.x: engineering leftovers").
+
+**Flaky 1a: ui-v6 / ui-v6-edit flag-off purity, `select[setting-midi-clock]` (element ~2090).**
+- Cause, two parts. (1) `views/settings.js` filled the MIDI-clock list (`populateClock`) only on a midi `devices` event
+  after Settings subscribed, or on open. Settings mounts asynchronously (`loadModule`), so when MIDI answered first the
+  select stayed **empty**; when it answered later it held "Off" (+ ports). The diff was "select, option" against
+  "select" (2500 vs 2499 elements), the side flipping with load. (2) The port options themselves depend on the box
+  (Linux's "Midi Through") and on MIDI timing.
+- App: Settings calls `populateClock()` at build time, as it already called `populateMidi()`. Settings is hidden
+  until opened and `open()` refills both lists, so nothing a user sees changes.
+- Tests: new `test/integration/lib.mjs` `waitMidiSettled(page)` (bounded wait on `controller.midiReady()`, L-3) in the
+  three purity boots (ui-v6, ui-v6-edit, the chart suite's v6 boot); the purity DOM shapes leave out
+  `[data-testid="setting-midi-clock"] > option` and `select.st-midi-input > option` (port lists, environment
+  dependent; also keeps the comparison stable against a base without the app fix).
+- Runs, 2 busy loops on the 2-CPU box (`UI6_ONLY` / `UI6E_ONLY='flag-off purity'`, base `04244846~1` so app/ differs):
+  before (base tree `c3466aec`): ui-v6 **5 of 6 failed**, ui-v6-edit **6 of 6 failed**. With only the
+  `midiReady()` wait: ui-v6 3 of 4 still failed (the empty-select half). After: ui-v6 **6 / 6 passed**, ui-v6-edit
+  **6 / 6 passed**, each comparing (106 requests, 2497 elements).
+
+**Flaky 1b: chart "U7b contrast" (and C-SHIP skeptic F1, the same pattern).**
+- Not a token change. Both tests switched themes with `__rig.theme.apply(id)` and read colours after a fixed
+  250 / 300 ms. Two mechanisms, both shown by a probe on this tree: right after a switch 284 CSS transitions run
+  (`.btn` and friends fade `color` / `background-color` over 80 ms, styles.css) and a `.btn` still reads the old
+  theme's colour; transitions advance on rendered frames, so under load 250 ms is not enough. And any store write
+  that changes something re-applies the stored theme (`onThemeSetting`: after `apply('ember')`, one unrelated write
+  showed `sanctuary` again), so `apply()` alone can be undone between the switch and the read. The failing values
+  were colours mid-way: `sanctuary-day .v6-ts-n 1.34`, `ember pressed 1.56` (a run at load ~14: 45 / 47).
+- Tests only (the app is right): `lib.mjs` `showTheme(page, id)` (through `settings.theme`, waits for
+  `__rig.theme.pending` and `current === id`, then for every CSS transition to finish) and `settleTransitions(page)`;
+  the chart suite's three contrast tests use them (the stored theme is restored after the loop, then `classic` is
+  applied as before).
+- Runs, 2 busy loops, full chart suite: before 3 runs: the contrast tests did not fail (1 run was a 20-test cascade
+  from another load flake, "U7b migration": `views.chart.setPlacement is not a function` after a `setUiV6` flip, and
+  2 of 3 hit 1a's race in "U7b v6 on, chart off"); after **3 / 3 runs 47 / 47**. The fix rests on the mechanism, not
+  on a reproduction rate.
+
+**Flaky 1c: native-shell self-test `files-download` (not required).**
+- CI `mac-check` logs (`c3466ae`, `cifix`, `N4`; `KBD3` passed): "N3 download.json" was **absent**, not empty (the
+  `files` list names only the other two files), in 3 of 4 runs. The probe loaded a blob: page in the main frame right
+  after the detached anchor's click; a second main-frame navigation can stop the download's own while its policy is
+  pending.
+- JS side: the app's only detached `<a download>` was 30-files.js `handOff` (n3-skeptic F4: the fallback after a
+  failed blob read). It is now attached (hidden, `data-rig-handoff`, removed after the click), like every other
+  download anchor in the app, and the click listener lets marked anchors through (no loop).
+- Self-test: `filesProbe` runs the cancelled blob: page load first, then the two anchors (the WKDownload one is
+  handOff's shape) and checks the page is still the same afterwards (`samePageAfter`); `stepFiles` polls for the file
+  for up to 5 s (was a fixed 1.5 s). Unit: `files.test.mjs` (+1 test, F4 test rewritten: attached, marked, removed, one
+  copy, read once), `selftest-scripts.test.mjs` (order and shape). **The Swift side is verified only by CI
+  `mac-check`.**
+
+**Triage fixes** (INTERFACE_LOG "E2" rows E2-1..4):
+- `samples/decode_pool` (CORE3 builder item 2): `ThreadPool(n)` = n utility workers + one switch lane at the
+  default priority that takes only priority-0 (song switch) jobs; `post` notifies all. Prepare decodes no longer wait
+  behind a running preload / re-warm decode or run at utility priority on a busy box (as BuildWorker's lane 0,
+  CORE3). `runtime_preload`'s cold-prepare lower bound is now 600 ms (90 x 25 ms over at most 3 workers).
+- `model/param_read.cpp` (CORE2B N3): the embedded catalogue is parsed once.
+- `engine-bridge/bridge-engine.js` (CORE2B N2): an `unknown-param` refusal is mirrored as a confirmed `undefined`
+  until a write / commit for the path (was a `get param` per read).
+- `inst/voice_alloc.h` (D4 R8): unused `kVoiceLimitChoices` removed. MACFIX N1 (`check.sh` golden note `?`), N2
+  (comment, RAII restore in `test_synth`). Settings review item 5 (the themes suite keeps `coverage-*.json` when only
+  the stamp would change). ENGINE_CONTRACT sleep line (CORE1 open 1). `shared/hotkeys.js` schema comment.
+- No contract change (`engine-api.json` untouched); fixtures: see the gate line below.
