@@ -2393,8 +2393,11 @@ void Server::v2Dispatch(std::vector<OutItem> &batch) {
           c.outCap = total + kMaxOut;  // a snapshot may be up to ~4 MB: the cap rises until it drained
           c.waiting = false;
           c.live = true;
-          wsSend(c, it.json);
-          for (const std::string &m : it.more) wsSend(c, m);  // N1: the patches after it and the ctl
+          // K2CI F2: every frame of the base is queued before one flush. Frame by frame, the snapshot's own flush
+          // saw the queue <= kMaxOut and ended the raise, and a big patch after it dropped the socket at once
+          wsEncodeFrame(c.out, WsOp::Text, it.json);
+          for (const std::string &m : it.more) wsEncodeFrame(c.out, WsOp::Text, m);  // N1: the patches after it, ctl
+          flush(c);
           break;
         }
         case OutItem::Patch:
@@ -2403,9 +2406,13 @@ void Server::v2Dispatch(std::vector<OutItem> &batch) {
           // nits-skeptic K-2: a patch may be up to publishMax (512 KB; R2-N3's pieces come in a row, up to 511 KB
           // each). Under kMaxOut alone, a socket whose kernel buffer couldn't take the rest at once was dropped: a
           // CJK chart save's two pieces dropped every phone on a 4 KB send buffer (0 of 2 arrived). As for a base,
-          // the cap rises by the message for a socket that has kept up (≤ kMaxOut queued) and falls once it drains;
-          // one already behind gets no rise, so a socket that stops reading still goes, at most ~1 MB queued
-          if (it.kind == OutItem::Patch && c.out.size() <= kMaxOut && c.out.size() + it.json.size() > kMaxOut) {
+          // the cap rises by the message and falls once the queue drains (flush).
+          // K2CI F3: the rise was only for a socket with <= kMaxOut queued, so the second of two pieces in one turn
+          // (the first still queued) got none and dropped the socket (2 x 393 KB: 786 > 649 KB), as did a reader
+          // draining under ~600 KB/s. Now it rises while the queue with this patch stays within kMaxOut + two
+          // pieces (1.25 MB); past that a socket that stops reading goes, never more than ~1.5 MB queued
+          if (it.kind == OutItem::Patch && c.out.size() + it.json.size() > kMaxOut
+              && c.out.size() + it.json.size() <= kMaxOut + 2 * v2lim_.publishMax) {
             c.outCap = std::max(c.outCap, c.out.size() + it.json.size() + kMaxOut);
           }
           wsSend(c, it.json);
@@ -2498,7 +2505,8 @@ bool Server::v2Base(Client &c, std::optional<std::uint64_t> have, bool deferIfLi
   std::size_t total = 0;
   for (const std::string &s : out) total += s.size();
   if (total > kMaxOut / 2) c.outCap = total + kMaxOut;
-  for (const std::string &s : out) wsSend(c, s);
+  for (const std::string &s : out) wsEncodeFrame(c.out, WsOp::Text, s);  // K2CI F2: one flush for the whole base
+  flush(c);
   c.waiting = false;
   c.live = true;
   return true;
