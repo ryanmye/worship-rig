@@ -149,8 +149,9 @@ for testing the script itself, or a change before it is pushed.
 What it guarantees:
 
 - **The working tree, index and branches are never touched.** The revision is exported with read-only git
-  (`git archive <sha> -- native app docs test tools/golden package.json | tar -x`) into
-  `~/Library/Caches/worship-rig-check/<sha7>/src` (reused when present) and everything builds there: CMake trees,
+  (`git archive <sha> -- native app docs test tools/golden package.json server.js … | tar -x`: `EXPORT_PATHS` in the
+  script) into `~/Library/Caches/worship-rig-check/<sha7>/src` (reused when present); the engine's version string
+  names `<sha7>` (`RIG_GIT_DESCRIBE`, lane CHECKSH; `--src` builds say `nogit`). Everything builds there: CMake trees,
   `native/apple/build`, the generated `.xcodeproj`, Xcode's DerivedData (`-derivedDataPath`). The cache keeps the three
   most recent revisions (about 1-2 GB each) and deletes older ones; nothing else is deleted.
 - **Nothing is installed, no admin rights, no UI.** Missing tools are reported with the exact brew line and the stages
@@ -173,7 +174,7 @@ What it guarantees:
 |---|---|---|
 | (export) | `git archive` of the revision, ~145 MB | 5-15 s / 0 s |
 | `tools` | macOS, CPU (performance + efficiency cores), Xcode, Apple clang, cmake, ninja, xcodegen, node versions; SDK list; first-launch status | < 5 s |
-| `core` | `cmake -G Ninja -DCMAKE_BUILD_TYPE=Release` of `native/devhost` with `-DDEVHOST_CORE_TESTS=ON` (the core and its tests in the same tree the probe uses: the core compiles once), build `rig_tests rig_render rig-golden rig_bench`, `ctest -LE devhost -j<ncpu>`; failures are re-run once serially (timing tests) and reported as `flaky` if they pass. Golden tests are excluded when `native/golden/out` is absent (it is git-ignored, so always in an export): CI's `goldens` + `build-test` cover them on macos-15. `unit.samples_decode`, `unit.samples_process` and `unit.samples_service` read `tools/golden/decode-dump/data/raw*`, which is git-ignored too: without it their failures are listed as `NoData` and not counted (see "Known gaps"). Per-test results in `stages.core.tests`. | 1.5-3 min / 30-60 s |
+| `core` | `cmake -G Ninja -DCMAKE_BUILD_TYPE=Release` of `native/devhost` with `-DDEVHOST_CORE_TESTS=ON` (the core and its tests in the same tree the probe uses: the core compiles once), build `core/all` (every native/core target, so every test ctest lists has its binary: lane CHECKSH), `ctest -LE devhost -j<ncpu>`; failures are re-run once serially (timing tests) and reported as `flaky` if they pass. Golden tests are excluded when `native/golden/out` is absent (it is git-ignored, so always in an export): CI's `goldens` + `build-test` cover them on macos-15. `unit.samples_decode`, `unit.samples_process` and `unit.samples_service` read `tools/golden/decode-dump/data/raw*`, which is git-ignored too: without it their failures are listed as `NoData` and not counted (see "Known gaps"). Per-test results in `stages.core.tests`. | 1.5-3 min / 30-60 s |
 | `probe` | build `rig-probe` + the dev host tests in the same tree, `ctest -L devhost` (null backend), then `rig-probe` on the default output (below), killed after 300 s | 2-3 min / 2 min |
 | `apple-mac` | `scripts/build-core.sh --mac-only` (Ninja), `xcodegen generate`, `xcodebuild -scheme WorshipRig-macOS -configuration Debug -destination 'platform=macOS' CODE_SIGN_IDENTITY=- ARCHS=arm64 build` (compile and link only; arm64 because the xcframework slices are arm64 only) | 2-4 min / 1 min |
 | `selftest` | runs the app `apple-mac` built (this run or an earlier one on the same sha: it stays in `<cache>/<sha7>/dd-apple-mac`) as `Worship Rig --self-test` with `RIG_ELECTRON_BACKUPS` = the exported fixture, killed after 120 s; `selftest.json` + `stages.selftest.result` in `summary.json`; crash reports copied. SKIPPED without a built app ("Self-test" below) | 10-20 s (guess) |
