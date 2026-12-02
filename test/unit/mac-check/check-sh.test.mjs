@@ -1,6 +1,6 @@
 // Lane CHECKSH: tools/mac/check.sh's core stage against what the core's ctest suite needs. Found on the Mac mini
 // (`check.sh --quick` at 7800d52: core 76 pass, 34 fail, none of them real):
-//   1. the core stage built only rig_tests rig_render rig-golden rig_bench, so the 23 rig_hostkit_tests suites were
+//   1. the core stage built only rig_tests rig_render rig-golden rig_bench, so the 28 rig_hostkit_tests suites were
 //      "Not Run" and the node tests that drive rig-hostkit / rig-remote-dev found no binary;
 //   2. the export left out server.js, which four of those node tests require;
 //   4. the engine's version string (and so the self-test's build stamp) took its sha from whatever git checkout held

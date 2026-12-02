@@ -14859,3 +14859,28 @@ about one meter frame a second instead of 15.
     Without the fix: shown 14.8/s, ordered out **1.0/s** (fails). With it: 14.8 / **15.2/s**.
 - **Only a Mac can verify** (MAC_CHECK): ⌘H, minimised, another Space and a locked screen with a real phone. The
   self-test covers only "ordered out".
+
+## CHECKSH: tools/mac/check.sh core stage green on the Mac mini; the engine's sha follows `--rev`
+
+Found on the Mac mini (M4, macOS 27.0.1, Xcode 27.2) by `check.sh --quick` at 7800d52: core 76 pass, 34 fail, none a
+real core failure.
+- **check.sh core stage builds `core/all`** (Ninja's per-directory target: every native/core target) instead of
+  `rig_tests rig_render rig-golden rig_bench`. `rig_hostkit_tests`, `rig-hostkit` and `rig-remote-dev` were never
+  built, so the 28 hostkit doctest suites were "Not Run" and the node tests that spawn those binaries failed.
+- **check.sh exports `server.js`**: `unit.hostkit-{parity,samples-parity,pads-parity}` require it.
+- **`RIG_GIT_DESCRIBE` (environment, read by native/core/CMakeLists.txt at configure time)** names the sha in
+  `rig_version_string()` when set (letters, digits, `.`, `_`, `-`). Without it the sha is HEAD of the checkout whose
+  top level is the source tree, else `nogit`. Before, a tree exported into a folder of another checkout took that
+  checkout's HEAD: METER review, `--cache` inside a worktree stamped the self-test's build `2.0.0-f5fcbce` for
+  `--rev 4c5acfc`. check.sh exports `RIG_GIT_DESCRIBE=<sha7>` of the exported revision (`--src`: unset, `nogit`), so
+  `RigBus.staticBuild` is `<marketing>-<sha7>` of `--rev` for check.sh builds (was the mtime fallback outside a
+  checkout).
+- **`unit.core3` heaviness check** (test_core3.cpp): `buildMs > 200` (a constant fitted to ~1 s Linux builds and
+  ~300 ms on macos-15) failed on every idle M4 run: 16 organs in 172-179 ms. It is now "the build outlasted this box's
+  own tick-gap bound, less one reply wait": `workMs - max(40, idleGap) > bound`, where workMs runs from the switch
+  lane's release (the lane held the job before building it) to the prepare's reply. That is what makes
+  `gap < bound` able to tell an inline build from an off-thread one. M4: ~130 > 50. Mutations: 4 organs 17 > 50 and
+  8 organs 45 > 50 fail.
+- Test: `test/unit/mac-check/check-sh.test.mjs` (static: ctest's targets vs the core build line, the import graph of
+  every node script ctest runs vs `EXPORT_PATHS`; cmake configure: a copy inside the checkout says `nogit`,
+  `RIG_GIT_DESCRIBE` wins, the checkout itself still stamps HEAD). 3 of 4 fail before the fix.
