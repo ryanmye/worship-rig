@@ -14344,4 +14344,8 @@ Builder lane E2 on `c3466aec`: three flaky tests fixed for real, then the BUILD_
 - `inst/voice_alloc.h` (D4 R8): unused `kVoiceLimitChoices` removed. MACFIX N1 (`check.sh` golden note `?`), N2
   (comment, RAII restore in `test_synth`). Settings review item 5 (the themes suite keeps `coverage-*.json` when only
   the stamp would change). ENGINE_CONTRACT sleep line (CORE1 open 1). `shared/hotkeys.js` schema comment.
-- No contract change (`engine-api.json` untouched); fixtures: see the gate line below.
+- No contract change (`engine-api.json` untouched). Core gates (fresh build dirs, ccache, `-j2`, one at a time):
+  g++ 13 Release, clang++-20 Release (`-Werror`) and g++ ASan+UBSan: ctest **122 / 122** each (109 passed, the 13
+  `golden.*` skipped as everywhere without `native/golden/out`), 0 warnings, no sanitizer report; fixtures: all **117**
+  rendered by g++ and by clang-20 **byte-identical** (`cmp`) to the `c3466aec` g++ base renders. The new pool test
+  fails with the switch lane removed (mutation: `threadCount` 1, the switch job never runs while the worker is held).
