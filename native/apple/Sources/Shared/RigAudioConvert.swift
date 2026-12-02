@@ -608,6 +608,15 @@ final class RigAudioConvert {
             }
             if !problems.isEmpty { bad.append("\(id): \(problems.prefix(3).joined(separator: ", "))") }
         }
+        // n6b-skeptic M1: convert-ref.mjs's toFixed rounding where rounding the rounded product differs (exact ties
+        // included); the values are V8's
+        let spots: [(Double, Int, Double)] = [(1.125, 2, 1.13), (-1.125, 2, -1.13), (-12.495, 2, -12.49),
+                                              (0.145, 2, 0.14), (-99.985, 2, -99.98), (1.0078125, 6, 1.007813)]
+        for (x, d, want) in spots where RigConvertMath.jsFixed(x, d) != want { bad.append("toFixed(\(x), \(d))") }
+        if RigConvertMath.fadeFrames(total: 0.3781715, fade: 0.25, rate: 96000)?.start != 12304 {
+            bad.append("fade start for 0.3781715 s")
+        }
+        if abs(RigConvertMath.gainFactor(-12.495) - 0.237410542273496) > 1e-12 { bad.append("gain −12.495 dB") }
         let ok = bad.isEmpty
         let worstText = String(format: "%.2e", worst)
         let detail = ok ? "\(vectors.count) vectors: frames and cuts exact, worst |error| \(worstText) (tol. \(tol))"

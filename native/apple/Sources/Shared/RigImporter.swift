@@ -548,7 +548,8 @@ final class RigImporterFS {
     /// A convert job's paths: an audio file under the roots into the home (the folder's realpath inside it).
     func checkConvert(_ job: RigConvertJob, tmpDir: String) throws {
         _ = try check("convert", [job.src, job.dst, tmpDir])
-        // n6b-skeptic S1: the output is named for what it holds (the core's _src/<hash>.<format>, .probe-<pid>.<format>)
+        // n6b-skeptic S1: the output is named for what it holds (the core's _src/<hash>.<format> and
+        // .probe-<pid>.<format>)
         guard job.dst.lowercased().hasSuffix("." + job.format) else {
             refusals.append("convert \(job.dst) (not .\(job.format))")
             throw RigFsError.scope("convert", [job.dst])
@@ -598,7 +599,8 @@ final class RigImporter: NSObject, RigShellFeature {
         case "garageBandStatus":
             // no page: nothing runs; 80-importer.js answers its last snapshot
             if pageView == nil {
-                return reply(["state": "idle", "items": [Any](), "busy": NSNull(), "noPage": true] as [String: Any], nil)
+                let idle: [String: Any] = ["state": "idle", "items": [Any](), "busy": NSNull(), "noPage": true]
+                return reply(idle, nil)
             }
         case "garageBandScan":
             args["reindex"] = (body["reindex"] as? Bool) == true

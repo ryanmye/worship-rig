@@ -14231,3 +14231,51 @@ native app (N6b)". The Electron path (importer-host.js, import-worker.mjs, tools
 - **Unverified Swift APIs** (first compile is CI mac-check): see the lane report; the riskiest are the `openat`
   overlay, `ExtAudioFileSetProperty(kExtAudioFileProperty_ConverterConfig, &nilCFArray)`, AVAudioConverter's
   end-of-stream flush and whether AVAudioFile hands back AAC m4a without the priming.
+
+## N6b skeptic fixes (RigImporter.swift, RigAudioConvert.swift, RigSelfTestImporter.swift, RigSelfTest.swift; settings-import.js; tools/exs/scope-vectors.json; test/unit/native-exs scope-mirror + scope.test)
+
+Review: native/docs/reviews/n6b-skeptic.md (MERGE AFTER FIXES; the fixes are these). Swift still unbuilt until CI
+mac-check.
+- **S1, audio could come back into a page.** `convert` writes library audio into the home, `link` / `rename` can
+  give it any name inside the home, and `read` returned `<home>/<id>/manifest.json` bytes. Now the home's two reads
+  return JSON only (JSONSerialization in Swift, JSON.parse in the mirror), at most 4 MB (`maxHomeJsonBytes`), else
+  EINVAL; and `convert`'s `dst` must end in `.<format>` (the core's `_src/<hash>.<format>` and
+  `.probe-<pid>.<format>`), else ESCOPE. The core reads only JSON there (`settingsKey` is JSON.stringify), so nothing
+  changes for it.
+- **S2, a cancel could miss.** A `convertCancel` that reached Swift while the job's scope check was still on the fs
+  queue found no job and was lost, so the conversion ran to its end. RigAudioConvert keeps those ids
+  (`cancelledEarly`, cleared with `cancelAll`), and a convert checked for a page that has since been dropped never
+  starts (`generation`).
+- **S3, the converter's own TOCTOU.** The job is checked on the fs queue but writes later on its own queue, where a
+  page could have renamed a link already in My Samples into the job's folder. The converter now asks again, right
+  before its rename, that `dst`'s folder resolves inside the home; if not, it removes its `.part` and fails.
+- **S4, a hard link was written through.** `write` opened with `O_TRUNC`; a file in the home with a second link
+  elsewhere was truncated and rewritten. It now opens without truncating, requires a regular file with one link
+  (`st_nlink <= 1`), then `ftruncate`s.
+- **S5, page numbers could crash the app.** `Int(1e300)` / `UInt32(1 << 40)` trap. RigConvertJob bounds every number
+  (frames ±2^50, bitrate 8k–512k else 192k, rate 8k–384k else the source's, gain ±200 dB, seconds ±1e6, at most 64
+  segments); `fadeFrames` refuses totals ≥ 1e6 s.
+- **M1, maths not exactly convert-ref.mjs.** `(x × 100).rounded()` and `((total − fade) × 1e6).rounded()` round a
+  rounded product, where convert-ref.mjs uses `toFixed` on the exact value. A JS port of the Swift differed on 9506 of
+  800 k gain values (−12.495 dB …) and gave a fade start one frame off on 236 of 300 k totals (total − fade =
+  0.1281715 s). `RigConvertMath.jsFixed` emulates `Number(x.toFixed(d))` exactly (fused multiply-add residual for
+  the tie); its JS twin matches V8 on 7.7 M values incl. exact ties, and the self-test step `importer-vectors` now
+  also checks 6 toFixed values, a fade start and a gain against V8's. The 15 vectors were and are exact.
+- **WAV rounding**: half to even (`.toNearestOrEven`), as ffmpeg's s16 output (lrint), instead of half away.
+- **U1, Settings told the Mac app's user to install ffmpeg.** settings-import.js shows no encoder note when the scan's
+  encoder is `native`; Electron never reports `native`, so 1.x is unchanged. Tests: settings importer.mjs (native
+  case), native-shell "lane N6b" (count 0).
+- **T1**: the self-test's import probe (scan included) ends 5 s before the 60 s budget at the latest
+  (`RigSelfTestImporter.deadline`), so a hung importer fails its own checks instead of timing out the whole run.
+  **T2**: `importer-cuts` is report-only until two mac-check runs have measured its lengths and lags. The fs `writes`
+  list is read on the fs queue. `importer-escape` adds a hard-link write (ESCOPE) and a non-JSON manifest (EINVAL):
+  9 refusals.
+- `"items": [Any]()` in the noPage status reply (an empty literal typed only as `Any` may not compile).
+- **Vectors**: `scope-vectors.json` 95 → 107 cases (freeBytes of `/`, the cache file as a folder, the cache folder,
+  a link from the cache into the home, a rename onto the home, `..importing`, an `.exs` in the home, a sibling of the
+  bundle, convert's tmpDir in another work folder, stat of a `.part`, `manifest.JSON`).
+- Gates (tree 047b8ea7; box load 2-5 from the E2 skeptic's ctest): exs + importer-host 104 (97 pass, 7 opt-in
+  skips); native-exs + native-shell unit 123/123; gates.mjs unit PASS 100 s (1146 pass, 41 skip), shell-unit 498/498,
+  native-shell 51/51, settings 134/134; electron (xvfb-run, boot + importer) 23 + 1 macOS-only skip; build-lint
+  `--no-boot` 46/46, 2 skipped. Unit at a quiet moment, uncapped: 94.5 s, well under run-all's 180 s cap (the builder's
+  TIMEOUT was load 8); exs-host.test.mjs (Chromium) is the only heavy new file, 12 s alone.

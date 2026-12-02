@@ -29,3 +29,6 @@ Base: origin/v2-native c3466aec.
 
 ## Report
 See the hand-back message (also summarized in CONTRACT_CHANGES "N6b: importer in the native app").
+
+## Skeptic
+n6b-skeptic: MERGE AFTER FIXES (fixes on the branch, `n6b-skeptic:` commits); native/docs/reviews/n6b-skeptic.md, CONTRACT_CHANGES "N6b skeptic fixes".
