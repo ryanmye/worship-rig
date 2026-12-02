@@ -14353,3 +14353,90 @@ Builder lane E2 on `c3466aec`: three flaky tests fixed for real, then the BUILD_
   1118 pass / 0 fail / 41 skip, settings 134 / 134, native-shell 46 / 46, ui-v6 98 / 98, ui-v6-edit 51 / 51, chart
   47 / 47, themes PASS. The themes run found real coverage drift that predates E2 (`& .qs-pedal.on i` now unmatched
   in ember and studio; within the 5 % limit); with item 5's change it rewrote only those two files, left unstaged.
+
+## RELPREP: 2.0 release prep
+
+Lane RELPREP (light: docs, site, workflow and tests; no native build), on `v2-native` edbead5c. No app, engine or
+contract change.
+
+**MAC_CHECK step 4 numbering.** The only duplicate was "16": lane N0's native shell surface and lane N1's patch packs.
+N1's item is now **29** (the next free number, so every other number, and every historical reference to them in
+reviews and this file, stays valid); the two live references to it inside MAC_CHECK (item 15's Song bank line, item
+18's bank-song line) say 29. "Item 16" elsewhere (item 19, step 5, the N0 section above) means N0 and is unchanged.
+New item **30**: organ drawbars while playing (e2-skeptic "Items for Ryan" 2, T15: a drawbar step rebuilds the
+organ's waves on the control thread, ~60 ms on the cloud box). Dropped the stale "if another lane took 24 / 25,
+renumber" lines. Ryan's one ticked box (step 7, engine version) untouched. Step 4 order is now 1–16, 29, 18, 17, 19,
+19a, 19b, 20–28, 30 (positions unchanged; only labels).
+
+**release-native (review of c1fc4deb).** The three kinds were right and `gh release create|edit --latest=false` is
+gh's documented way to keep a release from becoming latest. Found and fixed:
+- `latest` ticked on an `-rc` / `-beta` tag made it a full, latest release: every 1.1 install would be offered a test
+  build, the site's `/releases/latest/download/…` would serve it, and its testers would never hear of the real
+  release (an rc reports its final version, n9-skeptic N7). Now refused, twice: a mac-job step "Latest only on a
+  plain vX.Y.Z tag" (before the 75-minute build; only for publish + latest on a `refs/tags/v2.` ref) and the first
+  branch of "Create the release".
+- The workflow's header still said "a pre-release unless latest"; MAC_CHECK step 8 items 1, 3, 4 and 6 still said
+  pre-release / 1.1.1. Rewritten for the three kinds and 1.1.2; item 25's rc line matches the refusal.
+- The test picked the bash chain by filtering lines (`if …`, `elif …`, `else kind=`), so a branch body on its own line
+  would have been dropped silently. It now runs every line from `if [ "$LATEST"` to the closing `fi`, checks the exit
+  status, and also runs the mac job's guard step. Mutations caught: the guard disabled (1 fail), the plain-tag
+  branch disabled (1 fail).
+- Not a c1fc4deb bug, noted: release-native's last two runs on `v2-native` were red (c1fc4deb: the remote-v2-d52
+  self-test, since fixed; 288697d8: the N6b build error, fixed in e863ce29 but no release-native run since). This
+  lane's push changes `release-native.yml`, so it triggers a dry run.
+
+**Release notes** (`docs/release-notes-2.0.md`): brought up to date with every section of this file and DECISIONS
+since Lane R: NMA (MIDI and MIDI clock in the app), KBD / KBD2 / KBD3 (Played from, the D50 pedal rule and its
+amendment, the on-screen keys play every layer), OUT, TOUCH / TOUCH2 / TOUCH3 (D43, D47, D48, D51; the starter-model
+list is the one `shared/keyboard-models.js` has, not D51's draft list), N1 / N2 / N4 / N6b on the Mac and iPad,
+EXSID, N5 / N7 / N8 / N9, chart history D55 and "Update it live?" D56, the remote (basic page; full remote beta, off
+by default, D49 / D52 / D53), privacy, the E2-skeptic items Ryan can hear (as 2.0.x known gaps). Known gaps
+rewritten (Windows and the iPhone app later; Intel / older macOS → 1.1.2). Every section not tried on hardware is
+marked. The banner and "Editor's notes" stay (the publish job refuses them until MAC_CHECK step 7); the Editor's notes
+now list what decides the last wording. `release-notes.mjs --tag v2.0.0` builds the preview.
+
+**Site** (`docs/site/index.html`): menu-bar mode, MIDI clock, the touch card (2.0's Touch editor), packs on Mac and
+iPad, the importer in the Mac app, the update check, two new cards (two keyboards / outputs, the phone remote), 1.1.2
+for Intel / older macOS and in "Before", the credits' GPL range. **The two Download buttons now link
+`releases/download/v2.0.0/Worship-Rig-arm64.dmg`** instead of `releases/latest/download/…`: they serve 2.0 whether or
+not it is ticked "latest" (unticked, `latest` would have served 1.1.2's Electron app), at the cost of one edit per
+2.x release (HTML comment above the first button; RELEASE-CHECKLIST-2.0 §E). "All downloads" now links
+`/releases`. No new assets, no CSS change.
+
+**Licences** (D50's deferred bits and a sweep):
+- Mechanical, done: v1.1.2 was released from `main` under GPL-3.0-only, so LICENSE-1.x.md, LICENSES.md,
+  CONTRIBUTING.md, README.md and the site now say "up to and including v1.1.2" (README's Intel line points at 1.1.2).
+  `NOTICE.webaudio` gains `biquad_filter_node.cc` (Copyright (C) 2011, Google Inc.; the BSD-2 "Apple Inc." text of
+  its first group): `dsp/biquad.cpp` names it for the param ranges, and the notice's rule is "every WebKit-era file a
+  port names". Its header was read from Chromium's GitHub mirror at `main` (the 157 tag isn't served there); these
+  WebKit-era headers don't change. The LICENSES.md Chromium row now names every ported node (Oscillator,
+  DirectConvolver, Reverb normalisation, Delay, WaveShaper, StereoPanner, AudioBufferSource, Gain, ConstantSource
+  added); `stage-licenses.sh --check` passes (13 files).
+- Checked, nothing missing: every `native/core/third_party/*` and `native/devhost/third_party/*` has a row; the new
+  JS since (`tools/exs/sha1.mjs`, `posix-path.mjs`, `buffer-shim.mjs`, `app/js/native-exs/*`) and the hostkit ports
+  are the project's own. The panner's `stereo_panner.cc` is a "Chromium Authors" file (covered by `LICENSE`).
+- Cosmetic, left: `stage-licenses.sh` says "14 licence files" for 13 (`LICENSE.unicode` is named by two rows).
+
+**Questions for Ryan** (not legal advice; the default is what happens if he doesn't answer):
+- R1 **js_tanh** (small2-skeptic Q1, lic-skeptic Q3): treat `js_tanh.cpp` as Sun-notice-only? Its text is fdlibm's,
+  but its order of operations must equal glibc's 1997 Shimizu change to reproduce the golden bits, and it was written
+  by a session that had read the old port. Default: **yes, Sun-notice-only** (as LICENSES.md says today). The
+  alternative, LGPL for that file, would break the "never GPL / LGPL" rule; a clean-room rewrite by a session that
+  never saw glibc would need the same operation order anyway.
+- R2 **NOTICE.webaudio over-attribution** (small2-skeptic Q2): it credits some files that may only have been read
+  (audio_param, audio_utilities, oscillator_node, audio_buffer_source_node, and now biquad_filter_node). Default:
+  **keep them**: listing too many is harmless, listing too few isn't. Open: `synth_extra_dsp.cpp` and `fx/delay.cpp`
+  name `biquad_dsp_kernel.cc` / `biquad_processor.cc`, whose headers in 157 couldn't be read from here (not on
+  Chromium's `main`); if they are WebKit-era files (likely "Copyright (C) 2010 Google Inc.", the first group's
+  text), they belong in the notice too. Default: add them once someone reads their 157 headers.
+- R3 **Two-file version bump** (small2-skeptic Q3): `native/VERSION` and `project.yml` `MARKETING_VERSION`, any
+  mismatch stops CMake, release-native and package-release. Default: **keep it** (the guards make a half bump
+  impossible to ship; RELEASE-CHECKLIST-2.0 §C1 / §E1 say to edit both).
+- R4 **A 1.1.x after 2.0 is latest** takes "latest" back (release.yml's tag push and GitHub's form mark a new
+  release latest by default). Default: **no workflow change**; RELEASE-CHECKLIST-2.0 §A1 says to untick it or re-mark
+  the 2.x release. Alternative: release.yml passes `--latest=false` when the current latest is a v2.* release.
+- R5 **"latest" for 2.0.0** (U9 item 3; tier 1, so it waits for Ryan). Suggested: **not ticked** for 2.0.0 (Intel
+  1.1 installs aren't pointed at an app they can't run); the site and the notes work either way.
+
+**New:** `native/docs/RELEASE-CHECKLIST-2.0.md`, Ryan's ordered release steps (decisions, Mac checks, prepare,
+publish, later 2.x releases), each pointing at MAC_CHECK / RELEASE-LEGAL / the release notes, tier 1 marked.
