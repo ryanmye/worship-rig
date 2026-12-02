@@ -167,8 +167,8 @@
   "seconds": 6.8
  },
  "tiers": {
-  "exact": 109,
-  "statistical": 9,
+  "exact": 110,
+  "statistical": 8,
   "exactIfPrngPorted": 4,
   "statisticalBandsDb": {
    "min": 1.5,
@@ -51587,7 +51587,7 @@
   {
    "id": "mono-stolen-voice",
    "kind": "mono",
-   "classification": "statistical",
+   "classification": "exact",
    "exactIfPrngPorted": true,
    "smoke": false,
    "addedBy": "MONO",
@@ -51637,11 +51637,19 @@
    "repeatMaxAbsDiff": 3.91155481338501e-7,
    "renderMs": 926,
    "tolerance": {
-    "bandsDb": 4.68,
-    "bandRangeDb": 50,
-    "envCorr": 0.935,
-    "envLagMs": 10,
-    "rmsDb": 1.53
+    "maxAbsDiff": 0.0002,
+    "bandsDb": 0.25,
+    "bandRangeDb": 60,
+    "envCorr": 0.999,
+    "envLagMs": 0,
+    "rmsDb": 0.1,
+    "fallback": {
+     "bandsDb": 4.68,
+     "bandRangeDb": 50,
+     "envCorr": 0.935,
+     "envLagMs": 10,
+     "rmsDb": 1.53
+    }
    },
    "chromiumNodes": [
     "OscillatorNode/PeriodicWave wavetables"
@@ -52198,23 +52206,12 @@
     "lagMs": 0,
     "maxAbs": 0.1325
    },
-   "prngPortRecommended": true,
    "tier": {
-    "class": "statistical",
-    "bandsDb": 4.68,
-    "envCorr": 0.935,
-    "envLagMs": 10,
-    "rmsDb": 1.53,
-    "why": "1.25 x the spread of the same fixture under engine seeds 2,3,4,5 (bands 3.747 dB, env corr 0.9854, rms 1.223 dB)",
-    "weakWithoutPort": true,
-    "exactIf": {
-     "port": "mulberry32 + FNV-1a seeding + draw order of the listed streams",
-     "streams": [
-      "inst"
-     ]
-    },
-    "blockers": [],
-    "promote": "node tools/golden/promote.mjs <native render dir> --apply"
+    "class": "exact",
+    "promotedFrom": "statistical",
+    "maxAbsDiff": 0.0002,
+    "bandsDb": 0.25,
+    "envCorr": 0.999
    },
    "repeatEnvCorr": 1,
    "repeatBandsDb": 0.004379

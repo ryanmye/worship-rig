@@ -29,3 +29,6 @@ touch-fixed
 touch-custom
 touch-keyboard
 bend-modes
+# MONO (2026-12-02): a mono line whose held voice the voice cap stole strikes the next legato note (audio.js
+# _monoSwitch), then glides again; setup.webPolyphony gives the native run the web caps. Exact (promote.mjs).
+mono-stolen-voice
