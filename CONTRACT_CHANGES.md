@@ -14440,3 +14440,31 @@ not it is ticked "latest" (unticked, `latest` would have served 1.1.2's Electron
 
 **New:** `native/docs/RELEASE-CHECKLIST-2.0.md`, Ryan's ordered release steps (decisions, Mac checks, prepare,
 publish, later 2.x releases), each pointing at MAC_CHECK / RELEASE-LEGAL / the release notes, tier 1 marked.
+
+**relprep-skeptic and D57** (2026-12-02). Ryan answered R1–R5 (relayed by the orchestrator), recorded as
+**DECISIONS D57**: R1 js_tanh Sun-notice-only (as LICENSES.md says); R2 credit only copied files; R3 keep the two-file
+bump; R4 as is; R5 **2.0.0 is ticked "latest"**.
+- **Site:** the two Download buttons are back on `releases/latest/download/Worship-Rig-arm64.dmg` (the v2.0.0 link
+  would have 404ed from the `main` push until the publish run, about two Mac builds; with 2.0 latest it buys
+  nothing). Before the publish they serve 1.1.2's arm64 file. RELEASE-CHECKLIST-2.0 A / C3 / D / E, MAC_CHECK step 7,
+  step 8 items 1, 3, 4, 6 and item 25, and the release notes' Editor's note 3 say latest is decided.
+- **NOTICE.webaudio (R2):** each entry checked against its port and the Chromium 157.0.8103.78 file (the 157 tag is
+  served by GitHub's raw mirror; it answers 429 when asked too fast, which may be why it looked missing). Kept,
+  ported line for line: `audio_utilities.cc` (TimeToSampleFrame, DiscreteTimeConstantForSampleRate), `delay.cc`,
+  `biquad.cc`, `direct_convolver.cc`, `dynamics_compressor.cc`, `reverb.cc` (CalculateNormalizationScale),
+  `up_sampler.cc`, `down_sampler.cc`; their licence texts match 157 verbatim. Dropped, only read:
+  `audio_buffer_source_node.cc`, `oscillator_node.cc`, `periodic_wave.cc`, `biquad_filter_node.cc`, `audio_param.cc`
+  (in 157 the node and binding objects only; the ports follow the `*_handler.cc` files, Chromium Authors, covered by
+  `LICENSE`, as their `.cpp` headers say), so the "Apple and its contributors" BSD-2 group (`audio_param.cc` alone)
+  is gone. `biquad_dsp_kernel.cc` / `biquad_processor.cc` don't exist in 157 (merged into `biquad_filter_handler.cc`,
+  Chromium Authors) and `synth_extra_dsp.cpp` re-implements their behaviour: no entry. Comments in
+  `dsp/buffer_source.h`, `dsp/oscillator.h`, `inst/synth_extra_dsp.cpp` and `fx/delay.cpp` still name the older
+  files (left: native/core/src, a comment-only change for a later core lane). `stage-licenses.sh --check` passes.
+- **RELEASE-CHECKLIST-2.0 C5 (new):** merge `main` into `v2-native` in a cloud lane before the release, because
+  `git merge-tree` shows 12 conflicting files, app code included; D1 is then a fast-forward of `main` to a gated
+  commit, not a hand merge nobody tested.
+- **Release notes:** "not yet tried" marks on patch packs and My Samples in the Mac / iPad app; labels as the app
+  shows them ("Phones can approve requests", "First keyboard (automatic)"); the 64-frame line says it was a timing
+  test; Editor's note 1 adds items 18 and 29. **README:** the intro's "Not in the 2.0 app yet" list and five later
+  lines predated N1–N9; they now say what 2.0 does and point at the release notes.
+- Review: `native/docs/reviews/relprep-skeptic.md`.
