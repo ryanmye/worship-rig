@@ -150,7 +150,8 @@ test('METER: onTick calls back after each tick is applied (the listener reads th
   const r = await started();
   const seen = [];
   const warn = console.warn;
-  console.warn = () => {};
+  let warns = 0;
+  console.warn = () => warns++;
   try {
     const offBad = r.engine.onTick(() => {
       throw new Error('boom');
@@ -159,6 +160,7 @@ test('METER: onTick calls back after each tick is applied (the listener reads th
     tick(r, { out: [0.5, 0] });
     tick(r, { out: [0.25, 0] });
     assert.deepEqual(seen, [0.5, 0.25]);
+    assert.equal(warns, 1, 'meter-skeptic N3: a listener that keeps throwing is logged once');
     off();
     offBad();
     tick(r, { out: [0.75, 0] });

@@ -85,7 +85,7 @@ function setup(o = {}) {
   const replies = [];
   const edited = [];
   const host = createRemoteHost({
-    store, controller, engine: o.engine || null, now: ck.now, timers: o.timers ? o.timers(ck) : ck.timers,
+    store, controller, engine: o.engine || null, now: () => ck.now(), timers: o.timers ? o.timers(ck) : ck.timers,
     publish: (j) => out.push(JSON.parse(j)), reply: (d, j) => replies.push([d, JSON.parse(j)]),
     onEdited: (e) => edited.push(e), baseline: o.baseline, screenLocked: o.screenLocked, macVersion: '2.0.0-test',
     tierOf: o.tierOf || (() => 'trusted'), // the stamp decides (tierOf never raises it); round 2 N2-5: required
@@ -1435,4 +1435,18 @@ test('METER: low-resource sends nothing on the pulse either; a pulse source that
     await r.host.receive({ device: null }, { t: 'subs', meters: { slots: [] } });
     r.host.dispose();
   }
+});
+
+test('METER (meter-skeptic S1): the wall clock stepping back does not stall the feed', async () => {
+  const m = meterRig({ throttleMs: 330 });
+  let shift = 0;
+  const base = m.ck.now;
+  // the host's `now` is setup's ck.now; step it back by 60 s after a while, through the clock it reads
+  m.ck.now = () => base() - shift;
+  await m.host.receive({ device: null }, { t: 'subs', meters: { out: true } });
+  m.run(500);
+  shift = 60000;
+  const n = m.meters().length;
+  m.run(1000);
+  assert.ok(m.meters().length - n >= 10, `${m.meters().length - n} frames in the second after the step`);
 });

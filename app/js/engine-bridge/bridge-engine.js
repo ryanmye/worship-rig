@@ -475,19 +475,14 @@ export class BridgeEngine extends EventTarget {
     // METER: after the tick is applied, so a listener reads this tick's meters. Ticks reach the page by
     // evaluateJavaScript, which a hidden window does not throttle (its page timers are throttled)
     if (this._tickCbs && this._tickCbs.size) {
-      for (const cb of [...this._tickCbs]) {
-        try {
-          cb();
-        } catch (err) {
-          console.warn('[bridge] tick listener failed', err);
-        }
-      }
+      for (const cb of this._tickCbs) cb(); // each entry catches its own throw (onTick); a removed one is skipped
     }
   }
 
   /**
    * METER: call `cb()` after each core `tick` is applied (remote-host paces the full remote's meter feed by it while
-   * the Mac window is hidden). Not an event: no allocation per tick, and nothing runs with no listener.
+   * the Mac window is hidden). Not an event: no allocation per tick, and nothing runs with no listener. A listener
+   * that throws is logged once (meter-skeptic N3: not 30 times a second) and the others still run.
    * @param {() => void} cb
    * @returns {() => void} unsubscribe
    */
@@ -495,7 +490,15 @@ export class BridgeEngine extends EventTarget {
     if (typeof cb !== 'function') throw new TypeError('onTick: cb must be a function');
     if (!this._tickCbs) this._tickCbs = new Set();
     const set = this._tickCbs;
-    const entry = () => cb();
+    let warned = false;
+    const entry = () => {
+      try {
+        cb();
+      } catch (err) {
+        if (!warned) console.warn('[bridge] tick listener failed', err);
+        warned = true;
+      }
+    };
     set.add(entry);
     return () => set.delete(entry);
   }

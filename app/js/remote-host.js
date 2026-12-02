@@ -812,7 +812,12 @@ export function createRemoteHost(o) {
   let lastMeterAt = -Infinity;
   let pulseOff = null;
   const anySub = () => !!(subs.slots.length || subs.out || subs.rta);
-  const meterDue = () => now() - lastMeterAt >= METER_MS - METER_SLACK_MS;
+  // meter-skeptic S1: o.now is the wall clock; if it steps back, a negative age counts as due (else no frames
+  // until the clock catches up with lastMeterAt)
+  const meterDue = () => {
+    const age = now() - lastMeterAt;
+    return age < 0 || age >= METER_MS - METER_SLACK_MS;
+  };
   function meterTick() {
     meterTimer = null;
     if (disposed || !anySub()) return;

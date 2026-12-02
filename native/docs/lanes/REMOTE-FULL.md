@@ -343,6 +343,9 @@ Views read the engine directly in a few places [C]: `listInstruments` (11), `ana
     only with `rta`, `getFloatFrequencyData`. On the native engine those reads keep the bridge's own `tick` meters
     and RTA (contract `config.meters`, `tick.rta` base64 1024 × 2, ENGINE_CONTRACT.md §6 [C]) subscribed, the same
     cost as the Mac's own EQ panel being open. Low-resource or asleep: no feed (the bridge answers 0 there).
+    METER (2026-12-02): on the native Mac the core's `tick` events (`BridgeEngine.onTick`) also pace the feed, because
+    WebKit throttles a hidden window's timers (66 ms timer: 1 frame/s hidden). See CONTRACT_CHANGES "METER:
+    hidden-window meters".
   - **Wire format** (pure, `shared/meter-feed.js`, unit-tested): `{"t":"m","o":[L,R],"s":[[pk,rms],…],"f":"<b64>"}`.
     Levels are Uint8 in 0.5 dB steps down from 0 dBFS (the tick's RTA scale). The spectrum is cut to 96 log bands
     (20 Hz–20 kHz), max of L and R, 1 byte each; the facade expands it back to 1024 bins (each bin takes its band).

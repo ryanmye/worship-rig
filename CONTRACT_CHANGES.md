@@ -14797,3 +14797,46 @@ up was dropped before seq 7. macOS passed; the cloud box (kernel 6.18) passed 0/
   switchon-a, reserve2, round7 × 20 under `taskset -c 0,1` + one busy loop, ASan: see the lane report. Fixtures
   unchanged.
 - **Unverified:** that GitHub's Linux runner is green; only CI can show it.
+
+## METER: hidden-window meters (app/js/remote-host.js, remote-mac.js, engine-bridge/bridge-engine.js; RigSelfTest.swift)
+
+Lane METER (handoff §5.5; Mac session, 2026-12-02). While the Mac window is hidden, the full remote's phones got
+about one meter frame a second instead of 15.
+- **Cause (measured on an M2 Pro, macOS 26.4, Debug build from source, self-test):** WebKit throttles the timers of a
+  hidden document. With the window ordered out, `document.visibilityState` is `hidden` and a 100 ms page timer fires
+  7 times in 2.1 s (CI: 6 of 20), although `inactiveSchedulingPolicy` is `.none`. remote-host's chained 66 ms meter
+  timer fell to **1.0 frame/s** at the fake phone. App Nap is not the cause: RigPower holds a `.userInitiated`
+  activity for the app's whole life. `evaluateJavaScript` deliveries are not throttled: the same run's commands into
+  the hidden page took p95 2.2 ms.
+- **Change:** the core's `tick` events reach the page by `evaluateJavaScript`, so they now also pace the feed.
+  - `BridgeEngine.onTick(cb) → off` calls `cb()` after each tick is applied, so the listener reads that tick's
+    meters. It allocates nothing per tick and does nothing without a listener. A listener that throws is logged and
+    the others still run.
+  - `remote-mac.js` passes it to `createRemoteHost` as `o.pulse`, when the engine has `onTick` (native only).
+  - remote-host takes the pulse only while the subs union is non-empty, and gives it back on an empty union and on
+    `dispose`.
+  - The timer and the pulse share one gate: a frame goes out when the last one is at least
+    `METER_MS - METER_SLACK_MS` (66 − 10 ms) old. Visible, the rate stays ≤ 1000 / 56 ≈ 18/s (measured 14.8/s);
+    hidden, the 30 Hz tick stream sends on every second tick (measured 15.2/s).
+  - The bridge's meter subscription stays at its 30 Hz active rate because remote-host's reads keep touching it
+    (idle, the core clamps the bridge's 4 Hz to 8 Hz; the first remote read puts it back to 30).
+  - A wall clock that steps back counts as due (meter-skeptic S1), so a clock change never stalls the feed.
+- **Unchanged:**
+  - Chrome and Electron: no `onTick`, so the timer alone paces the feed.
+  - Low-resource sends nothing.
+  - No phone subscribed: no pulse and no timer.
+  - The wire format, the C++ server and the patch and ctl feeds. The ctl feed (100 ms) and Mac-side patches (50 ms)
+    still ride page timers, so they lag up to ~300 ms while hidden; that's noted, not changed.
+- **Tests:**
+  - `remote-host.test.mjs` METER ×5. A 330 ms-throttled timer with a 30 Hz pulse gives 28–32 frames in 2 s, never
+    closer than 56 ms. Without the pulse it gives ≤ 8 (the bug). Visible plus pulse does not double the rate. The
+    pulse is taken once and released. Low-resource sends nothing, and a broken pulse source is survived. The two
+    pacing tests fail with the pulse disabled.
+  - `remote-mac.test.mjs`: the pulse is wired to `engine.onTick`, or is absent.
+  - `engine-bridge/meters.test.mjs`: `onTick` order, off and throw isolation.
+  - Self-test `remote-v2-meters`: the remote-v2 fake phone (control tier, levels only) subscribes to `out` and slot
+    0. Its `m` frames are counted over 2 s shown and 2 s ordered out; it needs ≥ 8/s shown and ≥ 5/s ordered out
+    (margins for a slow runner, meter-skeptic S2).
+    Without the fix: shown 14.8/s, ordered out **1.0/s** (fails). With it: 14.8 / **15.2/s**.
+- **Only a Mac can verify** (MAC_CHECK): ⌘H, minimised, another Space and a locked screen with a real phone. The
+  self-test covers only "ordered out".

@@ -54,8 +54,8 @@
 //              (the notification handler, called directly): the page and the phone's ctl say screenLocked, a control
 //              `cmd droneOff` is refused 'locked'; unlocked again. "remote-v2-power": the `remote` power reason held
 //              through the v2 restarts, released when the remote goes off
-//              "remote-v2-meters" (METER): the phone subscribes to levels; its `m` frames come at >= 10/s with the
-//              window shown and ordered out (the core's ticks pace the feed while the page's timers are throttled)
+//              "remote-v2-meters" (METER): the phone subscribes to levels; its `m` frames come at >= 8/s with the
+//              window shown and >= 5/s ordered out (~15 both; 1/s without the core's ticks pacing the feed)
 //   remote-v2-d52  (D52) a second fake phone B asks for full access; the Mac allows charts only
 //              (rig.remote.allowScope: "Mac: charts only", macLimited); B is made control and asks (after its 5 s
 //              trust bucket) for charts & notes; phone A, full access from the Mac, gets the `requests` list (no
@@ -2133,7 +2133,7 @@ final class RigSelfTestRunner {
                 let shown: Double = Double(frames() - a0) / Date().timeIntervalSince(t0)
                 guard let w = window else {
                     run.meterDetail = String(format: "shown %.1f/s; no window", shown)
-                    run.meterOK = shown >= 10
+                    run.meterOK = shown >= 8
                     ws.send("{\"t\":\"sub\",\"meters\":null}")
                     return remoteV2Remove(run, ws)
                 }
@@ -2146,11 +2146,13 @@ final class RigSelfTestRunner {
                         let hidden: Double = Double(frames() - b0) / Date().timeIntervalSince(t1)
                         w.orderFrontRegardless()
                         ws.send("{\"t\":\"sub\",\"meters\":null}")
-                        // ~15/s either way (METER_MS 66); the page timer alone gave ~3/s hidden
-                        run.meterOK = shown >= 10 && hidden >= 10
-                        run.meterDetail = String(format: "m frames: shown %.1f/s, ordered out %.1f/s (want >= 10)",
-                                                 shown, hidden)
-                        remoteV2Remove(run, ws)
+                        // ~15/s either way (METER_MS 66); the page timer alone gave 1.0/s ordered out. Margins for a
+                        // slow runner's tick jitter (meter-skeptic S2): shown >= 8, ordered out >= 5
+                        run.meterOK = shown >= 8 && hidden >= 5
+                        run.meterDetail = String(format: "m frames: shown %.1f/s (want >= 8), ordered out %.1f/s "
+                                                 + "(want >= 5)", shown, hidden)
+                        // meter-skeptic N4: let the window settle shown again, as stepWindow does
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [self] in remoteV2Remove(run, ws) }
                     }
                 }
             }
