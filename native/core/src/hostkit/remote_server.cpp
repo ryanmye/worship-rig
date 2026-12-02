@@ -1329,10 +1329,11 @@ void Server::capTokenSockets(Client &c) {
  * changed kept its open sockets under the old rules until some later non-trusted auth. A Full access device dropped
  * to Control or Charts (Make control, idle or 24 h expiry, its approver's end, "Phones can approve" off) kept up to
  * kTrustedExtra sockets that now count as non-trusted: past kMaxSocketsPerToken, and outside the reserve past
- * maxPairedNonTrusted(), so the reserve refused every pairing. Now, in the turn the change is dispatched, that
- * device's own sockets are trimmed to the per-token, per-address and global caps: its newest go first (1013, a long
- * poll 503), never one with a PANIC queued, and no other device's. Nothing else can have caused the overshoot (the
- * counts were within the caps before the change). A device raised to Full access leaves the non-trusted counts, so
+ * maxPairedNonTrusted(), so the reserve refused every pairing. Now, in the turn the change is dispatched, the
+ * lowered devices' own sockets are trimmed to the per-token, per-address and global caps: from the one holding the
+ * most, newest first (1013, a long poll 503), never one with a PANIC queued, and no other device's (nits-skeptic
+ * K-1: all of a batch's lowered devices together). Nothing else can have caused the overshoot (the counts were within
+ * the caps before the change). A device raised to Full access leaves the non-trusted counts, so
  * nothing there needs closing; it may take the trusted sockets past kTrustedExtra by its own (≤ kMaxSocketsPerToken),
  * and those are left open (re-check 3 S-4: the ceiling refuses newcomers, it never closes open sockets).
  */
@@ -1372,43 +1373,58 @@ void Server::retrimAfterTier(const std::vector<std::string> &devices) {
       respond(o, 503, "application/json", "{\"error\":\"full\"}", "Retry-After: 2\r\n");
     }
   };
-  for (const std::string &tok : lowered) {
-    // the token's open sockets, newest first: the ones that go
-    std::vector<Client *> mine;
-    for (auto &o : clients_) {
-      if (authedSock(o.get()) && o->token == tok) mine.push_back(o.get());
-    }
-    if (mine.empty()) continue;
-    std::sort(mine.begin(), mine.end(), [](const Client *a, const Client *b) { return a->openedAt > b->openedAt; });
-    const auto closeMine = [&](int over, const auto &which) {
-      for (Client *o : mine) {
-        if (over <= 0) return;
-        if (o->closing || queued(o) || !which(o)) continue;
-        closeOne(*o);
-        --over;
-      }
-    };
-    const auto any = [](const Client *) { return true; };
-    closeMine(static_cast<int>(mine.size()) - kMaxSocketsPerToken, any);
-    // the addresses its sockets are on, across non-trusted tokens
-    std::vector<std::string> keys;
-    for (Client *o : mine) {
-      if (!o->closing && std::find(keys.begin(), keys.end(), o->key) == keys.end()) keys.push_back(o->key);
-    }
-    for (const std::string &key : keys) {
-      int here = 0;
-      for (auto &o : clients_) here += authedSock(o.get()) && o->key == key && !isTrusted(o.get()) ? 1 : 0;
-      closeMine(here - kMaxPairedPerIp, [&](const Client *o) { return o->key == key; });
-    }
-    // everything outside the reserve and the overflow, as capTokenSockets counts it
-    int held = 0;
-    for (auto &o : clients_) {
-      if (o->dead || o->fd < 0 || o->reserve || o->overflow) continue;
-      if (authedSock(o.get())) held += isTrusted(o.get()) ? 0 : 1;
-      else if (!(o->ws && o->authed) && !o->polling) ++held;
-    }
-    closeMine(held - maxPairedNonTrusted(), [](const Client *o) { return !o->reserve && !o->overflow; });
+  // nits-skeptic K-1: every lowered token together, one cap at a time (each token's own, then each address, then the
+  // room outside the reserve). Token by token, the first one lowered in a batch paid for the next one's overshoot: an
+  // approver's cascade (Make control on B lowers A too) closed 2 of B's 3 sockets for an address A alone took past 8
+  const auto isLowered = [&](const std::string &tok) {
+    return std::find(lowered.begin(), lowered.end(), tok) != lowered.end();
+  };
+  std::vector<Client *> mine;  // the lowered tokens' open sockets, newest first: the ones that may go
+  for (auto &o : clients_) {
+    if (authedSock(o.get()) && isLowered(o->token)) mine.push_back(o.get());
   }
+  if (mine.empty()) return;
+  std::stable_sort(mine.begin(), mine.end(),
+                   [](const Client *a, const Client *b) { return a->openedAt > b->openedAt; });
+  // `over` of `mine` that `which` takes go: the newest of the lowered token holding the most of them each time (one
+  // token: its newest first), never one with a PANIC queued
+  const auto closeMine = [&](int over, const auto &which) {
+    while (over > 0) {
+      std::map<std::string, int> n;
+      for (Client *o : mine) n[o->token] += !o->closing && which(o) ? 1 : 0;
+      Client *v = nullptr;
+      for (Client *o : mine) {
+        if (o->closing || queued(o) || !which(o)) continue;
+        if (!v || n[o->token] > n[v->token]) v = o;
+      }
+      if (!v) return;
+      closeOne(*v);
+      --over;
+    }
+  };
+  for (const std::string &tok : lowered) {
+    int n = 0;
+    for (Client *o : mine) n += !o->closing && o->token == tok ? 1 : 0;
+    closeMine(n - kMaxSocketsPerToken, [&](const Client *o) { return o->token == tok; });
+  }
+  // the addresses its sockets are on, across non-trusted tokens
+  std::vector<std::string> keys;
+  for (Client *o : mine) {
+    if (!o->closing && std::find(keys.begin(), keys.end(), o->key) == keys.end()) keys.push_back(o->key);
+  }
+  for (const std::string &key : keys) {
+    int here = 0;
+    for (auto &o : clients_) here += authedSock(o.get()) && o->key == key && !isTrusted(o.get()) ? 1 : 0;
+    closeMine(here - kMaxPairedPerIp, [&](const Client *o) { return o->key == key; });
+  }
+  // everything outside the reserve and the overflow, as capTokenSockets counts it
+  int held = 0;
+  for (auto &o : clients_) {
+    if (o->dead || o->fd < 0 || o->reserve || o->overflow) continue;
+    if (authedSock(o.get())) held += isTrusted(o.get()) ? 0 : 1;
+    else if (!(o->ws && o->authed) && !o->polling) ++held;
+  }
+  closeMine(held - maxPairedNonTrusted(), [](const Client *o) { return !o->reserve && !o->overflow; });
 }
 
 /**
@@ -2383,7 +2399,16 @@ void Server::v2Dispatch(std::vector<OutItem> &batch) {
         }
         case OutItem::Patch:
         case OutItem::Broadcast:
-          if (c.live) wsSend(c, it.json);
+          if (!c.live) break;
+          // nits-skeptic K-2: a patch may be up to publishMax (512 KB; R2-N3's pieces come in a row, up to 511 KB
+          // each). Under kMaxOut alone, a socket whose kernel buffer couldn't take the rest at once was dropped: a
+          // CJK chart save's two pieces dropped every phone on a 4 KB send buffer (0 of 2 arrived). As for a base,
+          // the cap rises by the message for a socket that has kept up (≤ kMaxOut queued) and falls once it drains;
+          // one already behind gets no rise, so a socket that stops reading still goes, at most ~1 MB queued
+          if (it.kind == OutItem::Patch && c.out.size() <= kMaxOut && c.out.size() + it.json.size() > kMaxOut) {
+            c.outCap = std::max(c.outCap, c.out.size() + it.json.size() + kMaxOut);
+          }
+          wsSend(c, it.json);
           break;
         case OutItem::Meter:
           if (!c.live || !c.sub.any()) break;

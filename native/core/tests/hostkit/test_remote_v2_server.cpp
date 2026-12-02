@@ -4473,6 +4473,95 @@ TEST_SUITE("hostkit-remote-switchon-a") {
     for (int fd : cs) close(fd);
   }
 
+  TEST_CASE("nits-skeptic: tier ping-pong. A device raised at the trusted ceiling keeps its ≤ 3 sockets (S-4), but "
+            "no cycle of Make control / Allow grows the trusted sockets past 8 + 3, and the other device keeps its 8") {
+    SmallApp a;
+    V2Fixture f(true, relaxed(), false, a.app);
+    const std::string td = f.token(), tx = f.token();
+    Ws d(f.port(), td);
+    liveDevice(f, d);
+    const std::string dd = deviceOf(d);
+    makeTrusted(f, d, dd);
+    std::vector<int> ds, xs;
+    for (int i = 0; i < Server::kTrustedExtra - 1; ++i) {  // D: 1 + 7, the ceiling
+      const int fd = authedV1(f.port(), "127.0.0.1", td);
+      REQUIRE(fd >= 0);
+      ds.push_back(fd);
+      std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    }
+    Ws x(f.port(), tx);
+    liveDevice(f, x);
+    const std::string dx = deviceOf(x);
+    for (int i = 0; i < 2; ++i) {  // X (control): x and 2 more, its per-token 3
+      const int fd = authedV1(f.port(), "127.0.0.1", tx);
+      REQUIRE(fd >= 0);
+      xs.push_back(fd);
+      std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    std::vector<std::string> db, xb;
+    REQUIRE(openCount(ds, db) == Server::kTrustedExtra - 1);
+    REQUIRE(openCount(xs, xb) + 1 == Server::kMaxSocketsPerToken);
+    std::vector<int> extra;
+    for (int round = 0; round < 3; ++round) {
+      INFO("round " << round);
+      makeTrusted(f, x, dx);  // raised at the ceiling: 8 + 3 trusted, left open
+      std::this_thread::sleep_for(std::chrono::milliseconds(200));
+      CHECK(openCount(xs, xb) + 1 == Server::kMaxSocketsPerToken);
+      for (const std::string *tok : {&tx, &td}) {  // past the ceiling: a newcomer of either goes
+        const int fd = authedV1(f.port(), "127.0.0.1", *tok);
+        REQUIRE(fd >= 0);
+        extra.push_back(fd);
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(300));
+      std::vector<std::string> eb;
+      CHECK(openCount(extra, eb) == 0);
+      REQUIRE(f.server.setDeviceControl(dx));
+      std::this_thread::sleep_for(std::chrono::milliseconds(300));
+      CHECK(openCount(xs, xb) + 1 == Server::kMaxSocketsPerToken);  // still within its 3
+      CHECK(openCount(ds, db) == Server::kTrustedExtra - 1);         // D never pays
+      d.pump(50);
+      CHECK(d.closes.empty());
+      x.pump(50);
+      CHECK(x.closes.empty());
+    }
+    for (int fd : ds) close(fd);
+    for (int fd : xs) close(fd);
+    for (int fd : extra) close(fd);
+  }
+
+  TEST_CASE("nits-skeptic: Make control while the device's sockets are still authenticating: it ends within its 3") {
+    SmallApp a;
+    V2Fixture f(true, relaxed(), false, a.app);
+    const std::string tx = f.token();
+    Ws x(f.port(), tx);
+    liveDevice(f, x);
+    const std::string dx = deviceOf(x);
+    makeTrusted(f, x, dx);
+    for (int round = 0; round < 4; ++round) {
+      INFO("round " << round);
+      std::vector<int> fds;
+      std::thread opener([&] {
+        for (int i = 0; i < 7; ++i) {
+          const int fd = authedV1(f.port(), "127.0.0.1", tx);
+          if (fd >= 0) fds.push_back(fd);
+          std::this_thread::sleep_for(std::chrono::milliseconds(5 * round));
+        }
+      });
+      std::this_thread::sleep_for(std::chrono::milliseconds(10 + 15 * round));
+      REQUIRE(f.server.setDeviceControl(dx));
+      opener.join();
+      std::this_thread::sleep_for(std::chrono::milliseconds(400));
+      std::vector<std::string> bufs;
+      x.pump(50);
+      CHECK(openCount(fds, bufs) + (x.closes.empty() && !x.eof ? 1 : 0) <= Server::kMaxSocketsPerToken);
+      for (int fd : fds) close(fd);
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      if (!x.closes.empty() || x.eof) break;  // x itself went (the oldest): the case is made
+      makeTrusted(f, x, dx);
+    }
+  }
+
   TEST_CASE("nits-skeptic K-2: R2-N3's pieces (two patches, 400 + 200 KB, in one turn) reach a phone whose socket "
             "can't take them at once; a socket that stops reading is still dropped") {
     ServerTimeouts to;
@@ -4499,9 +4588,9 @@ TEST_SUITE("hostkit-remote-switchon-a") {
     setsockopt(s.fd, SOL_SOCKET, SO_RCVBUF, &small, sizeof small);
     for (int k = 4; k < 8; ++k) {
       REQUIRE(f.server.publishV2(patch(k, 500)));
-      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      w.pump(400);  // the phone keeps reading
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    w.pump(300);
     s.pump(3000);
     CHECK(s.eof);
     CHECK(s.count("\"t\":\"patch\"") < 4);
