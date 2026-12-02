@@ -17,3 +17,7 @@ Findings:
 - TSan's -R list matches no hostkit test, so the alias only matters for release/ASan ctest.
 - The box had no `ip` (apt iproute2) and no `ccache` (apt ccache); setup.sh installs neither.
 - Unverified: sudo ip addr add on GitHub's ubuntu runner (CI proves it).
+
+Skeptic (n6-skeptic.md): MERGE. K-1 128-char CONTRACT_CHANGES line rewrapped (573fc35); K-2 default shell is bash -e
+(no pipefail), harmless; K-3 BACKLOG note: no hostkit ctest under TSan (1688f64). Before/after 0→17, reserve2 328,
+hostkit 33/33 with alias; mutant (pre-S-1) killed. Unverified: sudo ip on the runner (CI only).
