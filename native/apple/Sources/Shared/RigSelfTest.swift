@@ -113,6 +113,12 @@
 //              (taken). "hotkeys-synth" (not required): a CGEvent key press reaches the Carbon handler, only with
 //              RIG_SELFTEST_SYNTH=1 and when the process may post events (Accessibility; never asked for).
 //              "hotkeys-frame" (not required): a subframe's hotkeysApply is refused (n8-skeptic S1)
+//   importer   (lane N6b, RigSelfTestImporter.swift) the GarageBand / Logic importer: importer-scope and
+//              importer-vectors (with RIG_EXS_DIR: tools/exs/scope-vectors.json and convert-vectors.json through the
+//              Swift scope rules and converter maths), importer-escape (links planted in the home refused),
+//              importer (a generated .exs + CAF + WAV library under <temp>: scan, import through window.rig and the
+//              hidden importer page, the m4a pack on disk, nothing written outside <temp>, then a rescan lists
+//              user:selftest-keys) and importer-cuts (the decoded m4a files frame-exact within the AAC priming)
 //   midi       (not required) the CoreMIDI client was created
 //   webcontent the WebContent process did not terminate
 //   console    zero console.error / uncaught errors / unhandled rejections / resource or CSP errors on the page
@@ -1134,6 +1140,7 @@ final class RigSelfTestRunner {
     private var lastCommitURL: URL?
     private var patchRequests = 0 // rig://app/api/user-patches responses (lane N1: none while there is no pack)
     private var panicsOut = 0 // `play panic` messages the page posted (lane N5: the menu's Panic reached the core)
+    private var importerStep: RigSelfTestImporter? // lane N6b, while it runs
     private let env = ProcessInfo.processInfo.environment
 
     private func ms(since t: Date) -> Double { Date().timeIntervalSince(t) * 1000 }
@@ -3101,6 +3108,17 @@ final class RigSelfTestRunner {
             let info: [String: Any] = ["parts": run.parts, "presses": hk.presses, "carbonPresses": hk.carbonPresses]
             report.set("hotkeys", info)
             report.check("hotkeys", run.ok, ms: ms(since: run.t), run.parts.joined(separator: ", "))
+            stepImporter()
+        }
+    }
+
+    /// Lane N6b: the importer steps (RigSelfTestImporter.swift), then the end.
+    private func stepImporter() {
+        guard let tmp = tempRoot else { return stepEnd() }
+        let step = RigSelfTestImporter(host: host, report: report, tempRoot: tmp)
+        importerStep = step
+        step.run { [self] in
+            importerStep = nil
             stepEnd()
         }
     }
