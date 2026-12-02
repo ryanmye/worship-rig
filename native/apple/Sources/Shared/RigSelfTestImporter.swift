@@ -469,7 +469,7 @@ final class RigSelfTestImporter {
         let stereo = c3.channels == 2 && c4.channels == 2 && c5.channels == 2
         let ok = same && within && lensOk && peak5 > 0.01 && stereo
         let info: [String: Any] = ["lags": lags.map { $0 ?? Int.min }, "frames": lens, "c5Peak": Double(peak5)]
-        return (ok, "lags at the 3 index wraps \(lags.map { $0.map(String.init) ?? "?" }) (one value: cuts and join "
+        return (ok, "lags at the 3 index wraps \(lags.map { $0.map { String($0) } ?? "?" }) (one value: cuts and join "
             + "frame-exact; within ±\(Self.priming): \(within)); frames C3 \(c3.frames) C4 \(c4.frames) of 40000, C5 "
             + "\(c5.frames) of 48000 (44.1 → 48 kHz); stereo \(stereo)", info)
     }
