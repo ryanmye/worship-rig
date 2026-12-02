@@ -531,7 +531,11 @@ if want core; then
       if [ ! -d "$src/native/golden/out" ]; then
         exclude="devhost|golden"
         # MACFIX: say how many, so "70 of 70" here is not read as suites missing against Linux's 82 (70 + 12 golden.*)
-        ngold="$(in_dir "$tree" ctest -N -L golden 2>/dev/null | grep -c 'Test *#' || true)"
+        # MACFIX N1 (E2): "?" when ctest -N itself fails (grep -c of nothing printed 0, so the fallback never fired)
+        ngold=""
+        if glist="$(in_dir "$tree" ctest -N -L golden 2>/dev/null)"; then
+          ngold="$(printf '%s\n' "$glist" | grep -c 'Test *#' || true)"
+        fi
         golden_note="${ngold:-?} golden.* tests not run: native/golden/out is git-ignored, so absent in the export (CI's goldens job renders them for macos-15); the golden-WAV cases inside unit.* suites skip too"
       fi
       ctl="$out/core.ctest.txt"
