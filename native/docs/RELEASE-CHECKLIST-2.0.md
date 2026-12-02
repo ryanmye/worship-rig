@@ -9,24 +9,21 @@ Before you start: `native/docs/MAC_CHECK.md` "2.0 release checklist" is the full
 `native/docs/RELEASE-LEGAL.md` is the privacy and licence list; `docs/release-notes-2.0.md` is the text that becomes
 the GitHub release.
 
-## A. Decisions to make first (tier 1)
+## A. Decisions (made: Ryan, 2026-12-02, DECISIONS D57)
 
-1. **"latest" or not** (U9-review-list item 3; MAC_CHECK step 3, `release-native.yml` header).
-   - **Ticked:** 2.0 becomes GitHub's latest release. Every 1.1 install, Intel ones included, is told 2.0 is out
-     (an Intel Mac finds no file for it and gets the release page). Every later 2.x release must be ticked too, or
-     "latest" stays on the older one.
-   - **Not ticked:** a full release that is not "latest". 2.x installs are told about later 2.x releases; 1.1
-     installs keep hearing only about 1.1.x. The site still serves 2.0 (its links name `v2.0.0`, step D2).
-   - Suggested (tier 1, so nothing happens until you say): **not ticked** for 2.0.0, so nobody on Intel is pointed
-     at a build they can't run; tick it on a later 2.0.x once the app has had real use.
-   - Once a 2.x release is "latest": a **1.1.x** published after it becomes "latest" itself (`release.yml`'s tag push
-     and GitHub's web form both mark a new release latest by default), so 1.1 installs and anything reading
-     `releases/latest` see 1.x again. Untick "Set as the latest release" in the web form,
-     or afterwards mark the 2.x release latest again (`gh release edit v2.0.x --latest`). Not automated (question R4
-     in CONTRACT_CHANGES "RELPREP").
+1. **"latest": ticked for 2.0.0** (U9-review-list item 3; MAC_CHECK step 3, `release-native.yml` header; D57 R5).
+   2.0.0 becomes GitHub's latest release. Every 1.1 install, Intel ones included, is told 2.0 is out (an Intel Mac
+   finds no file for it and gets the release page, which says to stay on 1.1.2), and the site's Download buttons
+   (`releases/latest/download/Worship-Rig-arm64.dmg`) serve it.
+   - Every later 2.x release is ticked too, or "latest" (and so the site's buttons) stays on the older one.
+   - A **1.1.x** published after 2.0 becomes "latest" itself (`release.yml`'s tag push and GitHub's web form both mark
+     a new release latest by default), so 1.1 installs, the site's buttons and anything reading `releases/latest`
+     would go back to 1.x. Untick "Set as the latest release" in the web form, or afterwards mark the 2.x release
+     latest again (`gh release edit v2.0.x --latest`). Not automated (D57 R4: as is).
 2. **The new layout as default, or not yet** (MAC_CHECK step 6). Default: not yet (it stays a preview in 2.0).
-3. **The licence judgement calls** in CONTRACT_CHANGES "RELPREP" (js_tanh, NOTICE.webaudio, the version bump).
-   Defaults are written there; nothing blocks the release if you take them.
+3. **The licence calls** (D57): `js_tanh.cpp` stays under the Sun (fdlibm) notice only (R1); `NOTICE.webaudio`
+   credits only files whose code was copied or ported line for line (R2, done by relprep-skeptic); the two-file
+   version bump stays (R3).
 
 ## B. Checks on the Mac (tier 1: Ryan's hands)
 
@@ -55,30 +52,34 @@ the GitHub release.
    file?". The publish job refuses the file while it is still a draft (`tools/release/release-notes.mjs
    --require-final`); the dry run's summary says whether it would accept it.
 3. **Site** (MAC_CHECK step 7): the sizes in `docs/site/index.html` (the HTML comment in `#download`), the What's new
-   cards against the final scope. The two Download links already name `v2.0.0`.
+   cards against the final scope. The two Download links stay on `releases/latest/download/…` (A1).
 4. **Legal** (RELEASE-LEGAL.md §1): every box.
 
 ## D. Publish (tier 1: Ryan only)
 
 1. **Merge `v2-native` into `main`** and push `main` (MAC_CHECK step 8 item 1: main's 1.1.1 / 1.1.2 commits, keep
-   v2-native's `release.yml`). `pages.yml` then deploys the site: its Download links 404 until the v2.0.0 release
-   exists, so do D2–D4 right after (or merge without `docs/site/` and bring it in after D4).
+   v2-native's `release.yml`). `release-native.yml` has to be on `main` before D3: GitHub's Run workflow button only
+   offers workflows on the default branch. `pages.yml` deploys the 2.0 site on this push; until D3 has published,
+   its Download buttons (`releases/latest/…`) still give 1.1.2's arm64 file, which runs on every Mac 2.0 does. So
+   do D2–D4 right after (about two Mac builds, up to 75 minutes each). If you'd rather the page and the file never
+   disagree, resolve the merge with main's `docs/site/` (`git checkout origin/main -- docs/site`) and bring
+   v2-native's in after D4 (`git checkout v2-native -- docs/site`, commit, push `main`).
 2. **Tag** `v2.0.0` on the merge commit and push the tag (MAC_CHECK step 8 item 2). The push runs release-native's
    build and self-test only; it never publishes. Don't make the release in GitHub's web UI.
 3. **Dispatch the publish** once that run is green (MAC_CHECK step 8 item 3): Actions › release-native › Run
-   workflow › Use workflow from **tag `v2.0.0`**, tick **publish**, and tick **latest** only if A1 says so. Or
-   `gh workflow run release-native.yml --ref v2.0.0 -f publish=true` (add `-f latest=true` for latest).
-   `latest` on an `-rc` / `-beta` tag is refused (RELPREP).
+   workflow › Use workflow from **tag `v2.0.0`**, tick **publish** and tick **latest** (A1, D57). Or
+   `gh workflow run release-native.yml --ref v2.0.0 -f publish=true -f latest=true`. `latest` on an `-rc` / `-beta`
+   tag is refused (RELPREP).
 4. **Check the release page** (MAC_CHECK step 8 item 4): the dmg, the zip, SHA256SUMS, the starter library, the notes,
-   and "Latest" on it or not as decided; never "Pre-release" for `v2.0.0`.
-5. **Download from the site** on a clean account and do the first open (step 8 item 5).
-6. **Only if latest:** a Mac with 1.1.2 says 2.0.0 is available and Download opens the arm64 dmg (step 8 item 6).
+   and the "Latest" badge on it; never "Pre-release" for `v2.0.0`.
+5. **Download from the site** on a clean account and do the first open (step 8 item 5): it must be 2.0.0
+   (Settings › About), not 1.1.2. If you held `docs/site/` back in D1, bring it in first.
+6. A Mac with 1.1.2 says 2.0.0 is available and Download opens the arm64 dmg (step 8 item 6).
 7. **Afterwards** (step 8 item 7): tell the dashboard; revoke the away-week token if it is still live.
 
 ## E. Each later 2.x release
 
 1. Bump `native/VERSION` and `MARKETING_VERSION` together; `docs/release-notes-<version>.md`.
-2. Change `v2.0.0` in the site's two Download links to the new tag (or switch them back to
-   `releases/latest/download/…` once 2.x is reliably "latest").
-3. Tag, dispatch with publish (and latest as in A1). An unticked plain `vX.Y.Z` reaches 2.x installs through their
-   update check; an `-rc` tag is a pre-release that no install is told about.
+2. Tag, dispatch with publish and latest (A1). The site's buttons follow "latest" by themselves. (Left unticked, a
+   plain `vX.Y.Z` still reaches 2.x installs through their update check, but not 1.1 installs or the site; an `-rc`
+   tag is a pre-release that no install is told about.)

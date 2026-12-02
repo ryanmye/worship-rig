@@ -983,3 +983,29 @@ Tier 2 (remote lane, Claude's proposals; each is one line in REMOTE-FULL.md):
   - The notes history stays on the Mac: the remote feed leaves it out (deleted notes text), and no remote screen uses
     it.
 
+
+## D57: 2.0 release and licence choices (Ryan, 2026-12-02)
+Ryan's answers to RELPREP's questions R1–R5 (CONTRACT_CHANGES "RELPREP"), relayed by the orchestrator, 09:47 ET. They
+settle D50's deferred licence bits and U9-review-list item 3.
+- **R1, `js_tanh.cpp`: covered by the Sun (fdlibm) notice only.** Ryan: "let's say yes". LICENSES.md's note on
+  `js_tanh.cpp` stands; no LGPL row.
+- **R2, `NOTICE.webaudio`: credit only the files whose code was copied or ported line for line**, not files that were
+  only read. Each entry was checked against the port that names it and the Chromium 157.0.8103.78 file
+  (relprep-skeptic):
+  - Kept: `audio_utilities.cc`, `delay.cc`, `biquad.cc`, `direct_convolver.cc`, `dynamics_compressor.cc`,
+    `reverb.cc`, `up_sampler.cc`, `down_sampler.cc`.
+  - Dropped: `audio_buffer_source_node.cc`, `oscillator_node.cc`, `periodic_wave.cc`, `biquad_filter_node.cc` and
+    `audio_param.cc`. In 157 they hold only the JavaScript-facing objects (defaults, ranges, argument checks). The
+    ports follow the matching `*_handler.cc` files, which are "The Chromium Authors" files covered by `LICENSE`.
+  - `biquad_dsp_kernel.cc` / `biquad_processor.cc` (the open point): 157 has neither. Their code is in
+    `biquad_filter_handler.cc` (Chromium Authors), and `synth_extra_dsp.cpp` re-implements the behaviour rather than
+    copying the code. No entry.
+- **R3, the two-file version bump stays:** `native/VERSION` and `project.yml` `MARKETING_VERSION`, edited together.
+  CMake, release-native and package-release refuse a mismatch (RELEASE-CHECKLIST-2.0 C1 / E1).
+- **R4, a 1.1.x after 2.0: no workflow change.** RELEASE-CHECKLIST-2.0 A1 says to untick "latest" on it, or to mark
+  the 2.x release latest again afterwards.
+- **R5, 2.0.0 is ticked "latest" at release.** Every 1.1 install, Intel ones included, is offered 2.0, and Intel
+  Macs get the release page, which points them to 1.1.2. The site's two Download buttons stay on
+  `releases/latest/download/Worship-Rig-arm64.dmg`. They serve 1.1.2's arm64 file until 2.0.0 is published, so
+  they never 404, and they need no edit for each 2.x release. Later 2.x releases are ticked "latest" too
+  (RELEASE-CHECKLIST-2.0 A1, D3, E2).

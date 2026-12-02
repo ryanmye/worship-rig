@@ -30,7 +30,8 @@ the two by ear on a Mac yet.)*
   - **Voices per sound: 32 · 64 · 128** (64 by default; 1.x had 16 for synths and 32 for sampled sounds). When a sound
     runs out, the oldest released note goes first, as before.
   - **Buffer size: 64 · 128 · 256 · 512 frames** (128 by default). The line next to it shows the size the Mac gave.
-    On an M2 Pro through a USB-C dock, 64 frames played with no dropouts (2.9 ms of latency; 128 gives 5.8 ms).
+    On an M2 Pro through a USB-C dock, the engine ran at 64 frames with no dropouts in a timing test (2.9 ms of
+    latency; 128 gives 5.8 ms).
   - **Total voice limit: Auto · 128 · 256 · 512 · Off** (under **Advanced**), across all the sounds of a song.
     **Auto** is 128 on the Mac and 64 on the iPad for now *(the iPad number is not measured yet)*.
 - **Settings › Sound › Advanced › Freeze drone to save CPU** (on by default, which is 1.x's behaviour): in
@@ -132,7 +133,8 @@ Each sound can now be played from a keyboard of its own: a piano on your weighte
 - The on-screen keyboard and the computer keys play **every** sound, so Edit can try out a sound that is set to
   another keyboard.
 - Unplug a keyboard and the sounds set to it play from any keyboard, with one message saying so; plug it back in and
-  they go back to it. With **Settings › Keyboards & MIDI** on **First**, Rig listens to one keyboard and says so.
+  they go back to it. With **Settings › Keyboards & MIDI** on **First keyboard (automatic)**, Rig listens to one
+  keyboard and says so.
 - The Chrome version shows no Played from row and plays every sound from every keyboard.
 
 *(Not yet tried with two real keyboards.)*
@@ -197,7 +199,7 @@ song in place of the current one without saving anything; the banner then offers
 
 Patch packs and the Song bank work in the Mac and iPad app too: on the Mac the packs go in
 `~/Music/Worship Rig/Samples`, on the iPad in **Files › On My iPad › Worship Rig › Samples**. A pack song that uses
-your own My Samples instruments plays them too.
+your own My Samples instruments plays them too. *(Not yet tried with real packs on a Mac / iPad.)*
 
 ### My Samples and the GarageBand importer
 
@@ -206,7 +208,8 @@ app as they are, with no import: they are read from the same folder, `~/Music/Wo
 **Files › On My iPad › Worship Rig › Samples** on the iPad, and show up under **My Samples** in the instrument picker.
 Add or remove a pack, then press **Settings › Sounds & Samples › Rescan**: the picker changes at once, with no
 restart. **Open folder** shows the folder in Finder (on the iPad, in Files), and the folder gets a short README the
-first time. The sample files never leave your computer and are never copied into the app.
+first time. The sample files never leave your computer and are never copied into the app. *(Not yet tried with
+real packs on a Mac / iPad.)*
 
 On the Mac, **Settings › Sounds & Samples › My Samples › Import from GarageBand / Logic…** converts GarageBand and
 Logic instruments into that folder, as in 1.x: tick the instruments, Import, and they are in the picker when it
@@ -260,8 +263,8 @@ you allow it at the Mac by picking the number the phone shows.
 - **Charts & notes** lets a helper edit chord charts and song notes and nothing else. **Full access** is everything.
   Full access ends after 12 hours unused or 24 hours after you allowed it, and every pairing ends when you quit the
   app or switch the remote off.
-- A phone with full access can let a helper in too (**Phones can approve**, on by default); the Mac shows who allowed
-  whom, and removing a phone removes what it allowed.
+- A phone with full access can let a helper in too (**Phones can approve requests**, on by default); the Mac shows
+  who allowed whom, and removing a phone removes what it allowed.
 - A chart change from a phone to the song on the Mac's screen asks "Update it live?" first, so a mis-tap can't change
   the chart you are reading. Undo is in the chart's History.
 - The full page needs iOS 17.5 or later in Safari (older iPhones get the basic page).
@@ -511,14 +514,14 @@ RELPREP (2026-12-02), from `v2-native` at edbead5c. What still decides the wordi
 (`native/docs/RELEASE-CHECKLIST-2.0.md` has the order):
 
 1. **Every "(not yet tried …)" mark** comes off only with the matching MAC_CHECK step 4 / step 5 item ticked:
-   MIDI (1), import (2, 3), recording (6), two keyboards (20), outputs (21), touch (17, 23), menus (19), full remote
-   (19a, 19b), menu bar (22), shortcuts (24), updates (25), privacy (26), My Pads (27), importer (28), drawbars (30),
-   and step 5 for the iPad.
+   MIDI (1), import (2, 3), recording (6), two keyboards (20), outputs (21), touch (17, 23), My Samples (18), menus
+   (19), full remote (19a, 19b), menu bar (22), shortcuts (24), updates (25), privacy (26), My Pads (27), importer
+   (28), patch packs (29), drawbars (30), and step 5 for the iPad.
 2. **The organ drawbar line** in Known gaps: if MAC_CHECK item 30 shows no lag you can feel, drop it; if it does,
    either fix it for 2.0 or keep the line.
-3. **"latest" or not** (U9 item 3): with "latest", every 1.1 install (Intel included) is offered 2.0 and the site's
-   button serves it; without, 1.1 installs and the site's button stay on 1.1.2 (the site's links then need the fixed
-   `v2.0.0` URL, MAC_CHECK step 8). The "Install / update" section reads right either way.
+3. **"latest"**: decided, 2.0.0 is ticked "latest" (Ryan, D57), so every 1.1 install (Intel included) is offered
+   2.0 and the site's buttons (`releases/latest/download/…`) serve it. The "Install / update" section and the
+   Intel / older macOS → 1.1.2 lines are written for that.
 4. **The new layout**: if MAC_CHECK step 6 makes it the default before the release, the "New layout" marks and the
    preview section change (the banner says how they read today).
 5. **Sizes**: the release run's summary gives the dmg / zip / installed sizes (the first dry run, 030562e: app 89 MB,

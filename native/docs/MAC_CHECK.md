@@ -1011,8 +1011,8 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   Release app from step 2 (a Debug build says "Update checks run in the installed Mac app.").
   - **What 2.x users are told about (n9-skeptic S1, fixed in release-native.yml):** the 2.x check skips GitHub
     pre-releases. An unticked plain `vX.Y.Z` is now published as a full, non-latest release, so 2.0.x installs hear
-    about it and 1.1 installs don't; `-rc` / `-beta` tags stay pre-releases. Whether 1.1 installs are offered 2.0
-    (ticking "latest") is Ryan's call at release time.
+    about it and 1.1 installs don't; `-rc` / `-beta` tags stay pre-releases. 2.0.0 is ticked "latest" (D57), so 1.1
+    installs are offered it.
   - Settings › Mac › **Updates** › **Check for updates** is on. Settings › About › **Check now**: with no 2.x
     (non-pre-)release on GitHub yet it says "You have the latest version (2.0.0), checked today", although 1.1.x
     releases exist (a 1.x release is never offered to the 2.0 app).
@@ -1168,36 +1168,38 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   banner and "Editor's notes" are gone (`release-notes.mjs --require-final`); the dry run's summary says whether it
   would accept it.
 - [ ] `docs/site/index.html`: put the measured download / installed sizes in the `download` section (the HTML comment
-  there), check the What's new cards against the final scope, check the two Download links name this release's tag
-  (RELPREP: `releases/download/v2.0.0/…`), bump `style.css?v=` if style.css changed.
+  there), check the What's new cards against the final scope, check the two Download links are
+  `releases/latest/download/Worship-Rig-arm64.dmg` (2.0.0 is ticked "latest", D57), bump `style.css?v=` if style.css
+  changed.
 
 ### Step 8: tag and release (instructions for Ryan; the cloud does none of this)
 
-The ordered list, with the latest / not-latest choice spelled out, is `native/docs/RELEASE-CHECKLIST-2.0.md`
+The ordered list, with Ryan's release decisions (D57), is `native/docs/RELEASE-CHECKLIST-2.0.md`
 (RELPREP); the steps below are its detail.
 
 1. Merge `v2-native` into `main` (main has 1.x-only commits: `release.yml`'s `release: published` trigger, the site's
    1.1.1 and 1.1.2 lines, `docs/release-notes-1.1.1.md` / `-1.1.2.md` and the 1.1.2 touch code; the site's 1.1.x
    lines are folded into `v2-native` by Lane R and RELPREP, and the workflow part by lane-n10: take v2-native's
    release.yml, which has main's `release: published` path gated to `v1.*`). Push `main`.
-   - `pages.yml` deploys `docs/site/` on that push. Since RELPREP the site's two "Download for Mac" buttons point at
-     `releases/download/v2.0.0/Worship-Rig-arm64.dmg` (not `releases/latest/…`), so they serve 2.0 whether or not it
-     is "latest" (site-install-skeptic O1), but they 404 until the v2.0.0 release exists. So release first from a tag
-     on the merge commit and push `main` right after, or merge without `docs/site/` and bring it in once the release
-     is up. Each later 2.x release changes `v2.0.0` in both links (the HTML comment above the first button).
+   - `pages.yml` deploys `docs/site/` on that push. The site's two "Download for Mac" buttons are
+     `releases/latest/download/Worship-Rig-arm64.dmg`: 2.0.0 is ticked "latest" (D57), so they serve 2.0 once it is
+     published and 1.1.2's arm64 file until then (never a 404). `release-native.yml` must be on `main` before the
+     publish dispatch (item 3: Run workflow only lists default-branch workflows), so this push comes first; do items
+     2–4 straight after, or merge with main's `docs/site/` and bring v2-native's in once the release is up
+     (RELEASE-CHECKLIST-2.0 D1).
 2. Tag: `git tag -a v2.0.0 -m "Worship Rig 2.0.0" <merge commit> && git push origin v2.0.0`. GitHub reads the
    workflows from the tagged commit, so tag a commit that has lane-n10's release.yml and release-native.yml (an older
    commit's release.yml would build Electron for any `v*` tag). The push runs `release-native` (build, self-test,
    files on the run; no release) and not `release`. Don't make the 2.0 release in the web UI (Releases › Draft a new
    release): nothing would attach files to it.
 3. When that run is green: Actions › release-native › Run workflow › "Use workflow from" **tag `v2.0.0`**, tick
-   `publish` (and `latest` only if U9 item 3 says "latest"; otherwise it is a full release, not latest) › Run. Or
-   `gh workflow run release-native.yml --ref v2.0.0 -f publish=true [-f latest=true]`. It rebuilds, runs the
+   `publish` and `latest` (D57: 2.0.0 is the latest release) › Run. Or
+   `gh workflow run release-native.yml --ref v2.0.0 -f publish=true -f latest=true`. It rebuilds, runs the
    self-test again and then creates the release.
 4. Check the release page: title "Worship Rig v2.0.0", `Worship-Rig-arm64.dmg`, `Worship-Rig-arm64.zip`,
-   `SHA256SUMS` and the starter library, the notes, and "Latest" on it or not, as decided (never "Pre-release").
+   `SHA256SUMS` and the starter library, the notes, and the "Latest" badge (never "Pre-release").
 5. Download `Worship-Rig-arm64.dmg` from the site's button on a clean account and do the first open.
-6. On a Mac with 1.1.2 (only once the release is "latest"): Settings › About says 2.0.0 is available and Download
+6. On a Mac with 1.1.2: Settings › About says 2.0.0 is available and Download
    opens the arm64 `.dmg`.
 7. Tell the dashboard; revoke the away-week token if it is still live (AWAY_WEEK_PLAN §0).
 
