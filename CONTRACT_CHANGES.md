@@ -14690,3 +14690,26 @@ fix has a test that fails with the fix taken out.
     unchanged).
   - Note: the unit suite's parity tests take the first `native/core/build*/rig-hostkit` they find. With an ASan
     Debug build dir present they ran past run-all's 180 s budget twice; with only the Release dir, unit took 112 s.
+
+## NITS skeptic: two fixes (K-1, K-2)
+
+Skeptic review of lane NITS: `native/docs/reviews/nits-skeptic.md`. Both fixes are in `remote_server.cpp` (hostkit),
+each with a ctest that failed on the builder's tip `3055980b`. Full remote only; v1 (D34) unchanged.
+
+- **K-1, `retrimAfterTier` (N-9).** Devices lowered in one batch (Make control on an approver lowers it and every
+  phone it allowed; "Phones can approve" off; idle expiry) are trimmed together, one cap at a time (each token's 3,
+  then each address's 8, then the room outside the reserve), each close the newest socket of the lowered token
+  holding the most. Token by token, the first device in the batch paid for the next one's overshoot. ctest
+  `hostkit-remote-switchon-a` "nits-skeptic K-1": B (3 sockets) made Control, cascading to A (5) on one address with
+  a band phone (2): before, B kept 1 of 3 (its 2 extra **0/2**); after **2/2**, A 3, the address 8 of 8. One device
+  alone: the same order as before (the builder's N-9 cases unchanged).
+- **K-2, the per-socket out cap and patches (R2-N3).** A patch that takes a live socket's queue past `kMaxOut`
+  (256 KB) raises its cap to queued + patch + `kMaxOut`, only when the socket had kept up (≤ `kMaxOut` queued); the
+  raise ends when it drains (`flush`), as a base's does. Before, R2-N3's pieces (CJK 197 + 393 KB, control characters
+  2 × 393 KB) and any single patch over ~256 KB (emoji, 393 KB) dropped a socket whose kernel buffer couldn't take
+  them at once. ctest "nits-skeptic K-2" (4 KB send buffer, 16 KB receive buffer, 400 + 200 KB): before **0 of 2**
+  arrived (dropped); after **2 of 2**. A socket that stops reading is still dropped, at about 1 MB queued at most.
+- Regression ctests (pass before and after): tier ping-pong at the trusted ceiling (8 + 3 trusted at most, the
+  other device keeps its 8, newcomers refused), and Make control during auth (4 timings: always within 3).
+- Docs: REMOTE-FULL out-queue row and §4.10's N-9 line; `nits-triage.md` / BACKLOG S-A corrected (the chart history
+  counts: ~270–400 all-Chinese charts, not 450–1 300).
