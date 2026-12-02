@@ -3538,7 +3538,7 @@ TEST_SUITE("hostkit-remote-switchon-a") {
     makeTrusted(f, t, deviceOf(t));
     fill(std::vector<std::string>(toks.begin() + 1, toks.end()), held);  // 7 tokens: 21
     const int alive = openCount(held, bufs);
-    CHECK(alive == f.server.maxPairedNonTrusted() - 1);  // reserve skeptic B-1: the trusted socket counts in the 20
+    CHECK(alive == f.server.maxPairedNonTrusted());  // re-check 2 S-2: the trusted socket is outside the 20
     std::vector<int> mine;
     for (int k = 0; k < 3; ++k) {
       int fd = -1;
@@ -3968,5 +3968,255 @@ TEST_SUITE("hostkit-remote-reserve2") {
     close(s);
     for (int fd : half) close(fd);
     for (int fd : paired) close(fd);
+  }
+}
+
+// ---- reserve skeptic re-check 2: S-2 (trusted sockets outside the 24), S-3 (one proven floor per token)
+TEST_SUITE("hostkit-remote-switchon-a") {
+  TEST_CASE("re-check 2 S-2 (SUNDAY, no attacker): iPad 3 + laptop 3 trusted, 7 band phones and a page load fill the "
+            "normal room; band phones that blip and reconnect through the reserve close no other band phone") {
+    std::vector<std::string> need{"127.0.0.8", "127.0.0.9", "127.0.0.40", "127.0.0.41", "127.0.0.42"};
+    for (int i = 0; i < 7; ++i) need.push_back("127.0.0." + std::to_string(20 + i));
+    for (const std::string &ip : need) {
+      if (!canBind(ip.c_str())) {
+        MESSAGE("no " << ip << ": skipped");
+        return;
+      }
+    }
+    SmallApp a;
+    ServerTimeouts to;
+    to.sendBufferBytes = 4096;
+    V2Fixture f(true, relaxed(), false, a.app, to);
+    const std::string trTok = f.token("127.0.0.8");
+    Ws ipad(f.port(), trTok, "127.0.0.8");
+    helloWithBase(ipad);
+    makeTrusted(f, ipad, deviceOf(ipad));
+    std::vector<int> trusted;  // the iPad's other 2 tabs, the laptop's 3 (one trusted pairing, as Ryan's)
+    for (int i = 0; i < 5; ++i) {
+      const int fd = authedV1(f.port(), i < 2 ? "127.0.0.8" : "127.0.0.9", trTok);
+      REQUIRE(fd >= 0);
+      trusted.push_back(fd);
+      std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    }
+    std::vector<std::string> bandTok, bandIp;
+    std::vector<int> band;
+    for (int i = 0; i < 7; ++i) {  // 7 band phones: with the trusted pairing, the 8 tokens
+      bandIp.push_back("127.0.0." + std::to_string(20 + i));
+      bandTok.push_back(f.token(bandIp.back().c_str()));
+      band.push_back(authedV1(f.port(), bandIp.back().c_str(), bandTok.back()));
+      REQUIRE(band.back() >= 0);
+      std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    }
+    // a phone loading the full page: 7 active static GETs; the normal room now holds 6 + 7 + 7 = 20
+    std::vector<std::unique_ptr<Reader>> readers;
+    for (int i = 0; i < 7; ++i) {
+      readers.push_back(std::make_unique<Reader>(f.port(), i < 4 ? "127.0.0.40" : "127.0.0.41", "/v/b1/js/huge6.js",
+                                                 64 * 1024));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+    std::vector<std::string> bufs(band.size());
+    std::vector<std::string> trBufs;
+    REQUIRE(openCount(band, bufs) == 7);
+    int kicked = 0, back = 0;
+    for (std::size_t i = 0; i < 3; ++i) {
+      close(band[i]);  // the blip
+      band[i] = -1;
+      bufs[i].clear();
+      std::this_thread::sleep_for(std::chrono::milliseconds(150));
+      // another page-load socket takes the freed slot first: the phone's reconnect goes through the reserve
+      readers.push_back(std::make_unique<Reader>(f.port(), "127.0.0.42", "/v/b1/js/huge6.js", 64 * 1024));
+      std::this_thread::sleep_for(std::chrono::milliseconds(150));
+      for (int n = 0; n < 6 && band[i] < 0; ++n) {
+        band[i] = authedV1(f.port(), bandIp[i].c_str(), bandTok[i]);
+        if (band[i] < 0) std::this_thread::sleep_for(std::chrono::milliseconds(300));
+      }
+      back += band[i] >= 0 ? 1 : 0;
+      std::this_thread::sleep_for(std::chrono::milliseconds(300));
+      for (std::size_t k = 0; k < band.size(); ++k) {
+        if (band[k] >= 0 && !wsOpen(band[k], bufs[k])) {
+          ++kicked;
+          close(band[k]);
+          band[k] = -2;  // (not counted again)
+        }
+      }
+    }
+    CHECK(back == 3);
+    CHECK(kicked == 0);  // before (b2e223b): a band phone closed 1013 at each blip (the trusted 6 counted in the 20)
+    CHECK(openCount(trusted, trBufs) == 5);
+    ipad.pump(50);
+    CHECK(ipad.closes.empty());
+    for (std::size_t i = 0; i < readers.size(); ++i) {
+      INFO("reader " << i << " got " << readers[i]->got.load());
+      CHECK(!readers[i]->eof);
+    }
+    for (int fd : band) {
+      if (fd >= 0) close(fd);
+    }
+    for (int fd : trusted) close(fd);
+  }
+
+  TEST_CASE("re-check 2 S-2: at most kTrustedExtra trusted sockets (outside the 24): a 9th closes the oldest") {
+    SmallApp a;
+    V2Fixture f(true, relaxed(), false, a.app);
+    const std::string trTok = f.token();
+    Ws t(f.port(), trTok);
+    helloWithBase(t);
+    makeTrusted(f, t, deviceOf(t));
+    std::vector<int> more;
+    for (int i = 0; i < Server::kTrustedExtra; ++i) {  // 1 + 8 = 9
+      const int fd = authedV1(f.port(), "127.0.0.1", trTok);
+      REQUIRE(fd >= 0);
+      more.push_back(fd);
+      std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    t.pump(100);
+    CHECK(t.closes.size() == 1);  // the oldest; before: none (no bound now that the 24 doesn't count them)
+    std::vector<std::string> bufs;
+    CHECK(openCount(more, bufs) == Server::kTrustedExtra);
+    for (int fd : more) close(fd);
+    CHECK(Server::kTrustedExtra == 8);
+  }
+
+  TEST_CASE("re-check 2 S-2: trusted sockets don't squeeze the reserve: 12 readers + 8 attacker sockets + 4 trusted, a "
+            "pairing still gets in") {
+    for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.8", "127.0.0.9", "127.0.0.30",
+                           "127.0.0.31"}) {
+      if (!canBind(ip)) {
+        MESSAGE("no " << std::string(ip) << ": skipped");
+        return;
+      }
+    }
+    SmallApp a;
+    ServerTimeouts to;
+    to.sendBufferBytes = 4096;
+    V2Fixture f(true, relaxed(), false, a.app, to);
+    const std::string trTok = f.token("127.0.0.8");
+    Ws t(f.port(), trTok, "127.0.0.8");
+    helloWithBase(t);
+    makeTrusted(f, t, deviceOf(t));
+    std::vector<int> trusted;
+    for (int i = 0; i < 3; ++i) {
+      const int fd = authedV1(f.port(), "127.0.0.8", trTok);
+      REQUIRE(fd >= 0);
+      trusted.push_back(fd);
+    }
+    std::vector<std::string> toks;
+    for (int k = 0; k < 4; ++k) toks.push_back(f.token("127.0.0.30"));
+    std::vector<std::unique_ptr<Reader>> readers;
+    for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4"}) {
+      for (int i = 0; i < 4; ++i) readers.push_back(std::make_unique<Reader>(f.port(), ip, "/v/b1/js/huge6.js",
+                                                                           64 * 1024));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(800));
+    std::vector<int> held;
+    for (int k = 0; k < 12; ++k) {
+      for (int n = 0; n < 10; ++n) {
+        const int fd = authedV1(f.port(), k % 2 ? "127.0.0.31" : "127.0.0.30", toks[static_cast<std::size_t>(k % 4)]);
+        if (fd >= 0) {
+          held.push_back(fd);
+          break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    std::vector<std::string> bufs;
+    CHECK(openCount(held, bufs) == f.server.maxPairedNonTrusted() - 12);
+    int pairOk = 0;
+    for (int k = 0; k < 6; ++k) {
+      if (!newcomer(f.port(), "127.0.0.9").empty()) ++pairOk;
+      std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    }
+    CHECK(pairOk == 6);  // with the trusted 4 counted in the reserve's 24: 12 + 8 + 4, refused
+    for (int fd : held) close(fd);
+    for (int fd : trusted) close(fd);
+  }
+}
+
+TEST_SUITE("hostkit-remote-round7") {
+  TEST_CASE("re-check 2 S-3: one token's late valid auths from 4 proven addresses (and 16 shielded) hold at most one "
+            "proven floor: a proven phone whose auth comes 150 ms late still gets in") {
+    std::vector<std::string> pIps, sIps;
+    for (int i = 0; i < 4; ++i) pIps.push_back("127.0.0." + std::to_string(40 + i));
+    for (int i = 0; i < 16; ++i) sIps.push_back("127.0.0." + std::to_string(60 + i));
+    std::vector<std::string> need{"127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.6", "127.0.0.7"};
+    need.insert(need.end(), pIps.begin(), pIps.end());
+    need.insert(need.end(), sIps.begin(), sIps.end());
+    for (const std::string &ip : need) {
+      if (!canBind(ip.c_str())) {
+        MESSAGE("no " << ip << ": skipped");
+        return;
+      }
+    }
+    SmallApp a;
+    ServerTimeouts to;
+    to.sendBufferBytes = 4096;
+    to.limitLoopback = true;
+    V2Fixture f(true, relaxed(), false, a.app, to);
+    const std::string atk = f.token("127.0.0.40");
+    const std::string band = f.token("127.0.0.7");
+    for (const std::string &ip : pIps) {
+      const int fd = authedV1(f.port(), ip.c_str(), atk);
+      REQUIRE(fd >= 0);
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      close(fd);
+    }
+    std::vector<std::unique_ptr<Reader>> readers;
+    for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4"}) {
+      for (int i = 0; i < 4; ++i) readers.push_back(std::make_unique<Reader>(f.port(), ip, "/v/b1/js/huge6.js",
+                                                                           64 * 1024));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+    std::atomic<bool> stop{false};
+    std::vector<std::thread> th;
+    struct JoinAll {
+      std::atomic<bool> &stop;
+      std::vector<std::thread> &threads;
+      ~JoinAll() {
+        stop = true;
+        for (auto &t : threads) {
+          if (t.joinable()) t.join();
+        }
+      }
+    } joinAll{stop, th};
+    for (int i = 0; i < 4; ++i) {
+      th.emplace_back([&, i] {
+        const std::string &ip = pIps[static_cast<std::size_t>(i)];
+        std::this_thread::sleep_for(std::chrono::milliseconds(i * 720 / 4));
+        while (!stop) {
+          if (!lateAuthOnce(f.port(), ip.c_str(), atk, 720, stop)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(3));
+          }
+        }
+      });
+    }
+    for (int i = 0; i < 16; ++i) {
+      th.emplace_back([&, i] {
+        const std::string &ip = sIps[static_cast<std::size_t>(i)];
+        std::this_thread::sleep_for(std::chrono::milliseconds(i * 1510 / 16));
+        std::int64_t last = -100000;
+        while (!stop) {
+          while (!stop && msNow() < last + 1510) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+          const std::int64_t t = msNow();
+          if (lateAuthOnce(f.port(), ip.c_str(), atk, 235, stop)) last = t;
+          else std::this_thread::sleep_for(std::chrono::milliseconds(3));
+        }
+      });
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+    int pairOk = 0, bandOk = 0;
+    const int tries = 8;
+    for (int k = 0; k < tries; ++k) {
+      if (!newcomer(f.port(), "127.0.0.6").empty()) ++pairOk;
+      if (v1ReconnectAfter(f.port(), "127.0.0.7", band, 2000, 150)) ++bandOk;
+      std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    }
+    stop = true;
+    for (auto &t : th) t.join();
+    CHECK(pairOk == tries);
+    CHECK(bandOk == tries);  // before (b2e223b): the token's two proven floors left the phone unfloored (0/10)
+    for (auto &r : readers) CHECK(!r->eof);
   }
 }

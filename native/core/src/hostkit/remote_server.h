@@ -228,6 +228,9 @@ class Server {
   // reserve's kReserve slots stay free: maxClients() - kReserve (20 of 24); only non-trusted authed ones are closed
   // to keep it. v1 auth binds no token to its pairing address, so 8 tokens over 6 addresses held all 24
   int maxPairedNonTrusted() const { return maxClients() - kReserve; }
+  // re-check 2 S-2: trusted authed sockets live outside the 24 (like the overflow): never counted against the 20 or
+  // the reserve, never closed by those caps, and at most this many (a 9th closes the oldest)
+  static constexpr int kTrustedExtra = 8;
   // switch-on A re-check (B1): a struck address gets no shielded reserve upgrade for this long
   static constexpr std::int64_t kShieldStrikeMs = 60000;
   static constexpr std::size_t kStrikesMax = 4096;
@@ -318,10 +321,10 @@ class Server {
   void strikeShield(Client &c, std::int64_t now);
   bool shieldStruck(const std::string &key, std::int64_t now) const;
   // cifix S1: proven addresses (key → last proof) and their own strikes (server thread)
-  std::map<std::string, std::int64_t> provenAt_;
+  std::map<std::string, std::pair<std::int64_t, std::string>> provenAt_;  // key → (last proof, its token)
   StrikeMap provenStrikes_{kShieldStrikeMs, kStrikesMax};
-  void prove(const std::string &key, std::int64_t now);
-  bool proven(const std::string &key, std::int64_t now) const;
+  void prove(const std::string &key, std::int64_t now, const std::string &token);
+  std::optional<std::string> proven(const std::string &key, std::int64_t now) const;
   void strikeProven(Client &c, std::int64_t now);
   std::map<std::string, std::pair<double, std::int64_t>> reserveBuckets_;  // B1: reserve admissions per address
   /** switch-on A S1: `c` just authenticated: keep its token within kMaxSocketsPerToken (unless trusted). */

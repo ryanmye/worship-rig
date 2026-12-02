@@ -231,6 +231,7 @@ struct Server::Client {
   bool headSeen = false;  // round 7: a whole request head arrived on this socket
   bool wsShielded = false;  // switch-on A B1: this reserve upgrade is its address's shielded one (kReserveWsFloorMs)
   bool wsProven = false;    // cifix S1: this reserve upgrade has a proven address's floor (kReserveProvenFloorMs)
+  std::string provenBy;     // re-check 2 S-3: the token that proved its address
   /** A kept-alive socket with nothing in flight: it may be evicted like an unproven one, and times out at 5 s. */
   bool idle() const { return keepAlive && !responding && fileFd < 0 && out.empty() && in.empty(); }
   bool busy() const { return fileFd >= 0 || (keepAlive && responding); }
@@ -794,9 +795,9 @@ void Server::loopOnce() {
         bool valid;
         {
           std::lock_guard<std::mutex> g(mu_);
-          valid = svc_.tokenValid(c->token);
+          valid = svc_.hasToken(c->token);  // re-check 2 N-7: const (tokenValid stamps the token's lastUsed)
         }
-        if (valid) prove(c->key, t);
+        if (valid) prove(c->key, t, c->token);
       }
       // reserve follow-ups E1: a floored reserve upgrade that ends without authenticating (a bogus auth's 4001, or
       // the peer closing it) strikes as its floor running out would. Squatters that sent {"auth":"x"} just inside
@@ -971,10 +972,23 @@ void Server::acceptAll() {
 bool Server::fullVictim(const std::string &key, std::int64_t now, Client **victim) {
   *victim = nullptr;
   auto paired = [](const Client &c) { return (c.ws && c.authed) || c.polling; };
+  // re-check 2 S-2: trusted authed sockets live outside the 24 (at most kTrustedExtra), so Ryan's own tabs take no
+  // normal room from page loads and band phones either
+  std::vector<std::string> trustedTokens;
+  {
+    std::lock_guard<std::mutex> g(mu_);
+    registry_.forEach([&](v2::Device &o) {
+      if (o.tier == v2::Tier::Trusted) trustedTokens.push_back(o.token);
+    });
+  }
   std::map<std::string, int> unpairedAt;
   int perIp = 0, total = 0, unpaired = 0;
   for (const auto &c : clients_) {
     if (c->dead || c->reserve) continue;  // round 7: the reserve has its own rules (reserveAdmit)
+    if (paired(*c) && !c->closing
+        && std::find(trustedTokens.begin(), trustedTokens.end(), c->token) != trustedTokens.end()) {
+      continue;
+    }
     ++total;
     // fix 8 (views lane): the per-address 6 counts unpaired sockets only, so a phone's authed WebSocket (or long
     // poll) leaves its static page load the full 6; paired sockets still count in the 24 and as paired below
@@ -1047,23 +1061,27 @@ bool StrikeMap::struck(const std::string &key, std::int64_t now) const {
   return it != at_.end() && now - it->second < ttl_;
 }
 
-/** cifix S1: `key` paired, or authenticated a socket, at `now` (full page on only). */
-void Server::prove(const std::string &key, std::int64_t now) {
+/** cifix S1: `key` paired, or authenticated a socket, with `token` at `now` (full page on only). */
+void Server::prove(const std::string &key, std::int64_t now, const std::string &token) {
   if (!fullOn()) return;
-  provenAt_[key] = now;
+  provenAt_[key] = {now, token};
   if (provenAt_.size() > kProvenMax) {
     provenAt_.erase(std::min_element(provenAt_.begin(), provenAt_.end(),
-                                     [](const auto &a, const auto &b) { return a.second < b.second; }));
+                                     [](const auto &a, const auto &b) { return a.second.first < b.second.first; }));
   }
 }
 
-/** cifix S1: did `key` prove itself within kProvenMs, or does it hold an authed socket now? (Strikes aside.) */
-bool Server::proven(const std::string &key, std::int64_t now) const {
+/**
+ * cifix S1: did `key` prove itself within kProvenMs, or does it hold an authed socket now? (Strikes aside.) The token
+ * that proved it (re-check 2 S-3: one live proven floor per token), or nullopt.
+ */
+std::optional<std::string> Server::proven(const std::string &key, std::int64_t now) const {
   const auto it = provenAt_.find(key);
-  if (it != provenAt_.end() && now - it->second < kProvenMs) return true;
-  return std::any_of(clients_.begin(), clients_.end(), [&](const auto &o) {
-    return !o->dead && !o->closing && o->key == key && ((o->ws && o->authed) || o->polling);
-  });
+  if (it != provenAt_.end() && now - it->second.first < kProvenMs) return it->second.second;
+  for (const auto &o : clients_) {
+    if (!o->dead && !o->closing && o->key == key && ((o->ws && o->authed) || o->polling)) return o->token;
+  }
+  return std::nullopt;
 }
 
 /**
@@ -1085,11 +1103,24 @@ void Server::strikeProven(Client &c, std::int64_t now) {
  */
 bool Server::reserveAdmit(const std::string &key, Client **victim) {
   *victim = nullptr;
+  // re-check 2 S-2: trusted authed sockets live outside the 24 (at most kTrustedExtra): Ryan's own tabs don't squeeze
+  // the reserve (12 readers + 8 authed + 4 trusted would have made 24 again)
+  std::vector<std::string> trustedTokens;
+  {
+    std::lock_guard<std::mutex> g(mu_);
+    registry_.forEach([&](v2::Device &o) {
+      if (o.tier == v2::Tier::Trusted) trustedTokens.push_back(o.token);
+    });
+  }
+  const auto trustedAuthed = [&](const Client &c) {
+    return !c.closing && ((c.ws && c.authed) || c.polling)
+           && std::find(trustedTokens.begin(), trustedTokens.end(), c.token) != trustedTokens.end();
+  };
   int inReserve = 0, ownReserve = 0, total = 0;
   auto count = [&] {
     inReserve = ownReserve = total = 0;
     for (const auto &c : clients_) {
-      if (c->dead) continue;
+      if (c->dead || trustedAuthed(*c)) continue;
       ++total;
       if (!c->reserve) continue;
       ++inReserve;
@@ -1186,10 +1217,11 @@ void Server::capTokenSockets(Client &c) {
   if (!fullOn()) return;
   std::vector<std::uint64_t> panicking;  // sessions with a PANIC still queued for the page
   std::vector<std::string> trustedTokens;
+  bool cTrusted = false;
   {
     std::lock_guard<std::mutex> g(mu_);
     const v2::Device *d = registry_.byToken(c.token);
-    if (d && d->tier == v2::Tier::Trusted) return;
+    cTrusted = d && d->tier == v2::Tier::Trusted;
     for (const PageMsg &m : v2Pending_) {
       if (m.panic) panicking.push_back(m.session);
     }
@@ -1227,6 +1259,16 @@ void Server::capTokenSockets(Client &c) {
     }
     if (over > 0 && !c.closing) closeOne(c);
   };
+  // re-check 2 S-2: trusted sockets live outside the 24 (like the overflow), so they neither squeeze the reserve nor
+  // make a band phone go; at most kTrustedExtra of them, the oldest going first (the fd bound the 24 used to give)
+  if (cTrusted) {
+    std::vector<Client *> mineTrusted;
+    for (auto &o : clients_) {
+      if (authedSock(o.get()) && !o->overflow && isTrusted(o.get())) mineTrusted.push_back(o.get());
+    }
+    trim(mineTrusted, kTrustedExtra);
+    return;
+  }
   // S1: the token's own sockets
   std::vector<Client *> mine;
   for (auto &o : clients_) {
@@ -1254,8 +1296,8 @@ void Server::capTokenSockets(Client &c) {
   for (auto &o : clients_) {
     if (o->dead || o->fd < 0 || o->reserve || o->overflow) continue;
     if (authedSock(o.get())) {
+      if (isTrusted(o.get())) continue;  // re-check 2 S-2: outside the 24, never counted here
       ++held;
-      if (isTrusted(o.get())) continue;
       all.push_back(o.get());
       ++perToken[o->token];
     } else if (!(o->ws && o->authed) && !o->polling) {
@@ -1494,7 +1536,9 @@ void Server::onHttp(Client &c) {
     c.since = c.openedAt = nowMs();
     // floors live now (shields and proven floors share kReserveShieldMax, reserve skeptic B-2), and the oldest live
     // shield of an unproven address
+    const std::optional<std::string> by = c.reserve ? proven(c.key, c.openedAt) : std::nullopt;
     int floors = 0;
+    bool byHolds = false;  // re-check 2 S-3: the proving token already holds a live proven floor
     Client *oldestShield = nullptr;
     for (const auto &o : clients_) {
       if (!c.reserve) break;
@@ -1502,6 +1546,7 @@ void Server::onHttp(Client &c) {
       const bool sh = o->wsShielded && c.openedAt - o->openedAt < kReserveWsFloorMs;
       const bool pr = o->wsProven && c.openedAt - o->openedAt < kReserveProvenFloorMs;
       if (sh || pr) ++floors;
+      if (pr && by && o->provenBy == *by) byHolds = true;
       if (sh && !pr && (!oldestShield || o->openedAt < oldestShield->openedAt)) oldestShield = o.get();
     }
     // cifix S1: an upgrade from a proven address (it paired or authenticated before; squatters without a token never
@@ -1509,14 +1554,16 @@ void Server::onHttp(Client &c) {
     // B-2: within the one cap of kReserveShieldMax floors, so kReserve - kReserveShieldMax slots stay open whatever
     // a token holder does (valid auths sent just inside the floors are never struck). With the cap full, it takes the
     // place of the oldest unproven shield, which becomes an ordinary squatter, unstruck: squatters without a token
-    // still can't keep a proven phone unfloored
-    if (c.reserve && proven(c.key, c.openedAt) && !provenStrikes_.struck(c.key, c.openedAt)) {
+    // still can't keep a proven phone unfloored. Re-check 2 S-3: at most one live proven floor per proving token,
+    // so one token can't hold both (its late valid auths are never struck): a second gets the shield rules
+    if (c.reserve && by && !byHolds && !provenStrikes_.struck(c.key, c.openedAt)) {
       if (floors < kReserveShieldMax) {
         c.wsProven = true;
       } else if (oldestShield) {
         oldestShield->wsShielded = false;  // displaced (not struck: it never ran out)
         c.wsProven = true;
       }
+      if (c.wsProven) c.provenBy = *by;
     }
     if (c.reserve && !c.wsProven) {  // switch-on A B1: one shielded reserve upgrade per address per kGraceMs
       if (reserveWsAt_.size() > 256) {
@@ -1574,7 +1621,7 @@ void Server::onHttp(Client &c) {
       if (!r.evicted.empty()) noteEnded(r.evicted, "evicted");  // S5: the sweep tells its sockets why
     }
     if (r.status == 200) {
-      prove(c.key, nowMs());  // cifix S1: this address's reconnects get the proven floor
+      prove(c.key, nowMs(), r.token);  // cifix S1: this address's reconnects get the proven floor
       return respond(c, 200, "application/json", "{\"token\":" + quote(r.token) + "}");
     }
     return respond(c, r.status, "application/json", "{\"error\":" + quote(r.error) + "}",
@@ -1607,7 +1654,7 @@ void Server::onHttp(Client &c) {
       c.pollSince = seq;
       c.pollDeadline = nowMs() + to_.longPollMs;
       c.token = token;
-      prove(c.key, nowMs());  // cifix S1
+      prove(c.key, nowMs(), token);  // cifix S1
       capTokenSockets(c);  // switch-on A S1
       return;
     }
@@ -1792,7 +1839,7 @@ void Server::onWs(Client &c) {
           if (!valid) return wsClose(c, kCloseNotPaired, why);
           c.authed = true;
           c.token = tok;
-          prove(c.key, nowMs());  // cifix S1: a reconnect from here gets the proven floor
+          prove(c.key, nowMs(), tok);  // cifix S1: a reconnect from here gets the proven floor
           c.reserve = false;  // round 7: an authed WebSocket counts as paired, out of the reserve
           if (c.overflow) {  // round 3 N3-4
             Client *victim = nullptr;
