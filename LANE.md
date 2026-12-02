@@ -26,3 +26,7 @@ Base: origin/v2-native edbead5c.
 
 ## Scratch
 /home/claude/scratch/mono: base-renders (117, edbead5c g++), gxx-renders, prefix-render, logs.
+
+## Skeptic (2026-12-02)
+- [x] native/docs/reviews/mono-skeptic.md: MERGE. Fixes: promote.mjs tier summary (manifest tiers, README table),
+      MAC_CHECK 20a labels, two unit tests. Gates rerun: g++ / clang-20 -Werror / ASan+UBSan, fixtures cmp, JS.
