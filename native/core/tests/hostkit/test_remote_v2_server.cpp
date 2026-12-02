@@ -210,9 +210,10 @@ struct Ws {
    * at EOF, after `stallMs` with none, or after `capMs` in all (keep it under the server's 60 s wsIdleMs since the
    * socket last sent). For a reader on a deliberately small socket, whose drain rate is the box's: GitHub's 2-CPU
    * Linux runner took over 5 s for 786 KB (CI 46975025616), the Mac mini starved (background QoS beside 20 busy
-   * loops) up to 20 s, an idle Mac 30 ms.
+   * loops) up to 20 s, an idle Mac 30 ms. `stallMs` is wide because a starved test process (that Mac run) went up
+   * to ~3 s, and twice past 5 s, without reading at all: a gap that long is the box, not the server.
    */
-  std::string waitForProgress(const std::string &needle, int stallMs = 5000, int capMs = 50000) {
+  std::string waitForProgress(const std::string &needle, int stallMs = 15000, int capMs = 50000) {
     const std::int64_t end = msNow() + capMs;
     std::int64_t movedAt = msNow();
     std::size_t seen = got;
