@@ -124,6 +124,7 @@ struct Ws {
   bool eof = false;
   bool handshake = true;  // the 101 head is not frames
   std::size_t got = 0;    // bytes received (K2CI-FIX: waitForProgress)
+  std::int64_t maxGapMs = 0;  // K2CI-FIX: the longest wait for a byte in the last waitForProgress
 
   Ws(std::uint16_t port, const std::string &token, const char *from = nullptr, const std::string &ua = "") {
     fd = dial(port, from);
@@ -215,11 +216,13 @@ struct Ws {
     const std::int64_t end = msNow() + capMs;
     std::int64_t movedAt = msNow();
     std::size_t seen = got;
+    maxGapMs = 0;
     for (;;) {
       for (const auto &t : texts) {
         if (t.find(needle) != std::string::npos) return t;
       }
       const std::int64_t now = msNow();
+      maxGapMs = std::max(maxGapMs, now - movedAt);
       if (eof || now > end || now - movedAt > stallMs) return {};
       pump(20);
       if (got != seen) {
@@ -4668,7 +4671,8 @@ TEST_SUITE("hostkit-remote-switchon-a") {
       const std::int64_t t0 = msNow();
       const std::size_t got0 = w.got;
       const bool last = !w.waitForProgress("\"t\":\"patch\",\"seq\":" + std::to_string(a + 1)).empty();
-      INFO("seq " << a << ".." << a + 1 << ": " << (w.got - got0) << " B in " << (msNow() - t0) << " ms");
+      INFO("seq " << a << ".." << a + 1 << ": " << (w.got - got0) << " B in " << (msNow() - t0) << " ms, longest gap "
+                  << w.maxGapMs << " ms");
       CHECK_FALSE(w.eof);
       REQUIRE(last);  // the next pair starts on a drained queue
     };
