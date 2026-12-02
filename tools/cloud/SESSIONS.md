@@ -45,6 +45,10 @@ The handoff brief in that comment is the lane's reading list: owned files, decis
 rules and their reviews, open items, and the gate map. The protocol stays in force for anyone who joins later. The
 thread is still the log, and PUSH/STATUS/DECISION posts continue so that Ryan can follow along.
 
+**Mac mini (2026-12-02, Ryan):** both sessions move to VS Code on an always-on Mac mini, the orchestrator and the
+Mac session, each in its own clone. Setup and what changes: `tools/cloud/MACMINI.md`. State at the move: the
+HANDOFF post on #1.
+
 ## Ownership (2026-11-28 split, comment 7238046736)
 
 - **Orchestrator:**
