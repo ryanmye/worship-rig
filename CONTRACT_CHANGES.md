@@ -14758,5 +14758,5 @@ BACKLOG 2.0.x N-6 (`reserve-followups-skeptic.md` N-6, `nits-triage.md`). CI onl
   suite **328 / 328**. `ctest -R hostkit` (Release, alias present): **33 / 33**. The step body was run under
   `bash -e -o pipefail` twice (adds, then no-op).
 - **Unverified until pushed:** that `sudo ip addr add` is allowed on GitHub's ubuntu runner (expected: hosted
-  runners are full VMs with passwordless sudo, not containers); the TSan step's `-R` list does not include hostkit, so the alias
-  only matters for the release and ASan ctest runs.
+  runners are full VMs with passwordless sudo, not containers). The TSan step's `-R` list does not include hostkit,
+  so the alias only matters for the release and ASan ctest runs.
