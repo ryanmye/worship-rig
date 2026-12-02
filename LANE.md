@@ -22,6 +22,17 @@ build dirs inside the worktree, ccache; never push; no git stash.
 Next step: none; lane done, report below. Orchestrator: remove LANE.md at merge; delete build-checksh/ (1.1 GB)
 and .probe/ (740 MB: check.sh cache + outputs).
 
+## Review round 1 (native/docs/reviews/checksh-skeptic.md on review-checksh f629c96b: MERGE AFTER FIXES)
+
+- [ ] S1 test_core3: subtract a small wake slack (kWakeSlackMs = 10), not max(40, idleGap); fix the comment;
+      isolated light-song mutation; core3 x20 idle, x12 under 16 `nice yes`
+- [ ] N1 correct the 8-organ claim (CONTRACT_CHANGES, LANE.md) with measured numbers
+- [ ] N2 check-sh.test.mjs test 4: guard on `git rev-parse --show-toplevel` == ROOT
+- [ ] N5 test for check.sh `--src` unsetting RIG_GIT_DESCRIBE (fails without the line)
+- [ ] N6 RigBus.swift:429 stale "(nogit)" comment
+- [ ] N3, N4, N7: listed as known nits (not fixed)
+- [ ] Gates again: 3 configs full build + ctest, fixtures, check-sh.test.mjs
+
 ## Findings
 
 - Failing-first: test/unit/mac-check/check-sh.test.mjs failed 3 of 4 at be3e3272 (before the fix), 4/4 after 9b1f3d95.
