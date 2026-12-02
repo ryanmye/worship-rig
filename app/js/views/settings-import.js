@@ -253,7 +253,11 @@ export function mountGarageBandImport(d) {
     const kids = [];
     const enc = scan.encoder || {};
     if (enc.error) kids.push(h('p.st-status.warn', { 'data-testid': 'gb-encoder', text: errText(enc.error) }));
-    else if (!enc.ffmpeg) kids.push(h('p.st-hint.st-gb-note', { 'data-testid': 'gb-encoder', text: GB_NO_FFMPEG }));
+    // the 2.0 Mac app converts natively (enc.native, lane N6b): ffmpeg would change nothing there, so no advice
+    // (n6b-skeptic U1)
+    else if (!enc.ffmpeg && !enc.native) {
+      kids.push(h('p.st-hint.st-gb-note', { 'data-testid': 'gb-encoder', text: GB_NO_FFMPEG }));
+    }
     if (scanError) kids.push(errorLine());
     const filterEl = h('input.st-gb-filter', { type: 'search', placeholder: 'Find an instrument', value: filter,
       'aria-label': 'Find an instrument', 'data-testid': 'gb-filter' });

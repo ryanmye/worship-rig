@@ -1362,8 +1362,8 @@ test('lane N6b: Settings › My Samples › Import from GarageBand / Logic throu
         async () => {
           await a.page.click('[data-testid="gb-open"]');
           await a.until(() => !!document.querySelector('[data-testid="gb-list"]'), undefined, 30000);
-          // no ffmpeg in the native app: the dialog says so (settings-import.js GB_NO_FFMPEG, unchanged)
-          assert.equal(await a.page.locator('[data-testid="gb-encoder"]').count(), 1);
+          // the native converter: no "install ffmpeg" advice, which would change nothing here (n6b-skeptic U1)
+          assert.equal(await a.page.locator('[data-testid="gb-encoder"]').count(), 0);
           await a.page.click('[data-testid="gb-pick-test-grand-piano"]');
           await a.page.click('[data-testid="gb-pick-test-strings-ensemble"]');
           await a.page.click('[data-testid="gb-import"]');

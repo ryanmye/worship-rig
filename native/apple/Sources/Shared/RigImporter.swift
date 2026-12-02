@@ -598,7 +598,7 @@ final class RigImporter: NSObject, RigShellFeature {
         case "garageBandStatus":
             // no page: nothing runs; 80-importer.js answers its last snapshot
             if pageView == nil {
-                return reply(["state": "idle", "items": [], "busy": NSNull(), "noPage": true] as [String: Any], nil)
+                return reply(["state": "idle", "items": [Any](), "busy": NSNull(), "noPage": true] as [String: Any], nil)
             }
         case "garageBandScan":
             args["reindex"] = (body["reindex"] as? Bool) == true

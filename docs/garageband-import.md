@@ -510,14 +510,18 @@ Settings (settings-import.js, unchanged) ─ window.rig.garageBand* (app/js/nati
     bytes (ENAMETOOLONG). Comparisons are on bytes: a path in another Unicode form or case is refused, never let in;
   - `list` / `stat`: under a root, the home or the cache file. `read` returns bytes only for `*.exs` under a root
     (symlinks followed, as 1.x), the cache file, `<home>/.<id>.importing/settings.json` and `<home>/<id>/manifest.json`
-    (EXSID's folder check), at most 32 MB. Audio is never read into a page;
+    (EXSID's folder check), at most 32 MB. The two home reads return JSON only, at most 4 MB (n6b-skeptic S1: else
+    a page could convert library audio into the home, link it to a `manifest.json` and read it back). Audio is never
+    read into a page;
   - `realpath`: what `stat` may see, ancestors of the home, the app's `Resources` and its ancestors;
   - `mkdir`: the home (created with its parents) or inside it, or the cache's folder. `write`: strictly inside the
     home, or the cache file. `remove`, `rename`, `link`: strictly inside the home (never the home itself);
   - writes, renames, links, removes and the two home reads also need the **parent's realpath inside the home's
     realpath**, open the last component with `O_NOFOLLOW`, and `remove` deletes a link itself and empties folders by
     file descriptor (`openat` + `O_NOFOLLOW`, `unlinkat`), so a link planted in My Samples cannot redirect anything;
-  - `convert`: `src` an audio file (AUDIO_EXT) under a root, `dst` strictly inside the home, `tmpDir` in it;
+    `write` truncates only a file with one link (n6b-skeptic S4: never through a hard link to another file);
+  - `convert`: `src` an audio file (AUDIO_EXT) under a root, `dst` strictly inside the home and named `.<format>`,
+    `tmpDir` in it; the converter checks `dst`'s folder again right before its final rename (S3);
   - every primitive runs on one serial queue; errors carry Node's codes (ENOENT, EEXIST, … and ESCOPE).
 - **The converter** (`RigAudioConvert.swift`, the core's `native` encoder): decodes only the segments' frames with
   AVAudioFile at the source rate, applies the "Converter test vectors" maths in double precision (each segment's
@@ -526,8 +530,9 @@ Settings (settings-import.js, unchanged) ─ window.rig.garageBand* (app/js/nati
   `<dst>.part` and renames it. At most cpus − 2 (1…4) jobs at `.utility` QoS; Stop cancels running jobs between 64k
   frame chunks.
 - **Settings needs no change**: the members, answers and snapshots are 1.x's (`importer-host.js` ported line for
-  line; `test/unit/native-exs/gb-importer.test.mjs` compares the two). The dialog's "ffmpeg isn't installed" note
-  shows (the native app never uses ffmpeg; its text about "takes longer" is 1.x's afconvert wording).
+  line; `test/unit/native-exs/gb-importer.test.mjs` compares the two). One change in settings-import.js: the dialog's
+  "ffmpeg isn't installed … install ffmpeg" note is not shown when the scan's encoder is `native` (n6b-skeptic U1:
+  ffmpeg changes nothing in the native app); Electron never reports `native`, so 1.x is unchanged.
 - **After an import** Settings rescans (`controller.rescanUserSamples` → `rig.rescanUserSamples`, N2 → the engine's
   `reloadManifests`); when Settings is not listening, 80-importer.js asks the controller itself (menu id
   `rescanUserSamples`), once per run.

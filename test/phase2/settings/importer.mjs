@@ -178,6 +178,12 @@ export async function runImporterTests({ page, T, ev, until, openSettings, calls
     await until(() => !!document.querySelector('[data-testid="gb-encoder"]'));
     assert.match(await text('[data-testid="gb-encoder"]'), /^ffmpeg isn’t installed, so Worship Rig uses the Mac’s own converter.*brew install ffmpeg/);
     assert.deepEqual((await calls('garageBandScan')).at(-1), { reindex: true }, 'Scan again rebuilds the sample index');
+    // the 2.0 Mac app's native converter (lane N6b): no "install ffmpeg" advice (n6b-skeptic U1)
+    await ev((scan) => {
+      window.__fake.gbScan = { ...scan, encoder: { encoder: 'native', format: 'm4a', ffmpeg: false, afconvert: false, native: true, error: null } };
+    }, FAKE_SCAN);
+    await page.click('[data-testid="gb-scan"]');
+    await until(() => !!document.querySelector('[data-testid="gb-list"]') && !document.querySelector('[data-testid="gb-encoder"]'));
     await ev((scan) => {
       window.__fake.gbScan = { ...scan, encoder: { encoder: null, format: null, ffmpeg: false, afconvert: false, error: 'no-encoder' } };
     }, FAKE_SCAN);
