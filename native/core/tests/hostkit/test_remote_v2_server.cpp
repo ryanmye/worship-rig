@@ -4582,20 +4582,82 @@ TEST_SUITE("hostkit-remote-switchon-a") {
     CHECK(!w.waitFor("\"seq\":3", 5000).empty());  // before: dropped (EOF), the device reconnects and catches up
     CHECK_FALSE(w.eof);
     CHECK(w.count("\"t\":\"patch\"") == 2);
-    // a socket that never reads: dropped once its queue passes kMaxOut + the patch + kMaxOut (about 1 MB), not held
+    // a socket that reads its catch-up (the pieces, seq 2 and 3), then stops reading: dropped once its queue passes
+    // the patch ceiling (K2CI: kMaxOut + 2 x publishMax, then at most one more kMaxOut: about 1.5 MB), not held.
+    // K2CI F2: before, its catch-up base dropped it at the hello (the first frame's flush ended the raised cap), so
+    // this half checked nothing
     Ws s(f.port(), f.token());
     liveDevice(f, s, "", 3);
+    CHECK(!s.waitFor("\"t\":\"patch\",\"seq\":3", 5000).empty());
+    CHECK_FALSE(s.eof);
     setsockopt(s.fd, SOL_SOCKET, SO_RCVBUF, &small, sizeof small);
+    // K2CI F1: the reader that keeps up is driven by progress, not wall time: each patch goes once the last one has
+    // arrived (it used to be `w.pump(400)` between them, which assumed loopback drains ~600 KB/s; GitHub's Linux
+    // runner did not)
     for (int k = 4; k < 8; ++k) {
+      INFO("seq " << k);
       REQUIRE(f.server.publishV2(patch(k, 500)));
-      w.pump(400);  // the phone keeps reading
+      CHECK(!w.waitFor("\"t\":\"patch\",\"seq\":" + std::to_string(k), 5000).empty());
+      CHECK_FALSE(w.eof);
     }
-    w.pump(300);
+    CHECK(w.count("\"t\":\"patch\"") == 6);
     s.pump(3000);
     CHECK(s.eof);
-    CHECK(s.count("\"t\":\"patch\"") < 4);
-    // the reader that keeps up still gets every one
-    CHECK(!w.waitFor("\"seq\":7", 5000).empty());
+    CHECK(s.count("\"t\":\"patch\"") < 6);  // 2 caught up, fewer than the 4 that followed
+  }
+
+  TEST_CASE("K2CI: R2-N3's pieces of one save (2 x 393 KB, then 2 x 500 KB, each pair in one turn) reach a phone "
+            "whose socket can't take them at once") {
+    ServerTimeouts to;
+    to.sendBufferBytes = 4096;  // loopback drains like Wi-Fi
+    V2Fixture f(true, relaxed(), false, "", to);
+    const auto patch = [](int seq, std::size_t kb) {
+      return "{\"t\":\"patch\",\"seq\":" + std::to_string(seq) + R"(,"by":"mac","cause":null,"set":[["songs.s.chart",")"
+             + std::string(kb * 1024, 'a' + static_cast<char>(seq)) + "\"]],\"del\":[]}";
+    };
+    Ws w(f.port(), f.token());
+    liveDevice(f, w);
+    int small = 16 * 1024;
+    setsockopt(w.fd, SOL_SOCKET, SO_RCVBUF, &small, sizeof small);
+    // the control-character save of the review (2 x 393 KB): before, the second piece found the first still queued
+    // (> kMaxOut), got no rise, and took the queue past the first piece's cap (786 > 649 KB): dropped
+    REQUIRE(f.server.publishV2(patch(2, 393)));
+    REQUIRE(f.server.publishV2(patch(3, 393)));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    CHECK(!w.waitFor("\"t\":\"patch\",\"seq\":3", 5000).empty());
     CHECK_FALSE(w.eof);
+    // and two pieces near publishMax
+    REQUIRE(f.server.publishV2(patch(4, 500)));
+    REQUIRE(f.server.publishV2(patch(5, 500)));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    CHECK(!w.waitFor("\"t\":\"patch\",\"seq\":5", 5000).empty());
+    CHECK_FALSE(w.eof);
+    CHECK(w.count("\"t\":\"patch\"") == 4);
+  }
+
+  TEST_CASE("K2CI: a phone that missed R2-N3's pieces (400 + 200 KB) gets them in its catch-up on a socket that "
+            "can't take them at once") {
+    ServerTimeouts to;
+    to.sendBufferBytes = 4096;  // loopback drains like Wi-Fi
+    V2Fixture f(true, relaxed(), false, "", to);
+    const auto patch = [](int seq, std::size_t kb) {
+      return "{\"t\":\"patch\",\"seq\":" + std::to_string(seq) + R"(,"by":"mac","cause":null,"set":[["songs.s.chart",")"
+             + std::string(kb * 1024, 'a' + static_cast<char>(seq)) + "\"]],\"del\":[]}";
+    };
+    Ws w(f.port(), f.token());
+    liveDevice(f, w);  // the page's snapshot (seq 1) is now cached
+    REQUIRE(f.server.publishV2(patch(2, 400)));
+    REQUIRE(f.server.publishV2(patch(3, 200)));
+    REQUIRE(!w.waitFor("\"t\":\"patch\",\"seq\":3", 5000).empty());
+    // the phone that was away: its base is the cached snapshot and both pieces. Before, the snapshot frame's flush
+    // ended the raised cap (queue <= kMaxOut), and the 400 KB piece after it dropped the socket at once
+    Ws p(f.port(), f.token());
+    int small = 16 * 1024;
+    setsockopt(p.fd, SOL_SOCKET, SO_RCVBUF, &small, sizeof small);
+    liveDevice(f, p, "", 3);
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    CHECK(!p.waitFor("\"t\":\"patch\",\"seq\":3", 5000).empty());
+    CHECK_FALSE(p.eof);
+    CHECK(p.count("\"t\":\"patch\"") == 2);
   }
 }
