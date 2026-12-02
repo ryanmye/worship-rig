@@ -1100,6 +1100,24 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   other for about 10 s. Say whether any note comes late, flams or is swallowed while you drag, and whether the organ's
   sound follows the drawbar smoothly. A lag you can feel makes it a 2.0 fix (moving the rebuild off that thread);
   otherwise it stays on the 2.0.x list.
+- [ ] 31. **Phone meters with the Mac window hidden** (lane METER; CONTRACT_CHANGES "METER: hidden-window meters").
+  WebKit throttles a hidden window's page timers. The phones' meters are now paced by the core's ticks instead,
+  and the self-test's `remote-v2-meters` covers only "ordered out" (shown 14.8/s, ordered out 15.2/s; 1.0/s
+  before the fix). About 10 minutes, with an iPhone on the same Wi-Fi.
+  - Settings › Mac › Remote: **Remote** on, **Full remote (beta)** on. Pair the iPhone (Safari, the QR code or the
+    address) and let it make **control** (full access is not needed for levels). On the phone, open the mixer (the
+    slot strips and the output meter).
+  - Hold a pad chord with the pedal so the meters move steadily. Watch the phone's meters for about 15 s in each of
+    these states, and say for each whether they keep moving smoothly, go jerky (a few updates a second) or stop:
+    1. the Mac window **visible**;
+    2. **⌘H** (hidden);
+    3. **minimised** (⌘M, in the Dock);
+    4. the window on **another Space** (a full-screen app or Mission Control, with the app's window left behind);
+    5. the **screen locked** (⌃⌘Q). The trusted remote works through the lock (D49), and the meters should too.
+       Unlock before saying.
+  - Same in **menu-bar mode** (Settings › Mac › Menu bar) with the main window closed and the popover shut.
+  - All smooth is a pass. If one state stops or goes jerky, note which; that's the lane METER fix to revisit
+    (a RigBus timer instead of the core's ticks).
 
 ### Step 5: iPad install (Ryan; needs his Apple ID)
 
