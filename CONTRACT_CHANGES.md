@@ -14158,3 +14158,14 @@ of the section above; where they differ, this section holds. PoC: `reserve-follo
   proven 15/15; 8 tokens over 6 addresses 20 open, pairing 10/10; NAT 5 of 5.
 - **Stress** (ASan+UBSan Debug, `taskset -c 0,1` plus one busy loop, `stress3.log`): `hostkit-remote-round7` 0/20
   failed, `hostkit-remote-switchon-a` 0/20, `hostkit-remote-reserve2` 0/20 (with 169.254.77.2 on lo).
+
+## Reserve follow-ups: re-check 3 fix (S-4)
+
+- **S-4:** past `kTrustedExtra` (8) the trusted *newcomer* gets 1013 (a page retries with backoff); open trusted
+  sockets are never closed by the ceiling. This replaces "a 9th closes the oldest" in the re-check 2 section above:
+  that let one trusted device close another's sockets (B's 8 left A 0/3), and 9+ trusted sockets that redial rotated
+  for good (19 closes in 10 s). ctests `hostkit-remote-switchon-a` "a 9th is refused", "device B's 8 sockets close none
+  of device A's 3" and "3 + 6 trusted sockets that redial don't rotate" fail on d69d443 (`without-fix-4.log`: A 0/3;
+  17 closes of the first 8). The skeptic's PoC on the fix (`matrix4.log`): TRUSTCAP 3+8 A 3/3, B 5/8; 3+6 and 4+5
+  with redial: the first 8 stay open, and only the 9th is refused again on each redial; SUNDAY T=4/6/8: 0 band phones
+  closed; FILL 2 and 3 addresses: 8 held, pairing 8/8, v1 8/8. No change.
