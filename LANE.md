@@ -10,8 +10,8 @@ Base: origin/v2-native c3466aec.
 - [x] step 5: rescan through N2 (Settings autoRescan; polyfill fallback via menu id)
 - [x] self-test steps importer-scope / -vectors / -escape / importer / -cuts (RigSelfTestImporter.swift)
 - [x] Linux tests (test/unit/native-exs, native-shell importer + Playwright), docs, MAC_CHECK item 28
-- [ ] gates: exs+importer-host, unit, shell-unit, native-shell, settings, electron (xvfb), build-lint --no-boot
-- [ ] rebase onto origin/v2-native if moved; final report
+- [x] gates: exs+importer-host, unit, shell-unit, native-shell, settings, electron (xvfb), build-lint --no-boot
+- [x] rebase onto origin/v2-native if moved (it had not: still c3466aec); final report below
 
 ## Decisions
 - Page in a hidden on-demand WKWebView (own WebContent process, own `rigExs` handler); main page gets keys only.
@@ -19,5 +19,13 @@ Base: origin/v2-native c3466aec.
 - The importer-host state machine runs in the page (gb-importer.js port); Swift relays + primitives.
 - Read rule adds `<home>/<id>/manifest.json` (EXSID folderState), not in the skeptic's list.
 
-## Next
-Run gates one at a time (background, logs in .git/rig-gates), then report.
+## Gates (tree 5ba01dc4 / 49cec27e for gates.mjs; box load 7-9 from E2)
+- exs + importer-host (`node --test test/unit/exs/*.test.mjs test/unit/shell/importer-host.test.mjs`): 104 tests, 97 pass, 0 fail, 7 skipped (opt-in real Apple files)
+- unit: gates.mjs run-all TIMEOUT at its 180 s cap (405 of ~1186 done; load ~8). Same glob run uncapped: 1186 tests, 1145 pass, 0 fail, 41 skipped, 229 s
+- shell-unit PASS 58 s; native-shell PASS 50 s (incl. "lane N6b" 4.4 s); settings PASS 307 s
+- electron (xvfb-run, boot + importer): 24 tests, 23 pass, 1 macOS-only skip
+- build-lint --no-boot: 46/46 pass, 2 skipped (no .app on Linux; no boot)
+- fixtures: `git status --porcelain native/golden native/core/tests/fixtures test/fixtures` empty. No native core touched.
+
+## Report
+See the hand-back message (also summarized in CONTRACT_CHANGES "N6b: importer in the native app").
