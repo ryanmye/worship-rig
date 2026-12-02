@@ -15,7 +15,7 @@ build dirs inside the worktree, ccache; never push; no git stash.
 - [x] 3. Problem 2 fix (EXPORT_PATHS + server.js, full set from the ctest suite's import graph) + test
 - [x] 4. Problem 4 fix (version stamp follows --rev) + test
 - [x] 5. Problem 3 fix (test_core3 heaviness check scaled to the box's own bound)
-- [ ] 6. Gate 2: Apple clang Release, llvm@20 -Werror (26.5 SDK), Apple clang ASan+UBSan: full build + ctest
+- [x] 6. Gate 2: Apple clang Release, llvm@20 -Werror (26.5 SDK), Apple clang ASan+UBSan: full build + ctest
 - [ ] 7. Gate 1: `check.sh --quick --rev HEAD`
 - [ ] 8. Gate 3: fixtures check; final report here
 
@@ -28,3 +28,6 @@ Next step: the first unchecked one.
   prepare: the old `> 200` fails every time here, not under load); bound 50 ms; idle gap 37-39 ms.
   Mutation: heavySong(0, 4) -> new check 17 > 50 FAILS; heavySong(0, 8) -> 45 > 50 FAILS; 16 -> ~130 > 50 passes.
 - Gate 2 Release (Apple clang 21, Xcode 27.2): full build, ctest 110/110 pass + 13 golden.* skipped (of 123).
+- Gate 2 llvm@20 20.1.8 clang++ -Werror, CMAKE_OSX_SYSROOT=MacOSX26.5.sdk: full build 0 warnings, ctest 110/110 +
+  13 golden skipped. Apple clang ASan+UBSan (RelWithDebInfo): full build, ctest 110/110 + 13 golden skipped, 0
+  sanitizer reports in the log (core3 22.7 s). All three on d634e16d (CMakeLists + test_core3 as committed).
