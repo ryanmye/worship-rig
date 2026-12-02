@@ -50,6 +50,9 @@ const PLAN = {
   'v1.1.0': ['rich', 'pristine', 'empty', 'unicode', 'deleted-factory', 'huge'],
   // D11: 1.1.1 adds the deviceSettings block to backups and exports; `devices` sets all 13 device-local settings
   'v1.1.1': ['rich', 'pristine', 'devices'],
+  // MAINMERGE: 1.1.2 (tag v1.1.2, main 5473b04) adds Fit to my touch at the 90th percentile and Range up to 6×;
+  // `touch112` makes both through its real Settings UI
+  'v1.1.2': ['rich', 'pristine', 'devices', 'touch112'],
   default: ['rich', 'pristine'],
 };
 
@@ -263,6 +266,61 @@ const SCENARIOS = {
       s.set('settings.pedalInvert', true); // library content, for contrast
       return { u, install: typeof s.installId === 'function' ? s.installId() : null };
     });
+  },
+
+  /**
+   * MAINMERGE (1.1.2): what 1.1.2 added, made through its real Settings › Your keyboards UI. Fit to my touch on the
+   * on-screen keys with a spread of hard notes (85…110: median 99, so 1.1.2 sets top = 110, 1.1.1 would set 99), the
+   * Range slider at its new maximum 6×, and a remembered MIDI keyboard with its own fitted curve (1.1.2's fitTouch).
+   */
+  async touch112(page, ui) {
+    const u = await page.evaluate(() => {
+      const s = window.__rig.store;
+      const id = s.addSong(null, { name: 'Touch test song' });
+      s.selectSongId(id);
+      return id;
+    });
+    const row = '.st-kbs [data-keyboard="@computer"]';
+    const play = (vels) => page.evaluate(async (vs) => {
+      let n = 48;
+      for (const v of vs) {
+        window.__rig.controller.perform.noteOn(n, v);
+        window.__rig.controller.perform.noteOff(n);
+        n += 1;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    }, vels);
+    let result = null;
+    await ui.settings(async () => {
+      await page.locator(row).scrollIntoViewIfNeeded();
+      await page.click(`${row} .st-kb-touch`);
+      await page.click(`${row} .st-kb-fitbtn`);
+      await page.waitForFunction((r) => document.querySelector(`${r} .st-kb-prompt`)?.dataset.step === 'soft', row);
+      await play([30, 32, 28, 31, 29, 30]);
+      await page.waitForFunction((r) => document.querySelector(`${r} .st-kb-prompt`)?.dataset.step === 'hard', row);
+      await play([85, 95, 98, 100, 105, 110]);
+      await page.waitForFunction((r) => document.querySelector(`${r} .st-kb-result`)?.dataset.result === 'ok', row);
+      result = await page.textContent(`${row} .st-kb-result`);
+      await page.click(`${row} .st-kb-use`);
+      await page.waitForFunction(() => !!window.__rig.store.get().settings.keyboards?.['@computer']?.touch);
+      // the Range slider, as a player drags it to the end
+      await page.evaluate(() => {
+        const i = document.querySelector('[data-testid="setting-dynamic-range"]');
+        i.value = i.max;
+        i.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await page.waitForFunction(() => window.__rig.store.get().settings.dynamicRange === 6);
+    });
+    // a MIDI keyboard fitted with 1.1.2's own fitTouch (what "Use this" stores), remembered
+    const fp10 = await page.evaluate(async () => {
+      const { fitTouch } = await import('/js/shared/touch-curve.js');
+      const r = fitTouch([22, 25, 20, 24, 23, 21], [96, 101, 99, 104, 112, 118]);
+      window.__rig.store.setKeyboard('Roland Digital Piano', { touch: r.touch, remember: true });
+      return r;
+    });
+    const st = await page.evaluate(() => window.__rig.store.get().settings);
+    return { u, result, computer: st.keyboards['@computer'], fp10: fp10.touch, dynamicRange: st.dynamicRange,
+      max: await page.evaluate(() => document.querySelector('[data-testid="setting-dynamic-range"]')?.max ?? null) };
   },
 
   /** An untouched factory seed: 1.x writes no backup of it (round2-shell #2), only an export exists. */
