@@ -35,6 +35,13 @@
 import Foundation
 import WebKit
 
+// mac-check fix-forward (n6b-skeptic watch item 1, CI run 46817085402): inside RigImporterFS, which has its own `stat`
+// method, `Darwin.stat(path, &buf)` / `Darwin.statfs(path, &buf)` resolve to the C structs' initialisers ("argument
+// passed to call that takes no arguments"). Calling the C functions from file scope, where nothing shadows them,
+// picks the functions; `lstat` / `fstatat` have no struct of the same name, so they were fine.
+@inline(__always) private func rigStat(_ path: String, _ buf: inout stat) -> Int32 { stat(path, &buf) }
+@inline(__always) private func rigStatfs(_ path: String, _ buf: inout statfs) -> Int32 { statfs(path, &buf) }
+
 // MARK: - scope
 
 /// The importer's scope: the lexical rules (pure; the shared vectors pin them) and the configuration they apply to.
@@ -317,7 +324,7 @@ final class RigImporterFS {
     func stat(_ p: String) throws -> [String: Any] {
         _ = try check("stat", [p])
         var st = Darwin.stat()
-        guard Darwin.stat(p, &st) == 0 else { throw RigFsError.posix("stat", p) }
+        guard rigStat(p, &st) == 0 else { throw RigFsError.posix("stat", p) }
         let ms = Double(st.st_mtimespec.tv_sec) * 1000 + Double(st.st_mtimespec.tv_nsec) / 1e6
         return ["size": NSNumber(value: Int64(st.st_size)), "mtimeMs": ms, "isFile": Self.isReg(st),
                 "isDir": Self.isDir(st)]
@@ -403,7 +410,7 @@ final class RigImporterFS {
                 throw RigFsError.scope("mkdir", [p])
             }
             var st = Darwin.stat()
-            guard Darwin.stat(cur, &st) == 0, Self.isDir(st) else {
+            guard rigStat(cur, &st) == 0, Self.isDir(st) else {
                 throw RigFsError(code: "ENOTDIR", msg: "ENOTDIR: not a directory, mkdir '\(cur)'")
             }
         }
@@ -539,9 +546,9 @@ final class RigImporterFS {
         _ = try check("freeBytes", [p])
         var d = p
         var st = Darwin.stat()
-        while d != "/" && Darwin.stat(d, &st) != 0 { d = Self.parent(d) }
+        while d != "/" && rigStat(d, &st) != 0 { d = Self.parent(d) }
         var fs = Darwin.statfs()
-        guard Darwin.statfs(d, &fs) == 0 else { return nil }
+        guard rigStatfs(d, &fs) == 0 else { return nil }
         return NSNumber(value: UInt64(fs.f_bavail) * UInt64(fs.f_bsize))
     }
 
