@@ -56,6 +56,11 @@ targets:
       - path: build/Licenses
         type: folder
         buildPhase: resources
+      # lane N6b: the importer core's pure modules for app/exs-host.html (Resources/exs), and only those: build-core.sh
+      # stages them with scripts/stage-exs.sh (the list RigSchemeHandler.exsModules serves as rig://app/exs/*.mjs)
+      - path: build/exs
+        type: folder
+        buildPhase: resources
       # lane N7: 1.x's menu-bar icon (node build/make-tray-icon.mjs), NSImage(named: "trayTemplate") in RigMenuBar
       - path: ../../build/trayTemplate.png
         buildPhase: resources
@@ -70,6 +75,7 @@ targets:
       - sdk: WebKit.framework
       - sdk: ServiceManagement.framework # lane N7: SMAppService.mainApp (Open at login)
       - sdk: Carbon.framework # lane N8: RegisterEventHotKey (global shortcuts, RigHotkeys.swift)
+      - sdk: AVFoundation.framework # lane N6b: the importer's converter (RigAudioConvert.swift)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ryanmye.worshiprig.native

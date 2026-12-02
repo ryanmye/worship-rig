@@ -67,7 +67,8 @@ test('importer: progress from Swift reaches every listener (JSON or object); uns
   assert.equal(typeof win.rig.onGarageBandProgress(null), 'function');
 });
 
-test('importer: a dead importer page ends the run as importer-host.js ends a dead worker\'s; status says so', async () => {
+test('importer: a dead importer page ends the run as importer-host.js ends a dead worker\'s; status says so',
+  async () => {
   const handler = fakeHandler({ garageBandStatus: () => ({ state: 'idle', items: [], busy: null, noPage: true }) });
   const { win } = loadShell({ handler });
   assert.deepEqual(plain(await win.rig.garageBandStatus()), { state: 'idle', items: [], busy: null });
@@ -92,7 +93,7 @@ test('importer: a dead importer page ends the run as importer-host.js ends a dea
   assert.equal(got.at(-1).state, 'cancelled');
   assert.equal(got.at(-1).error, null);
   assert.deepEqual(plain(got.at(-1).items.map((i) => i.state)), ['done', 'cancelled']);
-});
+  });
 
 test('importer step 5: a run that installed something is rescanned once; by Settings when it listens', async () => {
   const menus = [];

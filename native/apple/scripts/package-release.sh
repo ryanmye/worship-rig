@@ -155,6 +155,9 @@ res="$app/Contents/Resources"
 # LIC-F1: LICENSE, LICENSES.md and every shipped third-party licence text, byte-identical to this checkout
 bash "$here/scripts/stage-licenses.sh" --check "$res/Licenses" \
   || die "licence notices missing or stale in Resources/Licenses (project.yml build/Licenses; build-core.sh stages it)"
+# lane N6b: Resources/exs holds exactly the importer page's pure modules, byte-identical to tools/exs
+bash "$here/scripts/stage-exs.sh" --check "$res/exs" \
+  || die "importer modules missing, stale or extra in Resources/exs (project.yml build/exs; build-core.sh stages it)"
 repo_root="$(git -C "$here" rev-parse --show-toplevel 2>/dev/null || true)"
 [ -n "$repo_root" ] || die "$here is not in a git checkout: cannot check the bundle's web app against git"
 (cd "$repo_root" && git ls-files -z -- app docs) | tr '\0' '\n' | LC_ALL=C sort > "$work/tracked.txt" \

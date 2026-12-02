@@ -419,6 +419,9 @@ fi
 # project.yml bundles from ../../build (lane N7): without them xcodegen fails spec validation (missing source)
 EXPORT_PATHS="native app docs test tools/golden package.json LICENSE LICENSES.md"
 EXPORT_PATHS="$EXPORT_PATHS build/trayTemplate.png build/trayTemplate@2x.png"
+# lane N6b: build-core.sh stages the importer core's pure modules from tools/exs (stage-exs.sh), and the self-test
+# replays tools/exs/convert-vectors.json and scope-vectors.json (RIG_EXS_DIR)
+EXPORT_PATHS="$EXPORT_PATHS tools/exs"
 if [ -z "$cache_root" ]; then
   if [ "$IS_MAC" -eq 1 ]; then cache_root="$HOME/Library/Caches/worship-rig-check"
   else cache_root="${XDG_CACHE_HOME:-$HOME/.cache}/worship-rig-check"; fi
@@ -760,10 +763,11 @@ if want selftest; then
     : > "$state/selftest.start"
     exe="$app/Contents/MacOS/Worship Rig"
     fixture="$src/native/apple/selftest/electron-backups"
-    echo "check.sh: $exe --self-test (RIG_ELECTRON_BACKUPS=$fixture)" >> "$log"
+    exs_dir="$src/tools/exs" # lane N6b: the converter and scope vectors the importer steps replay
+    echo "check.sh: $exe --self-test (RIG_ELECTRON_BACKUPS=$fixture RIG_EXS_DIR=$exs_dir)" >> "$log"
     rc=0
-    tmo 120 env RIG_SELFTEST=1 RIG_ELECTRON_BACKUPS="$fixture" "$exe" --self-test > "$out/selftest.stdout" 2>> "$log" \
-      || rc=$?
+    tmo 120 env RIG_SELFTEST=1 RIG_ELECTRON_BACKUPS="$fixture" RIG_EXS_DIR="$exs_dir" "$exe" --self-test \
+      > "$out/selftest.stdout" 2>> "$log" || rc=$?
     line="$(grep -F '"tool":"worship-rig-selftest"' "$out/selftest.stdout" | tail -n 1 || true)"
     # every check, as the app logged it, in this run's own output (the CI log)
     grep '^selftest: ' "$log" | sed 's/^/  /' || true

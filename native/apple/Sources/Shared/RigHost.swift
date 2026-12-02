@@ -8,8 +8,8 @@
 //            (window.rig, lane N0: the JS is app/js/native-shell/*.js, injected at document start by RigShellScripts)
 //
 // What this deliberately does not do yet (native/docs/lanes/NATIVE-GAPS.md lanes N1-N9): the rest of
-// window.rig (backupNow / latestBackup / onMenu / getInfo / saveText / My Samples + folders / My Pads exist),
-// importer, update check. The menu bar, quit path and keep-awake are lane N5's (RigMenus, RigApp, RigAppDelegate,
+// window.rig (backupNow / latestBackup / onMenu / getInfo / saveText / My Samples + folders / My Pads exist;
+// the GarageBand importer is lane N6b's RigImporter, the update check lane N9's RigUpdate). The menu bar, quit path and keep-awake are lane N5's (RigMenus, RigApp, RigAppDelegate,
 // RigPower); menu-bar mode, the popover and Open at login lane N7's (RigMenuBar, RigLoginItem); global shortcuts
 // lane N8's (RigHotkeys).
 import Foundation
@@ -39,6 +39,8 @@ final class RigHost: NSObject, ObservableObject {
     let menuBar: RigMenuBar
     /// Global shortcuts: Carbon hot keys for the page's 60-hotkeys.js (lane N8, RigHotkeys.swift).
     let hotkeys: RigHotkeys
+    /// The GarageBand / Logic importer: its hidden page, scoped primitives and converter (lane N6b, RigImporter.swift).
+    let importer: RigImporter
     #endif
     /// window.rig's message handler (`rigShell`); WeakReplyHandler holds it weakly, so the host keeps it.
     private let shellRouter: RigShellRouter
@@ -83,6 +85,7 @@ final class RigHost: NSObject, ObservableObject {
         #if os(macOS)
         let menuBarHandler = RigMenuBar()
         let hotkeysHandler = RigHotkeys()
+        let importerHandler = RigImporter()
         #endif
         let router = RigShellRouter()
         router.register(libraryHandler)
@@ -99,6 +102,8 @@ final class RigHost: NSObject, ObservableObject {
         menuBar = menuBarHandler
         router.register(hotkeysHandler)
         hotkeys = hotkeysHandler
+        router.register(importerHandler) // lane N6b: window.rig.garageBand* (80-importer.js)
+        importer = importerHandler
         if selfTest != nil { // the self-test never touches Ryan's setting, the Dock, the menu bar or the login item
             menuBarHandler.persist = false
             menuBarHandler.managesApp = false
@@ -180,6 +185,7 @@ final class RigHost: NSObject, ObservableObject {
         menuBar.host = self
         menuBar.start() // after bus and app have their host: it joins the hub and takes onVisibility
         hotkeys.host = self
+        importer.host = self
         #endif
         // lane N5: the display stays awake while the app runs (1.x powerSaveBlocker 'prevent-display-sleep')
         RigPower.shared.take(.display)

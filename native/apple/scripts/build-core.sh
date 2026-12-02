@@ -26,6 +26,8 @@ command -v cmake >/dev/null || { echo "cmake not found (brew install cmake)" >&2
 mkdir -p "$out"
 # LIC-F1: the licence notices both apps copy in (project.yml folder reference build/Licenses), fresh on every run
 bash "$here/scripts/stage-licenses.sh" "$out/Licenses"
+# lane N6b: the importer core's pure modules (project.yml folder reference build/exs, served as rig://app/exs/*.mjs)
+bash "$here/scripts/stage-exs.sh" "$out/exs"
 jobs="${RIG_JOBS:-$(sysctl -n hw.ncpu)}"
 
 # name  extra-cmake-args...

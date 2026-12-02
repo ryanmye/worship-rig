@@ -14,6 +14,10 @@
 // (samples-parity.test.mjs). Every hostkit route runs on `queue` (file I/O), never on the main thread. No audio is
 // served over rig://: the core reads the sample files itself (RigSamples hands it the manifest).
 //
+// Lane N6b: /exs/<name>.mjs serves the importer core's pure modules (the bundle's exs/ folder, staged by
+// scripts/stage-exs.sh) to app/exs-host.html, the importer page RigImporter loads in a hidden web view: only the names
+// in `exsModules`, nothing else from tools/ (test/unit/native-exs/whitelist.test.mjs keeps the three lists equal).
+//
 // While the app edit of native/docs/SHELL.md section 2 is not applied, `patchMain` serves js/main.js with its engine
 // import swapped for ./engine-bridge/select.js (the same one-line change the Playwright smoke applies). The needle is
 // checked; if main.js changed, it is served untouched and a log line says so.
@@ -26,6 +30,7 @@ final class RigSchemeHandler: NSObject, WKURLSchemeHandler {
 
     private let root: URL
     private let docs: URL
+    private let exs: URL?
     private let patchMain: Bool
     private let queue = DispatchQueue(label: "rig.scheme", qos: .userInitiated, attributes: .concurrent)
     private let lock = NSLock()
@@ -33,9 +38,16 @@ final class RigSchemeHandler: NSObject, WKURLSchemeHandler {
     /// Every response's URL and status, on the main thread (the self-test counts the ones >= 400, E4). nil normally.
     var onStatus: ((String, Int) -> Void)?
 
-    init(root: URL, docs: URL, patchMain: Bool = true) {
+    /// Lane N6b: what rig://app/exs/ serves (stage-exs.sh's list): tools/exs/core.mjs and the modules it imports in a
+    /// page, buffer-shim.mjs (parser.mjs's Buffer) and sha1.mjs.
+    static let exsModules: Set<String> = ["core.mjs", "posix-path.mjs", "parser.mjs", "layout.mjs", "mapping.mjs",
+                                          "buffer-shim.mjs", "sha1.mjs"]
+
+    init(root: URL, docs: URL, exs: URL? = Bundle.main.resourceURL?.appendingPathComponent("exs", isDirectory: true),
+         patchMain: Bool = true) {
         self.root = root.standardizedFileURL
         self.docs = docs.standardizedFileURL
+        self.exs = exs?.standardizedFileURL
         self.patchMain = patchMain
     }
 
@@ -82,7 +94,12 @@ final class RigSchemeHandler: NSObject, WKURLSchemeHandler {
         }
 
         let file: URL
-        if path.hasPrefix("/docs/"), path.hasSuffix(".md") {
+        if path.hasPrefix("/exs/") {
+            // lane N6b: the whitelist only (a name, never a path: no '/' can be in a member of exsModules)
+            let name = String(path.dropFirst(5))
+            guard Self.exsModules.contains(name), let dir = exs else { return fail(task, 404, "not found") }
+            file = dir.appendingPathComponent(name)
+        } else if path.hasPrefix("/docs/"), path.hasSuffix(".md") {
             file = docs.appendingPathComponent(String(path.dropFirst(6))).standardizedFileURL
             guard file.path.hasPrefix(docs.path) else { return fail(task, 404, "not found") }
         } else {
