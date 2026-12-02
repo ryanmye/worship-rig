@@ -54,17 +54,24 @@ the GitHub release.
 3. **Site** (MAC_CHECK step 7): the sizes in `docs/site/index.html` (the HTML comment in `#download`), the What's new
    cards against the final scope. The two Download links stay on `releases/latest/download/…` (A1).
 4. **Legal** (RELEASE-LEGAL.md §1): every box.
+5. **Merge `main` into `v2-native`** (a cloud lane with its own skeptic review, like any other): main's 1.1.1 / 1.1.2
+   commits (release.yml's `release: published` path, the 1.1.2 touch code, the site's 1.1.x lines, the 1.1.x notes)
+   conflict with v2-native in about a dozen files, app code included (`controller.js`, `store.js`,
+   `touch-curve.js`, `settings*.js`; relprep-skeptic, `git merge-tree`). Resolved and gated here, `main` is then an
+   ancestor of `v2-native`, so D1 is a fast-forward to a commit that passed the gates, instead of a hand merge on
+   `main` that nothing has tested. Keep v2-native's `release.yml` (main's `release: published` path is already in it,
+   gated to `v1.*`) and its TOUCH (D43) code (it already has 1.1.2's rule).
 
 ## D. Publish (tier 1: Ryan only)
 
-1. **Merge `v2-native` into `main`** and push `main` (MAC_CHECK step 8 item 1: main's 1.1.1 / 1.1.2 commits, keep
-   v2-native's `release.yml`). `release-native.yml` has to be on `main` before D3: GitHub's Run workflow button only
-   offers workflows on the default branch. `pages.yml` deploys the 2.0 site on this push; until D3 has published,
-   its Download buttons (`releases/latest/…`) still give 1.1.2's arm64 file, which runs on every Mac 2.0 does. So
-   do D2–D4 right after (about two Mac builds, up to 75 minutes each). If you'd rather the page and the file never
-   disagree, resolve the merge with main's `docs/site/` (`git checkout origin/main -- docs/site`) and bring
-   v2-native's in after D4 (`git checkout v2-native -- docs/site`, commit, push `main`).
-2. **Tag** `v2.0.0` on the merge commit and push the tag (MAC_CHECK step 8 item 2). The push runs release-native's
+1. **Fast-forward `main` to the release commit** on `v2-native` (C5 made it possible):
+   `git push origin <release commit>:main`. If GitHub refuses it as not a fast-forward, `main` has moved since C5:
+   stop and have C5 redone rather than merging by hand (MAC_CHECK step 8 item 1). `release-native.yml` has to be on
+   `main` before D3: GitHub's Run workflow button only offers workflows on the default branch. `pages.yml` deploys
+   the 2.0 site on this push; until D3 has published, its Download buttons (`releases/latest/…`) still give 1.1.2's
+   arm64 file, which runs on every Mac 2.0 does, under a page that describes 2.0. So do D2–D4 right after (two Mac
+   builds, up to 75 minutes each).
+2. **Tag** `v2.0.0` on that commit and push the tag (MAC_CHECK step 8 item 2). The push runs release-native's
    build and self-test only; it never publishes. Don't make the release in GitHub's web UI.
 3. **Dispatch the publish** once that run is green (MAC_CHECK step 8 item 3): Actions › release-native › Run
    workflow › Use workflow from **tag `v2.0.0`**, tick **publish** and tick **latest** (A1, D57). Or
@@ -73,7 +80,7 @@ the GitHub release.
 4. **Check the release page** (MAC_CHECK step 8 item 4): the dmg, the zip, SHA256SUMS, the starter library, the notes,
    and the "Latest" badge on it; never "Pre-release" for `v2.0.0`.
 5. **Download from the site** on a clean account and do the first open (step 8 item 5): it must be 2.0.0
-   (Settings › About), not 1.1.2. If you held `docs/site/` back in D1, bring it in first.
+   (Settings › About), not 1.1.2.
 6. A Mac with 1.1.2 says 2.0.0 is available and Download opens the arm64 dmg (step 8 item 6).
 7. **Afterwards** (step 8 item 7): tell the dashboard; revoke the away-week token if it is still live.
 

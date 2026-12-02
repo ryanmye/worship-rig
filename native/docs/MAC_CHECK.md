@@ -1185,9 +1185,11 @@ The ordered list, with Ryan's release decisions (D57), is `native/docs/RELEASE-C
      `releases/latest/download/Worship-Rig-arm64.dmg`: 2.0.0 is ticked "latest" (D57), so they serve 2.0 once it is
      published and 1.1.2's arm64 file until then (never a 404). `release-native.yml` must be on `main` before the
      publish dispatch (item 3: Run workflow only lists default-branch workflows), so this push comes first; do items
-     2–4 straight after, or merge with main's `docs/site/` and bring v2-native's in once the release is up
-     (RELEASE-CHECKLIST-2.0 D1).
-2. Tag: `git tag -a v2.0.0 -m "Worship Rig 2.0.0" <merge commit> && git push origin v2.0.0`. GitHub reads the
+     2–4 straight after.
+   - relprep-skeptic: this merge conflicts in about a dozen files, app code included. RELEASE-CHECKLIST-2.0 C5 has a
+     cloud lane merge `main` into `v2-native` first (gated and reviewed), so this step becomes a fast-forward of
+     `main` to the tested release commit.
+2. Tag: `git tag -a v2.0.0 -m "Worship Rig 2.0.0" <release commit> && git push origin v2.0.0`. GitHub reads the
    workflows from the tagged commit, so tag a commit that has lane-n10's release.yml and release-native.yml (an older
    commit's release.yml would build Electron for any `v*` tag). The push runs `release-native` (build, self-test,
    files on the run; no release) and not `release`. Don't make the 2.0 release in the web UI (Releases › Draft a new
