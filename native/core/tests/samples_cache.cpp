@@ -447,6 +447,13 @@ TEST_SUITE("samples_cache") {
       preloaded = true;
       cv.notify_all();
     });
+    // e2-skeptic: the idle switch lane leaves the preload alone (it was posted with the lane free; checked before the
+    // switch job exists, so a lane that took any priority fails here every time, not only when it wakes first)
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    {
+      std::lock_guard<std::mutex> l(m);
+      CHECK_FALSE(preloaded);
+    }
     pool.post(0, [&] {  // a song switch: the switch lane takes it at once
       std::lock_guard<std::mutex> l(m);
       switched = true;
