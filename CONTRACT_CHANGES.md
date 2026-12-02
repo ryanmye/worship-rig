@@ -14678,3 +14678,15 @@ fix has a test that fails with the fix taken out.
 - **N-4 (docs):** REMOTE-FULL §4.10 says every IPv6 link-local peer shares one address's budgets, like phones behind
   one NAT.
 - **REMOTE-FULL:** §4.9 (patch splitting), §4.10 (N-9, the NAT / fe80 line), D56 "The race" (R2-N2).
+- **Gates** (on 23a7d322, before the rebase onto cbeea867; the rebase conflicted only in this file's tail, both kept):
+  - hostkit (`rig_hostkit_tests`, `rig-hostkit`, `rig-remote-dev`, ccache), `ctest -R hostkit`: g++ Release 33 / 33,
+    clang++-20 Release (`-Werror`, 0 warnings) 33 / 33, g++ Debug ASan+UBSan 33 / 33, no sanitizer report. The
+    link-local case skips here (no 169.254.77.2 on lo).
+  - Stress: `hostkit-remote-switchon-a` (the N-9 cases are in it), ASan, `taskset -c 0,1` plus one busy loop:
+    **0 / 20** failed.
+  - JS: unit 1177 pass / 0 fail, remote 30 / 30, remote-full 49 / 49, shell-unit 500, chart 47 / 47, settings
+    134 / 134, ui-v6 98 / 98, ui-v6-edit 51 / 51 (`UI6_PURITY_BASE=origin/v2-native`), edit-v2 120 / 120.
+  - Fixtures: `git status` of the golden and fixture folders clean (no core render code touched; `app/js/engine`
+    unchanged).
+  - Note: the unit suite's parity tests take the first `native/core/build*/rig-hostkit` they find. With an ASan
+    Debug build dir present they ran past run-all's 180 s budget twice; with only the Release dir, unit took 112 s.

@@ -5,16 +5,16 @@ Sources: native/docs/reviews/chart-history-skeptic-2.md (R2-N1/N2/N3/N5/N6/N7/N9
 
 ## Checklist
 - [x] triage each: still applies? fix now (small, testable) or 2.0.x with reason; table in native/docs/reviews/nits-triage.md
-- [x] R2-N3 first (chart patch carries whole history; >512 KB publish limit with CJK + history): split patches (f320acba, 9f98355c)
-- [x] N-9 (trust change not re-trimmed until next auth): retrimAfterTier (8be0a756)
+- [x] R2-N3 first (chart patch carries whole history; >512 KB publish limit with CJK + history): split patches (b98da767, 645950d6)
+- [x] N-9 (trust change not re-trimmed until next auth): retrimAfterTier (84efecea)
 - [x] fixes with failing-first tests; security fixes with PoC numbers (N-9: 8 -> 3 sockets, pairing 0/6 -> 6/6)
 - [x] CONTRACT_CHANGES "## NITS: remote-lane nits", REMOTE-FULL notes, BACKLOG 2.0.x
-- [ ] gates: hostkit Release / clang++-20 -Werror / ASan + dev-remote-tools + full ctest + fixtures; remote-full, remote, unit; shell-unit, chart, edit-v2, ui-v6, ui-v6-edit, settings
-- [ ] ASan stress: switchon-a x20 under taskset -c 0,1 + busy loop
-- [ ] rebase onto origin/v2-native if moved; delete build dirs
+- [x] gates: hostkit Release / clang++-20 -Werror / ASan 33/33 each; unit 1177, remote 30/30, remote-full 49/49; shell-unit 500, chart 47/47, settings 134/134, ui-v6 98/98, ui-v6-edit 51/51, edit-v2 120/120; fixtures clean
+- [x] ASan stress: switchon-a 0/20 failed under taskset -c 0,1 + busy loop
+- [x] rebased onto cbeea867 (CONTRACT_CHANGES tail: both kept); build dirs deleted
 
 ## Also fixed
-R2-N2 (561b8196), R2-N5 (d2907595), R2-N9/N10 comments (ea9f4c1a), N-4 doc.
+R2-N2 (843c2e5d), R2-N5 (beb63e25), R2-N9/N10 comments (badafd71), N-4 doc.
 
 ## Next
-Run gates one at a time (logs in /home/claude/scratch/nits/).
+Done: final report to the orchestrator. Needs a skeptic review before merge (security: N-9 in remote_server.cpp).
