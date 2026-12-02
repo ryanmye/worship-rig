@@ -5048,3 +5048,31 @@ TEST_SUITE("hostkit-remote-k2ci-bound" * doctest::skip()) {
     CHECK(queued >= held * (2 * M + 2 * P - 32 * 1024));
   }
 }
+
+// K2CI skeptic review: 7888b072's first hunk (a page snapshot's `more` frames queued before one flush) had no test:
+// reverting it alone left every case green. This one fails with it reverted (the phone is dropped at the first piece).
+TEST_SUITE("hostkit-remote-k2ci-review") {
+  TEST_CASE("K2CI review: a page snapshot that comes with later pieces (Snap `more`: 400 + 200 KB) reaches a waiting "
+            "phone whose socket can't take them at once") {
+    ServerTimeouts to;
+    to.sendBufferBytes = 4096;  // loopback drains like Wi-Fi
+    V2Fixture f(true, relaxed(), false, "", to);
+    std::unique_ptr<Ws> pp;
+    {
+      SmallRcv r(16 * 1024);
+      pp = std::make_unique<Ws>(f.port(), f.token());
+    }
+    Ws &p = *pp;
+    helloWithBase(p);  // nothing cached: the phone waits for the page's snapshot
+    REQUIRE(!f.pageWait("\"need\"").second.empty());
+    // the page had published two pieces (seq 2, 3) before its snapshot (seq 1) got out: the snapshot goes with them
+    REQUIRE(f.server.publishV2(patchBytes(2, 400 * 1024)));
+    REQUIRE(f.server.publishV2(patchBytes(3, 200 * 1024)));
+    REQUIRE(f.server.publishV2(snapOf(1)));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));  // the phone reads late
+    CHECK(!p.waitForProgress("\"t\":\"patch\",\"seq\":3,").empty());
+    CHECK_FALSE(p.eof);
+    CHECK(p.count("\"t\":\"snap\"") == 1);
+    CHECK(p.count("\"t\":\"patch\"") == 2);
+  }
+}
