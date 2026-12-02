@@ -7,11 +7,16 @@
 #include <sys/stat.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <mach/mach.h>  // K2CI skeptic PoC: the process footprint
+#endif
 
 #include <algorithm>
 #include <atomic>
+#include <cstdint>
 #include <cstdlib>
 #include <fstream>
 #include <chrono>
@@ -34,8 +39,11 @@ std::int64_t msNow() {
       .count();
 }
 
+int gDialRcvBuf = 0;  // K2CI skeptic PoC: SO_RCVBUF before connect (no receive autotuning), 0 = the system's
+
 int dial(std::uint16_t port, const char *from = nullptr) {
   const int fd = socket(AF_INET, SOCK_STREAM, 0);
+  if (gDialRcvBuf) setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &gDialRcvBuf, sizeof gDialRcvBuf);
   if (from) {
     sockaddr_in s{};
     s.sin_family = AF_INET;
@@ -4718,5 +4726,325 @@ TEST_SUITE("hostkit-remote-switchon-a") {
     CHECK(!p.waitForProgress("\"t\":\"patch\",\"seq\":3").empty());
     CHECK_FALSE(p.eof);
     CHECK(p.count("\"t\":\"patch\"") == 2);
+  }
+}
+
+// ---- K2CI skeptic review: the out-queue bound, driven (native/docs/reviews/k2ci-skeptic.md)
+//
+// The server's queue for a socket can't be read from outside, so these cases account for it. A socket that has read
+// everything stops reading; from then on the frames the server queues for it are known exactly (each message + its
+// frame head), and the kernel holds K of them: what the client has not read (FIONREAD, a lower bound on K) plus at most
+// the server's send buffer (sendBufferBytes 4096; 8 KB of slack is allowed). On macOS loopback K is large (~100-400 KB)
+// and grows for a while after a publish, so each step waits for FIONREAD to settle. Whether the server still holds a
+// socket is asked through the page: a PANIC from it (the one cmd outside the 30/s per-address budget) reaches the page
+// only then, and a "dropped" answer is confirmed by reading the socket to EOF. A publish has been dispatched to every
+// socket once the witness `w` (a reader) has it. PoC, skipped by default (timing-light but slow-ish, and it pins
+// today's numbers); run with
+//   rig_hostkit_tests -ts=hostkit-remote-k2ci-bound --no-skip
+namespace {
+
+constexpr std::size_t kOut = 256 * 1024;  // remote_server.cpp kMaxOut
+constexpr std::size_t kSlack = 8192;      // the server's send buffer, at most
+
+/** Sockets dialed while this lives get a small receive buffer, set before connect. */
+struct SmallRcv {
+  explicit SmallRcv(int n) { gDialRcvBuf = n; }
+  ~SmallRcv() { gDialRcvBuf = 0; }
+};
+std::unique_ptr<Ws> nonReader(V2Fixture &f, const std::string &token) {
+  SmallRcv r(4096);
+  return std::make_unique<Ws>(f.port(), token);
+}
+/** A patch whose JSON is exactly `bytes` long. */
+std::string patchBytes(std::uint64_t seq, std::size_t bytes, char fill = 'p') {
+  const std::string head = "{\"t\":\"patch\",\"seq\":" + std::to_string(seq)
+                           + R"(,"by":"mac","cause":null,"set":[["songs.s.chart",")";
+  const std::string tail = "\"]],\"del\":[]}";
+  REQUIRE(bytes >= head.size() + tail.size());
+  return head + std::string(bytes - head.size() - tail.size(), fill) + tail;
+}
+/** What the server queues for a text message of `n` bytes (an unmasked frame). */
+std::size_t frameOf(std::size_t n) { return n + (n < 126 ? 2 : n <= 0xFFFF ? 4 : 10); }
+/** Bytes in the client's receive buffer, not read yet. */
+std::size_t unreadOf(int fd) {
+  int n = 0;
+  ioctl(fd, FIONREAD, &n);
+  return static_cast<std::size_t>(std::max(n, 0));
+}
+/** FIONREAD once it has stopped moving for 300 ms (at most 5 s). */
+std::size_t settledUnread(int fd) {
+  std::size_t last = unreadOf(fd);
+  std::int64_t stable = msNow();
+  const std::int64_t end = msNow() + 5000;
+  while (msNow() - stable < 300 && msNow() < end) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    const std::size_t now = unreadOf(fd);
+    if (now != last) {
+      last = now;
+      stable = msNow();
+    }
+  }
+  return last;
+}
+/** Does the server still hold `s`? */
+bool stillHeld(V2Fixture &f, Ws &s, int ms = 2000) {
+  static int n = 0;
+  const std::string id = "kb" + std::to_string(++n);
+  s.send(R"({"t":"cmd","id":")" + id + R"(","cmd":"panic"})");
+  return !f.pageWait("\"" + id + "\"", ms).second.empty();
+}
+/** After a probe said "dropped": read `s` to its end; true when the server closed it (EOF), not a lost probe. */
+bool closedByServer(Ws &s) {
+  const std::int64_t end = msNow() + 10000;
+  while (!s.eof && msNow() < end) {
+    s.pump(50);
+    s.texts.clear();
+  }
+  return s.eof;
+}
+/** Publish patch `seq` of `n` bytes; wait until the reader `w` has it (dispatched to every socket). */
+void publishSeen(V2Fixture &f, Ws &w, std::uint64_t seq, std::size_t n) {
+  REQUIRE(f.server.publishV2(patchBytes(seq, n)));
+  REQUIRE(!w.waitForProgress("\"t\":\"patch\",\"seq\":" + std::to_string(seq) + ",").empty());
+  w.texts.clear();
+}
+/**
+ * Publish patches until `line` - (the fullest socket's queue) is <= publishMax, then one that ends exactly on `line`
+ * (queue + patch == line at the settled K of the fullest). `*sum`: frames queued since the sockets stopped reading.
+ * Returns the last patch's size.
+ */
+std::size_t fillTo(V2Fixture &f, Ws &w, const std::vector<Ws *> &ss, std::uint64_t *seq, std::size_t *sum,
+                   std::size_t line) {
+  const std::size_t P = v2::V2Limits{}.publishMax;
+  for (;;) {
+    std::size_t kMin = SIZE_MAX;
+    for (Ws *s : ss) kMin = std::min(kMin, settledUnread(s->fd));
+    const std::size_t q = *sum > kMin ? *sum - kMin : 0;
+    REQUIRE(q + 1024 < line);
+    const std::size_t need = line - q;
+    const std::size_t n = need <= P ? need : std::min(P, need - 4096);
+    publishSeen(f, w, ++*seq, n);
+    *sum += frameOf(n);
+    if (n == need) return n;
+  }
+}
+/** relaxed(), and PANIC (the liveness probe) never rate-limited: the queue rules don't read these limits. */
+v2::V2Limits pocLimits() {
+  v2::V2Limits l = relaxed();
+  l.panicPerSec = l.panicBurst = 1000;
+  return l;
+}
+/** A process's physical footprint (macOS) in bytes, else 0. */
+std::size_t footprint() {
+#if defined(__APPLE__)
+  task_vm_info_data_t vi{};
+  mach_msg_type_number_t n = TASK_VM_INFO_COUNT;
+  if (task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&vi), &n) == KERN_SUCCESS) {
+    return static_cast<std::size_t>(vi.phys_footprint);
+  }
+#endif
+  return 0;
+}
+
+}  // namespace
+
+TEST_SUITE("hostkit-remote-k2ci-bound" * doctest::skip()) {
+  TEST_CASE("K2CI PoC 1: the patch path holds a socket that stops reading up to exactly kMaxOut + kMaxOut + "
+            "2 x publishMax (1 572 864 B), and drops it past that") {
+    ServerTimeouts to;
+    to.sendBufferBytes = 4096;
+    V2Fixture f(true, pocLimits(), false, "", to);
+    const std::size_t P = v2::V2Limits{}.publishMax, M = kOut;
+    Ws w(f.port(), f.token());
+    liveDevice(f, w);
+    auto sp = nonReader(f, f.token());
+    Ws &s = *sp;
+    liveDevice(f, s);
+    s.pump(200);
+    s.texts.clear();
+    REQUIRE(unreadOf(s.fd) == 0);
+    // s reads nothing from here. Patches up to the rise line (queue + patch = kMaxOut + 2P): each rises, the last to
+    // queue + patch + kMaxOut = 2 kMaxOut + 2P
+    std::uint64_t seq = 1;
+    std::size_t sum = 0;
+    fillTo(f, w, {&s}, &seq, &sum, M + 2 * P);
+    CHECK(stillHeld(f, s));
+    // no rise past the line, but one of kMaxOut - 20 fills the queue to its cap exactly (cap - queue = kMaxOut - 10)
+    publishSeen(f, w, ++seq, M - 20);
+    sum += frameOf(M - 20);
+    const bool heldAtCap = stillHeld(f, s);
+    const std::size_t unread = settledUnread(s.fd);
+    const std::size_t peakLo = sum - unread - kSlack;
+    MESSAGE("PoC 1: " << seq - 1 << " patches, " << sum << " B of frames since the stop, kernel holds >= " << unread
+                      << " B; held at a queue of >= " << peakLo << " B (bound 2 kMaxOut + 2 publishMax = "
+                      << 2 * M + 2 * P << ")");
+    CHECK(heldAtCap);
+    CHECK(peakLo >= 2 * M + 2 * P - 16 * 1024);
+    // one more piece: past the cap, dropped
+    publishSeen(f, w, ++seq, P);
+    CHECK_FALSE(stillHeld(f, s));
+    CHECK(closedByServer(s));
+  }
+
+  TEST_CASE("K2CI PoC 2: past the rise line a patch gets no rise: a non-reader at ~1.25 MiB is dropped by one more "
+            "piece") {
+    ServerTimeouts to;
+    to.sendBufferBytes = 4096;
+    V2Fixture f(true, pocLimits(), false, "", to);
+    const std::size_t P = v2::V2Limits{}.publishMax, M = kOut;
+    Ws w(f.port(), f.token());
+    liveDevice(f, w);
+    auto sp = nonReader(f, f.token());
+    Ws &s = *sp;
+    liveDevice(f, s);
+    s.pump(200);
+    s.texts.clear();
+    std::uint64_t seq = 1;
+    std::size_t sum = 0;
+    // the queue to 1 KB short of the line (the last patch rises, cap = line - 1 KB + kMaxOut)
+    fillTo(f, w, {&s}, &seq, &sum, M + 2 * P - 1024);
+    CHECK(stillHeld(f, s));
+    // a piece now: queue + piece > line, no rise; queue ~ line + P - K growth > cap (~line + kMaxOut): dropped
+    publishSeen(f, w, ++seq, P);
+    CHECK_FALSE(stillHeld(f, s));
+    CHECK(closedByServer(s));
+  }
+
+  TEST_CASE("K2CI PoC 3: no patch sequence holds a non-reader above 1.5 MiB (seeded random sizes, 6 sockets)") {
+    ServerTimeouts to;
+    to.sendBufferBytes = 4096;
+    V2Fixture f(true, pocLimits(), false, "", to);
+    const std::size_t P = v2::V2Limits{}.publishMax, M = kOut;
+    Ws w(f.port(), f.token());
+    liveDevice(f, w);
+    std::uint64_t seq = 1, rng = 0x6b326369;  // "k2ci"
+    const auto next = [&] {
+      rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
+      return static_cast<std::size_t>(rng >> 33);
+    };
+    std::size_t worst = 0;
+    for (int trial = 0; trial < 6; ++trial) {
+      INFO("trial " << trial);
+      auto sp = nonReader(f, f.token());  // a device of its own
+      Ws &s = *sp;
+      s.waitFor("\"ready\"");
+      s.send("{\"t\":\"hello\",\"v\":2,\"have\":" + std::to_string(seq) + "}");  // live at once: an empty catch-up
+      REQUIRE(!s.waitFor("\"welcome\"").empty());
+      s.pump(200);
+      s.texts.clear();
+      REQUIRE(unreadOf(s.fd) == 0);
+      std::size_t sum = 0, peak = 0;
+      int sent = 0;
+      bool dropped = false;
+      for (; sent < 24 && !dropped; ++sent) {
+        const std::size_t pick = next() % 4;  // small, mid, near kMaxOut, near publishMax
+        const std::size_t base = pick == 0 ? 2048 : pick == 1 ? 64 * 1024 : pick == 2 ? M - 4096 : P - 4096;
+        const std::size_t n = base + next() % 4096;
+        publishSeen(f, w, ++seq, n);
+        sum += frameOf(n);
+        if (stillHeld(f, s)) {
+          peak = std::max(peak, sum - unreadOf(s.fd));  // >= the queue (K >= FIONREAD)
+        } else {
+          CHECK(closedByServer(s));  // a real drop, not a lost probe
+          dropped = true;
+        }
+      }
+      MESSAGE("trial " << trial << ": held at up to " << peak << " B (upper estimate); "
+                       << std::string(dropped ? "dropped" : "still held") << " after " << sent << " patches");
+      CHECK(peak <= 2 * M + 2 * P + kSlack);
+      worst = std::max(worst, peak);
+    }
+    MESSAGE("PoC 3: the most any non-reader was held at (upper estimate): " << worst << " B");
+  }
+
+  TEST_CASE("K2CI PoC 4: after a base the cap is the base's (snapshot + ring + ctl + kMaxOut, ~5.75 MiB), not 1.5 "
+            "MiB, and patches fill it") {
+    ServerTimeouts to;
+    to.sendBufferBytes = 4096;
+    V2Fixture f(true, pocLimits(), false, "", to);
+    const v2::V2Limits L{};
+    const std::size_t P = L.publishMax, M = kOut;
+    // the page's largest base: a snapshotMax snapshot, a full ring after it (ringBytes = 2 pieces), a publishMax ctl
+    std::string snap = snapOf(1, 0);
+    snap = snapOf(1, L.snapshotMax - snap.size());
+    REQUIRE(snap.size() == L.snapshotMax);
+    REQUIRE(f.server.publishV2(snap));
+    REQUIRE(f.server.publishV2(patchBytes(2, P)));
+    REQUIRE(f.server.publishV2(patchBytes(3, P)));
+    std::string ctl = R"({"t":"ctl","seq":3,"pad":""})";
+    ctl = R"({"t":"ctl","seq":3,"pad":")" + std::string(P - ctl.size(), 'c') + "\"}";
+    REQUIRE(ctl.size() == P);
+    REQUIRE(f.server.publishV2(ctl));
+    const std::size_t total = snap.size() + 2 * P + ctl.size();
+    Ws w(f.port(), f.token());  // the witness reads its base (the same ~5.5 MiB)
+    helloWithBase(w);
+    REQUIRE(!w.waitForProgress("\"t\":\"ctl\"").empty());
+    w.texts.clear();
+    auto sp = nonReader(f, f.token());
+    Ws &s = *sp;
+    s.waitFor("\"ready\"");
+    s.pump(100);
+    s.texts.clear();
+    const std::size_t fp0 = footprint();
+    s.send(R"({"t":"hello","v":2})");  // its welcome and base: never read
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    CHECK(stillHeld(f, s));
+    // the base's frames (the welcome not counted: what is queued is a little more)
+    std::size_t sum = frameOf(snap.size()) + 2 * frameOf(P) + frameOf(ctl.size());
+    std::uint64_t seq = 3;
+    // patches to 4 KB under the base's cap (total + kMaxOut): no rise (the queue is past the line), none needed
+    fillTo(f, w, {&s}, &seq, &sum, total + M - 4096);
+    const bool held = stillHeld(f, s);
+    const std::size_t queued = sum - settledUnread(s.fd) - kSlack;  // lower estimate
+    const std::size_t fp1 = footprint();
+    MESSAGE("PoC 4: base " << total << " B, its cap " << total + M << " B; the non-reader held at >= " << queued
+                           << " B queued; process footprint +" << (fp1 > fp0 ? fp1 - fp0 : 0) << " B");
+    CHECK(held);
+    CHECK(queued > 2 * M + 2 * P + 4 * 1024 * 1024);  // far past the patch path's 1.5 MiB
+    publishSeen(f, w, ++seq, P);
+    CHECK_FALSE(stillHeld(f, s));
+    CHECK(closedByServer(s));
+  }
+
+  TEST_CASE("K2CI PoC 5: seven non-readers on one address (full page on), each at the patch cap at once") {
+    SmallApp a;
+    ServerTimeouts to;
+    to.sendBufferBytes = 4096;
+    V2Fixture f(true, pocLimits(), false, a.app, to);
+    const std::size_t P = v2::V2Limits{}.publishMax, M = kOut;
+    Ws w(f.port(), f.token());
+    liveDevice(f, w);
+    std::vector<std::unique_ptr<Ws>> owned;
+    std::vector<Ws *> ss;
+    std::string tok;
+    for (int i = 0; i < 7; ++i) {
+      if (i % 3 == 0) tok = f.token();  // kMaxSocketsPerToken = 3; kMaxPairedPerIp = 8 with w
+      owned.push_back(nonReader(f, tok));
+      Ws &s = *owned.back();
+      ss.push_back(&s);
+      s.waitFor("\"ready\"");
+      s.send(R"({"t":"hello","v":2,"have":1})");
+      REQUIRE(!s.waitFor("\"welcome\"").empty());
+      s.pump(200);
+      s.texts.clear();
+    }
+    for (Ws *s : ss) REQUIRE(stillHeld(f, *s));
+    const std::size_t fp0 = footprint();
+    std::uint64_t seq = 1;
+    std::size_t sum = 0;
+    fillTo(f, w, ss, &seq, &sum, M + 2 * P);
+    publishSeen(f, w, ++seq, M - 20);
+    sum += frameOf(M - 20);
+    std::size_t held = 0, queued = 0;
+    for (Ws *s : ss) {
+      if (!stillHeld(f, *s)) continue;
+      ++held;
+      queued += sum - settledUnread(s->fd) - kSlack;
+    }
+    const std::size_t fp1 = footprint();
+    MESSAGE("PoC 5: " << held << " of " << ss.size() << " non-readers held, >= " << queued
+                      << " B queued in all; process footprint +" << (fp1 > fp0 ? fp1 - fp0 : 0) << " B");
+    CHECK(held == ss.size());
+    CHECK(queued >= held * (2 * M + 2 * P - 32 * 1024));
   }
 }
