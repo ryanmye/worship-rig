@@ -52,8 +52,9 @@ const parent = (p) => (p.lastIndexOf('/') <= 0 ? '/' : p.slice(0, p.lastIndexOf(
  * @returns {{ok:true, kind:string}|{ok:false, code:string}}
  */
 export function classify(s, op, a, b, c) {
-  const bad = [a, ...(op === 'rename' || op === 'link' || op === 'convert' ? [b] : []), ...(op === 'convert' ? [c] : [])]
-    .map(lexical).find(Boolean);
+  const two = op === 'rename' || op === 'link' || op === 'convert';
+  const paths = [a, ...(two ? [b] : []), ...(op === 'convert' ? [c] : [])];
+  const bad = paths.map(lexical).find(Boolean);
   if (bad) return { ok: false, code: bad };
   const no = { ok: false, code: 'ESCOPE' };
   const inRoots = (p) => s.readRoots.some((r) => under(p, r));
@@ -71,10 +72,13 @@ export function classify(s, op, a, b, c) {
       // folderState: whose pack is in a folder)
       if (inside(a, s.home)) {
         const rest = a.slice(s.home.length + 1).split('/');
-        if (rest.length === 2 && rest[1] === 'settings.json' && /^\..+\.importing$/.test(rest[0])) {
+        const work = rest[0].startsWith('.') && rest[0].endsWith('.importing') && rest[0].length >= 12;
+        if (rest.length === 2 && rest[1] === 'settings.json' && work) {
           return { ok: true, kind: 'home' };
         }
-        if (rest.length === 2 && rest[1] === 'manifest.json' && !rest[0].startsWith('.')) return { ok: true, kind: 'home' };
+        if (rest.length === 2 && rest[1] === 'manifest.json' && !rest[0].startsWith('.')) {
+          return { ok: true, kind: 'home' };
+        }
       }
       return no;
     }

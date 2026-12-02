@@ -75,7 +75,8 @@ test('LIMITS and keys are importer-host.js\'s', () => {
   assert.equal(keyMaker(sha1Hex)(p), host.keyOf(p));
 });
 
-test('scan: the same instrument list as importer-host.js (keys, ids, counts), native m4a encoder, no paths', async () => {
+test('scan: the same instrument list as importer-host.js (keys, ids, counts), native m4a encoder, no paths',
+  async () => {
   const port = makePort().imp;
   const a = await port.scan();
   const b = await makeHost().imp.scan();
@@ -88,7 +89,7 @@ test('scan: the same instrument list as importer-host.js (keys, ids, counts), na
     error: null });
   assert.ok(!JSON.stringify(a.instruments).includes(L.lib), 'no library path in the instrument list');
   assert.equal(port.status().state, 'idle');
-});
+  });
 
 test('start: the same refusals as importer-host.js', async () => {
   const M = buildLibrary({ missingStrings: true });
@@ -114,7 +115,8 @@ test('start: the same refusals as importer-host.js', async () => {
   }
 });
 
-test('import: progress snapshots, done, m4a files and manifests; one operation at a time; same final shape', async () => {
+test('import: progress snapshots, done, m4a files and manifests; one operation at a time; same final shape',
+  async () => {
   const out = path.join(L.out, 'port');
   fs.mkdirSync(out, { recursive: true });
   const { imp, snaps } = makePort({ ms: 3, out });
@@ -150,7 +152,7 @@ test('import: progress snapshots, done, m4a files and manifests; one operation a
     h.snaps.map((x) => x.state).filter((v, i, a) => a[i - 1] !== v));
   const again = await imp.scan();
   assert.ok(again.instruments.every((i) => i.installed), 'a scan after the import says installed');
-});
+  });
 
 test('cancel: Stop mid-import → cancelled, nothing installed, no work folder', async () => {
   const out = path.join(L.out, 'stop');

@@ -26,7 +26,8 @@ export const keyMaker = (sha1Hex) => (exsPath) => sha1Hex(String(exsPath)).slice
  * The worker, in this page: import-worker.mjs's `handle` over `core` (createImporterCore over the Swift adapter).
  * @param {object} core  createImporterCore(adapter)
  * @param {{tick?: () => Promise<void>}} [o]
- * @returns {{post(m: object): void, onMessage(cb: Function): void, onExit(cb: Function): void, kill(): void, pid: number}}
+ * @returns {{post(m: object): void, onMessage(cb: Function): void, onExit(cb: Function): void, kill(): void,
+ *   pid: number}}
  */
 export function pageWorker(core, o = {}) {
   const abort = new AbortController();

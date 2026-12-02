@@ -149,8 +149,9 @@ test('Swift side: the router loads this folder with this separator; every call()
   const js = shellFiles().map((f) => fs.readFileSync(path.join(SHELL_DIR, f), 'utf8')).join('\n');
   const called = [...js.matchAll(/shell\.call\('([A-Za-z]+)'/g)].map((m) => m[1]);
   // + remote lane (D45, full remote step 8)
-  assert.deepEqual([...new Set(called)].sort(), ['backupNow', 'busPublish', 'choosePadFolder', 'getInfo',
-    'getLoginItem', 'getMenuBarState', 'hotkeysApply', 'latestBackup', 'listPads', 'openDoc', 'openFolder',
+  assert.deepEqual([...new Set(called)].sort(), ['backupNow', 'busPublish', 'choosePadFolder',
+    'garageBandCancel', 'garageBandImport', 'garageBandScan', 'garageBandStatus', 'getInfo', 'getLoginItem',
+    'getMenuBarState', 'hotkeysApply', 'latestBackup', 'listPads', 'openDoc', 'openFolder',
     'openUserSamplesFolder',
     'remoteAllow', 'remoteAllowScope', 'remoteDeny', 'remoteForgetAll', 'remoteInfo', 'remoteNewCode',
     'remotePublish', 'remoteRemove', 'remoteRemovePairing', 'remoteReply', 'remoteSetCharts', 'remoteSetControl',
@@ -158,6 +159,7 @@ test('Swift side: the router loads this folder with this separator; every call()
     'saveFile', 'setLoginItem', 'setMenuBarMode', 'updateFetch', 'updateInfo', 'updateOpen', 'updateSaveCache',
     'updateSetEnabled', 'usePadFolder', 'userSamplesDir', 'windowState']);
     // 40-bus.js, N2 50-samples.js, N4 55-pads.js, N5 35-app.js, N7 90-menubar.js, N8 60-hotkeys.js, N9 70-update.js
+    // N6b 80-importer.js
   const swift = fs.readdirSync(SWIFT_DIR).filter((f) => f.endsWith('.swift'))
     .map((f) => fs.readFileSync(path.join(SWIFT_DIR, f), 'utf8')).join('\n');
   const declared = [...swift.matchAll(/let methods(?:: \[String\])? = \[([^\]]*)\]/g)]

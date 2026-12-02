@@ -1,9 +1,10 @@
 // Lane N6b test helpers: what the Swift side of the native importer does, in Node.
-//   fakeConvert(job, ctx, o)   RigAudioConvert's contract over node:fs: decode the source WAV (the synthetic library's
-//                              files are WAVs, also when named .caf), render the job with convert-ref.mjs (the maths the
-//                              Swift converter must match: cut, 10 Hz HPF per segment, gain, fade), write 16-bit PCM
-//                              WAV bytes to `<dst>.part`, rename. A stand-in for AAC: the core only sees the file
-//                              names, and the tests can read the cuts back exactly. ctx.signal aborts at once.
+//   fakeConvert(job, ctx, o)   RigAudioConvert's contract over node:fs: decode the source WAV (the synthetic
+//                              library's files are WAVs, also when named .caf), render the job with
+//                              convert-ref.mjs (the maths the Swift converter must match: cut, 10 Hz HPF per
+//                              segment, gain, fade), write 16-bit PCM WAV bytes to `<dst>.part`, rename. A stand-in
+//                              for AAC: the core only sees the file names, and the tests can read the cuts back
+//                              exactly. ctx.signal aborts at once.
 //   nativeNodeAdapter(o)       tools/exs/node-adapter.mjs as an ASYNC adapter that reports only the `native`
 //                              encoder and converts with fakeConvert (the port tests in Node)
 //   fakeSwiftBridge(scope, o)  the `rigExs` primitives over fsPrimitives (scope-mirror.mjs) + fakeConvert, answering
@@ -75,7 +76,9 @@ export async function fakeConvert(job, ctx, o = {}) {
 export function nativeNodeAdapter(o = {}) {
   const A = nodeAdapter(o.env || {});
   const wrap = {};
-  for (const [k, v] of Object.entries(A)) wrap[k] = typeof v === 'function' ? (...a) => Promise.resolve().then(() => v(...a)) : v;
+  for (const [k, v] of Object.entries(A)) {
+    wrap[k] = typeof v === 'function' ? (...a) => Promise.resolve().then(() => v(...a)) : v;
+  }
   wrap.env = A.env;
   wrap.sync = false;
   wrap.encoders = async () => ({ ffmpeg: false, afconvert: false, native: true, ffmpegPath: null });
