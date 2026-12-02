@@ -216,7 +216,9 @@ function bigLib(tag, chars, schema = 2) {
     const id = s.addSong(null, { name: `${tag} ${i}` });
     // C-SHIP skeptic (O4 per D9): an add is refused only past LIBRARY_RESTORE_MAX_CHARS; fail here, never loop
     if (!id) throw new Error(`bigLib(${tag}): addSong refused at ${JSON.stringify(s.get()).length} characters`);
-    s.set(`songs.${id}.notes`, 'n'.repeat(Math.min(10000, chars - JSON.stringify(s.get()).length)));
+    // mainmerge-skeptic: the add itself can pass `chars` (ids are longer when other tests ran first, or shorter
+    // alone): never a negative repeat count
+    s.set(`songs.${id}.notes`, 'n'.repeat(Math.max(0, Math.min(10000, chars - JSON.stringify(s.get()).length))));
   }
   return JSON.stringify({ ...JSON.parse(JSON.stringify(s.get())), schema });
 }
@@ -468,6 +470,7 @@ test('D9: past the cap every edit is saved; the toast comes once, then at +10 %;
   const storage = S2.memoryStorage({ [S2.STORAGE_KEY]: base });
   const store = S2.createStore(opts(S2, { storage, debounceMs: 0 }));
   const { warns } = await ctlFor(store);
+  const saved = []; // the size of each save, in characters (what checkSize sees)
   for (let i = 0; i < 40; i++) {
     // C-SHIP skeptic (O4 per D9): a new song past the cap is an ordinary save: it goes through and warns
     const id = store.addSong(null, { name: `grow ${i}` });
@@ -475,12 +478,21 @@ test('D9: past the cap every edit is saved; the toast comes once, then at +10 %;
     store.set(`songs.${id}.notes`, 'g'.repeat(10000));
     assert.equal(store.persistNow(), true);
     assert.equal(storage.getItem(S2.STORAGE_KEY), JSON.stringify(store.get()), `edit ${i} saved`);
+    saved.push(storage.getItem(S2.STORAGE_KEY).length);
   }
   await tick();
   const size = JSON.stringify(store.get()).length;
   const toasts = warns.filter((w) => /more than the 2\.0 MB/.test(w));
-  // first warning just past 2.0 M, then ≥ 1.1× that: ~2.2 M; 2.4 M is under 2.2×1.1 = 2.42 M → 2 toasts
-  assert.equal(toasts.length, size >= S2.LIBRARY_MAX_CHARS * 1.1 * 1.1 ? 3 : 2, `${size}: ${toasts.length}`);
+  // mainmerge-skeptic: the next toast is due at 1.1× the save that warned last, not at 1.1× the cap. The old
+  // predictor (cap × 1.21) failed at 2 432 477: toasts at 2 016 560 and 2 222 489, so the next is due at 2 444 738.
+  // Replay D9's rule over the actual saves: the first save past the cap warns, then each save ≥ 1.1× the last one.
+  const due = [];
+  for (const n of saved) {
+    if (n > S2.LIBRARY_MAX_CHARS && (!due.length || n >= due[due.length - 1] * 1.1)) due.push(n); // D9: +10 %
+  }
+  assert.ok(due.length >= 2, `the run reaches the +10 % step (${saved.at(-1)})`);
+  assert.deepEqual(toasts.map((w) => /now ([\d.]+) MB/.exec(w)?.[1]), due.map((n) => (n / 1e6).toFixed(1)),
+    `${size}: toasts at ${due.join(', ')}`);
   // a merge of the same library, or a song file over 2 M, is refused
   const t = S2.createStore(opts(S2));
   assert.match(t.importJSON(store.exportJSON()).error, /too large/);
