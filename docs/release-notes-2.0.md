@@ -477,8 +477,6 @@ Required Notice: Copyright Ryan Ye (https://github.com/ryanmye)
 
 **Things you might notice (fixes planned for 2.0.x):**
 
-- **A mono bass line can drop a note** in a very busy moment: when the voice limit has taken a mono sound's held
-  note, the next legato note plays nothing until you lift and press again. Rare.
 - **Moving an organ drawbar while playing** may delay notes a little (about 60 ms per step on the slow test machine;
   not yet measured on a Mac).
 - **A My Samples instrument's tone or release** set in one song carries into the next song with the same instrument
