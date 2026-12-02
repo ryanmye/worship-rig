@@ -123,6 +123,7 @@ struct Ws {
   std::vector<std::string> closeWhy;  // the close frames' reason text
   bool eof = false;
   bool handshake = true;  // the 101 head is not frames
+  std::size_t got = 0;    // bytes received (K2CI-FIX: waitForProgress)
 
   Ws(std::uint16_t port, const std::string &token, const char *from = nullptr, const std::string &ua = "") {
     fd = dial(port, from);
@@ -184,6 +185,7 @@ struct Ws {
         break;
       }
       buf.append(b, static_cast<std::size_t>(n));
+      got += static_cast<std::size_t>(n);
     }
     parse();
   }
@@ -200,6 +202,29 @@ struct Ws {
       }
       if (msNow() > end || eof) return {};
       pump(20);
+    }
+  }
+  /**
+   * K2CI-FIX: waitFor whose deadline is progress, not wall time: it waits while bytes keep coming, and gives up ("")
+   * at EOF, after `stallMs` with none, or after `capMs` in all (under the server's 60 s wsIdleMs for two calls). For
+   * a reader on a deliberately small socket, whose drain rate is the box's: GitHub's 2-CPU Linux runner took over
+   * 5 s for 786 KB (CI 46975025616), the Mac mini under load 6 s, an idle Mac 30 ms.
+   */
+  std::string waitForProgress(const std::string &needle, int stallMs = 5000, int capMs = 25000) {
+    const std::int64_t end = msNow() + capMs;
+    std::int64_t movedAt = msNow();
+    std::size_t seen = got;
+    for (;;) {
+      for (const auto &t : texts) {
+        if (t.find(needle) != std::string::npos) return t;
+      }
+      const std::int64_t now = msNow();
+      if (eof || now > end || now - movedAt > stallMs) return {};
+      pump(20);
+      if (got != seen) {
+        seen = got;
+        movedAt = msNow();
+      }
     }
   }
   std::size_t count(const std::string &needle) const {
@@ -4615,28 +4640,48 @@ TEST_SUITE("hostkit-remote-switchon-a") {
       return "{\"t\":\"patch\",\"seq\":" + std::to_string(seq) + R"(,"by":"mac","cause":null,"set":[["songs.s.chart",")"
              + std::string(kb * 1024, 'a' + static_cast<char>(seq)) + "\"]],\"del\":[]}";
     };
+    const int trig = authedV1(f.port(), "127.0.0.1", f.token());  // K2CI-FIX: parks the server (holdServer)
+    REQUIRE(trig >= 0);
     Ws w(f.port(), f.token());
     liveDevice(f, w);
     int small = 16 * 1024;
     setsockopt(w.fd, SOL_SOCKET, SO_RCVBUF, &small, sizeof small);
+    std::vector<std::string> sent;
+    // K2CI-FIX: each pair is published while the server thread is parked, so both pieces are in one turn's batch
+    // (before, a slow box could take a turn between them: the easier case). And each phase waits on progress, not
+    // 5 s of wall time: GitHub's runner drained 786 KB in more than 5.3 s (seq 3 late, w never dropped), and a
+    // phase 2 started on an undrained queue drops w by the per-socket bound, not by the rule under test
+    const auto pair = [&](int a, std::size_t kb) {
+      holdServer(f, trig);
+      for (int k = a; k < a + 2; ++k) {
+        sent.push_back(patch(k, kb));
+        REQUIRE(f.server.publishV2(sent.back()));
+      }
+      f.hold = false;
+      std::this_thread::sleep_for(std::chrono::milliseconds(300));  // the phone reads late: the queue fills
+      const std::int64_t t0 = msNow();
+      const std::size_t got0 = w.got;
+      const bool last = !w.waitForProgress("\"t\":\"patch\",\"seq\":" + std::to_string(a + 1)).empty();
+      INFO("seq " << a << ".." << a + 1 << ": " << (w.got - got0) << " B in " << (msNow() - t0) << " ms");
+      CHECK_FALSE(w.eof);
+      REQUIRE(last);  // the next pair starts on a drained queue
+    };
     // the control-character save of the review (2 x 393 KB): before, the second piece found the first still queued
     // (> kMaxOut), got no rise, and took the queue past the first piece's cap (786 > 649 KB): dropped
-    const std::int64_t TT0 = msNow();
-    REQUIRE(f.server.publishV2(patch(2, 393)));
-    REQUIRE(f.server.publishV2(patch(3, 393)));
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    CHECK(!w.waitFor("\"t\":\"patch\",\"seq\":3", 5000).empty());
-    if (getenv("K2T")) fprintf(stderr, "K2T phase1 %lld ms\n", (long long)(msNow() - TT0));
-    CHECK_FALSE(w.eof);
+    pair(2, 393);
     // and two pieces near publishMax
-    const std::int64_t TT1 = msNow();
-    REQUIRE(f.server.publishV2(patch(4, 500)));
-    REQUIRE(f.server.publishV2(patch(5, 500)));
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    CHECK(!w.waitFor("\"t\":\"patch\",\"seq\":5", 5000).empty());
-    if (getenv("K2T")) fprintf(stderr, "K2T phase2 %lld ms\n", (long long)(msNow() - TT1));
-    CHECK_FALSE(w.eof);
-    CHECK(w.count("\"t\":\"patch\"") == 4);
+    pair(4, 500);
+    // all four, whole, once each and in order
+    std::vector<std::string> patches;
+    for (const auto &t : w.texts) {
+      if (t.rfind("{\"t\":\"patch\"", 0) == 0) patches.push_back(t);
+    }
+    REQUIRE(patches.size() == sent.size());
+    for (std::size_t k = 0; k < sent.size(); ++k) {
+      INFO("patch " << k << ": " << patches[k].size() << " B, sent " << sent[k].size() << " B");
+      CHECK((patches[k] == sent[k]));
+    }
+    close(trig);
   }
 
   TEST_CASE("K2CI: a phone that missed R2-N3's pieces (400 + 200 KB) gets them in its catch-up on a socket that "
