@@ -27,9 +27,10 @@ const DEVICE_LOCAL = new Set(DEVICE_LOCAL_SETTINGS);
 const lossy = (diffs) => diffs.filter((d) => !d.startsWith('schema:') && !/^settings\.[^:]+: undefined -> /.test(d)
   && !/^deviceSettings: .* -> undefined$/.test(d));
 
-test('fixtures: both 1.x tags and 1.1.1, every scenario, all three forms, each file under 200 KB', () => {
+test('fixtures: the 1.x tags and 1.1.1, every scenario, all three forms, each file under 200 KB', () => {
   const ms = manifests();
-  assert.deepEqual(ms.map((m) => m.ref).sort(), ['v1.0.0', 'v1.1.0', 'v1.1.1']);
+  // MAINMERGE: v1.1.2 (git archive of the tag; its own checks in v112.test.mjs)
+  assert.deepEqual(ms.map((m) => m.ref).sort(), ['v1.0.0', 'v1.1.0', 'v1.1.1', 'v1.1.2']);
   const v11 = ms.find((m) => m.ref === 'v1.1.0');
   assert.deepEqual(Object.keys(v11.scenarios).sort(), ['deleted-factory', 'empty', 'huge', 'pristine', 'rich', 'unicode']);
   // D11: 1.1.1 is the uncommitted v1.1.1-prep worktree (generator --from), on top of v1.1.0
