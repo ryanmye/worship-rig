@@ -14034,3 +14034,70 @@ except N3, which only changes an exception path. PoC `scratch/remote/reserve-fol
 - **Stress** (ASan+UBSan Debug, `taskset -c 0,1` plus one busy loop, `reserve-followups/stress.sh`, final code):
   `hostkit-remote-round7` 0/20 failed, `hostkit-remote-switchon-a` 0/20, `hostkit-remote-reserve2` 0/10 (with
   169.254.77.2 on lo, so the link-local case ran). ctest `-R hostkit` (ASan): 32/32.
+
+## Reserve follow-ups: skeptic fixes (REVIEW-reserve-followups, FIX-FIRST)
+
+Fixes on top of the "Reserve follow-ups" section above, which stays as written; where they differ, this section
+holds. PoC: the skeptic's `poc_skeptic.cpp` rebuilt against the reviewed lane (c68ca0f) and this fix
+(`scratch/remote/reserve-followups/skeptic-rerun/`), and this lane's `poc_reserve.cpp` rows (`matrix2.log`).
+
+- **B-1: the cap of 20 counted the wrong set.** It counted only non-trusted authed sockets. 12 healthy readers
+  (unpaired, never cut) plus 12 sockets that authenticate inside the reserve and so leave it held all 24, and the
+  reserve refuses at 24. With `kMaxPairedPerIp` 8 this took 2 addresses (3 before the lane).
+  - `capTokenSockets` now counts every socket outside the reserve and the overflow: non-trusted authed, unpaired
+    (closing or not), and trusted authed. The total stays within `maxPairedNonTrusted()` = 20.
+  - It still closes only non-trusted authed sockets: the busiest token's oldest, never one with a PANIC queued, else
+    the newcomer. Readers, trusted sockets and PANIC-queued sessions are never the victims.
+  - Cost: Ryan's trusted sockets now take from the 20, so a band phone can be the one that goes when the normal room
+    holds 12 page-load sockets, the band and his devices at once (a 1013 and a reconnect; only while the page loads
+    last). A trusted device still gets in through overflow.
+  - The "Global non-trusted cap" bullet above ("non-trusted authed sockets in all stay within 20") is superseded.
+- **B-2: proven floors let a token holder floor all 4 reserve slots.** A valid auth sent just inside a floor is
+  never struck, it proves the address again, and proven floors had their own cap of 2 and no per-address spacing. So
+  one token, 3 proven addresses (auth at 700 ms) and 16 shielded ones (auth at 230 ms) gave pairing and v1 0/10.
+  - Shields and proven floors now share one cap of `kReserveShieldMax` (2). `kReserveProvenMax` is gone.
+  - When the cap is full, a proven upgrade takes the place of the oldest *unproven* shield. That shield is cleared,
+    not struck, and becomes an ordinary squatter. So squatters without a token still can't keep a proven phone
+    unfloored, and B1's rows hold.
+  - "kReserve - kReserveShieldMax (2) slots always open" holds again, for token holders too.
+  - Correction to the cost claim above ("160 proven addresses a minute"): with late valid auths it was 2–3 addresses
+    and one token. Now a token holder can hold the 2 floors again, the state before this lane: pairing always gets
+    in, and a proven phone whose auth is slow (+150 ms) loses to it (skeptic SLOW P=4 S=24 +150 ms: v1 0/10, as
+    1/10 on c3466ae).
+- **S-1: link-local by socket.** "Some up, non-loopback interface holds 169.254" was too broad: a link-local audio
+  network (Dante, AVB), a Thunderbolt bridge or a USB Ethernet with no DHCP would have reopened 65 k keys to a Wi-Fi
+  attacker. With v2 on, a 169.254 peer is now local only when the accepted socket's own address (`getsockname`) is
+  in 169.254/16, i.e. it dialed one of the Mac's link-local addresses. The getifaddrs scan and its 2 s cache are gone.
+  The QR never offers a 169.254 address.
+- **N-1: Forget all leaves no proof.** The reap proved a closed authed socket's address again after Forget all had
+  cleared the proofs. It now proves only while the socket's token is still valid (`svc_.tokenValid`), which also
+  covers Remove and evictions.
+- Not changed (skeptic N-2 to N-6): the busiest-token tie between a 3-socket phone and an attacker; up to 256 proofs
+  from a /23 or larger; fe80 peers sharing one key (as all real link-local peers already did); E1's 60 s cost after
+  an iOS suspend or a 1008 before auth. NAT note above: one fe80 key is the same class.
+- **ctests** (each fails on c68ca0f's server, `without-fix-2.log`):
+  - `hostkit-remote-switchon-a` "reserve skeptic B-1": 12 readers at 64 KB/s, 12 sockets on 4 tokens from 2
+    addresses. Before: 12 open, pairing 0/6, band PANIC reconnect 0/6. "re-check 2: 8 tokens" now expects 19 non-trusted
+    beside the trusted phone's socket (before: 20).
+  - `hostkit-remote-round7` "reserve skeptic B-2": the skeptic's SLOW with P=3, S=16, 8 tries. Before: 2/8 and 2/8.
+  - `hostkit-remote-reserve2` "link-local" reworked: a 127.0.0.1-bound v2 server refuses 169.254.77.2, a v1 one answers,
+    and a server bound to 169.254.77.2 answers it (before: refused). Skipped without 169.254.77.2 on lo.
+  - `hostkit-remote-reserve2` "reserve skeptic N-1" (fake clock): after Forget all the address's next reserve upgrade
+    gets a shield, not a proven floor (before: still floored at 300 ms).
+- **PoC** (single runs, ASan), the skeptic's cases, c68ca0f → this fix (c3466ae from the review in brackets):
+
+  | case | c68ca0f | fix |
+  |---|---|---|
+  | FILL, 2 addresses: open / pairing / v1 | 12 / 0/8 / 0/8 | 8 / 8/8 / 8/8 |
+  | FILL, 3 addresses (c3466ae: 12 / 0/8 / 0/8) | 12 / 0/8 / 0/8 | 8 / 8/8 / 8/8 |
+  | SLOW P=2 S=12: pairing / v1 | 5/10 / 5/10 | 10/10 / 10/10 |
+  | SLOW P=3 S=16 | 0/10 / 0/10 | 10/10 / 10/10 |
+  | SLOW P=4 S=24 | 0/10 / 0/10 | 10/10 / 10/10 |
+  | SLOW P=4 S=24, phone auth +150 ms (c3466ae: 10/10 / 1/10) | 2/10 / 2/10 | 10/10 / 0/10 |
+
+  This lane's rows on the fix: B1 32 and 64 addresses, paced and unpaced, with and without a +300 ms auth from a
+  proven phone: 10/10 / 10/10 / 10/10 in every row; round-7 mix +150 ms 30/30 (paired from .7: 30/30), +300 ms 2 s
+  spacing 15/15, +500 ms proven 15/15; EVADE 32 / 64: 9/10, 8/10 (unproven); 8 tokens over 6 addresses: 20, pairing
+  10/10; NAT: 5 of 5. No change from the section above.
+- **Stress** (ASan+UBSan Debug, `taskset -c 0,1` plus one busy loop, `stress2.log`): `hostkit-remote-round7` 0/20
+  failed, `hostkit-remote-switchon-a` 0/20, `hostkit-remote-reserve2` 0/20 (with 169.254.77.2 on lo).
