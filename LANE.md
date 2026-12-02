@@ -19,3 +19,14 @@ Goal: v2-native contains main, so release day is a fast-forward push of a gated 
 
 ## Next
 Hand back; skeptic review of the lane.
+
+## Skeptic (mainmerge-skeptic, 2026-12-02)
+- [ ] 1 ancestry + content (diff vs v2-native, reset auto-merges, conflicts, main commits, 1.1.1 writer side vs D11)
+- [ ] 2 rig.v1.1x case
+- [ ] 3 v1.1.2 fixtures regenerate + mutation of v112 tests
+- [ ] 4 D9 "past the cap" failure
+- [ ] 5 release paths, package.json 1.1.2 vs native 2.0.0 readers
+- [ ] 6 engine comment / BACKLOG
+- [ ] 7 gates
+- [ ] report native/docs/reviews/mainmerge-skeptic.md
+Findings: (as found)
