@@ -2292,8 +2292,8 @@ final class RigSelfTestRunner {
             let first: String = mismatches.first ?? ""
             let urlsOK: Bool = urls.count >= 40 && accepted >= 7 && stricter.count == 5 && mismatches.isEmpty
             var urlsDetail = "\(urls.count) vectors, \(accepted) accepted by the page, "
-            urlsDetail += "\(swiftRefuse.count + swiftAccept.count) Swift-only, \(mismatches.count) disagree "
-            urlsDetail += mismatches.isEmpty ? "" : "(first: \(first)) "
+            urlsDetail += "\(swiftRefuse.count + swiftAccept.count) Swift-only, \(mismatches.count) disagree"
+            urlsDetail += mismatches.isEmpty ? "" : " (first: \(first))"
             urlsDetail += "; page hrefs of the stricter cases \(stricterJS) (WebKit \(webkit))"
             report.check("update-urls", urlsOK, urlsDetail)
 
