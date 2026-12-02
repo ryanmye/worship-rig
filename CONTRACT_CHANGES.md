@@ -14713,3 +14713,31 @@ each with a ctest that failed on the builder's tip `3055980b`. Full remote only;
   other device keeps its 8, newcomers refused), and Make control during auth (4 timings: always within 3).
 - Docs: REMOTE-FULL out-queue row and §4.10's N-9 line; `nits-triage.md` / BACKLOG S-A corrected (the chart history
   counts: ~270–400 all-Chinese charts, not 450–1 300).
+
+## UPDURL: encoded ^ | [ ] in the update URL check
+
+- **Symptom:** the native self-test's required `update-urls` failed on Ryan's Mac (macOS 26.4, Safari 26 WebKit) with
+  "accepted the stricter case …/releases/a%5Eb". CI `mac-check` (macOS 15.8.2, WebKit 20621.3.11.11.3) was green.
+- **Cause:** WebKit now percent-encodes `^` in non-opaque URL paths (Safari 26 release notes, "Fixed percent-encoding
+  `^` in non-opaque URL paths" (146233526); WebKit bug 289083 / 291614@main; whatwg/url PR #846, issue #607). The
+  probe hands Swift the page's `new URL(u).href`, so the stricter case `…/a^b` (n9-skeptic N4) arrived as
+  `…/a%5Eb`. `RigUpdate.safeOpenUrl` refused a raw `^` (`allowedInURL`) but `plainSegment` decoded `%5E` and
+  accepted it. Not a security problem (the prefix is fixed and the segment is still a plain name), but N4's
+  "Swift refuses `| ^ [ ]`" no longer held.
+- **Fix (refuse-more only):** `plainSegment` also refuses the decoded bytes `|` 0x7c, `^` 0x5e, `[` 0x5b, `]` 0x5d.
+  Every URL refused before is still refused; the only newly refused ones contain `%7C %5E %5B %5D` (either case), and
+  no GitHub release URL has them. Same verdict on both WebKits for every probe vector.
+- **Self-test:** `update-urls` (id and required unchanged) adds 17 Swift-only vectors that need no page or WebKit:
+  11 refused (`/a^b`, `/a%5Eb`, `/a%5eb`, `/a|b`, `/a%7Cb`, `/a%7cb`, `/[x]`, `/a%5Bb`, `/a%5Db`, `/tag/v1%5E`,
+  `/download/%5B1%5D/x.dmg`) and 6 accepted unchanged (the releases page, `/`, `/tag/v2.0.1`, `/tag/caf%C3%A9`,
+  `/tag/v2.0.1+build.5`, the arm64 .dmg). Its detail now prints the page's hrefs of the 5 stricter cases and the
+  host WebKit `CFBundleVersion`, so the next WebKit change in URL serialisation shows in the log.
+- **Failing first:** by reading (no Swift toolchain on the cloud box): on the base, `safeOpenUrl(R + "/a%5Eb")`
+  passes `allowedInURL` (`%`, letters, digits), the prefix, and `plainSegment` (decoded `a^b`: valid UTF-8, not
+  `.`/`..`, no `/ \` or control byte), so it returns the input; 8 of the 11 refuse vectors (every encoded one) do
+  the same. With the fix each is refused at the new 0x7c/0x5e/0x5b/0x5d test. The 3 raw ones were already refused.
+  These vectors don't depend on WebKit, so CI `mac-check` on macOS 15 fails `update-urls` on the base and passes on
+  the fix; not run here (no push from the lane).
+- **JS:** unchanged. `update-check.js` and `native-shell/70-update.js` make no `| ^ [ ]` promise (the page copy is
+  1.x's and intentionally looser; Swift is the gate). `node --test test/unit/native-shell/update.test.mjs
+  test/unit/shell/update-check.test.mjs`: 40 / 40.
