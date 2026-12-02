@@ -293,6 +293,99 @@ const feedSongs = (songs) => {
 const FEED_HIDDEN_RE = new RegExp(`^songs\\.[^.]+\\.(?:${FEED_HIDDEN_SONG_FIELDS.join('|')})(?:\\.|$)`);
 
 /**
+ * NITS R2-N3: the largest patch the native server relays (remote_v2.h `V2Limits::publishMax`, UTF-8 bytes; a test
+ * reads the header). A bigger one is refused, and every client then sees a seq gap and asks for a whole snapshot.
+ */
+export const PATCH_MAX_BYTES = 512 * 1024;
+/** Room for a split patch's entries: the frame's head (`{"t":"patch","seq":…,"by":…,"cause":…}`) stays under 1 KB. */
+const PATCH_ROOM = PATCH_MAX_BYTES - 1024;
+/**
+ * The UTF-8 length of a string (what the server counts), without encoding it.
+ * @param {string} s
+ * @returns {number}
+ */
+export function utf8Bytes(s) {
+  let n = s.length;
+  for (let i = 0; i < s.length; i += 1) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) continue;
+    if (c < 0x800) n += 1;
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) { // a surrogate pair: 4 bytes for its 2 units
+      n += 2;
+      i += 1;
+    } else n += 2;
+  }
+  return n;
+}
+const HISTORY_PATH_RE = /^songs\.[^.]+\.chartHistory$/;
+const SONG_PATH_RE = /^songs\.[^.]+$/;
+/**
+ * NITS R2-N3: one feed write as the units it can go out in. A unit over `room` is broken up where the page can apply
+ * the pieces as ordinary writes: a whole song without its chart history, then that history; a chart history as its
+ * first versions that fit (`pos` kept in range), then each further version by index (`…chartHistory.list.<i>`), then
+ * its `pos`. Every step in between leaves the page a valid history (a prefix of the list).
+ * @param {string} path
+ * @param {*} value
+ * @param {number} room
+ * @returns {Array<{path:string, value:*, size:number}>}
+ */
+function feedUnits(path, value, room) {
+  const sizeOf = (p, v) => utf8Bytes(JSON.stringify([p, v])) + 1;
+  const size = sizeOf(path, value);
+  if (size <= room) return [{ path, value, size }];
+  if (SONG_PATH_RE.test(path) && isObj(value) && isObj(value.chartHistory)) {
+    const { chartHistory, ...song } = value;
+    return [...feedUnits(path, song, room), ...feedUnits(`${path}.chartHistory`, chartHistory, room)];
+  }
+  if (HISTORY_PATH_RE.test(path) && isObj(value) && Array.isArray(value.list) && value.list.length > 1) {
+    const { list } = value;
+    let k = list.length - 1;
+    const headOf = (n) => ({ ...value, pos: Math.min(Number.isInteger(value.pos) ? value.pos : 0, n - 1),
+      list: list.slice(0, n) });
+    while (k > 1 && sizeOf(path, headOf(k)) > room) k -= 1;
+    const head = headOf(k);
+    const out = [{ path, value: head, size: sizeOf(path, head) }];
+    for (let i = k; i < list.length; i += 1) out.push({ path: `${path}.list.${i}`, value: list[i], size: 0 });
+    if (head.pos !== value.pos && value.pos !== undefined) out.push({ path: `${path}.pos`, value: value.pos, size: 0 });
+    for (const u of out) if (!u.size) u.size = sizeOf(u.path, u.value);
+    return out;
+  }
+  return [{ path, value, size }];
+}
+/**
+ * NITS R2-N3: a patch's writes as several patches, each under `room` UTF-8 bytes of entries, in order (dels first;
+ * the paths of one patch never nest, so the order between them doesn't matter). A chart save of a 64 K-character CJK
+ * chart published 590 KB (the chart and its whole history), over the server's 512 KB, so every client fell back to a
+ * whole snapshot. The pieces are plain `set` / `del` entries, so pages from before this change apply them as they
+ * are. null = some piece is still too big on its own (the patch goes out whole, and the snapshot fallback stays).
+ * @param {Array<[string, *]>} set
+ * @param {string[]} del
+ * @param {number} [room]
+ * @returns {Array<{set:Array<[string, *]>, del:string[]}>|null}
+ */
+export function splitPatch(set, del, room = PATCH_ROOM) {
+  const units = [
+    ...del.map((p) => ({ del: true, path: p, size: utf8Bytes(JSON.stringify(p)) + 1 })),
+    ...set.flatMap(([p, v]) => feedUnits(p, v, room)),
+  ];
+  if (units.some((u) => u.size > room)) return null;
+  const parts = [];
+  let cur = null;
+  let used = 0;
+  for (const u of units) {
+    if (!cur || used + u.size > room) {
+      cur = { set: [], del: [] };
+      parts.push(cur);
+      used = 0;
+    }
+    if (u.del) cur.del.push(u.path);
+    else cur.set.push([u.path, u.value]);
+    used += u.size;
+  }
+  return parts;
+}
+
+/**
  * @param {object} o
  * @param {object} o.store the Mac's real store
  * @param {object} o.controller the Mac's real controller
@@ -364,11 +457,24 @@ export function createRemoteHost(o) {
       else if (/^songs\.[^.]+$/.test(p)) set.push([p, feedSong(v)]);
       else set.push([p, v]);
     }
-    seq += 1;
     lastPatchAt = now();
-    const msg = { t: 'patch', seq, by: tag.by, cause: tag.cause, set, del };
-    publish(feedFrame(msg));
-    return msg;
+    const msg = { t: 'patch', seq: seq + 1, by: tag.by, cause: tag.cause, set, del };
+    const frame = feedFrame(msg);
+    // R2-N3: a patch over the server's limit goes out as several in a row (each its own seq), not refused whole
+    const parts = frame.length * 3 > PATCH_MAX_BYTES && utf8Bytes(frame) > PATCH_MAX_BYTES ? splitPatch(set, del)
+      : null;
+    if (!parts || parts.length < 2) {
+      seq += 1;
+      publish(frame);
+      return msg;
+    }
+    let last = null;
+    for (const part of parts) {
+      seq += 1;
+      last = { t: 'patch', seq, by: tag.by, cause: tag.cause, ...part };
+      publish(feedFrame(last));
+    }
+    return last;
   }
   function schedulePatches() {
     if (patchTimer !== null || disposed) return;
