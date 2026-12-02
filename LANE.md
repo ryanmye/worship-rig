@@ -10,11 +10,11 @@ build dirs inside the worktree, ccache; never push; no git stash.
 
 ## Steps
 
-- [ ] 1. LANE.md + read-through
-- [ ] 2. Problem 1 fix (core stage builds `core/all`) + static test
-- [ ] 3. Problem 2 fix (EXPORT_PATHS + server.js, full set from the ctest suite's import graph) + test
-- [ ] 4. Problem 4 fix (version stamp follows --rev) + test
-- [ ] 5. Problem 3 fix (test_core3 heaviness check scaled to the box's own bound)
+- [x] 1. LANE.md + read-through
+- [x] 2. Problem 1 fix (core stage builds `core/all`) + static test
+- [x] 3. Problem 2 fix (EXPORT_PATHS + server.js, full set from the ctest suite's import graph) + test
+- [x] 4. Problem 4 fix (version stamp follows --rev) + test
+- [x] 5. Problem 3 fix (test_core3 heaviness check scaled to the box's own bound)
 - [ ] 6. Gate 2: Apple clang Release, llvm@20 -Werror (26.5 SDK), Apple clang ASan+UBSan: full build + ctest
 - [ ] 7. Gate 1: `check.sh --quick --rev HEAD`
 - [ ] 8. Gate 3: fixtures check; final report here
@@ -23,4 +23,8 @@ Next step: the first unchecked one.
 
 ## Findings
 
-(filled in as the lane goes)
+- Failing-first: test/unit/mac-check/check-sh.test.mjs failed 3 of 4 at be3e3272 (before the fix), 4/4 after 9b1f3d95.
+- core3 on the M4 (Apple clang Release, idle): 16 organs 169-174 ms from release to reply (172-179 ms from the
+  prepare: the old `> 200` fails every time here, not under load); bound 50 ms; idle gap 37-39 ms.
+  Mutation: heavySong(0, 4) -> new check 17 > 50 FAILS; heavySong(0, 8) -> 45 > 50 FAILS; 16 -> ~130 > 50 passes.
+- Gate 2 Release (Apple clang 21, Xcode 27.2): full build, ctest 110/110 pass + 13 golden.* skipped (of 123).
