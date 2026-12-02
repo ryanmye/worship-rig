@@ -98,6 +98,29 @@ test('remove never follows a link (the link goes, its target stays); the home it
   P.remove(path.join(S.home, 'missing')); // forced: missing is fine
 });
 
+test('n6b-skeptic S1/S4: no audio comes back through the home; a hard link is never written through', () => {
+  // convert library audio into the home, link it to <home>/<x>/manifest.json, read it: refused (not JSON)
+  fs.mkdirSync(path.join(S.home, 'laundry'), { recursive: true });
+  fs.writeFileSync(path.join(S.home, 'laundry', 'a.m4a'), Buffer.from([0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70]));
+  P.link(path.join(S.home, 'laundry', 'a.m4a'), path.join(S.home, 'laundry', 'manifest.json'));
+  assert.throws(() => P.read(path.join(S.home, 'laundry', 'manifest.json')), (e) => e.code === 'EINVAL');
+  P.write(path.join(S.home, 'laundry', 'manifest.json.tmp'), '{"instruments":[]}');
+  P.rename(path.join(S.home, 'laundry', 'manifest.json.tmp'), path.join(S.home, 'laundry', 'manifest.json'));
+  assert.equal(String(P.read(path.join(S.home, 'laundry', 'manifest.json'))), '{"instruments":[]}');
+  // a convert job's output must carry its format's extension
+  const job = { src: path.join(T, 'lib', 'inst', 'x.wav'), dst: path.join(S.home, 'laundry', 'manifest.json'),
+    format: 'm4a' };
+  assert.throws(() => P.checkConvert(job, S.home), (e) => e.code === 'ESCOPE');
+  P.checkConvert({ ...job, dst: path.join(S.home, 'laundry', 'ok.m4a') }, S.home);
+  // a hard link in the home to a file elsewhere: never truncated or written through
+  fs.writeFileSync(path.join(T, 'outside', 'hard.txt'), 'keep');
+  fs.linkSync(path.join(T, 'outside', 'hard.txt'), path.join(S.home, 'laundry', 'hard.txt'));
+  assert.throws(() => P.write(path.join(S.home, 'laundry', 'hard.txt'), 'x'), (e) => e.code === 'ESCOPE');
+  assert.equal(fs.readFileSync(path.join(T, 'outside', 'hard.txt'), 'utf8'), 'keep');
+  P.remove(path.join(S.home, 'laundry'));
+  fs.rmSync(path.join(T, 'outside', 'hard.txt'));
+});
+
 test('reads: library links are followed (1.x); audio never; the cache only at its own path; the size cap', () => {
   assert.equal(String(P.read(path.join(T, 'lib', 'inst', 'linked.exs'))), 'secret');
   fs.writeFileSync(path.join(T, 'lib', 'inst', 'a.wav'), 'RIFF');

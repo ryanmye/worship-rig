@@ -77,10 +77,15 @@ final class RigSelfTestImporter {
     /// AAC LC's encoder delay (priming), the "within the codec's priming" bound.
     static let priming = 2112
 
-    init(host: RigHost, report: RigSelfTestReport, tempRoot: URL) {
+    /// When the import probe must have answered (n6b-skeptic T1: an importer that hangs fails its own checks
+    /// instead of running the whole self-test into its 60 s budget, which would hide every other result).
+    private let deadline: Date
+
+    init(host: RigHost, report: RigSelfTestReport, tempRoot: URL, deadline: Date = .distantFuture) {
         self.host = host
         self.report = report
         tmp = tempRoot
+        self.deadline = deadline
     }
 
     private func ms(since t: Date) -> Double { (Date().timeIntervalSince(t) * 10000).rounded() / 10 }
@@ -184,6 +189,10 @@ final class RigSelfTestImporter {
             try Data("keep".utf8).write(to: outside.appendingPathComponent("keep.txt"))
             try fm.createSymbolicLink(atPath: home + "/escape-link", withDestinationPath: outside.path)
             try fm.createSymbolicLink(atPath: home + "/tree/sub/out", withDestinationPath: outside.path)
+            // n6b-skeptic S1 / S4: a hard link to an outside file, and a non-JSON file named manifest.json
+            try fm.createDirectory(atPath: home + "/hard", withIntermediateDirectories: true)
+            try fm.linkItem(atPath: outside.appendingPathComponent("keep.txt").path, toPath: home + "/hard/keep.txt")
+            try Data([0x52, 0x49, 0x46, 0x46]).write(to: URL(fileURLWithPath: home + "/hard/manifest.json"))
         } catch {
             return report.check("importer-escape", false, ms: ms(since: t), "setup failed: \(error)")
         }
@@ -194,21 +203,25 @@ final class RigSelfTestImporter {
         expect("list /", "ESCOPE") { _ = try fs.list("/") }
         expect("remove the home", "ESCOPE") { try fs.remove(home) }
         expect("a dot-dot path", "ESCOPE") { try fs.write(home + "/../x.txt", Data()) }
+        expect("write through a hard link", "ESCOPE") { try fs.write(home + "/hard/keep.txt", Data("x".utf8)) }
+        expect("read a manifest that is not JSON", "EINVAL") { _ = try fs.read(home + "/hard/manifest.json") }
         do {
             try fs.remove(home + "/tree")
             try fs.remove(home + "/escape-link")
+            try fs.remove(home + "/hard")
         } catch {
             notes.append("remove failed: \(error)")
             ok = false
         }
-        let kept = fm.fileExists(atPath: outside.appendingPathComponent("keep.txt").path)
+        let keepData = try? Data(contentsOf: outside.appendingPathComponent("keep.txt"))
+        let kept = keepData == Data("keep".utf8)
         let gone = !fm.fileExists(atPath: home + "/tree") && (try? fm.destinationOfSymbolicLink(atPath: home
             + "/escape-link")) == nil
         let leaked = fm.fileExists(atPath: outside.appendingPathComponent("x.txt").path)
             || fm.fileExists(atPath: outside.appendingPathComponent("sub").path)
         if !kept || !gone || leaked { ok = false }
         let refusals = notes.isEmpty ? "as expected" : notes.joined(separator: ", ")
-        report.check("importer-escape", ok, ms: ms(since: t), "7 refusals \(refusals); remove: link target kept "
+        report.check("importer-escape", ok, ms: ms(since: t), "9 refusals \(refusals); remove: link target kept "
             + "\(kept), tree and link gone \(gone); nothing written outside \(!leaked)")
     }
 
@@ -293,7 +306,9 @@ final class RigSelfTestImporter {
     const progress = [];
     const off = rig.onGarageBandProgress((s) => { if (progress.length < 200) progress.push(s.state); });
     const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
-    const scan = await rig.garageBandScan({ reindex: true });
+    // n6b-skeptic T1: the scan (which first starts the importer page) is bounded by the same timeout
+    const scan = await Promise.race([rig.garageBandScan({ reindex: true }),
+      sleep(timeoutMs).then(() => ({ error: 'probe-timeout' }))]);
     const list = (scan && scan.instruments) || [];
     const it = list.find((x) => x.name === name) || null;
     const out = { scanOk: !!(scan && scan.ok), scanError: (scan && scan.error) || null, count: list.length,
@@ -335,7 +350,10 @@ final class RigSelfTestImporter {
             return done()
         }
         section["libraryMs"] = ms(since: t)
-        pageJS(Self.importProbe, ["name": Self.instrument, "timeoutMs": 15000]) { [self] d, err in
+        let left = deadline.timeIntervalSinceNow * 1000
+        let timeoutMs = max(2000, min(15000, left.isFinite ? left : 15000))
+        section["probeTimeoutMs"] = timeoutMs
+        pageJS(Self.importProbe, ["name": Self.instrument, "timeoutMs": timeoutMs]) { [self] d, err in
             let probe: [String: Any] = d ?? ["error": err ?? "?"]
             section["probe"] = probe
             let final = d?["final"] as? [String: Any]
@@ -358,7 +376,7 @@ final class RigSelfTestImporter {
                 + outsideText
             guard scanOk && importOk && files.ok else {
                 report.check("importer", false, ms: ms(since: t), detail0)
-                report.check("importer-cuts", false, ms: 0, "not run: the import did not finish")
+                report.check("importer-cuts", false, required: false, ms: 0, "not run: the import did not finish")
                 return done()
             }
             pageJS(Self.rescanProbe, ["ref": "user:\(id)"]) { [self] r, err2 in
@@ -372,7 +390,9 @@ final class RigSelfTestImporter {
                 let cuts = checkCuts(files.dir)
                 section["cutsMs"] = ms(since: tc)
                 section["cuts"] = cuts.info
-                report.check("importer-cuts", cuts.ok, ms: ms(since: tc), cuts.detail)
+                // n6b-skeptic T2: report-only until CI has measured the AAC lengths and lags (the bounds assume
+                // AVAudioFile's handling of the priming); make it required once two mac-check runs show them
+                report.check("importer-cuts", cuts.ok, required: false, ms: ms(since: tc), cuts.detail)
                 done()
             }
         }
@@ -404,7 +424,9 @@ final class RigSelfTestImporter {
     /// Paths the primitives wrote that are not under the temp root (and its realpath).
     private func writesOutside() -> [String] {
         let roots = [tmp.path, tmp.resolvingSymlinksInPath().path].map { RigImporterScope.normalize($0) }
-        return (host.importer.fs?.writes ?? []).filter { p in !roots.contains { p == $0 || p.hasPrefix($0 + "/") } }
+        // read on the primitives' own queue (they append to it there)
+        let written = host.importer.fsQueue.sync { host.importer.fs?.writes ?? [] }
+        return written.filter { p in !roots.contains { p == $0 || p.hasPrefix($0 + "/") } }
     }
 
     // MARK: importer-cuts

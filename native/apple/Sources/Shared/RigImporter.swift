@@ -48,6 +48,8 @@ struct RigImporterScope {
     static let maxPathBytes = 1023
     /// The largest file `read` returns (an .exs, the index cache, a small JSON).
     static let maxReadBytes = 32 * 1024 * 1024
+    /// The largest of the home's two JSON files `read` returns (n6b-skeptic S1: a manifest is tens of KB).
+    static let maxHomeJsonBytes = 4 * 1024 * 1024
     /// tools/exs/core.mjs AUDIO_EXT: what `convert` opens.
     static let audioExt: Set<String> = [".wav", ".wave", ".aif", ".aiff", ".aifc", ".caf", ".m4a", ".mp3", ".sd2"]
 
@@ -259,13 +261,24 @@ final class RigImporterFS {
 
     private static func parent(_ p: String) -> String { (p as NSString).deletingLastPathComponent }
 
+    /// `real` (a realpath) is `realHome` or inside it, by bytes.
+    static func within(_ real: String, _ realHome: String) -> Bool {
+        let a = Array(real.utf8), h = Array(realHome.utf8)
+        return a == h || (a.count > h.count && a.starts(with: h) && a[h.count] == 0x2F)
+    }
+
+    /// Thread-safe (no state): the realpath of `p`'s folder is inside the realpath of `home`. The converter asks it
+    /// again right before its rename (n6b-skeptic S3: a job is checked on fsQueue but runs later on its own queue).
+    static func parentResolvesInside(_ p: String, home: String) -> Bool {
+        guard let rh = Self.realpath(home), let rp = Self.realpath(Self.parent(p)) else { return false }
+        return within(rp, rh)
+    }
+
     /// The realpath of `p`'s folder is the home's realpath or inside it.
     private func parentInHome(_ op: String, _ p: String) throws {
         guard let rh = Self.realpath(scope.home) else { throw RigFsError.posix(op, scope.home) }
         guard let rp = Self.realpath(Self.parent(p)) else { throw RigFsError.posix(op, Self.parent(p)) }
-        let a = Array(rp.utf8), h = Array(rh.utf8)
-        let ok = a == h || (a.count > h.count && a.starts(with: h) && a[h.count] == 0x2F)
-        if !ok {
+        if !Self.within(rp, rh) {
             refusals.append("\(op) \(p) (its folder resolves to \(rp))")
             throw RigFsError.scope(op, [p])
         }
@@ -324,8 +337,9 @@ final class RigImporterFS {
         var st = Darwin.stat()
         guard fstat(fd, &st) == 0 else { throw RigFsError.posix("fstat", p) }
         guard Self.isReg(st) else { throw RigFsError(code: "EISDIR", msg: "EISDIR: not a file, read '\(p)'") }
-        guard Int(st.st_size) <= RigImporterScope.maxReadBytes else {
-            throw RigFsError(code: "EFBIG", msg: "EFBIG: over \(RigImporterScope.maxReadBytes) bytes, read '\(p)'")
+        let cap = kind == .home ? RigImporterScope.maxHomeJsonBytes : RigImporterScope.maxReadBytes
+        guard Int(st.st_size) <= cap else {
+            throw RigFsError(code: "EFBIG", msg: "EFBIG: over \(cap) bytes, read '\(p)'")
         }
         var data = Data(count: Int(st.st_size))
         var got = 0
@@ -342,7 +356,13 @@ final class RigImporterFS {
                 got += r
             }
         }
-        return data.prefix(got).base64EncodedString()
+        let bytes = data.prefix(got)
+        // n6b-skeptic S1: the home's two reads return JSON only. Otherwise a page could convert library audio into
+        // the home (convert), hard-link or rename it to <home>/<x>/manifest.json and read the audio back.
+        if kind == .home, (try? JSONSerialization.jsonObject(with: bytes)) == nil {
+            throw RigFsError(code: "EINVAL", msg: "EINVAL: not JSON, read '\(p)'")
+        }
+        return bytes.base64EncodedString()
     }
 
     func realpath(_ p: String) throws -> String {
@@ -394,9 +414,18 @@ final class RigImporterFS {
         let kind = try check("write", [p])
         if kind == .cache { try parentIsCacheDir("write", p) } else { try parentInHome("write", p) }
         noteWrite(p)
-        let fd = Darwin.open(p, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0o644)
+        // n6b-skeptic S4: no O_TRUNC before the check: a file in the home that is a hard link to another file (made
+        // by someone else) is never truncated or written through; the core only writes files it just made
+        let fd = Darwin.open(p, O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o644)
         guard fd >= 0 else { throw RigFsError.posix("open", p) }
         defer { close(fd) }
+        var st = Darwin.stat()
+        guard fstat(fd, &st) == 0 else { throw RigFsError.posix("fstat", p) }
+        guard Self.isReg(st), st.st_nlink <= 1 else {
+            refusals.append("write \(p) (not a single-link file)")
+            throw RigFsError.scope("write", [p])
+        }
+        guard ftruncate(fd, 0) == 0 else { throw RigFsError.posix("ftruncate", p) }
         try data.withUnsafeBytes { raw in
             guard let base = raw.baseAddress else { return }
             var off = 0
@@ -519,6 +548,11 @@ final class RigImporterFS {
     /// A convert job's paths: an audio file under the roots into the home (the folder's realpath inside it).
     func checkConvert(_ job: RigConvertJob, tmpDir: String) throws {
         _ = try check("convert", [job.src, job.dst, tmpDir])
+        // n6b-skeptic S1: the output is named for what it holds (the core's _src/<hash>.<format>, .probe-<pid>.<format>)
+        guard job.dst.lowercased().hasSuffix("." + job.format) else {
+            refusals.append("convert \(job.dst) (not .\(job.format))")
+            throw RigFsError.scope("convert", [job.dst])
+        }
         try parentInHome("convert", job.dst)
         noteWrite(job.dst)
     }
@@ -544,6 +578,8 @@ final class RigImporter: NSObject, RigShellFeature {
     private var readyTimer: DispatchWorkItem?
     private var idleTimer: DispatchWorkItem?
     private var inFlight = 0
+    /// n6b-skeptic S2: bumped by dropPage, so a convert checked on fsQueue for a page that is gone never starts.
+    private var generation = 0
     /// The last snapshot's state ('importing' while a run goes on).
     private(set) var lastState: String?
     /// The scope of the current page (made when it asks for `config`).
@@ -658,6 +694,7 @@ final class RigImporter: NSObject, RigShellFeature {
 
     /// The page is gone (or dropped): every job stops; a run that was going on ends on the main page.
     func dropPage(reason: String) {
+        generation += 1
         readyTimer?.cancel()
         idleTimer?.cancel()
         converter.cancelAll()
@@ -747,6 +784,8 @@ final class RigImporter: NSObject, RigShellFeature {
                   let job = RigConvertJob(jd), let tmp = body["tmpDir"] as? String else {
                 return fail(RigFsError(code: "EINVAL", msg: "convert: bad job"))
             }
+            let gen = generation
+            let home = fs.scope.home
             fsQueue.async { [weak self] in
                 do {
                     try fs.checkConvert(job, tmpDir: tmp)
@@ -756,8 +795,11 @@ final class RigImporter: NSObject, RigShellFeature {
                     return DispatchQueue.main.async { fail(RigFsError(code: "EIO", msg: "\(error)")) }
                 }
                 DispatchQueue.main.async {
-                    guard let self else { return ok(["ok": false, "msg": "importer gone"] as [String: Any]) }
-                    self.converter.submit(id: id, job: job) { ok($0) }
+                    guard let self, self.generation == gen else {
+                        return ok(["ok": false, "msg": "cancelled", "cancelled": true] as [String: Any])
+                    }
+                    self.converter.submit(id: id, job: job,
+                                          verify: { RigImporterFS.parentResolvesInside($0, home: home) }) { ok($0) }
                 }
             }
             return

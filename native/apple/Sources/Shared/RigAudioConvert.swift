@@ -41,18 +41,31 @@ struct RigConvertJob {
         self.src = src
         self.dst = dst
         self.format = format
-        bitrate = (d["bitrate"] as? NSNumber)?.intValue ?? 192_000
-        if bitrate <= 0 { bitrate = 192_000 }
-        rate = (d["rate"] as? NSNumber)?.doubleValue ?? 0
-        segments = ((d["segments"] as? [[String: Any]]) ?? []).map { s in
+        // n6b-skeptic S5: every number comes from a page, so each is bounded before an Int / UInt32 conversion
+        // (Int(1e300) and UInt32(1 << 40) trap and would take the app, and its audio, down)
+        let num = { (k: String) -> Double? in
+            guard let v = (d[k] as? NSNumber)?.doubleValue, v.isFinite else { return nil }
+            return v
+        }
+        let br = num("bitrate") ?? 192_000
+        bitrate = br >= 8_000 && br <= 512_000 ? Int(br) : 192_000
+        let r = num("rate") ?? 0
+        rate = r >= 8_000 && r <= 384_000 ? r : 0
+        // frame numbers, rounded and held to ±2^50 (renderJob's clamp to the file comes later; a negative one ends at
+        // 0 or at its start either way, so .rounded() and Math.round agree on every result)
+        let lim = Double(1 << 50)
+        let frame = { (v: Double) -> Int in Int(max(-lim, min(lim, v.rounded()))) }
+        let segs = (d["segments"] as? [[String: Any]]) ?? []
+        segments = segs.prefix(64).map { s -> (start: Int, end: Int?) in
             let a = (s["start"] as? NSNumber)?.doubleValue ?? 0
             let b = (s["end"] as? NSNumber)?.doubleValue
-            return (Int(a.rounded()), b.map { Int($0.rounded()) })
+            return (start: frame(a.isFinite ? a : 0), end: b.flatMap { $0.isFinite ? frame($0) : nil })
         }
-        gainDb = (d["gainDb"] as? NSNumber)?.doubleValue ?? 0
-        fadeOutSec = (d["fadeOutSec"] as? NSNumber)?.doubleValue ?? 0
-        totalSec = (d["totalSec"] as? NSNumber)?.doubleValue ?? 0
-        highpassHz = (d["highpassHz"] as? NSNumber)?.doubleValue ?? 0
+        let bounded = { (v: Double?, lim: Double) -> Double in v.map { max(-lim, min(lim, $0)) } ?? 0 }
+        gainDb = bounded(num("gainDb"), 200)
+        fadeOutSec = bounded(num("fadeOutSec"), 1e6)
+        totalSec = bounded(num("totalSec"), 1e6)
+        highpassHz = bounded(num("highpassHz"), 1000)
     }
 }
 
@@ -70,16 +83,33 @@ enum RigConvertMath {
                       a2: (1 - alpha) / a0)
     }
 
-    /// × 10^(round2(dB)/20), or 1 below ffmpegArgs' 0.05 dB threshold.
-    static func gainFactor(_ db: Double) -> Double {
-        guard db != 0, abs(db) >= 0.05 else { return 1 }
-        return pow(10, ((db * 100).rounded() / 100) / 20)
+    /// JavaScript's `Number(x.toFixed(digits))` (0 ≤ digits ≤ 15, |x| < 1e15), exactly: the integer n nearest to
+    /// x × 10^digits computed on the exact product (an exact tie goes away from zero, as toFixed), then n / 10^digits
+    /// (one correctly rounded division = the parse of the decimal string). n6b-skeptic M1: `(x × 100).rounded()`
+    /// rounds the already rounded product and differed from convert-ref.mjs on ~5 % of 0.005 steps (−12.495 dB) and
+    /// by one frame on some fade starts (total − fade = 0.1281715 s).
+    static func jsFixed(_ x: Double, _ digits: Int) -> Double {
+        if x < 0 { return -jsFixed(-x, digits) }
+        let scale = pow(10, Double(digits)) // exact for digits ≤ 22
+        let p = x * scale
+        let residual = (-p).addingProduct(x, scale) // fused: exactly x × scale − p
+        let fl = p.rounded(.down)
+        let frac = p - fl
+        let n = frac > 0.5 ? fl + 1 : frac < 0.5 ? fl : (residual >= 0 ? fl + 1 : fl)
+        return n / scale
     }
 
-    /// afade t=out as ffmpeg derives it from st / d in microseconds (convert-ref.mjs fadeFrames).
+    /// × 10^(round2(dB)/20), or 1 below ffmpegArgs' 0.05 dB threshold (convert-ref.mjs gainFactor).
+    static func gainFactor(_ db: Double) -> Double {
+        guard db != 0, abs(db) >= 0.05 else { return 1 }
+        return pow(10, jsFixed(db, 2) / 20)
+    }
+
+    /// afade t=out as ffmpeg derives it from st / d in microseconds (convert-ref.mjs fadeFrames: Math.round, which
+    /// is .rounded() for these positive values).
     static func fadeFrames(total: Double, fade: Double, rate: Double) -> (start: Int, frames: Int)? {
-        guard fade > 0, total > fade else { return nil }
-        let stUs = ((total - fade) * 1e6).rounded() // toFixed(6) then × 1e6, rounded: the microsecond
+        guard fade > 0, total > fade, total < 1e6, rate > 0, rate <= 1e6 else { return nil }
+        let stUs = (jsFixed(total - fade, 6) * 1e6).rounded() // Number(toFixed(6)) × 1e6, rounded: the microsecond
         let dUs = (fade * 1e6).rounded()
         return (Int((stUs * rate / 1e6).rounded()), Int((dUs * rate / 1e6).rounded()))
     }
@@ -174,15 +204,21 @@ final class RigAudioConvert {
     }()
     /// Running and queued jobs by the page's id (main thread).
     private var flags: [Int: RigConvertFlag] = [:]
+    /// n6b-skeptic S2: ids the page cancelled before their job was submitted (the convert message's scope check was
+    /// still on fsQueue); cleared with cancelAll (a new page numbers its jobs from 1 again).
+    private var cancelledEarly = Set<Int>()
     /// Self-test: every finished job's (dst, answer).
     var onFinished: ((String, [String: Any]) -> Void)?
 
-    /// Queue `job`; `done` gets the answer on the main thread.
-    func submit(id: Int, job: RigConvertJob, done: @escaping ([String: Any]) -> Void) {
+    /// Queue `job`; `done` gets the answer on the main thread. `verify(dst)` is asked on the job's thread right
+    /// before the final rename (the destination's folder still resolves inside the home: n6b-skeptic S3).
+    func submit(id: Int, job: RigConvertJob, verify: @escaping (String) -> Bool = { _ in true },
+                done: @escaping ([String: Any]) -> Void) {
         let flag = RigConvertFlag()
+        if cancelledEarly.remove(id) != nil { flag.set() }
         flags[id] = flag
         queue.addOperation { [weak self] in
-            let r = Self.run(job, cancelled: { flag.isSet })
+            let r = Self.run(job, cancelled: { flag.isSet }, verify: verify)
             DispatchQueue.main.async {
                 self?.flags[id] = nil
                 self?.onFinished?(job.dst, r)
@@ -191,10 +227,19 @@ final class RigAudioConvert {
         }
     }
 
-    func cancel(id: Int) { flags[id]?.set() }
+    func cancel(id: Int) {
+        if let f = flags[id] {
+            f.set()
+        } else if cancelledEarly.count < 10_000 {
+            cancelledEarly.insert(id)
+        }
+    }
 
     /// The importer page went away: every job stops (the core is gone, nobody reads their answers).
-    func cancelAll() { flags.values.forEach { $0.set() } }
+    func cancelAll() {
+        flags.values.forEach { $0.set() }
+        cancelledEarly.removeAll()
+    }
 
     var running: Int { flags.count }
 
@@ -202,7 +247,8 @@ final class RigAudioConvert {
 
     private struct Fail: Error { let msg: String }
 
-    static func run(_ job: RigConvertJob, cancelled: () -> Bool) -> [String: Any] {
+    static func run(_ job: RigConvertJob, cancelled: () -> Bool,
+                    verify: (String) -> Bool = { _ in true }) -> [String: Any] {
         let part = job.dst + ".part"
         if cancelled() { return ["ok": false, "msg": "cancelled", "cancelled": true] }
         do {
@@ -221,6 +267,10 @@ final class RigAudioConvert {
             if cancelled() {
                 unlink(part)
                 return ["ok": false, "msg": "cancelled", "cancelled": true]
+            }
+            if !verify(job.dst) {
+                unlink(part)
+                return ["ok": false, "msg": "the destination folder moved out of My Samples"]
             }
             if Darwin.rename(part, job.dst) != 0 {
                 let e = String(cString: strerror(errno))
@@ -362,7 +412,8 @@ final class RigAudioConvert {
             let m = min(chunk, n - at)
             for i in 0..<m {
                 for c in 0..<channels {
-                    let v = (y[c][at + i] * 32768).rounded()
+                    // half to even, as ffmpeg's s16 output (swresample: lrint(x × 32768), clipped)
+                    let v = (y[c][at + i] * 32768).rounded(.toNearestOrEven)
                     pcm[i * channels + c] = Int16(max(-32768, min(32767, v)))
                 }
             }

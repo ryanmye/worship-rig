@@ -1141,11 +1141,13 @@ final class RigSelfTestRunner {
     private var patchRequests = 0 // rig://app/api/user-patches responses (lane N1: none while there is no pack)
     private var panicsOut = 0 // `play panic` messages the page posted (lane N5: the menu's Panic reached the core)
     private var importerStep: RigSelfTestImporter? // lane N6b, while it runs
+    private var startedAt = Date() // set again in start(): the importer steps' deadline (n6b-skeptic T1)
     private let env = ProcessInfo.processInfo.environment
 
     private func ms(since t: Date) -> Double { Date().timeIntervalSince(t) * 1000 }
 
     func start() {
+        startedAt = Date()
         let budget = Int(RigSelfTest.budget)
         FileHandle.standardError.write(Data("selftest: start (pid \(getpid()), budget \(budget) s)\n".utf8))
         let report = self.report
@@ -3115,7 +3117,9 @@ final class RigSelfTestRunner {
     /// Lane N6b: the importer steps (RigSelfTestImporter.swift), then the end.
     private func stepImporter() {
         guard let tmp = tempRoot else { return stepEnd() }
-        let step = RigSelfTestImporter(host: host, report: report, tempRoot: tmp)
+        // leave 5 s of the budget for the end checks and the report (n6b-skeptic T1)
+        let step = RigSelfTestImporter(host: host, report: report, tempRoot: tmp,
+                                       deadline: startedAt.addingTimeInterval(RigSelfTest.budget - 5))
         importerStep = step
         step.run { [self] in
             importerStep = nil

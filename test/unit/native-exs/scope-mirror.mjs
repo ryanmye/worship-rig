@@ -16,6 +16,8 @@ export const AUDIO_EXT = ['.wav', '.wave', '.aif', '.aiff', '.aifc', '.caf', '.m
 export const MAX_PATH_BYTES = 1023;
 /** RigImporterScope.maxReadBytes: the largest file `read` returns (an .exs, the index cache, a small JSON). */
 export const MAX_READ_BYTES = 32 * 1024 * 1024;
+/** RigImporterScope.maxHomeJsonBytes: the home's two JSON reads (n6b-skeptic S1). */
+export const MAX_HOME_JSON_BYTES = 4 * 1024 * 1024;
 
 /**
  * An absolute, normalized path: '/' or '/a/b' with no '.', '..' or empty component, no trailing '/', no NUL, at most
@@ -177,16 +179,25 @@ export function fsPrimitives(s) {
     if (rp !== fs.realpathSync(path.dirname(s.cache))) refuse(op, [p], 'ESCOPE');
   };
   const typeOf = (d) => (d.isSymbolicLink() ? 'symlink' : d.isDirectory() ? 'dir' : d.isFile() ? 'file' : 'other');
-  const nofollowRead = (p) => {
+  const nofollowRead = (p, cap = MAX_READ_BYTES) => {
     const fd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
     try {
       const st = fs.fstatSync(fd);
       if (!st.isFile()) throw err('EISDIR', `read: ${p} is not a file`);
-      if (st.size > MAX_READ_BYTES) throw err('EFBIG', `read: ${p} is over ${MAX_READ_BYTES} bytes`);
+      if (st.size > cap) throw err('EFBIG', `read: ${p} is over ${cap} bytes`);
       return fs.readFileSync(fd);
     } finally {
       fs.closeSync(fd);
     }
+  };
+  /** n6b-skeptic S1: the home's reads return JSON only (no audio laundered through convert + link / rename). */
+  const jsonOnly = (p, bytes) => {
+    try {
+      JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    } catch {
+      throw err('EINVAL', `read: ${p} is not JSON`);
+    }
+    return bytes;
   };
   /** rm -rf that never follows a link (lstat; a link is unlinked, never descended). */
   const removeTree = (p) => {
@@ -238,7 +249,7 @@ export function fsPrimitives(s) {
       const kind = check('read', p);
       if (kind === 'home') {
         parentInHome('read', p);
-        return nofollowRead(p);
+        return jsonOnly(p, nofollowRead(p, MAX_HOME_JSON_BYTES));
       }
       if (kind === 'cache') {
         parentIsCacheDir('read', p);
@@ -263,8 +274,12 @@ export function fsPrimitives(s) {
       if (kind === 'cache') parentIsCacheDir('write', p);
       else parentInHome('write', p);
       const C = fs.constants;
-      const fd = fs.openSync(p, C.O_WRONLY | C.O_CREAT | C.O_TRUNC | C.O_NOFOLLOW, 0o644);
+      // n6b-skeptic S4: truncate only after the check (a hard link to another file is never written through)
+      const fd = fs.openSync(p, C.O_WRONLY | C.O_CREAT | C.O_NOFOLLOW, 0o644);
       try {
+        const st = fs.fstatSync(fd);
+        if (!st.isFile() || st.nlink > 1) refuse('write', [p], 'ESCOPE');
+        fs.ftruncateSync(fd, 0);
         fs.writeSync(fd, typeof data === 'string' ? Buffer.from(data, 'utf8') : Buffer.from(data));
       } finally {
         fs.closeSync(fd);
@@ -307,6 +322,8 @@ export function fsPrimitives(s) {
     /** The checks of a convert job (the fake converter itself is the caller's). */
     checkConvert(job, tmpDir) {
       check('convert', job.src, job.dst, tmpDir);
+      // n6b-skeptic S1: the output is named for its format (_src/<hash>.<format>, .probe-<pid>.<format>)
+      if (!String(job.dst).toLowerCase().endsWith(`.${job.format}`)) refuse('convert', [job.dst], 'ESCOPE');
       parentInHome('convert', job.dst);
     },
   };
