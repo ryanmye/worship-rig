@@ -489,6 +489,14 @@ Total [E]: N1 2.0 + N0 1.5 + N10 1.0 + N2 2.0 + N3 1.5 + N5 1.5 + N4 1.5 + N8 1.
     by ear; Stop mid-run; the index cache rebuild.
 - **Acceptance:** the same instrument list and sizes as the 1.x dialog on Ryan's Mac; output only in the My Samples
   home; the app keeps playing during an import (no xruns in the stats).
+- **Status (lane-n6b, 2026-12-01): done (steps 2-5), Swift unbuilt until CI mac-check.** CONTRACT_CHANGES "N6b:
+  importer in the native app", docs/garageband-import.md "Importer in the native app (N6b)", MAC_CHECK step 4 item 28,
+  self-test `importer-scope` / `importer-vectors` / `importer-escape` / `importer` / `importer-cuts`. Where it differs
+  from the plan above: the page is `app/exs-host.html` + `app/js/native-exs/` (native-shell may hold only `NN-*.js`,
+  N7's rule), and it runs 1.x's importer-host.js state machine itself (gb-importer.js), so Swift only relays and keeps
+  the primitives; the bundle's module folder is staged (`build/exs`, stage-exs.sh) rather than tools/exs referenced
+  whole; no ffmpeg / mp3 path (always the native AAC m4a); reads follow library symlinks (n6a-skeptic
+  recommendation 3); the polyfill is `80-importer.js`; the index cache is the CLI's file.
 
 ### N7: menu-bar mode and Open at login (3.0 d)
 

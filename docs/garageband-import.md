@@ -31,11 +31,13 @@ same folder (`~/Music/Worship Rig/Samples/`, or the first `RIG_USER_SAMPLES` ent
 › Worship Rig › Samples**), lists them under "My Samples" and picks up new ones with **Settings › Sounds & Samples ›
 Rescan**. At launch and on each Rescan the app writes its own merged list of the packs, with file paths, to
 `~/Library/Application Support/Worship Rig Native/user-samples.json` (the iPad: the app's Application Support); the
-sample files are read in place and never copied. The 2.0 app has no import button yet (NATIVE-GAPS lane N6): convert
-with 1.x's dialog below or the command line, then Rescan in 2.0.
+sample files are read in place and never copied. On the Mac, the 2.0 app has the same **Import from GarageBand /
+Logic…** dialog as 1.x (lane N6b, "Importer in the native app (N6b)" below): the same list, limits, progress, Stop and
+automatic Rescan, but it converts with macOS's own frameworks (AAC .m4a at 48 kHz, 192 kb/s), never with ffmpeg. The
+iPad has no importer (there is no GarageBand library on it): copy packs made on the Mac.
 
-In **Worship Rig 1.x**, **Settings › My Samples › Import from GarageBand / Logic…** does the same as the command line,
-without Terminal:
+In **Worship Rig 1.x** (and the 2.0 Mac app), **Settings › My Samples › Import from GarageBand / Logic…** does the
+same as the command line, without Terminal:
 
 1. It looks through the same places the CLI searches (see "Where it looks") and lists every instrument it finds,
    with its size once converted (the same estimate as `--list`, after the 120 MB thinning) and a note when its sounds
@@ -472,6 +474,74 @@ float32 one drifts ~5e-4 at 10 Hz (ffmpeg's own default precision drifts up to ~
 `ffmpegLsb.highpass`). Resampling to 48 kHz and the encoder come after this and are not covered (the CI self-test
 checks cuts "within the codec's priming").
 
+## Importer in the native app (N6b)
+
+The 2.0 Mac app runs the same core (`tools/exs/core.mjs`) in a page of its own, over Swift primitives. Lane N6b,
+NATIVE-GAPS row 1e and "### N6"; CONTRACT_CHANGES "N6b: importer in the native app".
+
+```
+Settings (settings-import.js, unchanged) ─ window.rig.garageBand* (app/js/native-shell/80-importer.js)
+   └─rigShell─▶ RigImporter.swift ──callAsyncJavaScript──▶ importer page: rig://app/exs-host.html, a HIDDEN WKWebView
+                ◀── progress (≤ 10/s) ──                   (app/js/native-exs: gb-importer.js = importer-host.js +
+                                                            import-worker.mjs; swift-adapter.js; the core and its
+                                                            modules from rig://app/exs/*.mjs)
+                                          importer page ──rigExs──▶ RigImporterPage: list stat read realpath mkdir
+                                                                    write rename remove link freeBytes encoders
+                                                                    convert convertCancel (+ config ready progress log)
+                                          convert ──▶ RigAudioConvert.swift (AVAudioFile decode, maths, AAC / WAV)
+```
+
+- **The page** is made on the first `garageBand*` call in a hidden `WKWebView` with its own WebContent process (as
+  1.x's utilityProcess) and a non-persistent data store, and dropped after 10 minutes with nothing running. Only that
+  view has the `rigExs` handler, and only for its main frame on `rig://app/exs-host.html`; the main window never gets
+  a path or a file primitive (it holds the scan's opaque keys, as 1.x's renderer did). If its process dies mid-run,
+  the run ends `failed` / `worker-exit` (80-importer.js `garageBandGone`), as a dead 1.x worker's.
+- **Modules**: `rig://app/exs/<name>.mjs` serves exactly `core`, `posix-path`, `parser`, `layout`, `mapping`,
+  `buffer-shim` and `sha1` (`RigSchemeHandler.exsModules`), copied into the app as `Resources/exs` by
+  `native/apple/scripts/stage-exs.sh` (build-core.sh; package-release.sh checks it). Nothing else from `tools/` ships.
+- **Configuration from Swift only**: the library roots (`RIG_GB_LIBRARY`, ':'-separated, or the Apple locations of
+  "Where it looks"), the My Samples home (the output; `RigPaths.userSamplesHome`), the allowed output folders (the My
+  Samples roots), the index cache (`~/Library/Caches/worship-rig-exs-index.json`, the CLI's file) and `repoRoot` =
+  the app's `Resources` (so checkOutDir refuses `Resources/app`). The page asks for them (`config`) and never names
+  another.
+- **Scope** (`RigImporterScope`; vectors `tools/exs/scope-vectors.json`, replayed by the JS mirror
+  `test/unit/native-exs/scope-mirror.mjs` and by the self-test step `importer-scope`):
+  - every path must be absolute and normalized: no `.`, `..`, `//`, trailing `/` or NUL (ESCOPE), at most 1023 UTF-8
+    bytes (ENAMETOOLONG). Comparisons are on bytes: a path in another Unicode form or case is refused, never let in;
+  - `list` / `stat`: under a root, the home or the cache file. `read` returns bytes only for `*.exs` under a root
+    (symlinks followed, as 1.x), the cache file, `<home>/.<id>.importing/settings.json` and `<home>/<id>/manifest.json`
+    (EXSID's folder check), at most 32 MB. Audio is never read into a page;
+  - `realpath`: what `stat` may see, ancestors of the home, the app's `Resources` and its ancestors;
+  - `mkdir`: the home (created with its parents) or inside it, or the cache's folder. `write`: strictly inside the
+    home, or the cache file. `remove`, `rename`, `link`: strictly inside the home (never the home itself);
+  - writes, renames, links, removes and the two home reads also need the **parent's realpath inside the home's
+    realpath**, open the last component with `O_NOFOLLOW`, and `remove` deletes a link itself and empties folders by
+    file descriptor (`openat` + `O_NOFOLLOW`, `unlinkat`), so a link planted in My Samples cannot redirect anything;
+  - `convert`: `src` an audio file (AUDIO_EXT) under a root, `dst` strictly inside the home, `tmpDir` in it;
+  - every primitive runs on one serial queue; errors carry Node's codes (ENOENT, EEXIST, … and ESCOPE).
+- **The converter** (`RigAudioConvert.swift`, the core's `native` encoder): decodes only the segments' frames with
+  AVAudioFile at the source rate, applies the "Converter test vectors" maths in double precision (each segment's
+  10 Hz high-pass from a zero state, join, gain, fade), resamples to 48 kHz with AVAudioConverter (mastering
+  quality) when needed, writes AAC (ExtAudioFile, `.m4a`, 192 kb/s; the priming is in the file) or 16-bit WAV to
+  `<dst>.part` and renames it. At most cpus − 2 (1…4) jobs at `.utility` QoS; Stop cancels running jobs between 64k
+  frame chunks.
+- **Settings needs no change**: the members, answers and snapshots are 1.x's (`importer-host.js` ported line for
+  line; `test/unit/native-exs/gb-importer.test.mjs` compares the two). The dialog's "ffmpeg isn't installed" note
+  shows (the native app never uses ffmpeg; its text about "takes longer" is 1.x's afconvert wording).
+- **After an import** Settings rescans (`controller.rescanUserSamples` → `rig.rescanUserSamples`, N2 → the engine's
+  `reloadManifests`); when Settings is not listening, 80-importer.js asks the controller itself (menu id
+  `rescanUserSamples`), once per run.
+- **Tests**: Linux runs the page in Chromium over a fake Swift bridge (`test/unit/native-exs`: the scope rules over
+  node:fs with planted links, a scan identical to the port in Node, an import, Stop reaching the running conversions)
+  and Settings' whole flow over the polyfill and the real page (`test/phase2/native-shell`, lane N6b). The Swift is
+  built and run only by CI's mac-check: self-test steps `importer-scope`, `importer-vectors`, `importer-escape`,
+  `importer` and `importer-cuts` (MAC_CHECK "Self-test"); Ryan's checks with real content are MAC_CHECK step 4
+  item 28.
+- **Differences from 1.x**: AAC m4a instead of mp3 (the bundled library is mp3; WebKit decodes both). The high-pass
+  is the exact maths (1.x's ffmpeg default precision is within ~30 LSB of it, about −60 dB). The index cache is the
+  CLI's file (1.x's app kept its own in its userData folder). A stale scan list after the page was dropped (10 idle
+  minutes) answers "That didn't work. Press Scan again…" where 1.x would still import it.
+
 ## Files
 
 - `tools/import-garageband.mjs`: the CLI (flags, `--list` / `--dump` output, the run loop)
@@ -493,3 +563,7 @@ checks cuts "within the codec's priming").
 - `tools/exs/fixtures/*.json`: synthetic instrument descriptions. The real Apple
   instrument definitions live in `~/Music/Worship Rig/exs-fixtures/` (`RIG_EXS_FIXTURES`), not in the repo
 - `test/unit/exs/*.test.mjs`: node:test suites (`npm run test:unit`)
+- The 2.0 Mac app (N6b): `app/exs-host.html`, `app/js/native-exs/{exs-host,gb-importer,swift-adapter}.js`,
+  `app/js/native-shell/80-importer.js`, `native/apple/Sources/Shared/{RigImporter,RigAudioConvert,
+  RigSelfTestImporter}.swift`, `native/apple/scripts/stage-exs.sh`, `tools/exs/scope-vectors.json`;
+  tests `test/unit/native-exs/*`, `test/unit/native-shell/importer.test.mjs`

@@ -14169,3 +14169,65 @@ of the section above; where they differ, this section holds. PoC: `reserve-follo
   17 closes of the first 8). The skeptic's PoC on the fix (`matrix4.log`): TRUSTCAP 3+8 A 3/3, B 5/8; 3+6 and 4+5
   with redial: the first 8 stay open, and only the 9th is refused again on each redial; SUNDAY T=4/6/8: 0 band phones
   closed; FILL 2 and 3 addresses: 8 held, pairing 8/8, v1 8/8. No change.
+## N6b: importer in the native app (app/exs-host.html, app/js/native-exs/{exs-host,gb-importer,swift-adapter}.js, app/js/native-shell/80-importer.js; native/apple RigImporter.swift, RigAudioConvert.swift, RigSelfTestImporter.swift (new), RigSchemeHandler.swift, RigHost.swift, RigSelfTest.swift, project.yml, scripts/stage-exs.sh (new), build-core.sh, package-release.sh; tools/exs/scope-vectors.json (new); tools/mac/check.sh)
+
+NATIVE-GAPS N6 steps 2-5 (row 1e): Settings › My Samples › "Import from GarageBand / Logic…" in the 2.0 Mac app,
+with 1.x's members and shapes, so settings-import.js runs unchanged. Docs: docs/garageband-import.md "Importer in the
+native app (N6b)". The Electron path (importer-host.js, import-worker.mjs, tools/exs) is unchanged.
+- **Page placement: a hidden, on-demand WKWebView, not the main window.** RigImporter makes it on the first
+  `garageBand*` call (non-persistent data store, `inactiveSchedulingPolicy .none`, its own WebContent process) and
+  drops it after 10 idle minutes. Why: (1) the file primitives exist only on that view's `rigExs` handler, so the main
+  page (which also handles remote phones' chart and notes data) never holds a path or a file primitive, only the
+  scan's opaque keys, as 1.x's renderer; (2) a big library scan (thousands of list / stat round trips, the index JSON)
+  and the core run off the main page's thread, and a crash there ends the run (failed / worker-exit) and leaves the
+  window and the audio alone, as 1.x's utilityProcess. Both handlers keep the RigShellRouter guard (main frame,
+  rig://app); `rigExs` also requires its own view and the path `/exs-host.html`, and the view's navigation delegate
+  loads nothing else. The page lives in `app/exs-host.html` + `app/js/native-exs/` because app/js/native-shell may hold
+  only `NN-*.js` (polyfill.test.mjs, N7's rule).
+- **Main page** (`80-importer.js`, Mac only, member-gated): `garageBandScan({reindex})`, `garageBandImport(keys)`
+  (main.js's bad-request check first), `garageBandCancel`, `garageBandStatus`, `onGarageBandProgress`. Swift → page:
+  `__rigShell.garageBandProgress(json)` (callAsyncJavaScript with the JSON as an argument, never as code) and
+  `__rigShell.garageBandGone(reason)` (the importer page died mid-run: importer-host.js's dead-worker ending; status
+  then answers that snapshot: Swift says `noPage`). Step 5: Settings' autoRescan does the N2 rescan; with no progress
+  listener this file asks the controller (menu id `rescanUserSamples`) once per run.
+- **Importer page**: `gb-importer.js` = importer-host.js's createGarageBandImporter line for line (keys, LIMITS, one
+  operation at a time, ≤ 10 snapshots/s, cancel grace, dead worker) + import-worker.mjs's protocol as an in-page
+  worker over the core; `swift-adapter.js` = the core's adapter over `rigExs` (replies `{v}` / `{e, msg}`; bytes as
+  base64; `tick` is a MessageChannel turn, which hidden-page timer throttling does not delay); `exs-host.js` wires
+  them from Swift's `config` and answers `window.__rigExs.request(m, args)` with a JSON string.
+- **Swift primitives** (`RigImporterScope` + `RigImporterFS`, one serial `.utility` queue): configuration from Swift
+  only (RIG_GB_LIBRARY or the Apple roots, `RigPaths.userSamplesHome`, the My Samples roots as `allowedOut`, the cache
+  `~/Library/Caches/worship-rig-exs-index.json` or the self-test's temp root, `repoRoot` = Bundle Resources).
+  Lexical first (absolute, normalized, no NUL, ≤ 1023 bytes, byte comparisons); then the n6a-skeptic design: library
+  reads follow symlinks (only `*.exs` bytes are returned, ≤ 32 MB), the cache and the home's two JSON reads
+  (`.<id>.importing/settings.json`, `<id>/manifest.json`: EXSID's folderState reads the latter, which the skeptic's
+  list did not have) do not; writes, rename, link and remove need the parent's realpath inside the home's realpath and
+  never follow the last component (`O_NOFOLLOW`, `linkat` flag 0, remove by fd with `openat` / `unlinkat`); the home
+  itself is never removed or renamed. `convert` takes an audio file under a root into the home. Errors use Node codes
+  + ESCOPE. Vectors: `tools/exs/scope-vectors.json` (95 cases, 4 root lists), hand-written; the JS mirror
+  (`test/unit/native-exs/scope-mirror.mjs`) and the self-test both replay them.
+- **Converter** (`RigAudioConvert.swift`, encoder `native`): AVAudioFile decode of the segments only, RigConvertMath in
+  double (convert-ref.mjs's chain and order; the self-test replays the 15 converter vectors), AVAudioConverter to
+  48 kHz (mastering quality; trimmed / padded to round(n × 48000 / rate)), ExtAudioFile AAC `.m4a` at the job's
+  bitrate (192 kb/s) or 16-bit WAV rounded in Swift, `<dst>.part` then rename(2). OperationQueue at `.utility`,
+  cpus − 2 jobs (1…4); `convertCancel` sets a flag read between 64k-frame chunks; a dropped page cancels all.
+- **Bundle**: `rig://app/exs/<name>.mjs` serves only `RigSchemeHandler.exsModules` (core, posix-path, parser, layout,
+  mapping, buffer-shim, sha1) from `Resources/exs`, which project.yml copies from `native/apple/build/exs`, staged by
+  `scripts/stage-exs.sh` (build-core.sh); package-release.sh fails unless it holds exactly those, byte-identical.
+  `test/unit/native-exs/whitelist.test.mjs` keeps the core's import graph, stage-exs.sh, exsModules and
+  core-browser's PAGE_MODULES equal. check.sh exports `tools/exs` and runs the self-test with `RIG_EXS_DIR`.
+- **Self-test** (RigSelfTestImporter.swift, after `hotkeys`): `importer-scope`, `importer-vectors` (both with
+  RIG_EXS_DIR), `importer-escape`, `importer` (a generated .exs + 48 kHz CAF + 44.1 kHz WAV under the temp root, scan
+  → import through window.rig → pack on disk → nothing written outside → rescan lists `user:selftest-keys`),
+  `importer-cuts` (the decoded m4a: lengths within the AAC priming, one lag at all three index wraps of C3 and C4).
+  All required; none waits on a timer except the import's own (≤ 15 s cap). Cost estimated at ~2-4 s (page start,
+  scan, 3 conversions, decode, a 13M-step lag search in Debug); the JSON's `importer.totalMs` measures it on CI.
+- **Tests (Linux)**: test/unit/native-exs `scope` (6: vectors, roots, planted links), `gb-importer` (7: the port vs
+  importer-host.js on one library: same scan, refusals, final snapshot), `exs-host` (2, Chromium over the fake
+  bridge: scan = the Node port, import, scope refusals only S7's, Stop reaches the conversions, 0 errors / 404s),
+  `whitelist` (3), `selftest-library` (5: the embedded .exs, the CAF through ffmpeg, the planned jobs, the probes);
+  test/unit/native-shell `importer` (6) + polyfill's method list; test/phase2/native-shell "lane N6b" (Settings'
+  import flow over 80-importer.js and the real page, rescan through the shell).
+- **Unverified Swift APIs** (first compile is CI mac-check): see the lane report; the riskiest are the `openat`
+  overlay, `ExtAudioFileSetProperty(kExtAudioFileProperty_ConverterConfig, &nilCFArray)`, AVAudioConverter's
+  end-of-stream flush and whether AVAudioFile hands back AAC m4a without the priming.
