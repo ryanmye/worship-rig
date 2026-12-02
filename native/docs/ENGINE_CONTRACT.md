@@ -510,7 +510,11 @@ dotted beat) + Start (first downbeat) / Stop to the sink with engine times.
   `interrupted`; a `running` context whose `currentTime` did not advance for 2 ticks is *stalled* → auto restart
   (≥ 10 s apart). `asleep`/`waking` are excluded.
 - **sleep** (lowres2): only in low-resource mode; controller conditions: `audioSleepSec` of no input, not recording,
-  `sleepBlockers()` empty.
+  `sleepBlockers()` empty. A `restart()` while asleep (CORE1 open 1, recorded by E2): the native engine wakes and
+  emits `state {sleep:'awake', wakeMs, queued:0}` before `running` (the shim's `sleep {state:'awake'}`, so the
+  controller's `onEngineSleep` runs: `emitActivity('wake')` and `lastInputAt` = now, and the next auto-sleep comes
+  `audioSleepSec` after the restart), and the wake counts in `audioWakes`. The web engine's `restart()` resets to
+  `awake` silently (no `sleep` event, counters reset). Accepted divergence: the native order is the better UX.
 - **Song switch** (gapless rule): `prepare` while the old song plays; `commit` never decodes, builds or blocks;
   held/pedalled notes continue on retired channels; new note-ons go to the new instruments. Order after commit
   (`controller.js:307`): `setTranspose`, `setRouting`, drone (`setKeyContext`, `drone.setKey`, `drone.configure` or

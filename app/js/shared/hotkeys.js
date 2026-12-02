@@ -212,7 +212,8 @@ export function formatAccelerator(acc, { mac = true } = {}) {
  * ('' = none; a missing one gets its default); unreadable accelerators, and ones acceleratorError refuses (a single
  * plain key, a macOS system shortcut), become ''; a duplicate keeps the first action.
  * Unknown action ids are dropped; a legacy id (LEGACY_HOTKEY_IDS) stands in for its renamed action when that one is
- * absent. The same function the store uses on set and on load (schema stays 1).
+ * absent. The same function the store uses on set and on load: an optional settings field, so it needed no schema
+ * bump (it came in at schema 1; the store is SCHEMA 2 since UIA, E2).
  * @param {*} v
  * @returns {{on: boolean, keys: Object<string, string>}|null} null when `v` is not an object
  */
