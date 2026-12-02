@@ -240,3 +240,50 @@ test('a 1.1.2 Range and curve sound the same in 2.0: velocityDb and touchAt equa
   // D47: 2.0 keeps fitTouch exported with the 1.1.0 rule (no UI uses it); a 1.1.2 curve is kept as saved, not re-fit
   assert.equal(T2.fitTouch([30, 32, 28, 31, 29, 30], [85, 95, 98, 100, 105, 110]).touch.top, 99);
 });
+
+// ================================================================================== D8: the separate 1.x library
+// mainmerge-skeptic: 1.1.1+ (shipped in tag v1.1.2, not the v1.1.1-prep patch downgrade.test.mjs applies) keeps its
+// edits in `rig.v1.1x` when `rig.v1` holds a 2.0 library. Chrome on one origin, 2.0 → 1.1.2 → 2.0: the 2.0 library
+// is never written by 1.1.2, and 2.0 offers both the 1.x library it upgraded and 1.1.2's separate one in "Restore
+// previous library…", each restorable, with the songs made in 1.1.2.
+test('2.0 → 1.1.2 → 2.0 in one Chrome origin: 1.1.2 writes only rig.v1.1x; 2.0 lists and restores it', {
+  skip: skipCode,
+}, () => {
+  const storage = memoryStorage({ [STORAGE_KEY]: f112('touch112', 'localstorage') });
+  let t = Date.UTC(2026, 11, 1);
+  const names = (st) => st.songOrder.map((id) => st.songs[id].name);
+  // 1. 2.0 upgrades the 1.1.2 library and is used
+  const a = createStore(opts({ storage, now: () => (t += 1000), debounceMs: 0 }));
+  a.addSong(null, { name: 'Made in 2.0' });
+  assert.equal(a.persistNow(), true);
+  a.dispose();
+  const v2text = storage.getItem(STORAGE_KEY);
+  assert.equal(JSON.parse(v2text).schema, SCHEMA);
+  // 2. 1.1.2 (its real store) opens the same origin
+  const writes = [];
+  const set = storage.setItem;
+  storage.setItem = (k, v) => (writes.push(k), set(k, v));
+  const b = S112.createStore({ storage, now: () => (t += 1000), idGen: (p) => `${p}-s112-${++ids}`, requestIdle: null,
+    warn: () => {}, autoFlush: false, debounceMs: 0 });
+  assert.deepEqual(b.loadInfo.newerLibrary, { schema: SCHEMA, key: STORAGE_KEY });
+  b.addSong(null, { name: 'Made in 1.1.2' });
+  b.persistNow();
+  b.dispose();
+  storage.setItem = set;
+  assert.deepEqual([...new Set(writes)], [`${STORAGE_KEY}.1x`], '1.1.2 writes only its own key');
+  assert.equal(storage.getItem(STORAGE_KEY), v2text, 'the 2.0 library byte for byte');
+  // 3. back in 2.0: its own library, and both 1.x libraries offered
+  const c = createStore(opts({ storage, now: () => (t += 1000), debounceMs: 0 }));
+  assert.ok(names(c.get()).includes('Made in 2.0'));
+  assert.equal(names(c.get()).includes('Made in 1.1.2'), false);
+  const rows = c.keptLibraries();
+  const sep = rows.find((e) => e.kind === 'separate');
+  const mig = rows.find((e) => e.kind === 'migration');
+  assert.ok(sep && sep.restorable && sep.key === `${STORAGE_KEY}.1x` && sep.version === '1.x', JSON.stringify(rows));
+  assert.ok(mig && mig.restorable, JSON.stringify(rows));
+  assert.equal(c.keepCurrent().ok, true);
+  assert.equal(c.restoreKept(sep.key).ok, true);
+  assert.ok(names(c.get()).includes('Made in 1.1.2'), 'the 1.1.2 edits come back');
+  assert.ok(storage.getItem(sep.key), 'the separate library stays where 1.1.2 reads it');
+  c.dispose();
+});
