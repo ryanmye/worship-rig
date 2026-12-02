@@ -429,7 +429,7 @@ Mac → remote
 | request head / POST body | 8 KB / 1 KB (`remote_net.h`) | unchanged; the page uses WS |
 | WS message upstream | 4 KB (`kMaxWsMessage`) | control 4 KB; trusted 256 KB (a 64 K-char chart ≤ ~200 KB [E]) |
 | WS downstream | state view only | snapshot ≤ ~3 MB (`LIBRARY_RESTORE_MAX_CHARS` 2.5 M + inst + ctl), 64 KB frames |
-| per-client out queue | 256 KB (`kMaxOut`) | shared refcounted chunks; 4 MB cap while a snapshot is queued; a patch past it raises the cap by its size for a socket that kept up (nits-skeptic K-2) |
+| per-client out queue | 256 KB (`kMaxOut`) | shared refcounted chunks; 4 MB cap while a snapshot is queued; a patch past it raises the cap by its size while queue + patch ≤ 256 KB + 2 × publishMax (nits-skeptic K-2, K2CI; a socket that stops reading goes at ≤ ~1.5 MB); a base's frames are flushed once (K2CI) |
 | connections | 16 total, 4 per IP | 24 total, 6 unpaired per IP (a page load opens several; fix 8: not the WS) |
 | sockets per token | — | a non-trusted token: 3 authed (switch-on A S1; the oldest closes 1013); trusted: as above |
 | library | `LIBRARY_MAX_CHARS` 2 000 000 | the same; patches are per path, each ≤ 512 KB (`publishMax`): a bigger one goes as several in a row (NITS R2-N3) |

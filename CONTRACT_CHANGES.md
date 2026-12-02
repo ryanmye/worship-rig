@@ -14760,3 +14760,40 @@ BACKLOG 2.0.x N-6 (`reserve-followups-skeptic.md` N-6, `nits-triage.md`). CI onl
 - **Unverified until pushed:** that `sudo ip addr add` is allowed on GitHub's ubuntu runner (expected: hosted
   runners are full VMs with passwordless sudo, not containers). The TSan step's `-R` list does not include hostkit,
   so the alias only matters for the release and ASan ctest runs.
+
+## K2CI: switchon-a K-2 red on Linux CI
+
+CI native-core run 46956910754 on `62529b3f` failed `unit.hostkit-remote-switchon-a`, case "nits-skeptic K-2", in
+build-test (ubuntu-latest, image ubuntu-26.04) and sanitizers, only at its last two checks: the reader `w` that keeps
+up was dropped before seq 7. macOS passed; the cloud box (kernel 6.18) passed 0/20.
+
+- **Cause of the red: a timing assumption in the test (a).** Its second half published 4 × 500 KB patches, one per
+  `w.pump(400)`. The K-2 rise needed ≤ `kMaxOut` (256 KB) queued at each publish, so `w` had to drain ≥ ~244 KB in
+  each 400 ms (~600 KB/s); the first half only needs 600 KB in ~5.3 s (~115 KB/s). On the cloud box the server's
+  queue for `w` empties within 1 ms of each publish (debug print, not committed). Slowing loopback in a network
+  namespace (`tbf` on `lo`, MTU 1500) reproduces CI's exact signature (only lines 4598/4599 fail): at 4 mbit
+  patch 5 found 355 709 B queued (> 262 144), no rise, 839 554 > cap 774 227: dropped; 2 mbit the same; 8 mbit
+  passes. Why GitHub's runner drains a 4 KB-send / 16 KB-receive loopback socket that slowly is inferred, not
+  measured (its kernel is not available here).
+- **Two real bugs found on the way (b), both fixed (`remote_server.cpp`):**
+  - F2: a base (catch-up = cached snapshot + later patches, or a page snapshot with `more`) raised `outCap`, then
+    sent frame by frame; the snapshot frame's `flush` saw ≤ `kMaxOut` queued and ended the raise, so a big patch
+    after it dropped the socket at once. A phone that missed R2-N3's pieces was dropped on every catch-up. In the K-2
+    test, the "socket that stops reading" was dropped at its hello this way (queue 329 378, cap 0), so that half
+    checked nothing. Fix: queue every frame of the base, then flush once.
+  - F3: two pieces in one turn: the second found the first still queued (> `kMaxOut`), got no rise and passed the
+    first's cap. The review's control-character save (2 × 393 KB) still dropped the phone (~786 > 649 KB); the test's
+    400 + 200 KB fit by luck. Fix: the rise holds while queue + patch ≤ `kMaxOut` + 2 × `publishMax` (1.25 MB);
+    past that a socket that stops reading goes, its queue never above ~1.5 MB (was "about 1 MB"; a base allows
+    4 MB + 256 KB).
+- **Tests** (`test_remote_v2_server.cpp`, suite switchon-a): "nits-skeptic K-2" now publishes each 500 KB patch once
+  `w` has the previous one (progress, not wall time), and its non-reader must first receive its catch-up (seq 2, 3)
+  before it stops reading. New: "K2CI: … 2 × 393 KB, then 2 × 500 KB, each pair in one turn" and "K2CI: a phone that
+  missed R2-N3's pieces … gets them in its catch-up". All three fail on `62529b3f` (K-2: the non-reader dropped at
+  hello; the other two dropped) and on the pre-K-2 server (`722b758^`: every check of `w`); all pass with the fix,
+  also under `tbf` 4 and 2 mbit.
+- Gates: `rig_hostkit_tests`, `rig-hostkit`, `rig-remote-dev` built; `ctest -R hostkit` **33/33** in g++ Release,
+  clang++-20 `-Werror`, ASan+UBSan (no 169.254.77.2 alias on the cloud box's lo: reserve2's link-local case skips);
+  switchon-a, reserve2, round7 × 20 under `taskset -c 0,1` + one busy loop, ASan: see the lane report. Fixtures
+  unchanged.
+- **Unverified:** that GitHub's Linux runner is green; only CI can show it.
