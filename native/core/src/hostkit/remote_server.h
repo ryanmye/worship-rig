@@ -229,7 +229,7 @@ class Server {
   // to keep it. v1 auth binds no token to its pairing address, so 8 tokens over 6 addresses held all 24
   int maxPairedNonTrusted() const { return maxClients() - kReserve; }
   // re-check 2 S-2: trusted authed sockets live outside the 24 (like the overflow): never counted against the 20 or
-  // the reserve, never closed by those caps, and at most this many (a 9th closes the oldest)
+  // the reserve, never closed by those caps, and at most this many (re-check 3 S-4: a 9th is refused, 1013)
   static constexpr int kTrustedExtra = 8;
   // switch-on A re-check (B1): a struck address gets no shielded reserve upgrade for this long
   static constexpr std::int64_t kShieldStrikeMs = 60000;

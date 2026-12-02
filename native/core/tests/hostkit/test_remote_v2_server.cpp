@@ -4055,7 +4055,8 @@ TEST_SUITE("hostkit-remote-switchon-a") {
     for (int fd : trusted) close(fd);
   }
 
-  TEST_CASE("re-check 2 S-2: at most kTrustedExtra trusted sockets (outside the 24): a 9th closes the oldest") {
+  TEST_CASE("re-check 2 S-2 / re-check 3 S-4: at most kTrustedExtra trusted sockets (outside the 24): a 9th is "
+            "refused (1013), the 8 open stay") {
     SmallApp a;
     V2Fixture f(true, relaxed(), false, a.app);
     const std::string trTok = f.token();
@@ -4071,9 +4072,10 @@ TEST_SUITE("hostkit-remote-switchon-a") {
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     t.pump(100);
-    CHECK(t.closes.size() == 1);  // the oldest; before: none (no bound now that the 24 doesn't count them)
+    CHECK(t.closes.empty());  // the oldest stays (d69d443: it was closed)
     std::vector<std::string> bufs;
-    CHECK(openCount(more, bufs) == Server::kTrustedExtra);
+    CHECK(openCount(more, bufs) == Server::kTrustedExtra - 1);
+    CHECK_FALSE(wsOpen(more.back(), bufs.back()));  // the 9th, refused
     for (int fd : more) close(fd);
     CHECK(Server::kTrustedExtra == 8);
   }
@@ -4218,5 +4220,104 @@ TEST_SUITE("hostkit-remote-round7") {
     CHECK(pairOk == tries);
     CHECK(bandOk == tries);  // before (b2e223b): the token's two proven floors left the phone unfloored (0/10)
     for (auto &r : readers) CHECK(!r->eof);
+  }
+}
+
+// ---- reserve skeptic re-check 3: S-4 (the trusted ceiling refuses the newcomer, never an open socket)
+namespace {
+/** Two trusted pairings (devices A from .8, B from .9): their tokens. */
+std::pair<std::string, std::string> twoTrusted(V2Fixture &f) {
+  const std::string ta = f.token("127.0.0.8"), tb = f.token("127.0.0.9");
+  for (const auto &[tok, ip] : {std::make_pair(ta, "127.0.0.8"), std::make_pair(tb, "127.0.0.9")}) {
+    Ws t(f.port(), tok, ip);
+    helloWithBase(t);
+    makeTrusted(f, t, deviceOf(t));
+  }
+  return {ta, tb};
+}
+}  // namespace
+
+TEST_SUITE("hostkit-remote-switchon-a") {
+  TEST_CASE("re-check 3 S-4: trusted device B's 8 sockets close none of trusted device A's 3") {
+    for (const char *ip : {"127.0.0.8", "127.0.0.9"}) {
+      if (!canBind(ip)) {
+        MESSAGE("no " << std::string(ip) << ": skipped");
+        return;
+      }
+    }
+    SmallApp a;
+    V2Fixture f(true, relaxed(), false, a.app);
+    const auto [ta, tb] = twoTrusted(f);
+    std::vector<int> devA, devB;
+    for (int i = 0; i < 3; ++i) {
+      devA.push_back(authedV1(f.port(), "127.0.0.8", ta));
+      REQUIRE(devA.back() >= 0);
+      std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    }
+    for (int i = 0; i < 8; ++i) {
+      devB.push_back(authedV1(f.port(), "127.0.0.9", tb));
+      std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    std::vector<std::string> bufA, bufB;
+    CHECK(openCount(devA, bufA) == 3);  // d69d443: 0 (B's 6th to 8th closed A's three)
+    CHECK(openCount(devB, bufB) == Server::kTrustedExtra - 3);  // B's last 3 are the ones refused
+    for (int fd : devA) close(fd);
+    for (int fd : devB) {
+      if (fd >= 0) close(fd);
+    }
+  }
+
+  TEST_CASE("re-check 3 S-4: 3 + 6 trusted sockets that redial like a page (500 ms) don't rotate: the first 8 are "
+            "never closed over 10 s") {
+    for (const char *ip : {"127.0.0.8", "127.0.0.9"}) {
+      if (!canBind(ip)) {
+        MESSAGE("no " << std::string(ip) << ": skipped");
+        return;
+      }
+    }
+    SmallApp a;
+    V2Fixture f(true, relaxed(), false, a.app);
+    const auto [ta, tb] = twoTrusted(f);
+    struct Sock {
+      int fd;
+      std::string tok, ip, buf;
+      std::int64_t downAt = -1;
+      int closes = 0;
+    };
+    std::vector<Sock> socks;
+    for (int i = 0; i < 9; ++i) {
+      const bool isA = i < 3;
+      Sock x{-1, isA ? ta : tb, isA ? "127.0.0.8" : "127.0.0.9", "", -1, 0};
+      x.fd = authedV1(f.port(), x.ip.c_str(), x.tok);
+      socks.push_back(x);
+      std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    const std::int64_t end = msNow() + 10000;
+    while (msNow() < end) {
+      for (Sock &x : socks) {
+        if (x.fd >= 0 && !wsOpen(x.fd, x.buf)) {
+          ++x.closes;
+          close(x.fd);
+          x.fd = -1;
+          x.buf.clear();
+          x.downAt = msNow();
+        }
+        if (x.fd < 0 && x.downAt >= 0 && msNow() - x.downAt >= 500) {
+          x.fd = authedV1(f.port(), x.ip.c_str(), x.tok);
+          x.downAt = x.fd >= 0 ? -1 : msNow();
+        }
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    int firstEight = 0;
+    for (std::size_t i = 0; i < 8; ++i) firstEight += socks[i].closes;
+    CHECK(firstEight == 0);  // d69d443: each redial closed the oldest (19 closes in 10 s, never settling)
+    for (std::size_t i = 0; i < 8; ++i) CHECK(socks[i].fd >= 0);
+    CHECK(socks[8].closes >= 1);  // the 9th is the one refused, again on each try
+    for (Sock &x : socks) {
+      if (x.fd >= 0) close(x.fd);
+    }
   }
 }

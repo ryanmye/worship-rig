@@ -1260,13 +1260,15 @@ void Server::capTokenSockets(Client &c) {
     if (over > 0 && !c.closing) closeOne(c);
   };
   // re-check 2 S-2: trusted sockets live outside the 24 (like the overflow), so they neither squeeze the reserve nor
-  // make a band phone go; at most kTrustedExtra of them, the oldest going first (the fd bound the 24 used to give)
+  // make a band phone go; at most kTrustedExtra of them (the fd bound the 24 used to give). Re-check 3 S-4: past it
+  // the newcomer goes (1013; a page retries with backoff), never an open one: closing the oldest let one trusted
+  // device close another's sockets, and 9 redialing tabs rotated each other off for good (19 closes in 10 s)
   if (cTrusted) {
-    std::vector<Client *> mineTrusted;
+    int open = 0;
     for (auto &o : clients_) {
-      if (authedSock(o.get()) && !o->overflow && isTrusted(o.get())) mineTrusted.push_back(o.get());
+      if (authedSock(o.get()) && !o->overflow && isTrusted(o.get())) ++open;
     }
-    trim(mineTrusted, kTrustedExtra);
+    if (open > kTrustedExtra && !c.closing) closeOne(c);
     return;
   }
   // S1: the token's own sockets
