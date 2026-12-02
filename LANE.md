@@ -17,9 +17,10 @@ build dirs inside the worktree, ccache; never push; no git stash.
 - [x] 5. Problem 3 fix (test_core3 heaviness check scaled to the box's own bound)
 - [x] 6. Gate 2: Apple clang Release, llvm@20 -Werror (26.5 SDK), Apple clang ASan+UBSan: full build + ctest
 - [x] 7. Gate 1: `check.sh --quick --rev HEAD`
-- [ ] 8. Gate 3: fixtures check; final report here
+- [x] 8. Gate 3: fixtures check; final report here
 
-Next step: the first unchecked one.
+Next step: none; lane done, report below. Orchestrator: remove LANE.md at merge; delete build-checksh/ (1.1 GB)
+and .probe/ (740 MB: check.sh cache + outputs).
 
 ## Findings
 
@@ -36,3 +37,81 @@ Next step: the first unchecked one.
   flaky rerun; apple-mac PASS (3 compiler warnings). Core tree compiled with RIG_GIT_DESCRIBE="df874b3"; the
   xcframework lib says "worship-rig-core 2.0.0 (df874b3)". `--stage selftest` PASS, 55 checks, remote-v2-static
   "build 2.0.0-df874b3" (WebKit 22625.1.29.11.28, macOS 27.0.1).
+- Gate 1 also at 9b1f3d95 (fixes 1, 2, 4 in; core3 still the old check), `--stage core`, same in-worktree cache,
+  worktree HEAD at 8ff2b28: stamp RIG_GIT_DESCRIBE="9b1f3d9" (the --rev, not HEAD), core 109/110, the one failure
+  unit.core3 `CHECK( buildMs > 200 )` at 172.2 ms (ctest -j4) and 155.7 ms (serial rerun).
+- Gate 3: `git status --porcelain native/golden native/core/tests/fixtures test/fixtures` empty. No file under
+  native/core/src or app/js changed; no fixture holds the version string.
+
+## Final report
+
+### 1. 28 hostkit suites "Not Run" (+ the node tests that spawn rig-hostkit / rig-remote-dev)
+- Root cause: the core stage built `rig_tests rig_render rig-golden rig_bench` only; native/core/CMakeLists.txt
+  registers ctests for `rig_hostkit_tests` (28 suites) and node tests needing `rig-hostkit` (RIG_HOSTKIT_CLI) and
+  `rig-remote-dev` (RIG_REMOTE_DEV). unit.hostkit-bus-parity and unit.hostkit-remote-v2-e2e failed on the missing
+  binaries (remote-v2-e2e: `spawn .../rig-remote-dev ENOENT`), not on server.js.
+- Fix (9b1f3d95): build `core/all`, Ninja's per-directory target = every target native/core defines (verified with
+  `ninja -t query core/all`: the 11 core targets incl. the three missing ones). New core targets are covered too.
+- Fails without it: test/unit/mac-check/check-sh.test.mjs test 1 (parses every add_test COMMAND / $<TARGET_FILE:x> /
+  ENVIRONMENT target and checks check.sh's build line) failed at be3e3272 with [rig_hostkit_tests, rig-hostkit,
+  rig-remote-dev]; passes after.
+
+### 2. "Cannot find module .../src/server.js"
+- Root cause: EXPORT_PATHS left out server.js; unit.hostkit-parity, -samples-parity and -pads-parity require it.
+  It is the only missing file: the test walks the import graph (relative imports, require, `path.join(root, '…')`
+  literals) of every node script ctest runs (the 5 hostkit/remote node tests, gen-params.mjs, run_golden.cmake's
+  compare.mjs) and found nothing else outside EXPORT_PATHS and no npm package imports. server.js needs only node
+  builtins and package.json (already exported).
+- Fix (9b1f3d95): `EXPORT_PATHS="$EXPORT_PATHS server.js"`.
+- Fails without it: check-sh.test.mjs test 2 failed at be3e3272 with ['server.js'].
+
+### 3. unit.core3 `CHECK(buildMs > 200)` at test_core3.cpp:292
+- Root cause: not load. The M4 is fast: 16 organs build in ~170 ms when idle, so a constant fitted to ~1 s (Linux)
+  and ~300 ms (macos-15) fails on every run here (172.2 and 155.7 ms in the 9b1f3d95 check.sh run; 172-179 ms in
+  three direct runs).
+- What the check proves: that the switch's build was heavy enough for `gap < bound` to tell an inline build (which
+  would hold the loop for the whole build) from an off-thread one. So the needed condition is "the build outlasted
+  this box's bound", and the bound is already measured on the box (gapBound of the idle loop).
+- Fix (d634e16d): workMs = from the switch lane's release (SwitchHold holds the job before it builds) to the
+  prepare's reply; `CHECK(workMs - max(40, idleGap) > bound)` (the reply waits up to one tick, so one tick gap is
+  taken off). Off-thread is also shown apart from timing: waitHeld (the lane held the job while a play was answered)
+  and buildsOffThread == 16, both unchanged. M4 idle: ~130 > 50.
+- Not weaker in the way that matters: mutation heavySong(0, 4) -> 17 > 50 FAILS, heavySong(0, 8) -> 45 > 50 FAILS
+  (8 organs, 85 ms of work, already fails: the check is conservative). Fails without the fix: the 9b1f3d95 core run
+  above. Gate 2 below.
+
+### 4. Self-test stamped "2.0.0-<HEAD>" instead of --rev
+- Real. Root cause: native/core/CMakeLists.txt ran `git -C <source>/../.. rev-parse --short HEAD`; an export is not a
+  git checkout, so git walked up to whatever checkout held it: `--cache` inside a worktree (METER review) stamped that
+  worktree's HEAD; the default ~/Library/Caches gave "nogit" (then RigBus used its mtime fallback). Never the --rev.
+- Fix (9b1f3d95): CMake takes $ENV{RIG_GIT_DESCRIBE} when set (validated `[0-9A-Za-z._-]+`), else HEAD only when the
+  source tree's parent is that checkout's top level (`rev-parse --show-toplevel`, REAL_PATH compare), else nogit.
+  check.sh exports RIG_GIT_DESCRIBE=<sha7> of the exported revision (core stage and build-core.sh both see it);
+  `--src` unsets it (nogit).
+- Fails without it: check-sh.test.mjs test 3 (copies native/core + contract + VERSION into a folder inside the
+  checkout, configures, reads the -D from compile_commands.json) got '4214f6f3' (the worktree HEAD) instead of
+  'nogit' at be3e3272. End to end: 9b1f3d95 core stage stamped 9b1f3d9 with the worktree at 8ff2b28; HEAD run's
+  selftest says "build 2.0.0-df874b3". Test 4: a build in the checkout itself still stamps HEAD.
+
+### Commits (lane-checksh, not pushed)
+4214f6f3 LANE.md; be3e3272 failing-first test; 9b1f3d95 check.sh + CMakeLists (1, 2, 4); d634e16d test_core3 (3);
+34b7d93c MAC_CHECK.md; f520b8ee CONTRACT_CHANGES "CHECKSH"; WIP LANE.md commits after.
+
+### Gates
+1. check.sh --quick --rev HEAD (df874b3), --jobs 4: exit 0; core 110 passed / 0 failed / 0 skipped of 110, 13
+   golden.* not run as designed, no flaky rerun; apple-mac PASS. (Before: 76 pass / 34 fail.)
+2. On d634e16d, full build + ctest (123 = 110 + 13 golden skipped, golden out absent): Apple clang 21 Release 110/110;
+   llvm@20 20.1.8 -Werror with the MacOSX26.5 CLT SDK 110/110, 0 warnings; Apple clang ASan+UBSan 110/110, 0
+   sanitizer reports. Later commits touch only docs, LANE.md and the test file's comment.
+3. Fixtures: git status empty.
+
+### Unverified / guesses
+- golden.* were skipped everywhere (no native/golden/out here), so no golden render was cmp'd locally. No core source
+  or engine file changed, and no fixture holds the version string, so I expect them unchanged (guess, not measured);
+  CI's goldens job is the check.
+- core3's new check on slower or loaded boxes (Linux CI 2-CPU, macos-15, TSan) not run here. From the old comments'
+  numbers (Linux ~1 s, macos-15 ~300 ms for 16 organs) it should pass with a wide margin there; a box much faster than
+  the M4 (16 organs in < ~90 ms) would fail it, which would mean the song is no longer heavy enough to prove anything.
+- The test file's cmake tests run on Linux CI only if cmake is on the runner (they skip without it); not run on Linux.
+- Not run: probe and apple-sim stages; the full `npm test` unit suite (only the check-sh, release and whitelist
+  files).
