@@ -169,6 +169,10 @@ RunResult runFixture(const Fixture &f, const std::string &goldenDir, double sr) 
     postSkippable("{\"v\":1,\"op\":\"song\",\"id\":4,\"tempo\":" + str(v) + "}", "song tempo");
   if (yyjson_val *v = yyjson_obj_get(setup, "timeSig"))
     postSkippable("{\"v\":1,\"op\":\"song\",\"id\":4,\"timeSig\":" + str(v) + "}", "song timeSig");
+  // MONO: setup.webPolyphony = the web engine's per-instrument caps (16, sampler 32) for the song's instruments, so
+  // a fixture that steals at the cap steals the oracle's voice (the D1 setting allows 32 | 64 | 128 only)
+  if (yyjson_val *v = yyjson_obj_get(setup, "webPolyphony"); v && yyjson_is_true(v))
+    postSkippable("{\"v\":1,\"op\":\"__webPolyphony\",\"id\":4}", "webPolyphony");
   // TOUCH (D43): setup.dynamicRange = settings.dynamicRange, sent before the song (page.js setDynamicRange)
   if (yyjson_val *v = yyjson_obj_get(setup, "dynamicRange"))
     postSkippable("{\"v\":1,\"op\":\"config\",\"id\":4,\"dynamicRange\":" + str(v) + "}", "config dynamicRange");

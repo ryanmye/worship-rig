@@ -123,6 +123,13 @@ class Model {
   bool setPolyphony(unsigned cap);
   unsigned polyphony() const { return polyphony_; }
   static constexpr unsigned kPolyphonyDefault = 64;
+  // INTERFACE-CHANGE(MONO): golden harness only (bridge `__webPolyphony`, RIG_FLAG_TEST_API; fixture
+  // `setup.webPolyphony`): every instrument attached from now on gets the web engine's fixed cap for its kind
+  // (voice.js MAX_VOICES 16, sampler.js SAMPLER_MAX_VOICES 32) instead of the D1 setting, so a fixture can steal at
+  // the same note as the oracle. Never set by the app.
+  void setWebPolyphony() { webPolyphony_ = true; }
+  /** The cap an instrument of `kind` gets at attach (D1 `polyphony`, or the web caps above). */
+  unsigned voiceCapFor(std::string_view kind) const;
   // INTERFACE-CHANGE(D4): engine-wide voice limit (`config {voiceLimit}`: 'auto' | 128 | 256 | 512 | 0 = off; default
   // 'auto' = inst::autoVoiceLimit(profile)). The graph steals the globally oldest released, then held voice once the
   // voices of every slot and retiring channel exceed it (DECISIONS D4). False (unchanged) for any other value.
@@ -284,6 +291,7 @@ class Model {
   std::uint32_t instSeq_ = 0;
   ModelStats stats_;
   unsigned polyphony_ = kPolyphonyDefault;  // INTERFACE-CHANGE(T00c) D1
+  bool webPolyphony_ = false;               // INTERFACE-CHANGE(MONO): golden harness only
   int voiceLimit_ = kVoiceLimitAuto;        // INTERFACE-CHANGE(D4)
   std::unique_ptr<SongGraph> sg_;           // INTERFACE-CHANGE(T13); destroyed first (before the services)
   std::unique_ptr<Perform> perf_;           // INTERFACE-CHANGE(T14); built last, destroyed before sg_

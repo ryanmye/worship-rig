@@ -327,7 +327,7 @@ void SongGraph::instrumentSetup(UnitSlot slot, const std::string &kind, std::int
   vc.op = Op::VoiceCap;
   vc.target = static_cast<std::uint32_t>(slot);
   vc.frame = frame;
-  vc.aux = m_.polyphony_;
+  vc.aux = m_.voiceCapFor(kind);  // INTERFACE-CHANGE(MONO): the D1 setting (web caps in the golden harness)
   m_.send(vc);
   if (kind == kKindSampler && dynRange_ != 1.0) {  // T12 O1: a new sampler starts at range 1
     Command dc{};

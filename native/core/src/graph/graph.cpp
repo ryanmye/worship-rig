@@ -322,8 +322,24 @@ void Graph::apply(const Command &c) {
         // one. The only sender is the Model's mono line of a retiring channel (model/perform.cpp monoSwitch: audio.js
         // _monoOff -> _monoSwitch on the retiring sc plays the next held note there); the Model never starts any
         // other note on a retiring channel (note-ons resolve through SongGraph::liveChannel). kAllSlots skips them.
-        units_[c.target]->apply(c);
-        if (c.op == Op::NoteOn) limitVoices(units_[c.target], c.frame);  // INTERFACE-CHANGE(D4)
+        Unit *const u = units_[c.target];
+        if (c.op == Op::LegatoTo && c.sub == kLegatoOrStrike) {  // INTERFACE-CHANGE(MONO)
+          // audio.js _monoSwitch: only a still-'held' current voice glides; one the voice cap or the D4 limit stole
+          // retriggers (a fresh note-on at `to`, the new key's velocity), as the mono line's first note would
+          Instrument *const inst = u->asInstrument();
+          if (inst && !inst->holdsVoice(static_cast<int>(c.aux & 0xff))) {
+            Command s = c;
+            s.op = Op::NoteOn;
+            s.sub = 0;
+            s.aux = ((c.aux >> 8) & 0xff) | (((c.aux >> 16) & 0xff) << 8);
+            s.f.c = c.f.a;
+            u->apply(s);
+            limitVoices(u, c.frame);  // INTERFACE-CHANGE(D4): as any note-on
+            return;
+          }
+        }
+        u->apply(c);
+        if (c.op == Op::NoteOn) limitVoices(u, c.frame);  // INTERFACE-CHANGE(D4)
       }
       return;
     case Op::TestTap:

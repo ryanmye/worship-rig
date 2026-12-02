@@ -69,6 +69,9 @@ enum class Op : std::uint16_t {
   Sustain = 18,      // target = instrument slot or kAllSlots, aux = 1 down / 0 up (pedal-held bookkeeping)
   Bend = 19,         // target = instrument slot, a = semitones (Instrument::setBend)
   LegatoTo = 20,     // target = instrument slot, aux = from | to << 8, f.c = glide seconds
+                     // INTERFACE-CHANGE(MONO): sub = kLegatoOrStrike, aux |= vel << 16, f.a = velocity gain: if the
+                     // unit holds no Held voice of `from` (stolen by the cap or the D4 limit), the graph plays
+                     // NoteOn(to, vel, f.a) there instead (audio.js _monoSwitch retriggers a voice no longer 'held')
   InstParam = 21,    // target = instrument slot, aux = param index (Instrument::paramIndex), a = value, b = time,
                      // c = glide / tau
   ReleaseVoice = 22,  // target = instrument slot, aux = voice id; f.a = fade seconds (pedalHold, steal, retire)
@@ -103,6 +106,9 @@ constexpr bool isModuleOp(Op op) {
 }
 
 inline constexpr std::uint32_t kAllSlots = 0xffffffffu;
+
+/** INTERFACE-CHANGE(MONO): Command::sub of an Op::LegatoTo from the mono line (see Op::LegatoTo). */
+inline constexpr std::uint16_t kLegatoOrStrike = 1;
 
 /** Command::sub of a module opcode whose p.ptr is an rig::Owned* payload: if no unit can take it (slot empty, heap
  *  full, shutdown) the graph / engine hands it back or deletes it instead of leaking it. The receiving unit owns it

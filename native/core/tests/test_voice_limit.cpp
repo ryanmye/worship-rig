@@ -393,6 +393,49 @@ TEST_SUITE("voice-limit") {
     CHECK(r.g->voiceLimitRequested() == 4u + 399u % 8u);
   }
 
+  TEST_CASE("MONO: LegatoTo kLegatoOrStrike glides a held voice, strikes `to` when the limit stole `from`") {
+    // audio.js _monoSwitch: legato only while cur.voice.state === 'held'; a stolen (killed) voice retriggers
+    GraphRig r;
+    SynthInstrument *bass = r.attach(rig::UnitSlot::Inst0, "sub-bass"), *pad = r.attach(rig::instSlot(1), "strings");
+    r.g->setVoiceLimit(4);
+    r.runTo(0.003);
+    auto legato = [&](int from, int to, int vel, double gain, double t) {
+      rig::Command c{};
+      c.op = rig::Op::LegatoTo;
+      c.sub = rig::kLegatoOrStrike;
+      c.target = static_cast<std::uint32_t>(rig::UnitSlot::Inst0);
+      c.frame = std::llround(t * kSR);
+      c.aux = static_cast<std::uint32_t>(from) | (static_cast<std::uint32_t>(to) << 8) |
+              (static_cast<std::uint32_t>(vel) << 16);
+      c.f.a = gain;
+      r.send(c);
+    };
+    r.on(rig::UnitSlot::Inst0, 40, 0.005);
+    legato(40, 41, 90, 0.7, 0.010);  // held: a plain glide, no new voice
+    r.runTo(0.02);
+    CHECK(bass->playingNote(41) == 1);
+    CHECK(bass->playingNote(40) == 0);
+    CHECK(bass->liveVoices() == 1);
+    for (int i = 0; i < 4; ++i) r.on(rig::instSlot(1), 60 + i, 0.025 + 0.001 * i);  // 5 > 4: the bass (oldest)
+    r.runTo(0.03);
+    CHECK(r.limitSteals() == 1);
+    CHECK(bass->playingVoices() == 0);
+    CHECK(bass->liveVoices() == 1);  // fading (Killed), not Held
+    legato(41, 38, 90, 0.7, 0.2);  // stolen: NoteOn(38) instead of a glide of nothing; the limit applies to it
+    r.runTo(0.21);
+    CHECK(bass->playingNote(38) == 1);
+    CHECK(bass->playingVoices() == 1);
+    CHECK(r.limitSteals() == 2);  // the note-on took the oldest pad voice
+    CHECK(pad->playingNote(60) == 0);
+    CHECK(pad->playingVoices() + bass->playingVoices() == 4);
+    legato(38, 36, 90, 0.7, 0.3);  // the struck voice is held: it glides again
+    r.runTo(0.31);
+    CHECK(bass->playingNote(36) == 1);
+    CHECK(bass->playingVoices() == 1);
+    CHECK(r.limitSteals() == 2);
+    CHECK(r.rtAllocs == 0);
+  }
+
   TEST_CASE("16 slots x 128 voices per slot with the limit Off: every voice sounds (2048)") {
     OfflineEngine e;
     songN(e, 16, "warm-pad");

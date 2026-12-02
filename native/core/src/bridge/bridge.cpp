@@ -573,6 +573,10 @@ void Bridge::dispatch(const Req &r) {
     opMidi(e_, r);
   else if (r.op == "__throw" && (e_.config().flags & RIG_FLAG_TEST_API))
     throw std::runtime_error("test");
+  else if (r.op == "__webPolyphony" && (e_.config().flags & RIG_FLAG_TEST_API)) {
+    e_.model().setWebPolyphony();  // INTERFACE-CHANGE(MONO): golden harness (fixture setup.webPolyphony)
+    ok(e_, r, "{}");
+  }
   else
     fail(e_, r, "unknown-op", "unknown op '" + r.op + "'");
 }
@@ -608,7 +612,9 @@ bool Bridge::handle(const char *json, std::size_t len) {
     if (r.op.empty()) return fail(e_, r, "bad-request", "op required");
     const bridge::OpSpec *spec = bridge::findOp(r.op.c_str());
     if (r.op != "hello" && !helloDone_) return fail(e_, r, "protocol", "hello must be the first message");
-    const bool testThrow = r.op == "__throw" && (e_.config().flags & RIG_FLAG_TEST_API);  // `internal` test hook
+    // `internal` test hooks (RIG_FLAG_TEST_API only): __throw; __webPolyphony (MONO, golden harness)
+    const bool testThrow =
+        (r.op == "__throw" || r.op == "__webPolyphony") && (e_.config().flags & RIG_FLAG_TEST_API);
     if (!spec && !testThrow) return fail(e_, r, "unknown-op", "unknown op '" + r.op + "'");
     std::string err;
     if (spec && !bridge::validate(*spec, m, &err)) return fail(e_, r, "bad-request", err);

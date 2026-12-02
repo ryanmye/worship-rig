@@ -197,6 +197,12 @@ class VoicePool {
   }
   /** Legato retune: the voice now plays `note`. */
   void setNote(int s, int note) { meta_[s].note = note; }
+  /** INTERFACE-CHANGE(MONO) (Instrument::holdsVoice): a Held voice plays `note` (a stolen one is Killed). */
+  bool holdsNote(int note) const {
+    for (unsigned i = 0; i < Capacity; ++i)
+      if (meta_[i].state == VoiceState::Held && meta_[i].note == note) return true;
+    return false;
+  }
   void destroy(int s) {
     Meta &m = meta_[s];
     if (m.state == VoiceState::Free) return;

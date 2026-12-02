@@ -131,7 +131,7 @@ bool Model::attachUnit(UnitSlot slot, std::string_view kind, double when, int ch
     vc.op = Op::VoiceCap;
     vc.target = static_cast<std::uint32_t>(slot);
     vc.frame = c.frame;
-    vc.aux = polyphony_;
+    vc.aux = voiceCapFor(kind);
     send(vc);
   }
   Attached &a = attached_[idx(slot)];
@@ -190,6 +190,11 @@ bool Model::moveUnit(UnitSlot from, UnitSlot to, double when) {  // INTERFACE-CH
   }
   tracked_.insert(moved.begin(), moved.end());
   return true;
+}
+
+unsigned Model::voiceCapFor(std::string_view kind) const {  // INTERFACE-CHANGE(MONO)
+  if (!webPolyphony_) return polyphony_;
+  return kind == "inst.sampler" ? inst::kWebSamplerVoiceCap : inst::kWebVoiceCap;  // sampler.h kKindSampler
 }
 
 bool Model::setPolyphony(unsigned cap) {  // INTERFACE-CHANGE(T00c) D1

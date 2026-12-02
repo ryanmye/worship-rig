@@ -777,11 +777,18 @@ void Perform::monoSwitch(std::uint32_t ch, const MonoNote &target, double t) {
   M.pedalHold = false;
   const UnitSlot u = m_.songGraph().instUnitOf(ch);
   if (M.cur && hasLegato(kindOf(ch))) {  // a held current voice glides (instrument legato, 30 ms class)
+    // MONO (T14 review; e2-skeptic "for Ryan" 1): audio.js glides only while `cur.voice.state === 'held'`. Whether
+    // the voice cap or the D4 limit stole it is known only on the audio thread, so the command carries the strike
+    // too: the graph plays NoteOn(target) instead when the unit holds no Held voice of curSn (graph.cpp). The
+    // fade of the stolen voice is left out: it is already fading (Killed), and FadeNote touches only Held voices.
     Command c{};
     c.op = Op::LegatoTo;
+    c.sub = kLegatoOrStrike;
     c.frame = frameOf(t);
     c.target = static_cast<std::uint32_t>(u);
-    c.aux = static_cast<std::uint32_t>(M.curSn & 0xff) | (static_cast<std::uint32_t>(target.sn & 0xff) << 8);
+    c.aux = static_cast<std::uint32_t>(M.curSn & 0xff) | (static_cast<std::uint32_t>(target.sn & 0xff) << 8) |
+            (static_cast<std::uint32_t>(std::clamp(target.vel, 0, 127)) << 16);
+    c.f.a = target.v > 0 ? target.v : 1e-30;  // as sendNote: a level of exactly 0 must not fall back to vel / 127
     c.f.c = 0;  // the instrument's own glide
     if (u != UnitSlot::Count) send(c);
     M.curPhys = target.phys;

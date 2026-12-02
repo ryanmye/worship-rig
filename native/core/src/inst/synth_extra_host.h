@@ -152,6 +152,7 @@ class XHost : public Instrument {
     const double t = atTime(timeOf(frame));
     pool_.fadeNote(note, t, [&](int s) { fadeSlot(s, t, seconds > 0 ? seconds : 0.03); });
   }
+  bool holdsVoice(int note) const override { return pool_.holdsNote(note); }  // INTERFACE-CHANGE(MONO)
   void setBend(double semis, std::int64_t frame) override {
     const double s = std::isfinite(semis) ? semis : 0;
     wa::rampTo(bendCS_.offset(), s * 100, atTime(timeOf(frame)), 0.008);

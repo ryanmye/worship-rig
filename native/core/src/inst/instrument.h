@@ -47,6 +47,14 @@ class Instrument : public Unit {
     (void)frame;
     (void)glide;
   }
+  // INTERFACE-CHANGE(MONO): does a HELD voice play sounding note `note` now (audio thread)? The Graph asks before a
+  // mono legato (Op::LegatoTo sub kLegatoOrStrike): audio.js _monoSwitch glides only while the current voice is
+  // still 'held'; one the voice cap or the D4 limit stole (killed, fading) retriggers instead. Default true: an
+  // instrument that does not track its voices keeps the plain legato (the pre-MONO behaviour).
+  virtual bool holdsVoice(int note) const {
+    (void)note;
+    return true;
+  }
   /** Instrument param by index (the instrument's own table; the Model maps `slots.<i>.params.<key>`). */
   virtual void setParam(std::uint32_t index, double value, double time, double glide) {
     (void)index;

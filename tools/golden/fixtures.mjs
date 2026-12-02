@@ -7,6 +7,8 @@
 //   setup: {
 //     patch      engine patch (SPEC §2; normalized by the engine, the result is stored as resolved.patch)
 //     tap        recorded node (default 'out' = the whole master chain): see page.js TAP
+//     webPolyphony  (MONO) the web engine's per-instrument caps (16, sampler 32) also in the native run: the JS
+//                engine always has them; the native runner sends the test-only `__webPolyphony` before the song
 //     inject     {stimulus, at, gain?, start?}: a stimuli.mjs buffer started at `start` s into node `at`
 //                (page.js INJECT)
 //     drone      {mode, gain, brightness, movement, width, fade, key:{pc, minor}}
@@ -587,6 +589,27 @@ for (const range of [1, 3, 6]) {
   addD({ id: `dyn-peak-r${range}`, kind: 'dynamics', seconds: 5, needsPcm: true, exactMaxAbsDiff: 3e-4,
     setup: { patch: { slots: [sampSlot('salamander-piano'), null, null, null] }, dynamicRange: range, tap: 'out' },
     events: ev });
+}
+
+// ---- MONO (T14 follow-up, e2-skeptic "for Ryan" 1): a mono line whose held voice the voice cap stole -------------
+// audio.js _monoSwitch glides only while the current voice is still 'held'; a stolen one retriggers (a fresh note-on
+// at the new key). Slot 0 synth-extra 808-sub, slot 1 synth.js sub-bass, both mono lowest: 45 sounds, mono goes off
+// (read at the next note-on) and 16 held poly keys fill each instrument's cap, so the 16th steals 45; mono back on,
+// 43 must strike (the 1.x behaviour; native used to glide the stolen voice and stay silent), then 43 up glides the
+// new voice back to the still-held 45. setup.webPolyphony: the native runner uses the web caps (16) for this song.
+const addM = (f) => add({ addedBy: 'MONO', ...f });
+{
+  const monoAll = (t, value) => [0, 1].map((i) => ({ t, type: 'param', path: `slots.${i}.mono`, value }));
+  const poly = Array.from({ length: 16 }, (_, i) => 60 + i);
+  const bass = (id) => ({ instrument: { type: 'synth', id }, gain: 0.25, sends: { ...DRY }, mono: 'lowest',
+    lowNote: 0, highNote: 127 });
+  addM({ id: 'mono-stolen-voice', kind: 'mono', seconds: 3.6,
+    setup: { patch: { slots: [bass('808-sub'), bass('sub-bass'), null, null], fx: NO_RETURNS }, webPolyphony: true,
+      tap: 'fx.sum' },
+    events: [{ t: 0.1, type: 'noteOn', note: 45, vel: 100 }, ...monoAll(0.4, 'off'),
+      ...poly.map((n, i) => ({ t: r6(0.5 + i * 0.03), type: 'noteOn', note: n, vel: 70 })), ...monoAll(1.2, 'lowest'),
+      { t: 1.4, type: 'noteOn', note: 43, vel: 110 }, { t: 2.0, type: 'noteOff', note: 43 },
+      { t: 2.6, type: 'noteOff', note: 45 }, ...chordOff(2.9, poly)] });
 }
 
 /** All fixtures, in render order. */
