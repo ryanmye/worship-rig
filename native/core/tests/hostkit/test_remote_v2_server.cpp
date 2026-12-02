@@ -3367,33 +3367,42 @@ TEST_SUITE("hostkit-remote-reserve2") {
     CHECK_FALSE(small.struck("never", 10));
   }
 
-  TEST_CASE("re-check 2 link-local: with v2 on a 169.254 peer is refused unless the Mac holds a 169.254 address; v1 "
-            "takes it as before") {
+  TEST_CASE("re-check 2 link-local: with v2 on a 169.254 peer is local only when it dialed the Mac's own 169.254 "
+            "address (reserve skeptic S-1); v1 takes it as before") {
     const char *ip = "169.254.77.2";
     if (!canBind(ip)) {
-      MESSAGE("no " << std::string(ip) << " on this machine (ip addr add 169.254.77.2/32 dev lo): skipped");
+      MESSAGE("no " << std::string(ip) << " on this machine (add 169.254.77.2/32 to lo): skipped");
       return;
     }
-    // does a non-loopback interface hold one here? (then the peer is local, as on a Mac with a self-assigned address)
-    bool held = false;
-    ifaddrs *list = nullptr;
-    REQUIRE(getifaddrs(&list) == 0);
-    for (ifaddrs *i = list; i; i = i->ifa_next) {
-      if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET) continue;
-      if (!(i->ifa_flags & IFF_UP) || (i->ifa_flags & IFF_LOOPBACK)) continue;
-      held |= isLinkLocalIPv4(ntohl(reinterpret_cast<const sockaddr_in *>(i->ifa_addr)->sin_addr.s_addr));
-    }
-    freeifaddrs(list);
     const std::string req = "GET /api/state HTTP/1.1\r\nHost: 127.0.0.1:8450\r\n\r\n";
     {
-      V2Fixture f(true);
-      const std::string r = httpOnce(f.port(), req, ip);
-      CHECK((r.rfind("HTTP/1.1 401", 0) == 0) == held);  // before: 401 (answered) with no such address
+      V2Fixture f(true);  // bound to 127.0.0.1: the peer dialed a non-link-local address of the Mac
+      CHECK(httpOnce(f.port(), req, ip).empty());
     }
     {
       V2Fixture f(false);  // v1: as before
       CHECK(httpOnce(f.port(), req, ip).rfind("HTTP/1.1 401", 0) == 0);
     }
+    // a server on the Mac's own 169.254 address (a phone on the same self-assigned link): answered. Before: refused
+    // here unless some other, non-loopback interface held a 169.254 address
+    Server srv(ServerHooks{}, Limits{}, ServerTimeouts{});
+    REQUIRE(srv.setV2Enabled(true));
+    StartOptions o;
+    o.bind = ip;
+    o.anyPort = true;
+    std::string err;
+    REQUIRE(srv.start(o, &err));
+    const int fd = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    inet_pton(AF_INET, ip, &a.sin_addr);
+    REQUIRE(bind(fd, reinterpret_cast<sockaddr *>(&a), sizeof a) == 0);
+    a.sin_port = htons(srv.port());
+    REQUIRE(connect(fd, reinterpret_cast<sockaddr *>(&a), sizeof a) == 0);
+    sendAll(fd, req);
+    CHECK(statusOf(fd) == "HTTP/1.1 401 Unauthorized");
+    close(fd);
+    srv.stop();
   }
 
   TEST_CASE("cifix N1 / N2: the pre-read runs only when a newcomer needs room; reserve sockets it answered free their "
@@ -3529,7 +3538,7 @@ TEST_SUITE("hostkit-remote-switchon-a") {
     makeTrusted(f, t, deviceOf(t));
     fill(std::vector<std::string>(toks.begin() + 1, toks.end()), held);  // 7 tokens: 21
     const int alive = openCount(held, bufs);
-    CHECK(alive == f.server.maxPairedNonTrusted());
+    CHECK(alive == f.server.maxPairedNonTrusted() - 1);  // reserve skeptic B-1: the trusted socket counts in the 20
     std::vector<int> mine;
     for (int k = 0; k < 3; ++k) {
       int fd = -1;
@@ -3690,7 +3699,6 @@ TEST_SUITE("hostkit-remote-round7") {
     for (auto &th : squat) th.join();
     for (auto &r : readers) CHECK(!r->eof);
     CHECK(Server::kReserveProvenFloorMs == 750);
-    CHECK(Server::kReserveProvenMax == 2);
   }
 }
 
@@ -3739,6 +3747,224 @@ TEST_SUITE("hostkit-remote-reserve2") {
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     f.hold = false;
     CHECK(eofWithin(s, 1500));  // struck, so a squatter: evicted. Before: still shielded (the clock never moved)
+    close(s);
+    for (int fd : half) close(fd);
+    for (int fd : paired) close(fd);
+  }
+}
+
+// ---- reserve skeptic (REVIEW-reserve-followups): B-1 readers + authed sockets, B-2 late valid auths, N-1 Forget all
+namespace {
+/** Upgrade from `ip`, send a valid auth `late` ms after the 101, wait for the view, close. True when it got its 101. */
+bool lateAuthOnce(std::uint16_t port, const char *ip, const std::string &token, int late, std::atomic<bool> &stop) {
+  const int fd = dialBuf(port, ip, 0);
+  sendAll(fd, "GET /ws HTTP/1.1\r\nHost: 127.0.0.1:8450\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+              "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n");
+  std::string r;
+  char b[4096];
+  std::int64_t at = -1;
+  bool sent = false;
+  const std::int64_t end = msNow() + 3000;
+  while (!stop && msNow() < end) {
+    if (at >= 0 && !sent && msNow() >= at + late) {
+      sendAll(fd, frame("{\"auth\":\"" + token + "\"}"));
+      sent = true;
+    }
+    pollfd p{fd, POLLIN, 0};
+    if (poll(&p, 1, 2) <= 0) continue;
+    const ssize_t n = recv(fd, b, sizeof b, 0);
+    if (n <= 0) break;
+    r.append(b, static_cast<std::size_t>(n));
+    if (at < 0 && r.find("\r\n\r\n") != std::string::npos && r.rfind("HTTP/1.1 101", 0) == 0) at = msNow();
+    if (sent && r.find("\"ready\"") != std::string::npos) break;
+  }
+  close(fd);
+  return at >= 0;
+}
+}  // namespace
+
+TEST_SUITE("hostkit-remote-switchon-a") {
+  TEST_CASE("reserve skeptic B-1: 12 healthy readers + 12 authed sockets from 2 addresses can't fill the 24; pairing "
+            "and a band phone's PANIC reconnect get in; no reader is cut") {
+    for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.7", "127.0.0.9", "127.0.0.30",
+                           "127.0.0.31"}) {
+      if (!canBind(ip)) {
+        MESSAGE("no " << std::string(ip) << ": skipped");
+        return;
+      }
+    }
+    SmallApp a;
+    ServerTimeouts to;
+    to.sendBufferBytes = 4096;
+    V2Fixture f(true, relaxed(), false, a.app, to);
+    std::vector<std::string> toks;
+    for (int k = 0; k < 4; ++k) toks.push_back(f.token("127.0.0.30"));
+    const std::string band = f.token("127.0.0.7");
+    std::vector<std::unique_ptr<Reader>> readers;
+    for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4"}) {
+      for (int i = 0; i < 4; ++i) readers.push_back(std::make_unique<Reader>(f.port(), ip, "/v/b1/js/huge6.js",
+                                                                           64 * 1024));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(800));
+    std::vector<int> held;
+    for (int k = 0; k < 12; ++k) {  // the skeptic's FILL: 12 on 4 tokens from 2 addresses, past 8 through the reserve
+      for (int n = 0; n < 10; ++n) {
+        const int fd = authedV1(f.port(), k % 2 ? "127.0.0.31" : "127.0.0.30", toks[static_cast<std::size_t>(k % 4)]);
+        if (fd >= 0) {
+          held.push_back(fd);
+          break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    std::vector<std::string> bufs;
+    CHECK(openCount(held, bufs) <= f.server.maxPairedNonTrusted() - 12);  // before: 12, with the readers all 24
+    int pairOk = 0, bandOk = 0;
+    const int tries = 6;
+    for (int k = 0; k < tries; ++k) {
+      if (!newcomer(f.port(), "127.0.0.9").empty()) ++pairOk;
+      if (v1PanicReconnect(f.port(), "127.0.0.7", band, 1500)) ++bandOk;
+      std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    }
+    CHECK(pairOk == tries);  // before: 0
+    CHECK(bandOk == tries);  // before: 0
+    for (auto &r : readers) CHECK(!r->eof);  // the healthy readers are never what goes
+    for (int fd : held) close(fd);
+  }
+}
+
+TEST_SUITE("hostkit-remote-round7") {
+  TEST_CASE("reserve skeptic B-2: one token holder's late valid auths (3 proven addresses at 700 ms, 16 shielded at "
+            "230 ms) floor at most 2 reserve slots: pairing and a band phone's PANIC reconnect get in") {
+    std::vector<std::string> pIps, sIps;
+    for (int i = 0; i < 3; ++i) pIps.push_back("127.0.0." + std::to_string(40 + i));
+    for (int i = 0; i < 16; ++i) sIps.push_back("127.0.0." + std::to_string(60 + i));
+    std::vector<std::string> need{"127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.6", "127.0.0.7"};
+    need.insert(need.end(), pIps.begin(), pIps.end());
+    need.insert(need.end(), sIps.begin(), sIps.end());
+    for (const std::string &ip : need) {
+      if (!canBind(ip.c_str())) {
+        MESSAGE("no " << ip << ": skipped");
+        return;
+      }
+    }
+    SmallApp a;
+    ServerTimeouts to;
+    to.sendBufferBytes = 4096;
+    to.limitLoopback = true;
+    V2Fixture f(true, relaxed(), false, a.app, to);
+    const std::string atk = f.token("127.0.0.40");
+    const std::string band = f.token("127.0.0.7");
+    for (const std::string &ip : pIps) {  // proven: each authenticates once (a code holder can, from any address)
+      const int fd = authedV1(f.port(), ip.c_str(), atk);
+      REQUIRE(fd >= 0);
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      close(fd);
+    }
+    std::vector<std::unique_ptr<Reader>> readers;
+    for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4"}) {
+      for (int i = 0; i < 4; ++i) readers.push_back(std::make_unique<Reader>(f.port(), ip, "/v/b1/js/huge6.js",
+                                                                           64 * 1024));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+    std::atomic<bool> stop{false};
+    std::vector<std::thread> th;
+    struct JoinAll {
+      std::atomic<bool> &stop;
+      std::vector<std::thread> &threads;
+      ~JoinAll() {
+        stop = true;
+        for (auto &t : threads) {
+          if (t.joinable()) t.join();
+        }
+      }
+    } joinAll{stop, th};
+    for (int i = 0; i < 3; ++i) {  // the proven floors (750 ms), a valid auth at 700 ms: never struck
+      th.emplace_back([&, i] {
+        const std::string &ip = pIps[static_cast<std::size_t>(i)];
+        std::this_thread::sleep_for(std::chrono::milliseconds(i * 700 / 3));
+        while (!stop) {
+          if (!lateAuthOnce(f.port(), ip.c_str(), atk, 700, stop)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(3));
+          }
+        }
+      });
+    }
+    for (int i = 0; i < 16; ++i) {  // the shields (250 ms), one per address per 1.51 s, a valid auth at 230 ms
+      th.emplace_back([&, i] {
+        const std::string &ip = sIps[static_cast<std::size_t>(i)];
+        std::this_thread::sleep_for(std::chrono::milliseconds(i * 1510 / 16));
+        std::int64_t last = -100000;
+        while (!stop) {
+          while (!stop && msNow() < last + 1510) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+          const std::int64_t t = msNow();
+          if (lateAuthOnce(f.port(), ip.c_str(), atk, 230, stop)) last = t;
+          else std::this_thread::sleep_for(std::chrono::milliseconds(3));
+        }
+      });
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+    int pairOk = 0, bandOk = 0;
+    const int tries = 8;
+    for (int k = 0; k < tries; ++k) {
+      if (!newcomer(f.port(), "127.0.0.6").empty()) ++pairOk;
+      if (v1PanicReconnect(f.port(), "127.0.0.7", band, 2000)) ++bandOk;
+      std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    }
+    stop = true;
+    for (auto &t : th) t.join();
+    CHECK(pairOk == tries);  // before: 0/10 (all 4 slots floored)
+    CHECK(bandOk == tries);
+    for (auto &r : readers) CHECK(!r->eof);
+  }
+}
+
+TEST_SUITE("hostkit-remote-reserve2") {
+  TEST_CASE("reserve skeptic N-1: Forget all leaves no proof behind (the closed sockets' addresses are not proven "
+            "again by the reap)") {
+    for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.11", "127.0.0.12", "127.0.0.13",
+                           "127.0.0.14", "127.0.0.20"}) {
+      if (!canBind(ip)) {
+        MESSAGE("no " << std::string(ip) << ": skipped");
+        return;
+      }
+    }
+    SmallApp a;
+    V2Fixture f(true, relaxed(), true, a.app);  // the fake clock
+    REQUIRE(f.server.fullOn());
+    const int gone = authedV1(f.port(), "127.0.0.20", f.token("127.0.0.20"));
+    REQUIRE(gone >= 0);
+    f.advance(10);
+    f.server.forgetAll();
+    CHECK(eofWithin(gone, 2000));
+    close(gone);
+    f.advance(10);
+    // the normal room full of paired sockets again (new pairings): newcomers go to the reserve
+    std::vector<std::string> toks;
+    for (int k = 0; k < 7; ++k) toks.push_back(f.token("127.0.0.2"));
+    std::vector<int> paired;
+    for (int k = 0; k < 20; ++k) {
+      const int fd = authedV1(f.port(), k < 8 ? "127.0.0.2" : k < 16 ? "127.0.0.3" : "127.0.0.4",
+                              toks[static_cast<std::size_t>(k / 3)]);
+      REQUIRE(fd >= 0);
+      paired.push_back(fd);
+    }
+    f.advance(10);
+    // .20's upgrade: a fresh address's shield (250 ms), not a proven floor (750 ms)
+    const int s = upgradedOnly(f.port(), "127.0.0.20");
+    REQUIRE(s >= 0);
+    f.advance(300);  // past the shield, inside a proven floor
+    holdServer(f, paired[0]);
+    std::vector<int> half;
+    for (int i = 11; i <= 14; ++i) {
+      half.push_back(dialBuf(f.port(), ("127.0.0." + std::to_string(i)).c_str(), 0));
+      sendAll(half.back(), "GET /v/b1/js/st");
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    f.hold = false;
+    CHECK(eofWithin(s, 1500));  // a squatter now: evicted. Before: the reap had proven .20 again (750 ms floor)
     close(s);
     for (int fd : half) close(fd);
     for (int fd : paired) close(fd);

@@ -224,9 +224,9 @@ class Server {
   // Re-check 2: 8 (it was 4): 5 phones behind one NAT address rotated each other off with 1013s for good; the bound
   // that matters is the global one below
   static constexpr int kMaxPairedPerIp = 8;
-  // re-check 2 (S1 across addresses): non-trusted authed sockets in all, so the reserve's kReserve slots stay free:
-  // maxClients() - kReserve (20 of 24). v1 auth binds no token to its pairing address, so 8 tokens over 6 addresses
-  // held all 24. A band of 8 phones uses at most 16
+  // re-check 2 (S1 across addresses): sockets outside the reserve (authed, unpaired, trusted) in all, so the
+  // reserve's kReserve slots stay free: maxClients() - kReserve (20 of 24); only non-trusted authed ones are closed
+  // to keep it. v1 auth binds no token to its pairing address, so 8 tokens over 6 addresses held all 24
   int maxPairedNonTrusted() const { return maxClients() - kReserve; }
   // switch-on A re-check (B1): a struck address gets no shielded reserve upgrade for this long
   static constexpr std::int64_t kShieldStrikeMs = 60000;
@@ -235,11 +235,10 @@ class Server {
   static constexpr int kReserveShieldMax = 2;
   // cifix S1 (a reconnect whose auth comes one congested Wi-Fi round trip after its 101): an upgrade from a "proven"
   // address (one that paired, or authenticated a socket, within kProvenMs, or holds an authed socket now) is kept
-  // kReserveProvenFloorMs, at most kReserveProvenMax at once, apart from the shields. Squatters without a token are
-  // never proven, so for them nothing changed (B1). A proven floor that runs out unauthenticated strikes the
+  // kReserveProvenFloorMs. Reserve skeptic B-2: within the shields' cap (kReserveShieldMax floors of either kind),
+  // taking an unproven shield's place when it is full. A proven floor that runs out unauthenticated strikes the
   // address's proof (its own strike map, kShieldStrikeMs) and the proof itself
   static constexpr std::int64_t kReserveProvenFloorMs = 750;
-  static constexpr int kReserveProvenMax = 2;
   static constexpr std::int64_t kProvenMs = 30 * 60 * 1000;
   static constexpr std::size_t kProvenMax = 256;
   // round 6 N6-1: end reasons kept for the service: evicted (the newest 64), removed / forgotten (the newest 256)
@@ -324,10 +323,6 @@ class Server {
   void prove(const std::string &key, std::int64_t now);
   bool proven(const std::string &key, std::int64_t now) const;
   void strikeProven(Client &c, std::int64_t now);
-  /** Re-check 2: 169.254/16 peers are local only while the Mac holds such an address (getifaddrs, at most 1/2 s). */
-  bool hostLinkLocal();
-  std::int64_t linkLocalAt_ = 0;
-  bool linkLocalHeld_ = false, linkLocalKnown_ = false;
   std::map<std::string, std::pair<double, std::int64_t>> reserveBuckets_;  // B1: reserve admissions per address
   /** switch-on A S1: `c` just authenticated: keep its token within kMaxSocketsPerToken (unless trusted). */
   void capTokenSockets(Client &c);

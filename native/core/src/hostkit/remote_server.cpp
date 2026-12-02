@@ -76,9 +76,29 @@ constexpr int kSendFlags = 0;
  * peer's /64, since one host can pick any address in it; skeptic-2 G2: but failures stay per address, or one IPv6
  * guesser would block pairing for every phone on the LAN's /64), and whether it is on the local network.
  * Switch-on A re-check 2, with v2 on (`v2`): all of fe80::/10 is one key (ipv6Key), and `*linkLocalV4` says the peer is
- * in 169.254/16, which acceptAll then takes only when the Mac holds such an address (hostLinkLocal). With v2 off both
- * are as before.
+ * in 169.254/16, which acceptAll then takes only when it dialed one of the Mac's own 169.254 addresses
+ * (localIsLinkLocal). With v2 off both are as before.
  */
+/** Reserve skeptic S-1: is the accepted socket's own (local) address in 169.254/16 (IPv4 or IPv4-mapped)? */
+bool localIsLinkLocal(int fd) {
+  sockaddr_storage ss{};
+  socklen_t sl = sizeof ss;
+  if (getsockname(fd, reinterpret_cast<sockaddr *>(&ss), &sl) != 0) return false;
+  if (ss.ss_family == AF_INET) {
+    return isLinkLocalIPv4(ntohl(reinterpret_cast<const sockaddr_in *>(&ss)->sin_addr.s_addr));
+  }
+  if (ss.ss_family == AF_INET6) {
+    const auto *a = reinterpret_cast<const sockaddr_in6 *>(&ss);
+    std::array<std::uint8_t, 16> b{};
+    std::memcpy(b.data(), &a->sin6_addr, 16);
+    static const std::uint8_t mapped[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF};
+    if (std::memcmp(b.data(), mapped, 12) != 0) return false;
+    return isLinkLocalIPv4((std::uint32_t{b[12]} << 24) | (std::uint32_t{b[13]} << 16) | (std::uint32_t{b[14]} << 8)
+                           | b[15]);
+  }
+  return false;
+}
+
 bool peerOf(const sockaddr_storage &ss, bool v2, std::string *ip, std::string *key, bool *linkLocalV4) {
   char buf[INET6_ADDRSTRLEN] = {0};
   *linkLocalV4 = false;
@@ -768,8 +788,16 @@ void Server::loopOnce() {
     // reap
     for (auto &c : clients_) {
       if (c->closing && c->out.empty() && c->fileFd < 0) c->dead = true;
-      // cifix S1: a paired socket's address stays proven for kProvenMs after it goes (a phone's reconnect)
-      if (c->dead && c->fd >= 0 && c->authed) prove(c->key, t);
+      // cifix S1: a paired socket's address stays proven for kProvenMs after it goes (a phone's reconnect). Reserve
+      // skeptic N-1: only while its token is still valid (Forget all, Remove or an eviction closed it: no proof)
+      if (c->dead && c->fd >= 0 && c->authed && fullOn()) {
+        bool valid;
+        {
+          std::lock_guard<std::mutex> g(mu_);
+          valid = svc_.tokenValid(c->token);
+        }
+        if (valid) prove(c->key, t);
+      }
       // reserve follow-ups E1: a floored reserve upgrade that ends without authenticating (a bogus auth's 4001, or
       // the peer closing it) strikes as its floor running out would. Squatters that sent {"auth":"x"} just inside
       // the floor were never struck (64 such addresses: an unproven reconnect 1/10, the strike's B1 bound void)
@@ -824,9 +852,10 @@ void Server::acceptAll() {
     std::string ip, key;
     bool linkLocal = false;
     bool local = peerOf(ss, v2On_.load(), &ip, &key, &linkLocal);
-    // switch-on A re-check 2: with v2 on, 169.254/16 is local only while the Mac holds such an address. If a link
-    // route alone made it on-link, one LAN host would have 65 k address keys for the per-address limits
-    if (local && linkLocal && v2On_.load() && !hostLinkLocal()) local = false;
+    // switch-on A re-check 2: with v2 on, a 169.254/16 peer is local only when it dialed one of the Mac's own
+    // 169.254 addresses (reserve skeptic S-1: not "some interface holds one", e.g. a link-local Dante network
+    // beside DHCP Wi-Fi). If a link route alone made it on-link, one LAN host would have 65 k address keys
+    if (local && linkLocal && v2On_.load() && !localIsLinkLocal(fd)) local = false;
     if (!local || !acceptAllowed(key)) continue;  // not on the local network, or reconnecting too fast (skeptic-2
                                                   // H1): no reply at all (`owned` closes it)
     // full: make room by dropping the oldest connection that hasn't proved anything yet (no request served, no
@@ -1213,17 +1242,27 @@ void Server::capTokenSockets(Client &c) {
   trim(here, kMaxPairedPerIp);
   if (c.closing) return;
   // switch-on A re-check 2 (S1 across addresses): v1 auth binds no token to its pairing address, so 8 tokens used
-  // from 6 addresses stayed within both caps above and held all 24 slots (the reserve refuses at 24). Non-trusted
-  // authed sockets in all stay within maxPairedNonTrusted() (20): past it, the oldest socket of the token holding the
-  // most closes, never one with a PANIC queued; when only those are left, the newcomer
+  // from 6 addresses stayed within both caps above and held all 24 slots (the reserve refuses at 24). Everything
+  // outside the reserve stays within maxPairedNonTrusted() (20): past it, the oldest socket of the token holding the
+  // most closes, never one with a PANIC queued; when only those are left, the newcomer. Reserve skeptic B-1: what
+  // counts is every socket the reserve can't take back, not only the non-trusted authed ones: 12 healthy readers
+  // (unpaired, never cut) plus 12 sockets authenticated inside the reserve (they leave it) held all 24. Unpaired and
+  // trusted sockets count, and are never closed here
   std::vector<Client *> all;
   std::map<std::string, int> perToken;
+  int held = 0;
   for (auto &o : clients_) {
-    if (!authedSock(o.get()) || isTrusted(o.get())) continue;
-    all.push_back(o.get());
-    ++perToken[o->token];
+    if (o->dead || o->fd < 0 || o->reserve || o->overflow) continue;
+    if (authedSock(o.get())) {
+      ++held;
+      if (isTrusted(o.get())) continue;
+      all.push_back(o.get());
+      ++perToken[o->token];
+    } else if (!(o->ws && o->authed) && !o->polling) {
+      ++held;  // unpaired (static GETs, a pairing, an unauthed WebSocket), closing or not: it holds its slot
+    }
   }
-  int over = static_cast<int>(all.size()) - maxPairedNonTrusted();
+  int over = held - maxPairedNonTrusted();
   while (over > 0) {
     Client *v = nullptr;
     for (Client *o : all) {
@@ -1453,16 +1492,31 @@ void Server::onHttp(Client &c) {
     c.ws = true;
     c.ua = req.header("user-agent").substr(0, 512);
     c.since = c.openedAt = nowMs();
+    // floors live now (shields and proven floors share kReserveShieldMax, reserve skeptic B-2), and the oldest live
+    // shield of an unproven address
+    int floors = 0;
+    Client *oldestShield = nullptr;
+    for (const auto &o : clients_) {
+      if (!c.reserve) break;
+      if (o.get() == &c || !o->reserve || !o->ws || o->authed || o->dead || o->closing) continue;
+      const bool sh = o->wsShielded && c.openedAt - o->openedAt < kReserveWsFloorMs;
+      const bool pr = o->wsProven && c.openedAt - o->openedAt < kReserveProvenFloorMs;
+      if (sh || pr) ++floors;
+      if (sh && !pr && (!oldestShield || o->openedAt < oldestShield->openedAt)) oldestShield = o.get();
+    }
     // cifix S1: an upgrade from a proven address (it paired or authenticated before; squatters without a token never
-    // did) is kept kReserveProvenFloorMs, a congested Wi-Fi round trip, whatever its retry spacing: at most
-    // kReserveProvenMax at once, apart from the shields, so the shields' bound for everyone else is as it was
+    // did) is kept kReserveProvenFloorMs, a congested Wi-Fi round trip, whatever its retry spacing. Reserve skeptic
+    // B-2: within the one cap of kReserveShieldMax floors, so kReserve - kReserveShieldMax slots stay open whatever
+    // a token holder does (valid auths sent just inside the floors are never struck). With the cap full, it takes the
+    // place of the oldest unproven shield, which becomes an ordinary squatter, unstruck: squatters without a token
+    // still can't keep a proven phone unfloored
     if (c.reserve && proven(c.key, c.openedAt) && !provenStrikes_.struck(c.key, c.openedAt)) {
-      int live = 0;
-      for (const auto &o : clients_) {
-        if (o.get() == &c || !o->reserve || !o->ws || o->authed || o->dead || o->closing) continue;
-        if (o->wsProven && c.openedAt - o->openedAt < kReserveProvenFloorMs) ++live;
+      if (floors < kReserveShieldMax) {
+        c.wsProven = true;
+      } else if (oldestShield) {
+        oldestShield->wsShielded = false;  // displaced (not struck: it never ran out)
+        c.wsProven = true;
       }
-      c.wsProven = live < kReserveProvenMax;
     }
     if (c.reserve && !c.wsProven) {  // switch-on A B1: one shielded reserve upgrade per address per kGraceMs
       if (reserveWsAt_.size() > 256) {
@@ -1471,16 +1525,11 @@ void Server::onHttp(Client &c) {
         }
       }
       const auto it = reserveWsAt_.find(c.key);
-      // switch-on A re-check: and at most kReserveShieldMax shields at once, whatever the address count, so the
-      // reserve always has kReserve - kReserveShieldMax slots a newcomer can take (the strikes alone leave each fresh
-      // address its first shield: 32 addresses held all 4 for ~1.5 s, a try in it missed)
-      int live = 0;
-      for (const auto &o : clients_) {
-        if (o.get() == &c || !o->reserve || !o->ws || o->authed || o->dead || o->closing) continue;
-        if (o->wsShielded && c.openedAt - o->openedAt < kReserveWsFloorMs) ++live;
-      }
+      // switch-on A re-check: and at most kReserveShieldMax floors at once (proven ones included, reserve skeptic
+      // B-2), whatever the address count, so the reserve always has kReserve - kReserveShieldMax slots a newcomer can
+      // take (the strikes alone leave each fresh address its first shield: 32 addresses held all 4 for ~1.5 s)
       c.wsShielded = (it == reserveWsAt_.end() || c.openedAt - it->second >= kGraceMs) &&
-                     !shieldStruck(c.key, c.openedAt) && live < kReserveShieldMax;
+                     !shieldStruck(c.key, c.openedAt) && floors < kReserveShieldMax;
       reserveWsAt_[c.key] = c.openedAt;
     }
     c.forgetEpoch = forgetEpoch_.load();
@@ -2640,25 +2689,6 @@ std::vector<std::pair<std::string, std::string>> localAddresses() {
   };
   std::stable_sort(out.begin(), out.end(), [&](const auto &a, const auto &b) { return rank(a) < rank(b); });
   return out;
-}
-
-/** Re-check 2: does an interface that is up (not loopback) hold a 169.254/16 address? Server thread, cached 2 s. */
-bool Server::hostLinkLocal() {
-  const std::int64_t t = nowMs();
-  if (linkLocalKnown_ && t - linkLocalAt_ < 2000 && t >= linkLocalAt_) return linkLocalHeld_;
-  linkLocalKnown_ = true;
-  linkLocalAt_ = t;
-  linkLocalHeld_ = false;
-  ifaddrs *list = nullptr;
-  if (getifaddrs(&list) != 0) return false;
-  for (ifaddrs *i = list; i; i = i->ifa_next) {
-    if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET) continue;
-    if (!(i->ifa_flags & IFF_UP) || (i->ifa_flags & IFF_LOOPBACK)) continue;
-    const auto *a = reinterpret_cast<const sockaddr_in *>(i->ifa_addr);
-    if (isLinkLocalIPv4(ntohl(a->sin_addr.s_addr))) linkLocalHeld_ = true;
-  }
-  freeifaddrs(list);
-  return linkLocalHeld_;
 }
 
 std::string qrJson(const std::string &text) {
