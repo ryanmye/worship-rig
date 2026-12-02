@@ -54,6 +54,8 @@
 //              (the notification handler, called directly): the page and the phone's ctl say screenLocked, a control
 //              `cmd droneOff` is refused 'locked'; unlocked again. "remote-v2-power": the `remote` power reason held
 //              through the v2 restarts, released when the remote goes off
+//              "remote-v2-meters" (METER): the phone subscribes to levels; its `m` frames come at >= 10/s with the
+//              window shown and ordered out (the core's ticks pace the feed while the page's timers are throttled)
 //   remote-v2-d52  (D52) a second fake phone B asks for full access; the Mac allows charts only
 //              (rig.remote.allowScope: "Mac: charts only", macLimited); B is made control and asks (after its 5 s
 //              trust bucket) for charts & notes; phone A, full access from the Mac, gets the `requests` list (no
@@ -1083,6 +1085,9 @@ final class RigSelfTestV2Run {
     var lockParts: [String] = []
     var lockOK = true
     var powerCounts: [Int] = []
+    /// METER: the meter feed's rate shown and ordered out (nil: the part did not run)
+    var meterOK: Bool?
+    var meterDetail = ""
 
     /// One finding: `name` ok or not, into the detail line.
     func note(_ name: String, _ good: Bool) {
@@ -2104,13 +2109,52 @@ final class RigSelfTestRunner {
                             host.bus.screenLockChanged(false)
                             v2js("locked", want: false, done: { [self] u in
                                 run.lockNote("unlocked", (u["screenLocked"] as? Bool) == false)
-                                remoteV2Remove(run, ws)
+                                remoteV2Meters(run, ws)
                             })
                         })
                     })
                 })
             })
         })
+    }
+
+    /// METER (CONTRACT_CHANGES "METER: hidden-window meters"): the fake phone (control: levels only) subscribes to the
+    /// output and slot 0; its `m` frames are counted for 2 s with the window shown, then for 2 s with it ordered out
+    /// (WebKit throttles the hidden page's timers; the core's ticks pace the feed then). Unsubscribed after.
+    private func remoteV2Meters(_ run: RigSelfTestV2Run, _ ws: RigSelfTestSocket) {
+        let frames: () -> Int = { ws.texts.reduce(0) { $0 + ($1.hasPrefix("{\"t\":\"m\"") ? 1 : 0) } }
+        let span: TimeInterval = 2.0
+        ws.send("{\"t\":\"sub\",\"meters\":{\"out\":true,\"slots\":[0]}}")
+        // warm-up: the union reaches the page, its first read puts the bridge's meters at 30 Hz
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [self] in
+            let a0 = frames()
+            let t0 = Date()
+            DispatchQueue.main.asyncAfter(deadline: .now() + span) { [self] in
+                let shown: Double = Double(frames() - a0) / Date().timeIntervalSince(t0)
+                guard let w = window else {
+                    run.meterDetail = String(format: "shown %.1f/s; no window", shown)
+                    run.meterOK = shown >= 10
+                    ws.send("{\"t\":\"sub\",\"meters\":null}")
+                    return remoteV2Remove(run, ws)
+                }
+                w.orderOut(nil)
+                // settle: rig:window-visible and the page's visibility follow the occlusion change
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
+                    let b0 = frames()
+                    let t1 = Date()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + span) { [self] in
+                        let hidden: Double = Double(frames() - b0) / Date().timeIntervalSince(t1)
+                        w.orderFrontRegardless()
+                        ws.send("{\"t\":\"sub\",\"meters\":null}")
+                        // ~15/s either way (METER_MS 66); the page timer alone gave ~3/s hidden
+                        run.meterOK = shown >= 10 && hidden >= 10
+                        run.meterDetail = String(format: "m frames: shown %.1f/s, ordered out %.1f/s (want >= 10)",
+                                                 shown, hidden)
+                        remoteV2Remove(run, ws)
+                    }
+                }
+            }
+        }
     }
 
     /// Remove (rig.remote.remove) → the phone gets bye "removed"; then Full remote off: the page's remote-host goes.
@@ -2150,6 +2194,7 @@ final class RigSelfTestRunner {
         report.check("remote-v2", started && run.ok, ms: ms(since: run.t),
                      "port \(run.port), device \(run.device), check \(run.check): " + run.parts.joined(separator: ", "))
         report.check("remote-v2-lock", !run.lockParts.isEmpty && run.lockOK, run.lockParts.joined(separator: ", "))
+        report.check("remote-v2-meters", run.meterOK == true, run.meterDetail.isEmpty ? "did not run" : run.meterDetail)
         report.check("remote-v2-d52", !run.d52Parts.isEmpty && run.d52OK,
                      "device \(run.deviceB), check \(run.checkB): " + run.d52Parts.joined(separator: ", "))
         report.check("remote-v2-live", run.liveOK, required: false, run.liveParts.joined(separator: ", "))
