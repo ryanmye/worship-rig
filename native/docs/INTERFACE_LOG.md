@@ -391,3 +391,12 @@ force). All 112 pre-existing fixtures render byte-identical to the base (`a28f0b
 | TOUCH-2 | `src/model/song.cpp`, `src/model/model.h` (T13), `src/bridge/schema.cpp`, `src/bridge/bridge.cpp` (T08) | `SongGraph::setDynamicRange` clamps 1..6 (`kDynRangeMax`); comments | D43 |
 | TOUCH-3 | `tools/common/fixture_runner.cpp` | `setup.dynamicRange` → `config {dynamicRange}` before the song (page.js: `engine.setDynamicRange`) | golden fixtures `dyn-range-*`, `dyn-peak-r*` (`tests/golden_ids/touch.ids`) |
 | TOUCH-4 | `tests/test_bridge_dynrange.cpp`, `tests/test_song.cpp` | clamp 9 → 6; ranges past 3 against the 1.1.2 velocityDb law (salamander-piano to 60 dB, ep-rhodes 6 = 3 bit for bit) | D43 |
+
+## E2: 2.0 leftovers (BUILD_PLAN "Open items by owner"; native/docs/reviews/E2-triage.md)
+
+| # | file | change | why |
+|---|---|---|---|
+| E2-1 | `src/samples/decode_pool.h`, `.cpp` (T06) | `ThreadPool(n)` runs n utility workers + 1 switch lane at the default priority that takes only priority-0 jobs; `post` notifies all; `threadCount()` (n + 1) | CORE3 builder item 2 |
+| E2-2 | `src/model/param_read.cpp` (T08) | the embedded catalogue is parsed once (function-local static), not per `get param` read | CORE2B N3 |
+| E2-3 | `src/inst/voice_alloc.h` (T14) | `kVoiceLimitChoices` removed (unused; the choices are the contract's `config {voiceLimit}` enum) | D4 R8 |
+| E2-4 | `src/inst/synth_dispatch.cpp`, `tests/test_synth.cpp` | comment names the test override; the test restores the hook through RAII | MACFIX N2 |

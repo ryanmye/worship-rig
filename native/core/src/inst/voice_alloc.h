@@ -62,8 +62,8 @@ inline constexpr unsigned kPrefaultVoices = 16;
 // PROVISIONAL until the Mac and the oldest supported iPad are measured (Mac list; ARCHITECTURE 7.1 "D4").
 inline constexpr unsigned kAutoVoiceLimitDesktop = 128;
 inline constexpr unsigned kAutoVoiceLimitIpad = 64;
-/** The manual choices of Settings > Sound > Total voice limit (0 = Off). */
-inline constexpr unsigned kVoiceLimitChoices[] = {128, 256, 512};
+// D4 R8 (E2): the manual choices (128 / 256 / 512, 0 = Off) are the contract's `config {voiceLimit}` enum
+// (native/contract), validated by the bridge schema; the unused copy that lived here is gone.
 /** D4 'auto' for a profile (rig_engine.h RIG_PROFILE_IPAD -> `ipad`). */
 constexpr unsigned autoVoiceLimit(bool ipad) {
   return ipad ? kAutoVoiceLimitIpad : kAutoVoiceLimitDesktop;
