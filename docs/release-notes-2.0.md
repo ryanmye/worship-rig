@@ -129,6 +129,10 @@ Add or remove a pack, then press **Settings › Sounds & Samples › Rescan**: t
 restart. **Open folder** shows the folder in Finder (on the iPad, in Files), and the folder gets a short README the
 first time. The sample files never leave your computer and are never copied into the app.
 
+On the Mac, **Settings › My Samples › Import from GarageBand / Logic…** converts GarageBand and Logic instruments
+into that folder, as in 1.x: tick the instruments, Import, and they are in the picker when it finishes. The 2.0 app
+converts with macOS's own audio frameworks (AAC .m4a), so ffmpeg is not needed; the app keeps playing meanwhile.
+
 ### The new layout (preview)
 
 **Settings › Look › Perform view › Try the new layout (preview)** switches to the redesigned screens, and switching it
@@ -306,9 +310,8 @@ Required Notice: Copyright Ryan Ye (https://github.com/ryanmye)
 
 **Not in the Mac and iPad app yet** (they work in the Chrome version; the 1.x Mac app had them):
 
-- The **GarageBand / Logic importer**: My Samples packs play in the app, but converting new GarageBand / Logic
-  instruments still needs Worship Rig 1.x or the command line (`node tools/import-garageband.mjs`). On the iPad only
-  the app's own Samples folder is read (not an iCloud Drive or USB folder).
+- **My Samples on the iPad**: only the app's own Samples folder is read (not an iCloud Drive or USB folder), and
+  there is no GarageBand importer there (convert on the Mac, then copy the packs over).
 - **My Pads**: a pad folder can't be chosen yet; the drone uses the synth drone.
 - **Menu-bar mode**, **Open at login** and **global shortcuts**.
 - **MIDI clock out** for the click.

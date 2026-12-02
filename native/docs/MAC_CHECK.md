@@ -1051,6 +1051,29 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   - Quit and reopen: the folder is still chosen and the pads play with no Rescan (UserDefaults `RigPadsRoot`).
   - A folder with a space and an accent in its name, and a sub-folder of pads, both work; a pad that is a Finder
     alias / symlink to a file outside the folder is not listed (1.x's rule).
+- [ ] 28. **Import from GarageBand / Logic in the app** (lane N6b; docs/garageband-import.md "In the Mac app";
+  CONTRACT_CHANGES "N6b: importer in the native app"). Real Apple content stays on this Mac: never commit or share
+  what it makes. Have the 1.x import of the same instruments at hand (`~/Music/Worship Rig/Samples/`, or import them
+  with 1.1.1 first into another folder with `RIG_USER_SAMPLES`) to compare.
+  - Settings › Sounds & Samples › My Samples › **Import from GarageBand / Logic…**: the list appears with sizes (the
+    first look over a big library can take a minute). Say how long it took, and whether the instrument count and the
+    sizes match 1.x's dialog on this Mac (the dialog notes "ffmpeg isn't installed …": the Mac app always writes AAC
+    .m4a with its own converter, ffmpeg or not).
+  - Tick **Yamaha Grand Piano** and a **Wurli** (Flea Market Wurli), Import. Each shows its own progress bar; when
+    done the line says they are in My Samples and the picker lists them under My Samples with no restart.
+  - **Play** both, and the same notes on the 1.x import (or 1.x itself): same pitch, same velocity layers, no clicks
+    at the start, no missing notes; the m4a may sound a hair different from 1.x's mp3 (say if it is louder or softer:
+    NATIVE-GAPS §3 item 12, `LOSSY_HEADROOM_DB`). The highest Yamaha notes must not crackle (clipping).
+  - **During an import, keep playing**: hold a pad and play the keys while it converts (a big instrument, about 10 s).
+    No dropouts or clicks; afterwards Settings › Audio (or the status line) shows no new xruns / late renders.
+  - **Stop mid-run**: start Yamaha + another big one, press **Stop** during the first: "Stopped. …", the first is not
+    in My Samples, no `.yamaha-grand-piano.importing` folder is left in `~/Music/Worship Rig/Samples` (Finder: ⌘⇧.
+    shows hidden files), and importing it again works.
+  - **Index cache**: delete `~/Library/Caches/worship-rig-exs-index.json`, Import… › **Scan again**: the list comes
+    back (slower), the file is there again; a second Scan again is quick.
+  - Quit during an import: the app quits; the next import of that instrument resumes or redoes it and ends done.
+  - Nothing was written outside `~/Music/Worship Rig/Samples` and the cache file: `find ~ -newer <a file you touch
+    before the import> -not -path "*/Library/*" 2>/dev/null | head` lists only the new packs.
 
 ### Step 5: iPad install (Ryan; needs his Apple ID)
 
@@ -1249,6 +1272,11 @@ Checks, in order (`required: false` ones are reported, not gated):
 | `hotkeys` (lane N8) | `RigHotkeys.parseFailures()` is empty (fixed accelerator cases, the R-4 rule); a Carbon `RegisterEventHotKey` of ⌃⌥⇧F9 is `ok`, released (none held) and registered again; through the page's `window.rig` (60-hotkeys.js): `setHotkeys` with ⌃⌥⇧F9 / F10, `Control+Alt+Shift+Banana` (Swift refuses it), `A` (the page refuses it) and two empty rows gives ok / ok / invalid / invalid / none ×3 with two hot keys held; a second spelling of one combination (`Shift+Alt+Control+F9`) is `invalid` without Carbon; `RigHotkeys.deliver` (what the Carbon handler calls) of F9 reaches the page's bus as `nextSong`; under `testHotkey('prevSong')` the F10 press reaches onHotkeyTest (`fired`) and not the bus; `pageCommitted()` keeps this document's keys; pause holds none, unpause two, off none with every state `off` |
 | `hotkeys-exists` (not required) | `RigHotkeys.registerRawForTest`: the same combination registered twice in this process, past the swap's own repeat check: the second answers `taken` (`eventHotKeyExistsErr`, −9878). A warn means this macOS lets one process hold one combination twice (NATIVE-GAPS §3 item 4); the swap never does this itself (n8-skeptic N3) |
 | `hotkeys-synth` (not required) | only with `RIG_SELFTEST_SYNTH=1` (CI never sets it: a real key press) and `CGPreflightPostEventAccess()` (Accessibility; never requested): a CGEvent ⌃⌥⇧F9 posted at the HID tap reaches the Carbon handler within 1.5 s. Otherwise "skipped". The real key press is step 4 item 24 |
+| `importer-scope` (lane N6b; with `RIG_EXS_DIR`, check.sh sets it) | `tools/exs/scope-vectors.json`: every lexical case through `RigImporterScope.classify` and every root list through `libraryRoots` gives the JS mirror's answer (test/unit/native-exs/scope.test.mjs). Pure: no timing |
+| `importer-vectors` (lane N6b; with `RIG_EXS_DIR`) | `tools/exs/convert-vectors.json` through `RigConvertMath` (cut, the 10 Hz HPF per segment in double, join, gain, fade): frames and cut maps exact, every check and RMS within `tolerances.native` (1e-5). Pure |
+| `importer-escape` (lane N6b) | `RigImporterFS` with links planted in `<temp>/Samples`: a write, mkdir and read through a link to `<temp>/Outside` are ESCOPE, `/etc/hosts` and `/` are ESCOPE, the home itself and a `..` path are refused; remove deletes the link and a tree holding a link, and `Outside/keep.txt` stays |
+| `importer` (lane N6b) | a generated library under `<temp>/GB Library Ü` (the .exs of test/unit/native-exs/selftest-library.mjs, a 48 kHz s16be CAF and a 44.1 kHz WAV of the frame-index signal), `RIG_GB_LIBRARY` set to it: through the main page's `window.rig` (80-importer.js → RigImporter → the hidden importer page), the scan lists "Selftest Keys" with 2 of 2 sounds and the native encoder; the import ends `done` (1 imported, m4a); `<temp>/Samples/selftest-keys/manifest.json` lists C3 C4 C5 and the .m4a files exist; no work, probe or old folder is left; every path the primitives wrote is under the temp root; `controller.rescanUserSamples()` then lists `user:selftest-keys`. The detail has the scan and import times |
+| `importer-cuts` (lane N6b) | the m4a files decoded with AVAudioFile: C3 and C4 have 40000 frames and C5 48000 (44.1 → 48 kHz), each within the AAC priming (2112); the lag that best matches RigConvertMath's expectation at the three ch0 wraps (C3 at 32768, C4 in segment 1 and after the join) is one value within ±2112: cuts and join frame-exact |
 | `hotkeys-frame` (not required) | n8-skeptic S1: a hidden about:blank subframe posts `hotkeysApply` through its own `rigShell` handler: refused by `RigShellRouter.allowed` (main frame, rig://app only), nothing held after. "no rigShell handler" in the detail means WebKit gave the subframe none (also safe) |
 | `migration` (with `RIG_ELECTRON_BACKUPS`) | `RigLibrary.offerFirstLaunchImport` (newest backup there that parses: the fixture's newer truncated file is skipped, review E5 item 3; pristine library, auto Yes) staged the file, `controller.onMenu('importLatestBackup')` imported it, and a song named the marker is in the library with schema 2 within 10 s |
 | `midi` (not required) | `MIDIClientCreateWithBlock` returned 0 |
