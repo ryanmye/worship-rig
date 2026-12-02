@@ -21,6 +21,8 @@ import { DEVICE_LOCAL_SETTINGS } from './store.js';
 export const PATCH_MIN_MS = 50;
 export const CTL_MIN_MS = 100;
 export const METER_MS = 66;
+/** METER: a send may come this much early, so a 30 Hz pulse (33 ms) sends on every 2nd tick, not every 3rd. */
+export const METER_SLACK_MS = 10;
 export const DEDUPE_MS = 30000;
 export const DEDUPE_PER_DEVICE = 128;
 export const EDITED_TOAST_MS = 30000;
@@ -404,6 +406,9 @@ export function splitPatch(set, del, room = PATCH_ROOM) {
  * @param {string} [o.macVersion]
  * @param {(cb:Function) => void} [o.probe] run `cb` as a new main-thread task soon (default: a MessageChannel
  *   message; tests use their clock): the lag governor's busy-time measurement (round 4 S4-2)
+ * @param {(cb:Function) => (Function|void)} [o.pulse] METER: subscribe `cb` to a clock that runs while the window is
+ *   hidden (the native core's ticks); returns the unsubscribe. Asked only while a remote subscribes to meters. Absent
+ *   (Chrome, Electron, tests), the 66 ms timer alone paces the feed, as before
  * @param {string} [o.epoch] switch-on A S2: the feed's id (default: random per host; tests fix it)
  * @param {() => number} [o.now]
  * @param {{setTimeout:Function, clearTimeout:Function}} [o.timers]
@@ -799,10 +804,26 @@ export function createRemoteHost(o) {
     }
     return m;
   }
+  // METER (CONTRACT_CHANGES "METER: hidden-window meters"): WebKit throttles a hidden page's timers (7 of 21 ticks of
+  // a 100 ms timer on an M2 Pro, macOS 26.4; 6 of 20 on CI), so on the native Mac the feed is also paced by `o.pulse`,
+  // the core's `tick` events, which arrive by evaluateJavaScript and are not throttled. Either source sends when the
+  // last send is at least METER_MS - METER_SLACK_MS old, so together they stay at ≤ 15 Hz plus slack. The pulse is
+  // subscribed only while a remote subscribes to meters: no phone, no work.
+  let lastMeterAt = -Infinity;
+  let pulseOff = null;
+  const anySub = () => !!(subs.slots.length || subs.out || subs.rta);
+  const meterDue = () => now() - lastMeterAt >= METER_MS - METER_SLACK_MS;
   function meterTick() {
     meterTimer = null;
-    if (disposed || (!subs.slots.length && !subs.out && !subs.rta)) return;
+    if (disposed || !anySub()) return;
     meterTimer = timers.setTimeout(meterTick, METER_MS);
+    if (meterDue()) sendMeters();
+  }
+  function meterPulse() {
+    if (!disposed && anySub() && meterDue()) sendMeters();
+  }
+  function sendMeters() {
+    lastMeterAt = now();
     if (store.get().settings.lowResource) return; // the engine answers 0 there; send nothing (§4.5)
     const r = {};
     if (subs.slots.length) {
@@ -830,13 +851,23 @@ export function createRemoteHost(o) {
     const by = meters && Array.isArray(meters.rtaBy) ? meters.rtaBy.filter((d) => typeof d === 'string') : [];
     rtaBy = by.slice(0, 16);
     subs = c;
-    const any = c.slots.length || c.out || c.rta;
+    const any = anySub();
     if (any && meterTimer === null) meterTimer = timers.setTimeout(meterTick, 0);
     if (!any && meterTimer !== null) {
       timers.clearTimeout(meterTimer);
       meterTimer = null;
     }
+    if (any && !pulseOff && typeof o.pulse === 'function' && !disposed) {
+      const off = safe(() => o.pulse(meterPulse));
+      pulseOff = typeof off === 'function' ? off : null;
+    }
+    if (!any) stopPulse();
     return true;
+  }
+  function stopPulse() {
+    const off = pulseOff;
+    pulseOff = null;
+    if (off) safe(off);
   }
 
   // ---- running messages
@@ -1127,6 +1158,7 @@ export function createRemoteHost(o) {
       disposed = true;
       for (const t of [patchTimer, ctlTimer, meterTimer, lagTimer]) if (t !== null) timers.clearTimeout(t);
       patchTimer = ctlTimer = meterTimer = lagTimer = null;
+      stopPulse();
       for (const c of cleanups.splice(0)) {
         try {
           c();

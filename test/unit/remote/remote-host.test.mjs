@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createStore, memoryStorage, DEVICE_LOCAL_SETTINGS } from '../../../app/js/store.js';
 import {
   createRemoteHost, mirrorState, PATCH_MIN_MS, METER_MS, EDITED_TOAST_MS, BUDGET, feedFrame, LAG_TICK_MS, LAG_MAX_MS,
-  SERIAL_MIN_MS, LAG_CONTROL_MS, SERIAL_CMDS, LIVE_FLAG,
+  SERIAL_MIN_MS, LAG_CONTROL_MS, SERIAL_CMDS, LIVE_FLAG, METER_SLACK_MS,
 } from '../../../app/js/remote-host.js';
 import { ACTIONS, PAGE_COMMANDS } from '../../../app/js/shared/remote-ops.js';
 import { decodeMeters } from '../../../app/js/shared/meter-feed.js';
@@ -85,11 +85,12 @@ function setup(o = {}) {
   const replies = [];
   const edited = [];
   const host = createRemoteHost({
-    store, controller, engine: o.engine || null, now: ck.now, timers: ck.timers,
+    store, controller, engine: o.engine || null, now: ck.now, timers: o.timers ? o.timers(ck) : ck.timers,
     publish: (j) => out.push(JSON.parse(j)), reply: (d, j) => replies.push([d, JSON.parse(j)]),
     onEdited: (e) => edited.push(e), baseline: o.baseline, screenLocked: o.screenLocked, macVersion: '2.0.0-test',
     tierOf: o.tierOf || (() => 'trusted'), // the stamp decides (tierOf never raises it); round 2 N2-5: required
     probe: o.probe ? o.probe(ck) : undefined, // round 4 S4-2: the governor's busy-time probe on this clock
+    pulse: o.pulse, // METER: the native core's ticks
   });
   // round 5 B5-2 / round 6 N6-2: the native server stamps each socket's session; dedupe needs it
   const trusted = { device: 'd1', tier: 'trusted', name: "Ryan's iPhone", session: 1 };
@@ -1321,4 +1322,117 @@ test('re-review N4: the feed carries no notes history (snapshot, a notes writeâ€
   assert.ok(!text.includes('notesHistory'), 'no patch names it or carries it');
   assert.ok(!text.includes('Deleted later'), 'deleted notes text stays on the Mac');
   assert.ok(store.getSong(id).notesHistory.list.some((e) => e.notes === 'Capo 2'), 'still recorded on the Mac');
+});
+
+// METER (CONTRACT_CHANGES "METER: hidden-window meters"): a hidden WKWebView's page timers are throttled (7 of 21
+// ticks of a 100 ms timer on the Mac); the core's ticks (evaluateJavaScript) are not.
+function meterRig({ throttleMs = 0, withPulse = true } = {}) {
+  const an = {
+    frequencyBinCount: 1024, getFloatTimeDomainData: (b) => b.fill(0.5), getFloatFrequencyData: (b) => b.fill(-50),
+  };
+  const engine = { analyserL: an, analyserR: an, ctx: { sampleRate: 48000 } };
+  const cbs = new Set();
+  const pulse = { subs: 0, offs: 0 };
+  const r = setup({
+    engine,
+    // a hidden page: no timer fires sooner than throttleMs after it was set
+    timers: (ck) => ({
+      setTimeout: (fn, ms) => ck.timers.setTimeout(fn, Math.max(ms || 0, throttleMs)),
+      clearTimeout: ck.timers.clearTimeout,
+    }),
+    pulse: withPulse ? (cb) => {
+      pulse.subs++;
+      cbs.add(cb);
+      return () => {
+        pulse.offs++;
+        cbs.delete(cb);
+      };
+    } : undefined,
+  });
+  /** Run `ms` of a 30 Hz core tick stream (33.3 ms apart), timers firing in between. */
+  const run = (ms) => {
+    const step = 1000 / 30;
+    for (let t = 0; t + step <= ms + 1e-9; t += step) {
+      r.ck.advance(step);
+      for (const cb of [...cbs]) cb();
+    }
+  };
+  const meters = () => r.out.filter((m) => m.t === 'm');
+  return { ...r, cbs, pulse, run, meters };
+}
+
+test('METER: a throttled page timer (one fire per 330 ms) alone gives about 6 meter frames in 2 s: the bug',
+  async () => {
+    const m = meterRig({ throttleMs: 330, withPulse: false });
+    await m.host.receive({ device: null }, { t: 'subs', meters: { out: true } });
+    m.run(2000);
+    assert.ok(m.meters().length <= 8, `${m.meters().length} frames`);
+  });
+
+test('METER: with the core tick pulse, a throttled page still sends ~15 frames a second, never faster than '
+  + 'METER_MS - METER_SLACK_MS apart', async () => {
+  const m = meterRig({ throttleMs: 330 });
+  await m.host.receive({ device: null }, { t: 'subs', meters: { out: true, slots: [0] } });
+  const t0 = m.ck.now();
+  const stamps = [];
+  const origPush = m.out.push.bind(m.out);
+  m.out.push = (x) => (x.t === 'm' && stamps.push(m.ck.now()), origPush(x));
+  m.run(2000);
+  const n = m.meters().length;
+  assert.ok(n >= 28 && n <= 32, `${n} frames in 2 s (want ~30)`);
+  for (let i = 1; i < stamps.length; i++) assert.ok(stamps[i] - stamps[i - 1] >= METER_MS - METER_SLACK_MS);
+  assert.ok(stamps[0] - t0 < 100, 'the first frame comes at the first tick, not the throttled timer');
+  assert.ok(Math.abs(decodeMeters(m.meters().at(-1)).out[0] - 0.5) < 0.02);
+});
+
+test('METER: a visible page (timer on time) plus the pulse does not double the rate', async () => {
+  const m = meterRig({ throttleMs: 0 });
+  await m.host.receive({ device: null }, { t: 'subs', meters: { out: true } });
+  m.run(3000);
+  const n = m.meters().length;
+  assert.ok(n >= 40 && n <= 54, `${n} frames in 3 s (want â‰¤ 1000 / (METER_MS - METER_SLACK_MS) a second)`);
+});
+
+test('METER: the pulse is taken only while a remote subscribes, once, and given back on unsubscribe and dispose; '
+  + 'without subscribers a pulse sends nothing', async () => {
+  const m = meterRig({ throttleMs: 330 });
+  m.run(500);
+  assert.equal(m.pulse.subs, 0, 'no phone subscribed: no pulse');
+  assert.equal(m.meters().length, 0);
+  await m.host.receive({ device: null }, { t: 'subs', meters: { out: true } });
+  await m.host.receive({ device: null }, { t: 'subs', meters: { out: true, slots: [1] } });
+  assert.equal(m.pulse.subs, 1, 'a changed union keeps the one pulse');
+  m.run(500);
+  assert.ok(m.meters().length >= 6);
+  await m.host.receive({ device: null }, { t: 'subs', meters: { slots: [] } });
+  assert.deepEqual([m.pulse.subs, m.pulse.offs, m.cbs.size], [1, 1, 0]);
+  const n = m.meters().length;
+  m.run(1000);
+  assert.ok(m.meters().length <= n + 1);
+  await m.host.receive({ device: null }, { t: 'subs', meters: { out: true } });
+  assert.equal(m.pulse.subs, 2);
+  m.host.dispose();
+  assert.deepEqual([m.pulse.offs, m.cbs.size], [2, 0]);
+  const k = m.meters().length;
+  m.run(500);
+  assert.equal(m.meters().length, k, 'nothing after dispose');
+});
+
+test('METER: low-resource sends nothing on the pulse either; a pulse source that throws or returns no off is '
+  + 'survived', async () => {
+  const m = meterRig({ throttleMs: 330 });
+  m.store.set('settings.lowResource', true);
+  await m.host.receive({ device: null }, { t: 'subs', meters: { out: true } });
+  m.run(1000);
+  assert.equal(m.meters().length, 0);
+  for (const pulse of [() => {
+    throw new Error('no pulse');
+  }, () => undefined]) {
+    const r = setup({ engine: { analyserL: null, analyserR: null }, pulse });
+    await r.host.receive({ device: null }, { t: 'subs', meters: { slots: [0] } });
+    r.ck.advance(METER_MS * 3);
+    assert.ok(r.out.filter((x) => x.t === 'm').length >= 2, 'the timer still runs');
+    await r.host.receive({ device: null }, { t: 'subs', meters: { slots: [] } });
+    r.host.dispose();
+  }
 });

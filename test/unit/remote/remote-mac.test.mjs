@@ -96,7 +96,7 @@ function setup(o = {}) {
   let changed = o.changed ?? 1;
   const opened = [];
   const rm = startRemoteMac({
-    store, controller, rig: shell.win.rig, doc, timers: ck.timers, performRoot,
+    store, controller, rig: shell.win.rig, doc, timers: ck.timers, performRoot, engine: o.engine,
     toast: (m, k, x) => toasts.push([m, k, x && x.ms]),
     setBanner: (id, b) => banners.push([id, b && { ...b, actions: (b.actions || []).map((a) => a.label) }]),
     openRemoteSettings: () => opened.push('remote'),
@@ -443,3 +443,30 @@ test('review B S7: the request banner says the scope asked for', () => {
   assert.equal(requestBanner({ on: true, requests: [r('charts'), r('charts')] }, false).short,
     '2 devices ask for charts & notes');
 });
+
+test('METER: the engine\'s onTick reaches remote-host as its pulse (native); no onTick, no pulse (Chrome / Electron)',
+  async () => {
+    const offs = [];
+    const cbs = [];
+    const engine = { onTick: (cb) => (cbs.push(cb), () => offs.push(cb)) };
+    const s = setup({ engine });
+    await s.rm.ready;
+    s.push(ON);
+    await s.rm.loaded();
+    const h = s.mod.made[0];
+    assert.equal(typeof h.opts.pulse, 'function');
+    const f = () => {};
+    const off = h.opts.pulse(f);
+    assert.deepEqual(cbs, [f]);
+    off();
+    assert.deepEqual(offs, [f]);
+    s.rm.dispose();
+    for (const e of [undefined, {}]) {
+      const t = setup({ engine: e });
+      await t.rm.ready;
+      t.push(ON);
+      await t.rm.loaded();
+      assert.equal(t.mod.made[0].opts.pulse, undefined);
+      t.rm.dispose();
+    }
+  });

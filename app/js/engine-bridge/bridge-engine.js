@@ -472,6 +472,32 @@ export class BridgeEngine extends EventTarget {
     }
     if (m.stats) this._stats = m.stats;
     if (Number.isFinite(m.hostLatency)) this._st.latencyMs = m.hostLatency * 1000;
+    // METER: after the tick is applied, so a listener reads this tick's meters. Ticks reach the page by
+    // evaluateJavaScript, which a hidden window does not throttle (its page timers are throttled)
+    if (this._tickCbs && this._tickCbs.size) {
+      for (const cb of [...this._tickCbs]) {
+        try {
+          cb();
+        } catch (err) {
+          console.warn('[bridge] tick listener failed', err);
+        }
+      }
+    }
+  }
+
+  /**
+   * METER: call `cb()` after each core `tick` is applied (remote-host paces the full remote's meter feed by it while
+   * the Mac window is hidden). Not an event: no allocation per tick, and nothing runs with no listener.
+   * @param {() => void} cb
+   * @returns {() => void} unsubscribe
+   */
+  onTick(cb) {
+    if (typeof cb !== 'function') throw new TypeError('onTick: cb must be a function');
+    if (!this._tickCbs) this._tickCbs = new Set();
+    const set = this._tickCbs;
+    const entry = () => cb();
+    set.add(entry);
+    return () => set.delete(entry);
   }
 
   /** UIC: a local perform change, mirrored at once until a tick confirms it or OPTIMISTIC_MS pass. */
