@@ -326,7 +326,8 @@ test('updateProbe: Check now against the self-test feed, both opens, two refusal
   for (const v of out.stricter) {
     assert.equal(v.js, electron.safeOpenUrl(v.u), v.u);
     assert.notEqual(v.js, null, `${v.u}: the page accepts it`);
-    assert.ok(/[?#|^[\]]/.test(v.js), `${v.js}: outside RFC 3986's path set or an empty query / fragment`);
+    // updurl-skeptic K-4: a URL parser on whatwg/url's current path set (Safari 26) encodes ^ as %5E
+    assert.ok(/[?#|^[\]]|%5E/i.test(v.js), `${v.js}: outside RFC 3986's path set or an empty query / fragment`);
   }
   await k.rig.setUpdateCheck(false); // the 10-minute launch timer
 });
