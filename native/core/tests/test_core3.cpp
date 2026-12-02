@@ -278,7 +278,8 @@ TEST_SUITE("core3") {
     REQUIRE(!pl.second.empty());
     const double playMs = ms(tPlay, pl.first);
     const bool replyBeforePlay = rt.replied(pid);
-    hold.release();
+    const auto tRelease = Clock::now();
+    hold.release();  // the lane starts building now (it held the job before building it)
     MESSAGE("play sent 30 ms into the switch answered after " << playMs << " ms");
     CHECK(playMs < bound);
     CHECK(!replyBeforePlay);  // the song was still being built (the reply waits for it)
@@ -287,9 +288,20 @@ TEST_SUITE("core3") {
     const auto pr = rt.reply(pid, kSanitized ? 300000 : 60000);
     REQUIRE(Rt::tokenOf(pr.second) > 0);
     const double buildMs = ms(t0, pr.first);
+    const double workMs = ms(tRelease, pr.first);
     const double gap = rt.maxGapMs(t0, pr.first);
-    MESSAGE("16 organs built off the control thread in " << buildMs << " ms; largest tick gap " << gap << " ms");
-    CHECK(buildMs > 200);  // it really was a heavy build (~1 s in Release on this box)
+    // The reply to a prepare waits for the next tick: the build itself took at least workMs less one tick gap
+    const double replyWaitMs = std::max(kIdleLoopMs, idleGap);
+    MESSAGE("16 organs built off the control thread: " << workMs << " ms from the lane's release to the reply ("
+                                                        << buildMs << " ms from the prepare); largest tick gap " << gap
+                                                        << " ms; bound " << bound << " ms");
+    // It really was a heavy build: an inline one would have held the loop for longer than the bound, so `gap < bound`
+    // tells the two apart. Lane CHECKSH: this was `buildMs > 200` (~1 s on the Linux box, ~300 ms on macos-15), and
+    // the Mac mini's M4 built all 16 in 173 ms from the prepare: still 3 x the 50 ms bound, but under a constant
+    // fitted to slower boxes. The bound is this box's own (gapBound of its idle loop), so the check scales with the
+    // box and its load. That the build ran off the control thread is shown apart from timing: the switch lane held
+    // the job (waitHeld) while a play was answered, and buildsOffThread counts all 16 below.
+    CHECK(workMs - replyWaitMs > bound);
     CHECK(gap < bound);
     const auto tc = Clock::now();
     const std::string c = rt.call("\"op\":\"commit\",\"token\":" + std::to_string(Rt::tokenOf(pr.second)));
