@@ -600,7 +600,20 @@ try {
           invalid: [...invalid].map((i) => ({ selector: sels[i].part, resolved: checks[i], line: sels[i].line })),
           skipped: sels.filter((s) => !s.match).map((s) => ({ selector: s.part, line: s.line, why: s.why })),
         };
-        for (const t of group) fs.writeFileSync(path.join(HERE, `coverage-${t.id}.json`), JSON.stringify(report, null, 1));
+        for (const t of group) {
+          // Settings review item 5 (E2): a run that finds the same coverage leaves the tracked file alone (it only
+          // rewrote the `generated` stamp, a diff in every worktree that ran the suite)
+          const file = path.join(HERE, `coverage-${t.id}.json`);
+          let prev = null;
+          try {
+            prev = JSON.parse(fs.readFileSync(file, 'utf8'));
+          } catch {
+            prev = null;
+          }
+          const strip = (r) => JSON.stringify({ ...r, generated: '' });
+          const same = prev && strip(prev) === strip(report);
+          if (!same) fs.writeFileSync(file, JSON.stringify(report, null, 1));
+        }
         console.log(`    ${group.map((t) => t.id).join('+')}: ${report.total} selectors, ${report.unmatched} unmatched `
           + `(${report.unmatchedPct} %), ${dead.length} with dead classes, ${invalid.size} invalid`);
         assert.deepEqual(errorsSince(mark), [], 'console errors / HTTP ≥ 400 during the walk');
