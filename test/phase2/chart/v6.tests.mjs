@@ -513,6 +513,12 @@ export async function v6Tests(x) {
         // today's view (v6 off) reads its own index and keeps the v6 fields when it saves
         await ev(() => window.__rig.setUiV6(false));
         await until(() => !!document.querySelector('[data-testid="chart-toggle"]'), null, 20000);
+        // e2-skeptic: the toggle is main.js's stub until today's chart module has loaded and mounted (loadChart);
+        // under load views.chart was still null here (TypeError reading 'state', then 19 later tests cascaded)
+        await until(() => {
+          const c = window.__rig.views.chart;
+          return !!c && typeof c.state === 'function' && !c.state()?.v6;
+        }, null, 20000);
         assert.equal(await ev(() => window.__rig.views.chart.state().font), 16);
         await page.click('[data-testid="chart-font-up"]');
         p = await ev((k) => JSON.parse(localStorage.getItem(k)), PREFS);
