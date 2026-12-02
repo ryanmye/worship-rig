@@ -28,3 +28,7 @@ Base: origin/v2-native edbead5c.
 
 ## Next
 - Done. Report in CONTRACT_CHANGES "RELPREP"; orchestrator removes LANE.md at merge.
+
+## Skeptic (relprep-skeptic, 2026-12-02)
+- Verdict MERGE; report native/docs/reviews/relprep-skeptic.md. D57 (Ryan's R1-R5) folded in: site links back on
+  releases/latest, NOTICE.webaudio audited (5 read-only entries dropped), checklist C5 (merge main into v2-native first).
