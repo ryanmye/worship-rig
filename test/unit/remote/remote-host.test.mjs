@@ -1437,6 +1437,33 @@ test('METER: low-resource sends nothing on the pulse either; a pulse source that
   }
 });
 
+test('METER (meter-skeptic-2 N2): a pulse source that returns no unsubscribe is subscribed once, not again on each '
+  + '`subs` notice; ignored while nobody subscribes; a throwing source is tried again', async () => {
+  const cbs = [];
+  const r = setup({ engine: { analyserL: null, analyserR: null }, pulse: (cb) => void cbs.push(cb) });
+  const union = (slots) => r.host.receive({ device: null }, { t: 'subs', meters: { slots } });
+  for (const s of [[0], [0, 1], [1], [0], [2]]) await union(s);
+  assert.equal(cbs.length, 1, `${cbs.length} subscriptions after 5 non-empty notices`);
+  await union([]);
+  await union([0]);
+  assert.equal(cbs.length, 1, 'the one it could not give back is reused');
+  await union([]);
+  const n = r.out.filter((x) => x.t === 'm').length;
+  r.ck.advance(METER_MS * 2);
+  cbs[0]();
+  assert.equal(r.out.filter((x) => x.t === 'm').length, n, 'nobody subscribed: its calls send nothing');
+  r.host.dispose();
+  let tries = 0;
+  const t = setup({ engine: { analyserL: null, analyserR: null }, pulse: () => {
+    tries++;
+    throw new Error('not yet');
+  } });
+  await t.host.receive({ device: null }, { t: 'subs', meters: { slots: [0] } });
+  await t.host.receive({ device: null }, { t: 'subs', meters: { slots: [1] } });
+  assert.equal(tries, 2, 'a source that threw took nothing: tried again');
+  t.host.dispose();
+});
+
 test('METER (meter-skeptic S1): the wall clock stepping back does not stall the feed', async () => {
   const m = meterRig({ throttleMs: 330 });
   let shift = 0;

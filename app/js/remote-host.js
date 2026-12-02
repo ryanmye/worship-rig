@@ -408,7 +408,9 @@ export function splitPatch(set, del, room = PATCH_ROOM) {
  *   message; tests use their clock): the lag governor's busy-time measurement (round 4 S4-2)
  * @param {(cb:Function) => (Function|void)} [o.pulse] METER: subscribe `cb` to a clock that runs while the window is
  *   hidden (the native core's ticks); returns the unsubscribe. Asked only while a remote subscribes to meters. Absent
- *   (Chrome, Electron, tests), the 66 ms timer alone paces the feed, as before
+ *   (Chrome, Electron, tests), the 66 ms timer alone paces the feed, as before. meter-skeptic-2 N2: subscribed at
+ *   most once at a time; a source that returns no unsubscribe stays subscribed (ignored while nobody subscribes)
+ *   until dispose, and one that throws is tried again on the next `subs` notice
  * @param {string} [o.epoch] switch-on A S2: the feed's id (default: random per host; tests fix it)
  * @param {() => number} [o.now]
  * @param {{setTimeout:Function, clearTimeout:Function}} [o.timers]
@@ -810,6 +812,10 @@ export function createRemoteHost(o) {
   // last send is at least METER_MS - METER_SLACK_MS old, so together they stay at ≤ 15 Hz plus slack. The pulse is
   // subscribed only while a remote subscribes to meters: no phone, no work.
   let lastMeterAt = -Infinity;
+  // meter-skeptic-2 N2: whether the pulse is held is tracked apart from its off function. A source that returns no
+  // off keeps its one subscription until dispose (meterPulse ignores it while nobody subscribes); before, every
+  // non-empty `subs` notice subscribed it again. A source that throws took nothing: the next notice tries again.
+  let pulseTaken = false;
   let pulseOff = null;
   const anySub = () => !!(subs.slots.length || subs.out || subs.rta);
   // meter-skeptic S1: o.now is the wall clock; if it steps back, a negative age counts as due (else no frames
@@ -862,17 +868,22 @@ export function createRemoteHost(o) {
       timers.clearTimeout(meterTimer);
       meterTimer = null;
     }
-    if (any && !pulseOff && typeof o.pulse === 'function' && !disposed) {
-      const off = safe(() => o.pulse(meterPulse));
-      pulseOff = typeof off === 'function' ? off : null;
+    if (any && !pulseTaken && typeof o.pulse === 'function' && !disposed) {
+      try {
+        const off = o.pulse(meterPulse);
+        pulseTaken = true;
+        pulseOff = typeof off === 'function' ? off : null;
+      } catch { /* no pulse: the timer alone paces the feed */ }
     }
     if (!any) stopPulse();
     return true;
   }
   function stopPulse() {
+    if (!pulseOff) return; // N2: none taken, or one that can't be given back (stays taken: never subscribed twice)
     const off = pulseOff;
     pulseOff = null;
-    if (off) safe(off);
+    pulseTaken = false;
+    safe(off);
   }
 
   // ---- running messages
