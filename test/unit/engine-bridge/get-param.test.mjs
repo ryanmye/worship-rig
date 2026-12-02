@@ -93,6 +93,26 @@ test('CORE2B: the mock core answers get param like the core: value absent = unde
   await assert.rejects(e._req('get', { what: 'param' }), (err) => err.code === 'bad-request', 'path is required');
 });
 
+test('CORE2B N2 (E2): a path the core refuses as unknown is asked once, not on every read; a write asks again',
+  async () => {
+    const r = await songWith({ slots: [slot('salamander-piano', { gain: 0.6 }), null, null, null] });
+    const e = r.engine;
+    e._validPath = () => true; // a path the shim accepts but this core refuses (no such path exists today)
+    const warns = [];
+    e.addEventListener('warn', (ev) => warns.push(ev.detail.message));
+    assert.equal(e.getParam('slots.0.nope'), undefined);
+    await flush();
+    assert.equal(gets(r).length, 1);
+    for (let i = 0; i < 3; i++) assert.equal(e.getParam('slots.0.nope'), undefined);
+    await flush();
+    assert.equal(gets(r).length, 1, 'the refusal is mirrored: no second get param');
+    assert.equal(warns.filter((w) => /getParam failed/.test(w)).length, 1);
+    e._paramsDrop('slots.0.'); // what a commit / drone configure does: the core is asked again
+    e.getParam('slots.0.nope');
+    await flush();
+    assert.equal(gets(r).length, 2);
+  });
+
 test('CORE2B: patchParam reads a patch like audio.js getParam', () => {
   const p = { slots: [{ instrument: { type: 'synth', id: 'warm-pad' }, gain: 0.5, sends: { reverb: 0.2 },
     eq: { b2: { db: 3 } } }], fx: { master: { volume: 1.2 } } };

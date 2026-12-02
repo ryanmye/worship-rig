@@ -941,6 +941,12 @@ export class BridgeEngine extends EventTarget {
       },
       (err) => {
         done();
+        // CORE2B N2 (E2): a path the core refuses as unknown stays refused until a write or commit for it, so the
+        // refusal is mirrored as a confirmed undefined (the core's own answer) instead of re-sent on every read
+        if (err && err.code === 'unknown-param' && epoch === this._paramEpoch
+          && gen === (this._paramGen.get(path) || 0)) {
+          this._params.set(path, { value: undefined, confirmed: true });
+        }
         // an older core (minor < 5) refuses `what: 'param'`: keep the mirror, say so once
         this._warn(`engine.getParam failed: ${err && err.message}`);
       },
