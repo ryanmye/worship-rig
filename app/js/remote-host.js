@@ -413,6 +413,8 @@ export function splitPatch(set, del, room = PATCH_ROOM) {
  *   until dispose, and one that throws is tried again on the next `subs` notice
  * @param {string} [o.epoch] switch-on A S2: the feed's id (default: random per host; tests fix it)
  * @param {() => number} [o.now]
+ * @param {() => number} [o.monoNow] meter-skeptic-2 N5: the meter gate's clock, monotonic (default
+ *   `performance.now()`; tests pass their fake clock)
  * @param {{setTimeout:Function, clearTimeout:Function}} [o.timers]
  * @returns {object} the host
  */
@@ -420,6 +422,8 @@ export function createRemoteHost(o) {
   const { store, controller, engine = null, publish, reply } = o;
   if (typeof o.tierOf !== 'function') throw new TypeError('createRemoteHost: tierOf is required (busv2-review N2-5)');
   const now = o.now || (() => Date.now());
+  // meter-skeptic-2 N5: the meter gate reads a monotonic clock, so a wall-clock step never touches the feed
+  const monoNow = o.monoNow || (() => globalThis.performance.now());
   const timers = o.timers || {
     setTimeout: (...a) => {
       const t = globalThis.setTimeout(...a);
@@ -818,10 +822,10 @@ export function createRemoteHost(o) {
   let pulseTaken = false;
   let pulseOff = null;
   const anySub = () => !!(subs.slots.length || subs.out || subs.rta);
-  // meter-skeptic S1: o.now is the wall clock; if it steps back, a negative age counts as due (else no frames
-  // until the clock catches up with lastMeterAt)
+  // meter-skeptic S1: a negative age counts as due (else no frames until the clock catches up with lastMeterAt).
+  // meter-skeptic-2 N5: the gate now reads monoNow, which can't step back; the guard stays for an injected clock
   const meterDue = () => {
-    const age = now() - lastMeterAt;
+    const age = monoNow() - lastMeterAt;
     return age < 0 || age >= METER_MS - METER_SLACK_MS;
   };
   function meterTick() {
@@ -834,7 +838,7 @@ export function createRemoteHost(o) {
     if (!disposed && anySub() && meterDue()) sendMeters();
   }
   function sendMeters() {
-    lastMeterAt = now();
+    lastMeterAt = monoNow();
     if (store.get().settings.lowResource) return; // the engine answers 0 there; send nothing (§4.5)
     const r = {};
     if (subs.slots.length) {

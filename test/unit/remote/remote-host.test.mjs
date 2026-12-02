@@ -85,12 +85,14 @@ function setup(o = {}) {
   const replies = [];
   const edited = [];
   const host = createRemoteHost({
-    store, controller, engine: o.engine || null, now: () => ck.now(), timers: o.timers ? o.timers(ck) : ck.timers,
+    store, controller, engine: o.engine || null, now: o.now ? () => o.now(ck) : () => ck.now(),
+    timers: o.timers ? o.timers(ck) : ck.timers,
     publish: (j) => out.push(JSON.parse(j)), reply: (d, j) => replies.push([d, JSON.parse(j)]),
     onEdited: (e) => edited.push(e), baseline: o.baseline, screenLocked: o.screenLocked, macVersion: '2.0.0-test',
     tierOf: o.tierOf || (() => 'trusted'), // the stamp decides (tierOf never raises it); round 2 N2-5: required
     probe: o.probe ? o.probe(ck) : undefined, // round 4 S4-2: the governor's busy-time probe on this clock
     pulse: o.pulse, // METER: the native core's ticks
+    monoNow: o.monoNow ? o.monoNow(ck) : () => ck.now(), // meter-skeptic-2 N5: the meter gate's clock
   });
   // round 5 B5-2 / round 6 N6-2: the native server stamps each socket's session; dedupe needs it
   const trusted = { device: 'd1', tier: 'trusted', name: "Ryan's iPhone", session: 1 };
@@ -1326,7 +1328,7 @@ test('re-review N4: the feed carries no notes history (snapshot, a notes writeâ€
 
 // METER (CONTRACT_CHANGES "METER: hidden-window meters"): a hidden WKWebView's page timers are throttled (7 of 21
 // ticks of a 100 ms timer on the Mac); the core's ticks (evaluateJavaScript) are not.
-function meterRig({ throttleMs = 0, withPulse = true } = {}) {
+function meterRig({ throttleMs = 0, withPulse = true, wall } = {}) {
   const an = {
     frequencyBinCount: 1024, getFloatTimeDomainData: (b) => b.fill(0.5), getFloatFrequencyData: (b) => b.fill(-50),
   };
@@ -1335,6 +1337,7 @@ function meterRig({ throttleMs = 0, withPulse = true } = {}) {
   const pulse = { subs: 0, offs: 0 };
   const r = setup({
     engine,
+    now: wall, // meter-skeptic-2 N5: a wall clock apart from the meter gate's (default: the test clock)
     // a hidden page: no timer fires sooner than throttleMs after it was set
     timers: (ck) => ({
       setTimeout: (fn, ms) => ck.timers.setTimeout(fn, Math.max(ms || 0, throttleMs)),
@@ -1464,11 +1467,13 @@ test('METER (meter-skeptic-2 N2): a pulse source that returns no unsubscribe is 
   t.host.dispose();
 });
 
-test('METER (meter-skeptic S1): the wall clock stepping back does not stall the feed', async () => {
+test('METER (meter-skeptic S1): a meter clock stepping back does not stall the feed', async () => {
   const m = meterRig({ throttleMs: 330 });
   let shift = 0;
   const base = m.ck.now;
-  // the host's `now` is setup's ck.now; step it back by 60 s after a while, through the clock it reads
+  // the host's `now` and `monoNow` are setup's ck.now; step it back by 60 s after a while, through the clock they
+  // read. meter-skeptic-2 N5: performance.now() can't step back, but the gate keeps "negative age is due" for any
+  // injected clock, and this pins it
   m.ck.now = () => base() - shift;
   await m.host.receive({ device: null }, { t: 'subs', meters: { out: true } });
   m.run(500);
@@ -1476,4 +1481,39 @@ test('METER (meter-skeptic S1): the wall clock stepping back does not stall the 
   const n = m.meters().length;
   m.run(1000);
   assert.ok(m.meters().length - n >= 10, `${m.meters().length - n} frames in the second after the step`);
+});
+
+test('METER (meter-skeptic-2 N5): the meter gate reads the monotonic clock, not the wall clock', async () => {
+  // the wall clock (o.now) stuck, and jumping back and forth: the feed still runs at ~15/s on monoNow
+  for (const wall of [() => 5000, (ck) => (Math.floor(ck.now() / 10) % 2 ? 1e12 : -1e12)]) {
+    const m = meterRig({ throttleMs: 330, wall });
+    await m.host.receive({ device: null }, { t: 'subs', meters: { out: true } });
+    m.run(2000);
+    const n = m.meters().length;
+    assert.ok(n >= 28 && n <= 32, `${n} frames in 2 s (want ~30)`);
+    m.host.dispose();
+  }
+});
+
+test('METER (meter-skeptic-2 N5): without o.monoNow the gate uses performance.now()', async () => {
+  const out = [];
+  const cbs = [];
+  const store = createStore({ storage: memoryStorage(), requestIdle: null, warn: () => {}, autoFlush: false,
+    debounceMs: 0 });
+  const host = createRemoteHost({
+    store, controller: fakeController(store), now: () => 0, // a wall clock that never moves
+    timers: { setTimeout: () => 0, clearTimeout: () => {} }, // no page timer: the pulse alone paces the feed
+    publish: (j) => out.push(JSON.parse(j)), reply: () => {}, tierOf: () => 'trusted', pulse: (cb) => {
+      cbs.push(cb);
+      return () => {};
+    },
+  });
+  await host.receive({ device: null }, { t: 'subs', meters: { slots: [0] } });
+  for (let i = 0; i < 3; i++) {
+    cbs[0]();
+    cbs[0](); // at once again: too soon on any clock
+    await new Promise((res) => setTimeout(res, METER_MS + 15));
+  }
+  assert.equal(out.filter((x) => x.t === 'm').length, 3, 'one frame per pulse burst, METER_MS apart in real time');
+  host.dispose();
 });
