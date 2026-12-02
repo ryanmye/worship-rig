@@ -400,3 +400,13 @@ force). All 112 pre-existing fixtures render byte-identical to the base (`a28f0b
 | E2-2 | `src/model/param_read.cpp` (T08) | the embedded catalogue is parsed once (function-local static), not per `get param` read | CORE2B N3 |
 | E2-3 | `src/inst/voice_alloc.h` (T14) | `kVoiceLimitChoices` removed (unused; the choices are the contract's `config {voiceLimit}` enum) | D4 R8 |
 | E2-4 | `src/inst/synth_dispatch.cpp`, `tests/test_synth.cpp` | comment names the test override; the test restores the hook through RAII | MACFIX N2 |
+
+## MONO: mono line after a stolen voice (T14 review; e2-skeptic "for Ryan" 1; CONTRACT_CHANGES "MONO")
+
+| # | file | change | why |
+|---|---|---|---|
+| MONO-1 | `src/runtime/command.h` | `Op::LegatoTo` `sub = kLegatoOrStrike` (new constant 1): `aux` bits 16..23 = velocity, `f.a` = velocity gain; the graph strikes `NoteOn(to)` when the unit holds no Held voice of `from` | audio.js `_monoSwitch` glides only a voice still `'held'` |
+| MONO-2 | `src/inst/instrument.h`, `voice_alloc.h`, `synth.h`, `synth_extra_host.h` | `Instrument::holdsVoice(note)` (default true = plain legato); `VoicePool::holdsNote`; synth.js and synth-extra / organ hosts override | the graph's question for MONO-1 |
+| MONO-3 | `src/graph/graph.cpp` | targeted `LegatoTo` with `kLegatoOrStrike`: strike as a NoteOn (then the D4 limit, as every note-on) when `holdsVoice(from)` is false | MONO-1 |
+| MONO-4 | `src/model/perform.cpp` | `monoSwitch` legato branch sends `kLegatoOrStrike` with the target's velocity and level | MONO-1 |
+| MONO-5 | `src/model/model.{h,cpp}`, `graph_build.cpp`, `src/bridge/bridge.cpp`, `tools/common/fixture_runner.cpp` | test-only `__webPolyphony` bridge op (RIG_FLAG_TEST_API): instruments get the web caps (16, sampler 32) at attach; fixture `setup.webPolyphony` | golden `mono-stolen-voice` steals where the oracle does |
