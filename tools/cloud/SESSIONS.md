@@ -37,6 +37,14 @@ Start each post with its type in bold. Keep posts short: a few lines, with SHAs 
 | **[Ryan]** | anything Ryan must decide | the question, the options, the default if he doesn't answer (only for tier 2); tier 1 waits for him |
 | **DECISION** | before writing a new D-number | the number you're taking (`D49`, …) and a one-line title, posted **before** you write it |
 
+## Consolidation (2026-12-02, Ryan: "i want to consolidate sessions")
+
+The remote session handed its lane to the orchestrator in thread comment 7335808245 (HANDOFF) and is now idle. Until
+Ryan starts a second session again, **one session owns everything** below, both columns of "Ownership", plus Windows.
+The handoff brief in that comment is the lane's reading list: owned files, decisions D52/D53/D55/D56, the reserve
+rules and their reviews, open items, and the gate map. The protocol stays in force for anyone who joins later. The
+thread is still the log, and PUSH/STATUS/DECISION posts continue so that Ryan can follow along.
+
 ## Ownership (2026-11-28 split, comment 7238046736)
 
 - **Orchestrator:**
