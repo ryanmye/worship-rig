@@ -14563,3 +14563,55 @@ bump; R4 as is; R5 **2.0.0 is ticked "latest"**.
   field and an unknown setting (kept), a hand-edited 7 (both clamp to 6); 1.1.2's `velocityDb` / `touchAt` equal
   2.0's bit for bit (ranges 1..6, every velocity of the fitted curves). The generic migrate tests now also run the
   four v1.1.2 libraries (`migrate.test.mjs` lists the v1.1.2 ref). No store change was needed.
+
+## MONO: mono line after a stolen voice (lane MONO, 2026-12-02)
+
+Ryan (2026-12-02): fix for 2.0 (e2-skeptic "for Ryan" item 1; T14 review "monoSwitch legato"; was BACKLOG 2.0.x).
+
+**The bug.** On a mono slot (Mono: lowest / highest) whose instrument has a legato (synth, synth-extra, organ), the
+held mono note can be stolen: by the D4 total voice limit (pads held under the pedal on other slots; the bass note is
+the oldest held voice, so it goes first) or by the slot's own cap. The next legato key then played **nothing** until
+the player let go of every key of the line. `Perform::monoSwitch` sent `LegatoTo(from, to)` whenever the line had a
+current note; the instrument found no voice of `from` and did nothing. audio.js `_monoSwitch` glides only while
+`cur.voice.state === 'held'`; a stolen (killed) voice falls through to the retrigger: a fresh `noteOn(to)` with the
+new key's velocity, no glide from the stolen pitch. Whether the voice was stolen is known only on the audio thread
+(the D4 steal happens there, at the note-on's frame), so the decision moved there.
+
+**Change** (INTERFACE_LOG "MONO", rows MONO-1..5):
+- `Op::LegatoTo` gets `sub = kLegatoOrStrike` (1): `aux` bits 16..23 = the target's velocity, `f.a` = its level. The
+  graph (targeted branch) asks the unit `Instrument::holdsVoice(from)`: a Held voice still plays `from` → the plain
+  legato as before; none → it applies `NoteOn(to, vel, level)` there and then the D4 limit, as any note-on. The
+  Model's state is the same either way (`cur` = the target), so the next key-up glides the struck voice back (the
+  struck voice is Held). `Instrument::holdsVoice` defaults to true (plain legato) for instruments that do not track
+  voices (the test voices); synth.js and the synth-extra / organ hosts answer from `VoicePool::holdsNote`.
+- The retrigger's 30 ms fade of the old voice is left out on this path: the stolen voice is already fading (Killed),
+  and FadeNote touches only Held voices. audio.js re-ramps the killed voice's gain from its value at the switch; with
+  the steal fade (τ = 20 ms / 6.9 = 2.9 ms) that value is below 1e-25 once 0.2 s have passed (the fixture has 0.45 s),
+  and about −60 dB for a switch 20 ms after the steal.
+- "Held voice of `from`" is by note number, JS's by voice identity. They differ only if another Held voice of the same
+  sounding note plays on that instrument: a mono line has one, except right after the slot's mono setting was turned
+  off and on with keys held (then the poly voice of that note gets the glide, as before MONO).
+- Test-only `__webPolyphony` bridge op (RIG_FLAG_TEST_API; `Model::setWebPolyphony`, `voiceCapFor`): instruments
+  attached afterwards get the web engine's fixed caps (voice.js MAX_VOICES 16, sampler 32) instead of the D1 setting
+  (32 | 64 | 128). Fixture field `setup.webPolyphony` (fixture_runner sends it before the song). The JS oracle has no
+  D4 limit, so the golden fixture steals with the per-instrument cap, and the native run needs the same cap.
+
+**Fixture `mono-stolen-voice`** (fixtures.mjs `addM`, `golden.t14`): slot 0 synth-extra `808-sub`, slot 1 synth.js
+`sub-bass`, both mono lowest, tap `fx.sum`, no returns. 45 held; mono off; 16 held poly keys (the 16th steals 45 on
+both instruments); mono back on; 43 (lower) strikes; 43 up glides the struck voice back to 45; 45 up ends the line.
+- Web render: repeat max|diff| 3.91e-7. Classified statistical at first (sub-bass draws from the `inst` PRNG), then
+  promoted to **exact** by `promote.mjs --apply --only mono-stolen-voice` against the g++ render.
+- Native g++ vs web: **max|diff| 3.91e-7**, bands 0.00 dB, env corr 1.0000, rms 0.00 dB: PASS at the exact tier.
+- Native with the pre-MONO `perform.cpp` (same build, the file swapped back): max|diff| 1.79e-1, band 79 Hz off 7.30
+  dB, env corr 0.9954: FAIL at the exact tier and at the statistical fallback (bands 4.68 dB).
+- The 117 older fixtures: native renders **byte-identical** (`cmp`, 117/117) to the base renders (`edbead5c` g++,
+  `/home/claude/scratch/mono/base-renders`); their manifest entries are unchanged (deep-equal, same order). The
+  manifest's top-level `tiers` / `lastRun` / `generatedAt` were rewritten by render.mjs / promote.mjs; README's
+  generated tier table and COVERAGE.md were regenerated (both had been stale since 108 fixtures).
+
+**Unit tests:** `unit.voice-limit` "MONO: LegatoTo kLegatoOrStrike ..." (bare graph: a held voice glides, no new
+voice; a voice the limit stole strikes `to`, the limit then takes the oldest pad; the struck voice glides again; no
+audio-thread allocation). `unit.perform` "MONO: the D4 limit steals the held mono note ..." (engine, limit 128, an
+808-sub bass under 2 × 64 held pad voices: 38 sounds at its own pitch, the glide back to 40 sounds, two limit steals
+in all) and "MONO: the per-instrument cap steals the mono note (web caps, __webPolyphony) ...". Both engine tests
+fail with the pre-MONO `perform.cpp` (slot 0 peak 0 after the legato key; level at 38 4.9e-5 against 3.3e-2).

@@ -4,7 +4,22 @@ Ryan 2026-12-02: yes, fix for 2.0 (E2-skeptic "for Ryan" item 1; BACKLOG 2.0.x l
 Base: origin/v2-native edbead5c.
 
 ## Checklist
-- [ ] reproduce in core (unit test): mono instrument, held note stolen by the voice limit, next legato note plays nothing
-- [ ] match the web engine (golden oracle) behaviour exactly; fixture for it
-- [ ] fix; 117 fixtures byte-identical + new fixture matches web
-- [ ] BACKLOG/E2-triage moved back, CONTRACT_CHANGES, gates
+- [x] reproduce in core (unit test): mono instrument, held note stolen by the voice limit, next legato note plays nothing
+      (unit.perform "MONO: ..." x2 fail with the pre-MONO perform.cpp: slot 0 peak 0; log
+      /home/claude/scratch/mono/repro-prefix.log)
+- [x] match the web engine (golden oracle) behaviour exactly; fixture for it (mono-stolen-voice; web: retrigger, no
+      glide from the stolen pitch, the struck voice glides back)
+- [x] fix; 117 fixtures byte-identical (cmp vs edbead5c g++ base renders) + new fixture matches web (3.91e-7, exact)
+- [x] BACKLOG/E2-triage moved back, CONTRACT_CHANGES "MONO", INTERFACE_LOG MONO-1..5, MAC_CHECK 20a
+- [ ] gates: g++ ctest 123/123 done; clang++-20, ASan+UBSan, JS shell-unit + unit; then delete build dirs, rebase
+
+## Findings
+- Cause: Perform::monoSwitch sent LegatoTo whenever the line had a current note; the instrument had no voice of
+  `from` (Killed by the D4 limit / the cap) and did nothing. JS glides only a voice still 'held'.
+- Fix: LegatoTo sub kLegatoOrStrike; the graph strikes NoteOn(to, vel, level) when Instrument::holdsVoice(from) is
+  false (audio thread, at the frame), then applies the D4 limit.
+- Golden harness: JS has no D4 limit, so the fixture steals with the per-instrument cap (web 16); the native run
+  gets the web caps through the test-only bridge op `__webPolyphony` (fixture setup.webPolyphony).
+
+## Scratch
+/home/claude/scratch/mono: base-renders (117, edbead5c g++), gxx-renders, prefix-render, logs.
