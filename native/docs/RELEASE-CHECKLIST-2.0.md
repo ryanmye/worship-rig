@@ -61,6 +61,8 @@ the GitHub release.
    ancestor of `v2-native`, so D1 is a fast-forward to a commit that passed the gates, instead of a hand merge on
    `main` that nothing has tested. Keep v2-native's `release.yml` (main's `release: published` path is already in it,
    gated to `v1.*`) and its TOUCH (D43) code (it already has 1.1.2's rule).
+   - **Done** (lane MAINMERGE, 2026-12-02): main `853f378d` (v1.1.2) merged with a real merge commit; inventory,
+     conflicts and gates in `native/docs/reviews/mainmerge-inventory.md`. Redo it if `main` moves before D1.
 
 ## D. Publish (tier 1: Ryan only)
 

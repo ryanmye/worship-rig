@@ -14535,3 +14535,31 @@ bump; R4 as is; R5 **2.0.0 is ticked "latest"**.
 - Tests: `dynamic-range.test.mjs` compares velocityDb with a frozen copy of the 1.1.1 formula (`===`, v step 0.001,
   ranges 1..3 step 0.01, spans 10 / 24) and checks no v is louder past 3× than at 3×; settings suite checks the Range
   row at 6× (max, "pianos 60 dB, hardest +5.0 dB; … 72 dB, hardest +12.0 dB", "6.0×").
+
+## MAINMERGE: main (v1.1.2) merged into v2-native
+
+- **What.** `git merge origin/main` (853f378d, v1.1.2; a real merge commit) on v2-native 155cec69, RELEASE-CHECKLIST-2.0
+  C5. `main` is now an ancestor of v2-native, so D1 is a fast-forward of `main` to a gated commit. Inventory, every
+  conflict and its resolution: `native/docs/reviews/mainmerge-inventory.md`.
+- **Behaviour: v2-native's, unchanged.** No app code differs from v2-native (`git diff origin/v2-native -- app` is
+  empty; `app/js/engine` byte-identical). 1.1.1's writer side (D8 `rig.v1.1x`, the D11 `deviceSettings` block,
+  `installId`, the export toggle) is what 2.0's D8 / D11 reader replaces; 1.1.2's Range rule was already in v2-native
+  (TOUCH, D43); its Fit to my touch change is dropped with the feature (D47).
+- **Taken from main:** `docs/release-notes-1.1.1.md`, `docs/release-notes-1.1.2.md` (its last paragraph now says 2.0
+  plays a 1.1.2 Range up to 6× the same; it said 2.0 stops at 3×, true when 1.1.2 shipped), `package.json` /
+  lock 1.1.2, the 1.1.2 `velocityDb` guards in `dynamic-range.test.mjs` (bit-exact with 1.1.1 for ranges ≤ 3, nothing
+  louder past 3×), main's three CONTRACT_CHANGES sections above. Site: one sentence (Dynamics up to 60 dB on pianos).
+- **Not taken:** `test/phase1/shell/device-settings.test.mjs` (tests 1.1.1's writer API, absent from the 2.0 store),
+  main's browser / store / fixes / settings / touch-curve test edits for that writer and for Fit to my touch, and the
+  engine JSDoc `1..3` → `1..6` (the comment in `audio.js setDynamicRange` is stale in 2.0 too; a later engine lane
+  can fix it).
+- **Migration (1.1.2 → 2.0).** 1.1.2 adds no new field; it widens two values: `settings.dynamicRange` up to 6 and
+  `settings.keyboards.<name>.touch.top` set by the 90th percentile. New fixtures `test/fixtures/library-1x/v1.1.2/`
+  (`git archive v1.1.2`, generator scenario `touch112` through 1.1.2's real Settings UI: top 110 where 1.1.1 gives
+  99, Range dragged to 6×; plus rich / pristine / devices). New `test/phase2/migration-1x/v112.test.mjs` (6): the
+  localStorage library (same Chrome origin) opens with Range 6 and both curves exact, kept text, saved and reloaded;
+  the backup / export D11 block reads with nothing dropped and applies 6 (not 3) and the curves; Electron "Import
+  latest backup" through the controller; 1.1.2's own store (`git archive`) for ranges 1.05…6, an unknown keyboard
+  field and an unknown setting (kept), a hand-edited 7 (both clamp to 6); 1.1.2's `velocityDb` / `touchAt` equal
+  2.0's bit for bit (ranges 1..6, every velocity of the fitted curves). The generic migrate tests now also run the
+  four v1.1.2 libraries (`migrate.test.mjs` lists the v1.1.2 ref). No store change was needed.
