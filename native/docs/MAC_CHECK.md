@@ -694,12 +694,12 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     Leave the app open 15 minutes with no input (Energy settings shorter than that): the display does not sleep.
   - Minimise the window for a minute while a song plays: the sound is unaffected; restored, the meters move again
     (rig:window-visible). With the remote on, phone commands keep working while minimised and with the screen locked.
-  - **Full remote**: its checks are items **19a** (switch-on, about 15 minutes) and **19b** (the rarer checks, for a
+  - **Full remote**: its checks are items **19a** (switch-on, about 17 minutes) and **19b** (the rarer checks, for a
     later sitting), below (switch-on review B, native/docs/reviews/remote-switchon-b.md).
   - With the 1.x Chrome page open (`npm run serve`), launch the app: "Worship Rig is also open in Google Chrome."
   - Release build only: `defaults write com.ryanmye.worshiprig.native RigInspectable -bool true`, relaunch: Safari ›
     Develop › this Mac lists the page.
-- [ ] 19a. **Full remote: switch-on** (about 15 minutes; switch-on review B's plan, adapted to what is built;
+- [ ] 19a. **Full remote: switch-on** (about 17 minutes; switch-on review B's plan, adapted to what is built;
   REMOTE-FULL, D49, D52). You need the Mac, your iPhone (Safari) and your laptop on the same Wi-Fi. A laptop private
   window counts as a third device (it has its own pairing). Note anything that differs, with the step number.
   1. **Switch on (1 min).** Settings › Mac › Remote: Remote on, then Full remote (beta) on. Scan the QR with the
@@ -741,6 +741,17 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
        covers the song name or key, review B N9). There is no chooser on the Mac or on the phone.
      - Turn Lock on and do the same: Update still writes it at once (D52/S5, D56). Notes typed in the private window
        never ask.
+     - **History (D55, 2 min; added at the handoff, thread 7335808245 §5.1).** The playing song now has more than one
+       chart version, so its chart view on the **Mac** shows a **History** button (Lock off for this part).
+       - Open it. The versions read "<who> · <when>": the guest's edit and "this Mac". Tap each to preview it.
+       - **Undo**: the Mac's chart goes back one version, and the phone's and the private window's charts follow.
+         **Redo** brings it back.
+       - Pick the oldest version and **Restore this version**. It becomes the newest version, and Undo steps back
+         from it.
+       - On the **phone** (Full access), Chart › History shows the same list. Undo there on the playing song asks
+         "Update it live?" (D56). Cancel changes nothing. Update steps the Mac's chart.
+       - Perform Lock on: the Mac's History is frozen, as chart edits are. A song with only one version shows no
+         History button.
   9. **Remove and Forget (1 min).** Remove the private window at the Mac: it says so and doesn't re-pair after a
      reload. Then Forget phones: the phone and the laptop say so.
   10. **Wi-Fi drop (1 min).** Pair the phone again (and allow it). Turn its Wi-Fi off for about 10 s, then on: it
