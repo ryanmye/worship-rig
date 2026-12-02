@@ -1,7 +1,10 @@
 # N6b skeptic review: the GarageBand / Logic importer in the native Mac app
 
-Lane `lane-n6b` (worktree `/home/claude/wt-n6b`), builder tip 4b84478a on origin/v2-native c3466aec. Origin did not
-move during the review (still c3466aec), so there was no rebase. Reviewer commits are prefixed `n6b-skeptic:`.
+Lane `lane-n6b` (worktree `/home/claude/wt-n6b`), builder tip 4b84478a on origin/v2-native c3466aec. At the end of
+the review origin had moved to 48d9e311 (reserve follow-ups: hostkit remote C++, its tests and review, SESSIONS.md).
+I rebased onto it. The only conflict was the appended CONTRACT_CHANGES log, and I kept both sides (origin's sections
+first, then N6b's). No file is touched by both sides, so per "Gate scope" nothing needed re-gating; the fixtures
+check is still empty. Reviewer commits are prefixed `n6b-skeptic:`.
 
 **Verdict: MERGE AFTER FIXES.** The fixes are already on the branch (below). What is left is what only CI and the
 Mac can show: the Swift has never been compiled. Merge it, let mac-check build it, and fix compile errors forward.
