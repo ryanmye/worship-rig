@@ -604,7 +604,7 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
 - [ ] 15. **The new layout** (Settings › Look › Perform view › Try the new layout): go through U9-review-list.md
   sections 2–9 and answer each numbered item:
   - [ ] Perform: 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 52, 53, 54
-  - [ ] Song bank and Try it: 26, 28 (in the app now: item 16 sets up a pack)
+  - [ ] Song bank and Try it: 26, 28 (in the app now: item 29 sets up a pack)
   - [ ] MIDI Learn: 29, 30, 31, 32, 33
   - [ ] Edit: 34, 35, 36, 37
   - [ ] Settings: 38
@@ -625,9 +625,9 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     "Starting…" or "Waiting…": it connects without a reload (the first-listen retry only shows if CoreMIDI is slow;
     nothing to force here, note it if the lamp ever stays on "Starting…").
 
-- [ ] 16. **Patch packs and the Song bank in the app** (lane N1): copy one of your real packs (or the
-  `docs/patch-packs.md` example) into `~/Music/Worship Rig/Samples/`, with a bank pack (`pack.json` `"mode": "bank"`)
-  and an auto pack; a folder name with a space and an accent if you have one. Open the app: the auto pack's songs are
+- [ ] 29. **Patch packs and the Song bank in the app** (lane N1; was a second "16" until RELPREP). Copy one of your
+  real packs (or the `docs/patch-packs.md` example) into `~/Music/Worship Rig/Samples/`, with a bank pack (`pack.json`
+  `"mode": "bank"`) and an auto pack; a folder name with a space and an accent if you have one. Open the app: the auto pack's songs are
   at the end of the library (once: quit and reopen, no duplicates); Settings › Sounds & Samples shows "Folder:
   …/Music/Worship Rig/Samples" and "n ready-made songs"; Song bank › Try it plays one, Keep adds it. Add a song file
   while the app is open, Rescan: it appears. With Chrome (1.x server) on the same folder, the same songs come in with
@@ -648,7 +648,7 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     Mac's app for `.md` files (no blank window, the app page stays). Library & Backup › **Open backups folder**
     opens `~/Library/Application Support/Worship Rig Native/backups`. After a recording, the toast's **Show**
     reveals the WAV in Finder.
-  - A bank song whose slot is a `user:` instrument (item 16) sounds in Try it; its pack shows no "will not sound"
+  - A bank song whose slot is a `user:` instrument (item 29) sounds in Try it; its pack shows no "will not sound"
     error. A pack song naming an instrument you don't have says so in Settings' pack errors.
   - Quit and reopen with 20+ packs: the window shows within about a second (the launch scan runs before the page
     loads, capped at 3 s; Console shows "My Samples scan took longer…" if it ever runs over).
@@ -981,7 +981,7 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     and with a slider off its middle "Shape is on" shows next to Calibrate….
 
 - [ ] 24. **Global shortcuts** (lane N8; docs/menubar-mode.md "Native side: global shortcuts"; CONTRACT_CHANGES "N8:
-  global shortcuts (native shell)"). If another lane took 24 by merge time, renumber this one.
+  global shortcuts (native shell)").
   - Settings › Mac › Menu bar › **Global shortcuts** › Work in any app on. macOS asks for **no** permission. The rows
     show ⌃⌥⌘] ⌃⌥⌘[ ⌃⌥⌘P ⌃⌥⌘= ⌃⌥⌘- ⌃⌥⌘. ⌃⌥⌘, (symbols, not "Ctrl+Alt+Super"), and the line "macOS can't tell apps
     when another app … uses a shortcut" is there.
@@ -1007,8 +1007,7 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   - Reload Window (View menu) with shortcuts on: they still work after the reload.
 
 - [ ] 25. **Update check** (lane N9; CONTRACT_CHANGES "N9: update check (native shell)" and "N9 review fixes"). On the
-  Release app from step 2 (a Debug build says "Update checks run in the installed Mac app."). If another lane took
-  25 by merge time, renumber this one.
+  Release app from step 2 (a Debug build says "Update checks run in the installed Mac app.").
   - **What 2.x users are told about (n9-skeptic S1, fixed in release-native.yml):** the 2.x check skips GitHub
     pre-releases. An unticked plain `vX.Y.Z` is now published as a full, non-latest release, so 2.0.x installs hear
     about it and 1.1 installs don't; `-rc` / `-beta` tags stay pre-releases. Whether 1.1 installs are offered 2.0
@@ -1086,6 +1085,13 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   - Quit during an import: the app quits; the next import of that instrument resumes or redoes it and ends done.
   - Nothing was written outside `~/Music/Worship Rig/Samples` and the cache file: `find ~ -newer <a file you touch
     before the import> -not -path "*/Library/*" 2>/dev/null | head` lists only the new packs.
+- [ ] 30. **Organ drawbars while playing** (e2-skeptic "Items for Ryan" 2; E2-triage, T15). Each drawbar step
+  rebuilds the organ's sound on the thread that also takes your key presses (about 60 ms on the slow cloud box, never
+  measured on a Mac). Edit › a song with an organ layer (Gospel Organ) › that layer › Advanced: its drawbar sliders
+  (16′, 5⅓′, 8′ …). Play fast repeated notes (or a quick run) with one hand and drag a drawbar up and down with the
+  other for about 10 s. Say whether any note comes late, flams or is swallowed while you drag, and whether the organ's
+  sound follows the drawbar smoothly. A lag you can feel makes it a 2.0 fix (moving the rebuild off that thread);
+  otherwise it stays on the 2.0.x list.
 
 ### Step 5: iPad install (Ryan; needs his Apple ID)
 
