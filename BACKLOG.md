@@ -120,6 +120,21 @@ CONTRACT_CHANGES "MONO: mono line after a stolen voice").
 - [ ] **Tooling / orchestrator:** mackit O4 (`check.sh` lock), CORE1 open 4 (`probe.null.cold`), T15 note 7 (idle
       organ rotary skip), T17-style fixtures (pedalHold with a live pedal-up, T02 #3, T05 R3).
 
+### 2.0.x: remote-lane nits (NITS triage, 2026-12-02; reasons in native/docs/reviews/nits-triage.md)
+
+The full remote stays off by default; none of these is reachable with it off.
+- [ ] **D55 history:** R2-N1 (a song's own pinned versions are never let go for that song's save; ~2.4 MB libraries
+      only; the budget planner needs its own review).
+- [ ] **Swift, cosmetic:** R2-N6 (`RigSelfTest.swift` `remoteV2Held`, `heldOK`, `heldParts` still say "held"; rename
+      in the next lane that builds it).
+- [ ] **Reserve, measure or review first:** N-2 (busiest-token tie between 3-socket phones; reasoned only), N-3 (up
+      to 256 proofs from a /23 or larger; the /22 class), N-5 (clear a proven strike on a successful pair; changes the
+      strike bound, needs a PoC), N-8 (`held` off by one slot for one turn).
+- [ ] **CI:** N-6 (add `sudo ip addr add 169.254.77.2/32 dev lo` to the Linux test jobs so the link-local accept
+      side of `hostkit-remote-reserve2` runs).
+- [ ] **Snapshot size, S-A:** `snapshotMax` (4 MB UTF-8) against library caps in UTF-16 characters: a library with
+      more than ~1.3 M CJK characters can't be mirrored. Not reachable with real charts.
+
 ## 2.x — the big update after 2.0 (Ryan, 2026-11-22; nothing here gates 2.0)
 
 - [ ] **WorshipTools chart import.** Import a song's chart from WorshipTools. Pull out its tempo and its key, and its

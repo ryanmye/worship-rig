@@ -14623,3 +14623,58 @@ tick-gap bounds twice, 413 / 989 ms against 250, while another lane's UI gates h
 alone on the quiet box, 60 s; MONO touches nothing on the control loop's switch path). Fixtures: g++ and clang-20
 renders of all 118 byte-identical to each other; the 117 old ones byte-identical to the `edbead5c` base. JS:
 shell-unit 498 / 498, unit 1169 pass / 0 fail / 20 skip. `app/js/engine` unchanged.
+
+## NITS: remote-lane nits
+
+Lane NITS (handoff §5.3 / §5.4, thread comment 7335808245): the D55 / D56 re-review nits and the reserve follow-up
+nits. Triage table, reasons and moved items: `native/docs/reviews/nits-triage.md` (7 fixed, 1 no longer applies,
+7 moved to BACKLOG "2.0.x: remote-lane nits"). The full remote stays off by default; v1 (D34) is unchanged. Every
+fix has a test that fails with the fix taken out.
+
+- **R2-N3, oversized patches (remote-host.js).** A chart save published the chart and the song's whole
+  `chartHistory` in one patch. Measured (`scratch/nits/probe-n3.mjs`, a 65 536-character chart, a remote's save
+  after the Mac's own): ASCII 196 946 B; emoji or `"` 393 548 B; **CJK 590 150 B** (chart 196 615 + history
+  393 391); control characters from a crafted import 786 651 B. The server relays at most `publishMax` = 512 KB, so the
+  CJK patch was refused and every device saw a gap and fetched a whole snapshot.
+  - New exports: `PATCH_MAX_BYTES` (512 × 1024; a test reads `remote_v2.h`), `utf8Bytes(s)`, `splitPatch(set, del,
+    room?)`.
+  - A patch frame over `PATCH_MAX_BYTES` goes out as several patches with consecutive seqs, the same `by` and
+    `cause`, each under 511 KB of entries, in order (dels first). A whole song over the room goes as the song without
+    `chartHistory`, then `songs.<id>.chartHistory`. A history over it alone goes as its first versions that fit (`pos`
+    clamped into them), then `songs.<id>.chartHistory.list.<i>` one per version, then `….pos`. Every step leaves the
+    page a valid history (a prefix; `list[pos]` exists).
+  - **No wire change.** The pieces are plain set / del entries, which every page since D49 applies (`applyMirror` →
+    `setIn`, which handles array indices). Patches that fit are byte-for-byte as before. A piece still over the limit
+    on its own (only a crafted chart object with huge unknown fields) leaves the patch whole, and the snapshot fallback
+    stays.
+  - After: CJK 2 patches (393 497 + 196 714 B), control characters 2 (393 396 B max); ASCII / emoji unchanged (1).
+  - Tests: `test/unit/remote/remote-host-nits.test.mjs` (the CJK save applied by the real page store; a 3-pinned
+    ~590 KB history by version, `list[pos]` valid after every patch; packing; a whole song; the header constant;
+    `utf8Bytes`), `busv2-e2e` "NITS R2-N3" through `rig-remote-dev` (without the split 0 patches reached the device;
+    with it 2, consecutive, no snapshot).
+- **R2-N2, the song on screen (remote-host.js `showing`).** D56's check now counts the Mac's current song
+  (`settings.currentSongId`, what its chart view shows) as well as the playing one. During a load the current song is
+  already the new one while `songState` still says the old one plays, so a page whose ctl hadn't said "loading" could
+  write the shown chart unasked. Test `remote-host-nits` "R2-N2". `remote-host.test.mjs` `playingSetup` now starts the
+  Mac on another song and `play()` moves `currentSongId`, as the real controller does.
+- **R2-N5 (views/chart/history.js).** New export `canStep(song, op)` (= `historyTarget(song, 'chart', op)`); Undo
+  and Redo enable by it, not by position (Redo was on with nothing made from the version shown). Test
+  `test/phase1/shell/chart-history-nits.test.mjs`.
+- **R2-N9, R2-N10 (store.js):** comments only (`exportJSON` trims over the restore cap; a repeated id in a crafted
+  file).
+- **N-9, a tier change re-trims (remote_server.cpp).** The socket caps ran only when a socket authenticated, so a
+  device whose level dropped kept its open sockets under the old rules. New `Server::retrimAfterTier(devices)`, run
+  by `v2Dispatch` for the devices of every `OutItem::Tier` in the batch (Allow, Make control / charts, idle and 24 h
+  expiry, approver cascades, "Phones can approve" off). For a device that is not trusted now, its own authed sockets
+  go, newest first (1013, a long poll 503), never one with a PANIC queued and never another device's, until it is
+  within `kMaxSocketsPerToken`, `kMaxPairedPerIp` on each of its addresses, and the global `maxPairedNonTrusted()`
+  (counted as `capTokenSockets` does). A raised device leaves the non-trusted counts; its ≤ 3 sockets may pass
+  `kTrustedExtra` and stay open (re-check 3 S-4). Full page on only (`fullOn()`); v1 unchanged.
+  - ctests `hostkit-remote-switchon-a` "NITS N-9" (fail on f8ac9111's server):
+    - a Full access device with 8 sockets made Control: before 8 open, after 3 (its oldest 3; the page's own socket
+      kept);
+    - the same device beside 12 readers and 8 band sockets (4 tokens): before, pairing **0/6** over 5 s (the reserve
+      counted 28 of 24); after, **6/6**, the band keeps 8/8, the demoted device's 8 all close (it caused the overshoot).
+- **N-4 (docs):** REMOTE-FULL §4.10 says every IPv6 link-local peer shares one address's budgets, like phones behind
+  one NAT.
+- **REMOTE-FULL:** §4.9 (patch splitting), §4.10 (N-9, the NAT / fe80 line), D56 "The race" (R2-N2).

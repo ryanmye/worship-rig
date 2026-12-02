@@ -432,7 +432,7 @@ Mac → remote
 | per-client out queue | 256 KB (`kMaxOut`) | shared refcounted chunks; 4 MB cap while a snapshot is queued |
 | connections | 16 total, 4 per IP | 24 total, 6 unpaired per IP (a page load opens several; fix 8: not the WS) |
 | sockets per token | — | a non-trusted token: 3 authed (switch-on A S1; the oldest closes 1013); trusted: as above |
-| library | `LIBRARY_MAX_CHARS` 2 000 000 | the same; patches are per path |
+| library | `LIBRARY_MAX_CHARS` 2 000 000 | the same; patches are per path, each ≤ 512 KB (`publishMax`): a bigger one goes as several in a row (NITS R2-N3) |
 | chart | `CHART_MAX_CHARS` 65 536; file `IMPORT_FILE_MAX_BYTES` 1 MB | read and parsed on the device; only `setChart` |
 
 Rate limits (R8): control as today (10 cmd/s, burst 20); trusted ops 40/s, burst 80 (the 20 Hz coalescing keeps one
@@ -453,6 +453,12 @@ S8); PANIC its own bucket (5/s); static GETs their own per-IP budget (120/s, bur
     after its 101.
   - Each address enters the reserve at most 2 times a second (burst 4), and a refused newcomer evicts nobody.
   - A code-paired (non-trusted) token holds at most 3 authed sockets (switch-on A S1).
+  - A device whose level drops (Make control, Make charts, the 12 h / 24 h limits, its approver's end) has its open
+    sockets trimmed to those caps in the same server turn, its newest first (NITS N-9). Before, they stayed until
+    some later auth, and a Full access device's 8 sockets could fill the reserve's 24.
+  - Phones behind one NAT address share every per-address budget (one reserve slot, 2 entries a second, one shield,
+    one strike, one proof, 8 authed sockets). So does every IPv6 link-local peer: all of fe80::/10 is one key, as
+    a real fe80 peer's /64 already was (reserve follow-ups N-4).
 - **The feed's epoch** (switch-on A S2): remote-host draws a random id per page and sends it in every snap and ctl. A
   phone that sees another one (the Mac page reloaded, and its seq started again) takes the next base whole, nav
   included. A patch seq below the mirror's asks for a whole base too.
@@ -1172,8 +1178,10 @@ security or permission step: no approval on the Mac, no new restriction.
   under Perform Lock and the screen lock (the charts tier passes the gate there since D52/S5). The Mac's screen
   updates in place. Its toast says "Chart updated by <device>" (remote-mac's onEdited, `chart: true`), every time.
   There is no chip and no chooser.
-- **The race.** The song on the Mac's screen is decided when the op runs. If it is that song and the op lacks
-  `live: true` (the song changed after the page checked), the Mac refuses it and writes nothing:
+- **The race.** The song on the Mac's screen is decided when the op runs: the song playing, or the Mac's current
+  song (`settings.currentSongId`, what its chart view shows; NITS R2-N2: during a load it is already the new song
+  while the old one still plays). If it is that song and the op lacks `live: true` (the song changed after the
+  page checked), the Mac refuses it and writes nothing:
   `{"t":"ack","ok":false,"error":"need-confirm","ret":{"needConfirm":true,"songId":"<id>"}}`. The page then asks
   and, on Update, sends the write again with the flag. On Cancel it puts the Mac's chart back in its mirror. `live`
   must be the JSON `true`.
