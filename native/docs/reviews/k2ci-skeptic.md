@@ -56,7 +56,8 @@ Neither fix is a code change: correct the docs, and get Ryan's decision on the n
 
 ### PoC (committed: suite `hostkit-remote-k2ci-bound`, skipped by default)
 
-Run it with `rig_hostkit_tests -ts=hostkit-remote-k2ci-bound --no-skip`. The method is in the comment above the suite.
+Run it with `rig_hostkit_tests -ts=hostkit-remote-k2ci-bound --no-skip`. It is not a ctest entry: `rig_test_suites`
+doesn't pick up a suite name followed by `* doctest::skip()`, which is fine for a PoC. The method is in the comment above the suite.
 In short: a socket that has read everything stops reading, and from then on the frames queued for it are known exactly.
 The kernel's share is FIONREAD (a lower bound) plus at most the server's 4 KB send buffer, with 8 KB of slack allowed.
 Whether the server still holds the socket is asked with a PANIC, which reaches the page only from a held socket, and a
@@ -209,7 +210,19 @@ N (nits):
 
 ## Gates (on `review-k2ci` HEAD; hostkit scope, MACMINI.md §2)
 
-GATES_PLACEHOLDER
+All three configs built `rig_hostkit_tests`, `rig-hostkit` and `rig-remote-dev` (ccache, build dirs in
+`build-k2ci/`, git-ignored).
+
+| config | `f53eeed1` (as merged) | `review-k2ci` (+ my tests) | PoC `--no-skip` |
+|---|---|---|---|
+| Apple clang Release | 33/33 | 34/34 | 5/5 |
+| llvm@20 `clang++` `-Werror` (`-DCMAKE_OSX_SYSROOT=…/MacOSX26.5.sdk`) | 33/33 | 34/34 | 5/5 |
+| Apple clang `-fsanitize=address,undefined` (`RIG_SANITIZE`, Debug) | 33/33 | 34/34 | 5/5, no sanitizer report |
+
+- The 34th ctest entry is `unit.hostkit-remote-k2ci-review`. PoC numbers are identical in all three configs.
+- The llvm and ASan runs went side by side (two heavy jobs). No CPU stress was added.
+- Fixtures: `git status --porcelain native/golden native/core/tests/fixtures test/fixtures` is empty.
+- Hunk reverts and the 1 MB variant were local and uncommitted, each restored with `git checkout --`.
 
 ## What I did not verify
 
