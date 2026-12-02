@@ -114,6 +114,9 @@ same).
 - [ ] **Shim / test hooks:** CORE2B N1 (`release` null vs undefined; no reader), N4 (`getParam` test hook off the
       control thread).
 - [ ] **UI (today's Edit, cosmetic):** UIA O4 wiring strip columns, UIA O6 820×1180 sideways overflow.
+- [ ] **Engine comment (after the D13 freeze):** `app/js/engine/audio.js` `setDynamicRange` JSDoc still says
+      `range 1..3`; the range is 1..6 since 1.1.2 / TOUCH (D43, D44). main's 5473b04 fixed it on 1.x; MAINMERGE
+      kept the engine byte-identical (mainmerge-skeptic). Comment only, no behaviour.
 - [ ] **Tooling / orchestrator:** mackit O4 (`check.sh` lock), CORE1 open 4 (`probe.null.cold`), T15 note 7 (idle
       organ rotary skip), T17-style fixtures (pedalHold with a live pedal-up, T02 #3, T05 R3).
 
