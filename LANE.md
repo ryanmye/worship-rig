@@ -19,7 +19,8 @@ the phone is not dropped). Don't widen the per-socket cap. Gates (macOS): Apple 
       (.probe/load.sh): 13 of 15 FAIL (8x :4627, 11x :4633, 11x :4635, 3x :4634 w.eof = the phase-2 cascade
       drop, 1x fixture setup :329). Only 12 `taskpolicy -b yes` (E-cores only): 20/20 pass. A first probe with 20
       `yes` + `taskpolicy -b`: 1 of 10 failed (phase 1 6003 ms, then w dropped in phase 2)
-- [x] Fix (test only, 5330dbed): `Ws::waitForProgress` (gives up at EOF, after 5 s with no byte, or 50 s in all);
+- [x] Fix (test only, 5330dbed + 4698e88c): `Ws::waitForProgress` (gives up at EOF, after 15 s with no byte, or
+      50 s in all);
       each pair is published while the server thread is parked (holdServer), so both pieces are in one turn; a
       ping before each pair (the server's wsIdleMs is 60 s from the socket's last message); phase 2 starts only
       once phase 1 drained (REQUIRE); all four patches checked whole, once each, in order. The nits-skeptic K-2
@@ -29,7 +30,20 @@ the phone is not dropped). Don't widen the per-socket cap. Gates (macOS): Apple 
 - [x] Failing-first kept: with the pre-K2CI server (7888b072^ remote_server.cpp) all three cases fail (K2CI pair
       case: w dropped in phase 1 after 45 KB, 3/3 runs; K-2: s dropped at its catch-up; catch-up case: p dropped)
 - [x] Gates on 1c5f42a4 (the pair case only): ctest -R hostkit 33/33 in all three configs
-- [ ] Gates on 5330dbed (all three cases), x20, fixtures
+- [x] Gates on 5330dbed / 87fbf42c (same native tree): 33/33 x3 configs; x20 Release 20/20; fixtures clean
+- [x] Load run on 5330dbed (3 cases x10, 16 `nice yes`, test at `taskpolicy -b`): 7 pass, 3 fail: twice
+      waitForProgress gave up after 5 s with no byte (pair case: 766 KB of 1 MB at 15.4 s; 794 KB of 805 KB at
+      35.6 s), and in those same runs the fixture's own short waits failed too (Ws handshake 1 s :137, welcome 3 s
+      :355). Gap probe (4ef44a20): the same case at normal priority beside 16 `nice yes` drains in 26-141 ms, gap
+      <= 1 ms (10/10); at background QoS 2-19 s per phase, longest gap up to 2.9 s (10/10). So the stalls are the
+      test process starved by priority (background QoS under nice-10 busy loops), not the server or TCP
+- [x] stallMs 5 s -> 15 s (4698e88c). Gates on 4698e88c: 33/33 in Apple clang Release, llvm@20 -Werror, ASan+UBSan;
+      x20 Release 20/20; fixtures clean
+- [ ] Final load run on 4698e88c (3 cases x6, .probe/load-4698.txt)
+
+## Commits on lane-k2ci-fix (on 4c5acfc1)
+57b8f159 WIP probe (removed again in 039667f0), 039667f0 / a6df891b WIP test, 5330dbed the fix (three cases),
+4ef44a20 gap tracking, 4698e88c stall 15 s; the rest are LANE.md. Only `test_remote_v2_server.cpp` and LANE.md change.
 
 ## Findings
 - F1 (b, CI log): w is never dropped (eof false at both checks) and the count at the end is 3. Seq 3 missing after
