@@ -14741,3 +14741,22 @@ each with a ctest that failed on the builder's tip `3055980b`. Full remote only;
 - **JS:** unchanged. `update-check.js` and `native-shell/70-update.js` make no `| ^ [ ]` promise (the page copy is
   1.x's and intentionally looser; Swift is the gate). `node --test test/unit/native-shell/update.test.mjs
   test/unit/shell/update-check.test.mjs`: 40 / 40.
+
+## N6: CI link-local alias
+
+BACKLOG 2.0.x N-6 (`reserve-followups-skeptic.md` N-6, `nits-triage.md`). CI only; no code or test changes.
+
+- **What.** `.github/workflows/native-core.yml`: a step before the tests in `build-test` (ubuntu-latest only,
+  `if: runner.os == 'Linux'`) and in `sanitizers` adds `169.254.77.2/32` to lo when it is absent
+  (`ip -4 -o addr show dev lo to 169.254.77.2/32` empty → `sudo ip addr add …`; no `|| true`, so a real failure
+  fails the job). macOS is unchanged and still skips the case.
+- **Why.** `hostkit-remote-reserve2` "re-check 2 link-local" needs exactly that one address: it returns early with
+  `no 169.254.77.2 on this machine (add 169.254.77.2/32 to lo): skipped` when `canBind("169.254.77.2")` fails, so
+  the S-1 accept side (a server bound to the Mac's own 169.254 address answers a 169.254 peer) never ran on CI.
+- **Numbers** (this box, g++-13, Release and ASan+UBSan, the same in both): without the alias the case is skipped
+  with **0** assertions and `ctest -R reserve2` counts 311 assertions; with it the case runs **17 / 17** and the
+  suite **328 / 328**. `ctest -R hostkit` (Release, alias present): **33 / 33**. The step body was run under
+  `bash -e -o pipefail` twice (adds, then no-op).
+- **Unverified until pushed:** that `sudo ip addr add` is allowed on GitHub's ubuntu runner (expected: hosted
+  runners are full VMs with passwordless sudo, not containers); the TSan step's `-R` list does not include hostkit, so the alias
+  only matters for the release and ASan ctest runs.

@@ -131,8 +131,8 @@ The full remote stays off by default; none of these is reachable with it off.
 - [ ] **Reserve, measure or review first:** N-2 (busiest-token tie between 3-socket phones; reasoned only), N-3 (up
       to 256 proofs from a /23 or larger; the /22 class), N-5 (clear a proven strike on a successful pair; changes the
       strike bound, needs a PoC), N-8 (`held` off by one slot for one turn).
-- [ ] **CI:** N-6 (add `sudo ip addr add 169.254.77.2/32 dev lo` to the Linux test jobs so the link-local accept
-      side of `hostkit-remote-reserve2` runs).
+- [x] **CI:** N-6 (add `sudo ip addr add 169.254.77.2/32 dev lo` to the Linux test jobs so the link-local accept
+      side of `hostkit-remote-reserve2` runs). Done, lane N6: CONTRACT_CHANGES "N6: CI link-local alias".
 - [ ] **Snapshot size, S-A:** `snapshotMax` (4 MB UTF-8) against library caps in UTF-16 characters: a library with
       more than ~1.3 M CJK characters (charts and chart history together) can't be mirrored, and the phones then
       never load, silently. Unlikely (~270–400 all-Chinese charts with a full history budget), not impossible.
