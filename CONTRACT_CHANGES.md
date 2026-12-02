@@ -14349,3 +14349,7 @@ Builder lane E2 on `c3466aec`: three flaky tests fixed for real, then the BUILD_
   `golden.*` skipped as everywhere without `native/golden/out`), 0 warnings, no sanitizer report; fixtures: all **117**
   rendered by g++ and by clang-20 **byte-identical** (`cmp`) to the `c3466aec` g++ base renders. The new pool test
   fails with the switch lane removed (mutation: `threadCount` 1, the switch job never runs while the worker is held).
+- JS gates (`tools/cloud/gates.mjs`, tree `1d2509e`, `UI6_PURITY_BASE=origin/v2-native`): shell-unit 498 / 498, unit
+  1118 pass / 0 fail / 41 skip, settings 134 / 134, native-shell 46 / 46, ui-v6 98 / 98, ui-v6-edit 51 / 51, chart
+  47 / 47, themes PASS. The themes run found real coverage drift that predates E2 (`& .qs-pedal.on i` now unmatched
+  in ember and studio; within the 5 % limit); with item 5's change it rewrote only those two files, left unstaged.

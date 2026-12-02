@@ -11,12 +11,12 @@ then the BUILD_PLAN "Open items by owner" triage (fix small ones, move the rest 
 - [x] prune leftover review build dirs (main worktree's build-int*, untracked)
 - [x] before/after runs under the hog (1a before 5/6 + 6/6 fail, after 12/12 pass; chart after 3/3)
 - [x] core gates: g++ / clang-20 / ASan 122/122, 0 warnings, fixtures 117/117 byte-identical
-- [ ] JS gates: shell-unit, unit, settings, ui-v6, ui-v6-edit (UI6_PURITY_BASE=origin/v2-native), chart, native-shell,
-      themes
-- [ ] CONTRACT_CHANGES "## E2: leftovers" with numbers; rebase if origin moved; report
+- [x] JS gates: shell-unit, unit, settings, ui-v6, ui-v6-edit (UI6_PURITY_BASE=origin/v2-native), chart, native-shell,
+      themes: all PASS on 1d2509e
+- [x] CONTRACT_CHANGES "## E2: leftovers" with numbers; origin/v2-native unmoved (c3466aec), no rebase; report
 
 ## Next step
-Poll /home/claude/scratch/e2/seq.status (hog loops), then run scratch/e2/chain.sh (core), then gates.mjs.
+Done: hand back. Skeptic review next (core touched: samples/decode_pool, model/param_read, inst/voice_alloc.h).
 
 ## Findings so far
 - 1a: two causes. (1) Settings' populateClock ran only on a midi 'devices' event after Settings subscribed, so a
