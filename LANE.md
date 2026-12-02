@@ -7,9 +7,9 @@ Swift vectors; record js hrefs + WebKit version in the detail; CONTRACT_CHANGES 
 never push. Investigator notes: /home/claude/scratch/update-urls/notes.md.
 
 - [x] 1. plainSegment refuses decoded | ^ [ ] (+ doc comment)
-- [ ] 2. self-test vectors + detail (js hrefs, WebKit version)
+- [x] 2. self-test vectors + detail (js hrefs, WebKit version)
 - [ ] 3. trace evidence (no swiftc here; CI mac-check is the real failing-first run)
 - [ ] 4. JS copies' doc comments / node tests
 - [ ] 5. CONTRACT_CHANGES section; MAC_CHECK item 25 / self-test table check
 
-Next: step 2.
+Next: step 3 (trace), 4 (JS docs).

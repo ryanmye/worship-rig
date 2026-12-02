@@ -69,7 +69,8 @@
 //              ('download') answers ok and RigUpdate recorded exactly that URL; updateOpen of another host and of a
 //              github.com path outside the releases is refused. "update-urls": RigUpdate.safeOpenUrl agrees with the
 //              page's copy on every vector of the probe (accepts the page's href of each accepted one, refuses
-//              each refused one). "update-off": settings.updateCheck off (the Settings switch, through shell-mirror):
+//              each refused one), refuses the 5 stricter cases, and on its own vectors (no page, no WebKit)
+//              refuses | ^ [ ] raw or percent-encoded (lane UPDURL: Safari 26 encodes ^). "update-off": settings.updateCheck off (the Settings switch, through shell-mirror):
 //              Check now sends no request (RigUpdate.fetchCount: 1 in the whole step), and an updateFetch past the
 //              page is refused by Swift's own copy of the switch (`off`); then on again. "update-url-parse" (not
 //              required): Foundation's URL(string:) takes every href Swift accepts
@@ -2272,11 +2273,29 @@ final class RigSelfTestRunner {
                 }
                 if RigUpdate.safeOpenUrl(href) != nil { mismatches.append("accepted the stricter case \(href)") }
             }
+            // lane UPDURL: Swift's own vectors, independent of the page and of WebKit. Safari 26's WebKit
+            // percent-encodes ^ in a path (WebKit bug 289083), so the stricter case's href can arrive raw or encoded;
+            // both forms (either hex case) of each of | ^ [ ] must be refused, and plain hrefs still pass unchanged.
+            let rel: String = RigUpdate.githubOrigin + RigUpdate.releasesPath
+            let swiftRefuse: [String] = ["/a^b", "/a%5Eb", "/a%5eb", "/a|b", "/a%7Cb", "/a%7cb", "/[x]", "/a%5Bb",
+                                         "/a%5Db", "/tag/v1%5E", "/download/%5B1%5D/x.dmg"].map { rel + $0 }
+            let swiftAccept: [String] = [rel, rel + "/", rel + "/tag/v2.0.1", rel + "/tag/caf%C3%A9",
+                                         rel + "/tag/v2.0.1+build.5", rel + "/download/v2.0.1/Worship-Rig-arm64.dmg"]
+            for u in swiftRefuse where RigUpdate.safeOpenUrl(u) != nil { mismatches.append("Swift accepted \(u)") }
+            for u in swiftAccept where RigUpdate.safeOpenUrl(u) != u { mismatches.append("Swift refused \(u)") }
+            // the page's hrefs for the stricter cases and the host WebKit, so the next WebKit change shows in the log
+            let stricterJS: [String] = stricter.map { v -> String in
+                let href: String = (v["js"] as? String) ?? "null"
+                return href.hasPrefix(rel) ? "…" + String(href.dropFirst(rel.count)) : href
+            }
+            let webkit = Bundle(identifier: "com.apple.WebKit")?.infoDictionary?["CFBundleVersion"] ?? "?"
             let first: String = mismatches.first ?? ""
             let urlsOK: Bool = urls.count >= 40 && accepted >= 7 && stricter.count == 5 && mismatches.isEmpty
-            report.check("update-urls", urlsOK,
-                         "\(urls.count) vectors, \(accepted) accepted by the page, \(mismatches.count) disagree "
-                         + (mismatches.isEmpty ? "" : "(first: \(first))"))
+            var urlsDetail = "\(urls.count) vectors, \(accepted) accepted by the page, "
+            urlsDetail += "\(swiftRefuse.count + swiftAccept.count) Swift-only, \(mismatches.count) disagree "
+            urlsDetail += mismatches.isEmpty ? "" : "(first: \(first)) "
+            urlsDetail += "; page hrefs of the stricter cases \(stricterJS) (WebKit \(webkit))"
+            report.check("update-urls", urlsOK, urlsDetail)
 
             // the off switch: one request in the whole step (the Check now while on), none after switching off
             let fetches: Int = host.update.fetchCount - fetches0
