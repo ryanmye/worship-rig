@@ -12,12 +12,12 @@ Gates: hostkit scope in Apple clang Release, llvm@20 `-Werror` (26.5 SDK), Apple
 - [x] S1 docs: CONTRACT_CHANGES, REMOTE-FULL, remote_server.cpp comment (`git diff -w` comment-only)
 - [x] N5: pair case waits for a fresh pong; show it failing without the fix
 - [x] N4: pair case checks `maxGapMs`; show it failing with an injected stall
-- [ ] Gates x3 (Release 34/34 done), pair case x20 (Release), fixtures check
-- [ ] Report
+- [x] Gates x3, pair case x20 (Release), fixtures check
+- [x] Report
 
 ## Next step
 
-Gates: llvm@20 -Werror, then ASan+UBSan, then pair case x20 (Release).
+None: hand back. (Orchestrator: remove LANE.md at merge; `build-k2ci-docs/` is 411 MB, git-ignored, delete when done.)
 
 ## Findings / notes
 
@@ -43,4 +43,33 @@ Gates: llvm@20 -Werror, then ASan+UBSan, then pair case x20 (Release).
     printed only in INFO). Logs: `.probe/n4-stall-new.txt`, `.probe/n4-stall-old.txt`. Both files restored with
     `git checkout --`.
 
+## Gates (native tree of 0e45deec; the later commits change LANE.md only)
+
+Built `rig_hostkit_tests`, `rig-hostkit`, `rig-remote-dev` with ccache, `-j4`, one build at a time, build dirs in
+`build-k2ci-docs/{rel,llvm,asan}` (git-ignored; logs beside them).
+
+| config | build | `ctest -R hostkit` |
+|---|---|---|
+| Apple clang Release | ok | **34/34** |
+| llvm@20 20.1.8 `clang++ -Werror`, `-DCMAKE_OSX_SYSROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk` | ok, 0 warnings | **34/34** |
+| Apple clang Debug, `RIG_SANITIZE=address;undefined` | ok | **34/34**, no ASan / UBSan report |
+
+- Pair case ("K2CI: R2-N3's pieces of one save ...") x20, Apple clang Release: **20/20 pass**; each pair drained in
+  20-31 ms, longest gap 0-1 ms in every run (`.probe/x20.txt`).
+- Fixtures: `git status --porcelain native/golden native/core/tests/fixtures test/fixtures` empty.
+- `git diff -w 33c7b526 -- native/core/src`: remote_server.cpp only, 8 added + 1 removed lines, all `//` comments.
+
+## Unverified
+
+- Linux CI (2-CPU ubuntu runner, ASan job) with the new 5 s gap bound: only a push shows it. The bound rests on
+  CI's measured steady drain (~115-190 KB/s) and on macOS gap data; no CI gap figure was ever printed (INFO prints
+  only on failure).
+- The N4 demonstration injects the stall in the server's `flush` (uncommitted); a stall elsewhere (e.g. the server
+  thread blocked in a hook) was not injected, but `maxGapMs` measures the client side, so the cause doesn't matter.
+- The 28-socket aggregates (42 / 161 MiB) are the review's arithmetic from the limits, not driven here (re-checked:
+  28 x 1 572 864 = 44 040 192 B, 28 x 6 029 312 = 168 820 736 B).
+
 ## Open questions
+
+- S2 / K-2: Ryan's decision on the patch-path cap (1 MiB default vs K2CI's 1.5 MiB) is still open; the docs now say
+  "pending Ryan's decision".
