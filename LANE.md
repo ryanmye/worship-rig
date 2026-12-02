@@ -16,7 +16,7 @@ build dirs inside the worktree, ccache; never push; no git stash.
 - [x] 4. Problem 4 fix (version stamp follows --rev) + test
 - [x] 5. Problem 3 fix (test_core3 heaviness check scaled to the box's own bound)
 - [x] 6. Gate 2: Apple clang Release, llvm@20 -Werror (26.5 SDK), Apple clang ASan+UBSan: full build + ctest
-- [ ] 7. Gate 1: `check.sh --quick --rev HEAD`
+- [x] 7. Gate 1: `check.sh --quick --rev HEAD`
 - [ ] 8. Gate 3: fixtures check; final report here
 
 Next step: the first unchecked one.
@@ -31,3 +31,8 @@ Next step: the first unchecked one.
 - Gate 2 llvm@20 20.1.8 clang++ -Werror, CMAKE_OSX_SYSROOT=MacOSX26.5.sdk: full build 0 warnings, ctest 110/110 +
   13 golden skipped. Apple clang ASan+UBSan (RelWithDebInfo): full build, ctest 110/110 + 13 golden skipped, 0
   sanitizer reports in the log (core3 22.7 s). All three on d634e16d (CMakeLists + test_core3 as committed).
+- Gate 1 on df874b3: `check.sh --quick --rev HEAD --jobs 4 --cache <wt>/.probe/check-cache --out <wt>/.probe/check-out`
+  exit 0: export PASS, core PASS 110 passed / 0 failed / 0 skipped of 110 (13 golden.* not run, as designed), no
+  flaky rerun; apple-mac PASS (3 compiler warnings). Core tree compiled with RIG_GIT_DESCRIBE="df874b3"; the
+  xcframework lib says "worship-rig-core 2.0.0 (df874b3)". `--stage selftest` PASS, 55 checks, remote-v2-static
+  "build 2.0.0-df874b3" (WebKit 22625.1.29.11.28, macOS 27.0.1).
