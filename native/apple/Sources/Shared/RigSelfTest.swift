@@ -55,7 +55,9 @@
 //              `cmd droneOff` is refused 'locked'; unlocked again. "remote-v2-power": the `remote` power reason held
 //              through the v2 restarts, released when the remote goes off
 //              "remote-v2-meters" (METER): the phone subscribes to levels; its `m` frames come at >= 8/s with the
-//              window shown and >= 5/s ordered out (~15 both; 1/s without the core's ticks pacing the feed)
+//              window shown and >= 5/s ordered out (~15 both; 1/s without the core's ticks pacing the feed), and the
+//              page said `document.hidden` at both ends of the ordered-out span (meter-skeptic-2 N3; its 100 ms
+//              timer's ticks there are in the detail). No window fails: the ordered-out half is the point
 //   remote-v2-d52  (D52) a second fake phone B asks for full access; the Mac allows charts only
 //              (rig.remote.allowScope: "Mac: charts only", macLimited); B is made control and asks (after its 5 s
 //              trust bucket) for charts & notes; phone A, full access from the Mac, gets the `requests` list (no
@@ -523,7 +525,8 @@ enum RigSelfTestScripts {
     /// to 3 s for the page's remote-host (remote-mac.js) to be there (`want` true) or gone; 'tier' reads
     /// rig.remote.tier(device), the screen lock and settings.monoOutput; 'locked' waits up to 1 s for
     /// rig.remote.screenLocked() === want; 'allow' / 'control' / 'remove' are Settings' calls (rig.remote.allow(device,
-    /// check), setControl, remove) and return {ok, error, tier}.
+    /// check), setControl, remove) and return {ok, error, tier}; 'meterwatch' / 'meterread' (meter-skeptic-2 N3)
+    /// read `document.visibilityState` / `hidden` and start / count-and-stop a 100 ms page timer (ticks, spanMs).
     static let remoteV2Probe = #"""
     const out = { phase };
     try {
@@ -566,6 +569,19 @@ enum RigSelfTestScripts {
         out.ok = !!(res && res.ok === true);
         out.error = res && res.error ? String(res.error) : null;
         out.tier = rm.tier(device);
+      } else if (phase === 'meterwatch' || phase === 'meterread') {
+        // meter-skeptic-2 N3: was the page really hidden, and its timers throttled, while the meters were counted?
+        clearInterval(window.__meterN3Timer);
+        if (phase === 'meterwatch') {
+          window.__meterN3 = { t0: Date.now(), ticks: 0 };
+          window.__meterN3Timer = setInterval(() => { window.__meterN3.ticks++; }, 100);
+        } else {
+          const w = window.__meterN3 || { t0: Date.now(), ticks: -1 };
+          out.ticks = w.ticks;
+          out.spanMs = Date.now() - w.t0;
+        }
+        out.visibility = document.visibilityState;
+        out.hidden = document.hidden;
       }
     } catch (err) {
       out.probeError = String((err && err.message) || err);
@@ -2121,6 +2137,9 @@ final class RigSelfTestRunner {
     /// METER (CONTRACT_CHANGES "METER: hidden-window meters"): the fake phone (control: levels only) subscribes to the
     /// output and slot 0; its `m` frames are counted for 2 s with the window shown, then for 2 s with it ordered out
     /// (WebKit throttles the hidden page's timers; the core's ticks pace the feed then). Unsubscribed after.
+    /// meter-skeptic-2 N3: the ordered-out half counts only if the page said `document.hidden` at its start and its
+    /// end; a 100 ms page timer over the same span records whether the timers were throttled (if they were not, the
+    /// rate there doesn't isolate the pulse, and the detail says so). No window: fail, not a shown-only pass.
     private func remoteV2Meters(_ run: RigSelfTestV2Run, _ ws: RigSelfTestSocket) {
         let frames: () -> Int = { ws.texts.reduce(0) { $0 + ($1.hasPrefix("{\"t\":\"m\"") ? 1 : 0) } }
         let span: TimeInterval = 2.0
@@ -2132,31 +2151,60 @@ final class RigSelfTestRunner {
             DispatchQueue.main.asyncAfter(deadline: .now() + span) { [self] in
                 let shown: Double = Double(frames() - a0) / Date().timeIntervalSince(t0)
                 guard let w = window else {
-                    run.meterDetail = String(format: "shown %.1f/s; no window", shown)
-                    run.meterOK = shown >= 8
+                    // meter-skeptic-2 N3: the shown rate alone proves nothing about the hidden window: fail
+                    run.meterDetail = String(format: "shown %.1f/s; no window, ordered out not measured", shown)
+                    run.meterOK = false
                     ws.send("{\"t\":\"sub\",\"meters\":null}")
                     return remoteV2Remove(run, ws)
                 }
                 w.orderOut(nil)
                 // settle: rig:window-visible and the page's visibility follow the occlusion change
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
-                    let b0 = frames()
-                    let t1 = Date()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + span) { [self] in
-                        let hidden: Double = Double(frames() - b0) / Date().timeIntervalSince(t1)
-                        w.orderFrontRegardless()
-                        ws.send("{\"t\":\"sub\",\"meters\":null}")
-                        // ~15/s either way (METER_MS 66); the page timer alone gave 1.0/s ordered out. Margins for a
-                        // slow runner's tick jitter (meter-skeptic S2): shown >= 8, ordered out >= 5
-                        run.meterOK = shown >= 8 && hidden >= 5
-                        run.meterDetail = String(format: "m frames: shown %.1f/s (want >= 8), ordered out %.1f/s "
-                                                 + "(want >= 5)", shown, hidden)
-                        // meter-skeptic N4: let the window settle shown again, as stepWindow does
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [self] in remoteV2Remove(run, ws) }
-                    }
+                    v2js("meterwatch", done: { [self] watch in
+                        let b0 = frames()
+                        let t1 = Date()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + span) { [self] in
+                            let hidden: Double = Double(frames() - b0) / Date().timeIntervalSince(t1)
+                            v2js("meterread", done: { [self] read in
+                                w.orderFrontRegardless()
+                                ws.send("{\"t\":\"sub\",\"meters\":null}")
+                                remoteV2MetersJudge(run, shown: shown, hidden: hidden, watch: watch, read: read)
+                                // meter-skeptic N4: let the window settle shown again, as stepWindow does
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [self] in
+                                    remoteV2Remove(run, ws)
+                                }
+                            })
+                        }
+                    })
                 }
             }
         }
+    }
+
+    /// `remote-v2-meters`' verdict. ~15/s either way (METER_MS 66); the page timer alone gave 1.0/s ordered out.
+    /// Margins for a slow runner's tick jitter (meter-skeptic S2): shown >= 8, ordered out >= 5. meter-skeptic-2 N3:
+    /// and the page was hidden (`document.hidden`, visibilityState) when the ordered-out count started and ended.
+    private func remoteV2MetersJudge(_ run: RigSelfTestV2Run, shown: Double, hidden: Double, watch: [String: Any],
+                                     read: [String: Any]) {
+        let hiddenAt: ([String: Any]) -> Bool = {
+            ($0["hidden"] as? Bool) == true && ($0["visibility"] as? String) == "hidden"
+        }
+        let wasHidden: Bool = hiddenAt(watch) && hiddenAt(read)
+        let ticks: Int = (read["ticks"] as? NSNumber)?.intValue ?? -1
+        let spanMs: Double = (read["spanMs"] as? NSNumber)?.doubleValue ?? 0
+        let expected: Int = max(1, Int(spanMs / 100))
+        // the same 70 % line as window-timers: fewer ticks than that means WebKit throttled the hidden page's timers
+        let throttled: Bool = ticks >= 0 && ticks * 10 < expected * 7
+        run.meterOK = shown >= 8 && hidden >= 5 && wasHidden
+        var detail = String(format: "m frames: shown %.1f/s (want >= 8), ordered out %.1f/s (want >= 5); ", shown,
+                            hidden)
+        detail += "ordered out the page said hidden at start \(hiddenAt(watch)) / end \(hiddenAt(read)) "
+        detail += "(visibilityState \(watch["visibility"] ?? "?") / \(read["visibility"] ?? "?"); want both); "
+        detail += "its 100 ms timer \(ticks) of \(expected) ticks in \(Int(spanMs)) ms ("
+        detail += throttled ? "throttled: the core's ticks paced the feed)"
+            : "not throttled: this run does not isolate the pulse)"
+        if let e = watch["probeError"] ?? read["probeError"] { detail += "; probe: \(e)" }
+        run.meterDetail = detail
     }
 
     /// Remove (rig.remote.remove) → the phone gets bye "removed"; then Full remote off: the page's remote-host goes.
