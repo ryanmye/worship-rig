@@ -1,0 +1,747 @@
+{
+ "format": "worship-rig exs scope vectors",
+ "version": 1,
+ "spec": "test/unit/native-exs/scope-mirror.mjs (JS mirror) and RigImporterScope.classify (native/apple/Sources/Shared/RigImporter.swift); docs/garageband-import.md \"Importer in the native app (N6b)\"",
+ "note": "Lexical decisions only. kind: lib = library read (symlinks followed, as 1.x); home = inside the My Samples home (then the parent realpath must be inside the home realpath, last component O_NOFOLLOW); cache = the index-cache file or its folder; meta = realpath / freeBytes. code = the refusal (ESCOPE, or ENAMETOOLONG past maxPathBytes UTF-8 bytes).",
+ "scope": {
+  "readRoots": [
+   "/Library/Application Support/GarageBand/Instrument Library",
+   "/Library/Application Support/Logic/Sampler Instruments",
+   "/Users/t/Music/Audio Music Apps/Sampler Instruments",
+   "/Library/Application Support/Logic/EXS Factory Samples",
+   "/Users/t/Music/Audio Music Apps/Samples"
+  ],
+  "home": "/Users/t/Music/Worship Rig/Samples",
+  "cache": "/Users/t/Library/Caches/worship-rig-exs-index.json",
+  "repoRoot": "/Applications/Worship Rig.app/Contents/Resources",
+  "maxPathBytes": 1023
+ },
+ "roots": [
+  {
+   "env": "",
+   "home": "/Users/t",
+   "expect": [
+    "/Library/Application Support/GarageBand/Instrument Library",
+    "/Library/Application Support/Logic/Sampler Instruments",
+    "/Users/t/Music/Audio Music Apps/Sampler Instruments",
+    "/Library/Application Support/Logic/EXS Factory Samples",
+    "/Users/t/Music/Audio Music Apps/Samples"
+   ]
+  },
+  {
+   "env": "/tmp/GB Library Ü/",
+   "home": "/Users/t",
+   "expect": [
+    "/tmp/GB Library Ü"
+   ]
+  },
+  {
+   "env": " /a/./b// : rel/x : /c/d/../e :: /a/b ",
+   "home": "/Users/t",
+   "expect": [
+    "/a/b",
+    "/rel/x",
+    "/c/e"
+   ]
+  },
+  {
+   "env": "/:/..",
+   "home": "/Users/t",
+   "expect": []
+  }
+ ],
+ "cases": [
+  {
+   "op": "list",
+   "args": [
+    "/Library/Application Support/GarageBand/Instrument Library/."
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "list",
+   "args": [
+    "/Library/Application Support/GarageBand/Instrument Library/.."
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "stat",
+   "args": [
+    "/Library/Application Support/GarageBand/Instrument Library/../../../etc"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "read",
+   "args": [
+    "/Library/Application Support/GarageBand/Instrument Library//Piano.exs"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "list",
+   "args": [
+    "/Library/Application Support/GarageBand/Instrument Library/"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "read",
+   "args": [
+    "/Library/Application Support/GarageBand/Instrument Library/x\u0000/../a.exs"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "stat",
+   "args": [
+    "Library/Application Support"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "stat",
+   "args": [
+    ""
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "write",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/./x"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "mkdir",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/a/../b"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "remove",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/a/"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "write",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/a\u0000b"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "write",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/．．"
+   ],
+   "kind": "home"
+  },
+  {
+   "op": "write",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   ],
+   "kind": "home"
+  },
+  {
+   "op": "write",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab"
+   ],
+   "code": "ENAMETOOLONG"
+  },
+  {
+   "op": "stat",
+   "args": [
+    "/"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "list",
+   "args": [
+    "/Library/Application Support/GarageBand/Instrument Library"
+   ],
+   "kind": "lib"
+  },
+  {
+   "op": "list",
+   "args": [
+    "/Library/Application Support/GarageBand/Instrument Library/Sampler/Sampler Files"
+   ],
+   "kind": "lib"
+  },
+  {
+   "op": "stat",
+   "args": [
+    "/Library/Application Support/Logic/EXS Factory Samples/Steinway_consolidated.caf"
+   ],
+   "kind": "lib"
+  },
+  {
+   "op": "stat",
+   "args": [
+    "/Users/t/Music/Audio Music Apps/Samples/x.wav"
+   ],
+   "kind": "lib"
+  },
+  {
+   "op": "list",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples"
+   ],
+   "kind": "home"
+  },
+  {
+   "op": "stat",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/p/manifest.json"
+   ],
+   "kind": "home"
+  },
+  {
+   "op": "stat",
+   "args": [
+    "/Users/t/Library/Caches/worship-rig-exs-index.json"
+   ],
+   "kind": "cache"
+  },
+  {
+   "op": "list",
+   "args": [
+    "/Library/Application Support/GarageBand"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "list",
+   "args": [
+    "/Library/Application Support/GarageBand/Instrument Libraryx"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "list",
+   "args": [
+    "/library/application support/garageband/instrument library"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "stat",
+   "args": [
+    "/Users/t/Music/Worship Rig"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "stat",
+   "args": [
+    "/etc/passwd"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "read",
+   "args": [
+    "/Library/Application Support/Logic/Sampler Instruments/01 Acoustic Pianos/Yamaha Grand Piano.exs"
+   ],
+   "kind": "lib"
+  },
+  {
+   "op": "read",
+   "args": [
+    "/Library/Application Support/GarageBand/Instrument Library/Sampler/中文弦乐.EXS"
+   ],
+   "kind": "lib"
+  },
+  {
+   "op": "read",
+   "args": [
+    "/Library/Application Support/Logic/EXS Factory Samples/Steinway_consolidated.caf"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "read",
+   "args": [
+    "/Library/Application Support/GarageBand/Instrument Library/Sampler/a.wav"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "read",
+   "args": [
+    "/Library/Application Support/GarageBand/Instrument Library/.exs"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "read",
+   "args": [
+    "/Users/t/Library/Caches/worship-rig-exs-index.json"
+   ],
+   "kind": "cache"
+  },
+  {
+   "op": "read",
+   "args": [
+    "/Users/t/Library/Caches/worship-rig-exs-index.json.bak"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "read",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/.yamaha-grand-piano.importing/settings.json"
+   ],
+   "kind": "home"
+  },
+  {
+   "op": "read",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/yamaha-grand-piano/manifest.json"
+   ],
+   "kind": "home"
+  },
+  {
+   "op": "read",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/.x.importing/_src/a.m4a"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "read",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/yamaha-grand-piano/v0-64/C4.m4a"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "read",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/.hidden/manifest.json"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "read",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/manifest.json"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "read",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/a/b/manifest.json"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "read",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/x.importing/settings.json"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "read",
+   "args": [
+    "/Users/t/.ssh/id_rsa.exs"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "realpath",
+   "args": [
+    "/Library/Application Support/GarageBand/Instrument Library/Sampler/a.exs"
+   ],
+   "kind": "meta"
+  },
+  {
+   "op": "realpath",
+   "args": [
+    "/"
+   ],
+   "kind": "meta"
+  },
+  {
+   "op": "realpath",
+   "args": [
+    "/Users"
+   ],
+   "kind": "meta"
+  },
+  {
+   "op": "realpath",
+   "args": [
+    "/Users/t/Music/Worship Rig"
+   ],
+   "kind": "meta"
+  },
+  {
+   "op": "realpath",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples"
+   ],
+   "kind": "meta"
+  },
+  {
+   "op": "realpath",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/new-id"
+   ],
+   "kind": "meta"
+  },
+  {
+   "op": "realpath",
+   "args": [
+    "/Applications/Worship Rig.app/Contents/Resources/app"
+   ],
+   "kind": "meta"
+  },
+  {
+   "op": "realpath",
+   "args": [
+    "/Applications"
+   ],
+   "kind": "meta"
+  },
+  {
+   "op": "realpath",
+   "args": [
+    "/Users/t/Documents"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "realpath",
+   "args": [
+    "/Users/t/Music/Worship Rig/Recordings"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "realpath",
+   "args": [
+    "/etc"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "mkdir",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples"
+   ],
+   "kind": "home"
+  },
+  {
+   "op": "mkdir",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/.a.importing/_src"
+   ],
+   "kind": "home"
+  },
+  {
+   "op": "mkdir",
+   "args": [
+    "/Users/t/Library/Caches"
+   ],
+   "kind": "cache"
+  },
+  {
+   "op": "mkdir",
+   "args": [
+    "/Users/t/Music/Worship Rig"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "mkdir",
+   "args": [
+    "/Users/t/Library"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "mkdir",
+   "args": [
+    "/Library/Application Support/GarageBand/Instrument Library/x"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "write",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/.a.importing/settings.json"
+   ],
+   "kind": "home"
+  },
+  {
+   "op": "write",
+   "args": [
+    "/Users/t/Library/Caches/worship-rig-exs-index.json"
+   ],
+   "kind": "cache"
+  },
+  {
+   "op": "write",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "write",
+   "args": [
+    "/Library/Application Support/GarageBand/Instrument Library/a.exs"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "write",
+   "args": [
+    "/Users/t/Library/Caches/other.json"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "write",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samplesx/a"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "remove",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/.a.importing"
+   ],
+   "kind": "home"
+  },
+  {
+   "op": "remove",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "remove",
+   "args": [
+    "/Users/t/Library/Caches/worship-rig-exs-index.json"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "remove",
+   "args": [
+    "/Users/t/Music/Worship Rig"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "remove",
+   "args": [
+    "/Library/Application Support/GarageBand/Instrument Library/Sampler"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "rename",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/.a.importing/stage",
+    "/Users/t/Music/Worship Rig/Samples/a"
+   ],
+   "kind": "home"
+  },
+  {
+   "op": "rename",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/a",
+    "/Users/t/Music/Worship Rig/Samples/.a.old-12"
+   ],
+   "kind": "home"
+  },
+  {
+   "op": "rename",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/a",
+    "/Users/t/Desktop/a"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "rename",
+   "args": [
+    "/Library/Application Support/GarageBand/Instrument Library/a.exs",
+    "/Users/t/Music/Worship Rig/Samples/a.exs"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "rename",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/a",
+    "/Users/t/Music/Worship Rig/Samples/../b"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "rename",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples",
+    "/Users/t/Music/Worship Rig/Samples/x"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "link",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/.a.importing/_src/0f.m4a",
+    "/Users/t/Music/Worship Rig/Samples/.a.importing/stage/v0-127/C4.m4a"
+   ],
+   "kind": "home"
+  },
+  {
+   "op": "link",
+   "args": [
+    "/Library/Application Support/GarageBand/Instrument Library/x.wav",
+    "/Users/t/Music/Worship Rig/Samples/x.wav"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "link",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/x",
+    "/tmp/x"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "freeBytes",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples"
+   ],
+   "kind": "meta"
+  },
+  {
+   "op": "freeBytes",
+   "args": [
+    "/Users/t/Music"
+   ],
+   "kind": "meta"
+  },
+  {
+   "op": "freeBytes",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/a"
+   ],
+   "kind": "meta"
+  },
+  {
+   "op": "freeBytes",
+   "args": [
+    "/tmp"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "convert",
+   "args": [
+    "/Library/Application Support/Logic/EXS Factory Samples/Steinway_consolidated.caf",
+    "/Users/t/Music/Worship Rig/Samples/.a.importing/_src/0f.m4a",
+    "/Users/t/Music/Worship Rig/Samples/.a.importing"
+   ],
+   "kind": "home"
+  },
+  {
+   "op": "convert",
+   "args": [
+    "/Library/Application Support/GarageBand/Instrument Library/Sampler/Files/084_C5.WAV",
+    "/Users/t/Music/Worship Rig/Samples/.probe-12.m4a",
+    "/Users/t/Music/Worship Rig/Samples"
+   ],
+   "kind": "home"
+  },
+  {
+   "op": "convert",
+   "args": [
+    "/Library/Application Support/GarageBand/Instrument Library/Sampler/a.exs",
+    "/Users/t/Music/Worship Rig/Samples/x.m4a",
+    "/Users/t/Music/Worship Rig/Samples"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "convert",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/x.wav",
+    "/Users/t/Music/Worship Rig/Samples/y.m4a",
+    "/Users/t/Music/Worship Rig/Samples"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "convert",
+   "args": [
+    "/Users/t/Music/secret.wav",
+    "/Users/t/Music/Worship Rig/Samples/y.m4a",
+    "/Users/t/Music/Worship Rig/Samples"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "convert",
+   "args": [
+    "/Library/Application Support/Logic/EXS Factory Samples/a.caf",
+    "/tmp/y.m4a",
+    "/Users/t/Music/Worship Rig/Samples"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "convert",
+   "args": [
+    "/Library/Application Support/Logic/EXS Factory Samples/a.caf",
+    "/Users/t/Music/Worship Rig/Samples/y.m4a",
+    "/tmp"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "convert",
+   "args": [
+    "/Library/Application Support/Logic/EXS Factory Samples/a.caf",
+    "/Users/t/Music/Worship Rig/Samples",
+    "/Users/t/Music/Worship Rig/Samples"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "convert",
+   "args": [
+    "/Library/Application Support/Logic/EXS Factory Samples/../a.caf",
+    "/Users/t/Music/Worship Rig/Samples/y.m4a",
+    "/Users/t/Music/Worship Rig/Samples"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "unknown",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples"
+   ],
+   "code": "ESCOPE"
+  }
+ ]
+}
