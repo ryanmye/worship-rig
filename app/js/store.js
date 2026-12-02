@@ -351,6 +351,8 @@ const HISTORY_EXTRA_MAX_CHARS = 1024;
  * D55: a song's chartHistory / notesHistory, cleaned (migrate, store writes). Idempotent. Unknown entry fields are
  * kept unless the entry is then over its history's size cap on its own (N1), and unknown top-level fields up to
  * HISTORY_EXTRA_MAX_CHARS. Every entry gets an `id` (S2); `from` (S6), `kind` and `dev` (S4) are kept when valid.
+ * Re-review R2-N10: only a crafted or damaged file repeats an id. The first entry keeps it and a later one is given a
+ * new one, so a `from` naming that id points at the first (Undo may step there). The store never writes such a list.
  * @param {*} raw
  * @param {'chart'|'notes'} field
  * @returns {{pos:number, list:object[]}|null} null = none (drop the field)
@@ -4142,7 +4144,11 @@ export function createStore(opts = {}) {
       return null;
     },
 
-    /** Whole library as JSON (for export files and Electron auto-backups). */
+    /**
+     * Whole library as JSON (for export files and Electron auto-backups). Not a pure read (re-review R2-N9): over the
+     * restore cap it first lets the oldest chart / notes versions go (fitSaved, notified like any write), so the file
+     * it returns always restores (D9). A read-only window's export trims its in-memory history the same way.
+     */
     exportJSON({ pretty = true } = {}) {
       fitSaved(JSON.stringify(persisted())); // D55 review B1: the history goes before a backup could stop restoring
       const lib = persisted(); // U7a: a trial song is never exported or backed up
