@@ -1095,14 +1095,14 @@ final class RigSelfTestV2Run {
 
     var staticParts: [String] = []
     var staticOK = true
-    // D52: the second phone, the approval and the held chart
+    // D52: the second phone and the approval; D56: the live chart edit
     var wsB: RigSelfTestSocket?
     var deviceB = ""
     var checkB = 0
     var d52Parts: [String] = []
     var d52OK = true
-    var heldParts: [String] = []
-    var heldOK = false
+    var liveParts: [String] = []
+    var liveOK = false
 
     func d52Note(_ name: String, _ good: Bool) {
         d52Parts.append("\(name) \(good)")
@@ -1976,7 +1976,7 @@ final class RigSelfTestRunner {
             run.d52Note("Mac allowed charts only" + (allowed ? "" : why), allowed && charts)
             waitFrame(wsB, ["\"t\":\"tier\"", "\"charts\""], from: markB, done: { [self] t in
                 run.d52Note("B told charts", t != nil)
-                remoteV2Held(run, wsA, wsB)
+                remoteV2Live(run, wsA, wsB)
             })
         })
     }
@@ -1984,7 +1984,7 @@ final class RigSelfTestRunner {
     /// D56: B's chart write for the song on the Mac's screen needs `live` (the page's "Update it live?"): without it
     /// the Mac answers need-confirm and keeps its chart; with it the chart is written at once (not required: it needs
     /// the song to be playing here).
-    private func remoteV2Held(_ run: RigSelfTestV2Run, _ wsA: RigSelfTestSocket, _ wsB: RigSelfTestSocket) {
+    private func remoteV2Live(_ run: RigSelfTestV2Run, _ wsA: RigSelfTestSocket, _ wsB: RigSelfTestSocket) {
         v2js("playing", done: { [self] p in
             let songId: String = p["songId"] as? String ?? ""
             let playing: Bool = (p["state"] as? String) == "playing"
@@ -2003,9 +2003,9 @@ final class RigSelfTestRunner {
                         let acked: Bool = ack2?.contains("\"ok\":true") == true
                         v2js("chart", done: { [self] a in
                             let written: Bool = (a["text"] as? String) == text
-                            run.heldParts = ["playing \(playing)", "asked first \(asked)", "Mac chart kept \(kept)",
+                            run.liveParts = ["playing \(playing)", "asked first \(asked)", "Mac chart kept \(kept)",
                                              "live acked \(acked)", "written live \(written)"]
-                            run.heldOK = playing && asked && kept && acked && written
+                            run.liveOK = playing && asked && kept && acked && written
                             // B's next `trust` waits out its 1-per-5-s bucket (B2.4), which also covers the 1 s
                             // decision gap (busv2-review S2) before the phone's approval
                             DispatchQueue.main.asyncAfter(deadline: .now() + 5.3) { [self] in
@@ -2150,7 +2150,7 @@ final class RigSelfTestRunner {
         report.check("remote-v2-lock", !run.lockParts.isEmpty && run.lockOK, run.lockParts.joined(separator: ", "))
         report.check("remote-v2-d52", !run.d52Parts.isEmpty && run.d52OK,
                      "device \(run.deviceB), check \(run.checkB): " + run.d52Parts.joined(separator: ", "))
-        report.check("remote-v2-live", run.heldOK, required: false, run.heldParts.joined(separator: ", "))
+        report.check("remote-v2-live", run.liveOK, required: false, run.liveParts.joined(separator: ", "))
         report.check("remote-v2-static", run.staticParts.count == 4 && run.staticOK,
                      "build \(RigBus.staticBuild): " + run.staticParts.joined(separator: ", "))
         // held through both v2 restarts, released with the remote (counts: on, after bye, after v2 off, after off)
