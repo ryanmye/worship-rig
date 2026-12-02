@@ -126,7 +126,8 @@ The full remote stays off by default; none of these is reachable with it off.
 - [ ] **D55 history:** R2-N1 (a song's own pinned versions are never let go for that song's save; ~2.4 MB libraries
       only; the budget planner needs its own review).
 - [x] **Swift, cosmetic:** R2-N6 (`RigSelfTest.swift` `remoteV2Held`, `heldOK`, `heldParts` still say "held"; rename
-      in the next lane that builds it). Done (lane-r2n6): now `remoteV2Live`, `liveOK`, `liveParts`; CI mac-check builds it.
+      in the next lane that builds it). Done (lane-r2n6): now `remoteV2Live`, `liveOK`, `liveParts`; CI mac-check
+      builds it.
 - [ ] **Reserve, measure or review first:** N-2 (busiest-token tie between 3-socket phones; reasoned only), N-3 (up
       to 256 proofs from a /23 or larger; the /22 class), N-5 (clear a proven strike on a successful pair; changes the
       strike bound, needs a PoC), N-8 (`held` off by one slot for one turn).
