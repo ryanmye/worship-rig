@@ -49,6 +49,10 @@ banner / export-toggle browser tests). Auto-merged and kept: `package.json` 1.1.
 - **`rig.v1.1x`.** A user who ran 2.0 Chrome and then 1.1.1+ Chrome on the same origin (:8437) has 1.x edits in
   `rig.v1.1x`; 2.0 doesn't look there (it never did; this predates the merge). The 2.0 Mac app is a different origin.
   Worth one line in the release notes, or a "Restore previous library…" row for it in 2.0.x.
+  - **Correction (mainmerge-skeptic):** 2.0 does read it. `store.keptLibraries()` lists `rig.v1.1x` (kind
+    `separate`, label "the separate library of Worship Rig 1.1.1") and `restoreKept()` takes it, under Settings ›
+    Restore previous library… (D8, lane E5; `kept.test.mjs`, `downgrade.test.mjs`). Now also tested with tag
+    v1.1.2's own store (`v112.test.mjs`), and the 2.0 notes say so. See `mainmerge-skeptic.md` F2.
 
 ## The 1.x release workflow for a possible 1.1.x
 
