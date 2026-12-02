@@ -358,7 +358,9 @@ TEST_SUITE("runtime_preload") {
     REQUIRE(tokenOf(p1.second) > 0);
     const double loadMs = ms(t0, p1.first);
     MESSAGE("prepare of a cold salamander-piano answered after " << loadMs << " ms");
-    CHECK(loadMs > 1000);
+    // it waited for the decodes: 90 x 25 ms over at most 3 workers (2 utility + the switch lane that takes a prepare's
+    // priority-0 jobs, E2) is >= 750 ms; the sampleStatus read below checks the samples themselves
+    CHECK(loadMs > 600);
     rt.checkLive(t0, p1.first, "cold salamander prepare");  // macos-15 CI 6765126: 301.5 ms tick gap (core3f T3)
     // every sample is there when the reply comes (the commit lands on a complete instrument, as in 1.x)
     rt.post(R"({"v":1,"op":"get","what":"sampleStatus","id":22,"patches":[)" + patchOf("salamander-piano") + "]}");
