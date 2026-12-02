@@ -37,13 +37,30 @@ list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 include(RigWarnings)
 
 get_filename_component(RIG_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
-find_package(Git QUIET)
+# The sha in rig_version_string(): $ENV{RIG_GIT_DESCRIBE} when set (tools/mac/check.sh: the revision it exported),
+# else HEAD of the checkout whose top level is RIG_REPO_ROOT, else "nogit". Lane CHECKSH: a tree exported or copied
+# into a folder of some other checkout (check.sh --cache inside a worktree) took that checkout's HEAD (METER review:
+# the self-test stamped "2.0.0-f5fcbce" for --rev 4c5acfc); test/unit/mac-check/check-sh.test.mjs
 set(RIG_GIT_DESCRIBE "nogit")
-if(GIT_FOUND)
-  execute_process(COMMAND ${GIT_EXECUTABLE} -C ${RIG_REPO_ROOT} rev-parse --short HEAD
-                  OUTPUT_VARIABLE _sha OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-  if(_sha)
-    set(RIG_GIT_DESCRIBE "${_sha}")
+find_package(Git QUIET)
+if(NOT "$ENV{RIG_GIT_DESCRIBE}" STREQUAL "")
+  if(NOT "$ENV{RIG_GIT_DESCRIBE}" MATCHES "^[0-9A-Za-z._-]+$")
+    message(FATAL_ERROR "RIG_GIT_DESCRIBE='$ENV{RIG_GIT_DESCRIBE}': letters, digits, '.', '_' or '-' only")
+  endif()
+  set(RIG_GIT_DESCRIBE "$ENV{RIG_GIT_DESCRIBE}")
+elseif(GIT_FOUND)
+  execute_process(COMMAND ${GIT_EXECUTABLE} -C ${RIG_REPO_ROOT} rev-parse --show-toplevel
+                  OUTPUT_VARIABLE _top OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+  if(_top)
+    file(REAL_PATH "${_top}" _top)
+    file(REAL_PATH "${RIG_REPO_ROOT}" _root)
+    if(_top STREQUAL _root)
+      execute_process(COMMAND ${GIT_EXECUTABLE} -C ${RIG_REPO_ROOT} rev-parse --short HEAD
+                      OUTPUT_VARIABLE _sha OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+      if(_sha)
+        set(RIG_GIT_DESCRIBE "${_sha}")
+      endif()
+    endif()
   endif()
 endif()
 

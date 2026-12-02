@@ -418,6 +418,9 @@ fi
 # stage-licenses.sh reads (LIC-F1, SMALL2): without them every apple stage died in 0 s. Also the two tray icons that
 # project.yml bundles from ../../build (lane N7): without them xcodegen fails spec validation (missing source)
 EXPORT_PATHS="native app docs test tools/golden package.json LICENSE LICENSES.md"
+# lane CHECKSH: server.js, which unit.hostkit-{parity,samples-parity,pads-parity} require (server.js vs hostkit);
+# test/unit/mac-check/check-sh.test.mjs walks the import graph of every node script the core's ctest runs
+EXPORT_PATHS="$EXPORT_PATHS server.js"
 EXPORT_PATHS="$EXPORT_PATHS build/trayTemplate.png build/trayTemplate@2x.png"
 # lane N6b: build-core.sh stages the importer core's pure modules from tools/exs (stage-exs.sh), and the self-test
 # replays tools/exs/convert-vectors.json and scope-vectors.json (RIG_EXS_DIR)
@@ -433,6 +436,7 @@ t0=$SECONDS
 if [ -n "$src_dir" ]; then
   # --src: an uncommitted tree (testing this script, or a change before it is pushed): copied, never built in place
   rev="(tree $src_dir)"
+  unset RIG_GIT_DESCRIBE  # lane CHECKSH: no commit names an uncommitted tree; the core says "nogit"
   work="$cache_root/local"
   src="$work/src"
   rm -rf "$src"
@@ -467,6 +471,10 @@ else
     export_details="revision '$rev' not found in $repo"
   else
     sha7="${sha:0:7}"
+    # lane CHECKSH: the engine's version string (rig_version_string, the self-test's build stamp) names the exported
+    # revision. native/core/CMakeLists.txt reads it at configure time, for the core stage and build-core.sh alike;
+    # without it, a --cache inside a checkout stamped that checkout's HEAD (METER review), and one outside "nogit"
+    export RIG_GIT_DESCRIBE="$sha7"
     work="$cache_root/$sha7"
     src="$work/src"
     if [ -f "$src/.export-ok" ] && [ "$(cat "$src/.export-ok")" = "$sha" ]; then
@@ -521,8 +529,11 @@ if want core; then
     t0=$SECONDS
     errs="$state/core.errlist"; : > "$errs"
     extra=""
+    # core/all (Ninja's per-directory target): every target native/core defines, so every test ctest lists has its
+    # binary. Lane CHECKSH: a list (rig_tests rig_render rig-golden rig_bench) left out rig_hostkit_tests, rig-hostkit
+    # and rig-remote-dev, and 28 hostkit tests were "Not Run" (test/unit/mac-check/check-sh.test.mjs)
     if ! configure_tree "$log" || ! run_timeout 2400 "$log" cmake --build "$tree" -j "$jobs" \
-        --target rig_tests rig_render rig-golden rig_bench; then
+        --target core/all; then
       extract_errors "$log" "$errs"
       record core FAIL $((SECONDS - t0)) "configure/build failed ($(wc -l < "$errs" | tr -d ' ') errors)" "$errs"
     else
