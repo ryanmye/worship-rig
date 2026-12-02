@@ -57,3 +57,21 @@ branch from tag `v1.1.2` (1.x code), where release.yml is main's 1.1.2 file (`v*
 1.1.2 did. After D1, main's own release.yml is v2-native's (`v1.*` gate): a `v1.1.3` tag on a v2-native commit would
 build the 2.0-era Electron app, and its "tag matches package.json" check would refuse it unless package.json said
 1.1.3. So: 1.1.x = branch from v1.1.2, bump package.json there, tag. Nothing in this merge changes that.
+
+## Gates (tree `6ae46c64`, RESUMABLE "Gate scope"; `tools/cloud/gates.mjs`, one at a time)
+
+| Suite | Result |
+|---|---|
+| shell-unit | PASS, 498 pass |
+| unit (incl. `test/unit/release`) | PASS, 1148 pass, 0 fail, 41 skip |
+| settings | PASS, 134/134 (app, fixture, mac, bridge, v6) |
+| migration-1x | 121 pass, **1 fail**: `d8-skeptic` "D9: past the cap…" (2 size toasts, expects 3 at 2 432 477 chars). It fails the same way on origin/v2-native `155cec69` in a clean worktree, so it predates this merge. Browser part PASS. `v112.test.mjs` 6/6. |
+| ui-v6 | PASS, 98/98 |
+| ui-v6-edit (`UI6_PURITY_BASE=origin/v2-native`) | PASS, 51/51 |
+| edit-v2 | PASS, 120 pass |
+| chart | PASS, 47/47 |
+| native-midi | PASS, 9 pass |
+| build-lint `--no-boot` | PASS, 46/46, 2 skipped (no .app on Linux; --no-boot) |
+| fixtures | `git status --porcelain native/golden native/core/tests/fixtures test/fixtures` empty (the new `test/fixtures/library-1x/v1.1.2/` is committed; no existing fixture changed) |
+
+No `native/core`, `params.js` or `app/js/engine` change, so no native build / ctest was needed.
