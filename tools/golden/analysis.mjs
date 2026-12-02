@@ -266,3 +266,29 @@ export function compareSignals(ref, test, tol) {
     lagMs, lengthDiff: d.lengthDiff,
   };
 }
+
+/**
+ * manifest.tiers: the exact / statistical counts and the statistical tier's real tolerance ranges (render.mjs writes
+ * it; promote.mjs --apply recomputes it, mono-skeptic: it used to update only the two counts, so a promoted
+ * fixture's old statistical numbers stayed in exactIfPrngPorted and the ranges; tiers.mjs prints them in README).
+ * @param {object[]} fixtures manifest.fixtures
+ * @returns {object}
+ */
+export function tierSummary(fixtures) {
+  const st = fixtures.filter((e) => e.classification === 'statistical');
+  const range = (k) => {
+    const v = st.map((e) => e.tolerance[k]).filter((x) => x !== -1);
+    return { min: Math.min(...v), max: Math.max(...v) };
+  };
+  const worst = (k, f) => st.reduce((m, e) => (f(e.tolerance[k], m.v) ? { id: e.id, v: e.tolerance[k] } : m),
+    { id: null, v: k === 'bandsDb' ? 0 : 9 });
+  return {
+    exact: fixtures.length - st.length, statistical: st.length,
+    exactIfPrngPorted: st.filter((e) => e.exactIfPrngPorted).length,
+    statisticalBandsDb: range('bandsDb'), statisticalEnvCorr: range('envCorr'), statisticalRmsDb: range('rmsDb'),
+    widestBands: worst('bandsDb', (x, y) => x > y), lowestEnvCorr: worst('envCorr', (x, y) => x !== -1 && x < y),
+    envelopeCheckOff: st.filter((e) => e.tolerance.envCorr === -1).map((e) => e.id),
+    note: 'ARCHITECTURE 8.2 states bands 1.5 dB / envelope 0.95 for the whole tier; the real per-fixture values are ' +
+      'fixtures[].tolerance (see native/golden/README.md, Honest tiers)',
+  };
+}

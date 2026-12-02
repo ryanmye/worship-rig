@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readWav } from './wav.mjs';
-import { compareSignals } from './analysis.mjs';
+import { compareSignals, tierSummary } from './analysis.mjs';
 
 const GOLD = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../native/golden');
 const argv = process.argv.slice(2);
@@ -50,11 +50,9 @@ for (const e of manifest.fixtures) {
   }
 }
 if (argv.includes('--apply')) {
-  const st = manifest.fixtures.filter((x) => x.classification === 'statistical').length;
-  if (manifest.tiers) {
-    manifest.tiers.statistical = st;
-    manifest.tiers.exact = manifest.fixtures.length - st;
-  }
+  // mono-skeptic: the whole summary, not only the two counts (exactIfPrngPorted and the statistical ranges kept the
+  // promoted fixture's old numbers, and tiers.mjs printed them in README)
+  if (manifest.tiers) manifest.tiers = tierSummary(manifest.fixtures);
   fs.writeFileSync(mpath, `${JSON.stringify(manifest, null, 1)}\n`);
 }
 console.log(`${tried} candidates compared, ${promoted} promoted${argv.includes('--apply') ? '' : ' (dry run)'}`);

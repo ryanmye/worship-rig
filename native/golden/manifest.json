@@ -169,7 +169,7 @@
  "tiers": {
   "exact": 110,
   "statistical": 8,
-  "exactIfPrngPorted": 4,
+  "exactIfPrngPorted": 3,
   "statisticalBandsDb": {
    "min": 1.5,
    "max": 8.45
@@ -180,7 +180,7 @@
   },
   "statisticalRmsDb": {
    "min": 1,
-   "max": 1.53
+   "max": 1.49
   },
   "widestBands": {
    "id": "fx-row-sweep",
