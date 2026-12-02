@@ -70,8 +70,8 @@
 //              github.com path outside the releases is refused. "update-urls": RigUpdate.safeOpenUrl agrees with the
 //              page's copy on every vector of the probe (accepts the page's href of each accepted one, refuses
 //              each refused one), refuses the 5 stricter cases, and on its own vectors (no page, no WebKit)
-//              refuses | ^ [ ] raw or percent-encoded (lane UPDURL: Safari 26 encodes ^). "update-off": settings.updateCheck off (the Settings switch, through shell-mirror):
-//              Check now sends no request (RigUpdate.fetchCount: 1 in the whole step), and an updateFetch past the
+//              refuses | ^ [ ] raw or percent-encoded (lane UPDURL: Safari 26 encodes ^). "update-off":
+//              settings.updateCheck off (the Settings switch, through shell-mirror): Check now sends no request (RigUpdate.fetchCount: 1 in the whole step), and an updateFetch past the
 //              page is refused by Swift's own copy of the switch (`off`); then on again. "update-url-parse" (not
 //              required): Foundation's URL(string:) takes every href Swift accepts
 //   power      (lane N5) RigPower: the `display` reason is held from launch, the `remote` one only while the remote
