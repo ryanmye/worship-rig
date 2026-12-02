@@ -38,7 +38,7 @@ A pure rename. No behaviour, check id or report string changed. No finding block
   `heldCount` (3005-3136), and "holds" in the sense of "is true" (1275) or "contains" (21, 1229, 2387, 2401, 2515).
   None of them refers to the retired D52 chart hold.
 - **BACKLOG** (128-130): the item is ticked in place with `[x]` plus a "Done (lane-r2n6)" note, as the file does for
-  its other done items. The 3 lines are 116, 113 and 16 characters (wc of 128-130). The other over-120 lines in BACKLOG.md
+  its other done items. The 3 lines are 116, 113 and 16 characters. The other over-120 lines in BACKLOG.md
   predate this lane and are not in the diff.
 
 ## Findings
