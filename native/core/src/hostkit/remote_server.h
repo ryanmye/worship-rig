@@ -329,6 +329,8 @@ class Server {
   std::map<std::string, std::pair<double, std::int64_t>> reserveBuckets_;  // B1: reserve admissions per address
   /** switch-on A S1: `c` just authenticated: keep its token within kMaxSocketsPerToken (unless trusted). */
   void capTokenSockets(Client &c);
+  /** NITS N-9: devices whose tier changed: their tokens' open sockets kept within the non-trusted caps now. */
+  void retrimAfterTier(const std::vector<std::string> &devices);
   void respond(Client &c, int code, std::string_view type, std::string_view body, std::string_view extra = {});
   void wsSend(Client &c, std::string_view text);
   void wsClose(Client &c, std::uint16_t code, std::string_view why);

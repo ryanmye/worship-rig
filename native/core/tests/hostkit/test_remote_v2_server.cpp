@@ -4321,3 +4321,100 @@ TEST_SUITE("hostkit-remote-switchon-a") {
     }
   }
 }
+
+TEST_SUITE("hostkit-remote-switchon-a") {
+  TEST_CASE("NITS N-9: a Full access device made Control with 8 sockets open is trimmed to kMaxSocketsPerToken at "
+            "once (its newest go), not at some later auth") {
+    SmallApp a;
+    V2Fixture f(true, relaxed(), false, a.app);
+    const std::string tok = f.token();
+    Ws t(f.port(), tok);
+    helloWithBase(t);
+    const std::string dev = deviceOf(t);
+    makeTrusted(f, t, dev);
+    std::vector<int> more;
+    for (int i = 0; i < Server::kTrustedExtra - 1; ++i) {  // 1 + 7 = 8 trusted sockets, the ceiling
+      const int fd = authedV1(f.port(), "127.0.0.1", tok);
+      REQUIRE(fd >= 0);
+      more.push_back(fd);
+      std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    std::vector<std::string> bufs;
+    REQUIRE(openCount(more, bufs) == Server::kTrustedExtra - 1);
+    REQUIRE(f.server.setDeviceControl(dev));
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    t.pump(100);
+    CHECK(t.closes.empty());  // the page's own socket (the oldest) stays
+    const int open = openCount(more, bufs);
+    CHECK(open + 1 == Server::kMaxSocketsPerToken);  // before: 7 + 1 = 8, until some later non-trusted auth
+    CHECK(wsOpen(more[0], bufs[0]));                 // the oldest kept, the newest closed
+    CHECK_FALSE(wsOpen(more.back(), bufs.back()));
+    for (int fd : more) close(fd);
+  }
+
+  TEST_CASE("NITS N-9: a Full access device made Control while 12 readers and 8 band sockets fill the normal room: "
+            "the reserve takes a pairing again at once; the band keeps every socket") {
+    for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.8", "127.0.0.9", "127.0.0.30",
+                           "127.0.0.31"}) {
+      if (!canBind(ip)) {
+        MESSAGE("no " << std::string(ip) << ": skipped");
+        return;
+      }
+    }
+    SmallApp a;
+    ServerTimeouts to;
+    to.sendBufferBytes = 4096;
+    V2Fixture f(true, relaxed(), false, a.app, to);
+    const std::string trTok = f.token("127.0.0.8");
+    Ws t(f.port(), trTok, "127.0.0.8");
+    helloWithBase(t);
+    const std::string dev = deviceOf(t);
+    makeTrusted(f, t, dev);
+    std::vector<int> trusted;
+    for (int i = 0; i < Server::kTrustedExtra - 1; ++i) {
+      const int fd = authedV1(f.port(), "127.0.0.8", trTok);
+      REQUIRE(fd >= 0);
+      trusted.push_back(fd);
+      std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    }
+    std::vector<std::string> toks;
+    for (int k = 0; k < 4; ++k) toks.push_back(f.token(k % 2 ? "127.0.0.31" : "127.0.0.30"));
+    std::vector<std::unique_ptr<Reader>> readers;
+    for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4"}) {
+      for (int i = 0; i < 4; ++i) readers.push_back(std::make_unique<Reader>(f.port(), ip, "/v/b1/js/huge6.js",
+                                                                           64 * 1024));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(800));
+    std::vector<int> band;  // 4 band phones, 2 sockets each: with the readers, the normal room's 20
+    for (int k = 0; k < 8; ++k) {
+      const int fd = authedV1(f.port(), k % 2 ? "127.0.0.31" : "127.0.0.30", toks[static_cast<std::size_t>(k / 2)]);
+      REQUIRE(fd >= 0);
+      band.push_back(fd);
+      std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    std::vector<std::string> bandBufs, trBufs;
+    REQUIRE(openCount(band, bandBufs) == 8);
+    REQUIRE(openCount(trusted, trBufs) == Server::kTrustedExtra - 1);
+    REQUIRE(f.server.setDeviceControl(dev));  // Make control: its 8 sockets now count as non-trusted (28 of 24)
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    int pairOk = 0;
+    for (int k = 0; k < 6; ++k) {
+      if (!newcomer(f.port(), "127.0.0.9").empty()) ++pairOk;
+      std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    }
+    CHECK(pairOk == 6);  // before: 0/6 (the reserve refuses at 24 until some non-trusted socket authenticates)
+    CHECK(openCount(band, bandBufs) == 8);
+    // the demoted device caused the overshoot, so its sockets go (newest first) until the 20 hold: all 8 here
+    t.pump(50);
+    CHECK(openCount(trusted, trBufs) == 0);
+    CHECK(t.closes.size() == 1);
+    for (std::size_t i = 0; i < readers.size(); ++i) {
+      INFO("reader " << i << " got " << readers[i]->got.load());
+      CHECK(!readers[i]->eof);
+    }
+    for (int fd : band) close(fd);
+    for (int fd : trusted) close(fd);
+  }
+}

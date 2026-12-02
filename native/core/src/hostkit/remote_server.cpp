@@ -1325,6 +1325,93 @@ void Server::capTokenSockets(Client &c) {
 }
 
 /**
+ * NITS N-9 (reserve follow-ups re-check 3): the caps above run when a socket authenticates, so a device whose tier
+ * changed kept its open sockets under the old rules until some later non-trusted auth. A Full access device dropped
+ * to Control or Charts (Make control, idle or 24 h expiry, its approver's end, "Phones can approve" off) kept up to
+ * kTrustedExtra sockets that now count as non-trusted: past kMaxSocketsPerToken, and outside the reserve past
+ * maxPairedNonTrusted(), so the reserve refused every pairing. Now, in the turn the change is dispatched, that
+ * device's own sockets are trimmed to the per-token, per-address and global caps: its newest go first (1013, a long
+ * poll 503), never one with a PANIC queued, and no other device's. Nothing else can have caused the overshoot (the
+ * counts were within the caps before the change). A device raised to Full access leaves the non-trusted counts, so
+ * nothing there needs closing; it may take the trusted sockets past kTrustedExtra by its own (≤ kMaxSocketsPerToken),
+ * and those are left open (re-check 3 S-4: the ceiling refuses newcomers, it never closes open sockets).
+ */
+void Server::retrimAfterTier(const std::vector<std::string> &devices) {
+  if (!fullOn() || devices.empty()) return;
+  std::vector<std::string> lowered;  // the tokens of the changed devices that are not trusted now
+  std::vector<std::string> trustedTokens;
+  std::vector<std::uint64_t> panicking;
+  {
+    std::lock_guard<std::mutex> g(mu_);
+    for (const std::string &id : devices) {
+      const v2::Device *d = registry_.byId(id);
+      if (d && d->tier != v2::Tier::Trusted) lowered.push_back(d->token);
+    }
+    if (lowered.empty()) return;
+    registry_.forEach([&](v2::Device &o) {
+      if (o.tier == v2::Tier::Trusted) trustedTokens.push_back(o.token);
+    });
+    for (const PageMsg &m : v2Pending_) {
+      if (m.panic) panicking.push_back(m.session);
+    }
+  }
+  const auto isTrusted = [&](const Client *o) {
+    return std::find(trustedTokens.begin(), trustedTokens.end(), o->token) != trustedTokens.end();
+  };
+  const auto authedSock = [](const Client *o) {
+    return !o->dead && !o->closing && o->fd >= 0 && ((o->ws && o->authed) || o->polling);
+  };
+  const auto queued = [&](const Client *o) {
+    return o->v2 && o->session && std::find(panicking.begin(), panicking.end(), o->session) != panicking.end();
+  };
+  const auto closeOne = [this](Client &o) {
+    if (o.ws) {
+      wsClose(o, 1013, "full");
+    } else {
+      o.polling = false;
+      respond(o, 503, "application/json", "{\"error\":\"full\"}", "Retry-After: 2\r\n");
+    }
+  };
+  for (const std::string &tok : lowered) {
+    // the token's open sockets, newest first: the ones that go
+    std::vector<Client *> mine;
+    for (auto &o : clients_) {
+      if (authedSock(o.get()) && o->token == tok) mine.push_back(o.get());
+    }
+    if (mine.empty()) continue;
+    std::sort(mine.begin(), mine.end(), [](const Client *a, const Client *b) { return a->openedAt > b->openedAt; });
+    const auto closeMine = [&](int over, const auto &which) {
+      for (Client *o : mine) {
+        if (over <= 0) return;
+        if (o->closing || queued(o) || !which(o)) continue;
+        closeOne(*o);
+        --over;
+      }
+    };
+    const auto any = [](const Client *) { return true; };
+    closeMine(static_cast<int>(mine.size()) - kMaxSocketsPerToken, any);
+    // the addresses its sockets are on, across non-trusted tokens
+    std::vector<std::string> keys;
+    for (Client *o : mine) {
+      if (!o->closing && std::find(keys.begin(), keys.end(), o->key) == keys.end()) keys.push_back(o->key);
+    }
+    for (const std::string &key : keys) {
+      int here = 0;
+      for (auto &o : clients_) here += authedSock(o.get()) && o->key == key && !isTrusted(o.get()) ? 1 : 0;
+      closeMine(here - kMaxPairedPerIp, [&](const Client *o) { return o->key == key; });
+    }
+    // everything outside the reserve and the overflow, as capTokenSockets counts it
+    int held = 0;
+    for (auto &o : clients_) {
+      if (o->dead || o->fd < 0 || o->reserve || o->overflow) continue;
+      if (authedSock(o.get())) held += isTrusted(o.get()) ? 0 : 1;
+      else if (!(o->ws && o->authed) && !o->polling) ++held;
+    }
+    closeMine(held - maxPairedNonTrusted(), [](const Client *o) { return !o->reserve && !o->overflow; });
+  }
+}
+
+/**
  * Round 3 N3-4: an overflow socket (accepted past the caps for a trusted device's address) authenticated. If its
  * token is a trusted device's, the oldest authed socket of a non-trusted token (from the same address when that is
  * what is full) closes 1013 to make room, and it stays; else false (it closes).
@@ -2272,7 +2359,11 @@ void Server::v2SendMeter(Client &c, const std::string &json) {
 }
 
 void Server::v2Dispatch(std::vector<OutItem> &batch) {
+  std::vector<std::string> retiered;  // NITS N-9: devices whose tier changed in this batch
   for (OutItem &it : batch) {
+    if (it.kind == OutItem::Tier && std::find(retiered.begin(), retiered.end(), it.device) == retiered.end()) {
+      retiered.push_back(it.device);
+    }
     std::optional<std::string> stripped;  // N8: a meter message without its spectrum, made once for control sockets
     if (it.kind == OutItem::Snap) needOutstanding_ = false;  // B2.2: the page answered
     for (auto &cp : clients_) {
@@ -2316,6 +2407,7 @@ void Server::v2Dispatch(std::vector<OutItem> &batch) {
       }
     }
   }
+  retrimAfterTier(retiered);
 }
 
 bool Server::v2Base(Client &c, std::optional<std::uint64_t> have, bool deferIfLimited) {
