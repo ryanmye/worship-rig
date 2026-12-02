@@ -14468,3 +14468,70 @@ bump; R4 as is; R5 **2.0.0 is ticked "latest"**.
   test; Editor's note 1 adds items 18 and 29. **README:** the intro's "Not in the 2.0 app yet" list and five later
   lines predated N1–N9; they now say what 2.0 does and point at the release notes.
 - Review: `native/docs/reviews/relprep-skeptic.md`.
+
+## 1.1.1: a newer library is never touched (2.0 DECISIONS D8, review E5 M4)
+
+- **What changed.** `createStore` checks the main key (`rig.v1`) before loading. When it holds a library with a schema
+  newer than `SCHEMA` (2.0 Chrome writes schema 2 there on the same origin), the store reads and writes
+  `rig.v1.1x` (`SEPARATE_LIBRARY_SUFFIX`) instead, and `loadInfo.newerLibrary = {schema, key}`. `loadInfo.status`
+  then describes the separate library ('fresh' the first time, 'ok' after).
+- **Why.** 1.1.0 backed the 2.0 text up under `rig.v1.backup-<ts>` and seeded `rig.v1`. Each side added a backup key
+  per launch, and `BACKUPS_KEEP = 3` pruned both libraries after two round trips. Now 1.1.1 writes no backup key,
+  prunes nothing and never writes `rig.v1` while it holds the newer library.
+- **UI.** main.js shows one danger banner, "This library was saved by Worship Rig 2.0 …", with **Use a separate 1.x
+  library** (dismiss) and **Quit** (`window.close()`, then a toast if the browser keeps the tab). Settings › Backups
+  says a separate 1.x library is in use.
+- **Unchanged.** An unreadable (corrupt) library still takes the H1 path; `importJSON` still refuses a newer file.
+- Tests: store.test.mjs (2 new, replacing "future schema is refused"), fixes.test.mjs (H1 future-schema rewritten),
+  browser.pw.mjs (the real app, two launches). The store and fixes tests fail on the 1.1.0 store.
+
+## 1.1.1: device-local settings go into backups and exports, for 2.0 (2.0 DECISIONS D11)
+
+- **What changed.** `store.exportJSON({device: true})` adds an optional top-level block, `deviceSettings` =
+  `{v: 1, install, settings}`. `settings` holds every `DEVICE_LOCAL_SETTINGS` key the library has (13 keys; optional
+  ones that were never set stay absent). The automatic and "Back up now" backups (`controller.libraryJSON`, Settings)
+  pass `device: true`. Settings › Export library passes it only while its toggle **With this computer's device
+  settings** (`data-testid="export-device"`, off by default, not saved) is on (D11 skeptic DS4). The Edit view's
+  setlist export never does. `exportJSON()` without it is byte-for-byte 1.1.0's file.
+- **Machine marker.** `install` is `store.installId()`: 32 random hex digits (`crypto.getRandomValues`), made on first
+  use and kept in localStorage under `rig.install` (`INSTALL_ID_KEY`, outside the library and outside the `rig.v1*`
+  keys the rotation and the D8 guard look at). No host, user or device name. 2.0 only compares it, to tell "this
+  computer" from "another". It is per origin, like the library: Chrome (:8437) and the Mac app (:8438) have
+  different ids. If storage refuses the write, the id lasts for the session.
+- **Why.** 1.x left these settings out of every file (security S3, checklist Q7), so the move to 2.0 lost the touch
+  curves, click, MIDI clock, hotkeys, devices, pad folder, menu-bar mode and the rest. D11 (Ryan) asks 1.1.1 to write
+  them, and 2.0 to take them in.
+- **Backward compatible, no SCHEMA bump.** The file stays schema 1. 1.1.0 keeps an unknown top-level field and never
+  reads it (tested in 2.0's `migration-1x/downgrade.test.mjs` with `git archive v1.1.0`). 1.1.1's own `importJSON`
+  drops the block, so a replace still keeps this machine's own device settings and the block never enters the
+  library state.
+- **Privacy (S3, changed on purpose by D11).** The library's `settings` still hold no device-local value, but the
+  block does: the pad folder's path (which names the account on a Mac) and the MIDI / audio device names. Backups
+  stay on this computer, so they always carry it. An exported library is the file people share, so it carries the
+  block only when the toggle is on (DS4, review `native/docs/reviews/D11.md`). The other choice, writing the pad path
+  with `~` for the home folder, still named the devices and needed 2.0 to expand it.
+- Tests: `browser.pw.mjs` (the real Export library button: no block by default, the block with the toggle on).
+- Tests: `test/phase1/shell/device-settings.test.mjs` (5: block shape, defaults, the marker, import drops it,
+  `backupNow` writes it with the origin tag); `browser.pw.mjs` 1 (the real Export library button, see DS4). The S3 test
+  (`security.test.mjs`) is unchanged and passes: `exportJSON()` without `device` is still clean.
+
+## 1.1.2 touch (Ryan 2026-11-28, Roland FP-10: "soft notes too loud, hard notes not getting louder"; shared/touch-curve.js)
+- **fitTouch:** `top` (the velocity that reaches full) is now `max(hard median, FIT_TOP_PERCENTILE = 0.9 nearest-rank of
+  the hard notes)`, was the hard median. With 6 hard notes that is the hardest one, so a player's hard notes above
+  their median still get louder. Example: hard notes 85, 95, 98, 100, 105, 110 → top 110 (was 99). `soft` / `hard` in
+  the result stay medians (the UI shows them). Curves fitted before keep their stored `top` until re-fitted.
+- **settings.dynamicRange:** `DYN_RANGE.max` 3 → 6. `velocityDb` is bit-for-bit the 1.1.1 formula for range ≤ 3. Past
+  `DYN_UP_MAX` = 3 the multi-layer span (10 dB) widens downwards only: `− spanDb · (range − 3) · (1 − v)`, so pianos
+  reach 60 dB at 6× with the hardest note still at +5 dB (as at 3×; the master ceiling sees no new peak). Spans ≥ 20 dB
+  (the single-layer 24 dB) stop at 3× (72 dB, +12 dB top), as before.
+- No engine file changes (audio.js / sampler.js call the shared functions). Store clamp follows `validDynRange`.
+- 2.0 (v2-native) clamps `dynamicRange` to 1..3 in the native core until lane TOUCH (D43) lands; a 1.1.2 value above 3
+  plays at 3× there. Its store (`validDynRange`, DYN_RANGE.max 3) also clamps on import, so the value is kept as 3.
+- **Open (v112-skeptic):** lane-touch's D43 law (249bf16, `r = min(range, 72 / spanDb)`) widens pianos symmetrically
+  around DYN_PIVOT past 3× (+12.5 dB at the top at 6×), not downwards only as here (+5 dB). Same 60 dB span, different
+  levels: ranges ≤ 3 agree bit for bit, ranges above 3 don't. Pick one law before TOUCH merges.
+- Settings › Your keyboards fit result: the hard median now plays just below full, so the line reads "…about 15% and
+  N%; your hardest (top) reach full volume" (still "…and full volume" when the hard notes are all equal).
+- Tests: `dynamic-range.test.mjs` compares velocityDb with a frozen copy of the 1.1.1 formula (`===`, v step 0.001,
+  ranges 1..3 step 0.01, spans 10 / 24) and checks no v is louder past 3× than at 3×; settings suite checks the Range
+  row at 6× (max, "pianos 60 dB, hardest +5.0 dB; … 72 dB, hardest +12.0 dB", "6.0×").
