@@ -207,20 +207,50 @@ test('n3-skeptic O-mid: a middle-click (auxclick, button 1) is taken over; a rig
     assert.deepEqual(plain(s.handler.calls), [{ name: 'm.txt', text: 'm', m: 'saveFile' }]);
   });
 
-test('n3-skeptic F4: a failed read hands the URL to a detached <a download> (WebKit\'s WKDownload path)',
-  async () => {
-    const made = [];
-    const href = 'blob:rig://app/unreadable';
-    const s = filesWindow();
-    s.win.document = { createElement: (tag) => {
-      const a = { tag, clicked: 0, click() { this.clicked += 1; } };
-      made.push(a);
-      return a;
-    } };
-    const ev = s.click(el('a', { download: 'x.json' }, href));
-    assert.equal(ev.defaultPrevented, true);
-    await settle();
-    assert.deepEqual(plain(made), [{ tag: 'a', clicked: 1, href, download: 'x.json' }]);
-    assert.deepEqual(s.handler.calls, [], 'nothing reached saveFile');
-    assert.match(String(s.warns[0][0]), /could not read x\.json .*handing it to WebKit/);
-  });
+test('n3-skeptic F4 / E2: a failed read hands the URL to an attached, marked <a download> (WebKit\'s WKDownload '
+  + 'path); the listener lets that copy through (no loop) and it is removed after its click', async () => {
+  const made = [];
+  const href = 'blob:rig://app/unreadable';
+  const s = filesWindow();
+  const body = { kids: [], appendChild(a) { this.kids.push(a); a.parent = this; } };
+  s.win.document = { body, createElement: (tag) => {
+    const attrs = {};
+    const a = {
+      tag, clicked: 0, style: {}, parent: null, attrs, nodeType: 1, tagName: tag.toUpperCase(),
+      setAttribute: (n, v) => { attrs[n] = v; },
+      hasAttribute: (n) => n in attrs || (n === 'download' && !!a.download),
+      getAttribute: (n) => (n === 'download' ? a.download : attrs[n] ?? null),
+      remove() { body.kids = body.kids.filter((k) => k !== this); this.parent = null; },
+      // the click reaches window's capture listener as a real attached click would
+      click() {
+        this.clicked += 1;
+        this.attachedAtClick = !!this.parent;
+        this.prevented = s.click(this).defaultPrevented;
+      },
+    };
+    made.push(a);
+    return a;
+  } };
+  const ev = s.click(el('a', { download: 'x.json' }, href));
+  assert.equal(ev.defaultPrevented, true);
+  await settle();
+  assert.equal(made.length, 1, 'one copy, no loop');
+  const a = made[0];
+  assert.deepEqual([a.href, a.download, a.clicked, a.attachedAtClick, a.prevented, a.style.display],
+    [href, 'x.json', 1, true, false, 'none']);
+  assert.deepEqual(a.attrs, { 'data-rig-handoff': '' });
+  assert.deepEqual(body.kids, [], 'removed after the click');
+  assert.deepEqual(s.handler.calls, [], 'nothing reached saveFile');
+  assert.deepEqual(s.fetched, [href], 'read once');
+  assert.match(String(s.warns[0][0]), /could not read x\.json .*handing it to WebKit/);
+});
+
+test('E2: an <a download> marked data-rig-handoff is left to WebKit; an unmarked one is still taken over', () => {
+  const s = filesWindow({ blobs: {} });
+  const marked = s.click(el('a', { download: 'm.json', 'data-rig-handoff': '' }, 'blob:rig://app/m'));
+  assert.equal(marked.defaultPrevented, false);
+  assert.deepEqual(s.fetched, []);
+  const plainA = s.click(el('a', { download: 'p.json' }, 'blob:rig://app/p'));
+  assert.equal(plainA.defaultPrevented, true);
+  assert.deepEqual(s.fetched, ['blob:rig://app/p']);
+});

@@ -381,8 +381,8 @@ test('samplesProbe (lane N2): a valid pack with a real WAV; Rescan, the picker, 
   }
 });
 
-test('filesProbe (lane N3): records, saves through saveText, clicks an in-page and a detached <a download>, tries a '
-  + 'blob: page load, then stops the recording', async () => {
+test('filesProbe (lane N3, E2): records, saves through saveText, tries a blob: page load, clicks an in-page and '
+  + 'handOff\'s marked <a download>, then stops the recording', async () => {
   let rec = false;
   const saves = [];
   const clicks = [];
@@ -404,8 +404,11 @@ test('filesProbe (lane N3): records, saves through saveText, clicks an in-page a
   const document = {
     body,
     createElement: (tag) => {
-      const a = { tag, inPage: false, remove() { this.inPage = false; } };
-      a.click = () => clicks.push({ tag, href: a.href, download: a.download, inPage: a.inPage });
+      const a = { tag, inPage: false, attrs: {}, style: {}, remove() { this.inPage = false; } };
+      a.setAttribute = (n, v) => { a.attrs[n] = v; };
+      a.click = () => clicks.push({ tag, href: a.href, download: a.download, inPage: a.inPage,
+        handoff: 'data-rig-handoff' in a.attrs, hidden: a.style.display === 'none',
+        afterPageLoad: /^blob:/.test(win.location.href) });
       return a;
     },
   };
@@ -418,8 +421,12 @@ test('filesProbe (lane N3): records, saves through saveText, clicks an in-page a
   assert.equal(out.text, 'N3 self-test é ü — \u{1f4a1}\n{"schema":2}\n');
   assert.deepEqual(saves.map((b) => [b.m, b.name, b.text]), [['saveFile', 'N3 self-test é.json', out.text]]);
   assert.deepEqual(out.save, { saved: true, name: 'N3 self-test é.json', path: '/tmp/Saves/N3 self-test é.json' });
-  assert.deepEqual(clicks.map((c) => [c.tag, c.download, c.inPage, /^blob:/.test(c.href)]),
-    [['a', 'N3 click.json', true, true], ['a', 'N3 download.json', false, true]]);
+  // E2: both anchors in the page; the WKDownload one is handOff's shape (marked, hidden), and both come after the
+  // blob: page load, so no later navigation can stop the download's
+  assert.deepEqual(clicks.map((c) => [c.tag, c.download, c.inPage, /^blob:/.test(c.href), c.handoff, c.hidden,
+    c.afterPageLoad]),
+  [['a', 'N3 click.json', true, true, false, false, true], ['a', 'N3 download.json', true, true, true, true, true]]);
+  assert.equal(out.samePageAfter, true);
   assert.match(out.href1, /^blob:/, 'it tried a plain blob: page load (Swift cancels it; the step checks webView.url)');
   assert.equal(out.samePage, true);
   assert.deepEqual(out.fileWarns, [], 'n3-skeptic F4: no listener warnings recorded');

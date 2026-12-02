@@ -38,7 +38,8 @@
 //   files      (lane N3, B2) with a recording running: rig.saveText and an <a download> blob: click both write the
 //              exact bytes into <temp>/Saves (RigFiles.saveDir: no panel); a plain blob: page load is cancelled; no
 //              main-frame commit, the same URL, the recording still running ("files-recording" is required only
-//              when the recording started). "files-download" (not required): a detached <a download> as a WKDownload
+//              when the recording started). "files-download" (not required): 30-files.js handOff's <a download>
+//              (attached, data-rig-handoff, so the page's listener lets it through; E2) as a WKDownload
 //   remote     (remote lane, D45) rig_remote through RigBus on loopback: the page over HTTP, pairing with the code,
 //              /api/state ready (the controller's state reached rig_remote), a PANIC from the "phone" reaching the
 //              page's rig.onBusCommand with via:"remote"; a Lock state refuses droneOff; stopped again, and the port
@@ -212,10 +213,11 @@ enum RigSelfTestScripts {
     """#
 
     /// callAsyncJavaScript body, argument `timeoutMs` (lane N3, B2): starts a recording, then saves through every
-    /// path an export can take: rig.saveText (the download() helpers), an <a download> blob: click (the page's
-    /// listener in native-shell 30-files.js), a detached <a download> (no click reaches the page: RigNavigation's
-    /// `.download`, a WKDownload) and a plain page load of a blob: URL (cancelled). The page must still be this page
-    /// and the recording still running afterwards (n0-skeptic O1). Returns a JSON string.
+    /// path an export can take: a plain page load of a blob: URL (cancelled; first since E2, so no later navigation
+    /// can stop the download's), rig.saveText (the download() helpers), an <a download> blob: click (the page's
+    /// listener in native-shell 30-files.js) and handOff's marked <a download> (the listener lets it through:
+    /// RigNavigation's `.download`, a WKDownload). The page must still be this page and the recording still running
+    /// afterwards (n0-skeptic O1). Returns a JSON string.
     static let filesProbe = #"""
     const out = {};
     try {
@@ -246,23 +248,33 @@ enum RigSelfTestScripts {
       const save = window.rig && typeof window.rig.saveText === 'function'
         ? await window.rig.saveText('N3 self-test \u00e9.json', out.text) : { error: 'no rig.saveText' };
       out.save = save;
-      const anchor = (name, inPage) => {
-        const url = window.URL.createObjectURL(new window.Blob([out.text], { type: 'application/json' }));
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = name;
-        if (inPage) document.body.append(a);
-        a.click();
-        if (inPage) a.remove();
-        setTimeout(() => window.URL.revokeObjectURL(url), 10000); // as the app's download() helpers
-      };
-      anchor('N3 click.json', true);
-      anchor('N3 download.json', false);
+      // E2: the cancelled blob: page load runs first. It ran after the WKDownload click before, and a second main-frame
+      // navigation can stop the download's own one while its policy is still being decided ("N3 download.json"
+      // missing in 3 of 4 CI runs)
       const page = window.URL.createObjectURL(new window.Blob(['<p>replaced</p>'], { type: 'text/html' }));
       window.location.href = page;
       await new Promise((r) => setTimeout(r, 1000));
       out.href1 = String(window.location.href);
       out.samePage = window.__n3Marker === 'still this page';
+      const anchor = (name, handoff) => {
+        const url = window.URL.createObjectURL(new window.Blob([out.text], { type: 'application/json' }));
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = name;
+        // E2: as 30-files.js handOff (the app's only WKDownload of a blob:): attached, hidden, marked so the page's
+        // listener lets WebKit take it
+        if (handoff) {
+          a.setAttribute('data-rig-handoff', '');
+          a.style.display = 'none';
+        }
+        document.body.append(a);
+        a.click();
+        a.remove();
+        setTimeout(() => window.URL.revokeObjectURL(url), 10000); // as the app's download() helpers
+      };
+      anchor('N3 click.json', false);
+      anchor('N3 download.json', true);
+      out.samePageAfter = window.__n3Marker === 'still this page';
       out.stillRecording = recording();
       con.warn = warn0;
       if (out.recStarted) {
@@ -1615,8 +1627,8 @@ final class RigSelfTestRunner {
         let commits0 = commits
         let url0 = host.webView.url
         js(RigSelfTestScripts.filesProbe, ["timeoutMs": 8000]) { [self] d, err in
-            // the WKDownload lands asynchronously: give it a moment
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [self] in
+            // the WKDownload lands asynchronously: wait for it (E2: up to 5 s, polled, was a fixed 1.5 s)
+            waitForFile(dir.appendingPathComponent("N3 download.json"), within: 5.0) { [self] in
                 let probe: [String: Any] = d ?? ["error": err ?? "?"]
                 let text = d?["text"] as? String ?? ""
                 let want = Data(text.utf8)
@@ -1626,7 +1638,7 @@ final class RigSelfTestRunner {
                 let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).sorted()
                 let sameURL: Bool = host.webView.url == url0
                 let noCommit: Bool = commits == commits0
-                let samePage: Bool = (d?["samePage"] as? Bool) == true
+                let samePage: Bool = (d?["samePage"] as? Bool) == true && (d?["samePageAfter"] as? Bool) != false
                 let saveOK: Bool = !want.isEmpty && saved == want
                 let clickOK: Bool = !want.isEmpty && clicked == want
                 let ok = saveOK && clickOK && sameURL && noCommit && samePage
@@ -1652,10 +1664,21 @@ final class RigSelfTestRunner {
                                                 : "no recording started (\(recErr)): not checked"
                 report.check("files-recording", started && still, required: started, recDetail)
                 report.check("files-download", !want.isEmpty && downloaded == want, required: false,
-                             "a detached <a download> as a WKDownload: \(downloaded.count) of \(want.count) bytes")
+                             "handOff's <a download> as a WKDownload: \(downloaded.count) of \(want.count) bytes")
                 stepRemote()
             }
         }
+    }
+
+    /// E2: calls `done` on main once `url` exists with some bytes, or after `within` seconds (polled every 100 ms).
+    private func waitForFile(_ url: URL, within: TimeInterval, _ done: @escaping () -> Void) {
+        let end = Date().addingTimeInterval(within)
+        func poll() {
+            let size = ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.intValue
+            if (size ?? 0) > 0 || Date() >= end { return done() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { poll() }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { poll() }
     }
 
     /// Remote lane (D45): rig_remote on loopback through RigBus (the same calls Settings › Remote makes, without its

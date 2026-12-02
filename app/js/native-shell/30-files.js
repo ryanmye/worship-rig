@@ -23,6 +23,8 @@
   if (typeof rig.saveText === 'function') return; // injected once per document
   /** RigFiles.maxBytes: the largest file the shell writes (a library export is a few MB). */
   var MAX_BYTES = 64 * 1024 * 1024;
+  /** E2: marks handOff's anchor (attached for its click) so the click listener lets WebKit download it. */
+  var HANDOFF = 'data-rig-handoff';
   var TEXT_TYPE = /^(text\/|application\/(json|javascript|xml)\b|[a-z]+\/[a-z0-9.+-]*\+(json|xml)\b)/i;
 
   rig.saveText = function (name, text) {
@@ -66,8 +68,10 @@
 
   /**
    * n3-skeptic F4: the read failed (WebKit could not fetch the blob: from this page, NATIVE-GAPS Q1 [U]) after the
-   * click's default was prevented. Click a detached copy instead: its event never reaches window (no loop), and
-   * WebKit's own `<a download>` handling makes it a WKDownload (RigNavigation `.download` → RigFiles), never a load.
+   * click's default was prevented. Click a copy WebKit handles itself: its own `<a download>` handling makes it a
+   * WKDownload (RigNavigation `.download` → RigFiles), never a load. E2: the copy is attached (hidden) for the click,
+   * as every other download anchor in the app (recorder.downloadBlob, the two download() helpers), and marked
+   * HANDOFF so onClick lets it through (no loop); it was a detached anchor, the one shape the app used nowhere else.
    */
   function handOff(href, name) {
     try {
@@ -76,7 +80,12 @@
       var a = d.createElement('a');
       a.href = href;
       a.download = name;
+      a.setAttribute(HANDOFF, '');
+      a.style.display = 'none';
+      var parent = d.body || d.documentElement;
+      if (parent) parent.appendChild(a);
       a.click();
+      if (parent) a.remove();
     } catch (e) {
       console.warn('[rig] could not hand ' + name + ' to the download: ' + String((e && e.message) || e));
     }
@@ -98,7 +107,7 @@
   function onClick(ev) {
     if (ev.defaultPrevented) return; // nothing will be followed anyway
     var a = downloadAnchor(ev);
-    if (!a) return;
+    if (!a || a.hasAttribute(HANDOFF)) return; // E2: handOff's own copy goes to WebKit as is
     // an SVG <a>'s href is an SVGAnimatedString, not the URL (n3-skeptic O-svg)
     var href = typeof a.href === 'string' && a.href ? a.href : String(a.getAttribute('href') || '');
     if (!/^(blob|data):/i.test(href)) return; // rig:// downloads are WKDownloads (RigNavigation)
