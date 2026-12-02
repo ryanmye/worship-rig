@@ -14101,3 +14101,60 @@ holds. PoC: the skeptic's `poc_skeptic.cpp` rebuilt against the reviewed lane (c
   10/10; NAT: 5 of 5. No change from the section above.
 - **Stress** (ASan+UBSan Debug, `taskset -c 0,1` plus one busy loop, `stress2.log`): `hostkit-remote-round7` 0/20
   failed, `hostkit-remote-switchon-a` 0/20, `hostkit-remote-reserve2` 0/20 (with 169.254.77.2 on lo).
+
+## Reserve follow-ups: re-check 2 fixes (S-2, S-3, N-7)
+
+"Re-check 2" in `REVIEW-reserve-followups.md` said OK-AFTER-FIXES (B-1, B-2, S-1, N-1 closed). These fixes are on top
+of the section above; where they differ, this section holds. PoC: `reserve-followups/matrix3.log`. The skeptic's
+`poc_skeptic.cpp` (with its no-attacker `SUNDAY` case) is rebuilt against b2e223b and this fix in `skeptic-rerun/`.
+
+- **S-2: a band phone got a 1013 with no attacker** (caused by B-1). Trusted sockets counted in the 20 but can't be
+  closed, so when a page load filled the normal room and a band phone reconnected through the reserve, the oldest
+  other band phone went (1 per 7 blips at T = 4–6 trusted sockets).
+  - Trusted authed sockets now live outside the 24, like the overflow. They are left out of `capTokenSockets`'s
+    count, `reserveAdmit`'s `total` (`count()`, `mustGo`), and `fullVictim`'s normal-room total. The caps never close
+    them. Without the reserve change, Ryan's sockets would have squeezed the reserve again (12 readers + 8 authed + 4
+    trusted = 24). The normal-room change also keeps page loads from being sent to the reserve (503) because of his
+    devices.
+  - Ceiling: at most `kTrustedExtra` = 8 trusted authed sockets. A 9th closes the oldest (never one with a PANIC
+    queued, else the newcomer). This is the fd bound the 24 used to give; Ryan's iPad and laptop use about 6. So at
+    most 24 + 8 + `kOverflow` (2) sockets.
+  - Without an attacker, at most 7 non-trusted tokens at 1 socket each plus 12 unpaired fit in the 20, so `over > 0`
+    needs a token with 2 sockets, and that token's own oldest goes. The "Cost" line in the skeptic-fixes section is
+    void.
+- **S-3: one token held both floors.** `provenAt_` now keeps the token that proved each address (a live authed
+  socket counts with its token). A proven upgrade gets its floor only while no live proven floor came from the same
+  token; otherwise it gets the shield rules. One token now holds at most 1 proven floor plus shields, and a slow
+  proven phone takes the other floor's place. The remaining cost is 2 minted tokens, which Settings shows.
+- **N-7:** the reap's validity check uses the const `Service::hasToken`; `tokenValid` stamped the token's lastUsed.
+- **ctests** (each fails on b2e223b's server, `without-fix-3.log`):
+  - `hostkit-remote-switchon-a` "S-2 (SUNDAY, no attacker)": iPad 3 + laptop 3 trusted (one trusted pairing), 7 band
+    phones, a page load of 7 active GETs (20 in the normal room), 3 blips each followed by another page-load socket
+    and the phone's reconnect. Before: 3 band phones closed and 2 page-load sockets sent to the reserve (503). Now 0.
+  - "at most kTrustedExtra trusted sockets": 9 trusted, the oldest closes (before: none).
+  - "trusted sockets don't squeeze the reserve": 4 trusted, 12 readers and 8 attacker sockets, pairing 6/6. With only
+    the reserve's count change undone: 0/6. On b2e223b the trusted 4 cost the attacker 4 sockets instead.
+  - `hostkit-remote-round7` "S-3": one token, 4 proven addresses (valid auth at 720 ms) and 16 shielded (235 ms); a
+    proven phone with a +150 ms auth gets in 8/8. Before: 0/8.
+  - "re-check 2: 8 tokens" again expects 20 non-trusted beside the trusted phone (it was 19 in b2e223b).
+- **PoC** (single runs, ASan; the skeptic's cases, b2e223b → fix):
+
+  | case | b2e223b | fix |
+  |---|---|---|
+  | SUNDAY T=4 B=7 U=12 churn: other band phones closed | 1 | 0 |
+  | SUNDAY T=6 B=7 U=6 churn | 1 | 0 |
+  | SUNDAY T=0 B=7 U=12 churn / T=4 B=8 U=12 no churn | 0 / 0 | 0 / 0 |
+  | FILL 2 / 3 addresses: attacker open, pairing, v1 | 8, 8/8, 8/8 | 8, 8/8, 8/8 |
+  | SLOW P=3 S=16: pairing / v1 | 10/10 / 10/10 | 10/10 / 10/10 |
+  | SLOW P=4 S=24 | 10/10 / 10/10 | 10/10 / 10/10 |
+  | SLOW P=4 S=24, phone +150 ms | 10/10 / **0/10** | 10/10 / 10/10 |
+  | SLOW P=4 S=24, phone +60 ms | 10/10 / 6/10 | 10/10 / 10/10 |
+  | SLOW P=1 S=24, phone +150 ms | 10/10 / 10/10 | 10/10 / 10/10 |
+
+  SUNDAY's "readers cut" counts the churn sockets that landed in the reserve (503) and the runs that outlast the
+  transfer: 10, 6, 8 and 3 before, 8, 2, 8 and 0 after (T=0: 8 both).
+  This lane's rows on the fix, unchanged: B1 at 32 and 64 addresses, paced and unpaced, with and without a +300 ms
+  proven phone, all 10/10 / 10/10 / 10/10; round-7 mix +150 ms 30/30 (paired from .7: 30/30), +300 ms 15/15, +500 ms
+  proven 15/15; 8 tokens over 6 addresses 20 open, pairing 10/10; NAT 5 of 5.
+- **Stress** (ASan+UBSan Debug, `taskset -c 0,1` plus one busy loop, `stress3.log`): `hostkit-remote-round7` 0/20
+  failed, `hostkit-remote-switchon-a` 0/20, `hostkit-remote-reserve2` 0/20 (with 169.254.77.2 on lo).
