@@ -18,3 +18,10 @@ R2-N2 (843c2e5d), R2-N5 (beb63e25), R2-N9/N10 comments (badafd71), N-4 doc.
 
 ## Next
 Done: final report to the orchestrator. Needs a skeptic review before merge (security: N-9 in remote_server.cpp).
+
+## Skeptic (nits-skeptic, 2026-12-02)
+- [x] review: native/docs/reviews/nits-skeptic.md, MERGE AFTER FIXES (fixes on the lane)
+- [x] K-1 retrimAfterTier trims a batch's lowered devices together (B kept 0/2 -> 2/2)
+- [x] K-2 a patch raises a kept-up socket's out cap (split pieces 0/2 -> 2/2 on a 4 KB send buffer)
+- [x] S-A wording corrected (chart history counts: ~270-400 all-Chinese charts)
+- [x] gates: hostkit g++ / clang-20 -Werror / ASan 33/33; stress 0/20 x3; JS 9 suites green; build dirs deleted

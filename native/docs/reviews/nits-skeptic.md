@@ -107,8 +107,8 @@ up".
   socket (a phone that slept) over the live reconnect. The live tab then gets 1013 and retries with backoff, and its
   reconnect's auth closes the oldest (the zombie). This heals itself in one retry. I'd keep it; noted only.
 - **Stress** (ASan + UBSan Debug, `taskset -c 0,1` plus one busy loop on CPU 0, 20× each):
-  `hostkit-remote-switchon-a` (with the 4 nits-skeptic cases and the builder's 2) **SWITCHON/20**, `hostkit-remote-reserve2`
-  **RESERVE2/20**, `hostkit-remote-round7` (the reserve) **ROUND7/20** failed.
+  `hostkit-remote-switchon-a` (with the 4 nits-skeptic cases and the builder's 2) **0/20**, `hostkit-remote-reserve2`
+  **0/20**, `hostkit-remote-round7` (the reserve) **0/20** failed.
 
 ## R2-N3 (remote-host.js `splitPatch`)
 
@@ -192,7 +192,32 @@ up".
 
 ## Gates (tip after fixes)
 
-GATES
+On `5acdbb64` (the fixes; this report's commit adds only docs). ccache, one suite at a time, build dirs deleted.
+
+- hostkit (`rig_hostkit_tests`, `rig-hostkit`, `rig-remote-dev`), `ctest -R hostkit`:
+  - g++ Release: **33 / 33**, 0 warnings.
+  - clang++-20 Release, `-Werror`: **33 / 33**, 0 warnings.
+  - g++ Debug, ASan + UBSan: **33 / 33**, with no sanitizer report.
+- Stress: the three suites above, **0 / 20** failed each, with no sanitizer report.
+- The full ctest was not run. Nothing outside hostkit changed: `remote_server.{h,cpp}` and the hostkit tests only.
+- JS (`tools/cloud/gates.mjs`, `PLAYWRIGHT_BROWSERS_PATH=/root/.cache/rig-pw`, `UI6_PURITY_BASE=origin/v2-native`,
+  with only the Release build dir present):
+
+  | suite | result |
+  |---|---|
+  | unit | 1180 pass / 0 fail / 17 skip |
+  | remote | 30 / 30 |
+  | remote-full | 49 / 49 |
+  | shell-unit | 500 / 500 |
+  | chart | 47 / 47 |
+  | settings | 134 / 134 |
+  | ui-v6 | 98 / 98 |
+  | ui-v6-edit | 51 / 51 |
+  | edit-v2 | 120 / 120 |
+- Fixtures: `git status` of `native/golden`, `native/core/tests/fixtures` and `test/fixtures` is clean.
+- Files not touched: METER's (`remote-mac.js`, `40-bus.js`, `RigBus.swift`, `bridge-engine.js`), v1's
+  `app/remote/index.html`, and `LANE.md` is kept.
+- origin/v2-native is still `cbeea867`, so no rebase was needed.
 
 ## Questions for Ryan
 
