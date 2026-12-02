@@ -200,3 +200,34 @@ test('bus v2 end to end: snapshot, trust with Allow, a remote edit lands on the 
       await mac.stop();
     }
   });
+
+test('NITS R2-N3: a 64 K-character CJK chart save reaches a device through the real server as patches in a row (it '
+  + 'was one 590 KB patch, refused, and every device fell back to a snapshot)', { skip, timeout: 60000 }, async () => {
+  const mac = await startMac();
+  try {
+    const phone = await device(mac, 'Helper');
+    await phone.find((m) => m.t === 'snap', 'snapshot');
+    phone.send({ t: 'trust', want: true });
+    await phone.find((m) => m.t === 'trust' && m.pending, 'pending');
+    const info = await mac.info();
+    mac.send(`allow ${info.pending.device} ${info.pending.check}`);
+    await phone.find((m) => m.t === 'tier' && m.tier === 'trusted', 'tier trusted');
+    const id = mac.store.get().songOrder.find((x) => x !== mac.store.get().settings.currentSongId);
+    const big = (salt) => (salt + '中'.repeat(65536)).slice(0, 65536);
+    mac.store.setChart(id, { text: big('M') }); // the Mac's own version (the remote's save keeps it: pinned)
+    await phone.find((m) => m.t === 'patch' && m.set.some(([p]) => p === `songs.${id}.chart`), 'the Mac\'s chart');
+    const before = phone.msgs.length;
+    const seq0 = Math.max(...phone.msgs.filter((m) => m.t === 'patch').map((m) => m.seq));
+    phone.send({ t: 'op', id: 'big1', op: 'setChart', args: [id, { text: big('R') }] });
+    assert.equal((await phone.ack('big1')).ok, true);
+    const got = phone.msgs.slice(before).filter((m) => m.t === 'patch');
+    assert.ok(got.length >= 2, `split into ${got.length} patches`);
+    got.forEach((m, i) => assert.equal(m.seq, seq0 + 1 + i, 'no gap'));
+    assert.ok(got.some((m) => m.set.some(([p, v]) => p === `songs.${id}.chart` && v.text === big('R'))));
+    assert.ok(got.some((m) => m.set.some(([p]) => p.startsWith(`songs.${id}.chartHistory`))));
+    assert.ok(!phone.msgs.slice(before).some((m) => m.t === 'snap'), 'no snapshot needed');
+    assert.deepEqual(mac.errors, []);
+  } finally {
+    await mac.stop();
+  }
+});
