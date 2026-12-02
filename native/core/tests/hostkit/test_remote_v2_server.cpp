@@ -4418,3 +4418,95 @@ TEST_SUITE("hostkit-remote-switchon-a") {
     for (int fd : trusted) close(fd);
   }
 }
+
+// nits-skeptic (native/docs/reviews/nits-skeptic.md): the NITS lane's skeptic review. Each case failed on the lane's
+// tip 3055980b before its fix (the numbers are in the review).
+TEST_SUITE("hostkit-remote-switchon-a") {
+  TEST_CASE("nits-skeptic K-1: devices lowered in one batch (an approver's cascade) are trimmed together; the first "
+            "one never pays for the next one's sockets") {
+    SmallApp a;
+    V2Fixture f(true, relaxed(), false, a.app);
+    const std::string tb = f.token(), ta = f.token(), tc = f.token();
+    Ws b(f.port(), tb);
+    liveDevice(f, b);
+    const std::string db = deviceOf(b);
+    makeTrusted(f, b, db);
+    Ws x(f.port(), ta);
+    liveDevice(f, x);
+    const std::string da = deviceOf(x);
+    const int check = requestScope(x, "full");
+    b.send(allowMsg("al", da, check));
+    REQUIRE(ackOf(b, "al").find("\"ok\":true") != std::string::npos);
+    REQUIRE(f.server.deviceTier(da) == v2::Tier::Trusted);
+    // B 1 + 2 and A 1 + 4: the 8 trusted; C (a band phone) 2, all on 127.0.0.1
+    std::vector<int> bs, as, cs;
+    const auto open = [&](std::vector<int> &into, const std::string &tok, int n) {
+      for (int i = 0; i < n; ++i) {
+        const int fd = authedV1(f.port(), "127.0.0.1", tok);
+        REQUIRE(fd >= 0);
+        into.push_back(fd);
+        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+      }
+    };
+    open(bs, tb, 2);
+    open(as, ta, 4);
+    open(cs, tc, 2);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    std::vector<std::string> bb, ab, cb;
+    REQUIRE(openCount(bs, bb) == 2);
+    REQUIRE(openCount(as, ab) == 4);
+    REQUIRE(openCount(cs, cb) == 2);
+    // Make control on B: B, then A (its approver ended), in one batch. The address then holds 3 + 5 + 2 = 10
+    // non-trusted sockets of its 8, all of it A's doing (A is 2 over its own 3)
+    REQUIRE(f.server.setDeviceControl(db));
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    b.pump(100);
+    x.pump(100);
+    CHECK(f.server.deviceTier(da) == v2::Tier::Control);
+    CHECK(b.closes.empty());
+    CHECK(openCount(bs, bb) == 2);  // before: 0 (B, first in the batch, gave 2 for the address; then A went to 3)
+    CHECK(x.closes.empty());
+    CHECK(openCount(as, ab) == 2);  // A: its oldest 3 (x and 2 more)
+    CHECK(openCount(cs, cb) == 2);
+    for (int fd : bs) close(fd);
+    for (int fd : as) close(fd);
+    for (int fd : cs) close(fd);
+  }
+
+  TEST_CASE("nits-skeptic K-2: R2-N3's pieces (two patches, 400 + 200 KB, in one turn) reach a phone whose socket "
+            "can't take them at once; a socket that stops reading is still dropped") {
+    ServerTimeouts to;
+    to.sendBufferBytes = 4096;  // loopback drains like Wi-Fi
+    V2Fixture f(true, relaxed(), false, "", to);
+    const auto patch = [](int seq, std::size_t kb) {
+      return "{\"t\":\"patch\",\"seq\":" + std::to_string(seq) + R"(,"by":"mac","cause":null,"set":[["songs.s.chart",")"
+             + std::string(kb * 1024, 'a' + static_cast<char>(seq)) + "\"]],\"del\":[]}";
+    };
+    Ws w(f.port(), f.token());
+    liveDevice(f, w);
+    int small = 16 * 1024;
+    setsockopt(w.fd, SOL_SOCKET, SO_RCVBUF, &small, sizeof small);
+    // the phone reads, a little late: what the server could not send at once waits in its queue
+    REQUIRE(f.server.publishV2(patch(2, 400)));
+    REQUIRE(f.server.publishV2(patch(3, 200)));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    CHECK(!w.waitFor("\"seq\":3", 5000).empty());  // before: dropped (EOF), the device reconnects and catches up
+    CHECK_FALSE(w.eof);
+    CHECK(w.count("\"t\":\"patch\"") == 2);
+    // a socket that never reads: dropped once its queue passes kMaxOut + the patch + kMaxOut (about 1 MB), not held
+    Ws s(f.port(), f.token());
+    liveDevice(f, s, "", 3);
+    setsockopt(s.fd, SOL_SOCKET, SO_RCVBUF, &small, sizeof small);
+    for (int k = 4; k < 8; ++k) {
+      REQUIRE(f.server.publishV2(patch(k, 500)));
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    s.pump(3000);
+    CHECK(s.eof);
+    CHECK(s.count("\"t\":\"patch\"") < 4);
+    // the reader that keeps up still gets every one
+    CHECK(!w.waitFor("\"seq\":7", 5000).empty());
+    CHECK_FALSE(w.eof);
+  }
+}
