@@ -317,10 +317,11 @@ final class RigUpdate: RigShellFeature {
     /// one (the page's copy and 1.x's accept a bare `?` or `#`), and no | ^ [ ] (1.x lets them through; no GitHub
     /// release URL has them): every disagreement is a refusal here (n9-skeptic N4). Then: the exact prefix
     /// https://github.com/ryanmye/worship-rig/releases, then nothing or "/…"; every path segment, percent-decoded,
-    /// is valid UTF-8 and a plain name (not . or .., no / \ or control character). The prefix and the character set
-    /// fix the scheme, host, port, user and query by construction, and the decoding is done here, byte by byte, so
-    /// nothing depends on Foundation's URL parsing or `removingPercentEncoding`. The self-test checks it against the
-    /// page's copy on a list of vectors (`update-urls`).
+    /// is valid UTF-8 and a plain name (not . or .., no / \ | ^ [ ] or control character; the four also refused
+    /// once percent-decoded, see plainSegment). The prefix and the character set fix the scheme, host, port, user
+    /// and query by construction, and the decoding is done here, byte by byte, so nothing depends on Foundation's URL
+    /// parsing or `removingPercentEncoding`. The self-test checks it against the page's copy on a list of vectors,
+    /// and on its own page-independent vectors (`update-urls`).
     static func safeOpenUrl(_ u: String) -> String? {
         guard !u.isEmpty, u.utf16.count <= 2048 else { return nil }
         for c in u.unicodeScalars where !allowedInURL(c) { return nil }
@@ -343,7 +344,9 @@ final class RigUpdate: RigShellFeature {
 
     /// One raw path segment: decodes %XX (a malformed escape refuses, as decodeURIComponent throws), then requires
     /// valid UTF-8 (String(decoding:) repairs invalid bytes, so a round trip that changes them is invalid) and a
-    /// plain name.
+    /// plain name. `| ^ [ ]` are refused decoded too, not only raw (allowedInURL): Safari 26's WebKit percent-encodes
+    /// `^` in a path (WebKit bug 289083, whatwg/url #846), so the page's href for `…/a^b` is `…/a%5Eb`, and N4's
+    /// "Swift refuses | ^ [ ]" must hold whichever form the page hands over (lane UPDURL).
     static func plainSegment(_ raw: [UInt8]) -> Bool {
         var out: [UInt8] = []
         var i = 0
@@ -362,6 +365,7 @@ final class RigUpdate: RigShellFeature {
         guard Array(text.utf8) == out else { return false }
         if out == [0x2e] || out == [0x2e, 0x2e] { return false }
         for b in out where b == 0x2f || b == 0x5c || b < 0x20 || b == 0x7f { return false }
+        for b in out where b == 0x7c || b == 0x5e || b == 0x5b || b == 0x5d { return false } // | ^ [ ]
         return true
     }
 

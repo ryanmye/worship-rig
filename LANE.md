@@ -6,10 +6,10 @@ percent-encodes `^` in URL paths, so the page's href for the stricter case `…/
 Swift vectors; record js hrefs + WebKit version in the detail; CONTRACT_CHANGES section. Light lane, no C++ builds,
 never push. Investigator notes: /home/claude/scratch/update-urls/notes.md.
 
-- [ ] 1. plainSegment refuses decoded | ^ [ ] (+ doc comment)
+- [x] 1. plainSegment refuses decoded | ^ [ ] (+ doc comment)
 - [ ] 2. self-test vectors + detail (js hrefs, WebKit version)
 - [ ] 3. trace evidence (no swiftc here; CI mac-check is the real failing-first run)
 - [ ] 4. JS copies' doc comments / node tests
 - [ ] 5. CONTRACT_CHANGES section; MAC_CHECK item 25 / self-test table check
 
-Next: step 1.
+Next: step 2.
