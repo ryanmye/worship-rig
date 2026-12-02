@@ -4667,9 +4667,20 @@ TEST_SUITE("hostkit-remote-switchon-a") {
     // (before, a slow box could take a turn between them: the easier case). And each phase waits on progress, not
     // 5 s of wall time: GitHub's runner drained 786 KB in more than 5.3 s (seq 3 late, w never dropped), and a
     // phase 2 started on an undrained queue drops w by the per-socket bound, not by the rule under test
+    // K2CI review N4: the longest wait for a byte while a pair drains. waitForProgress gives up only after 15 s with
+    // none, so a server stall of up to 15 s would pass. 5 s: an idle Mac drains a pair in ~30 ms with gaps <= 1 ms,
+    // beside 16 busy loops at normal priority the same (K2CI-FIX gap probe), and CI drained at a steady ~115-190 KB/s
+    // with no long stall (runs 46956910754, 46975025616); the server polls every 200 ms, so 5 s is 25 of its turns.
+    // Only the test process starved on purpose (background QoS under 16 nice-10 busy loops) reached 1.1-2.9 s, and
+    // past 5 s only in runs whose fixture waits (1 s, 3 s) failed as well
+    constexpr std::int64_t kMaxGapMs = 5000;
     const auto pair = [&](int a, std::size_t kb) {
+      // K2CI review N5: wait for this ping's pong, not the last pair's (waitFor from 0 found it and did not wait)
+      const std::size_t pongs = w.count("\"pong\"");
+      std::size_t at = w.texts.size();
       w.send(R"({"t":"ping"})");  // wsIdleMs counts from here: the wait below may take up to 50 s
-      REQUIRE(!w.waitFor("\"pong\"", 20000).empty());
+      REQUIRE(!w.waitFor("\"pong\"", 20000, &at).empty());
+      CHECK(w.count("\"pong\"") == pongs + 1);
       holdServer(f, trig.fd);
       for (int k = a; k < a + 2; ++k) {
         sent.push_back(patch(k, kb));
@@ -4684,6 +4695,7 @@ TEST_SUITE("hostkit-remote-switchon-a") {
                   << w.maxGapMs << " ms");
       CHECK_FALSE(w.eof);
       REQUIRE(last);  // the next pair starts on a drained queue
+      CHECK(w.maxGapMs < kMaxGapMs);  // K2CI review N4: a long server stall fails here, not silently
     };
     // the control-character save of the review (2 x 393 KB): before, the second piece found the first still queued
     // (> kMaxOut), got no rise, and took the queue past the first piece's cap (786 > 649 KB): dropped
