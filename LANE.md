@@ -13,15 +13,15 @@ the phone is not dropped). Don't widen the per-socket cap. Gates (macOS): Apple 
 - [x] CI logs. ubuntu 143800220511 (7800d52): only this case; `CHECK_FALSE(w.eof)` at 4628 / 4634 PASS.
       sanitizers 143800220202 (7800d52, ASan+UBSan preset): same case, phase 2 only (:4633 seq 5, :4635 3 == 4),
       eof false, no ASan / UBSan report in the log. ubuntu 143810548898 (run 46977835695 on 4c5acfc1): identical to
-      the first (4627, 4633, 4635). Its sanitizers job was still running at the last check
+      the first (4627, 4633, 4635); its sanitizers 143810548841: identical to the 7800d52 sanitizers job (phase 2 only,
+      no sanitizer report). All four red jobs: one case, w never dropped, nothing else failed
 - [x] Release build (Apple clang, ccache, build-rel); the case passes idle: 26-30 ms per phase after the 300 ms sleep
 - [x] Reproduced locally (old test). Load: 16 `nice yes` (default nice 10) + the test under `taskpolicy -b`
       (.probe/load.sh): 13 of 15 FAIL (8x :4627, 11x :4633, 11x :4635, 3x :4634 w.eof = the phase-2 cascade
       drop, 1x fixture setup :329). Only 12 `taskpolicy -b yes` (E-cores only): 20/20 pass. A first probe with 20
       `yes` + `taskpolicy -b`: 1 of 10 failed (phase 1 6003 ms, then w dropped in phase 2)
 - [x] Fix (test only, 5330dbed + 4698e88c): `Ws::waitForProgress` (gives up at EOF, after 15 s with no byte, or
-      50 s in all);
-      each pair is published while the server thread is parked (holdServer), so both pieces are in one turn; a
+      50 s in all); each pair is published while the server thread is parked (holdServer), so both pieces are in one turn; a
       ping before each pair (the server's wsIdleMs is 60 s from the socket's last message); phase 2 starts only
       once phase 1 drained (REQUIRE); all four patches checked whole, once each, in order. The nits-skeptic K-2
       case and the K2CI catch-up case had the same 5 s waits on small sockets (CI was at their edge): same change
@@ -39,7 +39,8 @@ the phone is not dropped). Don't widen the per-socket cap. Gates (macOS): Apple 
       test process starved by priority (background QoS under nice-10 busy loops), not the server or TCP
 - [x] stallMs 5 s -> 15 s (4698e88c). Gates on 4698e88c: 33/33 in Apple clang Release, llvm@20 -Werror, ASan+UBSan;
       x20 Release 20/20; fixtures clean
-- [ ] Final load run on 4698e88c (3 cases x6, .probe/load-4698.txt)
+- [x] Final load run on 4698e88c (3 cases x6, 16 `nice yes`, test at `taskpolicy -b`): 6/6 pass, longest gap
+      1.1 s (.probe/load-4698.txt)
 
 ## Commits on lane-k2ci-fix (on 4c5acfc1)
 57b8f159 WIP probe (removed again in 039667f0), 039667f0 / a6df891b WIP test, 5330dbed the fix (three cases),
@@ -74,6 +75,16 @@ while queue + patch <= kMaxOut + 2 x publishMax = 256 KB + 1 MB = 1.25 MB, to qu
 case per socket is ~1.5 MB queued (1 572 864 B); pre-K2CI it was ~1 MB (rise only at <= 256 KB queued: <= 768 KB +
 256 KB). A base still allows snapshot size + 256 KB (up to ~4.25 MB). Ryan's default is "keep the 1 MB bound"; his
 answer is pending; not changed here.
+
+## Unverified / open
+- That GitHub's Linux runners go green: only CI can show it (needs a push by the orchestrator).
+- Why the runner drains a 4 KB-send / 16 KB-receive loopback socket at ~115-190 KB/s (see the TCP guess above).
+- My local repro slows the test by starving the process (background QoS under nice-10 busy loops), not by CI's
+  mechanism (a slow socket drain with the CPU mostly free: ctest runs serially there). It reproduces the same
+  signature (seq 3 / seq 5 late, w not dropped) and the same cascade, but is not the same cause.
+- The fixture helpers' own short waits (pairing 3 s, Ws handshake 1 s, welcome 3 s) fail under that starvation in
+  every test of the file; untouched (out of scope, and CI has not shown them failing).
+- Build dirs to delete when the lane merges: build-rel (26 MB), build-clang20 (25 MB), build-asan (234 MB), .probe.
 
 ## Load used (machine shared with the other session)
 16 `nice yes` per run (coordinator: 10-20), killed at the end of each run (trap in .probe/load.sh). One mistake
