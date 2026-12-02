@@ -2390,6 +2390,7 @@ void Server::v2Dispatch(std::vector<OutItem> &batch) {
           if (!c.waiting) break;
           std::size_t total = it.json.size();
           for (const std::string &m : it.more) total += m.size();
+          // K2CI review S1: with `more` (the ring after it, ctl) a base's cap reaches 6 029 312 B; see Patch below
           c.outCap = total + kMaxOut;  // a snapshot may be up to ~4 MB: the cap rises until it drained
           c.waiting = false;
           c.live = true;
@@ -2410,7 +2411,13 @@ void Server::v2Dispatch(std::vector<OutItem> &batch) {
           // K2CI F3: the rise was only for a socket with <= kMaxOut queued, so the second of two pieces in one turn
           // (the first still queued) got none and dropped the socket (2 x 393 KB: 786 > 649 KB), as did a reader
           // draining under ~600 KB/s. Now it rises while the queue with this patch stays within kMaxOut + two
-          // pieces (1.25 MB); past that a socket that stops reading goes, never more than ~1.5 MB queued
+          // pieces (1.25 MB); past that a socket that stops reading goes. So patches alone raise the cap to at most
+          // kMaxOut + kMaxOut + 2 x publishMax = 1 572 864 B (was 1 048 576 B before K2CI). K2CI review S1: that is
+          // not the per-socket bound. A base sets the cap to its size + kMaxOut (snapshot <= 4 MiB + ring <= 1 MiB +
+          // ctl <= 512 KB + kMaxOut = 6 029 312 B, pre-existing) and it holds while patches fill it. Each socket
+          // queues its own copy (c.out), so 28 live v2 sockets is 42 MiB (patch) / 161 MiB (base) worst case, and a
+          // raised cap has no time limit while the client reads slowly (N3). K-2's cap is pending Ryan's decision
+          // (his default "keep 1 MB"; this patch path is 1.5 MB)
           if (it.kind == OutItem::Patch && c.out.size() + it.json.size() > kMaxOut
               && c.out.size() + it.json.size() <= kMaxOut + 2 * v2lim_.publishMax) {
             c.outCap = std::max(c.outCap, c.out.size() + it.json.size() + kMaxOut);

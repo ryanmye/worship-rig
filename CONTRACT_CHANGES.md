@@ -14784,8 +14784,25 @@ up was dropped before seq 7. macOS passed; the cloud box (kernel 6.18) passed 0/
   - F3: two pieces in one turn: the second found the first still queued (> `kMaxOut`), got no rise and passed the
     first's cap. The review's control-character save (2 × 393 KB) still dropped the phone (~786 > 649 KB); the test's
     400 + 200 KB fit by luck. Fix: the rise holds while queue + patch ≤ `kMaxOut` + 2 × `publishMax` (1.25 MB);
-    past that a socket that stops reading goes, its queue never above ~1.5 MB (was "about 1 MB"; a base allows
-    4 MB + 256 KB).
+    past that a socket that stops reading goes. Patches alone raise its cap to at most 1 572 864 B (was
+    1 048 576 B); that is not the per-socket bound, see the next bullet.
+- **The memory bound, corrected by the K2CI review (S1, `native/docs/reviews/k2ci-skeptic.md`, measured with the
+  PoC suite `hostkit-remote-k2ci-bound`).** The figures above said "never above ~1.5 MB; a base allows 4 MB + 256 KB".
+  The code allows, per socket, in queued payload bytes (frame heads inside the cap):
+  - patch path: `kMaxOut` + `kMaxOut` + 2 × `publishMax` = **1 572 864 B** (PoC: held at ≥ 1 562 146 B, one more
+    piece dropped it);
+  - base path: a base *sets* the cap to its size + `kMaxOut`: snapshot ≤ 4 MiB + ring ≤ 1 MiB + ctl ≤ 512 KB +
+    `kMaxOut` = **6 029 312 B**, and the cap holds while patches fill the queue (PoC: held at ≥ 6 014 444 B). This
+    is pre-existing, not K2CI's;
+  - each socket queues its own copy (`Client::out`, a `std::string` per socket; nothing is shared or refcounted).
+    At most **28 live v2 sockets** (20 non-trusted + 8 trusted), so the worst case in aggregate is **42 MiB** on the
+    patch path and **161 MiB** on the base path (20 non-trusted only: 30 / 115 MiB);
+  - a raised cap has no time limit: it lasts while the queue stays above `kMaxOut`, and the 60 s idle timeout counts
+    only what the client sends, so a client that pings and reads slowly keeps it indefinitely (review N3).
+- **K-2's cap is pending Ryan's decision.** His default for K-2 was "keep the 1 MB bound"; K2CI's patch path is
+  1.5 MB (1 572 864 B) without his answer. The options and what each costs (a 1 MiB rise line drops a slow phone on
+  two ~500 KB pieces in one turn; `publishMax` 256 KB keeps both pieces under 1 MiB; shared buffers cut the aggregate)
+  are in the review's "Ryan's keep 1 MB" section. None of them changes the base path's 6 029 312 B.
 - **Tests** (`test_remote_v2_server.cpp`, suite switchon-a): "nits-skeptic K-2" now publishes each 500 KB patch once
   `w` has the previous one (progress, not wall time), and its non-reader must first receive its catch-up (seq 2, 3)
   before it stops reading. New: "K2CI: … 2 × 393 KB, then 2 × 500 KB, each pair in one turn" and "K2CI: a phone that

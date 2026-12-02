@@ -431,8 +431,8 @@ Mac → remote
 |---|---|---|
 | request head / POST body | 8 KB / 1 KB (`remote_net.h`) | unchanged; the page uses WS |
 | WS message upstream | 4 KB (`kMaxWsMessage`) | control 4 KB; trusted 256 KB (a 64 K-char chart ≤ ~200 KB [E]) |
-| WS downstream | state view only | snapshot ≤ ~3 MB (`LIBRARY_RESTORE_MAX_CHARS` 2.5 M + inst + ctl), 64 KB frames |
-| per-client out queue | 256 KB (`kMaxOut`) | shared refcounted chunks; 4 MB cap while a snapshot is queued; a patch past it raises the cap by its size while queue + patch ≤ 256 KB + 2 × publishMax (nits-skeptic K-2, K2CI; a socket that stops reading goes at ≤ ~1.5 MB); a base's frames are flushed once (K2CI) |
+| WS downstream | state view only | snapshot ≤ ~3 MB (`LIBRARY_RESTORE_MAX_CHARS` 2.5 M + inst + ctl); one frame per message (`wsEncodeFrame`, no fragmentation; K2CI review N8) |
+| per-client out queue | 256 KB (`kMaxOut`) | a `std::string` copy per socket (nothing shared or refcounted); a base sets the cap to its size + 256 KB while it drains, up to 6 029 312 B (snapshot ≤ 4 MiB + ring ≤ 1 MiB + ctl ≤ 512 KB + `kMaxOut`), and patches may fill it; a patch past `kMaxOut` raises the cap by its size while queue + patch ≤ 256 KB + 2 × publishMax (nits-skeptic K-2, K2CI), so patches alone reach at most 1 572 864 B; a base's frames are flushed once (K2CI). Worst case over the 28 live v2 sockets: 42 MiB (patch path), 161 MiB (base path). A raised cap has no time limit while the client reads slowly (K2CI review N3). K-2's cap is pending Ryan's decision: his default was "keep 1 MB", K2CI's patch path is 1.5 MB (K2CI review S1, S2) |
 | connections | 16 total, 4 per IP | 24 total, 6 unpaired per IP (a page load opens several; fix 8: not the WS) |
 | sockets per token | — | a non-trusted token: 3 authed (switch-on A S1; the oldest closes 1013); trusted: as above |
 | library | `LIBRARY_MAX_CHARS` 2 000 000 | the same; patches are per path, each ≤ 512 KB (`publishMax`): a bigger one goes as several in a row (NITS R2-N3) |
