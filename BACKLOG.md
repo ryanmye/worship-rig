@@ -95,6 +95,24 @@ Not in v1.1: EQ simple mode, shimmer/choir, chord charts, stage display, Plannin
       run an audition pass, and have Ryan listen. Ensemble string and brass swells built from solo samples need
       layering. Judge them by ear before shipping. **M per pack, cloud + Ryan's ears**
 
+### 2.0.x: engineering leftovers (E2 triage, 2026-12-01; reasons in native/docs/reviews/E2-triage.md)
+
+None of these is user-audible in 2.0 as shipped; each needs its own check (fixture, parity or Mac measurement).
+- [ ] **Core, measure first:** CORE3 O6 (one 148 ms first `cache estimate`; in-memory path, not reproduced); T15
+      drawbar change rebuilds 8 PeriodicWaves (~60 ms) on the control thread (CORE3 builder item 3).
+- [ ] **Core, cache / prepare edges:** CORE2A O3 (`prepare` waits for reused samplers still loading), O4 (load after
+      a future-`when` commit; raw bridge only), O5 (`ThreadPool::pending()` counts re-posted copies; nothing reads
+      it); CORE1 open 2 (`setEpochSource` unset on the realtime cache: safe by reading, untested); T06 empty
+      `protect` list = no protection.
+- [ ] **Core, audio path (fixture each):** T14 monoSwitch legato on a stolen voice, tape realtime lead; W3B wash
+      `SetFeedback` at `frameOf(t)`; T16 O4 `DroneUnit::later` cap; T05 `LofiUnit` 32-apply counter, R4 / R5; W3A R5
+      `user:` sampler key reset; T11a bit-exact custom PeriodicWave; CORE3 O2 follow-up / O4 / O5.
+- [ ] **Shim / test hooks:** CORE2B N1 (`release` null vs undefined; no reader), N4 (`getParam` test hook off the
+      control thread).
+- [ ] **UI (today's Edit, cosmetic):** UIA O4 wiring strip columns, UIA O6 820×1180 sideways overflow.
+- [ ] **Tooling / orchestrator:** mackit O4 (`check.sh` lock), CORE1 open 4 (`probe.null.cold`), T15 note 7 (idle
+      organ rotary skip), T17-style fixtures (pedalHold with a live pedal-up, T02 #3, T05 R3).
+
 ## 2.x — the big update after 2.0 (Ryan, 2026-11-22; nothing here gates 2.0)
 
 - [ ] **WorshipTools chart import.** Import a song's chart from WorshipTools. Pull out its tempo and its key, and its

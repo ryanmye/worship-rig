@@ -443,7 +443,8 @@ numbers). The player-facing notes are `docs/release-notes-2.0.md` (a draft with 
 ### Step 0: before starting
 
 - [ ] Every 2.0 lane is merged on `v2-native` and VERIFIED: the core3 CI flake + CAP size rule (lane-core3f), Lane E2
-  leftovers, this lane (R) after its skeptic, and B1 / B2 above.
+  leftovers (built on `lane-e2`: three flaky tests, the open-items triage in `reviews/E2-triage.md`; its skeptic
+  next), this lane (R) after its skeptic, and B1 / B2 above.
 - [ ] Ryan's answers to `U9-review-list.md` are applied (each answered item: built, reviewed, merged) or moved to 2.0.x.
 - [ ] Ryan's tier-1 answers: U9 list items 1–5 and 7 (release scope, Intel / old macOS, Electron's future, who
   builds, PANIC and the drone).
