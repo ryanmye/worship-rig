@@ -14615,3 +14615,11 @@ audio-thread allocation). `unit.perform` "MONO: the D4 limit steals the held mon
 808-sub bass under 2 × 64 held pad voices: 38 sounds at its own pitch, the glide back to 40 sounds, two limit steals
 in all) and "MONO: the per-instrument cap steals the mono note (web caps, __webPolyphony) ...". Both engine tests
 fail with the pre-MONO `perform.cpp` (slot 0 peak 0 after the legato key; level at 38 4.9e-5 against 3.3e-2).
+
+**Gates** (fresh build dirs, ccache, `-j2`, one at a time): g++ 13 Release ctest **123 / 123** (the 13 `golden.*`
+compared, none skipped: `native/golden/out` rendered by `render.mjs --out`, PCM by `pcm.mjs`); clang++-20 Release
+(`-Werror`) **123 / 123**, 0 warnings; g++ ASan+UBSan **123 / 123**, no sanitizer report (`unit.core3` failed its
+tick-gap bounds twice, 413 / 989 ms against 250, while another lane's UI gates held the load at 4.7-5.9; it passed
+alone on the quiet box, 60 s; MONO touches nothing on the control loop's switch path). Fixtures: g++ and clang-20
+renders of all 118 byte-identical to each other; the 117 old ones byte-identical to the `edbead5c` base. JS:
+shell-unit 498 / 498, unit 1169 pass / 0 fail / 20 skip. `app/js/engine` unchanged.

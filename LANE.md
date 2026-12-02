@@ -11,7 +11,10 @@ Base: origin/v2-native edbead5c.
       glide from the stolen pitch, the struck voice glides back)
 - [x] fix; 117 fixtures byte-identical (cmp vs edbead5c g++ base renders) + new fixture matches web (3.91e-7, exact)
 - [x] BACKLOG/E2-triage moved back, CONTRACT_CHANGES "MONO", INTERFACE_LOG MONO-1..5, MAC_CHECK 20a
-- [ ] gates: g++ ctest 123/123 done; clang++-20, ASan+UBSan, JS shell-unit + unit; then delete build dirs, rebase
+- [x] gates: g++ ctest 123/123; clang++-20 -Werror 123/123 (0 warnings); ASan+UBSan 123/123 (core3 tick-gap bound
+      failed twice under another lane's load, passed alone); fixtures 117/117 cmp-identical to base, 118 g++ = clang;
+      JS shell-unit 498/498, unit 1169/0/20; build dirs deleted; rebased onto origin/v2-native f8ac9111 (docs only)
+- [x] release notes: the mono gap is off "Known gaps"
 
 ## Findings
 - Cause: Perform::monoSwitch sent LegatoTo whenever the line had a current note; the instrument had no voice of
