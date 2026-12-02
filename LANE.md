@@ -27,8 +27,8 @@ Hand back; skeptic review of the lane.
 - [x] 4 D9 "past the cap" failure: test predictor (fixed, 5/5)
 - [x] 5 release paths, package.json 1.1.2 vs native 2.0.0 readers (none in 2.0)
 - [x] 6 engine comment / BACKLOG
-- [ ] 7 gates (running: tools/cloud/gates.mjs, then build-lint --no-boot)
-- [ ] report native/docs/reviews/mainmerge-skeptic.md
+- [x] 7 gates: all PASS on e03120c8 (migration-1x 123/0); build-lint --no-boot 46/46
+- [x] report native/docs/reviews/mainmerge-skeptic.md (verdict MERGE)
 Findings:
 - F1 (fixed 347d0ff2): d8-skeptic D9 predictor assumed the first toast lands on the cap; app follows D9.
 - F2 (fixed c75a99e0): inventory says 2.0 never reads rig.v1.1x; it does (keptLibraries 'separate'). Test with the
