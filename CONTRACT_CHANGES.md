@@ -14892,3 +14892,28 @@ real core failure.
 - Test: `test/unit/mac-check/check-sh.test.mjs` (static: ctest's targets vs the core build line, the import graph of
   every node script ctest runs vs `EXPORT_PATHS`; cmake configure: a copy inside the checkout says `nogit`,
   `RIG_GIT_DESCRIBE` wins, the checkout itself still stamps HEAD). 3 of 4 fail before the fix.
+
+## METER-NITS: meter-skeptic-2 N1, N2, N3, N5 (app/js/remote-host.js; RigSelfTest.swift)
+
+Lane METER-NITS (2026-12-02), the nits of native/docs/reviews/meter-skeptic-2.md. The wire format, the C++ server,
+remote-mac.js and the engine are unchanged; the full remote stays off by default.
+- **N1: `METER_SLACK_MS` 10 → 16** (the gate `METER_MS - METER_SLACK_MS` 56 → 50 ms). meter-skeptic N1 was real: at
+  56 ms a 30 Hz tick stream tolerated a tick +23 / −10.7 ms off; a send on a tick ≥ 10.7 ms late then skipped to the
+  3rd tick (a 100 ms hole). 50 ms sits midway between one tick (33.3) and two (66.7): ±16.7 ms.
+  - Visible (timer plus pulse) the cap is 1000 / 50 = 20/s (was 18/s); the "does not double" test's bound follows
+    the constant (≤ 60 frames in 3 s).
+  - New test: 240 ticks delivered 0–15 ms late (fixed LCG) must send on exactly every 2nd tick. It fails at slack
+    0 (3rd-tick holes throughout), 10 (8 three-tick holes in 8 s) and 20 (3 sends on adjacent ticks); it passes for
+    14–18.
+- **N2: the pulse subscription is tracked apart from its off** (`pulseTaken`). A source that returns no unsubscribe
+  is subscribed once and kept until dispose (its calls send nothing while no remote subscribes); a source that
+  throws took nothing and is tried again on the next `subs` notice. JSDoc of `o.pulse` says so. Test: 5 non-empty
+  notices gave 5 subscriptions before, 1 now.
+- **N5: new option `o.monoNow`** (`() => number`, default `performance.now()`), the meter gate's clock; `o.now`
+  (wall clock) no longer touches the gate. The S1 rule (a negative age counts as due) stays for an injected clock and
+  its test now steps the meter clock back. New tests: with a stuck or jumping wall clock the feed still runs at
+  28–32 frames in 2 s (1 frame on the `Date.now` gate), and without `o.monoNow` the gate follows real time.
+- **N3: self-test `remote-v2-meters`** now requires `document.hidden` and `visibilityState === 'hidden'` at the start
+  and the end of the ordered-out span (remoteV2Probe phases `meterwatch` / `meterread`), and records a 100 ms page
+  timer's ticks over that span (throttled or not; not throttled means that run doesn't isolate the pulse). With no
+  window the check fails instead of passing on the shown rate alone.

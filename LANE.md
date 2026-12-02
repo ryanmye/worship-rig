@@ -10,9 +10,9 @@ negative-age-is-due behaviour still tested. Engine frozen; full remote off by de
 
 ## Steps
 
-- [ ] N2 pulse subscription tracked separately + test
-- [ ] N5 monotonic meter clock + test
-- [ ] N1 slack test (uneven ticks) + centre the slack
+- [x] N2 pulse subscription tracked separately + test
+- [x] N5 monotonic meter clock + test
+- [x] N1 slack test (uneven ticks) + centre the slack
 - [ ] N3 self-test evidence of hidden + window == nil fails
 - [ ] CONTRACT_CHANGES `## METER-NITS`
 - [ ] Gate 1: node unit tests
@@ -22,7 +22,7 @@ negative-age-is-due behaviour still tested. Engine frozen; full remote off by de
 
 ## Next
 
-N2.
+N3 build + self-test (check.sh running), then the N3 negative control, then gates 1-2.
 
 ## Findings
 
