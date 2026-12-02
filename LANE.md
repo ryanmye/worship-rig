@@ -9,10 +9,12 @@ lines 4598/4599 (the reader `w` that keeps up is dropped before seq 7), in build
 - [x] Read the K-2 rule (`v2Dispatch` Patch, `flush` cap fall) and the test; hand-compute the queue per publish
 - [x] Reproduce: Release locally passes 5/5 (also taskset -c 0 + busy loop); reproduced CI's exact signature
       (only 4598/4599) in a netns with `tbf` on lo at 4 and 2 mbit; 8 mbit passes
-- [ ] Failing-first tests (deterministic K-2 rewrite; 2 x 393 KB in one turn; catch-up with the pieces)
-- [ ] Server fix (base frames flushed once; patch cap rule bounded by a ceiling instead of "<= kMaxOut queued")
-- [ ] Gates (g++ Release, clang++-20 -Werror, ASan+UBSan; loops of 20), fixtures check
-- [ ] CONTRACT_CHANGES `## K2CI`, final report here
+- [x] Failing-first tests (582646a): fail on 62529b3f and on 722b758^ (pre-K-2), pass with the fix and under tbf
+- [x] Server fix (e7d8a25): base frames flushed once; patch rise while queue + patch <= kMaxOut + 2 x publishMax
+- [x] ctest -R hostkit 33/33 in Release, clang++-20 -Werror, ASan+UBSan; fixtures clean
+- [ ] Loop x20 (switchon-a, reserve2, round7; ASan, taskset -c 0,1 + busy loop): /home/claude/scratch/k2ci/loop.sh,
+      results in /home/claude/scratch/k2ci/loop/summary.txt (rerun the script if the box restarted)
+- [x] CONTRACT_CHANGES `## K2CI` (9b15cc4), REMOTE-FULL out-queue row
 
 ## Findings
 - F1 (a, the CI red): phase 2 publishes 4 x 500 KB, one per `w.pump(400)`. The rise needs `out <= kMaxOut` at
@@ -29,4 +31,4 @@ lines 4598/4599 (the reader `w` that keeps up is dropped before seq 7), in build
   KB fits under the first rise by luck.
 
 ## Next
-Write the failing-first tests.
+Wait for the loop, record the numbers here and in CONTRACT_CHANGES, delete build/asan, report.
