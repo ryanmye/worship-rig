@@ -21,12 +21,18 @@ Goal: v2-native contains main, so release day is a fast-forward push of a gated 
 Hand back; skeptic review of the lane.
 
 ## Skeptic (mainmerge-skeptic, 2026-12-02)
-- [ ] 1 ancestry + content (diff vs v2-native, reset auto-merges, conflicts, main commits, 1.1.1 writer side vs D11)
-- [ ] 2 rig.v1.1x case
-- [ ] 3 v1.1.2 fixtures regenerate + mutation of v112 tests
-- [ ] 4 D9 "past the cap" failure
-- [ ] 5 release paths, package.json 1.1.2 vs native 2.0.0 readers
-- [ ] 6 engine comment / BACKLOG
-- [ ] 7 gates
+- [x] 1 ancestry + content (diff vs v2-native, reset auto-merges, conflicts, main commits, 1.1.1 writer side vs D11)
+- [x] 2 rig.v1.1x case (2.0 already lists/restores it; test with tag v1.1.2's store added)
+- [x] 3 v1.1.2 fixtures regenerate (same after id/time/port normalisation) + 7 mutations all caught
+- [x] 4 D9 "past the cap" failure: test predictor (fixed, 5/5)
+- [x] 5 release paths, package.json 1.1.2 vs native 2.0.0 readers (none in 2.0)
+- [x] 6 engine comment / BACKLOG
+- [ ] 7 gates (running: tools/cloud/gates.mjs, then build-lint --no-boot)
 - [ ] report native/docs/reviews/mainmerge-skeptic.md
-Findings: (as found)
+Findings:
+- F1 (fixed 347d0ff2): d8-skeptic D9 predictor assumed the first toast lands on the cap; app follows D9.
+- F2 (fixed c75a99e0): inventory says 2.0 never reads rig.v1.1x; it does (keptLibraries 'separate'). Test with the
+  shipped 1.1.2 store added.
+- O1: Settings label 'the separate library of Worship Rig 1.1.1' is also 1.1.2's (wording only).
+- O2: restoring the separate library keeps 2.0's device-local settings (S3), so a Range set in 1.1.2 there is not
+  brought over.
