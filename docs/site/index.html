@@ -37,12 +37,15 @@
     <p class="lede">A live keys rig for worship teams: pads, piano and a key drone, on a Mac or an iPad.</p>
     <p class="new-pill"><a href="#new"><b>New in 2.0</b> Its own sound engine, the iPad, up to 16 sounds a song and chord charts</a></p>
 
+    <!-- RELPREP: the Download links name the release (v2.0.0), not /releases/latest/, so they serve the 2.0 app whether
+         or not Ryan ticks "latest" at release (with latest unticked, /releases/latest/ would still serve 1.1.2's
+         Electron file). Each 2.x release changes v2.0.0 here and in the #download section (RELEASE-CHECKLIST-2.0.md). -->
     <div class="cta">
-      <a class="btn" href="https://github.com/ryanmye/worship-rig/releases/latest/download/Worship-Rig-arm64.dmg" title="Worship-Rig-arm64.dmg, Apple Silicon"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10m0 0-4-4m4 4 4-4M4 16h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Download for Mac</a>
+      <a class="btn" href="https://github.com/ryanmye/worship-rig/releases/download/v2.0.0/Worship-Rig-arm64.dmg" title="Worship-Rig-arm64.dmg, Apple Silicon"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10m0 0-4-4m4 4 4-4M4 16h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Download for Mac</a>
       <a class="alt" href="https://github.com/ryanmye/worship-rig">Source on GitHub</a>
       <a class="alt" href="https://ryanmye.github.io/">More from Ryan Ye</a>
     </div>
-    <p class="cta-note">Apple Silicon, macOS 14.5 or later · Intel or older macOS: <a href="https://github.com/ryanmye/worship-rig/releases/tag/v1.1.1">1.1.1</a> · <a href="https://github.com/ryanmye/worship-rig/releases/latest">all downloads</a>.
+    <p class="cta-note">Apple Silicon, macOS 14.5 or later · Intel or older macOS: <a href="https://github.com/ryanmye/worship-rig/releases/tag/v1.1.2">1.1.2</a> · <a href="https://github.com/ryanmye/worship-rig/releases">all downloads</a>.
       Not notarized by Apple: the first time, follow <a href="#first-launch">these steps to open it</a>.</p>
   </div>
 
@@ -101,10 +104,10 @@
           alt="Menu-bar popover: three songs to switch between, master level, drone, fade, panic, open, record and a low-resource switch.">
       </figure>
       <div>
-        <p class="kicker">Menu bar mode · 1.x Mac app</p>
+        <p class="kicker">Menu bar mode</p>
         <h2>Keep it running in the menu bar</h2>
-        <p>Close the window and keep playing: switch songs, the drone and the master level from the menu bar. In the
-          1.x Mac app; the 2.0 app doesn't have it yet.</p>
+        <p>Close the window and keep playing: switch songs, the drone and the master level from the menu bar, or from
+          any app with global shortcuts. Open at login starts it there.</p>
         <p class="measure"><a href="https://github.com/ryanmye/worship-rig/blob/main/reviews/idle-cpu-mac.md#build-1ce40b4-lowres2--idle-cpu-ui--themes-2026-09-30-05200530-utc">10 on Activity Monitor's energy scale while hidden, 55 in front</a>,
           measured with the drone playing.</p>
       </div>
@@ -137,7 +140,7 @@
         <h2>A count-in that never holds up the song</h2>
         <p>Tap Click and the band hears one or two bars, then the click or quiet. Change songs whenever you like: a
           running click picks up the new tempo on the next beat. With a 4-output interface it plays in your in-ears
-          only, and in Chrome and the 1.x app MIDI clock can drive a delay pedal.</p>
+          only, and MIDI clock can drive a delay pedal.</p>
         <p class="measure"><a href="https://github.com/ryanmye/worship-rig/blob/main/test/phase1/engine/click-suites.mjs">Every
           click lands within 0.3 samples of the beat</a>, and the click uses 0.14 % of one CPU core.</p>
       </div>
@@ -149,11 +152,11 @@
           alt="Settings › Your keyboards: a keyboard's touch curve with Fit to my touch, Remember and Forget.">
       </figure>
       <div>
-        <p class="kicker">Your keyboards · new in 1.1</p>
+        <p class="kicker">Your keyboards · new in 2.0</p>
         <h2>A touch that fits your keyboard</h2>
-        <p>Play six soft notes and six hard ones, and Worship Rig fits its touch to that keyboard. Each keyboard
-          keeps its own, saved on this Mac. One <strong>Range</strong> slider sets how far soft is from loud: softer
-          soft notes, and hard notes that go past the old full level.</p>
+        <p>Calibrate in five steps, from silence to fff, or start from a curve for your keyboard's model, and shape it
+          from there: lighter or heavier, single keys evened out, a fixed level for an organ. Pianoteq curves paste
+          straight in. Each keyboard keeps its own, saved on this Mac.</p>
         <p class="measure"><a href="https://github.com/ryanmye/worship-rig/blob/main/CONTRACT_CHANGES.md#v11-touch">A
           keyboard's own curve adds less than a microsecond</a> to each note.</p>
       </div>
@@ -227,7 +230,8 @@
         settings come over.
         <a href="https://github.com/ryanmye/worship-rig/blob/main/docs/release-notes-2.0.md">Full release notes</a>.
         Before: <a href="https://github.com/ryanmye/worship-rig/blob/main/docs/release-notes-1.1.0.md">1.1</a>,
-        <a href="https://github.com/ryanmye/worship-rig/blob/main/docs/release-notes-1.1.1.md">1.1.1</a>.</p>
+        <a href="https://github.com/ryanmye/worship-rig/blob/main/docs/release-notes-1.1.1.md">1.1.1</a>,
+        <a href="https://github.com/ryanmye/worship-rig/blob/main/docs/release-notes-1.1.2.md">1.1.2</a>.</p>
     </div>
     <ul class="new-grid">
       <li class="new-card">
@@ -262,15 +266,27 @@
       </li>
       <li class="new-card">
         <h3>Chord charts</h3>
-        <p>Paste or import ChordPro or chords over lyrics. The chords follow Easy Transpose, and the chart scrolls by
-          itself in big type.</p>
+        <p>Paste or import ChordPro or chords over lyrics. The chords follow Easy Transpose, the chart scrolls by
+          itself in big type, and History undoes any change.</p>
         <p class="where">Perform › Chart · on by default</p>
       </li>
       <li class="new-card">
         <h3>Patch packs and the Song bank</h3>
         <p>Put song files in a pack folder and they join your library, or keep a bank of songs to add when you want
-          them. Your files stay on your Mac.</p>
-        <p class="where">Settings › Sounds &amp; Samples › My Samples · Chrome for now</p>
+          them. Your files stay on your Mac or iPad.</p>
+        <p class="where">Settings › Sounds &amp; Samples › My Samples</p>
+      </li>
+      <li class="new-card">
+        <h3>Two keyboards, more outputs</h3>
+        <p>Play each sound from its own keyboard, each with its own pedal, and send pads, drone or click to their own
+          outputs on a bigger interface.</p>
+        <p class="where">Edit › a sound › Played from · Output · Mac app</p>
+      </li>
+      <li class="new-card">
+        <h3>A remote on your phone</h3>
+        <p>Next song, snapshots, drone and PANIC from any phone on the same Wi-Fi, nothing to install. The full remote
+          (beta) adds the mixer, the setlist and the chart.</p>
+        <p class="where">Settings › Mac › Remote · off by default</p>
       </li>
       <li class="new-card">
         <h3>Colour-blind colours</h3>
@@ -298,12 +314,13 @@
   <div class="wrap">
     <h2>Get Worship Rig</h2>
     <p class="lede">Free, and source-available for noncommercial use. Plug in a MIDI keyboard, pick a song, play. Everything runs on your Mac or iPad.</p>
+    <!-- RELPREP: the same fixed v2.0.0 link as the hero's button (see the comment there). -->
     <div class="cta">
-      <a class="btn" href="https://github.com/ryanmye/worship-rig/releases/latest/download/Worship-Rig-arm64.dmg" title="Worship-Rig-arm64.dmg, Apple Silicon"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10m0 0-4-4m4 4 4-4M4 16h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Download for Mac</a>
+      <a class="btn" href="https://github.com/ryanmye/worship-rig/releases/download/v2.0.0/Worship-Rig-arm64.dmg" title="Worship-Rig-arm64.dmg, Apple Silicon"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10m0 0-4-4m4 4 4-4M4 16h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Download for Mac</a>
       <a class="alt" href="https://github.com/ryanmye/worship-rig">Source on GitHub</a>
       <a class="alt" href="https://ryanmye.github.io/">More from Ryan Ye</a>
     </div>
-    <p class="cta-note">Apple Silicon, macOS 14.5 or later · Intel or older macOS: <a href="https://github.com/ryanmye/worship-rig/releases/tag/v1.1.1">1.1.1</a> · <a href="https://github.com/ryanmye/worship-rig/releases/latest">all downloads</a>.
+    <p class="cta-note">Apple Silicon, macOS 14.5 or later · Intel or older macOS: <a href="https://github.com/ryanmye/worship-rig/releases/tag/v1.1.2">1.1.2</a> · <a href="https://github.com/ryanmye/worship-rig/releases">all downloads</a>.
       Not notarized by Apple: the first time, follow <a href="#first-launch">these steps to open it</a>.</p>
 
     <!-- Release (MAC_CHECK "2.0 release checklist"): put the measured sizes here, e.g. "About N MB download, about N MB
@@ -339,7 +356,7 @@
           <li><strong>Download.</strong> Click <strong>Download for Mac</strong> at the top of this page. The file
             <code>Worship-Rig-arm64.dmg</code> lands in your <strong>Downloads</strong> folder (in Safari, click the
             download arrow in the toolbar to see it). Apple Silicon (<code>arm64</code>) with macOS 14.5 or later; for
-            an Intel Mac or an older macOS, use <a href="https://github.com/ryanmye/worship-rig/releases/tag/v1.1.1">1.1.1</a>.</li>
+            an Intel Mac or an older macOS, use <a href="https://github.com/ryanmye/worship-rig/releases/tag/v1.1.2">1.1.2</a>.</li>
           <li><strong>Install.</strong> Double-click the <code>.dmg</code>. In the window that opens, drag
             <strong>Worship Rig</strong> onto the <strong>Applications</strong> folder. Then eject the disk (the eject
             button next to it in Finder's sidebar). Always open the app from <strong>Applications</strong>, not from
@@ -388,8 +405,8 @@
             176 ms against 20 ms on a USB-C dock
             (<a href="https://github.com/ryanmye/worship-rig/blob/main/reviews/hardware-checklist.md">hardware check</a>).</li>
           <li><strong>Updating.</strong> Quit Worship Rig, open the new <code>.dmg</code> and drag it over the old app.
-            Your songs stay. The 1.x app's <strong>Settings › About</strong> tells you when a new version is out; the
-            2.0 app doesn't check yet, so look at the
+            Your songs stay. <strong>Settings › About</strong> tells you when a new version is out (once a day; switch
+            it off in <strong>Settings › Mac › Updates</strong>), or look at the
             <a href="https://github.com/ryanmye/worship-rig/releases">releases</a>.</li>
           <li><strong>iPad.</strong> Installed from Xcode on a Mac with a free Apple ID, re-installed every 7 days
             (<a href="https://github.com/ryanmye/worship-rig/blob/main/native/apple/README.md">steps 7–10</a>).
@@ -424,7 +441,7 @@
             alt="The Import from GarageBand / Logic panel: a list of instruments with their sizes, two of them ticked.">
         </figure>
         <h3>Sounds from GarageBand or Logic</h3>
-        <p class="small muted">In Chrome and the 1.x Mac app; not in the 2.0 Mac app yet.</p>
+        <p class="small muted">In the Mac app and in Chrome; not on the iPad.</p>
         <p>If GarageBand or Logic is installed, <strong>Settings › My Samples › Import from GarageBand / Logic…</strong>
           converts their sampled instruments into your <strong>My Samples</strong> folder, and they show up in the
           instrument picker without a restart (a command-line tool does the same). Those sounds are Apple's and
@@ -452,7 +469,7 @@
         personal use and use by churches, charities and schools, under the
         <a href="https://polyformproject.org/licenses/noncommercial/1.0.0">PolyForm Noncommercial License 1.0.0</a>
         (<a href="https://github.com/ryanmye/worship-rig/blob/main/LICENSE">LICENSE</a>). Commercial use is not
-        allowed. Required Notice: Copyright Ryan Ye (https://github.com/ryanmye). Releases up to 1.1.1 stay under the
+        allowed. Required Notice: Copyright Ryan Ye (https://github.com/ryanmye). The 1.x releases (up to 1.1.2) stay under the
         <a href="https://github.com/ryanmye/worship-rig/blob/main/LICENSE-1.x.md">GNU GPL v3</a>. The sounds and fonts
         keep their own licences:</p>
       <blockquote>Salamander Grand Piano V3 by Alexander Holm, licensed under a Creative Commons Attribution

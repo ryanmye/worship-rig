@@ -1168,7 +1168,8 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   banner and "Editor's notes" are gone (`release-notes.mjs --require-final`); the dry run's summary says whether it
   would accept it.
 - [ ] `docs/site/index.html`: put the measured download / installed sizes in the `download` section (the HTML comment
-  there), check the What's new cards against the final scope, bump `style.css?v=`.
+  there), check the What's new cards against the final scope, check the two Download links name this release's tag
+  (RELPREP: `releases/download/v2.0.0/…`), bump `style.css?v=` if style.css changed.
 
 ### Step 8: tag and release (instructions for Ryan; the cloud does none of this)
 
@@ -1179,13 +1180,11 @@ The ordered list, with the latest / not-latest choice spelled out, is `native/do
    1.1.1 and 1.1.2 lines, `docs/release-notes-1.1.1.md` / `-1.1.2.md` and the 1.1.2 touch code; the site's 1.1.x
    lines are folded into `v2-native` by Lane R and RELPREP, and the workflow part by lane-n10: take v2-native's
    release.yml, which has main's `release: published` path gated to `v1.*`). Push `main`.
-   - `pages.yml` deploys `docs/site/` on that push. Until the 2.0 release exists, the site's "Download for Mac"
-     (`releases/latest/download/Worship-Rig-arm64.dmg`) still gives 1.1.2's Electron arm64 file under a page that
-     says 2.0. So either release first from a tag on the merge commit and push `main` right after, or merge without
-     `docs/site/` and bring it in once the release is up. If 2.0 goes out **not latest** (U9 item 3), "latest" stays
-     1.1.2 and so does that button: then point the site's two "Download for Mac" links at
-     `releases/download/v2.0.0/Worship-Rig-arm64.dmg` in the same push (site-install-skeptic O1; the HTML comment
-     above the first button says which lines).
+   - `pages.yml` deploys `docs/site/` on that push. Since RELPREP the site's two "Download for Mac" buttons point at
+     `releases/download/v2.0.0/Worship-Rig-arm64.dmg` (not `releases/latest/…`), so they serve 2.0 whether or not it
+     is "latest" (site-install-skeptic O1), but they 404 until the v2.0.0 release exists. So release first from a tag
+     on the merge commit and push `main` right after, or merge without `docs/site/` and bring it in once the release
+     is up. Each later 2.x release changes `v2.0.0` in both links (the HTML comment above the first button).
 2. Tag: `git tag -a v2.0.0 -m "Worship Rig 2.0.0" <merge commit> && git push origin v2.0.0`. GitHub reads the
    workflows from the tagged commit, so tag a commit that has lane-n10's release.yml and release-native.yml (an older
    commit's release.yml would build Electron for any `v*` tag). The push runs `release-native` (build, self-test,
