@@ -1,13 +1,16 @@
-> **Draft, not released** (Lane R, 2026-11-27). Ryan publishes it, after his Mac review (U9) and the hands-on list
-> in `native/docs/MAC_CHECK.md` "2.0 release checklist". Everything marked **New layout** is only there with
-> **Settings › Look › Perform view › Try the new layout (preview)** turned on, until that review makes the new layout
-> the default. Things marked *(not yet tried on a real Mac / iPad)* were built and tested in software only. The
-> "Editor's notes" at the end go before publishing.
+> **Draft, not released** (Lane R, 2026-11-27; brought up to date by RELPREP, 2026-12-02, with everything merged on
+> `v2-native` up to edbead5c). Ryan publishes it after his Mac checks (`native/docs/RELEASE-CHECKLIST-2.0.md`).
+> Everything marked **New layout** is only there with **Settings › Look › Perform view › Try the new layout
+> (preview)** turned on, until Ryan makes the new layout the default. Things marked *(not yet tried on a real Mac /
+> iPad)* were built and tested in software only (and, for the Mac app, by its self-test on GitHub's Mac machines).
+> The "Editor's notes" at the end go before publishing.
 
 Worship Rig 2.0 is a new Mac app with its own sound engine, and the first version for the iPad. A song can now have
 up to 16 sounds, song changes are cued and then played with one Go, a scene can bring its own reverb, echo and drone,
-any slider can be put on a MIDI knob, and every song can carry a chord chart. Your 1.x songs, setlists and settings
-come over (see "Bringing your 1.x library over").
+any slider can be put on a MIDI knob, and every song can carry a chord chart with its own history. On the Mac, each
+sound can be played from its own keyboard and sent to its own output, your keyboard's touch can be calibrated the
+way Pianoteq does it, and a phone on the same Wi-Fi can be a remote. Your 1.x songs, setlists and settings come over
+(see "Bringing your 1.x library over").
 
 ### A new sound engine in the Mac and iPad app
 
@@ -16,6 +19,9 @@ screens are the same web pages as before. The new engine was checked against the
 renders: all 112 match within their tolerance, and 110 of them also pass the strictest check. *(Nobody has compared
 the two by ear on a Mac yet.)*
 
+- **MIDI keyboards** connect through macOS's own MIDI (CoreMIDI): the MIDI light, MIDI Learn, Program Change,
+  keyboards plugged in or out while the app runs, and **MIDI clock out** for the click all work in the app.
+  *(Not yet tried on a real Mac / iPad.)*
 - **Song changes stay smooth.** Synth and organ sounds are built away from the engine's timing thread, and the songs
   around the current one in the setlist (Next and Prev at least, as many as fit a memory limit) are built ahead of
   time, so Next and Prev come in at once. A jump to a song further away can take a moment before its sound comes in,
@@ -32,7 +38,8 @@ the two by ear on a Mac yet.)*
 - **Recording** writes the WAV file from the engine itself, into **Music › Worship Rig** on the Mac and **Files › On
   My iPad › Worship Rig › Recordings** on the iPad. *(Not yet tried on a real Mac / iPad.)*
 - The **Chrome version** keeps the browser's engine. It plays the first four sounds of a song (Edit says "Sounds 5–16
-  are silent here"), and the three Sound choices above apply only in the Mac and iPad app.
+  are silent here"), and the three Sound choices above, keyboards per sound and extra outputs apply only in the Mac
+  and iPad app.
 
 ### Up to 16 sounds per song
 
@@ -95,13 +102,85 @@ chart on a song in G plays with the G drone, and its header can say "Key Em". Th
 you set, and the text size goes up and down.
 
 - A song's chart travels with it in exports and backups.
+- **History:** once a song's chart has been changed, its chart view has a **History** button. It lists the versions
+  ("this Mac · 10 minutes ago", or the name of the phone that made the change), shows each one, and has **Undo**,
+  **Redo** and **Restore this version**. Nothing is lost by an Undo: a save after it is added as a new version, and a
+  restore can be undone too. A song keeps its last 20 chart versions. Perform's **Revert** never touches the chart.
+  History travels in backups and library exports, not in single-song exports.
 - **Settings › Look › Perform view › Chord charts** turns the Chart button off on this computer (in the new layout:
   **Settings › Perform layout**).
 - **New layout:** the chart is a tab in the right sidebar, or fills the stage with small faders for each sound
   (**⇥ Sidebar** / **⤢ Stage**, remembered on this device). Text size goes in steps from 50 % to 200 %: tap the
   percentage or ⌘0 for 100 %, **Fit** picks the biggest size whose longest line fits, and pinch or ⌘+ / ⌘− work
-  too. Edit has a Chart button as well.
+  too. Edit has a Chart button as well, and the chart editor has **History…**.
 - Not in 2.0: PDF charts and real notation.
+
+### Two keyboards, one rig (Mac and iPad app)
+
+Each sound can now be played from a keyboard of its own: a piano on your weighted keyboard, a pad on a small one.
+
+- **Settings › Keyboards & MIDI › All inputs**, then in **Edit**, a sound's **Range** (new layout) or **Where it
+  plays** (today's Edit) › **Played from**: pick the **Keyboard** (by name) and, if you like, a MIDI **Channel**.
+  A sound left on **Any keyboard** plays from all of them. Songs remember the choice; a song with everything on Any
+  plays exactly as before.
+- **The sustain pedal.** With one pedal, it holds every note, whichever keyboard played it. With a pedal on each
+  keyboard, each pedal holds its own keyboard's notes. Worship Rig tells them apart by itself: a keyboard counts as
+  having a pedal once it has sent a pedal message since the app started, and is remembered by name until you quit.
+  (So if you move your only pedal from one keyboard to the other mid-service, quit and reopen the app.)
+- **The same note on two keyboards**, on a sound set to Any: it keeps sounding while either keyboard still holds it,
+  by its key or its pedal, and stops when neither does.
+- The on-screen keyboard and the computer keys play **every** sound, so Edit can try out a sound that is set to
+  another keyboard.
+- Unplug a keyboard and the sounds set to it play from any keyboard, with one message saying so; plug it back in and
+  they go back to it. With **Settings › Keyboards & MIDI** on **First**, Rig listens to one keyboard and says so.
+- The Chrome version shows no Played from row and plays every sound from every keyboard.
+
+*(Not yet tried with two real keyboards.)*
+
+### More outputs (Mac app)
+
+With an audio interface that has more than two outputs, each sound, the drone and the click can go to their own
+output pair (Out 3–4, Out 5–6, … up to Out 15–16), for example the pads to their own channel on the desk.
+
+- **Edit** › a sound › **Output**, and **Edit › Drone › Output**; **Settings › Sound › Click output** for the click.
+- **Settings › Sound › Output names** names the pairs of this interface ("Out 3–4: Pads to FOH"). The names stay
+  with the interface on this computer.
+- Each pair has its own reverb and echo, so a pad's tail stays on its outputs. A song change moves the new song's
+  sounds at the change while the old song's tails ring out where they were.
+- With nothing routed, everything plays on 1–2 exactly as loud as before. An interface or output that doesn't have the
+  pair a song asks for plays it on the main outputs, with one message saying so.
+
+*(Not yet tried on a real multi-output interface.)*
+
+### Touch: calibrate your keyboard
+
+**Settings › Keyboards & MIDI › Your keyboards** › a keyboard › **Touch…** opens a new touch editor, modelled on
+Pianoteq's. It replaces 1.x's "Fit to my touch" and its Feel / Softest / Loudest sliders; a curve made in 1.x keeps
+playing exactly as before until you change it.
+
+- **The curve** has up to 12 points you can drag, with Linear, Light, Heavy and Fixed to start from. As you play,
+  "Last note: n → plays m" and bars of your last 200 notes show what the keyboard really sends.
+- **Calibrate…** walks you through five steps (silence, p, mp, f, fff), six notes each, and builds the curve. Notes
+  harder than your fff still get louder.
+- **Pianoteq text:** paste a curve in Pianoteq's `Velocity = [...]` format, or copy yours out for Pianoteq.
+- **Start from a keyboard model:** built-in starting curves for common keyboards (Roland FP-10 and FP-30, Yamaha
+  P-45 and P-515, Kawai ES100, ES110, ES7 and MP11SE, Casio PX-S3000, PX-S5000 and PX-S7000, Arturia KeyLab 88
+  MkII). When a keyboard with a known
+  name connects for the first time, Rig offers its curve once. These are numbers players have shared online, made
+  for Pianoteq: a starting point, *not checked on the real keyboards*.
+- **Dynamics** is now shown in dB and goes up to 60 dB for pianos (past 30 dB it widens downwards only, so the
+  hardest notes stay as loud). A 1.1.2 backup with Range 6× sounds the same.
+- **Shape:** Lighter ↔ Heavier, Squeeze ↔ Spread, **Silent below** (light grazes make no sound) and **Loudest** (caps
+  the top), with Reset shape. While any of them is in use, "Shape is on" shows next to Calibrate….
+- **Key balance:** make single keys louder or softer, the black keys as a group, or let **Even out…** suggest it
+  from one pass over the keyboard.
+- **Saved curves:** keep several curves per keyboard and switch with Use.
+- **Fixed:** one level for every note, for the keyboard (with its value), or for one sound (Edit › a sound ›
+  **Touch** / **Response** › Fixed › **Plays at**), so an organ or a pad stays level while the piano follows your
+  touch.
+- Touch settings stay on this computer in 2.0: they are not in exports or backups.
+
+*(Not yet tried on Ryan's FP-10 or any other real keyboard.)*
 
 ### Your own patch packs and the Song bank
 
@@ -120,7 +199,7 @@ Patch packs and the Song bank work in the Mac and iPad app too: on the Mac the p
 `~/Music/Worship Rig/Samples`, on the iPad in **Files › On My iPad › Worship Rig › Samples**. A pack song that uses
 your own My Samples instruments plays them too.
 
-### My Samples in the Mac and iPad app
+### My Samples and the GarageBand importer
 
 Sample packs you made with Worship Rig 1.x (**Import from GarageBand / Logic…**) or the command line play in the 2.0
 app as they are, with no import: they are read from the same folder, `~/Music/Worship Rig/Samples` on the Mac and
@@ -129,9 +208,67 @@ Add or remove a pack, then press **Settings › Sounds & Samples › Rescan**: t
 restart. **Open folder** shows the folder in Finder (on the iPad, in Files), and the folder gets a short README the
 first time. The sample files never leave your computer and are never copied into the app.
 
-On the Mac, **Settings › My Samples › Import from GarageBand / Logic…** converts GarageBand and Logic instruments
-into that folder, as in 1.x: tick the instruments, Import, and they are in the picker when it finishes. The 2.0 app
-converts with macOS's own audio frameworks (AAC .m4a), so ffmpeg is not needed; the app keeps playing meanwhile.
+On the Mac, **Settings › Sounds & Samples › My Samples › Import from GarageBand / Logic…** converts GarageBand and
+Logic instruments into that folder, as in 1.x: tick the instruments, Import, and they are in the picker when it
+finishes. The 2.0 app converts with macOS's own audio tools (AAC `.m4a`), so ffmpeg is not needed. You can keep
+playing while it converts, and **Stop** leaves nothing half-done behind. *(Not yet tried with real GarageBand
+instruments on a Mac.)*
+
+Instruments whose names are in Japanese, Chinese, Korean, Cyrillic or another non-Latin script now each get a folder
+of their own (in the 2.0 app, the Chrome version and the command line). Before, two such instruments could end up in
+one folder, and importing the second replaced the first. Packs you already have keep working; nothing is renamed.
+
+### My Pads
+
+Your own pad files (one per key) play in the Mac and iPad app too: **Settings › Sounds & Samples › My Pads › Choose
+pad folder…**. On the Mac, the first-launch import of your 1.x library brings your 1.x pad folder with it. On the
+iPad you can pick a folder in Files, iCloud Drive or on a USB drive, and it is still there after a relaunch. If the
+drive is unplugged, Rig says so and plays the synth drone until you plug it back in and press **Rescan**.
+*(Not yet tried on a real Mac / iPad; iCloud Drive files that aren't downloaded yet are untested.)*
+
+### The Mac app
+
+- **Menus:** the **Rig** menu has Panic, Fade Out All, Next / Previous Song, Perform / Edit, Record, Restart Audio,
+  Open My Samples Folder, Rescan My Samples and Import Latest Backup…; **View** and **Help** have the rest of 1.x's
+  items. Each shortcut acts once.
+- **Quitting while recording** asks first, and **Stop Recording and Quit** finishes the file properly. Closing the
+  window quits the app (unless menu-bar mode is on).
+- **The display stays awake** while the app is open, as in 1.x.
+- **Menu-bar mode and Open at login** (**Settings › Mac › Menu bar**): keep Worship Rig in the menu bar, with a
+  panel for the songs, master level, drone, fade, panic and recording; close the window and the sound keeps playing.
+  Open at login starts it in the menu bar.
+- **Global shortcuts** (**Settings › Mac › Menu bar › Global shortcuts**, off until you turn them on): ⌃⌥⌘] and ⌃⌥⌘[
+  for the next and previous song, ⌃⌥⌘P for panic, ⌃⌥⌘= / ⌃⌥⌘- for the master level and ⌃⌥⌘. / ⌃⌥⌘, for the scenes,
+  from any app. macOS asks for no permission. **Test** on each row checks that a shortcut gets through.
+- **Update check** (**Settings › Mac › Updates**, on by default): once a day the app asks GitHub whether a newer 2.x
+  version is out, and **Settings › About** says so, with **Download** and **What's new**. It never downloads or
+  installs anything by itself, and you can switch it off.
+
+*(Not yet tried on a real Mac: built and checked by the app's self-test only.)*
+
+### Phone remote (Mac app, off by default)
+
+**Settings › Mac › Remote** turns on a small web page the Mac serves on your local network. Scan the QR code with a
+phone on the same Wi-Fi, type the 6-digit code, and the phone has **Song ◀ ▶**, **Snapshot ◀ ▶**, **Drone** and
+**PANIC**. Nothing to install, and it works on old phones too. Under Perform Lock a phone can only PANIC (with the
+full remote on, the Mac's screen lock too).
+
+**Full remote (beta)**, a second switch in the same place, gives a phone or a laptop the whole rig: Play, Setlist,
+Chart, Edit and More, with faders, EQ curves and the meters. A paired phone starts at **Control** and asks for more;
+you allow it at the Mac by picking the number the phone shows.
+
+- **Charts & notes** lets a helper edit chord charts and song notes and nothing else. **Full access** is everything.
+  Full access ends after 12 hours unused or 24 hours after you allowed it, and every pairing ends when you quit the
+  app or switch the remote off.
+- A phone with full access can let a helper in too (**Phones can approve**, on by default); the Mac shows who allowed
+  whom, and removing a phone removes what it allowed.
+- A chart change from a phone to the song on the Mac's screen asks "Update it live?" first, so a mis-tap can't change
+  the chart you are reading. Undo is in the chart's History.
+- The full page needs iOS 17.5 or later in Safari (older iPhones get the basic page).
+- The remote is plain HTTP on your local network: anyone on the same Wi-Fi with the right tools could read what it
+  sends. Use it on a network you trust.
+
+*(Not yet tried with real phones; the full remote is a beta.)*
 
 ### The new layout (preview)
 
@@ -196,6 +333,8 @@ songs, and long notes and charts take the most room).
 - Adding songs from a file (a merge) still has to fit in 2 MB.
 - A new or duplicated song past 2 MB is added with the warning; one that would take the library past 2.5 MB is not.
 - Saving a chart, adding a Song bank song and new pack songs still stop at 2 MB.
+- Chart and notes history shares that room: when space runs short, the oldest versions go first, before anything
+  else is refused.
 - If the browser's storage itself is full, the save is refused, the last good save is kept, and you are told.
 
 ### The iPad app
@@ -204,7 +343,16 @@ The iPad app is the same app: the same screens, the same engine and the same lib
 or later and is installed from Xcode with a free Apple ID (there is no App Store version), which means it has to be
 re-installed every 7 days. Your songs stay. The steps are in
 [native/apple/README.md](../native/apple/README.md) (steps 7–10). Recordings and backups show up in **Files › On My
-iPad › Worship Rig**. *(Not yet installed on a real iPad.)*
+iPad › Worship Rig**. A USB MIDI keyboard works through USB-C or the camera adapter. The iPad has no GarageBand
+importer, no menu-bar mode, global shortcuts or update check, and it can't serve the phone remote (the Mac does).
+*(Not yet installed on a real iPad.)*
+
+### Privacy
+
+No accounts and no tracking. Your songs, recordings and sounds stay on your Mac or iPad. The Mac app's only internet
+call is the once-a-day update check with GitHub, which you can switch off, and the phone remote is off by default and
+works only on your local network. **Settings › About › Privacy policy** opens the full policy
+(<https://ryanmye.github.io/worship-rig/privacy.html>).
 
 ### Bringing your 1.x library over
 
@@ -240,10 +388,10 @@ app; your 1.x backups stay where they were, so the import still works. To keep 1
 **Your computer's own settings.** Some settings belong to one computer and one keyboard: each keyboard's touch curve
 and Remember, the dynamic range, the click (level, count-in, output), MIDI clock out, global shortcuts, the update
 check, the MIDI input, audio output and pad folder, menu-bar mode and low-resource. 1.1.0 and older never saved these
-in a backup or an export; **1.1.1 does**.
+in a backup or an export; **1.1.1 and 1.1.2 do**.
 
-- From this Mac's 1.1.1 backups (the first-launch import, or Settings › Import latest backup…), 2.0 takes them over by
-  itself.
+- From this Mac's 1.1.1 or 1.1.2 backups (the first-launch import, or Settings › Import latest backup…), 2.0 takes
+  them over by itself, including your 1.x pad folder if it is on this Mac.
 - From a file (**Settings › Import…**), 2.0 asks first: **"Also use its device settings here"**, ticked when the file
   was saved on this computer. A file opened from File › Import Library Backup… or AirDrop brings the library only. On
   the iPad nothing is taken over by itself.
@@ -253,7 +401,8 @@ in a backup or an export; **1.1.1 does**.
   plugged in or found is skipped, and a line says which. A pad folder chosen in Chrome has to be chosen again.
 - From 1.1.0 or older, set these once more in 2.0. My Samples packs never move with a library: songs keep pointing at
   them, so put the packs back in `~/Music/Worship Rig/Samples/`. 2.0's own per-computer settings (voices, buffer
-  size, voice limit, drone freeze, chord charts, colour-blind colours, Esc always panics) are never taken from a file.
+  size, voice limit, drone freeze, chord charts, colour-blind colours, Esc always panics, output names, the new touch
+  settings) are never taken from a file.
 
 **Safety**
 
@@ -272,8 +421,8 @@ in a backup or an export; **1.1.1 does**.
   aside, and never deletes these copies to make room. **Settings › Library & Backup › Restore previous library…** lists
   every library the browser kept, by date and version, and puts the one you choose back (your current one is kept
   first, so a restore can be undone the same way).
-- **1.1.1** never sets a 2.0 library aside: it says "This library was saved by Worship Rig 2.0 …" and offers a
-  separate 1.x library.
+- **1.1.1** and later never set a 2.0 library aside: they say "This library was saved by Worship Rig 2.0 …" and offer
+  a separate 1.x library.
 - Before going back to 1.x, **Settings › Export library** is still the simplest way to be sure. Keep your last 1.x
   export if you might go back.
 
@@ -283,13 +432,14 @@ The full migration notes, with what was tested how, are in
 ### Install / update
 
 **Which Mac?** The 2.0 Mac app needs an **Apple Silicon Mac (M1 or later)** and **macOS 14.5** or later. On an Intel
-Mac, or on macOS 12 to 14.4, keep using [Worship Rig 1.1.1](https://github.com/ryanmye/worship-rig/releases/tag/v1.1.1).
+Mac, or on macOS 12 to 14.4, keep using [Worship Rig 1.1.2](https://github.com/ryanmye/worship-rig/releases/tag/v1.1.2).
 
 **Which file?** `Worship-Rig-arm64.dmg`. The `.zip` holds the same app; use it if the .dmg won't open.
-<!-- Editor: file names to be settled by the native release build (MAC_CHECK "2.0 release checklist" step 2). -->
+<!-- Editor: add the measured sizes from the release run's summary (MAC_CHECK step 7). -->
 
 **Updating from 1.x:** follow "Bringing your 1.x library over" above, then open the .dmg and drag Worship Rig to
-Applications.
+Applications. **Updating 2.0 later:** the app tells you when a newer 2.x version is out (Settings › About); quit it,
+open the new .dmg and drag it over the old app. Your songs stay.
 
 **First open:** like 1.x, this build is **ad-hoc signed**, not notarized by Apple. On macOS 15 and later, click
 **Done**, then **System Settings › Privacy & Security › Open Anyway**; on macOS 14, right-click the app › **Open**.
@@ -301,83 +451,77 @@ Worship Rig 2.0 has a new licence: the **PolyForm Noncommercial License 1.0.0**
 (https://polyformproject.org/licenses/noncommercial/1.0.0, the `LICENSE` file). For players nothing changes: it is
 still free, and you may use it, change it and share it for any noncommercial purpose, at home, in a church, a
 charity or a school. What it doesn't allow is commercial use, such as selling the app or building it into a paid
-product. The code stays source-available on GitHub. Releases up to 1.1.1 stay under the GNU GPL v3, as before
-(`LICENSE-1.x.md`). The sounds and fonts keep their own licences (`LICENSES.md`).
+product. The code stays source-available on GitHub. The 1.x releases (up to 1.1.2) stay under the GNU GPL v3, as
+before (`LICENSE-1.x.md`). The sounds and fonts keep their own licences (`LICENSES.md`), and the app carries every
+licence text in **Settings › About › Licenses**.
 
 Required Notice: Copyright Ryan Ye (https://github.com/ryanmye)
 
 ### Known gaps
 
-**Not in the Mac and iPad app yet** (they work in the Chrome version; the 1.x Mac app had them):
+**Later, not in 2.0:**
 
-- **My Samples on the iPad**: only the app's own Samples folder is read (not an iCloud Drive or USB folder), and
+- **Windows** comes in a later 2.x release. **Intel Macs and macOS before 14.5** stay on 1.1.2.
+- **A native iPhone app** is on hold; the phone remote above works in Safari on an iPhone.
+- **Optional sound packs** (2.0.x): free CC0 libraries (VSCO 2 Community Edition, Karoryfer, VCSL) as separate
+  downloads you pick, so the app download stays small. Not ready yet.
+- **The iPad's memory budget** and its own Auto voice limit, measured on a real iPad.
+- **PDF charts** and real notation; an Undo button for song notes (their history is kept, but there is no button yet).
+- **Effects steps** that change the engine: tempo values for the echo and a high-pass in its feedback, a velocity
+  range per sound, and one wheel driving several things. Later 2.x: an arpeggiator and Easy Chord, plugin
+  instruments, and following SetFlow (2.1).
+- **Encrypting the phone remote** (it is plain HTTP on your local network in 2.0).
+
+**Things you might notice (fixes planned for 2.0.x):**
+
+- **A mono bass line can drop a note** in a very busy moment: when the voice limit has taken a mono sound's held
+  note, the next legato note plays nothing until you lift and press again. Rare.
+- **Moving an organ drawbar while playing** may delay notes a little (about 60 ms per step on the slow test machine;
+  not yet measured on a Mac).
+- **A My Samples instrument's tone or release** set in one song carries into the next song with the same instrument
+  if that song never set it (1.x does the same).
+- Two copies of Worship Rig at once aren't supported: the second window is muted and read-only.
+- On the iPad, My Samples are read only from the app's own Samples folder (not an iCloud Drive or USB folder), and
   there is no GarageBand importer there (convert on the Mac, then copy the packs over).
-- **My Pads**: a pad folder can't be chosen yet; the drone uses the synth drone.
-- **Menu-bar mode**, **Open at login** and **global shortcuts**.
-- **MIDI clock out** for the click.
-- **Keeping the screen awake**: the 1.x app stopped the display from sleeping while it was open; the 2.0 app doesn't
-  yet, so set the Mac's display sleep to Never for a service.
-- Most of the 1.x **Rig** and **Help** menus: the 2.0 app's menu has **File › Import Library Backup…**, and **Settings
-  › Library & Backup › Import latest backup…** puts the newest backup back. **Settings › Library & Backup › Open
-  backups folder** and the recording toast's **Show** (Mac) open the folders; there are no menu items for them yet.
+- If the newest 1.x backup is damaged, the first-launch import stops safely but doesn't try the next older one. Use
+  File › Import Library Backup… and pick an older `rig-….json`.
 
-**Not yet tried on a real Mac or iPad.** The engine was measured on Ryan's M2 Pro (buffer sizes, the cost per voice)
-and the app starts, loads and plays a note on GitHub's Mac test machines, but nobody has played it yet. Still to be
-checked by hand:
+**Not yet tried on a real Mac or iPad.** The engine was measured on Ryan's M2 Pro (buffer sizes, the cost per voice),
+and the Mac app starts, loads and plays a note in its self-test on GitHub's Mac machines, but nobody has played the
+2.0 app yet. Still to be checked by hand:
 
 - playing with a real MIDI keyboard and pedal in the app, song changes while holding notes, and how 2.0 sounds next
   to 1.x on the same songs;
+- two keyboards with their own pedals, a multi-output audio interface, and the touch editor with real keyboards
+  (Calibrate, the starter curves);
 - the first-launch import of a real 1.x library on a real Mac, and iPad import by AirDrop and Files;
 - recording, audio device changes and sleep / wake in the app;
+- the menus, menu-bar mode, Open at login, global shortcuts (also on non-US keyboard layouts) and the update check;
+- the phone remote with real phones, and that macOS asks for no Local Network permission;
+- the GarageBand importer with real GarageBand and Logic instruments, and My Pads from a USB drive;
 - the iPad install itself, its audio (interruptions, the screen locked, headphones in and out) and its memory limits;
 - WebKit's storage limit with a library near 2 MB;
 - the new layout on a real Mac and iPad: trackpad pinch and ⌘-scroll on the chart, touch on the iPad, the iPad's
   on-screen keyboard;
 - colour-blind colours with colour-blind players, and VoiceOver.
 
-**Waiting for 2.0.x or later:**
-
-- **Optional sound packs** (2.0.x): free CC0 libraries (VSCO 2 Community Edition, Karoryfer, VCSL) as separate
-  downloads you pick, so the app download stays small. Not ready yet.
-- **The iPad's memory budget** and its own Auto voice limit, measured on a real iPad.
-- **PDF charts** and real notation.
-- **Effects steps** that change the engine: tempo values for the echo and a high-pass in its feedback, a velocity
-  range per sound, and one wheel driving several things.
-- After 2.0: an iPhone remote for the Mac, a browser remote for old phones, and Windows.
-- One known gap from the migration: if the newest 1.x backup is damaged, the first-launch import stops safely but
-  doesn't try the next older one. Use File › Import Library Backup… and pick an older `rig-….json`.
-
 ### Editor's notes (delete before publishing)
 
-Found while writing these notes (Lane R, by reading the code on `v2-native` at d35b788; not run on a Mac). They are
-in the release checklist (`native/docs/MAC_CHECK.md` "2.0 release checklist", "Blockers") and decide what the
-"Known gaps" above may say:
+RELPREP (2026-12-02), from `v2-native` at edbead5c. What still decides the wording above
+(`native/docs/RELEASE-CHECKLIST-2.0.md` has the order):
 
-1. **MIDI keyboard input in the Mac / iPad app looks unwired.** WKWebView has no Web MIDI, and the JS
-   `requestMIDIAccess` polyfill over the native `midi` op (ENGINE_CONTRACT §5, WEBKIT_AUDIT item 5) is not in `app/js`.
-   `RigMIDI.listen` connects only the sources a `midi listen` op names, and nothing in `app/js` sends one. If that
-   holds on the Mac, a keyboard plays nothing in the app (and MIDI Learn, Program Change, touch fitting and the MIDI
-   lamp don't work). This has to work before 2.0 ships; it is not a "known gap". Being built on lane-nma (not merged
-   at d35b788): these notes may say MIDI works in the app only once that lane is merged, VERIFIED and played on the
-   Mac (checklist step 4 item 1). MIDI clock out rides on the same work (`setClockSink` sends `config midiClock`, but
-   the port is picked from Web MIDI's outputs), so its "Known gaps" line is re-checked then too.
-2. **Export and file import in the Mac / iPad app.** Export (Settings › Export library, Edit's Export song, the song
-   menu's Export) clicks an `<a download>` on a `blob:` URL; `RigNavigation.swift` answers `.allow` for `blob:` and
-   has no `WKDownload` handling, so nothing may be saved (or WebKit may show the file in the app's window instead:
-   check which). Import from the page (Settings › Import…, the chart's Import file, Choose pad files) uses
-   `<input type=file>`; on macOS WebKit shows no file panel unless the UI delegate implements
-   `runOpenPanelWith`, and `RigNavigationDelegate` doesn't. File › Import Library Backup… (NSOpenPanel) is not
-   affected. On the iPad the file input should work as in Safari. Check all of it on the Mac.
-3. The "Not in the Mac and iPad app yet" list comes from `RigSchemeHandler.swift` (`/api/health` says
-   `userSamples: false, userPatches: false`), the `window.rig` files in `app/js/native-shell` (lane N0: backupNow /
-   latestBackup / onMenu / getInfo only), SHELL.md "Later tasks" and `WorshipRigApp.swift` (one menu item). Screen awake: 1.x
-   `main.js` holds `powerSaveBlocker` 'prevent-display-sleep'; the Swift shell asks for nothing like it (only the
-   self-test calls `beginActivity`). Open at login lives in Settings › Mac, which the app shows only once it has a
-   Mac-only feature (lane N0; menu-bar mode and Open at login are lane N7). Ryan decides whether 2.0 ships with them missing.
-4. Intel Macs and macOS 12–14.4: the 1.1.x update check reads GitHub's latest release, so once 2.0 is "latest" every
-   1.1 user is told about it, including the ones 2.0 can't run for. See the checklist's tier-1 questions.
-5. The 2 MB rule line for charts, the Song bank and packs changes when the CAP task lands (lane-core3f, not merged
-   at d35b788; UI6-build-plan "Queued small tasks"): re-read it then.
-6. The iPad app is landscape-only (`project.yml` Info-iPad: `UISupportedInterfaceOrientations~ipad` landscape left /
-   right, `UIRequiresFullScreen`), so the built portrait layout can't show there. U9 list item 51 asks whether to
-   allow portrait; the "iPad" line in "The new layout" changes with the answer.
+1. **Every "(not yet tried …)" mark** comes off only with the matching MAC_CHECK step 4 / step 5 item ticked:
+   MIDI (1), import (2, 3), recording (6), two keyboards (20), outputs (21), touch (17, 23), menus (19), full remote
+   (19a, 19b), menu bar (22), shortcuts (24), updates (25), privacy (26), My Pads (27), importer (28), drawbars (30),
+   and step 5 for the iPad.
+2. **The organ drawbar line** in Known gaps: if MAC_CHECK item 30 shows no lag you can feel, drop it; if it does,
+   either fix it for 2.0 or keep the line.
+3. **"latest" or not** (U9 item 3): with "latest", every 1.1 install (Intel included) is offered 2.0 and the site's
+   button serves it; without, 1.1 installs and the site's button stay on 1.1.2 (the site's links then need the fixed
+   `v2.0.0` URL, MAC_CHECK step 8). The "Install / update" section reads right either way.
+4. **The new layout**: if MAC_CHECK step 6 makes it the default before the release, the "New layout" marks and the
+   preview section change (the banner says how they read today).
+5. **Sizes**: the release run's summary gives the dmg / zip / installed sizes (the first dry run, 030562e: app 89 MB,
+   zip 77.2 MB, dmg 86.1 MB).
+6. **Full remote "beta"**: it stays labelled beta in the app (`Full remote (beta)`); keep the word here until that
+   label changes.
