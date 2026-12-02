@@ -12,7 +12,8 @@
 namespace rig::samples {
 
 ThreadPool::ThreadPool(unsigned threads) {
-  for (unsigned i = 0; i < (threads ? threads : 1); ++i) threads_.emplace_back([this] { loop(); });
+  for (unsigned i = 0; i < (threads ? threads : 1); ++i) threads_.emplace_back([this] { loop(false); });
+  threads_.emplace_back([this] { loop(true); });  // E2: the switch lane
 }
 
 ThreadPool::~ThreadPool() {
@@ -30,7 +31,7 @@ void ThreadPool::post(int priority, std::function<void()> job) {
     std::lock_guard<std::mutex> l(m_);
     q_.emplace(std::make_pair(priority, -++seq_), std::move(job));
   }
-  cv_.notify_one();
+  cv_.notify_all();  // E2: notify_one could wake only the switch lane, which leaves a priority > 0 job queued
 }
 
 std::size_t ThreadPool::pending() const {
@@ -51,13 +52,15 @@ void lowerThreadPriority() {
 }
 }  // namespace
 
-void ThreadPool::loop() {
-  lowerThreadPriority();
+void ThreadPool::loop(bool switchLane) {
+  if (!switchLane) lowerThreadPriority();  // E2: the switch lane keeps the default priority (BuildWorker lane 0)
   for (;;) {
     std::function<void()> job;
     {
       std::unique_lock<std::mutex> l(m_);
-      cv_.wait(l, [this] { return stop_ || !q_.empty(); });
+      // q_.begin() is the lowest priority: the switch lane takes a job only when that is a switch's (priority <= 0)
+      cv_.wait(l,
+               [this, switchLane] { return stop_ || (!q_.empty() && (!switchLane || q_.begin()->first.first <= 0)); });
       if (stop_) return;
       job = std::move(q_.begin()->second);
       q_.erase(q_.begin());

@@ -72,9 +72,13 @@ const char *rotaryName(int i) {
 /** The catalogue's `default` of `key` for the slot's instrument as a JSON literal ("" = none). The literal keeps
  *  the catalogue's own type (organ `percussion` true, `rotary` "fast"), which CatalogueParam::def (a double) loses. */
 std::string catalogueDefault(const SlotPatch &sp, std::string_view key, bool *isBool) {
-  const std::string_view cat = inst::catalogueJson();
+  // CORE2B N3 (E2): the embedded catalogue is parsed once, not on every read (a whole-catalogue parse per
+  // `slots.<i>.params.*` read on the control thread). Read-only after the thread-safe static init; never freed.
+  static yyjson_doc *const doc = [] {
+    const std::string_view cat = inst::catalogueJson();
+    return yyjson_read(cat.data(), cat.size(), 0);
+  }();
   std::string out;
-  yyjson_doc *doc = yyjson_read(cat.data(), cat.size(), 0);
   yyjson_val *root = doc ? yyjson_doc_get_root(doc) : nullptr;
   std::size_t i, n;
   yyjson_val *e;
@@ -101,7 +105,6 @@ std::string catalogueDefault(const SlotPatch &sp, std::string_view key, bool *is
         }
       break;
     }
-  if (doc) yyjson_doc_free(doc);
   return out;
 }
 

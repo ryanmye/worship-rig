@@ -258,6 +258,12 @@ TEST_SUITE("synth") {
     rig::ensureModulesRegistered();
     const rig::UnitFactory saved = rig::inst::synthExtraFactory();
     REQUIRE(saved != nullptr);  // T15 is linked into rig_core
+    // MACFIX N2 (E2): restored on every way out of this case (a REQUIRE throwing in commitSlot0 included), so a later
+    // case of this process never sees the fake hook
+    struct Restore {
+      rig::UnitFactory f;
+      ~Restore() { rig::inst::registerSynthExtra(f); }
+    } restore{saved};
     rig::inst::registerSynthExtra(nullptr);
     {
       rigtest::OfflineEngine e(44100);

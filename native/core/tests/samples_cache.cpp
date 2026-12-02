@@ -3,9 +3,12 @@
 // unit for f32 and int16 storage, epoch-deferred frees, worker pool delivery, rate change. Decoding is replaced by a
 // fake loader so sizes are exact and the tests are fast.
 #include <atomic>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <map>
 #include <mutex>
+#include <thread>
 
 #include "doctest.h"
 #include "samples/buffer_cache.h"
@@ -421,6 +424,44 @@ TEST_SUITE("samples_cache") {
     CHECK(r.c->referencedBytes() == 0);
     // remembered sizes follow the rate (an estimate stays exact: 48000 / 44100)
     CHECK(r.c->estimateBytes({"/s/q/1.mp3"}).bytes == doctest::Approx(10.0 * kK * 48000 / 44100));
+  }
+
+  TEST_CASE("worker pool (E2, CORE3 builder item 2): a switch job runs while every utility worker is busy") {
+    ThreadPool pool(1);
+    CHECK(pool.threadCount() == 2);  // 1 utility worker + the switch lane
+    std::mutex m;
+    std::condition_variable cv;
+    bool release = false, busy = false, switched = false, preloaded = false;
+    pool.post(2, [&] {  // a re-warm decode holding the only utility worker
+      std::unique_lock<std::mutex> l(m);
+      busy = true;
+      cv.notify_all();
+      cv.wait(l, [&] { return release; });
+    });
+    {
+      std::unique_lock<std::mutex> l(m);
+      REQUIRE(cv.wait_for(l, std::chrono::seconds(10), [&] { return busy; }));
+    }
+    pool.post(1, [&] {  // a preload: utility only, so it waits for the busy worker
+      std::lock_guard<std::mutex> l(m);
+      preloaded = true;
+      cv.notify_all();
+    });
+    pool.post(0, [&] {  // a song switch: the switch lane takes it at once
+      std::lock_guard<std::mutex> l(m);
+      switched = true;
+      cv.notify_all();
+    });
+    {
+      std::unique_lock<std::mutex> l(m);
+      CHECK(cv.wait_for(l, std::chrono::seconds(10), [&] { return switched; }));
+      CHECK_FALSE(preloaded);  // the switch lane never takes a priority > 0 job
+      release = true;
+      cv.notify_all();
+      CHECK(cv.wait_for(l, std::chrono::seconds(10), [&] { return preloaded; }));
+    }
+    for (int i = 0; i < 1000 && pool.pending(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    CHECK(pool.pending() == 0);
   }
 
   TEST_CASE("worker pool: concurrent requests of one key decode once, callbacks run on pump()") {

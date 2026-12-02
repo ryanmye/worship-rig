@@ -3,7 +3,9 @@
 
 namespace rig::inst {
 namespace {
-UnitFactory g_extra = nullptr;  // written only from rig_register_* (process start), read by factories afterwards
+// written from rig_register_* (process start) and, in tests only, by test_synth's override (restored when its case
+// ends: MACFIX N2); read by factories afterwards
+UnitFactory g_extra = nullptr;
 }
 
 bool isSynthExtraId(std::string_view id) {
