@@ -4,7 +4,6 @@
 // workflows' own tag filters and job `if:` expressions with a small evaluator for the subset they use (literals,
 // context paths, !, ==, !=, &&, ||, parentheses, startsWith). Also: asset names vs 1.1's update check, and the
 // release-notes body (tools/release/release-notes.mjs).
-import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -369,17 +368,39 @@ test('release workflows: GITHUB_TOKEN only; --latest only when the latest input 
   const create = w.jobs.release.steps.find((s) => s.name === 'Create the release');
   assert.equal(create.env.LATEST, '${{ inputs.latest }}');
   assert.equal((create.run.match(/--latest(?!=false)/g) || []).length, 1);
-  // n9-skeptic S1: latest ticked → latest; a plain vX.Y.Z → a full release, not latest; anything else → pre-release
-  assert.match(create.run, /if \[ "\$LATEST" = true \]; then kind=\(--prerelease=false --latest\)\n/);
+  // n9-skeptic S1: latest ticked → latest; a plain vX.Y.Z → a full release, not latest; anything else → pre-release.
+  // RELPREP: latest ticked on an -rc / -beta tag → refused (exit 1), in `release` and before the build in `mac`.
+  assert.match(create.run, /elif \[ "\$LATEST" = true \]; then kind=\(--prerelease=false --latest\)\n/);
   assert.match(create.run, /elif \[\[ "\$GITHUB_REF_NAME" =~ \^v\[0-9\]\+\\\.\[0-9\]\+\\\.\[0-9\]\+\$ \]\]; then kind=\(--prerelease=false --latest=false\)\n/);
   assert.match(create.run, /else kind=\(--prerelease\); fi/);
-  // run the workflow's own if/elif/else in bash for a few tags
-  const block = create.run.split('\n').filter((l) => /^\s*(if \[ "\$LATEST"|elif |else kind=)/.test(l)).join('\n');
-  const kindOf = (tag, latest) => execFileSync('bash', ['-c', `${block}\necho "\${kind[*]}"`],
-    { env: { PATH: process.env.PATH, LATEST: String(latest), GITHUB_REF_NAME: tag }, encoding: 'utf8' }).trim();
-  assert.equal(kindOf('v2.0.0', true), '--prerelease=false --latest');
-  for (const t of ['v2.0.0', 'v2.0.1', 'v2.10.3']) assert.equal(kindOf(t, false), '--prerelease=false --latest=false', t);
-  for (const t of ['v2.1.0-rc.1', 'v2.0.0-beta.2', 'v2.0', 'nightly']) assert.equal(kindOf(t, false), '--prerelease', t);
+  // run the workflow's own if … fi chain in bash (every line from `if [ "$LATEST"` to the `fi` that closes it, so a
+  // branch body on its own line is run too, not filtered out)
+  const lines = create.run.split('\n');
+  const from = lines.findIndex((l) => /^\s*if \[ "\$LATEST" = true \]/.test(l));
+  const to = lines.findIndex((l, i) => i > from && /(^|;\s*)fi\s*$/.test(l.trim()));
+  assert.ok(from >= 0 && to > from, 'the kind chain is found');
+  const runBash = (script, env) => spawnSync('bash', ['-c', script],
+    { env: { PATH: process.env.PATH, ...env }, encoding: 'utf8' });
+  const kindOf = (tag, latest) => {
+    const r = runBash(`${lines.slice(from, to + 1).join('\n')}\necho "\${kind[*]}"`,
+      { LATEST: String(latest), GITHUB_REF_NAME: tag });
+    return r.status === 0 ? r.stdout.trim() : `exit ${r.status}: ${r.stdout.trim()}`;
+  };
+  for (const t of ['v2.0.0', 'v2.0.1', 'v2.10.3']) {
+    assert.equal(kindOf(t, true), '--prerelease=false --latest', t);
+    assert.equal(kindOf(t, false), '--prerelease=false --latest=false', t);
+  }
+  for (const t of ['v2.1.0-rc.1', 'v2.0.0-beta.2', 'v2.0', 'nightly']) {
+    assert.equal(kindOf(t, false), '--prerelease', t);
+    assert.match(kindOf(t, true), /^exit 1: ::error title=latest::/, `${t}: latest refused`);
+  }
+  // the same refusal before the 75-minute build: the mac job's guard step, run in bash
+  const guard = w.jobs.mac.steps.find((s) => s.name === 'Latest only on a plain vX.Y.Z tag');
+  assert.ok(guard, 'mac job has the latest guard');
+  assert.equal(guard.if, "${{ inputs.publish && inputs.latest && startsWith(github.ref, 'refs/tags/v2.') }}");
+  const guardOk = (tag) => runBash(guard.run, { GITHUB_REF_NAME: tag }).status === 0;
+  for (const t of ['v2.0.0', 'v2.10.3']) assert.ok(guardOk(t), t);
+  for (const t of ['v2.1.0-rc.1', 'v2.0.0-beta.2']) assert.ok(!guardOk(t), t);
   for (const [n, j] of Object.entries(w.jobs)) {
     if (n === 'release') continue;
     for (const s of j.steps) assert.ok(!/gh release|--latest/.test(s.run || ''), `${n}: ${s.name} touches no release`);

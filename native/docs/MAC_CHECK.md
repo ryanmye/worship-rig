@@ -530,7 +530,8 @@ Prepared on lane-n10 (UNVERIFIED until it runs on GitHub; actionlint + shellchec
     earlier). With `latest` ticked it is the latest release (U9 item 3: "latest" makes every 1.1 install offer 2.0,
     Intel ones included, and the site's Download button, `/releases/latest/download/…`, serves it). Unticked, a plain
     `vX.Y.Z` tag is a **full release that is not latest** (2.x installs are offered it, 1.1 installs and the site's
-    button are not), and an `-rc` / `-beta` tag is a **pre-release** (n9-skeptic S1).
+    button are not), and an `-rc` / `-beta` tag is a **pre-release** (n9-skeptic S1); `latest` on an `-rc` / `-beta`
+    tag is refused, before the build and again in `release` (RELPREP).
 
 **The dry run** (publishes nothing; the orchestrator may start it with Ryan's OK, Ryan otherwise):
 
@@ -1036,8 +1037,8 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     30 s: the same `attemptAt`. Check now twice within a minute: the second answers at once with the same result
     (Swift sends at most one request a minute, 10 an hour).
   - Release candidates (n9-skeptic N7): an rc build reports its final version (v2.0.0-rc.1 builds as 2.0.0), so rc
-    testers are not told when v2.0.0 ships. An `-rc` tag published as a normal release is offered to 2.0.x users
-    as an update.
+    testers are not told when v2.0.0 ships. release-native always publishes an `-rc` tag as a pre-release (it refuses
+    `latest` on one, RELPREP); one turned into a normal release by hand on GitHub would be offered to 2.0.x users.
 - [ ] 26. **Privacy: no Local Network prompt, and the policy link** (lane-privacy; native/docs/RELEASE-LEGAL.md).
   - On macOS 15 or later: Settings › Mac › Remote on, pair a phone, press Next. macOS should **not** show "Allow
     "Worship Rig" to find devices on local networks?" (listening needs no Local Network permission, Apple TN3179).
@@ -1171,29 +1172,33 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
 
 ### Step 8: tag and release (instructions for Ryan; the cloud does none of this)
 
-1. Merge `v2-native` into `main` (main has 1.1.1-only commits: `release.yml`'s `release: published` trigger, the site's
-   1.1.1 line and `docs/release-notes-1.1.1.md`; the site part is already folded into `v2-native` by Lane R, and the
-   workflow part by lane-n10: take v2-native's release.yml, which has main's `release: published` path gated to
-   `v1.*`). Push `main`.
+The ordered list, with the latest / not-latest choice spelled out, is `native/docs/RELEASE-CHECKLIST-2.0.md`
+(RELPREP); the steps below are its detail.
+
+1. Merge `v2-native` into `main` (main has 1.x-only commits: `release.yml`'s `release: published` trigger, the site's
+   1.1.1 and 1.1.2 lines, `docs/release-notes-1.1.1.md` / `-1.1.2.md` and the 1.1.2 touch code; the site's 1.1.x
+   lines are folded into `v2-native` by Lane R and RELPREP, and the workflow part by lane-n10: take v2-native's
+   release.yml, which has main's `release: published` path gated to `v1.*`). Push `main`.
    - `pages.yml` deploys `docs/site/` on that push. Until the 2.0 release exists, the site's "Download for Mac"
-     (`releases/latest/download/Worship-Rig-arm64.dmg`) still gives 1.1.1's Electron arm64 file under a page that
+     (`releases/latest/download/Worship-Rig-arm64.dmg`) still gives 1.1.2's Electron arm64 file under a page that
      says 2.0. So either release first from a tag on the merge commit and push `main` right after, or merge without
-     `docs/site/` and bring it in once the release is up. If 2.0 goes out as a **pre-release** (U9 item 3), "latest"
-     stays 1.1.1 and so does that button: then point the site's two "Download for Mac" links at
-     `releases/download/v2.0.0/Worship-Rig-arm64.dmg` in the same push (site-install-skeptic O1).
+     `docs/site/` and bring it in once the release is up. If 2.0 goes out **not latest** (U9 item 3), "latest" stays
+     1.1.2 and so does that button: then point the site's two "Download for Mac" links at
+     `releases/download/v2.0.0/Worship-Rig-arm64.dmg` in the same push (site-install-skeptic O1; the HTML comment
+     above the first button says which lines).
 2. Tag: `git tag -a v2.0.0 -m "Worship Rig 2.0.0" <merge commit> && git push origin v2.0.0`. GitHub reads the
    workflows from the tagged commit, so tag a commit that has lane-n10's release.yml and release-native.yml (an older
    commit's release.yml would build Electron for any `v*` tag). The push runs `release-native` (build, self-test,
    files on the run; no release) and not `release`. Don't make the 2.0 release in the web UI (Releases › Draft a new
    release): nothing would attach files to it.
 3. When that run is green: Actions › release-native › Run workflow › "Use workflow from" **tag `v2.0.0`**, tick
-   `publish` (and `latest` only if U9 item 3 says "latest"; otherwise it is a pre-release) › Run. Or
+   `publish` (and `latest` only if U9 item 3 says "latest"; otherwise it is a full release, not latest) › Run. Or
    `gh workflow run release-native.yml --ref v2.0.0 -f publish=true [-f latest=true]`. It rebuilds, runs the
    self-test again and then creates the release.
 4. Check the release page: title "Worship Rig v2.0.0", `Worship-Rig-arm64.dmg`, `Worship-Rig-arm64.zip`,
-   `SHA256SUMS` and the starter library, the notes, pre-release or latest as decided.
+   `SHA256SUMS` and the starter library, the notes, and "Latest" on it or not, as decided (never "Pre-release").
 5. Download `Worship-Rig-arm64.dmg` from the site's button on a clean account and do the first open.
-6. On a Mac with 1.1.1 (only once the release is "latest"): Settings › About says 2.0.0 is available and Download
+6. On a Mac with 1.1.2 (only once the release is "latest"): Settings › About says 2.0.0 is available and Download
    opens the arm64 `.dmg`.
 7. Tell the dashboard; revoke the away-week token if it is still live (AWAY_WEEK_PLAN §0).
 

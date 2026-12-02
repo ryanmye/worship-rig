@@ -11,9 +11,11 @@ name: release-native
 #   branch, main, and this file is on v2-native until the 2.0 merge)
 # - Actions → release-native → Run      → the same, on the branch or tag picked in "Use workflow from" (the dry run;
 #   once this file is on main).
-# - Run on a v2.* tag with publish ticked → also create the GitHub release (tier 1: Ryan only). It is a pre-release
-#   unless "latest" is ticked too: GitHub's /releases/latest skips pre-releases, so 1.1's update check (update-check.js)
-#   offers 2.0 to every 1.1 install, Intel ones included, only once a release is "latest" (U9 item 3).
+# - Run on a v2.* tag with publish ticked → also create the GitHub release (tier 1: Ryan only). Its kind (n9-skeptic S1,
+#   RELPREP): "latest" ticked → the latest release, which 1.1's update check (update-check.js, /releases/latest) then
+#   offers to every 1.1 install, Intel ones included (U9 item 3), and which the site's /releases/latest/download/…
+#   button serves; a plain vX.Y.Z not ticked → a full release that is not latest (2.x installs are offered it, N9;
+#   1.1 installs and the site's button are not); an -rc / -beta tag → a pre-release, and "latest" on it is refused.
 # A release can only come from workflow_dispatch AND publish == true AND a refs/tags/v2.* ref AND a green `mac` job.
 # A push (tag or branch) or a branch run never publishes. Publishing a 2.x release from the web UI attaches nothing (this workflow
 # has no `release` trigger, and release.yml ignores non-v1 tags): tag, then dispatch with publish (MAC_CHECK step 8).
@@ -39,7 +41,7 @@ on:
         type: boolean
         default: false
       latest:
-        description: 'With publish: mark it the latest release (1.1 installs and the site then offer it). Off: a full release, not latest (an -rc/-beta tag: pre-release)'
+        description: 'With publish: mark it the latest release (1.1 installs and the site then offer it). Off: a full release, not latest. An -rc/-beta tag is always a pre-release (latest refused)'
         type: boolean
         default: false
 
@@ -68,6 +70,16 @@ jobs:
       - name: Publish request on a non-v2 ref
         if: ${{ inputs.publish && !startsWith(github.ref, 'refs/tags/v2.') }}
         run: echo "::warning title=publish ignored::$GITHUB_REF is not a v2.* tag, so nothing will be published"
+
+      # RELPREP: refuse "latest" on an -rc / -beta tag before the build, not 75 minutes later in `release` (which checks
+      # it again); a plain vX.Y.Z is the only kind that may become GitHub's latest release
+      - name: Latest only on a plain vX.Y.Z tag
+        if: ${{ inputs.publish && inputs.latest && startsWith(github.ref, 'refs/tags/v2.') }}
+        run: |
+          if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error title=latest::$GITHUB_REF_NAME is a pre-release tag; only a plain vX.Y.Z can be latest"
+            exit 1
+          fi
 
       - name: Install xcodegen and ninja (cmake is on the image)
         run: |
@@ -346,8 +358,13 @@ jobs:
                  docs/starter/worship-rig-starter-library.json)
           # n9-skeptic S1: a plain vX.Y.Z is a full release even when not "latest", so N9's check (it skips
           # pre-releases) offers it to 2.x installs while GitHub's latest, which 1.1.x checks and the site's
-          # download button read, stays where it was; -rc / -beta tags stay pre-releases
-          if [ "$LATEST" = true ]; then kind=(--prerelease=false --latest)
+          # download button read, stays where it was; -rc / -beta tags stay pre-releases. RELPREP: "latest" on an
+          # -rc / -beta tag is refused: it would offer a test build to every 1.1 install and serve it from the site,
+          # and an rc reports its final version (n9-skeptic N7), so its testers would never hear of the real release
+          if [ "$LATEST" = true ] && ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error title=latest::$GITHUB_REF_NAME is a pre-release tag; only a plain vX.Y.Z can be latest"
+            exit 1
+          elif [ "$LATEST" = true ]; then kind=(--prerelease=false --latest)
           elif [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then kind=(--prerelease=false --latest=false)
           else kind=(--prerelease); fi
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
