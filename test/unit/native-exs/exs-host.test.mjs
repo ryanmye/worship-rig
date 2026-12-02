@@ -9,18 +9,12 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { buildLibrary } from '../exs/fake-library.mjs';
 import { createImporterCore, sha1Hex } from '../../../tools/exs/core.mjs';
 import { createGarageBandImporter, pageWorker, keyMaker } from '../../../app/js/native-exs/gb-importer.js';
-import { fakeSwiftBridge, nativeNodeAdapter } from './fake-native.mjs';
-import { libraryRootsFor } from './scope-mirror.mjs';
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const EXS = new Set(['core', 'posix-path', 'parser', 'layout', 'mapping', 'buffer-shim', 'sha1']
-  .map((n) => `${n}.mjs`));
+import { nativeNodeAdapter } from './fake-native.mjs';
+import { startExsServer, openImporterPage } from './page-harness.mjs';
 
 let chromium = null;
 let why = 'Playwright Chromium not installed';
@@ -30,29 +24,12 @@ try {
   /* skipped */
 }
 let L;
-let server;
-let base;
+let S;
 let browser = null;
-const served = [];
 
 before(async () => {
   L = buildLibrary();
-  server = http.createServer((req, res) => {
-    const u = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-    let file = null;
-    if (u === '/exs-host.html') file = path.join(ROOT, 'app/exs-host.html');
-    else if (/^\/js\/native-exs\/[a-z-]+\.js$/.test(u)) file = path.join(ROOT, 'app', u);
-    else if (u.startsWith('/exs/') && EXS.has(u.slice(5))) file = path.join(ROOT, 'tools/exs', u.slice(5));
-    served.push([u, file && fs.existsSync(file) ? 200 : 404]);
-    if (!file || !fs.existsSync(file)) {
-      res.writeHead(404);
-      return res.end();
-    }
-    res.writeHead(200, { 'content-type': u.endsWith('.html') ? 'text/html; charset=utf-8' : 'text/javascript' });
-    return res.end(fs.readFileSync(file));
-  });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  base = `http://127.0.0.1:${server.address().port}`;
+  S = await startExsServer();
   if (chromium) {
     try {
       browser = await chromium.launch({ headless: true });
@@ -64,55 +41,11 @@ before(async () => {
 
 after(async () => {
   await browser?.close();
-  server?.close();
+  S?.close();
   L?.cleanup();
 });
 
-/**
- * The importer page with its fake Swift. @param {{ms?: number, home: string}} o
- * @returns {Promise<{page, bridge, snaps: object[], errors: string[], request: Function, settle: Function}>}
- */
-async function openPage(o) {
-  const scope = { readRoots: libraryRootsFor(L.lib, '/nonexistent'), home: o.home,
-    cache: path.join(L.T, 'caches', 'idx.json'), repoRoot: path.join(L.T, 'Resources') };
-  fs.mkdirSync(path.dirname(scope.cache), { recursive: true });
-  fs.mkdirSync(path.join(scope.repoRoot, 'app'), { recursive: true });
-  const snaps = [];
-  let readyFn;
-  const ready = new Promise((r) => {
-    readyFn = r;
-  });
-  const config = { env: { home: '/nonexistent', pid: 4242, cpus: 4, repoRoot: scope.repoRoot }, roots: scope.readRoots,
-    out: scope.home, allowedOut: [scope.home], cache: scope.cache, jobs: 2 };
-  const bridge = fakeSwiftBridge(scope, { config, ms: o.ms || 0, onReady: () => readyFn(true),
-    onProgress: (s) => snaps.push(s) });
-  const page = await browser.newPage();
-  const errors = [];
-  page.on('console', (m) => {
-    if (m.type() === 'error') errors.push(m.text());
-  });
-  page.on('pageerror', (e) => errors.push(String(e)));
-  await page.exposeFunction('__fakeSwift', async (json) => JSON.stringify(await bridge.handle(JSON.parse(json))));
-  await page.addInitScript(() => {
-    window.webkit = { messageHandlers: { rigExs: {
-      postMessage: (b) => window.__fakeSwift(JSON.stringify(b)).then((s) => JSON.parse(s)),
-    } } };
-  });
-  await page.goto(`${base}/exs-host.html`);
-  await Promise.race([ready, new Promise((_, no) => setTimeout(() => no(new Error('no ready within 10 s')), 10000))]);
-  const request = async (m, a) => JSON.parse(await page.evaluate(([mm, aa]) => window.__rigExs.request(mm, aa),
-    [m, a || {}]));
-  const settle = async (ms = 20000) => {
-    const t0 = Date.now();
-    for (;;) {
-      const s = await request('garageBandStatus');
-      if (s.state !== 'importing' && !s.busy) return s;
-      if (Date.now() - t0 > ms) throw new Error(`still ${s.state} after ${ms} ms`);
-      await new Promise((r) => setTimeout(r, 30));
-    }
-  };
-  return { page, bridge, snaps, errors, request, settle };
-}
+const openPage = (o) => openImporterPage(browser, S.base, { lib: L.lib, T: L.T, ...o });
 
 test('the importer page over a fake Swift: scan = the port in Node; import; scope; no errors', { timeout: 90000 },
   async (t) => {
@@ -168,7 +101,7 @@ test('the importer page over a fake Swift: scan = the port in Node; import; scop
     ]));
     assert.deepEqual(hostile.map((r) => r.e), ['ESCOPE', 'ESCOPE', 'ESCOPE']);
     assert.deepEqual(P.errors, []);
-    assert.deepEqual(served.filter(([, st]) => st >= 400), []);
+    assert.deepEqual(S.served.filter(([, st]) => st >= 400), []);
     await P.page.close();
   });
 

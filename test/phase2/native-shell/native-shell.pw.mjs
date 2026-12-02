@@ -16,6 +16,10 @@
 // Lane N8: Settings › Mac › Menu bar › Global shortcuts over the real 60-hotkeys.js and a fake RigHotkeys swap: Mac
 // symbols for platform 'macos' (n0-skeptic O2), a taken row, a press from Swift stepping the setlist, Test, the
 // pause while recording, off.
+// Lane N6b: Settings › My Samples › Import from GarageBand / Logic over the real 80-importer.js and the REAL importer
+// page (app/exs-host.html in a second page, over test/unit/native-exs's fake Swift bridge on a synthetic library),
+// Node relaying between the two as RigImporter does: scan, Import, per-instrument progress, the automatic Rescan
+// (rig.rescanUserSamples), the packs on disk.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -24,6 +28,8 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
 import { ROOT, documentStartScript } from '../../unit/native-shell/fake-shell.mjs';
+import { buildLibrary } from '../../unit/exs/fake-library.mjs';
+import { startExsServer, openImporterPage } from '../../unit/native-exs/page-harness.mjs';
 
 const APP = path.join(ROOT, 'app');
 const require = createRequire(import.meta.url);
@@ -238,7 +244,7 @@ const N0_FLAGS = { menuOwnsShortcuts: false, keepsAwake: false };
  * A page of the real app. `platform`: the native shell's ('macos' | 'ipados'), or null for plain Chrome. `flags`: the
  * shell's menuOwnsShortcuts / keepsAwake (the N0 tests keep both false; the shipped Mac app has both true, lane N5).
  */
-async function openApp({ platform = 'macos', info = {}, flags = N0_FLAGS, strip = [] } = {}) {
+async function openApp({ platform = 'macos', info = {}, flags = N0_FLAGS, strip = [], setup = null } = {}) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await pinTheme(context, 'classic');
   await context.grantPermissions([...MIDI_PERMISSIONS], { origin });
@@ -259,6 +265,7 @@ async function openApp({ platform = 'macos', info = {}, flags = N0_FLAGS, strip 
     // a shell without some members (lane N7: one without the menu-bar ones, as before N7)
     if (strip.length) await context.addInitScript((names) => { for (const n of names) delete window.rig[n]; }, strip);
   }
+  if (setup) await setup(context); // lane N6b: bindings that must exist before the page
   const page = await context.newPage();
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(`${m.text()} @ ${m.location()?.url || '?'}`);
@@ -1307,3 +1314,87 @@ test('N5: the shipped Mac flags (menuOwnsShortcuts, keepsAwake): the menu owns �
     await a.context.close();
   }
 });
+
+test('lane N6b: Settings › My Samples › Import from GarageBand / Logic through the shell and the real importer page',
+  { timeout: 240000 }, async (t) => {
+    const L = buildLibrary();
+    const S = await startExsServer();
+    const home = path.join(L.T, 'home', 'Samples');
+    let imp = null; // the importer page, made on the first call (as RigImporter makes its hidden web view)
+    let a = null;
+    const relay = async (body) => {
+      // RigImporter.handle: garageBandStatus / Cancel without a page answer at once; the rest go to the page
+      if (!imp && body.m === 'garageBandStatus') return { state: 'idle', items: [], busy: null, noPage: true };
+      if (!imp && body.m === 'garageBandCancel') return { ok: false };
+      if (!imp) {
+        imp = await openImporterPage(browser, S.base, { lib: L.lib, T: L.T, home, ms: 5,
+          onProgress: (snap) => a?.page.evaluate((j) => window.__rigShell.garageBandProgress(j), JSON.stringify(snap))
+            .catch(() => {}) });
+      }
+      const args = body.m === 'garageBandImport' ? { keys: body.keys } : body.m === 'garageBandScan'
+        ? { reindex: body.reindex === true } : {};
+      return imp.request(body.m, args);
+    };
+    try {
+      a = await openApp({ platform: 'macos', info: { userSamplesDir: home, userSampleRoots: [home] },
+        setup: async (context) => {
+          await context.exposeFunction('__gbRelay', async (json) => JSON.stringify(await relay(JSON.parse(json))));
+          await context.addInitScript(() => {
+            const h = window.webkit.messageHandlers.rigShell;
+            const post = h.postMessage;
+            h.postMessage = (b) => (/^garageBand/.test(b.m) ? (window.__shell.calls.push(b.m),
+            window.__gbRelay(JSON.stringify(b)).then((s) => JSON.parse(s))) : post(b));
+          });
+        } });
+      await t.test('the members are the shell\'s; Settings shows the button, nothing scans before it is pressed',
+        async () => {
+          const has = await a.ev(() => ['garageBandScan', 'garageBandImport', 'garageBandCancel', 'garageBandStatus',
+            'onGarageBandProgress'].filter((m) => typeof window.rig[m] === 'function'));
+          assert.equal(has.length, 5, String(has));
+          await openSettings(a);
+          await cat(a, 'samples');
+          const open = a.page.locator('[data-testid="gb-open"]');
+          await open.scrollIntoViewIfNeeded();
+          assert.equal(await open.textContent(), 'Import from GarageBand / Logic…');
+          assert.equal(imp, null, 'no importer page until asked');
+        });
+      await t.test('Import…: the list from the importer page (native m4a converter), tick, Import, progress, done',
+        async () => {
+          await a.page.click('[data-testid="gb-open"]');
+          await a.until(() => !!document.querySelector('[data-testid="gb-list"]'), undefined, 30000);
+          // no ffmpeg in the native app: the dialog says so (settings-import.js GB_NO_FFMPEG, unchanged)
+          assert.equal(await a.page.locator('[data-testid="gb-encoder"]').count(), 1);
+          await a.page.click('[data-testid="gb-pick-test-grand-piano"]');
+          await a.page.click('[data-testid="gb-pick-test-strings-ensemble"]');
+          await a.page.click('[data-testid="gb-import"]');
+          await a.until(() => /2 instruments are in My Samples now/.test(document
+            .querySelector('[data-testid="gb-progress-summary"]')?.textContent || ''), undefined, 60000);
+          const states = await a.ev(() => [...document.querySelectorAll('[data-testid="gb-progress"] .st-gb-prow')]
+            .map((r) => r.dataset.state));
+          assert.deepEqual(states, ['done', 'done']);
+          for (const id of ['test-grand-piano', 'test-strings-ensemble']) {
+            const m = JSON.parse(fs.readFileSync(path.join(home, id, 'manifest.json'), 'utf8'));
+            assert.equal(m.instruments[0].ext, 'm4a');
+          }
+        });
+      await t.test('step 5: the automatic Rescan goes through the shell (rig.rescanUserSamples), once', async () => {
+        await a.until(() => window.__shell.rescans >= 1);
+        await a.until(() => /instrument picker under/.test(document.querySelector('[data-testid="gb-rescan-state"]')
+          ?.textContent || ''));
+        await a.page.waitForTimeout(400);
+        assert.equal(await a.ev(() => window.__shell.rescans), 1);
+        const calls = (await a.ev(() => window.__shell.calls)).filter((m) => /^garageBand/.test(m));
+        assert.ok(calls.includes('garageBandScan') && calls.includes('garageBandImport'), String(calls));
+      });
+      await t.test('zero console errors in both pages, no HTTP >= 400', async () => {
+        assert.deepEqual(a.errors, []);
+        assert.deepEqual(imp.errors, []);
+        assert.deepEqual(S.served.filter(([, st]) => st >= 400), []);
+      });
+    } finally {
+      await imp?.page.close();
+      await a?.context.close();
+      S.close();
+      L.cleanup();
+    }
+  });
