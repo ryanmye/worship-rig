@@ -444,11 +444,12 @@ test('review B S7: the request banner says the scope asked for', () => {
     '2 devices ask for charts & notes');
 });
 
-test('METER: the engine\'s onTick reaches remote-host as its pulse (native); no onTick, no pulse (Chrome / Electron)',
+test('METER: the engine\'s _addTickListener reaches remote-host as its pulse (native); without it, no pulse '
+  + '(Chrome / Electron)',
   async () => {
     const offs = [];
     const cbs = [];
-    const engine = { onTick: (cb) => (cbs.push(cb), () => offs.push(cb)) };
+    const engine = { _addTickListener: (cb) => (cbs.push(cb), () => offs.push(cb)) };
     const s = setup({ engine });
     await s.rm.ready;
     s.push(ON);

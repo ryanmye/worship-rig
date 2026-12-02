@@ -475,7 +475,8 @@ export class BridgeEngine extends EventTarget {
     // METER: after the tick is applied, so a listener reads this tick's meters. Ticks reach the page by
     // evaluateJavaScript, which a hidden window does not throttle (its page timers are throttled)
     if (this._tickCbs && this._tickCbs.size) {
-      for (const cb of this._tickCbs) cb(); // each entry catches its own throw (onTick); a removed one is skipped
+      // each entry catches its own throw (_addTickListener); one removed meanwhile is skipped
+      for (const cb of this._tickCbs) cb();
     }
   }
 
@@ -486,8 +487,8 @@ export class BridgeEngine extends EventTarget {
    * @param {() => void} cb
    * @returns {() => void} unsubscribe
    */
-  onTick(cb) {
-    if (typeof cb !== 'function') throw new TypeError('onTick: cb must be a function');
+  _addTickListener(cb) {
+    if (typeof cb !== 'function') throw new TypeError('_addTickListener: cb must be a function');
     if (!this._tickCbs) this._tickCbs = new Set();
     const set = this._tickCbs;
     let warned = false;

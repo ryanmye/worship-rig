@@ -14809,10 +14809,12 @@ about one meter frame a second instead of 15.
   activity for the app's whole life. `evaluateJavaScript` deliveries are not throttled: the same run's commands into
   the hidden page took p95 2.2 ms.
 - **Change:** the core's `tick` events reach the page by `evaluateJavaScript`, so they now also pace the feed.
-  - `BridgeEngine.onTick(cb) → off` calls `cb()` after each tick is applied, so the listener reads that tick's
-    meters. It allocates nothing per tick and does nothing without a listener. A listener that throws is logged and
-    the others still run.
-  - `remote-mac.js` passes it to `createRemoteHost` as `o.pulse`, when the engine has `onTick` (native only).
+  - `BridgeEngine._addTickListener(cb) → off` calls `cb()` after each tick is applied, so the listener reads that
+    tick's meters. It is an underscore helper like `_readPeak`, not part of the engine contract (`engine-api.json`
+    is unchanged; surface.test allows only underscore extras). It allocates nothing per tick and does nothing
+    without a listener. A listener that throws is logged once and the others still run.
+  - `remote-mac.js` passes it to `createRemoteHost` as `o.pulse` when the engine has `_addTickListener` (native
+    only).
   - remote-host takes the pulse only while the subs union is non-empty, and gives it back on an empty union and on
     `dispose`.
   - The timer and the pulse share one gate: a frame goes out when the last one is at least
@@ -14822,7 +14824,7 @@ about one meter frame a second instead of 15.
     (idle, the core clamps the bridge's 4 Hz to 8 Hz; the first remote read puts it back to 30).
   - A wall clock that steps back counts as due (meter-skeptic S1), so a clock change never stalls the feed.
 - **Unchanged:**
-  - Chrome and Electron: no `onTick`, so the timer alone paces the feed.
+  - Chrome and Electron: no `_addTickListener`, so the timer alone paces the feed.
   - Low-resource sends nothing.
   - No phone subscribed: no pulse and no timer.
   - The wire format, the C++ server and the patch and ctl feeds. The ctl feed (100 ms) and Mac-side patches (50 ms)
@@ -14832,8 +14834,8 @@ about one meter frame a second instead of 15.
     closer than 56 ms. Without the pulse it gives ≤ 8 (the bug). Visible plus pulse does not double the rate. The
     pulse is taken once and released. Low-resource sends nothing, and a broken pulse source is survived. The two
     pacing tests fail with the pulse disabled.
-  - `remote-mac.test.mjs`: the pulse is wired to `engine.onTick`, or is absent.
-  - `engine-bridge/meters.test.mjs`: `onTick` order, off and throw isolation.
+  - `remote-mac.test.mjs`: the pulse is wired to `engine._addTickListener`, or is absent.
+  - `engine-bridge/meters.test.mjs`: `_addTickListener` order, off and throw isolation.
   - Self-test `remote-v2-meters`: the remote-v2 fake phone (control tier, levels only) subscribes to `out` and slot
     0. Its `m` frames are counted over 2 s shown and 2 s ordered out; it needs ≥ 8/s shown and ≥ 5/s ordered out
     (margins for a slow runner, meter-skeptic S2).

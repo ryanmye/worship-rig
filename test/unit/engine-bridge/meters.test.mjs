@@ -145,7 +145,8 @@ test('tick fields feed the sync getters: wheels, pedal, blockers, stats, runtime
   assert.equal(s.slotLevelTaps, 0, 'fields the app reads exist even when native omits them');
 });
 
-test('METER: onTick calls back after each tick is applied (the listener reads that tick); off stops it; a throwing '
+test('METER: _addTickListener calls back after each tick is applied (the listener reads that tick); off stops it; '
+  + 'a throwing '
   + 'listener does not stop the others', async () => {
   const r = await started();
   const seen = [];
@@ -153,10 +154,10 @@ test('METER: onTick calls back after each tick is applied (the listener reads th
   let warns = 0;
   console.warn = () => warns++;
   try {
-    const offBad = r.engine.onTick(() => {
+    const offBad = r.engine._addTickListener(() => {
       throw new Error('boom');
     });
-    const off = r.engine.onTick(() => seen.push(peakL(r).v));
+    const off = r.engine._addTickListener(() => seen.push(peakL(r).v));
     tick(r, { out: [0.5, 0] });
     tick(r, { out: [0.25, 0] });
     assert.deepEqual(seen, [0.5, 0.25]);
@@ -168,8 +169,8 @@ test('METER: onTick calls back after each tick is applied (the listener reads th
     // the same function twice is two listeners, each with its own off
     let n = 0;
     const f = () => n++;
-    const a = r.engine.onTick(f);
-    r.engine.onTick(f);
+    const a = r.engine._addTickListener(f);
+    r.engine._addTickListener(f);
     tick(r, { out: [0, 0] });
     assert.equal(n, 2);
     a();
@@ -178,5 +179,5 @@ test('METER: onTick calls back after each tick is applied (the listener reads th
   } finally {
     console.warn = warn;
   }
-  assert.throws(() => r.engine.onTick(null), TypeError);
+  assert.throws(() => r.engine._addTickListener(null), TypeError);
 });

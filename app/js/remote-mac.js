@@ -268,7 +268,8 @@ export function startRemoteMac(o) {
         onEdited,
         macVersion: o.macVersion,
         // METER: the native core's ticks pace the meter feed while the window is hidden (page timers are throttled)
-        pulse: o.engine && typeof o.engine.onTick === 'function' ? (cb) => o.engine.onTick(cb) : undefined,
+        pulse: o.engine && typeof o.engine._addTickListener === 'function'
+          ? (cb) => o.engine._addTickListener(cb) : undefined,
       });
       const q = queue;
       queue = [];
