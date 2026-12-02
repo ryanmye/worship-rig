@@ -12,6 +12,7 @@ import { h, setText } from '../components/util.js';
 import { openOverlay } from '../components/overlay.js';
 import { markDialog } from '../_fallback-components.js';
 import { keepClearOfPanic } from './import.js';
+import { historyTarget } from '../../store.js';
 
 /** S4: a name only the Mac's own versions show as. */
 const MAC_NAME_RE = /^(?:this|the|my)?\s*mac$/i;
@@ -64,6 +65,16 @@ export const hasHistory = (song) => {
   const hst = historyOf(song);
   return !!hst && hst.list.length > 1;
 };
+
+/**
+ * Re-review R2-N5: can Undo / Redo step anywhere? They follow where a version came from (review S6, `historyTarget`),
+ * not the list's order, so the buttons ask the same rule: by position, Redo was enabled with nothing made from the
+ * version shown, and a press only toasted "Nothing later to go forward to."
+ * @param {object|null} song
+ * @param {'undo'|'redo'} op
+ * @returns {boolean}
+ */
+export const canStep = (song, op) => !!historyTarget(song, 'chart', op);
 
 /**
  * Open the History dialog for one song.
@@ -127,8 +138,8 @@ export function openChartHistory(ctx, songId, o = {}) {
     const n = hst ? hst.list.length : 0;
     const pos = hst ? hst.pos : -1;
     const lock = locked();
-    undoBtn.disabled = lock || !hst || pos <= 0;
-    redoBtn.disabled = lock || !hst || pos >= n - 1;
+    undoBtn.disabled = lock || !hst || !canStep(s, 'undo');
+    redoBtn.disabled = lock || !hst || !canStep(s, 'redo');
     setText(state, !hst ? 'No versions yet: they start with the next change.'
       : lock ? 'Perform lock is on: unlock to change the chart.'
         : `Showing version ${pos + 1} of ${n}.`);
