@@ -1039,8 +1039,14 @@ function playingSetup(o = {}) {
       return c;
     },
   });
+  // NITS R2-N2: the Mac's chart view shows settings.currentSongId, which counts as on screen too. The cases here
+  // write `id` as a song not on screen, so the Mac's current song starts as another one (the last), and play() moves
+  // it, as the real controller does
+  const ids = Object.keys(r.store.get().songs);
+  r.store.set('settings.currentSongId', ids[ids.length - 1]);
   r.play = (id) => {
     playingId = id;
+    r.store.set('settings.currentSongId', id);
     ref.status?.({ audio: 'running', songId: id });
     ref.c.dispatchEvent(new Event('statechange'));
   };

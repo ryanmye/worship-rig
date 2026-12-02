@@ -130,3 +130,28 @@ test('NITS R2-N3: a whole song over the limit goes without its chart history, th
   assert.equal(rest[0][0], 'songs.s1.chartHistory');
   for (const x of parts) assert.ok(utf8Bytes(JSON.stringify(x)) <= PATCH_MAX_BYTES);
 });
+
+test('NITS R2-N2: during a load the Mac\'s screen already shows the new song (settings.currentSongId) while the old '
+  + 'one still plays: a chart write to the new song without `live` is asked about (need-confirm)', async () => {
+  const store = createStore({ storage: memoryStorage(), requestIdle: null, warn: () => {}, autoFlush: false,
+    debounceMs: 0 });
+  const [oldId, newId, otherId] = store.get().songOrder;
+  const controller = new EventTarget();
+  controller.songState = (id) => ({ id, state: id === oldId ? 'playing' : 'ready' }); // appliedId: still the old one
+  const host = createRemoteHost({ store, controller, now: () => 1_000_000, publish: () => {}, reply: () => {},
+    tierOf: () => 'charts', timers: { setTimeout: () => 0, clearTimeout: () => {} } });
+  store.set('settings.currentSongId', newId); // the load started: the chart view shows the new song
+  const from = { device: 'd3', tier: 'charts', name: 'Guest', session: 3 };
+  const c = (text) => ({ text, format: 'chordpro' });
+  let a = await host.receive(from, { t: 'op', id: 'a1', op: 'setChart', args: [newId, c('[G]New')] });
+  assert.equal(a.error, 'need-confirm', 'before: written unasked (only the playing song counted)');
+  assert.deepEqual(a.ret, { needConfirm: true, songId: newId });
+  assert.equal(store.getSong(newId).chart, undefined);
+  a = await host.receive(from, { t: 'op', id: 'a2', op: 'setChart', args: [oldId, c('[G]Old')] });
+  assert.equal(a.error, 'need-confirm', 'the playing one still asks');
+  a = await host.receive(from, { t: 'op', id: 'a3', op: 'setChart', args: [otherId, c('[G]Other')] });
+  assert.equal(a.ok, true, 'a song on no screen needs nothing');
+  a = await host.receive(from, { t: 'op', id: 'a4', op: 'setChart', args: [newId, c('[G]New')], live: true });
+  assert.equal(a.ok, true);
+  assert.equal(store.getSong(newId).chart.text, '[G]New');
+});

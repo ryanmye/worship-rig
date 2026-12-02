@@ -529,7 +529,10 @@ export function createRemoteHost(o) {
 
   // ---- D56: a chart write to the song the Mac shows needs the page's "Update it live?" (`live: true`)
   /** The song the Mac shows now (Perform's: the one playing, whose chart is on screen). D52's rule, kept. */
-  const showing = (songId) => safe(() => controller.songState(songId), null)?.state === 'playing';
+  // re-review R2-N2: or the song the Mac's chart view shows (settings.currentSongId): during a load it is already the
+  // new song while songState still says the old one plays, so a page whose ctl hadn't said "loading" wrote it unasked
+  const showing = (songId) => safe(() => controller.songState(songId), null)?.state === 'playing'
+    || songId === store.get().settings.currentSongId;
   /**
    * D56: the song a chart write from a remote is for (setChart, `set songs.<id>.chart`, chartHistory), or null for
    * every other op (notes included: never asked about).
