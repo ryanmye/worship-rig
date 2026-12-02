@@ -12,10 +12,15 @@ the phone is not dropped). Don't widen the per-socket cap. Gates (macOS): Apple 
 - [x] Sanitizers job 143800220202 of the same run (ASan+UBSan preset): same case, only phase 2 (:4633 seq 5, :4635
       3 == 4), eof false, no ASan/UBSan report anywhere in the log. Run 46977835695 (4c5acfc1): still running
 - [x] Release build in build-rel (Apple clang, ccache); case passes idle, 0.33 s per phase (incl. 300 ms sleep)
-- [x] Reproduced locally under load (old test): `taskpolicy -b` + 20 `yes` loops, 1 of 10 failed (phase 1 6003 ms)
+- [x] Reproduced locally under load (old test): `taskpolicy -b` test + 20 `yes` loops, 1 of 10 failed (phase 1
+      6003 ms). With the load the coordinator asked for (16 `nice yes`, test at `taskpolicy -b`, .probe/load.sh):
+      old test 13 of 15 FAIL (8x :4627 seq 3, 11x :4633 seq 5, 11x :4635 count, 3x :4634 w.eof = the phase-2
+      cascade drop, 1x fixture setup :329); 12 `taskpolicy -b` bg-only `yes` loops: old test 20/20 pass
 - [x] Fix (test only): `Ws::waitForProgress` (stall 5 s, cap 50 s), each pair parked into one turn (holdServer),
       ping before each pair (wsIdleMs), phase 2 only after phase 1 drained, all 4 patches checked whole + in order
-- [ ] x20 under load with the new test (.probe/load-new2.txt)
+- [x] New test under the same 16 `nice yes` load: 12 of 12 PASS (phases 47 ms .. 17.1 s, 9 phases > 5 s) before
+      the session restart killed the loop (.probe/load-new-fg16.txt). An earlier run under 40 `yes` (two of my loops
+      by mistake, plus the other session) failed in fixture setup (pairing / welcome 3 s), not in this case
 - [ ] Failing-first still holds: new test against the pre-K2CI server (7888b072^ remote_server.cpp) must fail
 - [ ] Gates x3 configs, x20 Release loop, fixtures
 
@@ -45,4 +50,4 @@ case per socket is ~1.5 MB queued (pre-K2CI ~1 MB). That is above Ryan's default
 the K2CI skeptic / orchestrator, not changed here.
 
 ## Next
-Check the load loop, failing-first, then gates.
+Failing-first against the pre-K2CI server, then gates (C++: .probe/gate.sh, results in .probe/gates-*.txt).
