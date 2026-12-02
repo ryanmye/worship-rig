@@ -35,6 +35,21 @@ TEST_SUITE("bridge") {
     CHECK(contains(r, "frobnicate"));
   }
 
+  TEST_CASE("test-only ops (__throw, __webPolyphony) are unknown without RIG_FLAG_TEST_API") {
+    // mono-skeptic: the MONO harness hook is compiled into every build; only the test flag makes it reachable (the
+    // apps create the engine without it), and it is not in engine-api.json
+    OfflineEngine plain(48000.0, 0);
+    plain.hello();
+    for (const char *op : {"__webPolyphony", "__throw"}) {
+      const std::string r = plain.call(std::string(R"({"v":1,"id":5,"op":")") + op + "\"}");
+      INFO(r);
+      CHECK(contains(r, "\"code\":\"unknown-op\""));
+    }
+    OfflineEngine test;  // RIG_FLAG_TEST_API
+    test.hello();
+    CHECK(contains(test.call(R"({"v":1,"id":6,"op":"__webPolyphony"})"), "\"ok\":true"));
+  }
+
   TEST_CASE("without an id, errors surface as a warn event") {
     OfflineEngine eng;
     eng.hello();

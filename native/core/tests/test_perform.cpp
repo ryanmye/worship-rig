@@ -576,4 +576,38 @@ TEST_SUITE("perform") {
     CHECK(level(45, 1.0, 1.35) < 0.05 * held);  // the 16th poly key stole it (the rest: 16 voices leaking)
     CHECK(level(43, 1.5, 1.9) > 0.3 * held);    // struck, as 1.x
   }
+
+  TEST_CASE("MONO (mono-skeptic): a pedal-held mono note the cap stole strikes when its key is pressed again") {
+    // audio.js _monoOn: pedalHold always switches (also to the same key); _monoSwitch strikes because the stolen voice
+    // is no longer 'held'. Native: LegatoTo(45 -> 45) kLegatoOrStrike, holdsVoice(45) false -> NoteOn(45). Golden
+    // check of the same sequence (organ, synth-extra and synth.js, web caps): docs/reviews/mono-skeptic.md.
+    Eng e(true);
+    REQUIRE(rigtest::contains(e.call(R"({"v":1,"op":"__webPolyphony","id":9})"), "\"ok\":true"));
+    REQUIRE(e.use(patch({slot("synth", "sub-bass", 0.25, R"("lowNote":0,"highNote":127,"mono":"lowest")")})));
+    e.on(45, 0.1, 100);
+    e.pedal(true, 0.3);
+    e.off(45, 0.4);  // the pedal holds the line (pedalHold): the voice stays Held
+    e.set("slots.0.mono", R"("off")");
+    for (int i = 0; i < 16; ++i) e.on(60 + i, 0.5 + 0.03 * i, 70);  // the 16th steals 45
+    e.until(1.1);
+    e.set("slots.0.mono", R"("lowest")");
+    e.on(45, 1.4, 110);
+    e.until(1.9);
+    auto level = [&](int note, double a, double b) {
+      const double hz = 440 * std::pow(2.0, (note - 69) / 12.0);
+      const auto i0 = static_cast<std::size_t>(a * kSR), i1 = static_cast<std::size_t>(b * kSR);
+      const double w = 2 * M_PI * hz / kSR, cw = 2 * std::cos(w);
+      double s1 = 0, s2 = 0;
+      for (std::size_t i = i0; i < i1; ++i) {
+        const double s0 = e.L[i] + cw * s1 - s2;
+        s2 = s1;
+        s1 = s0;
+      }
+      return std::sqrt(s1 * s1 + s2 * s2 - cw * s1 * s2) / static_cast<double>(i1 - i0);
+    };
+    const double held = level(45, 0.2, 0.35);
+    CHECK(held > 0.01);
+    CHECK(level(45, 1.0, 1.35) < 0.05 * held);  // stolen under the pedal
+    CHECK(level(45, 1.5, 1.9) > 0.3 * held);    // struck again (before the fix: a legato of a Killed voice, silent)
+  }
 }
