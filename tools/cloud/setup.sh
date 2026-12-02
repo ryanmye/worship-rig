@@ -3,7 +3,8 @@
 # Idempotent. Run from the repo root: bash tools/cloud/setup.sh
 #
 # What it does:
-#   1. Installs the toolchain the gates use: g++ 13, clang++-20 (stand-in for Apple clang 21), cmake, ninja, lld.
+#   1. Installs the toolchain the gates use: g++ 13, clang++-20 (stand-in for Apple clang 21), cmake, ninja, lld,
+#      ccache (RESUMABLE "Gate scope") and iproute2 (`ip`, for the N-6 link-local alias).
 #   2. npm ci (Playwright is a devDependency; never run `playwright install`).
 #   3. Builds a PLAYWRIGHT_BROWSERS_PATH mapping: the pinned Playwright wants Chromium build N (browsers.json);
 #      the container ships another build under /opt/pw-browsers. The mapping dir fakes build N with symlinks to the
@@ -14,7 +15,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 need=()
-for p in g++-13 clang-20 cmake ninja-build lld; do dpkg -s "$p" >/dev/null 2>&1 || need+=("$p"); done
+for p in g++-13 clang-20 cmake ninja-build lld ccache iproute2; do dpkg -s "$p" >/dev/null 2>&1 || need+=("$p"); done
 if [ ${#need[@]} -gt 0 ]; then
   echo "setup: apt-get install ${need[*]}"
   apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${need[@]}"
