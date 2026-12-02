@@ -103,6 +103,14 @@ jobs:
           else
             brew install ninja
           fi
+      # N-6: the link-local accept side of hostkit-remote-reserve2 binds a server to 169.254.77.2 and skips without
+      # that address (canBind). lo holds no 169.254 address on the runner: add it (only when absent, so a real failure
+      # of `ip addr add` still fails the job). Linux only; macOS skips that case as before.
+      - name: Link-local alias for the hostkit reserve test (169.254.77.2 on lo)
+        if: runner.os == 'Linux'
+        run: |
+          if [ -z "$(ip -4 -o addr show dev lo to 169.254.77.2/32)" ]; then sudo ip addr add 169.254.77.2/32 dev lo; fi
+          ip -4 addr show dev lo
       - name: Configure (release)
         run: cmake --preset release
         working-directory: native/core
@@ -129,6 +137,13 @@ jobs:
           path: native/golden/out
       - name: Install ninja
         run: sudo apt-get update && sudo apt-get install -y ninja-build
+      # N-6: the link-local accept side of hostkit-remote-reserve2 binds a server to 169.254.77.2 and skips without
+      # that address (canBind). lo holds no 169.254 address on the runner: add it (only when absent, so a real failure
+      # of `ip addr add` still fails the job).
+      - name: Link-local alias for the hostkit reserve test (169.254.77.2 on lo)
+        run: |
+          if [ -z "$(ip -4 -o addr show dev lo to 169.254.77.2/32)" ]; then sudo ip addr add 169.254.77.2/32 dev lo; fi
+          ip -4 addr show dev lo
       - name: ASan + UBSan
         run: |
           cmake --preset asan
