@@ -180,6 +180,29 @@ The full remote stays off by default; none of these is reachable with it off.
 - [ ] **Plugin hosting (Sunday Keys gap).** Host Audio Unit v2/v3 instruments on the Mac and AUv3 on the iPad as a slot
       type (VST3 on Windows later). Biggest of the three: the native core mixes them with its own voices. **L, cloud +
       Ryan hands-on**
+- [ ] **Ideas from Sunday Keys (Ryan, 2026-12-02: "put them in 2.x as backlog ideas").** These come from a read-only
+      look at Sunday Keys 2.6.0 on the Mac mini. They are ideas and design only: no Sunday Sounds audio, presets or
+      assets are copied or committed (their terms forbid making libraries or instruments from their products). Before
+      building any of them, check what 2.0 already has (drone D26, Easy Transpose, MIDI Learn, A-list "Song scenes").
+      Sizes are guesses.
+      - **Tonic-style key drone.** Build it from one long looped drone per sound (Sunday Keys uses 55–69 s, recorded in
+        one key) on 12 key pads, pitch-shifted at most ±6 semitones. Add Brightness and Shimmer knobs, 12–24 s
+        attack/release, velocity choosing the timbre, and a **Patch Lock** that saves the drone settings into each song.
+        Compare with our drone (D26). **M, cloud**
+      - **Up to 5 snapshots per song with timed transitions** (beats, bars or seconds). This extends the A-list "Song
+        scenes" row and the SetFlow section → snapshot idea. **M, cloud**
+      - **Layer ranges drawn on the keyboard.** Show each slot's key range as a coloured bar over an on-screen keyboard,
+        and set a range by playing its lowest and highest notes. **S–M, cloud**
+      - **Per-slot chain:** a MIDI-effect slot (arpeggiator / Easy Chord / octave, see the row above), 3 audio-effect
+        slots, and one **Live Control** knob per slot mapped to a chosen parameter. **M, cloud**
+      - **Play In / Hear In:** separate transposes per song, one for the key you play in and one for the key the band
+        hears. Check against Easy Transpose first. **S, cloud**
+      - **MIDI learn on nearly every control, plus a MIDI monitor view** for checking hardware on stage. **S–M, cloud +
+        Ryan hands-on**
+      - **Output buses by instrument type** (pads, keys, bass…), for the multiple-outputs row above. **folds into that
+        row**
+      - **Effects gap checklist** from their list: shimmer reverbs and several halls, rotary speaker, cabinet and mic
+        modelling. Compare with our fx presets, and the v1 cut of true shimmer / choir. **M, cloud**
 - [ ] More 2.x items: Ryan is still thinking. Add them here as they come.
 
 ## A. Features Ryan asked for or floated, not yet built — ALL v1.1+ (Ryan 2026-09-30: "don't make the app too complex"; nothing in A gates v1)
