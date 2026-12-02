@@ -15,7 +15,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
+import { MIDI_PERMISSIONS, waitRigReady, pinTheme, showTheme, settleTransitions } from '../../integration/lib.mjs';
 import { v6Tests } from './v6.tests.mjs';
 
 const require = createRequire(import.meta.url);
@@ -382,9 +382,9 @@ try {
     const ids = await ev(() => import('/js/shared/themes.js').then((m) => m.pickableThemes().map((t) => t.id)));
     assert.ok(ids.length >= 8, `themes: ${ids}`);
     const low = [];
+    const stored = await ev(() => window.__rig.store.get().settings.theme ?? null);
     for (const id of ids) {
-      await ev((t) => window.__rig.theme.apply(t), id);
-      await page.waitForTimeout(300);
+      await showTheme(page, id); // E2: settled (as the two tests below), not apply + 300 ms
       const r = await ev(() => {
         const rgb = (c) => {
           const m = c.match(/rgba?\(([^)]+)\)/);
@@ -423,6 +423,7 @@ try {
       });
       for (const [sel, v] of Object.entries(r)) if (v < 4.5) low.push(`${id} ${sel} ${v}`);
     }
+    await ev((t) => window.__rig.store.set('settings.theme', t), stored); // the stored theme as before
     await ev(() => window.__rig.theme.apply('classic'));
     assert.deepEqual(low, []);
     const small = await ev(() => [...document.querySelectorAll('#perform-chart button')].filter((b) => b.offsetParent)
@@ -469,27 +470,31 @@ try {
         }));
       });
       const ids = await ev(() => import('/js/shared/themes.js').then((m) => m.pickableThemes().map((t) => t.id)));
+      const stored = await ev(() => window.__rig.store.get().settings.theme ?? null);
       assert.equal(await page.getAttribute('[data-testid="chart-toggle"]', 'aria-pressed'), 'true');
       const low = [];
       try {
         for (const id of ids) {
-          await ev((t) => window.__rig.theme.apply(t), id);
+          // E2: through settings.theme, and every read after the 80 ms colour transitions end (was apply + 250 ms:
+          // under load a read caught a colour mid-way, 'ember pressed 1.56')
+          await showTheme(page, id);
           await page.mouse.move(2, 2);
-          await page.waitForTimeout(250);
+          await settleTransitions(page);
           const pressed = await ratio();
           await page.hover('[data-testid="chart-toggle"]');
-          await page.waitForTimeout(250);
+          await settleTransitions(page);
           const hover = await ratio();
           await page.click('[data-testid="chart-toggle"]'); // closed: idle (and still under the mouse)
           await until(() => document.getElementById('perform-chart').hidden);
           await page.mouse.move(2, 2);
-          await page.waitForTimeout(250);
+          await settleTransitions(page);
           const idle = await ratio();
           await page.click('[data-testid="chart-toggle"]');
           await until(() => !document.getElementById('perform-chart').hidden);
           for (const [k, v] of Object.entries({ idle, pressed, hover })) if (v < 4.5) low.push(`${id} ${k} ${v}`);
         }
       } finally {
+        await ev((t) => window.__rig.store.set('settings.theme', t), stored); // the stored theme as before
         await ev(() => window.__rig.theme.apply('classic'));
         await ev(() => document.activeElement?.blur?.());
       }

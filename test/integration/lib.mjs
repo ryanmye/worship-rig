@@ -165,6 +165,58 @@ export async function waitMidiSettled(page, timeout = 20000) {
 }
 
 /**
+ * E2 (chart contrast flake): wait until no CSS transition is running (buttons fade their colours over 80 ms,
+ * styles.css `.btn`). Transitions advance on rendered frames, so under load a fixed wait could read a colour still
+ * on its way from the old theme over the new background (seen: 1.34 : 1, 1.56 : 1). Bounded; resolves the count of
+ * transitions that were still running when the bound ran out (0 = settled).
+ * @param {import('playwright').Page} page
+ * @param {number} [timeout]
+ * @returns {Promise<number>}
+ */
+export async function settleTransitions(page, timeout = 5000) {
+  return page.evaluate(async (ms) => {
+    const frame = () => new Promise((res) => requestAnimationFrame(() => res()));
+    await frame();
+    await frame();
+    const end = Date.now() + ms;
+    const running = () => document.getAnimations().filter((a) => a.constructor.name === 'CSSTransition'
+      && a.playState !== 'finished' && a.playState !== 'idle');
+    while (running().length && Date.now() < end) {
+      await Promise.race([Promise.all(running().map((a) => a.finished.catch(() => null))),
+        new Promise((res) => setTimeout(res, Math.max(0, end - Date.now())))]);
+    }
+    return running().length;
+  }, timeout);
+}
+
+/**
+ * E2 (chart contrast flake): show theme `id` the way the app does, through `settings.theme` (a later store write
+ * re-applies the stored theme, so `__rig.theme.apply` alone could be undone between the switch and a read), wait
+ * for the switch to land (`__rig.theme.pending`, `current === id`) and for the colour transitions to end.
+ * @param {import('playwright').Page} page
+ * @param {string} id a pickable theme id
+ * @returns {Promise<void>}
+ */
+export async function showTheme(page, id) {
+  const shown = await page.evaluate(async (tid) => {
+    const { store, theme } = window.__rig;
+    store.set('settings.theme', tid);
+    const end = Date.now() + 15000;
+    for (;;) {
+      // main.js sets `current` when a switch starts and `pending` resolves when it shows: let the store's
+      // subscriber run, then wait for the switch it started
+      await new Promise((res) => setTimeout(res, 0));
+      await theme.pending;
+      if (theme.current === tid || Date.now() > end) return theme.current;
+      await new Promise((res) => setTimeout(res, 50));
+    }
+  }, id);
+  if (shown !== id) throw new Error(`theme ${id} did not land (showing ${shown})`);
+  const left = await settleTransitions(page);
+  if (left) throw new Error(`theme ${id}: ${left} CSS transition(s) still running after 5 s`);
+}
+
+/**
  * Real app/ exposed through a throw-away directory: every entry of app/ is a symlink to the real one, only
  * index.html is a copy with one extra `<script type="module" src="./__it/probe.js">` after the app's own
  * bootstrap. The CSP (script-src 'self') allows it because the probe is served from the same origin.

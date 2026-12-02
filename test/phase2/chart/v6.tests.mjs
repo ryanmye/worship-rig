@@ -16,7 +16,9 @@ import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
-import { MIDI_PERMISSIONS, waitRigReady, waitMidiSettled, pinTheme } from '../../integration/lib.mjs';
+import {
+  MIDI_PERMISSIONS, waitRigReady, waitMidiSettled, pinTheme, showTheme, settleTransitions,
+} from '../../integration/lib.mjs';
 import { polish1ChartTests } from './polish1.tests.mjs';
 
 const PREFS = 'worship-rig.chart';
@@ -659,13 +661,16 @@ export async function v6Tests(x) {
         await ev(() => window.__rig.views.chart.setPlacement('stage'));
         await until(() => !!document.querySelector('[data-testid="v6-chart-stage"]'));
         const was = await ev(() => window.__rig.theme.current);
+        const stored = await ev(() => window.__rig.store.get().settings.theme ?? null);
         const ids = await ev(() => import('/js/shared/themes.js').then((m) => m.pickableThemes().map((t) => t.id)));
         assert.ok(ids.length >= 8, `themes: ${ids}`);
         const low = [];
         for (const id of ids) {
-          await ev((t) => window.__rig.theme.apply(t), id);
-          await page.waitForTimeout(250);
+          // E2: through settings.theme, then the switch and its 80 ms colour transitions settled (was apply + 250 ms:
+          // under load a read caught a colour mid-way, 'sanctuary-day .v6-ts-n 1.34')
+          await showTheme(page, id);
           await ev(() => window.__rig.views.chart.panel.reset());
+          await settleTransitions(page);
           const r = await ev(() => {
             const rgb = (c) => {
               const m = c.match(/rgba?\(([^)]+)\)/);
@@ -709,8 +714,9 @@ export async function v6Tests(x) {
           for (const [sel, v] of Object.entries(r)) if (v < 4.5) low.push(`${id} ${sel} ${v}`);
           assert.ok(Object.keys(r).length >= 9, JSON.stringify(r));
         }
+        await ev((t) => window.__rig.store.set('settings.theme', t), stored); // the stored theme as before
         await ev((t) => window.__rig.theme.apply(t), was);
-        await page.waitForTimeout(250);
+        await settleTransitions(page);
         assert.deepEqual(low, []);
       });
 
@@ -1053,6 +1059,7 @@ async function v6PurityBoot(browser, base, q = '?ui6=1') {
     if (!(await waitMidiSettled(page))) throw new Error('controller.midiReady() did not settle');
     await page.waitForTimeout(1500);
     const r = await page.evaluate(() => {
+      const MIDI_LISTS = '[data-testid="setting-midi-clock"] > option, select.st-midi-input > option';
       const shape = (el) => {
         const tid = el.getAttribute('data-testid');
         const id = el.id.replace(/-[a-z0-9]{6}$/, '-*').replace(/\d+/g, '#');
@@ -1062,9 +1069,13 @@ async function v6PurityBoot(browser, base, q = '?ui6=1') {
         ael: window.__probe.ael,
         intervals: window.__probe.intervals,
         store: window.__storeListeners ? window.__storeListeners.size : null,
-        dom: [...document.body.querySelectorAll('*')].filter((e) => !e.closest('#toasts > *')).map(shape).join('\n'),
+        // E2: the MIDI port lists (clock out, input) are left out: they depend on the box's ports and, before E2, on
+        // whether MIDI answered before Settings was built (as ui-v6's purityBoot)
+        dom: [...document.body.querySelectorAll('*')].filter((e) => !e.closest('#toasts > *') && !e.closest(MIDI_LISTS))
+          .map(shape).join('\n'),
         // C-SHIP: the same without the Chart module's tab and rail icon (charts on, before the chart is used)
         domNoChart: [...document.body.querySelectorAll('*')].filter((e) => !e.closest('#toasts > *')
+          && !e.closest(MIDI_LISTS)
           && !e.closest('[data-testid="v6-sb-tab-chart"], [data-testid="v6-rb-chart"]')).map(shape).join('\n'),
         // (the Settings row is there either way; a [hidden] one, the v6 Edit's Chart button while off, is left out)
         chartEls: [...document.querySelectorAll('[data-testid*="chart"], [class*="v6-ch-"], .v6-chstage, '

@@ -2324,6 +2324,9 @@ export function mountSettings(el, ctx) {
   renderPadInfo();
   populateOutputs(S().outputDeviceId, false);
   populateMidi();
+  // E2 (ui-v6 purity race): filled at build time like the MIDI input list. Before, it filled only on a midi 'devices'
+  // event after this view subscribed (or on open), so a Settings built after MIDI answered kept an empty select
+  populateClock();
   showCategory(readLastCat());
   syncV6();
 

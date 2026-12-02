@@ -136,7 +136,10 @@ async function purityBoot(base, q = '') {
             + '[data-testid="setting-row-cvd"], ' // U-CVD (D32): the third intended Settings row
             + '[data-testid="setting-row-chart-view"], [data-testid="chart-toggle"], '
             // TOUCH (D43; touch-skeptic F2, as in ui-v6): each keyboard's hidden Touch editor changed on purpose
-            + '[data-testid="settings-keyboards"] .st-kb-edit'))
+            + '[data-testid="settings-keyboards"] .st-kb-edit, '
+            // E2: the MIDI port lists (clock out, input) depend on the box's ports and, on a base before E2, on
+            // whether MIDI answered before Settings was built (the clock list then stayed empty): not compared
+            + '[data-testid="setting-midi-clock"] > option, select.st-midi-input > option'))
           .map(shape).join('\n'),
         chart: [...document.querySelectorAll('[data-testid="chart-toggle"], [class*="chv-"], #perform-chart')]
           .map((e) => e.dataset.testid || e.id || e.className),
