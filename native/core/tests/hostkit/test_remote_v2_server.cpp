@@ -206,11 +206,12 @@ struct Ws {
   }
   /**
    * K2CI-FIX: waitFor whose deadline is progress, not wall time: it waits while bytes keep coming, and gives up ("")
-   * at EOF, after `stallMs` with none, or after `capMs` in all (under the server's 60 s wsIdleMs for two calls). For
-   * a reader on a deliberately small socket, whose drain rate is the box's: GitHub's 2-CPU Linux runner took over
-   * 5 s for 786 KB (CI 46975025616), the Mac mini under load 6 s, an idle Mac 30 ms.
+   * at EOF, after `stallMs` with none, or after `capMs` in all (keep it under the server's 60 s wsIdleMs since the
+   * socket last sent). For a reader on a deliberately small socket, whose drain rate is the box's: GitHub's 2-CPU
+   * Linux runner took over 5 s for 786 KB (CI 46975025616), the Mac mini starved (background QoS beside 20 busy
+   * loops) up to 20 s, an idle Mac 30 ms.
    */
-  std::string waitForProgress(const std::string &needle, int stallMs = 5000, int capMs = 25000) {
+  std::string waitForProgress(const std::string &needle, int stallMs = 5000, int capMs = 50000) {
     const std::int64_t end = msNow() + capMs;
     std::int64_t movedAt = msNow();
     std::size_t seen = got;
@@ -4640,8 +4641,8 @@ TEST_SUITE("hostkit-remote-switchon-a") {
       return "{\"t\":\"patch\",\"seq\":" + std::to_string(seq) + R"(,"by":"mac","cause":null,"set":[["songs.s.chart",")"
              + std::string(kb * 1024, 'a' + static_cast<char>(seq)) + "\"]],\"del\":[]}";
     };
-    const int trig = authedV1(f.port(), "127.0.0.1", f.token());  // K2CI-FIX: parks the server (holdServer)
-    REQUIRE(trig >= 0);
+    Ws trig(f.port(), f.token());  // K2CI-FIX: a v1 socket that parks the server (holdServer)
+    REQUIRE(!trig.waitFor("\"ready\"", 20000).empty());
     Ws w(f.port(), f.token());
     liveDevice(f, w);
     int small = 16 * 1024;
@@ -4652,7 +4653,9 @@ TEST_SUITE("hostkit-remote-switchon-a") {
     // 5 s of wall time: GitHub's runner drained 786 KB in more than 5.3 s (seq 3 late, w never dropped), and a
     // phase 2 started on an undrained queue drops w by the per-socket bound, not by the rule under test
     const auto pair = [&](int a, std::size_t kb) {
-      holdServer(f, trig);
+      w.send(R"({"t":"ping"})");  // wsIdleMs counts from here: the wait below may take up to 50 s
+      REQUIRE(!w.waitFor("\"pong\"", 20000).empty());
+      holdServer(f, trig.fd);
       for (int k = a; k < a + 2; ++k) {
         sent.push_back(patch(k, kb));
         REQUIRE(f.server.publishV2(sent.back()));
@@ -4681,7 +4684,6 @@ TEST_SUITE("hostkit-remote-switchon-a") {
       INFO("patch " << k << ": " << patches[k].size() << " B, sent " << sent[k].size() << " B");
       CHECK((patches[k] == sent[k]));
     }
-    close(trig);
   }
 
   TEST_CASE("K2CI: a phone that missed R2-N3's pieces (400 + 200 KB) gets them in its catch-up on a socket that "
