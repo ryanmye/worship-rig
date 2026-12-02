@@ -425,7 +425,7 @@ in a backup or an export; **1.1.1 and 1.1.2 do**.
   every library the browser kept, by date and version, and puts the one you choose back (your current one is kept
   first, so a restore can be undone the same way).
 - **1.1.1** and later never set a 2.0 library aside: they say "This library was saved by Worship Rig 2.0 …" and offer
-  a separate 1.x library.
+  a separate 1.x library. Changes made there stay out of your 2.0 library; 2.0's Restore previous library… lists it.
 - Before going back to 1.x, **Settings › Export library** is still the simplest way to be sure. Keep your last 1.x
   export if you might go back.
 
