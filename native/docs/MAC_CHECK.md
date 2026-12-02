@@ -1116,6 +1116,9 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     5. the **screen locked** (⌃⌘Q). The trusted remote works through the lock (D49), and the meters should too.
        Unlock before saying.
   - Same in **menu-bar mode** (Settings › Mac › Menu bar) with the main window closed and the popover shut.
+    Expect the **slot strips to read 0 there, by design**: closing the window in menu-bar mode switches low-resource
+    mode on, and that stops the per-slot levels (`bridge-engine.js` low-resource path; meter-skeptic-2 N4). That
+    isn't a METER failure. Judge this state by the **output meter** only.
   - All smooth is a pass. If one state stops or goes jerky, note which; that's the lane METER fix to revisit
     (a RigBus timer instead of the core's ticks).
 

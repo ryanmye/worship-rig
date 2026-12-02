@@ -136,6 +136,11 @@ The full remote stays off by default; none of these is reachable with it off.
 - [ ] **CI, TSan:** no hostkit ctest runs under TSan (the `-R` list in native-core.yml matches none of the 33), yet
       `remote_server.cpp` has a poll thread plus atomics and mutexes. Measure `ctest -R hostkit` under the tsan preset
       (time on 2 CPUs, reports) before adding it (n6-skeptic K-3).
+- [ ] **METER nits (meter-skeptic-2, verdict MERGE):** N1 a test with uneven tick spacing to pin the 10 ms
+      `METER_SLACK_MS` (setting it to 0 passes every test today); N2 track the pulse subscription so a source that
+      returns no unsubscribe isn't re-subscribed on each `subs` notice (unreachable today); N3 make `remote-v2-meters`
+      also check that the page really was hidden or throttled; N5 `performance.now()` for the meter gate instead of
+      `Date.now`. **S, cloud**
 - [ ] **Snapshot size, S-A:** `snapshotMax` (4 MB UTF-8) against library caps in UTF-16 characters: a library with
       more than ~1.3 M CJK characters (charts and chart history together) can't be mirrored, and the phones then
       never load, silently. Unlikely (~270–400 all-Chinese charts with a full history budget), not impossible.
