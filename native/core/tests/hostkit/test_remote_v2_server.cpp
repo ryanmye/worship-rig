@@ -4605,7 +4605,9 @@ TEST_SUITE("hostkit-remote-switchon-a") {
     REQUIRE(f.server.publishV2(patch(2, 400)));
     REQUIRE(f.server.publishV2(patch(3, 200)));
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    CHECK(!w.waitFor("\"seq\":3", 5000).empty());  // before: dropped (EOF), the device reconnects and catches up
+    // K2CI-FIX: every wait on a small socket here is on progress (Ws::waitForProgress), not 5 s of wall time: CI
+    // drained these at ~115-190 KB/s (run 46975025616), right at the edge of 600 KB in 5.3 s
+    CHECK(!w.waitForProgress("\"seq\":3").empty());  // before: dropped (EOF), the device reconnects and catches up
     CHECK_FALSE(w.eof);
     CHECK(w.count("\"t\":\"patch\"") == 2);
     // a socket that reads its catch-up (the pieces, seq 2 and 3), then stops reading: dropped once its queue passes
@@ -4614,7 +4616,7 @@ TEST_SUITE("hostkit-remote-switchon-a") {
     // this half checked nothing
     Ws s(f.port(), f.token());
     liveDevice(f, s, "", 3);
-    CHECK(!s.waitFor("\"t\":\"patch\",\"seq\":3", 5000).empty());
+    CHECK(!s.waitForProgress("\"t\":\"patch\",\"seq\":3").empty());
     CHECK_FALSE(s.eof);
     setsockopt(s.fd, SOL_SOCKET, SO_RCVBUF, &small, sizeof small);
     // K2CI F1: the reader that keeps up is driven by progress, not wall time: each patch goes once the last one has
@@ -4622,8 +4624,9 @@ TEST_SUITE("hostkit-remote-switchon-a") {
     // runner did not)
     for (int k = 4; k < 8; ++k) {
       INFO("seq " << k);
+      w.send(R"({"t":"ping"})");  // K2CI-FIX: w's wsIdleMs counts from here, not from its hello
       REQUIRE(f.server.publishV2(patch(k, 500)));
-      CHECK(!w.waitFor("\"t\":\"patch\",\"seq\":" + std::to_string(k), 5000).empty());
+      CHECK(!w.waitForProgress("\"t\":\"patch\",\"seq\":" + std::to_string(k)).empty());
       CHECK_FALSE(w.eof);
     }
     CHECK(w.count("\"t\":\"patch\"") == 6);
@@ -4699,7 +4702,7 @@ TEST_SUITE("hostkit-remote-switchon-a") {
     liveDevice(f, w);  // the page's snapshot (seq 1) is now cached
     REQUIRE(f.server.publishV2(patch(2, 400)));
     REQUIRE(f.server.publishV2(patch(3, 200)));
-    REQUIRE(!w.waitFor("\"t\":\"patch\",\"seq\":3", 5000).empty());
+    REQUIRE(!w.waitForProgress("\"t\":\"patch\",\"seq\":3").empty());  // K2CI-FIX: progress, not 5 s
     // the phone that was away: its base is the cached snapshot and both pieces. Before, the snapshot frame's flush
     // ended the raised cap (queue <= kMaxOut), and the 400 KB piece after it dropped the socket at once
     Ws p(f.port(), f.token());
@@ -4707,7 +4710,7 @@ TEST_SUITE("hostkit-remote-switchon-a") {
     setsockopt(p.fd, SOL_SOCKET, SO_RCVBUF, &small, sizeof small);
     liveDevice(f, p, "", 3);
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    CHECK(!p.waitFor("\"t\":\"patch\",\"seq\":3", 5000).empty());
+    CHECK(!p.waitForProgress("\"t\":\"patch\",\"seq\":3").empty());
     CHECK_FALSE(p.eof);
     CHECK(p.count("\"t\":\"patch\"") == 2);
   }
