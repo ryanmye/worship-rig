@@ -9,9 +9,9 @@
 //
 // What this deliberately does not do yet (native/docs/lanes/NATIVE-GAPS.md lanes N1-N9): the rest of
 // window.rig (backupNow / latestBackup / onMenu / getInfo / saveText / My Samples + folders / My Pads exist;
-// the GarageBand importer is lane N6b's RigImporter, the update check lane N9's RigUpdate). The menu bar, quit path and keep-awake are lane N5's (RigMenus, RigApp, RigAppDelegate,
-// RigPower); menu-bar mode, the popover and Open at login lane N7's (RigMenuBar, RigLoginItem); global shortcuts
-// lane N8's (RigHotkeys).
+// the GarageBand importer is lane N6b's RigImporter, the update check lane N9's RigUpdate). The menu bar, quit path
+// and keep-awake are lane N5's (RigMenus, RigApp, RigAppDelegate, RigPower); menu-bar mode, the popover and Open at
+// login lane N7's (RigMenuBar, RigLoginItem); global shortcuts lane N8's (RigHotkeys).
 import Foundation
 import SwiftUI
 import WebKit

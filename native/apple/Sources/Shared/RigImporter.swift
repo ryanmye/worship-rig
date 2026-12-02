@@ -768,7 +768,7 @@ final class RigImporter: NSObject, RigShellFeature {
         let p = body["p"] as? String ?? ""
         let to = body["to"] as? String ?? ""
         fsQueue.async {
-            let r: Result<Any?, RigFsError>
+            var r: Result<Any?, RigFsError> = .failure(RigFsError(code: "EIO", msg: "\(m): no answer"))
             do {
                 switch m {
                 case "list": r = .success(try fs.list(p))

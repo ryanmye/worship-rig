@@ -86,7 +86,7 @@ enum RigConvertMath {
 
     /// Each segment clamped to a file of `n` frames (renderJob): [a, b) with 0 ≤ a ≤ b ≤ n. None = the whole file.
     static func clamp(_ segs: [(start: Int, end: Int?)], frames n: Int) -> [(Int, Int)] {
-        let list = segs.isEmpty ? [(start: 0, end: nil)] : segs
+        let list: [(start: Int, end: Int?)] = segs.isEmpty ? [(start: 0, end: nil)] : segs
         return list.map { s in
             let a = max(0, min(n, s.start))
             let b = s.end.map { max(a, min(n, $0)) } ?? n
@@ -407,7 +407,8 @@ final class RigAudioConvert {
                 _ = ExtAudioFileSetProperty(file, kExtAudioFileProperty_ConverterConfig,
                                             UInt32(MemoryLayout<CFArray?>.size), &config)
             } else {
-                NSLog("rig importer: AAC bitrate %d refused (OSStatus %d); the encoder's default is used", bitrate, s)
+                let why = "AAC bitrate \(bitrate) refused (OSStatus \(s)); the encoder's default is used"
+                NSLog("rig importer: %@", why)
             }
         }
         guard let buf = AVAudioPCMBuffer(pcmFormat: clientFmt, frameCapacity: AVAudioFrameCount(chunk)),
@@ -545,7 +546,7 @@ final class RigAudioConvert {
         }
         let ok = bad.isEmpty
         let worstText = String(format: "%.2e", worst)
-        let detail = ok ? "\(vectors.count) vectors: frames and cuts exact, worst |error| \(worstText) (tolerance \(tol))"
+        let detail = ok ? "\(vectors.count) vectors: frames and cuts exact, worst |error| \(worstText) (tol. \(tol))"
             : "\(bad.count) of \(vectors.count) vectors off: " + bad.prefix(3).joined(separator: "; ")
         return (ok, detail, worst)
     }
