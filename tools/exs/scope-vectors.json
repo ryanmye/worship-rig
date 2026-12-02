@@ -742,6 +742,94 @@
     "/Users/t/Music/Worship Rig/Samples"
    ],
    "code": "ESCOPE"
+  },
+  {
+   "op": "freeBytes",
+   "args": [
+    "/"
+   ],
+   "kind": "meta"
+  },
+  {
+   "op": "mkdir",
+   "args": [
+    "/Users/t/Library/Caches/worship-rig-exs-index.json"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "write",
+   "args": [
+    "/Users/t/Library/Caches"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "list",
+   "args": [
+    "/Users/t/Library/Caches"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "link",
+   "args": [
+    "/Users/t/Library/Caches/worship-rig-exs-index.json",
+    "/Users/t/Music/Worship Rig/Samples/cache.json"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "rename",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/a",
+    "/Users/t/Music/Worship Rig/Samples"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "read",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/..importing/settings.json"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "read",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/x.exs"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "realpath",
+   "args": [
+    "/Applications/Other.app"
+   ],
+   "code": "ESCOPE"
+  },
+  {
+   "op": "convert",
+   "args": [
+    "/Library/Application Support/Logic/EXS Factory Samples/a.caf",
+    "/Users/t/Music/Worship Rig/Samples/.a.importing/_src/0f.m4a",
+    "/Users/t/Music/Worship Rig/Samples/.b.importing"
+   ],
+   "kind": "home"
+  },
+  {
+   "op": "stat",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/.a.importing/_src/0f.m4a.part"
+   ],
+   "kind": "home"
+  },
+  {
+   "op": "read",
+   "args": [
+    "/Users/t/Music/Worship Rig/Samples/yamaha-grand-piano/manifest.JSON"
+   ],
+   "code": "ESCOPE"
   }
  ]
 }
