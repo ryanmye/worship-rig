@@ -2,9 +2,9 @@
 
 Reviewed `lane-e2` at `2216e8cf` on `origin/v2-native` `c3466aec`. At the end of the review the branch was rebased
 onto `e863ce29` (the reserve follow-ups and N6b importer work). The only conflict was the appended `CONTRACT_CHANGES`
-log, and both sides were kept. The whole lane diff was read (30 files). Every check below was rerun independently: own build dirs, own base
-renders, own logs (`/home/claude/scratch/e2sk/`). The box restarted once, during the JS gates; `gates.mjs` resumed
-from where it stopped.
+log, and both sides were kept. The whole lane diff was read (30 files). Every check below was rerun independently:
+own build dirs, own base renders, own logs (`/home/claude/scratch/e2sk/`). The box restarted once, during the JS
+gates; `gates.mjs` resumed from where it stopped.
 
 **Verdict: MERGE** (after the `e2-skeptic:` commits on this branch). The three flaky-test fixes target real causes
 and mask nothing material. The core changes are sound and byte-neutral. The triage is accurate row by row, but the
