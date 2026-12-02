@@ -13,6 +13,8 @@ copyright lines.
 
 third_party/blink/renderer/modules/webaudio/audio_buffer_source_node.cc:
   Copyright (C) 2010, Google Inc. All rights reserved.
+third_party/blink/renderer/modules/webaudio/biquad_filter_node.cc:
+  Copyright (C) 2011, Google Inc. All rights reserved.
 third_party/blink/renderer/modules/webaudio/oscillator_node.cc:
   Copyright (C) 2012, Google Inc. All rights reserved.
 third_party/blink/renderer/platform/audio/audio_utilities.cc:

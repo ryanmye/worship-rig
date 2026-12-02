@@ -5,7 +5,7 @@ vendored third-party code. The licence of the project's own code is separate:
 
 - **Worship Rig 2.0 and later** (`v2-native`): PolyForm Noncommercial License 1.0.0, in `LICENSE` (SPDX
   `PolyForm-Noncommercial-1.0.0`; DECISIONS D38). Required Notice: Copyright Ryan Ye (https://github.com/ryanmye).
-- **Worship Rig 1.x** (releases up to and including v1.1.1): GPL-3.0-only, unchanged (`LICENSE-1.x.md`).
+- **Worship Rig 1.x** (releases up to and including v1.1.2): GPL-3.0-only, unchanged (`LICENSE-1.x.md`).
 
 The PolyForm licence applies to the project's own code only. It does not relicense anything listed below: the
 samples, fonts and third-party code keep their own licences, which allow redistribution inside a noncommercial app,
@@ -189,7 +189,7 @@ ships `LICENSE` and this file in `app.asar`.
 
 | Code | Where | Licence | Licence text |
 |---|---|---|---|
-| Chromium Web Audio ports (Biquad, DynamicsCompressor, PeriodicWave, SincResampler, Up/DownSampler, AudioParamTimeline) | `native/core/src/**` (each file names its source) | BSD-3-Clause (the WebKit-era files: BSD-2 / BSD-3 texts naming Apple or Google) | `native/core/third_party/chromium/LICENSE`, `native/core/third_party/chromium/NOTICE.webaudio` (their copyright lines and texts) |
+| Chromium Web Audio ports (Biquad, DynamicsCompressor, PeriodicWave, Oscillator, SincResampler, Up/DownSampler, DirectConvolver, Reverb normalisation, Delay, WaveShaper, StereoPanner, AudioBufferSource, Gain, ConstantSource, AudioParamTimeline) | `native/core/src/**` (each file names its source) | BSD-3-Clause (the WebKit-era files: BSD-2 / BSD-3 texts naming Apple or Google) | `native/core/third_party/chromium/LICENSE`, `native/core/third_party/chromium/NOTICE.webaudio` (their copyright lines and texts) |
 | V8 12.4 `ieee754.cc` (fdlibm) and V8 15.7 sinh/cosh | `native/core/third_party/v8_ieee754/`, `native/core/src/num/` | BSD-3-Clause + Sun fdlibm notice | `native/core/third_party/v8_ieee754/LICENSE` |
 | LLVM libc math subset | `native/core/src/num/llvm_libc/` | Apache-2.0 WITH LLVM-exception | `native/core/src/num/llvm_libc/LICENSE.TXT` |
 | Arm optimized-routines pow (= glibc `__pow_fma`) and logf | `native/core/src/num/js_pow*.{cpp,inc}`, `native/core/src/dsp/compressor.cpp` | MIT (or Apache-2.0 WITH LLVM-exception) | `native/core/src/num/LICENSE.arm-optimized-routines` |

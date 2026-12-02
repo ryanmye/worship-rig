@@ -3,10 +3,10 @@
 Worship Rig 2.0 and later (the `v2-native` line, and the Mac, iPad, remote and Windows apps built from it) are
 licensed under the PolyForm Noncommercial License 1.0.0: see `LICENSE` (DECISIONS D38).
 
-The 1.x releases, **up to and including v1.1.1** (tags `v1.0.0` … `v1.1.1`), are licensed under the
+The 1.x releases, **up to and including v1.1.2** (tags `v1.0.0` … `v1.1.2`), are licensed under the
 **GNU General Public License, version 3 only** (SPDX `GPL-3.0-only`). That licence stays in force for those
 releases: anyone who has a copy of 1.x may keep using, changing and sharing it under the GPL. The full text is in the
-`LICENSE` file at the `v1.1.1` tag (https://github.com/ryanmye/worship-rig/blob/v1.1.1/LICENSE) and at
+`LICENSE` file at the `v1.1.2` tag (https://github.com/ryanmye/worship-rig/blob/v1.1.2/LICENSE) and at
 https://www.gnu.org/licenses/gpl-3.0.html.
 
 Copyright holder, in 1.x and 2.0 alike: Ryan Ye (GitHub accounts `ryanmye` and `ilomacht`). Every other
