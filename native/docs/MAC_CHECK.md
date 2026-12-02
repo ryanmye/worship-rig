@@ -886,6 +886,12 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   - Settings › Keyboards & MIDI back on **First**: Rig says it listens to one keyboard and the layer set to the
     other plays from any keyboard (the song is never silent).
   - A song with every layer on Any sounds and holds exactly as before (2.0 without KBD).
+- [ ] 20a. **Mono bass under a busy pad** (lane MONO; CONTRACT_CHANGES "MONO: mono line after a stolen voice"). A
+  song with a Bass layer (Mono: lowest) and two or three pad / piano layers; Settings › Sound › Total voice limit
+  **128**. Hold a low bass key with the left hand, pedal down, and play fast runs over many notes with the right hand
+  for about 10 s, so the voice limit fills (the held bass note is the oldest voice, so it is the first taken). Still
+  holding that key, press a **lower** bass key: it must sound at once, and letting it go glides back to the first
+  key. Before the fix it stayed silent until you let go of every bass key. A mono lead (Mono: highest) the same way.
 - [ ] 21. **Multiple outputs on your audio interface** (lane OUT, D42; CONTRACT_CHANGES "OUT"). Needs an interface
   with 4 or more outputs, with something listening to 3–4 (headphones on a monitor out, or a second pair of speakers /
   a mixer). Settings › Audio › Output = the interface.

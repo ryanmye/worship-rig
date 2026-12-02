@@ -51,7 +51,7 @@ Totals: **10 open items fixed** (plus the 3 flaky tests), **6 already closed or 
 | CORE2B N4: `rig_test_query("getParam:...")` reads the Model off the control thread | yes | test-only hook, the same as `getState` |
 | UIA O4: wiring strip columns vs the scrolling tab row (slot counts other than 4) | not re-measured | cosmetic, today's Edit (v6 Edit is the 2.0 direction) |
 | UIA O6: Edit at 820×1180 overflows sideways | not re-measured | pre-existing, cosmetic, today's Edit |
-| T14 follow-ups: monoSwitch legato on a stolen voice; tape realtime lead 20 ms vs JS | yes | audio-path changes; each needs its own fixture / parity check |
+| T14 follow-ups: ~~monoSwitch legato on a stolen voice~~ **fixed for 2.0 in lane MONO** (Ryan 2026-12-02; CONTRACT_CHANGES "MONO: mono line after a stolen voice", fixture `mono-stolen-voice`); tape realtime lead 20 ms vs JS | yes (tape lead) | audio-path change; needs its own fixture / parity check |
 | W3B: wash `SetFeedback` sent at `frameOf(t)` | yes (`model/wheels.cpp` 214) | audio timing change; fixture check of its own |
 | T16 O4: `DroneUnit::later` drops a payload past 64 per quantum | yes (worst constructible ~34) | unreachable today; a stat or `static_assert` with the next drone touch |
 | T05 `LofiUnit` drops a state past 32 applies per quantum silently; T05 R4 / R5 | yes (`garbage_[32]`, no counter) | unreachable; next lofi touch |

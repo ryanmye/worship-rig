@@ -97,18 +97,18 @@ Not in v1.1: EQ simple mode, shimmer/choir, chord charts, stage display, Plannin
 
 ### 2.0.x: engineering leftovers (E2 triage, 2026-12-01; reasons in native/docs/reviews/E2-triage.md)
 
-Each needs its own check (fixture, parity or Mac measurement). Most are unreachable or inaudible; three can be heard
-(e2-skeptic): T14 monoSwitch legato on a stolen voice (the mono line stays silent until the next key; JS
-retriggers), the T15 drawbar rebuild (live input waits up to ~60 ms per drawbar step on this box; unmeasured on the
+Each needs its own check (fixture, parity or Mac measurement). Most are unreachable or inaudible; two can be heard
+(e2-skeptic): the T15 drawbar rebuild (live input waits up to ~60 ms per drawbar step on this box; unmeasured on the
 Mac), and W3A R5 (a `user:` sampler param set in one song carries into the next song that leaves it out; 1.x does the
-same).
+same). The third, T14 monoSwitch legato on a stolen voice, was fixed for 2.0 (lane MONO, Ryan 2026-12-02;
+CONTRACT_CHANGES "MONO: mono line after a stolen voice").
 - [ ] **Core, measure first:** CORE3 O6 (one 148 ms first `cache estimate`; in-memory path, not reproduced); T15
       drawbar change rebuilds 8 PeriodicWaves (~60 ms) on the control thread (CORE3 builder item 3).
 - [ ] **Core, cache / prepare edges:** CORE2A O3 (`prepare` waits for reused samplers still loading), O4 (load after
       a future-`when` commit; raw bridge only), O5 (`ThreadPool::pending()` counts re-posted copies; nothing reads
       it); CORE1 open 2 (`setEpochSource` unset on the realtime cache: safe by reading, untested); T06 empty
       `protect` list = no protection.
-- [ ] **Core, audio path (fixture each):** T14 monoSwitch legato on a stolen voice, tape realtime lead; W3B wash
+- [ ] **Core, audio path (fixture each):** T14 tape realtime lead; W3B wash
       `SetFeedback` at `frameOf(t)`; T16 O4 `DroneUnit::later` cap; T05 `LofiUnit` 32-apply counter, R4 / R5; W3A R5
       `user:` sampler key reset; T11a bit-exact custom PeriodicWave; CORE3 O2 follow-up / O4 / O5.
 - [ ] **Shim / test hooks:** CORE2B N1 (`release` null vs undefined; no reader), N4 (`getParam` test hook off the
