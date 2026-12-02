@@ -4621,16 +4621,20 @@ TEST_SUITE("hostkit-remote-switchon-a") {
     setsockopt(w.fd, SOL_SOCKET, SO_RCVBUF, &small, sizeof small);
     // the control-character save of the review (2 x 393 KB): before, the second piece found the first still queued
     // (> kMaxOut), got no rise, and took the queue past the first piece's cap (786 > 649 KB): dropped
+    const std::int64_t TT0 = msNow();
     REQUIRE(f.server.publishV2(patch(2, 393)));
     REQUIRE(f.server.publishV2(patch(3, 393)));
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     CHECK(!w.waitFor("\"t\":\"patch\",\"seq\":3", 5000).empty());
+    if (getenv("K2T")) fprintf(stderr, "K2T phase1 %lld ms\n", (long long)(msNow() - TT0));
     CHECK_FALSE(w.eof);
     // and two pieces near publishMax
+    const std::int64_t TT1 = msNow();
     REQUIRE(f.server.publishV2(patch(4, 500)));
     REQUIRE(f.server.publishV2(patch(5, 500)));
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     CHECK(!w.waitFor("\"t\":\"patch\",\"seq\":5", 5000).empty());
+    if (getenv("K2T")) fprintf(stderr, "K2T phase2 %lld ms\n", (long long)(msNow() - TT1));
     CHECK_FALSE(w.eof);
     CHECK(w.count("\"t\":\"patch\"") == 4);
   }
