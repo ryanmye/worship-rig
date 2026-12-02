@@ -34,7 +34,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
+import { MIDI_PERMISSIONS, waitRigReady, waitMidiSettled, pinTheme } from '../../integration/lib.mjs';
 import { sidebarTests } from './sidebar.tests.mjs';
 import { leftTests } from './left.tests.mjs';
 import { moveTests } from './move.tests.mjs';
@@ -132,6 +132,8 @@ async function purityBoot(base, q = '') {
     await waitRigReady(page, { timeout: 40000 });
     await page.waitForFunction(() => !!window.__rig.views.settings && !!window.__rig.views.edit, null,
       { timeout: 30000, polling: 100 });
+    // E2: MIDI answers on its own clock (seconds under load); the Settings MIDI-clock / input lists fill then
+    assert.equal(await waitMidiSettled(page), true, 'controller.midiReady() settled');
     await page.waitForTimeout(1500);
     const r = await page.evaluate(() => {
       const shape = (el) => {

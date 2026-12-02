@@ -16,7 +16,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
-import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
+import { MIDI_PERMISSIONS, waitRigReady, waitMidiSettled, pinTheme } from '../../integration/lib.mjs';
 import { polish1ChartTests } from './polish1.tests.mjs';
 
 const PREFS = 'worship-rig.chart';
@@ -1049,6 +1049,8 @@ async function v6PurityBoot(browser, base, q = '?ui6=1') {
     await waitRigReady(page, { timeout: 40000 });
     await page.waitForFunction(() => !!window.__rig.views.v6 && !!window.__rig.views.settings, null,
       { timeout: 30000, polling: 100 });
+    // E2: MIDI answers on its own clock (seconds under load); the Settings MIDI-clock / input lists fill then
+    if (!(await waitMidiSettled(page))) throw new Error('controller.midiReady() did not settle');
     await page.waitForTimeout(1500);
     const r = await page.evaluate(() => {
       const shape = (el) => {

@@ -141,6 +141,30 @@ export async function waitRigReady(page, { timeout = 30000, what = 'window.__rig
 }
 
 /**
+ * E2 (flag-off purity race): wait until the controller's MIDI init has an answer (`controller.midiReady()`, L-3), so
+ * Settings' MIDI-clock select (`populateClock`, filled on midi 'devices') and the MIDI input list hold the ports.
+ * `waitRigReady` does not await MIDI, and under load `requestMIDIAccess` can answer seconds later, so a snapshot taken
+ * after a fixed wait had the "Midi Through" option on one side only. Resolves true when MIDI settled (granted or
+ * unavailable), false when the bound ran out (an unanswered prompt; a granted Playwright context always answers).
+ * @param {import('playwright').Page} page
+ * @param {number} [timeout]
+ * @returns {Promise<boolean>}
+ */
+export async function waitMidiSettled(page, timeout = 20000) {
+  return page.evaluate(async (ms) => {
+    const c = window.__rig && window.__rig.controller;
+    if (!c || typeof c.midiReady !== 'function') return true; // a build without L-3: nothing to wait on
+    const ok = await Promise.race([
+      Promise.resolve(c.midiReady()).then(() => true, () => true),
+      new Promise((res) => setTimeout(() => res(false), ms)),
+    ]);
+    // the 'devices' listeners run synchronously in init's _reattach; one frame for anything they schedule
+    await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+    return ok;
+  }, timeout);
+}
+
+/**
  * Real app/ exposed through a throw-away directory: every entry of app/ is a symlink to the real one, only
  * index.html is a copy with one extra `<script type="module" src="./__it/probe.js">` after the app's own
  * bootstrap. The CSP (script-src 'self') allows it because the probe is served from the same origin.
