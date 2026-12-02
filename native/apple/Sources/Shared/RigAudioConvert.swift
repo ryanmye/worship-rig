@@ -102,34 +102,42 @@ enum RigConvertMath {
         let hp = job.highpassHz > 0 ? highpass(job.highpassHz, rate) : nil
         let g = gainFactor(job.gainDb)
         let fade = fadeFrames(total: job.totalSec, fade: job.fadeOutSec, rate: rate)
-        var out = [[Double]](repeating: [Double](repeating: 0, count: total), count: channels)
+        var out: [[Double]] = []
+        out.reserveCapacity(channels)
         for c in 0..<channels {
-            var k = 0
-            for seg in parts {
-                let x = seg[c]
-                var x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0
-                for v0 in x {
-                    var v = v0
-                    if let h = hp {
-                        let o = h.b0 * v + h.b1 * x1 + h.b2 * x2 - h.a1 * y1 - h.a2 * y2
-                        x2 = x1
-                        x1 = v
-                        y2 = y1
-                        y1 = o
-                        v = o
+            // one flat buffer per channel (unsafe pointers: the self-test runs a Debug build, where nested array
+            // subscripts cost a uniqueness check per sample)
+            var y = [Double](repeating: 0, count: total)
+            y.withUnsafeMutableBufferPointer { yp in
+                var k = 0
+                for seg in parts {
+                    seg[c].withUnsafeBufferPointer { xp in
+                        var x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0
+                        for v0 in xp {
+                            var v = v0
+                            if let h = hp {
+                                let o = h.b0 * v + h.b1 * x1 + h.b2 * x2 - h.a1 * y1 - h.a2 * y2
+                                x2 = x1
+                                x1 = v
+                                y2 = y1
+                                y1 = o
+                                v = o
+                            }
+                            yp[k] = v
+                            k += 1
+                        }
                     }
-                    out[c][k] = v
-                    k += 1
+                }
+                for t in 0..<total {
+                    var v = yp[t] * g
+                    if let f = fade {
+                        let ramp = Double(f.start + f.frames - t) / Double(f.frames)
+                        v *= max(0, min(1, ramp))
+                    }
+                    yp[t] = v
                 }
             }
-            for t in 0..<total {
-                var v = out[c][t] * g
-                if let f = fade {
-                    let ramp = Double(f.start + f.frames - t) / Double(f.frames)
-                    v *= max(0, min(1, ramp))
-                }
-                out[c][t] = v
-            }
+            out.append(y)
         }
         return out
     }
@@ -437,11 +445,12 @@ final class RigAudioConvert {
     static func signal(_ s: [String: Any]) -> [[Double]] {
         let frames = (s["frames"] as? NSNumber)?.intValue ?? 0
         let channels = (s["channels"] as? NSNumber)?.intValue ?? 1
-        var out = [[Double]](repeating: [Double](repeating: 0, count: frames), count: channels)
         if (s["kind"] as? String) == "index" {
-            for i in 0..<frames {
-                out[0][i] = Double(i & 0x7fff) / 32768
-                if channels > 1 { out[1][i] = Double(i >> 15) / 32768 }
+            var out = [[Double]]()
+            for c in 0..<channels {
+                out.append((0..<frames).map { i in
+                    c == 0 ? Double(i & 0x7fff) / 32768 : c == 1 ? Double(i >> 15) / 32768 : 0
+                })
             }
             return out
         }
@@ -449,15 +458,19 @@ final class RigAudioConvert {
         var x: UInt32 = seed == 0 ? 1 : seed
         let amp = (s["amp"] as? NSNumber)?.intValue ?? 0
         let dc = (s["dc"] as? [NSNumber])?.map { $0.intValue } ?? []
-        for i in 0..<frames {
-            for c in 0..<channels {
+        var flat = [Double](repeating: 0, count: frames * channels) // frame-major, as the generator steps
+        flat.withUnsafeMutableBufferPointer { fp in
+            for i in 0..<(frames * channels) {
+                let c = i % channels
                 x ^= x << 13
                 x ^= x >> 17
                 x ^= x << 5
                 let v = ((Int(x >> 16) - 32768) * amp) / 32768 + (c < dc.count ? dc[c] : 0)
-                out[c][i] = Double(max(-32768, min(32767, v))) / 32768
+                fp[i] = Double(max(-32768, min(32767, v))) / 32768
             }
         }
+        var out = [[Double]]()
+        for c in 0..<channels { out.append(stride(from: c, to: frames * channels, by: channels).map { flat[$0] }) }
         return out
     }
 
