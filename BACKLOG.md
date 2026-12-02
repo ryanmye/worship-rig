@@ -133,6 +133,9 @@ The full remote stays off by default; none of these is reachable with it off.
       strike bound, needs a PoC), N-8 (`held` off by one slot for one turn).
 - [x] **CI:** N-6 (add `sudo ip addr add 169.254.77.2/32 dev lo` to the Linux test jobs so the link-local accept
       side of `hostkit-remote-reserve2` runs). Done, lane N6: CONTRACT_CHANGES "N6: CI link-local alias".
+- [ ] **CI, TSan:** no hostkit ctest runs under TSan (the `-R` list in native-core.yml matches none of the 33), yet
+      `remote_server.cpp` has a poll thread plus atomics and mutexes. Measure `ctest -R hostkit` under the tsan preset
+      (time on 2 CPUs, reports) before adding it (n6-skeptic K-3).
 - [ ] **Snapshot size, S-A:** `snapshotMax` (4 MB UTF-8) against library caps in UTF-16 characters: a library with
       more than ~1.3 M CJK characters (charts and chart history together) can't be mirrored, and the phones then
       never load, silently. Unlikely (~270–400 all-Chinese charts with a full history budget), not impossible.
