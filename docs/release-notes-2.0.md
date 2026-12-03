@@ -315,7 +315,10 @@ two apart. It is set per computer and works on today's screens and the new layou
 ### PANIC, Esc and Lock
 
 - **PANIC** is one tap. It silences every note and stops the click. A drone the song has on keeps going, as in 1.x;
-  a drone left on with no song behind it stops.
+  a drone left on with no song behind it stops. **Press PANIC twice** (within 1.5 seconds, from any mix of the
+  button, Esc, ⌘., ⌃⌥⌘P, a MIDI footswitch, the menu bar or the phone) and the drone fades out too. The song is not
+  changed: the drone's ON tile shows it off, tap it (or the phone's Drone) to bring it back, and the next song plays
+  its drone as usual.
 - **Esc** first closes what is open (a menu, the Quick sheet, a range pick), and the next Esc panics. **⌘.** (or
   Ctrl+.) always panics at once. **Settings › Keyboards & MIDI › Esc always panics** makes every Esc on Perform panic
   at once, even with a menu open (not while you type in a box, and not in a dialog). It is set per computer.

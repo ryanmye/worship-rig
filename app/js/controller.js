@@ -75,6 +75,14 @@ export const BUTTON_CONTROLS = Object.freeze(['nextSong', 'prevSong', 'panic', '
   'prevScene', 'go', 'cueNext', 'cuePrev']);
 /** remote lane (D45): the bus commands the browser remote may send (via: 'remote'); D34's whole list. */
 const REMOTE_COMMANDS = Object.freeze(['prevSong', 'nextSong', 'prevScene', 'nextScene', 'panic', 'droneToggle']);
+/**
+ * PANIC2: a second PANIC this soon after the first also stops the drone. 1.5 s: a double press of one control is
+ * 0.15-0.5 s and a mix (the PANIC button, then ⌃⌥⌘P or the phone) about 1 s; a PANIC pressed again after listening
+ * (a new stuck note) is further apart and leaves the drone, as today.
+ */
+export const PANIC2_WINDOW_MS = 1500;
+/** PANIC2: closer than this is the same press (contact bounce, a press delivered twice), not a second one. */
+export const PANIC2_SAME_MS = 80;
 /** Web Lock name for the single-instance guard (H2). */
 export const INSTANCE_LOCK = 'rig-instance';
 export const SECONDARY_MESSAGE = 'Another Worship Rig window is open — this one is read-only and muted. Close the other window to play here.';
@@ -434,6 +442,12 @@ export function createController(o) {
   let seq = 0; // latest prepare wins
   let lastDroneKey = null;
   let appliedIndex = -1; // nav position of the applied song at commit (M4)
+  // PANIC2 (Ryan 2026-12-02, U9 #7): the song whose drone a double PANIC stopped (null = none). Transient, like a
+  // scene's live move: live() plays and shows that song's drone off; its own drone.mode is never written. Dropped when
+  // a song commits (the next song, or this one selected again, plays its drone as today) or when the drone is turned
+  // on again (adjustScene 'drone.mode', the path of every view's ON tile and the bus droneToggle).
+  let panicDroneId = null;
+  let panicAt = null; // PANIC2: the time (o.now) of the last counted PANIC press, null after a double
 
   function applySongLevel(song, prev, force, { drone = true } = {}) {
     const semis = transposeSemisOf(song);
@@ -824,6 +838,7 @@ export function createController(o) {
     pickups.clear();
     dropLearnWrites();
     sceneState = { id, n: null, baseWheel: null, tweak: null }; // v11-scenes: every song starts on its own levels
+    panicDroneId = null; // PANIC2: the song switch applies the new song's drone with force (applySongLevel below)
     mixGlides.clear(); // D26.1: the committed song set every send / return
     slotOrder = null;
     applySongLevel(song, prev, true);
@@ -880,7 +895,12 @@ export function createController(o) {
   /** The song as the engine plays it: the playing scene and its live moves on top (D26.1: merged, then applied). */
   const live = (song) => {
     const sc = sceneFor(song);
-    return sc ? applyScene(song, mergeScene(sc, sceneState.tweak)) : song;
+    const heard = sc ? applyScene(song, mergeScene(sc, sceneState.tweak)) : song;
+    // PANIC2: a drone a double PANIC stopped stays off (over the song and any scene) until it is turned on again
+    if (!heard || panicDroneId === null || heard.id !== panicDroneId || !heard.drone || heard.drone.mode === 'off') {
+      return heard;
+    }
+    return { ...heard, drone: { ...heard.drone, mode: 'off' } };
   };
   const wheelNow = () => {
     const w = optional('wheelValues');
@@ -1059,6 +1079,13 @@ export function createController(o) {
    * @returns {boolean} true when the playing scene took it
    */
   function adjustScene(path, value) {
+    // PANIC2: turning the drone on after a double PANIC lifts the stop, so the song's (or scene's) drone plays again;
+    // nothing is written when that is the sound asked for. 'off' while it is stopped: already so.
+    if (path === 'drone.mode' && panicDroneId !== null && panicDroneId === appliedId) {
+      if (value === 'off') return true;
+      liftPanicDrone();
+      if (live(applied).drone.mode === value) return true;
+    }
     const song = appliedId && targetId === appliedId ? store.getSong(appliedId) : null;
     const sc = sceneFor(song);
     if (!sc || !sceneHolds(sc, path)) return false; // the song's own field
@@ -2502,7 +2529,8 @@ export function createController(o) {
   /**
    * PANIC: every voice off (engine allNotesOff: 30 ms, pedal up, swell and bend dropped), the controller's held / pedal
    * state cleared, the click stopped. A drone the song (or its snapshot) has on keeps going, as in 1.x (release notes
-   * 1.1.0). UI6-er O1: a drone left on with no selected song behind it (droneOffIfOrphaned) is turned off. The
+   * 1.1.0), unless this is a double PANIC (PANIC2: secondPanic / panicDroneOff, a transient stop with the drone's own
+   * fade). UI6-er O1: a drone left on with no selected song behind it (droneOffIfOrphaned) is turned off. The
    * engine's allNotesOff leaves every drone alone by contract (ENGINE_CONTRACT), and the views' drone state reads the
    * song (menuBarState().droneOn is false with no song), so nothing else could reach that drone.
    */
@@ -2520,7 +2548,58 @@ export function createController(o) {
     swellActive = false; // round4-controller C8: engine.allNotesOff() drops the swell, so the next toggle starts one
     stopClickForPanic();
     droneOffIfOrphaned();
-    emit('action', { type: 'panic' });
+    const droneStopped = secondPanic() && panicDroneOff();
+    emit('action', droneStopped ? { type: 'panic', drone: 'stopped' } : { type: 'panic' });
+  }
+  /**
+   * PANIC2 (Ryan 2026-12-02, U9 #7: "double panic should stop drone"): true when this PANIC is the second of a double
+   * press: PANIC2_SAME_MS..PANIC2_WINDOW_MS after the last counted one, from any source or a mix of them (they all
+   * call panic()). A press closer than PANIC2_SAME_MS is the same press (a footswitch's contact bounce, one press
+   * delivered twice) and is not counted. After a double the count starts again. Uses the controller's clock (o.now).
+   */
+  function secondPanic() {
+    const t = now();
+    const gap = panicAt === null ? -1 : t - panicAt;
+    if (gap >= 0 && gap < PANIC2_SAME_MS) return false;
+    if (gap >= PANIC2_SAME_MS && gap <= PANIC2_WINDOW_MS) {
+      panicAt = null;
+      return true;
+    }
+    panicAt = t;
+    return false;
+  }
+  /**
+   * PANIC2: stop the drone the applied song (or its scene) plays, transiently (panicDroneId; the song is not edited):
+   * the drone's own fade (drone.configure {mode:'off'} through applySongLevel, the ON tile's path), the views and the
+   * menu bar / remote state show it off. @returns {boolean} true when a drone was playing and was stopped
+   */
+  function panicDroneOff() {
+    if (secondary || !applied || !store.currentSong()) return false; // no song: droneOffIfOrphaned's case
+    const cur = store.getSong(appliedId);
+    if (cur && cur !== applied && targetId === appliedId) applyDiff(applied, cur); // pending edits first
+    const from = live(applied);
+    if (!from.drone || from.drone.mode === 'off') return false;
+    lastDroneOnMode = from.drone.mode; // the bus / remote droneToggle turns this sound back on
+    panicDroneId = applied.id;
+    applySongLevel(live(applied), from, false);
+    emit('scene', sceneInfo()); // the views re-read controller.scenes.view() (the drone ON tile)
+    if (bus) publishState();
+    return true;
+  }
+  /** PANIC2: the drone a double PANIC stopped plays again (the song's / scene's, with the drone's own fade-in). */
+  function liftPanicDrone() {
+    if (panicDroneId === null) return;
+    if (!applied || applied.id !== panicDroneId) {
+      panicDroneId = null;
+      return;
+    }
+    const cur = store.getSong(appliedId);
+    if (cur && cur !== applied && targetId === appliedId) applyDiff(applied, cur);
+    const from = live(applied);
+    panicDroneId = null;
+    applySongLevel(live(applied), from, false);
+    emit('scene', sceneInfo());
+    if (bus) publishState();
   }
   /**
    * v11-decisions (Ryan 2026-11-03, checklist Q18): Panic also stops the click and any count-in. The metronome's
@@ -4111,6 +4190,7 @@ export function createController(o) {
       targetId = null;
       lastDroneKey = null;
       droneSent = null; // UI6-er O1: a fresh engine, nothing configured yet
+      panicDroneId = null;
       emptySilenced = false;
       if (typeof store.reload === 'function') store.reload(); // pick up what the other window saved
       // round4-controller C6: deliver the reload diff now, before startPrimary() subscribes onStore. Otherwise it

@@ -15011,3 +15011,37 @@ event or contract-minor change; `app/js/engine` untouched.
 - **Found, not changed** (BACKLOG rows, LANE.md): the native switch to a `maxSec` sampler waits for its long
   decodes (no legacy-copy start + upgrade as sampler.js `_load`), and the desktop cache (700 / 1050 MB f32) is tight
   for converted pianos (church grand 369 MB decoded).
+
+## PANIC2: a double PANIC also stops the drone (app/js/controller.js)
+
+Ryan (2026-12-02, U9 #7 "should PANIC also stop the drone?"): "double panic should stop drone".
+
+- **One PANIC is unchanged**: engine `allNotesOff`, held / pedal state cleared, the click stopped, an orphaned drone
+  off (UI6-er O1). The `action` event is still `{type:'panic'}`.
+- **A second PANIC `PANIC2_SAME_MS` (80 ms) .. `PANIC2_WINDOW_MS` (1500 ms, inclusive) after the last counted one**
+  also stops the drone the applied song (or its playing scene) has on. Every PANIC source calls `panic()` (the Perform
+  button, Esc / ⌘. in the page, the app menu `onMenu('panic')`, a learned MIDI control, the bus `panic` command from
+  the menu-bar popover / tray / global hotkey ⌃⌥⌘P, the phone remote), so any mix counts. Clock: the controller's
+  `o.now` (default `Date.now`). A press closer than 80 ms is the same press (footswitch contact bounce, one press
+  delivered twice) and is not counted; after a double the count starts again. New exports `PANIC2_WINDOW_MS`,
+  `PANIC2_SAME_MS`.
+  - Window: one control double-pressed is 0.15-0.5 s, a mix (button then ⌃⌥⌘P, footswitch then phone) about 1 s;
+    a PANIC pressed again after listening (a new stuck note) is usually further apart and keeps today's behaviour.
+- **The stop is transient** (controller state `panicDroneId`; the song's `drone.mode` is never written, nothing to
+  Revert, no library change): `live()` plays and shows that song's drone with `mode:'off'`, so the engine gets the
+  ON tile's path (`applySongLevel` → `drone.configure({...drone, mode:'off'})`, the drone's own fade; no engine
+  change), and every reader of `live()` follows: `controller.scenes.view()` (Perform / Edit / v6 ON tiles show off;
+  a `scene` event makes them re-read), `menuBarState().droneOn` false (popover, phone remote), restarts, scene steps
+  (the drone stays off across them). The double PANIC's `action` event is `{type:'panic', drone:'stopped'}`.
+- **It ends** at the next song commit (`applySong`: the next song, or this one selected again, configures its drone
+  with force, as today) or when the drone is turned on: `adjustScene('drone.mode', mode)`, the first stop of every
+  view's ON tile / sound choice (`scenes.take`) and of the bus `droneToggle`. The song's (or scene's) drone fades back
+  in; nothing is written when that is the sound asked for, else the view writes the song as today. `lastDroneOnMode`
+  is set to the stopped sound, so the phone's Drone brings that sound back.
+- Not covered: a store write of `drone.mode` that bypasses `scenes.take` (an import, a trusted remote's raw `set`)
+  leaves the stop in place (the drone stays off until the ON tile or the next song). "Save as scene" while stopped
+  saves what plays (drone off).
+- Tests: `test/phase1/shell/panic2.test.mjs` (5 tests: double within the window, edge at exactly 1500 ms, apart /
+  bounced presses leave the drone, MIDI / bus / remote / menu / Esc mixes, on again via `scenes.take` and
+  `droneToggle`, next song and re-select, a scene-held drone). All 5 fail on v2-native d3064b82; the existing PANIC
+  tests (`empty-silence`, `remote-bus`, `menubar`, …, clock fixed at 0) pass unchanged.
