@@ -1,0 +1,272 @@
+# PL2 skeptic review (plugin host, Mac): security focus
+
+Reviewed: `lane-pl2` 6eedf9cb..8b7ddde8 (9 commits), against worship-rig-plugins 2c85fa2 (spec/api.md,
+permissions.md, the schemas, NOTES.md "For PL2"), PLUGINS-PROPOSAL.md and D58/D60/D61. Orchestrator rulings (k), (a),
+(e) and the PL3 items are not flagged.
+
+## Verdict: MERGE AFTER FIXES
+
+The sandbox's network layers hold against everything I threw at them, and the privilege path is sound. Six things must
+be fixed first:
+- two consent-gate bugs (S1, S6);
+- two ways a plugin can load the app process from outside every rate limit (S2, S3);
+- a page feature that makes sound and is not switched off (S4);
+- a `rig.act` that answers `ok` without running (S5).
+
+Each fix is small.
+
+"Ran" means I ran it and quote the output. "Reasoned" means read from the code, not executed.
+
+## S-items (must fix)
+
+### S1. Reinstalling over an enabled plugin keeps it enabled, with the new version's wider permissions
+
+- **Where:** `RigPluginStore.swift:216-274` (`install` never clears `enabled`; it returns `enabled: isEnabled(m.id)`),
+  `RigPlugins.swift:157-173`.
+- **Scenario:**
+  1. The user installs v1.0.0 with `permissions: {}` and enables it.
+  2. The user later installs a v1.0.1 folder of the same id that asks for `actions: ["panic", "selectSong",
+     "transposeBy"]`.
+  3. It is listed as enabled with all three actions, and auto-starts at the next launch.
+
+  No permission sheet was ever shown for the new permissions. This breaks:
+  - proposal §5 flow 2 ("validate, copy, then show the same sheet");
+  - flow 3 ("one that asks for more shows the sheet again first");
+  - LANE.md's "The plugin is installed disabled".
+- **Shown:** ran, a scratch swiftc harness over the lane's own `RigPluginStore` / `RigPluginManifest`:
+
+  ```
+  E1 first install enabled: false actions: []
+  E1 reinstall returned enabled: true load enabled: true actions: ["panic", "selectSong", "transposeBy"]
+  ```
+
+- **Fix:** `install` sets `enabled = false`. The simplest rule is "always"; at the least, whenever the permissions
+  differ from the copy it replaces. Add a `testStore` check that fails today.
+
+### S2. `storage.get` / `storage.set` run on the main thread, with no rate of their own, re-parsing data.json each call
+
+- **Where:**
+  - `RigPluginRunner.swift:242-252`: the session's outputs are applied on the main thread.
+  - `RigPluginStore.swift:295-312`: every call reads, parses, re-serialises and atomically rewrites the whole
+    data.json.
+  - `RigPluginPolicy.swift:756-765`: no per-method bucket, so only the 100/s message bucket applies.
+- **Scenario:**
+  1. A plugin fills data.json up to its 256 KB cap with five keys, each an array of about 25 000 small integers
+     (about 50 KB a message, so each fits in 64 KiB).
+  2. It then sends `storage.set {key:"k", value:1}` at the 100/s the channel and the session allow. Every call
+     succeeds, so nothing is counted as misbehaviour.
+  3. Each call costs about 15.7 ms of main-thread time, so 100/s is about 1.57 s of work a second. The main thread
+     never catches up and the channel's frames queue behind it.
+  4. The Perform page's IPC and rigShell share that thread. `storage.get` alone costs about 3.5 ms a call
+     (350 ms/s).
+
+  The self-test's `plugins-flood` row floods only cheap messages, so it can't see this.
+- **Shown:** ran, the same harness with `-O`, over the lane's `RigPluginStore` on this Mac mini:
+
+  ```
+  E4 100 storage.set with a 250 KB data.json: 88 ms
+  E4 100 storage.set, 2500-entry object: 447 ms
+  E4 100 storage.set, 125k-int array: 1568 ms
+  E4 100 storage.get, 125k-int array: 351 ms
+  ```
+
+  The main-thread saturation itself is reasoned from these per-call costs × 100/s. It was not measured in the app.
+- **Fix:**
+  - Give `storage.*` its own bucket (for example 10/s, burst 20; the spec allows a host to add limits).
+  - Keep each plugin's parsed store in memory, and write it behind on a serial background queue.
+  - Add a flood variant of `storage.set` to `plugins-flood`, using the same main-thread gap check.
+
+### S3. The `rig-plugin://` scheme handler has no rate or concurrency limit: the app process reaches about 3 GB
+
+- **Where:** `RigPluginRunner.swift:587-599`. Every request reads the whole file (up to 32 MiB) and SHA-256s it on a
+  global queue, then hands the bytes to the main thread. Neither channel.js's bucket nor the session sees these
+  requests. An aborted request still costs the full read and hash; `stop` only suppresses the reply, and the
+  `stopped` set grows by one entry per aborted task.
+- **Scenario:**
+  1. A plugin ships one listed 32 MiB file.
+  2. Its page runs `fetch('/big.bin?'+n, {signal})` in a loop, about 400 in flight, aborting each after 20 ms. That
+     is allowed: CSP `connect-src 'self'`, and the rule list allows its own origin.
+  3. The app process's footprint climbs to about 2.7–3 GB and stays busy on about 1.5 cores. Nothing suspends the
+     plugin.
+
+  On an 8 GB Mac that means swapping under a live service. The plugin's own WebContent process is not where the memory
+  goes; the host's is.
+- **Shown:** ran, a reviewer prototype (`scratchpad/wk/proto`, not committed):
+  - `RigPluginSandbox`, `RigPluginScheme` and `RigPluginNavigation` are copied verbatim from `RigPluginRunner.swift`
+    (lines 461-623 and 644-719).
+  - The rest is `makeView`'s configuration, the lane's rule-list JSON and its `RigPluginStore` install.
+
+  ```
+  SUMMARY mode=flood-abort scheme-served=409 peak-footprint=2956MB main-max-gap=132ms rt-max-late=0.0ms   (10 s)
+  SUMMARY mode=flood-abort scheme-served=944 peak-footprint=2692MB main-max-gap=137ms                     (20 s)
+         21.17 real        22.84 user         9.08 sys        1773125632  maximum resident set size
+  ```
+
+  A time-constraint thread (5.8 ms period, standing in for the audio thread) was never late by more than 0.1 ms. So
+  the cost is memory and CPU, not audio deadlines. That is a proxy, not the real core.
+- **Fix:**
+  - Cap scheme tasks per view (for example 8 running; past a queue of about 64, answer 503 and count it as
+    rate-limited toward §12's suspension).
+  - Hash each listed file once per run and serve from a small per-run cache, or stream it with an incremental hash.
+  - Check `stopped` before the read, not only before the reply.
+  - Add a self-test probe that floods a large own file and bounds the host's footprint.
+
+### S4. `speechSynthesis` is on: a hidden plugin page can speak through the Mac's default output with no user gesture
+
+- **Where:**
+  - `RigPluginRunner.swift:471-474` (`featuresOff` has `SpeechRecognitionEnabled`, not `SpeechSynthesisAPIEnabled`);
+  - `channel.js:41-46` (the `up` frame doesn't report it);
+  - `RigPluginPolicy.swift:520` (the session doesn't check it).
+
+  `mediaTypesRequiringUserActionForPlayback = .all` blocks `<audio>` and leaves AudioContext suspended (measured),
+  but it does not cover speech.
+- **Scenario:** an integration calls `speechSynthesis.speak(new SpeechSynthesisUtterance('…'))` mid-service. The voice
+  plays on the system default output, which in many rigs is the interface feeding the PA. This plugin API has no
+  sound-making capability at all, so this is an escape from "Audio never depends on a plugin" (proposal §4.5 table).
+- **Shown:** ran, the same prototype with the lane's exact `harden()`. I used `utterance.volume = 0`, so nothing was
+  audible on this machine:
+
+  ```
+  harden missing: []
+  page: {"speech":"object","ac":"function","acState0":"suspended","speechStarted":true,...,"acState":"interrupted"}
+  ```
+
+  With `"SpeechSynthesisAPIEnabled"` added to `featuresOff`: `{"speech":"undefined", … "Can't find variable:
+  SpeechSynthesisUtterance"}`.
+
+  Unverified: whether the voice renders in the app's process or WebKit's. Either way it reaches the default output.
+- **Fix:**
+  - Add `SpeechSynthesisAPIEnabled` to `featuresOff`.
+  - Report `typeof speechSynthesis` in the `up` frame and require `undefined` (fail closed, like `rtc` / `wt` / `md`).
+  - Add a `speech` probe to `plugins-escape`.
+  - While there, review the other page-visible features against "can this make sound, light or traffic" (the 601-key
+    `_features` list on macOS 27 includes `SpeechSynthesisAPIEnabled`, `NotificationsEnabled`, `WebGPUEnabled`,
+    `BackgroundFetchAPIEnabled`). I found no other one that escapes.
+
+### S5. After a Reload, the plugin's first `rig.act`s are answered `ok` from the old run's dedupe cache, never run
+
+- **Where:**
+  - `RigPlugins.swift:357-360`: `session` is the runner's `gen`, and the id is `"p\(seq)"`.
+  - `RigPluginRunner.swift:57, 66, 124, 285`: both counters start at 0 in every new `RigPluginRunner`.
+  - `RigPlugins.swift:162`: install drops the runner.
+  - `remote-host.js:1101, 1116, 1128`: dedupe by `device + session` and id for `DEDUPE_MS` = 30 s, in one remote-host
+    instance that lives `IDLE_MS` = 60 s.
+- **Scenario:**
+  1. A plugin runs and acts `p1` (`droneOn`), gets `ok`, and the developer presses Reload.
+  2. The new runner's first start is `gen` 1 again, and its first act is `p1` again.
+  3. remote-host answers the old `{ok:true}`, and the drone is not toggled.
+
+  The same happens for every `pN` that succeeded in the last 30 s. A follower plugin would believe it switched songs.
+- **Shown:** ran, `scratchpad/node/dedupe.test.mjs`, the real `plugin-actions.js` + `remote-host.js` + `store.js` with
+  the stamps Swift makes:
+
+  ```
+  acks {"ok":true} {"ok":true} ran [ 'droneToggle' ]
+  not ok 1 - reinstall: runner 2 (gen 1, act p1) is answered from runner 1 dedupe
+      the second runner's act ran 0 times   expected: 2  actual: 1
+  ```
+
+  That Swift resets both counters per runner is reasoned from the code.
+- **Fix:** stamp a `session` that is unique across runners, such as a counter on `RigPlugins` bumped for every view.
+  Add a node test like the one above.
+
+### S6. `pluginStart` runs a disabled plugin once it has a runner
+
+- **Where:** `RigPlugins.swift:117-121`. The existing-runner branch never checks `enabled`; only the first-load branch
+  (`:126`) does. `setEnabled(false)` (`:150-153`) stops the runner but keeps it.
+- **Scenario:** enable, run, disable, then `pluginStart` (PL4's Run, or any rigShell caller). The plugin runs again
+  while the store says disabled. A plugin that was never started is refused "not enabled", so the two answers are
+  inconsistent.
+- **Shown:** reasoned. `RigPlugins` needs WebKit, and I did not build a harness for it.
+- **Fix:** check `store.isEnabled(id)` (and the kind) in both branches, or drop the runner on disable. Add a self-test
+  assertion.
+
+## N-items (optional)
+
+1. **Redaction runs before display cleaning, so a secret split by an invisible character is logged in clear.**
+   - Where: `RigPluginPolicy.swift:577, 595, 740, 753`.
+   - Ran: `log "token hunter\u{200B}2secret"` gives `"token hunter2secret"`. A combining mark gives `"hunteŕ2secret"`.
+   - Only a plugin trying to leak its own secret does this, but N6 says "never logged". Fix: redact after `display`,
+     or both before and after.
+2. **DNS prefetching is not fail-closed.**
+   - Where: `RigPluginRunner.swift:488-494`. `_setDNSPrefetchingEnabled:` is applied only "when WebKit answers to
+     it", and it is not in `required`. Today it answers (ran: `true` on macOS 27).
+   - If it is renamed, `<link rel=dns-prefetch>` lookups come back silently. The loopback listener can't see DNS
+     (LANE.md item 2), so DNS would be an exfiltration channel nobody notices.
+   - Fix: make a missing selector refuse the run, as for LinkPreconnect.
+3. **The `wt` and `md` fail-closed branches have no test.**
+   - Where: `tests/plugins/main.swift:210-213` tests only `rtc`.
+   - Ran: a mutant that checks only `["rtc"]` passes all 517 checks, and so does one that drops only `md`.
+   - The self-test can't catch it either, because the switches hide both.
+   - Fix: add one `up` case each for `wt: "function"` and `md: "object"`.
+4. **The 10 s hello timer also covers the migration.**
+   - Where: `RigPluginRunner.swift:177-180`. The state stays `.starting` until `welcome`.
+   - Reasoned: a plugin that says hello at 9 s and answers `settings.migrate` in 2 s is dropped at 10 s, inside the
+     5 s api.md §5.3 gives it.
+   - Fix: cancel the hello timer on `.migrating`.
+5. **"Switching it off disables unsigned plugins" (api.md §15, proposal §4.3, Q9) is not implemented.**
+   - `enabled` survives a switch off/on cycle, and those plugins auto-start at the next launch with the switch on.
+   - Fixing it without touching anything while the switch is off needs a ruling, for example a "last launch had the
+     switch on" flag that is checked only when the switch is on.
+6. **An unknown pid fails open.**
+   - Where: `RigPluginRunner.swift:321`, `RigPlugins.swift:332-341`.
+   - If `_webProcessIdentifier` stops answering (pid 0), the process-sharing check is skipped and nothing is ever
+     reaped, so a busy-looping plugin's process lives on.
+   - Fix: refuse the run when the pid is 0 after commit.
+7. **Install runs on the main thread.**
+   - Where: `RigPlugins.swift:163`. Up to 64 MiB is copied and hashed on the main thread.
+   - It is developer-only and user-initiated, but it stalls the UI. Move it to a background queue.
+8. **LANE.md's text needs updating** after S1 ("installed disabled") and S4 (switch list).
+
+## What I tried that held
+
+**Gates (ran):**
+- `bash tools/mac/check.sh --rev lane-pl2 --stage apple-mac,selftest --jobs 3`:
+  - apple-mac PASS (1 warning, RigApp.swift, not this lane);
+  - selftest PASS, 63 checks, 52.4 s;
+  - `plugins-escape`: 48 refused, listener 0 / 0, control 17 / 2;
+  - `plugins-flood`: 308 frames (cap 365), main gap 41 ms.
+- `bash tools/plugins/swift-unit.sh`: ok 517.
+- `node --test test/unit/plugins/*.test.mjs`: 40 pass.
+- The worktree is clean afterwards.
+
+**Sandbox and network:**
+- All of these refuse, and the listener sees 0 / 0 (the self-test row, re-run): fetch, XHR, WebSocket, EventSource,
+  beacon, CSS, images, preconnect and prefetch, workers, frames, WebRTC, WebTransport, `file://`, `rig://app`,
+  another plugin's origin, `%2e%2e` and `..%2f`, symlinks, and the navigations.
+- **Teardown window** (ran, prototype). `teardown` removes the rule list and the navigation delegate while the process
+  can live up to 2 s. A page firing fetch, img, beacon, `location` and `a.click()` at the loopback port every 1–5 ms
+  got 0 connections in 3 runs with the lane's sequence and 0 in 2 with the rule list kept.
+- **Mutation spot-checks (ran):**
+  - Turning LinkPreconnect back on (in `featuresOff` and `required`) fails `plugins-escape` with "the listener saw
+    1 TCP / 0 UDP (connected, no request)", which matches LANE.md.
+  - Dropping `PLUGIN_GRANTABLE` from `pluginGate` fails the N9 tests.
+  - Dropping the `up`-before-`msg` guard fails a unit check.
+- **TOCTOU (reasoned):** `readVerified` hashes and serves the same buffer, so a swap after the hash can't be served. It
+  opens every component `O_NOFOLLOW`. Install re-checks sizes and re-parses the copied manifest.
+- **Other plugins:** storage, settings, Keychain service, scheme handler and rule list are all keyed by the runner's
+  own id, and each view has its own non-persistent store and process (reasoned, plus the self-test's pid check).
+
+**Off by default (reasoned):**
+- `RigPlugins.make` returns nil before any store or folder exists. Nothing writes `RigPluginDeveloper` or
+  `RigPluginsOff` (grep of `native/apple/Sources` and `app/js`), and no rigShell method writes arbitrary defaults.
+- `__rigShell.pluginAct` exists on the Mac page, but `plugin-actions.js` loads only when Swift calls it.
+
+**Privilege:**
+- `rig.act` is checked against both the manifest and the 24-name list, in Swift and again in JS, with the mirror test
+  between them.
+- The device, `by`, tier and session come from Swift's stamp. `pluginMessage` builds the remote-host message from
+  `name` and `args` only.
+- remote-host refuses MAC_ONLY again. The bridge row shows forged fields are ignored.
+- The remote phone has its own remote-host instance and cannot reach `pluginAct`.
+
+## Scratch artefacts (not committed)
+
+Everything is under the review session's scratchpad
+(`/private/tmp/claude-501/-Users-pengye-Documents-projects/3f0ede0f-bc84-409e-a200-017127d2fda7/scratchpad/`):
+- `unit/main.swift` (S1, S2, N1);
+- `wk/proto/{main.swift,Copied.swift,*.js}` (S3, S4, teardown);
+- `node/dedupe.test.mjs` (S5);
+- `mut/`, `mut-app/` (mutants).
+
+The check.sh cache I created was deleted.
