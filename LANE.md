@@ -24,9 +24,9 @@ and .probe/ (740 MB: check.sh cache + outputs).
 
 ## Review round 1 (native/docs/reviews/checksh-skeptic.md on review-checksh f629c96b: MERGE AFTER FIXES)
 
-- [ ] S1 test_core3: subtract a small wake slack (kWakeSlackMs = 10), not max(40, idleGap); fix the comment;
+- [x] S1 test_core3: subtract a small wake slack (kWakeSlackMs = 10), not max(40, idleGap); fix the comment;
       isolated light-song mutation; core3 x20 idle, x12 under 16 `nice yes`
-- [ ] N1 correct the 8-organ claim (CONTRACT_CHANGES, LANE.md) with measured numbers
+- [x] N1 correct the 8-organ claim (CONTRACT_CHANGES, LANE.md) with measured numbers
 - [ ] N2 check-sh.test.mjs test 4: guard on `git rev-parse --show-toplevel` == ROOT
 - [ ] N5 test for check.sh `--src` unsetting RIG_GIT_DESCRIBE (fails without the line)
 - [ ] N6 RigBus.swift:429 stale "(nogit)" comment
@@ -38,7 +38,9 @@ and .probe/ (740 MB: check.sh cache + outputs).
 - Failing-first: test/unit/mac-check/check-sh.test.mjs failed 3 of 4 at be3e3272 (before the fix), 4/4 after 9b1f3d95.
 - core3 on the M4 (Apple clang Release, idle): 16 organs 169-174 ms from release to reply (172-179 ms from the
   prepare: the old `> 200` fails every time here, not under load); bound 50 ms; idle gap 37-39 ms.
-  Mutation: heavySong(0, 4) -> new check 17 > 50 FAILS; heavySong(0, 8) -> 45 > 50 FAILS; 16 -> ~130 > 50 passes.
+  Mutation (first version, superseded by review round 1): heavySong(0, 4) -> 17 > 50 FAILS; heavySong(0, 8) ->
+  45 > 50 failed in my one run, but the review measured 51-63 > 50 (pass) in three: 8 organs sat on the line, and
+  `buildsOffThread == 16` failed for any N != 16 anyway (review N1). Current numbers: see review round 1 below.
 - Gate 2 Release (Apple clang 21, Xcode 27.2): full build, ctest 110/110 pass + 13 golden.* skipped (of 123).
 - Gate 2 llvm@20 20.1.8 clang++ -Werror, CMAKE_OSX_SYSROOT=MacOSX26.5.sdk: full build 0 warnings, ctest 110/110 +
   13 golden skipped. Apple clang ASan+UBSan (RelWithDebInfo): full build, ctest 110/110 + 13 golden skipped, 0
@@ -126,3 +128,16 @@ and .probe/ (740 MB: check.sh cache + outputs).
 - The test file's cmake tests run on Linux CI only if cmake is on the runner (they skip without it); not run on Linux.
 - Not run: probe and apple-sim stages; the full `npm test` unit suite (only the check-sh, release and whitelist
   files).
+
+### Review round 1 numbers (M4, Apple clang Release, build-checksh/rel)
+- S1: new check `workMs - kWakeSlackMs(10) > max(bound, 1.5 x kMaxGapMs)` (floor 75 ms Release, 375 sanitized).
+  The coordinator's `workMs > 1.5 x bound + 10` was considered: it fails 4 organs too, but its requirement is
+  2.25 x idleGap above idleGap 40, nearly the 2.5 x the review flagged; the floor keeps the margin on an idle box
+  and the plain bound above it.
+- Isolated light-song mutation (heavySong(0, N) and `buildsOffThread == N`, so only the heaviness check can fail):
+  4 organs FAILS 13/13: idle 10 runs 43.0-57.5 > 75, next to another lane's build 3 runs 70.2-72.6 > 75 (work 53-82
+  ms); 8 organs passes 3/3 (100.2-101.9 > 75). With the plain `workMs - 10 > bound` (no floor) 4 organs passed 3/3
+  (54-57 > 50), which is why the floor is there.
+- core3 suite x20 idle: 20/20 pass; heaviness 133-215 > 75; switch gap 35-38 ms; idle gap 37.7-40.1 ms.
+- core3 suite x12 under 16 `nice yes` (load average ~48 at the end; killed, `pgrep -x yes` 0): 12/12 pass;
+  heaviness 156-257 > 75; idle gap 37.4-41.9 ms.

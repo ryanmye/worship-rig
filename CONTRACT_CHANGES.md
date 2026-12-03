@@ -14877,10 +14877,18 @@ real core failure.
   checkout).
 - **`unit.core3` heaviness check** (test_core3.cpp): `buildMs > 200` (a constant fitted to ~1 s Linux builds and
   ~300 ms on macos-15) failed on every idle M4 run: 16 organs in 172-179 ms. It is now "the build outlasted this box's
-  own tick-gap bound, less one reply wait": `workMs - max(40, idleGap) > bound`, where workMs runs from the switch
-  lane's release (the lane held the job before building it) to the prepare's reply. That is what makes
-  `gap < bound` able to tell an inline build from an off-thread one. M4: ~130 > 50. Mutations: 4 organs 17 > 50 and
-  8 organs 45 > 50 fail.
+  own tick-gap bound": `workMs - 10 > max(bound, 1.5 x 50)`. workMs runs from the switch lane's release (the lane held
+  the job before building it) to the prepare's reply. The 10 ms is the held lane's 2 ms poll plus the control loop's
+  4 ms wait: the reply is not tick-aligned (the build worker wakes the loop; checksh-skeptic S1 measured it 0.05-1.3 ms
+  after the last build; the first version subtracted max(40, idleGap), which tied the check to tick jitter). The
+  floor 75 ms (1.5 x the 50 ms spec bound) holds on an idle box; above it the requirement is the bound itself, which
+  is what makes `gap < bound` able to tell an inline build from an off-thread one.
+  - M4, Apple clang Release: idle x20 (whole core3 suite) 20/20 pass, heaviness 133-215 > 75, switch gap 35-38 ms;
+    under 16 `nice yes` x12 12/12 pass, 156-257 > 75.
+  - Light-song mutations, with the `buildsOffThread == 16` expectation set to the song's size so only the heaviness
+    check can fail: 4 organs fails 13/13 (idle: 43-57 > 75; next to another lane's build: 70-73 > 75); 8 organs
+    passes 3/3 (100-102 > 75). Under the first version 8 organs sat on the line: one builder run failed it
+    (45 > 50), the review's three passed (51-63 > 50); the builder's note "8 organs fails" overstated one run.
 - Test: `test/unit/mac-check/check-sh.test.mjs` (static: ctest's targets vs the core build line, the import graph of
   every node script ctest runs vs `EXPORT_PATHS`; cmake configure: a copy inside the checkout says `nogit`,
   `RIG_GIT_DESCRIBE` wins, the checkout itself still stamps HEAD). 3 of 4 fail before the fix.
