@@ -183,8 +183,9 @@ final class RigSelfTestLayers {
             guard let url = task.request.url else { return }
             let js = url.path == "/main.js"
             let meta = csp ? "<meta http-equiv=\"Content-Security-Policy\" content=\"\(RigPluginRunner.csp)\">" : ""
+            let post = "window.webkit.messageHandlers.rigPlugin.postMessage('{\"v\":1,\"t\":\"log\"}');"
             let body = js
-                ? "try { window.webkit.messageHandlers.rigPlugin.postMessage('{\"v\":1,\"t\":\"log\"}'); } catch (e) {}\n"
+                ? "try { \(post) } catch (e) {}\n"
                 : "<!doctype html><html><head><meta charset=\"utf-8\">\(meta)<title>plugin</title></head><body>"
                     + "<script type=\"module\" src=\"/main.js\"></script></body></html>"
             var headers = ["Content-Type": js ? "text/javascript; charset=utf-8" : "text/html; charset=utf-8",

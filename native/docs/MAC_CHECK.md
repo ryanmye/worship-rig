@@ -1307,7 +1307,8 @@ What the run is like:
 - Budget: 90 s inside the app for every check before the plugin rows, then 75 s of the plugin rows' own (lane PLCI:
   a `budget` failure when the first part runs over; a watchdog thread prints a `timedOut` result and `_exit(1)` at
   165 s); `check.sh` adds 200 s outside it. PLCI: the plugin rows used what was left of one 90 s budget, and on
-  macos-26 (run 47082754809) they began at 67.2 s and five were "not run"; on the mini they take about 30 s. Measured (MAC26FIX): 55.46 s on GitHub's 3-core virtual M1 with macOS 15 (run 47005573897); on the
+  macos-26 (run 47082754809) they began at 67.2 s and five were "not run"; on the mini they take about 30 s.
+  Measured (MAC26FIX): 55.46 s on GitHub's 3-core virtual M1 with macOS 15 (run 47005573897); on the
   same runner with macOS 26 (run 47007279280) the old 60 s budget ran out at importer-cuts, with about 4 s of checks
   left (about 64 s in all); about 37 s on Ryan's M4. It was 60 s until then; 90 s is the 26 worst case plus 40 %.
   At least 16 s of a run is fixed waiting, the same on any Mac (remote-v2: B's 5.3 s trust-bucket wait, the 1.1 s
