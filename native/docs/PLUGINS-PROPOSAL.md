@@ -1,6 +1,6 @@
 # Plugins and external tools: API proposal for Worship Rig 2.0 (D58)
 
-Status: **a proposal for Ryan to approve. Nothing here is built yet.** Written 2026-12-02. Ryan (D59): building starts
+Status: **approved by Ryan (D60, 2026-12-02), every §8 recommendation. Not built yet.** Written 2026-12-02. Ryan (D59): building starts
 only after he has tested the core and says it's done; then the API slice, plugin #1, and SetFlow (2.1), in that order.
 
 **Inputs:** `../rig-api-research/industry.md` ("IND §n"), `../rig-api-research/rig-current.md` ("CUR §n"),

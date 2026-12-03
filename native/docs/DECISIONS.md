@@ -1075,3 +1075,23 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
   runs after the My Samples fixes (lanes CONVFIX, MENU900) are merged.
 - **Plugins (D58) are sequenced after core testing.** Ryan: "we can make plugins in that order after core i tested n
   done". Order: the plugin API slice, then the conversion importer as plugin #1, then SetFlow (2.1).
+
+## D60: The plugin proposal is approved; TOUCH3 answers (Ryan, 2026-12-02, in chat)
+- **PLUGINS-PROPOSAL approved as written.** Ryan: "sounds good", answering "§8: the one that matters is Q1". Every §8
+  recommendation stands:
+  - Q1: cut C ships in 2.0: spec 1.0 and the SDK (MIT), the plugin host, the importer kind and plugin #1, all behind
+    the hidden developer switch. The catalogue, CI signing and the Available list come in 2.1 with SetFlow.
+  - Q2 (a): plugin-made pads get `~/Music/Worship Rig/Pads/`, offered once.
+  - Q3 (a): declared actions work under Perform Lock, plus Pause all.
+  - Q4: one repo (MIT root, PolyForm per plugin).
+  - Q5: a CI secret that needs Ryan's approval for each run, plus an offline spare key.
+  - Q6: plugin #1 keeps a standalone extract step.
+  - Q7: external tools come in 2.x, after SetFlow.
+  - Q8: macOS frameworks are not third-party code.
+  - Q9: unsigned plugins are disabled and kept.
+- **Building still waits for D59's gate:** after Ryan has tested the core and says it's done. The 2.0 tag then waits for
+  the plugin slice, about 13 agent-days by the proposal's estimate (a guess).
+- **TOUCH3 Q1 (the starter-curve offer toast during a service): yes, it waits.** No offer while the Perform view is
+  showing; it comes on the next connection or when Settings opens. Ryan: "sure". Lane TOUCH3B.
+- **TOUCH3 Q2 (five starter curves send their softest presses to 0, which plays no note): keep them as posted.**
+  Ryan: "no", to lifting the 0 points.
