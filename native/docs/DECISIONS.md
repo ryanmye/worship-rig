@@ -1026,3 +1026,23 @@ and into the 2.0 scope, so the 2.0 tag now waits for it as well.
 - **Open:** the design: plugin kinds, transport, manifest, sandbox and permissions, and which parts are v1. It
   comes from the research in progress (industry survey and a map of Rig's current interfaces), as a proposal for
   Ryan to approve before building. Its RELEASE-CHECKLIST-2.0 rows are added with the design.
+- **Addendum (Ryan, 2026-12-02, in chat):**
+  - **Unsigned plugins:** "hidden dev switch for now". In 2.0, Rig installs only plugins signed with Ryan's key.
+    Unsigned and third-party plugins (including the private conversion plugin) need a hidden developer switch,
+    then "Install from folder…".
+  - **Licences:** "keep spec and sdk mit then". The plugin **API spec and SDK are MIT**. The **official plugins**,
+    like the app, are **PolyForm Noncommercial 1.0.0**. No app code is copied into the spec or SDK; whatever a
+    plugin needs, the API exposes or the SDK reimplements. Third parties may write plugins under any licence they
+    like. "Official" means signed by Ryan's key, and the "Worship Rig" name stays his.
+  - **Distribution (proposal default, design pending):** a public `ryanmye/worship-rig-plugins` repo. Its CI builds
+    signed zips to Releases and publishes an `index.json` catalogue on Pages. Settings › Plugins shows Available /
+    Installed, with permissions shown at install. Updates go through the N9 update check. Plugins run offline once
+    installed.
+  - **Abuse rules (proposal default):**
+    - plugins are sandboxed scripts, not native code;
+    - plugins get only the permissions they ask for;
+    - plugins can never widen the remote's trust rules;
+    - the command API is rate-limited, with nothing on the audio thread;
+    - each official plugin gets a skeptic review before it's signed;
+    - the catalogue takes no plugin that extracts protected or paid content.
+  - **SetFlow:** the 2.1 SetFlow follower (D39) is built as a plugin on this API, as an integration plugin.
