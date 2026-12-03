@@ -181,9 +181,15 @@ test('version stamp: a tree copied inside another checkout does not take that ch
   assert.match(CHECK, /export RIG_GIT_DESCRIBE="\$sha7"/);
 });
 
-test('version stamp: a build in the checkout itself still stamps its HEAD', { skip: noCmake, timeout: 120000 }, () => {
+test('version stamp: a build in the checkout itself still stamps its HEAD', { skip: noCmake, timeout: 120000 }, (t) => {
+  // only when ROOT is a checkout's top level: a tree extracted inside another checkout (a check.sh export under a
+  // worktree's --cache) has a working `git rev-parse` too, and CMake rightly says nogit there (checksh-skeptic N2)
+  const top = spawnSync('git', ['-C', ROOT, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' });
+  if (top.status !== 0 || fs.realpathSync(top.stdout.trim()) !== fs.realpathSync(ROOT)) {
+    t.skip('this tree is not a git checkout\'s top level');
+    return;
+  }
   const git = spawnSync('git', ['-C', ROOT, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' });
-  if (git.status !== 0) return;  // not a git checkout (a source tarball)
   const b = fs.mkdtempSync(path.join(ROOT, '.probe-checksh-self-'));
   try {
     const r = spawnSync('cmake', ['-S', path.join(ROOT, 'native/core'), '-B', b, '-DRIG_BUILD_TESTS=OFF'], {
@@ -197,3 +203,32 @@ test('version stamp: a build in the checkout itself still stamps its HEAD', { sk
     fs.rmSync(b, { recursive: true, force: true });
   }
 });
+
+// ---- --src: an uncommitted tree has no sha, whatever the caller's environment says (checksh-skeptic N5) ----------
+test('check.sh --src: cmake runs without RIG_GIT_DESCRIBE, even when the caller set one',
+  { skip: process.platform === 'win32' && 'bash script', timeout: 120000 }, () => {
+    const T = fs.mkdtempSync(path.join(ROOT, '.probe-checksh-src-'));
+    try {
+      // fake cmake and ninja first on PATH: cmake records what the core stage's configure saw and fails, so the run
+      // stops there (nothing is built); `cmake --version` from the tools probe is not recorded
+      const bin = path.join(T, 'bin');
+      fs.mkdirSync(bin);
+      const seen = path.join(T, 'seen.txt');
+      fs.writeFileSync(path.join(bin, 'cmake'), `#!/bin/sh
+if [ "$1" = "-S" ]; then printf '%s\\n' "\${RIG_GIT_DESCRIBE-<unset>}" >> "${seen}"; exit 1; fi
+echo "cmake version 3.99.0"
+`, { mode: 0o755 });
+      fs.writeFileSync(path.join(bin, 'ninja'), '#!/bin/sh\necho 1.99.0\n', { mode: 0o755 });
+      // the smallest tree --src accepts
+      const tree = path.join(T, 'tree');
+      fs.mkdirSync(path.join(tree, 'native/core'), { recursive: true });
+      const r = spawnSync('bash', [path.join(ROOT, 'tools/mac/check.sh'), '--src', tree, '--stage', 'core',
+        '--cache', path.join(T, 'cache'), '--out', path.join(T, 'out')], {
+        encoding: 'utf8', env: envWith({ PATH: `${bin}:${process.env.PATH}`, RIG_GIT_DESCRIBE: 'deadbee' }),
+      });
+      assert.equal(r.status, 1, `the core stage fails at the fake configure\n${r.stdout}\n${r.stderr}`);
+      assert.equal(fs.readFileSync(seen, 'utf8'), '<unset>\n');
+    } finally {
+      fs.rmSync(T, { recursive: true, force: true });
+    }
+  });
