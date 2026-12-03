@@ -314,3 +314,114 @@ All 7 are killed as LANE.md says. The table has no row for the signal mask: the 
 - Every app-level wiring claim in S2 and S3, and in N2–N8, is reasoned from the code. The budget arithmetic is run.
 - The S1 fix was verified in the pure harness, not in an app build.
 - No real crash recovery, network volume or NSOpenPanel click was tested, as in LANE.md.
+
+## Round 2
+
+Reviewed: `lane-pl3` at 45c5764a, rebased onto v2-native f9ebf975 (PL4 merged). The fixes are cacbe37e, and the
+LANE.md round notes are 45c5764a.
+
+### Verdict: MERGE
+
+S1–S3 are fixed, and I re-ran each one against the new code. N1–N8 and N10 are fixed as the author claims, as far as I
+checked them. Three app-level reverts each fail their own self-test row. The new nits below (R2-1 to R2-4) are optional
+and need not block the merge.
+
+### S-items, re-run
+
+- **S1 (ran):** the round-1 harness was rebuilt from the new sources, with spawnLimited called from the main thread, a
+  serial DispatchQueue and a global queue.
+  - All three give `child=signal 25 size=10240`.
+  - The CPU loop with `ulimit -t 2` gets `signal 24 after 2.0 s` from a GCD queue (round 1: still running at 8.5 s).
+  - The 20-minute FLAC, converted from a GCD queue with a 1 MB cap, gets `signal 25`.
+  - `RigChildLedger.spawn`, called from a GCD queue: the child is in `.import-children.json` before the call returns,
+    and `killAll` ends it with SIGKILL.
+  - Unit revert (dropping `SETSIGMASK | SETSIGDEF`): the test fails with "status 256, wrote 10240" and "status 9 after
+    6.0 s". The test now spawns from a queue, so it guards the fix.
+- **S2 (ran):** the same numbers as round 1, with the new `RigRunBudget`.
+  - Quota 40 GB, 30 GiB free, floor 25 GiB: the **second** 4.5 GiB reservation is refused ("less than 25 GB would be
+    left"); round 1 allowed 9.
+  - With 8 MiB of writes in flight and 10 MiB above the floor, a 4 MiB reservation is refused.
+  - In the app, `run.free` is now re-read before each `out.write` (`RigPluginImports.swift:705`) and each reservation
+    (`:1191`), and promises still in flight come off it (`unwritten`).
+- **S3 (ran):** the round-1 sequence again.
+  - Reserve A: 1.9 GB.
+  - An `out.write` to A's path now answers `busy` in the app (`:693`, `:748`; the dst and staged src checks at
+    `:1104`, `:1112`). Even a 1-byte set of that key leaves the budget at 1900 MiB, because the reservation is kept
+    apart.
+  - Reserve B is refused: over the quota.
+  - `settle` checks the quota again (`:1355`).
+
+### App-level reverts, spot-checked (ran)
+
+One build of a scratch tree with three reverts in it: `check.sh --src`, apple-mac and selftest. Each revert failed its
+own row:
+
+| Revert | Row that failed |
+|---|---|
+| S3: the `busy` guards in `out.write` and `out.mkdir` taken out | plugins-import-convert: "out.write / out.mkdir on a converting dst: ok / invalid (want busy)" |
+| N5: a re-pick doesn't stop the run | plugins-import-lifecycle: "N5: a re-pick left the run going (running)" |
+| S2: free space not read again before a reservation | plugins-import-floor: both cases `ok`/`ok` ("two conversions over the floor"; "a conversion after the free space fell") |
+
+The three rows are independent, so one build was enough. Exit 1; the other 74 checks passed.
+
+### The self-test budget on CI: no overrun expected from this lane
+
+**70.2 s is the whole run, not the part that counts against the 90 s.** RigSelfTest's `budget` (90 s) covers only the
+checks before the plugin rows. The plugin rows have their own 75 s (`pluginBudget`, less 5 s for the end checks).
+
+Measured on this tip (ran, the mini, from selftest.json's check times):
+
+| Part | Time | Budget | At 1.3x (CI) | Notes |
+|---|---|---|---|---|
+| Before the plugin rows | 36.7 s | 90 s | about 48 s | the last such check at 36.7 s |
+| Plugin rows | 32.6 s | 70 s usable | about 42 s | `plugins.totalMs` 32,637 |
+
+- **Before the plugin rows:** PLCI's own CI numbers had these checks ending at 55.7 s (macos-15) and 67.2 s
+  (macos-26), and they are untouched by PL3. Fine.
+- **Plugin rows:** PLCI sized 75 s as twice the mini's rows plus about 20 s for diagnostics on a failure. At 1.3x plus
+  those 20 s, the worst case is about 62 s of the 70 s usable.
+- **What this lane added:** the importer rows grew from 4.5 s to 7.6 s (lifecycle 2.88 s, floor 0.19 s). That is
+  about 10 s of the margin at CI speed. It's fine now, but it's the thing to watch: one more slow row, or a slower
+  runner, and the diagnostics path would hit "not run" rows.
+- Reasoned: I have no CI run of this tip.
+
+### Other fixes (read; checked where noted)
+
+| Item | Status | How |
+|---|---|---|
+| N1 | fixed | `RigImportLedger` serial queue; the author's unit revert drops records |
+| N2 | fixed | `RigGrantRules.valid` returns index order, one per index |
+| N3 | fixed | the scan generation is captured in the page callback and the deadline (`:1631-1663`); the self-test row passes |
+| N4 | fixed | the import timeout (1 h) and `enforceCancel` (10 s, then `cancelled` and a stop as `user`); read, and the row passes |
+| N5 | fixed | app revert above |
+| N6 | fixed | `.withoutMounting` on a concurrent queue, main waits at most 2 s; see R2-3 |
+| N7 | fixed | the child is recorded before spawn returns (ran); `leftoverTools` is afconvert only; quit runs `killAll` |
+| N8 | fixed | a late commit installs, then a rescan; the row passes. Committing bytes are held (`committing`/`refund`) |
+| N10 | fixed | `writeSize` answers `too-large`; `fs.list` of a vanished folder answers `scope`; `RigInstrumentIds` takes one lock around the check and the rename |
+
+### New nits (optional)
+
+- **R2-1. `ulimit -f` rounds the block count up** (`RigImportFS.swift:576`), so a file may reach `cap + 1023` bytes.
+  Ran: a 1,000,000-byte cap stopped at 1,000,448. An output in that window is caught by the 100 ms watch or by
+  `bytes > job.reserved` (it aborts), so this fails closed. Rounding down removes the odd case.
+- **R2-2. The reservation is released at reap** (`:1287`), before `settle` puts the output into `staged` (`:1355`).
+  For that moment the bytes are in neither, so another reservation's quota check doesn't see them. `settle` then
+  refuses and the run aborts: this fails closed. Releasing inside `settle` would be exact.
+- **R2-3. N6:**
+  - Each run start still costs main up to 2 s when a pick hangs.
+  - Each hung open strands a thread of the concurrent queue.
+  - A pick left out shifts the later handles, so handles still say nothing about their `read[i]`. Adding `index` to
+    each handle stays a PL1 question.
+- **R2-4. Leftover child records with no start time.** `RigChildLedger.spawn` records `(0, 0)` when `startTime` fails,
+  which can never match at launch. That's fine, but it leaves a dead row until the child is reaped.
+
+### Gates (ran on 45c5764a)
+
+| Gate | Result |
+|---|---|
+| `tools/plugins/swift-unit.sh` | ok 1096; 190 of 190 scope vectors refused |
+| `node --test test/unit/plugins/*.test.mjs` | 53 pass |
+| `check.sh --rev lane-pl3 --stage apple-mac,selftest --jobs 3` | apple-mac PASS (1 warning); selftest PASS, 77 checks, 69.9 s; all nine importer rows ok |
+| Settings (mac) | not re-run |
+
+The check caches were deleted afterwards.
