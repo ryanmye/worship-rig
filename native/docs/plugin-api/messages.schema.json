@@ -1831,9 +1831,9 @@
       }
     },
     "plainText": {
-      "description": "Display text: no C0/C1 control characters, line or paragraph separators, or bidi controls (review N8).",
+      "description": "Display text (reviews N8, R2-N2): no C0/C1 control characters, line or paragraph separators, bidi controls, invisible characters (U+200B, U+2060-2064, U+FEFF), interlinear annotation (U+FFF9-FFFB), tag characters (U+E0000-E007F) or lone surrogates; at most 4 combining marks in a row. An ECMA-262 pattern in Unicode mode.",
       "type": "string",
-      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$"
+      "pattern": "^(?!.*\\p{M}{5})[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200b\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u2069\\ufeff\\ufff9-\\ufffb\\u{E0000}-\\u{E007F}\\p{Cs}]*$"
     },
     "cursor": {
       "description": "An opaque paging cursor.",
@@ -1869,7 +1869,7 @@
       }
     },
     "value.importer.scan": {
-      "description": "What a plugin returns for importer.scan: one page of items.",
+      "description": "What a plugin returns for importer.scan: one page of items. A page with a next cursor has at least one item. Across a whole scan Rig also checks (host rules, api.md 9.3): at most 2000 items in at most 40 pages, and no key used twice.",
       "type": "object",
       "required": [
         "items"
@@ -1884,6 +1884,18 @@
         },
         "next": {
           "$ref": "#/$defs/cursor"
+        }
+      },
+      "if": {
+        "required": [
+          "next"
+        ]
+      },
+      "then": {
+        "properties": {
+          "items": {
+            "minItems": 1
+          }
         }
       }
     },

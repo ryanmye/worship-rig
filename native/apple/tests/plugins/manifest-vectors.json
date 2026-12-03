@@ -1,5 +1,5 @@
 {
- "about": "Plugin API 1.0 manifest cases (PLUGINS-PROPOSAL §3.1, §3.3; PL1 spec/manifest.schema.json at worship-rig-plugins 92cf504 (review round 1), copied to native/docs/plugin-api/) for RigPluginManifest.parse, lane PL2. Each case starts from a base, applies `set` (dotted path -> JSON value; a path ending in a number indexes a list) and `del`, and expects ok or {code, field}. `host: true` marks a refusal the schema can't express (the host's own rule); test/unit/plugins/manifest-schema.test.mjs checks every other case agrees with the schema. rigVersion is the host's. Run by tools/plugins/swift-unit.sh (test/unit/plugins/swift-unit.test.mjs). The four PL1 review S1 prototype-name cases were flagged `schemaBug` against 1fe7804d's schema-lite; 92cf504 fixed it, so they are ordinary refusals now.",
+ "about": "Plugin API 1.0 manifest cases (PLUGINS-PROPOSAL §3.1, §3.3; PL1 spec/manifest.schema.json at worship-rig-plugins 44cbddd (review round 2), copied to native/docs/plugin-api/) for RigPluginManifest.parse, lane PL2. Each case starts from a base, applies `set` (dotted path -> JSON value; a path ending in a number indexes a list) and `del`, and expects ok or {code, field}. `host: true` marks a refusal the schema can't express (the host's own rule); test/unit/plugins/manifest-schema.test.mjs checks every other case agrees with the schema. rigVersion is the host's. Run by tools/plugins/swift-unit.sh (test/unit/plugins/swift-unit.test.mjs). The four PL1 review S1 prototype-name cases were flagged `schemaBug` against 1fe7804d's schema-lite; 92cf504 fixed it, so they are ordinary refusals now.",
  "rigVersion": "2.0.0",
  "bases": {
   "importer": {
@@ -1520,7 +1520,7 @@
    "name": "a bidi / newline name is refused (review round 1 N8: plainText)",
    "base": "integration",
    "set": {
-    "name": "‮Official\nRig"
+    "name": "\u202eOfficial\nRig"
    },
    "expect": {
     "code": "invalid",
@@ -1561,7 +1561,7 @@
    "name": "a description with an isolate (N8)",
    "base": "integration",
    "set": {
-    "description": "a⁧b"
+    "description": "a\u2067b"
    },
    "expect": {
     "code": "invalid",
@@ -1569,10 +1569,84 @@
    }
   },
   {
-   "name": "a name with a zero-width space is plain text (not in plainText)",
+   "name": "a name with a zero-width space (R2-N2)",
    "base": "integration",
    "set": {
-    "name": "a​b"
+    "name": "a\u200bb"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "name"
+   }
+  },
+  {
+   "name": "a name with a BOM (R2-N2)",
+   "base": "integration",
+   "set": {
+    "name": "a\ufeffb"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "name"
+   }
+  },
+  {
+   "name": "a name with an invisible times (R2-N2)",
+   "base": "integration",
+   "set": {
+    "name": "a\u2062b"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "name"
+   }
+  },
+  {
+   "name": "a name with interlinear annotation (R2-N2)",
+   "base": "integration",
+   "set": {
+    "name": "a\ufffab"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "name"
+   }
+  },
+  {
+   "name": "a name with a tag character (R2-N2)",
+   "base": "integration",
+   "set": {
+    "name": "a\udb40\udc41b"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "name"
+   }
+  },
+  {
+   "name": "an author with 5 combining marks in a row (R2-N2)",
+   "base": "integration",
+   "set": {
+    "author": "e\u0301\u0301\u0301\u0301\u0301"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "author"
+   }
+  },
+  {
+   "name": "a name with 4 combining marks in a row is fine (R2-N2)",
+   "base": "integration",
+   "set": {
+    "name": "e\u0301\u0301\u0301\u0301"
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "a name with a ZWJ emoji sequence is fine (R2-N2)",
+   "base": "integration",
+   "set": {
+    "name": "👩\u200d💻 Keys"
    },
    "expect": "ok"
   },

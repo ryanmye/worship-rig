@@ -227,8 +227,8 @@ final class RigPluginRunner: NSObject {
                     case .failure(let e): self.deliver(s.error(callId, e.code, e.message))
                     }
                 }
-            case .hostResult(let id, let ok, let value, let error):
-                owner?.hostResult?(self, id, ok, value, error)
+            case .hostResult(let id, let method, let ok, let value, let error):
+                owner?.hostResult?(self, id, method, ok, value, error)
             case .status(let st, let text):
                 event("status", ["state": st, "text": text])
             case .progress(let p):

@@ -8,7 +8,7 @@ import {
 import {
   PLUGIN_GRANTABLE, PLUGIN_EXCLUDED, pluginDevice, pluginGate, pluginMessage,
 } from '../../../app/js/shared/plugin-ops.js';
-import { createPluginActions, cleanPluginName } from '../../../app/js/plugin-actions.js';
+import { createPluginActions, cleanPluginName, cleanPluginText } from '../../../app/js/plugin-actions.js';
 import { createController } from '../../../app/js/controller.js';
 import { MidiInput } from '../../../app/js/midi.js';
 import { makeStore, fakeEngine, fakeTimers, fakeDoc } from '../../phase1/shell/helpers.mjs';
@@ -64,6 +64,17 @@ test('cleanPluginName: no control or bidi characters, capped (N8)', () => {
   assert.equal(cleanPluginName('\u202eRig\nOfficial\u200b'), 'Rig Official');
   assert.equal(cleanPluginName('x'.repeat(100)).length, 64);
   assert.equal(cleanPluginName(''), 'a plugin');
+});
+
+test('cleanPluginText: R2-N2 invisible, interlinear, tag characters, lone surrogates and long mark runs go', () => {
+  for (const ch of ['\ufeff', '\u200b', '\u2060', '\u2064', '\ufff9', '\ufffb', '\u{e0001}', '\u{e007f}', '\ud800',
+    '\udfff']) {
+    assert.equal(cleanPluginText(`a${ch}b`, 80), 'ab', JSON.stringify(ch));
+  }
+  assert.equal(cleanPluginText(`e${'\u0301'.repeat(9)}x`, 80), `e${'\u0301'.repeat(4)}x`);
+  assert.equal(cleanPluginText('\u{1F469}\u200d\u{1F4BB} Keys', 80), '\u{1F469}\u200d\u{1F4BB} Keys', 'ZWJ stays');
+  assert.equal(cleanPluginText('a\u2028b\tc', 80), 'a b c');
+  assert.equal(cleanPluginText('x'.repeat(100), 80).length, 80);
 });
 
 async function rig() {

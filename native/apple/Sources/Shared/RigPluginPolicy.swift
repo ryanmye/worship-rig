@@ -177,19 +177,44 @@ enum RigPluginSwitch {
 enum RigPluginText {
     static let nameMax = 64, authorMax = 100, labelMax = 200, descriptionMax = 1000
 
+    /// Bidi controls and invisible characters (PL1 reviews N8, R2-N2): ALM, LRM / RLM, the embeddings and isolates,
+    /// U+200B, U+2060-2064, U+FEFF, interlinear annotation U+FFF9-FFFB and the tag characters U+E0000-E007F.
     static func isBidiOrInvisible(_ v: UInt32) -> Bool {
-        v == 0x061C || v == 0x200B || v == 0x200C || v == 0x200D || v == 0x200E || v == 0x200F || v == 0x2060
-            || v == 0xFEFF || (0x202A...0x202E).contains(v) || (0x2066...0x2069).contains(v)
+        v == 0x061C || v == 0x200B || v == 0x200E || v == 0x200F || (0x202A...0x202E).contains(v)
+            || (0x2060...0x2064).contains(v) || (0x2066...0x2069).contains(v) || v == 0xFEFF
+            || (0xFFF9...0xFFFB).contains(v) || (0xE0000...0xE007F).contains(v)
     }
 
+    /// C0, DEL, C1, U+2028 / U+2029.
+    static func isControl(_ v: UInt32) -> Bool {
+        v < 0x20 || (0x7F...0x9F).contains(v) || v == 0x2028 || v == 0x2029
+    }
+
+    /// \p{M}: a combining mark (PL1 R2-N2 allows at most 4 in a row: no "Zalgo" text that paints over the UI).
+    static func isMark(_ u: Unicode.Scalar) -> Bool {
+        switch u.properties.generalCategory {
+        case .nonspacingMark, .spacingMark, .enclosingMark: return true
+        default: return false
+        }
+    }
+
+    /// Text a plugin sent (a log line, a name) made safe to show: controls become one space, bidi and invisible
+    /// characters and a combining mark past the 4th in a row are dropped, at most `max` characters. ZWJ / ZWNJ stay
+    /// (emoji sequences, some scripts: PL1 R2-N2 allows them).
     static func display(_ s: String, max: Int) -> String {
         var out = String.UnicodeScalarView()
         var lastSpace = true
+        var marks = 0
         for u in s.unicodeScalars {
             let v = u.value
             if isBidiOrInvisible(v) { continue }
-            let control = v < 0x20 || (0x7F...0x9F).contains(v) || v == 0x2028 || v == 0x2029
-            if control || u == " " {
+            if isMark(u) {
+                marks += 1
+                if marks > 4 { continue }
+            } else {
+                marks = 0
+            }
+            if isControl(v) || u == " " {
                 if !lastSpace { out.append(" ") }
                 lastSpace = true
             } else {
@@ -203,14 +228,19 @@ enum RigPluginText {
         return t
     }
 
-    /// PL1 review round 1 `plainText` (api.md §4.3): no C0, DEL, C1, U+2028 / U+2029 or bidi control; `min`...`max`
-    /// code points. What the manifest's display fields and a status / notify text must be (else `invalid`).
+    /// PL1 `plainText` (api.md §4.3; reviews N8 round 1, R2-N2 round 2 at 44cbddd): no control, separator, bidi or
+    /// invisible character (`isControl`, `isBidiOrInvisible`), at most 4 combining marks in a row, `min`...`max`
+    /// code points. A lone surrogate can't reach here: JSONSerialization refuses `"\ud800"` (the message or
+    /// manifest is bad JSON). What the manifest's display fields and a status / notify text must be (else
+    /// `invalid`).
     static func isPlain(_ s: String, min: Int = 0, max: Int) -> Bool {
         var n = 0
+        var marks = 0
         for u in s.unicodeScalars {
             let v = u.value
-            if v < 0x20 || (0x7F...0x9F).contains(v) || v == 0x2028 || v == 0x2029 || v == 0x061C || v == 0x200E
-                || v == 0x200F || (0x202A...0x202E).contains(v) || (0x2066...0x2069).contains(v) { return false }
+            if isControl(v) || isBidiOrInvisible(v) { return false }
+            marks = isMark(u) ? marks + 1 : 0
+            if marks > 4 { return false }
             n += 1
         }
         return n >= min && n <= max
@@ -351,7 +381,10 @@ final class RigPluginSession {
         /// A call a later lane answers (PL3 fs/out/convert, PL7 rig.get/net): `RigPlugins.extraMethods`.
         case hostCall(callId: Any, method: String, args: Any?)
         /// The plugin's answer to a host → plugin call made with `call(_:_:)` (PL3: importer.scan / .import).
-        case hostResult(id: Any, ok: Bool, value: Any?, error: [String: Any]?)
+        /// `method` is the call's, from the host's own record: a result doesn't name its method (PL1 round 2), and
+        /// its value must be checked against that method's value schema (`value.importer.scan`: PL3, with the
+        /// whole-scan caps of api.md §9.3).
+        case hostResult(id: Any, method: String, ok: Bool, value: Any?, error: [String: Any]?)
         case status(state: String, text: String)
         case progress([String: Any])
         case log(level: String, text: String)
@@ -438,7 +471,8 @@ final class RigPluginSession {
     private(set) var migrating = false
     private var hostSeq = 0
     /// Host → plugin calls not answered yet (their ids, as strings).
-    private var hostCalls = Set<String>()
+    /// The host → plugin calls waiting for a result: id → method.
+    private var hostCalls: [String: String] = [:]
     /// Plugin → host calls still unanswered (async: rig.act, a later lane's methods), by idKey: PL1 review round 1
     /// S3, a call that repeats one of them is `invalid`.
     private var pluginCalls = Set<String>()
@@ -589,7 +623,7 @@ final class RigPluginSession {
         // §5.3: stored under an older settingsVersion → ask the plugin before welcome
         if let st = stored, st.version < manifest.settingsVersion {
             migrating = true
-            hostCalls.insert(Self.migrateId)
+            hostCalls[Self.migrateId] = "settings.migrate"
             let args: [String: Any] = ["from": st.version, "to": manifest.settingsVersion, "values": st.values]
             return [.send(["v": 1, "t": "call", "id": Self.migrateId, "method": "settings.migrate", "args": args]),
                     .migrating]
@@ -609,7 +643,7 @@ final class RigPluginSession {
     func migrateTimedOut() -> [Output] {
         guard migrating, !ended else { return [] }
         migrating = false
-        hostCalls.remove(Self.migrateId)
+        hostCalls[Self.migrateId] = nil
         bump("migrateFailed")
         return [.refused(what: "settings.migrate", code: "timeout")] + welcome()
     }
@@ -625,7 +659,7 @@ final class RigPluginSession {
             return misbehaved("result", "invalid", now)
         }
         let key = id
-        guard hostCalls.remove(key) != nil else { return misbehaved("result", "invalid", now) }
+        guard let method = hostCalls.removeValue(forKey: key) else { return misbehaved("result", "invalid", now) }
         let okv = (ok as? Bool) == true
         if key == Self.migrateId && migrating {
             migrating = false
@@ -638,7 +672,7 @@ final class RigPluginSession {
             bump("migrateFailed")
             return [.refused(what: "settings.migrate", code: "failed")] + welcome()
         }
-        return [.hostResult(id: id, ok: okv, value: m["value"], error: m["error"] as? [String: Any])]
+        return [.hostResult(id: id, method: method, ok: okv, value: m["value"], error: m["error"] as? [String: Any])]
     }
 
     /// A host → plugin call (PL3 importer.scan / .import / .cancel, PL7 action.invoke): the message to send; its
@@ -646,7 +680,7 @@ final class RigPluginSession {
     func call(_ method: String, _ args: [String: Any]) -> [String: Any] {
         hostSeq += 1
         let id = "rig.\(hostSeq)"
-        hostCalls.insert(id)
+        hostCalls[id] = method
         return ["v": 1, "t": "call", "id": id, "method": method, "args": args]
     }
 

@@ -1,4 +1,4 @@
-// Lane PL2: the host's manifest rules against PL1's schema (worship-rig-plugins 92cf504 spec/manifest.schema.json,
+// Lane PL2: the host's manifest rules against PL1's schema (worship-rig-plugins 44cbddd spec/manifest.schema.json,
 // copied to native/docs/plugin-api/). Pure JS, runs everywhere: every case of the Swift vectors
 // (native/apple/tests/plugins/manifest-vectors.json) must agree with the schema, except the host's own rules
 // (`host: true`: schema-valid, refused by the host) and PL1 review S1's prototype names (`schemaBug`). The other
@@ -20,15 +20,16 @@ const manifestSchema = json('native/docs/plugin-api/manifest.schema.json');
 const messagesSchema = json('native/docs/plugin-api/messages.schema.json');
 const vectors = json('native/apple/tests/plugins/manifest-vectors.json');
 
-// the copies are PL1's at 92cf504, byte for byte: a re-copy changes these on purpose (and LANE.md's commit note)
+// the copies are PL1's at 44cbddd (review round 2; schema-lite and fixtures are unchanged since 92cf504), byte for
+// byte: a re-copy changes these on purpose (and LANE.md's commit note)
 const PINNED = {
-  'native/docs/plugin-api/manifest.schema.json': 'b954761694d2562628258d7f724d780ceb3ed4733d5908fdce37420279e4b56b',
-  'native/docs/plugin-api/messages.schema.json': '665e81d224cbcfe215e66bf98d0e0cfe1f6c5b3a77d6fc209625f9c1119bd218',
+  'native/docs/plugin-api/manifest.schema.json': 'eeb7d18f40594bac8d353760a2a9dafd81914f8e0566f68f317511d6ebfef834',
+  'native/docs/plugin-api/messages.schema.json': '9c3c59984bdd5b251eaad46fcd93b529e961aa2860341de36b9be58336aa5421',
   'tools/plugins/schema-lite.mjs': '8bdb657def1edd96e031b18455bbe1ec36b589dced76838ea57bef745462642d',
   'test/unit/plugins/lib/fixtures.mjs': 'e4a23fb55b167b6e93d41f65a5926e1d701d50463b0ba6ca426fd6311a850f8d',
 };
 
-test('the PL1 copies are the 92cf504 files', () => {
+test('the PL1 copies are the 44cbddd files', () => {
   for (const [p, sha] of Object.entries(PINNED)) {
     assert.equal(crypto.createHash('sha256').update(read(p)).digest('hex'), sha, p);
   }

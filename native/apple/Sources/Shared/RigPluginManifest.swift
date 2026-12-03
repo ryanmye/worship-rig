@@ -4,7 +4,7 @@
 // native/apple/tests/plugins/manifest-vectors.json and the PL1 schema's generated cases, and the self-test's
 // `plugins-install` runs it inside the app.
 //
-// The rules are PL1's (worship-rig-plugins 92cf504 (review round 1), spec/manifest.schema.json, copied to
+// The rules are PL1's (worship-rig-plugins 44cbddd (review round 2), spec/manifest.schema.json, copied to
 // native/docs/plugin-api/manifest.schema.json): the host refuses every manifest the schema refuses, including UNKNOWN
 // fields at every level (NOTES.md "Spec decisions": the manifest is strict; messages are not). test/unit/plugins/
 // manifest-schema.test.mjs runs every rule case schema-lite generates from PL1's fixtures through this parser and
@@ -19,7 +19,8 @@
 //   - the settings defaults together at most 16 KiB of JSON (api.md §5.1).
 // Review round 1 tightened the schema: display text is `plainText` with caps (name 1-64, author 1-100, description
 // <= 1000, labels 1-200, choice values 1-64: N8), relPath segments <= 255 and paths <= 1024 (N12), list and settings
-// caps (S4), and `actionName` is the 24-name enum, which is RigPluginActions.grantable (N9).
+// caps (S4), and `actionName` is the 24-name enum, which is RigPluginActions.grantable (N9). Round 2 widened
+// `plainText` (R2-N2: invisible, interlinear and tag characters, lone surrogates, > 4 combining marks: RigPluginText).
 // The manifest's bytes are capped (64 KB, as a message) before JSON parsing.
 //
 // Patterns are matched with `RigPluginManifest.matches`: the WHOLE string, never ICU's `$` (which also matches before

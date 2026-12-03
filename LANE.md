@@ -4,7 +4,7 @@ Approved by Ryan in DECISIONS D58 / D60 / D61. The design is `native/docs/PLUGIN
 row: "§2.3, dev switch, safe start → escape, crash-loop, flood self-tests; mac-check green". The branch is
 `lane-pl2`, based on `origin/v2-native` 6eedf9cb. Nothing has been pushed.
 
-PL1's spec is at worship-rig-plugins 92cf504 (review round 1). Its schemas and test fixtures are copied in
+PL1's spec is at worship-rig-plugins 44cbddd (review round 2). Its schemas and test fixtures are copied in
 byte-for-byte; see "PL1 copies" below.
 
 ## Design as built
@@ -158,7 +158,7 @@ How it runs:
 | `native/apple/Sources/Shared/RigSelfTest.swift`, `RigHost.swift`, `RigPaths.swift` | wiring (all `#if os(macOS)`) |
 | `app/js/native-plugin/channel.js`, `page.js` | the channel (isolated world) and PL1's transport (page world) |
 | `app/js/plugin-actions.js`, `app/js/shared/plugin-ops.js`, `app/js/main.js` | the bridge onto remote-host (`shared/` stays pure) |
-| `native/apple/tests/plugins/main.swift`, `manifest-vectors.json` | Swift unit tests (483 checks) and about 153 manifest vectors |
+| `native/apple/tests/plugins/main.swift`, `manifest-vectors.json` | Swift unit tests (517 checks) and 142 manifest vectors |
 | `tools/plugins/swift-unit.sh`, `tools/plugins/schema-lite.mjs` | swiftc-only unit build; PL1's schema checker (copy) |
 | `test/unit/plugins/*.test.mjs` | channel, plugin-ops, manifest schema (PL1 rule cases through the Swift parser), actions mirror, swift-unit |
 | `native/docs/plugin-api/*.schema.json`, `test/unit/plugins/lib/*` | PL1 copies (below) |
@@ -166,13 +166,26 @@ How it runs:
 `app/js/engine` is untouched, and so is `LICENSES.md`. The only new code is the PL1 copies, which are Ryan's own MIT
 code (proposal §6).
 
-### PL1 copies (worship-rig-plugins 92cf504)
+### PL1 copies (worship-rig-plugins 44cbddd)
 
 These are copied byte-for-byte. `test/unit/plugins/manifest-schema.test.mjs` pins their SHA-256:
-- `native/docs/plugin-api/manifest.schema.json`
-- `native/docs/plugin-api/messages.schema.json`
-- `tools/plugins/schema-lite.mjs`
-- `test/unit/plugins/lib/fixtures.mjs`
+- `native/docs/plugin-api/manifest.schema.json` (44cbddd)
+- `native/docs/plugin-api/messages.schema.json` (44cbddd)
+- `tools/plugins/schema-lite.mjs` (unchanged since 92cf504)
+- `test/unit/plugins/lib/fixtures.mjs` (unchanged since 92cf504)
+
+Round 2 (R2-N2) widened `plainText`. The host now matches it in three places:
+- `RigPluginText.isPlain` refuses U+200B, U+2060–2064, U+FEFF, U+FFF9–FFFB, the tag characters U+E0000–E007F, and
+  more than 4 combining marks in a row. ZWJ and ZWNJ are allowed.
+- A lone surrogate never reaches that check: JSONSerialization refuses `"\ud800"` as bad JSON (tested).
+- `RigPluginText.display` (log lines) and `cleanPluginText` / `cleanPluginName` in `plugin-actions.js` (toasts) drop
+  the same characters, and drop combining marks past the 4th.
+
+The manifest vectors gained the R2-N2 cases. The literal invisible characters in the vectors file are now `\u`
+escapes, following R2-N2's no-literal-hidden-characters rule.
+
+A host → plugin result also carries the method the host called (`.hostResult(id:method:…)`), from the host's own
+record, because results don't name their method. That is PL3's hook for `value.importer.scan`.
 
 `test/unit/plugins/lib/rule-cases.mjs` is also copied, with only its import path rewritten.
 
@@ -308,7 +321,8 @@ Gate run (eb0322b7 and LANE.md):
 
 ### Mutation runs (Swift unit tests; each mutant must fail them)
 
-All 27 mutants were killed. The number is how many tests failed.
+All 30 mutants were killed. The N8, R1 manifest plainText and R2 rows come from the final run, after the round-2 tests
+were added. The other rows are from the earlier run, before the round-2 tests. The number is how many tests failed.
 
 | Mutant | Failed |
 |---|---|
@@ -320,7 +334,7 @@ All 27 mutants were killed. The number is how many tests failed.
 | S3 direction | 5 |
 | N6 redact | 2 |
 | N6 keychain split | 1 |
-| N8 display | 2 |
+| N8 display | 3 |
 | settings fit | 3 |
 | migrate before welcome | 11 |
 | no symlink | 2 |
@@ -335,23 +349,27 @@ All 27 mutants were killed. The number is how many tests failed.
 | R1 pending cap | 2 |
 | R1 case clash | 1 |
 | R1 settings 16 KiB | 1 |
-| R1 manifest plainText | 5 |
+| R1 manifest plainText | 26 |
 | R1 log schema | 1 |
 | R1 result shape | 2 |
 | R1 relPath segment | 1 |
+| R2 invisible (U+2060–2064, FEFF, FFF9–FFFB, tags) | 19 |
+| R2 combining (> 4 marks) | 2 |
+| R2 display marks | 1 |
 
 ## Gates
 
 | Gate | Result |
 |---|---|
 | `bash tools/mac/check.sh --rev lane-pl2 --stage apple-mac,selftest --jobs 3` | apple-mac PASS; selftest PASS (63 checks, every required one passed, about 52 s); not required and not passing: window-visible, window-timers (headless, as on the base) |
-| Swift unit (`bash tools/plugins/swift-unit.sh`) | ok 483 |
-| node (`node --test test/unit/plugins/*.test.mjs`) | 39 pass, 0 fail |
+| Swift unit (`bash tools/plugins/swift-unit.sh`) | ok 517 |
+| node (`node --test test/unit/plugins/*.test.mjs`) | 40 pass, 0 fail |
 | `SETTINGS_MODES=mac node test/phase2/settings/run.mjs` | 27/27 passed (the base's known failures, the Bluetooth hint and TOUCH3 [v6], did not show) |
 | `git status --porcelain native/golden native/core/tests/fixtures test/fixtures` | empty |
 | core C++ | unchanged, so no ctest |
 
-The one compiler warning is in `RigApp.swift:423`, which this lane does not touch.
+The one compiler warning is in `RigApp.swift:423`, which this lane does not touch. The rows above are from the final
+commit's run.
 
 ## Seams
 
@@ -367,9 +385,15 @@ The one compiler warning is in `RigApp.swift:423`, which this lane does not touc
     - `grantsFor`: the picked handles in `welcome`.
   - Limits PL3 must add:
     - `RigPluginLimits.idleDrop` (600 s).
-    - S4 paging: importer.scan pages are capped by PL1 at ≤ 2000 items and ≤ 40 pages. PL3 must keep the
-      accumulated total inside those caps (and drop the run past them). Today PL2 holds no paged data, and every
-      message is ≤ 64 KB.
+    - S4 paging (PL1 round 2, api.md §9.3):
+      - A whole scan has at most 2000 items in at most 40 pages; past either cap the answer is `too-large`.
+      - A key repeated within or across pages is `invalid`, and so is a page with `next` but no items.
+      - A call without `cursor` starts a new scan.
+      - PL3 checks each `.hostResult` whose `method` is `importer.scan` against `value.importer.scan` and keeps
+        these whole-scan counts. Memory stays bounded by the caps.
+      - Today PL2 holds no paged data, and every message is ≤ 64 KB.
+    - `fs.list` cursors (round 2): random per-run table tokens, or HMAC tokens, never encoding a path or offset. An
+      unknown, expired, forged or other-handle cursor answers `scope`.
     - S5: commit allowlists and quarantine.
 - **PL4 (Settings › Plugins).**
   - rigShell `pluginList` / `pluginStart` / `pluginStop` / `pluginSetEnabled` / `pluginInstallFromFolder` /

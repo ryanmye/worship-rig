@@ -52,7 +52,8 @@ final class RigPlugins: NSObject, RigShellFeature {
 
     // seams (see the header)
     var extraMethods: [String: RigPluginMethod] = [:]
-    var hostResult: ((RigPluginRunner, Any, Bool, Any?, [String: Any]?) -> Void)?
+    /// (runner, id, method, ok, value, error): `method` is the host's record of the call it answers.
+    var hostResult: ((RigPluginRunner, Any, String, Bool, Any?, [String: Any]?) -> Void)?
     var progress: ((RigPluginRunner, [String: Any]) -> Void)?
     var handleFile: ((RigPluginRunner, String, any WKURLSchemeTask) -> Bool)?
     var grantsFor: ((RigInstalledPlugin) -> [String: Any])?

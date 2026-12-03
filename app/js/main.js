@@ -1708,7 +1708,7 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
     });
   };
   globalThis.__rigShell.pluginNotify = (name, text) => {
-    import('./plugin-actions.js').then((m) => toast(`${m.cleanPluginName(name)}: ${String(text ?? '').slice(0, 80)}`))
+    import('./plugin-actions.js').then((m) => toast(`${m.cleanPluginName(name)}: ${m.cleanPluginText(text, 80)}`))
       .catch(() => {});
   };
 }

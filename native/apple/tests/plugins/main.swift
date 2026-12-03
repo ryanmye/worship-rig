@@ -445,8 +445,8 @@ func testSessionPL1() {
     let hc = s.call("importer.scan", ["roots": ["h1"]])
     let hr = s.receive(msg(
         #"{"v":1,"t":"result","id":""# + (hc["id"] as! String) + #"","ok":true,"value":{}}"#), now: 1)
-    expect(hr.contains { if case .hostResult(_, true, _, _) = $0 { return true }; return false },
-           "a host call's result")
+    expect(hr.contains { if case .hostResult(_, "importer.scan", true, _, _) = $0 { return true }; return false },
+           "a host call's result, with the method the host called (a result doesn't name it: PL1 round 2)")
     // unknown fields are ignored in messages (PL1: readers ignore what they don't know)
     expect(value(s.receive(msg(#"{"v":1,"t":"call","id":20,"method":"settings.get","later":1}"#), now: 1)) != nil,
            "an unknown field in a message")
@@ -594,7 +594,7 @@ func testRound1() {
         #"{"v":1,"t":"result","id":""# + hid + #"","ok":true,"value":1,"error":{"code":"x","message":"y"}}"#),
         now: 1)), "ok true with an error")
     expect(r.receive(msg(#"{"v":1,"t":"result","id":""# + hid + #"","ok":false,"error":{"code":"new","message":"y"}}"#),
-                     now: 1).contains { if case .hostResult(_, false, _, _) = $0 { return true }; return false },
+                     now: 1).contains { if case .hostResult(_, _, false, _, _) = $0 { return true }; return false },
            "an error code outside 1.0's set is still a result (readers don't enforce the enum)")
     // value.settings.migrate: at most 32 values, else the fallback
     let mm = RigPluginSession(manifest: settingsManifest(2), limits: RigPluginLimits(), rigVersion: "2.0.0",
@@ -716,6 +716,48 @@ func testStore(_ scratch: String) {
     try? store.remove("com.ryanmye.t")
     expect(!fm.fileExists(atPath: root.appendingPathComponent("Plugins/com.ryanmye.t").path), "removed")
     try? fm.removeItem(at: root)
+}
+
+/// PL1 review round 2 (worship-rig-plugins 44cbddd, R2-N2): plainText also refuses invisible characters, interlinear
+/// annotation, tag characters and more than 4 combining marks in a row; ZWJ / ZWNJ, accents and emoji stay fine. The
+/// same vectors as PL1's test/review-round1.test.mjs "R2-N2", through the manifest and a status message.
+func testRound2() {
+    let nameOK = { (name: String) -> Bool in
+        var o = manifestDict("integration")
+        o["name"] = name
+        if case .success = RigPluginManifest.parse(try! JSONSerialization.data(withJSONObject: o), rigVersion: "2.0.0") {
+            return true
+        }
+        return false
+    }
+    let s = session("integration")
+    let statusOK = { (text: String) -> Bool in
+        let o = s.receive(msg(String(data: try! JSONSerialization.data(withJSONObject: ["v": 1, "t": "status",
+                                                                                        "state": "ok", "text": text]),
+                                     encoding: .utf8)!), now: 1)
+        return !statuses(o).isEmpty
+    }
+    for v: UInt32 in [0xFEFF, 0x200B, 0x2060, 0x2064, 0xFFF9, 0xFFFB, 0xE0001, 0xE007F] {
+        let ch = String(Unicode.Scalar(v)!)
+        expect(!nameOK("a\(ch)b"), "R2-N2: name with U+\(String(v, radix: 16))")
+        expect(!statusOK("a\(ch)"), "R2-N2: status with U+\(String(v, radix: 16))")
+    }
+    expect(!nameOK("e" + String(repeating: "\u{0301}", count: 5)), "R2-N2: 5 combining marks in a row")
+    expect(nameOK("e" + String(repeating: "\u{0301}", count: 4)), "R2-N2: 4 combining marks are fine")
+    for ok in ["a\u{200D}b", "a\u{200C}b", "\u{1F469}\u{200D}\u{1F4BB} Keys", "Caf\u{E9}", "\u{1F3B9}"] {
+        expect(nameOK(ok), "R2-N2: \(ok.debugDescription) is fine")
+    }
+    // a lone surrogate never reaches the check: the JSON is refused
+    let lone = s.receive(msg(#"{"v":1,"t":"status","state":"ok","text":"a\ud800"}"#), now: 2)
+    expect(statuses(lone).isEmpty && lone.contains { if case .refused = $0 { return true }; return false },
+           "R2-N2: a lone surrogate is refused: \(lone)")
+    let lm = RigPluginManifest.parse(Data(#"{"name":"a\udfff"}"#.utf8), rigVersion: "2.0.0")
+    if case .success = lm { failures.append("R2-N2: a manifest with a lone surrogate parsed") } else { passed += 1 }
+    // what a log line shows: the same characters dropped, marks past the 4th dropped, ZWJ kept
+    let shown = RigPluginText.display("a\u{E0041}\u{FFF9}\u{2063}b" + "e" + String(repeating: "\u{0301}", count: 9)
+                                      + "\u{1F469}\u{200D}\u{1F4BB}", max: 64)
+    expect(shown == "ab" + "e" + String(repeating: "\u{0301}", count: 4) + "\u{1F469}\u{200D}\u{1F4BB}",
+           "R2-N2: display: \(shown.unicodeScalars.map { String($0.value, radix: 16) })")
 }
 
 /// PL1 skeptic review round 1 (worship-rig-plugins a39d208, docs/reviews/pl1-skeptic.md): S3, N3, N6, N8, N9.
@@ -947,6 +989,7 @@ testSessionPL1()
 testSessionMigrate()
 testReview()
 testRound1()
+testRound2()
 testFiles(args.count > 2 ? args[2] : NSTemporaryDirectory())
 testStore(args.count > 2 ? args[2] : NSTemporaryDirectory())
 testStoreSecrets(args.count > 2 ? args[2] : NSTemporaryDirectory())
