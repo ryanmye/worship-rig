@@ -173,6 +173,11 @@ The full remote stays off by default; none of these is reachable with it off.
 - [ ] **HALFMEM N8 (halfmem-skeptic round 2):** `refreshPinJobs` doesn't re-key `lowResSavedPins_`, so a `maxSec`
       change by a rescan while low-resource mode is on leaves the old key pinned after release (until the next
       "replace" preload). Apply the same old→new key map; also run the pin-budget check on the re-key's `pinAdd`. **S, core**
+- [ ] **MENU900 follow-ups (menu900-skeptic N3, N7, N8, R2-N3, R3-N1..N3):** R3-N1 a hand-made pack with a
+      free-form id ("My Piano", non-ASCII) plays but can't be starred (`FAVORITE_INSTRUMENT_RE`): allow any id the
+      scanners accept, or map to a safe key. R2-N3/N7 keyboard-reachable stars need the combobox/listbox rework.
+      R3-N2 an open phone chooser doesn't refresh favorites; R3-N3 v6 chooser rebuild moves focus from the footer
+      buttons to search; N3 v6 doesn't unfold small libraries; N8 letters on an open picker don't play. **S–M**
 - [ ] **Snapshot size, S-A:** `snapshotMax` (4 MB UTF-8) against library caps in UTF-16 characters: a library with
       more than ~1.3 M CJK characters (charts and chart history together) can't be mirrored, and the phones then
       never load, silently. Unlikely (~270–400 all-Chinese charts with a full history budget), not impossible.

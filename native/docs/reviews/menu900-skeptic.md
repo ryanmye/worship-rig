@@ -363,3 +363,78 @@ Favorites group may take its place there.
 - WKWebView, the Swift app, and a real iPhone or iPad, as in round 1. The folder tags in the native app (rig_hostkit
   sets `pack`) were not seen in the app.
 - The settings suite, ui-v6, the native ctest and build-lint were not rerun.
+
+## Round 3 (2026-12-02)
+
+`lane-menu900` @ 06bdacfa (fix commit 882600a5) on 01f962f0, in wt-menu900. node_modules is the main checkout's
+symlink. Ports 8437 and 8438 were free, and I waited for another lane's settings suite to finish before the browser
+runs. Nothing committed, pushed or stashed.
+
+### Verdict: MERGE
+
+R2-S1 and R2-S2 are fixed. The round-2 proof file is now the lane's test file and passes. R2-N1, N2, N4 and N5 are
+done. The deferred re-sort never leaves a star showing the wrong state, and every path that changes the list or closes
+the picker rebuilds it. The nits below can wait.
+
+### Evidence (round 3)
+
+- **edit-v2:** `integration-menu900-skeptic2` 3/3, `integration-menu900` 4/4 and `integration-menu900-skeptic` 3/3.
+  The skeptic2 file now also covers the re-sort when the mouse leaves (focus and scroll kept, every tile still
+  drawn), "Favorites are full", and Cancel clear of Use at 390 px.
+- **Unit tests:** `test/unit/shell/*` (favorites, catalog), `test/phase1/shell/*store*` and `test/unit/remote/*`
+  (including `full-page`): 325 tests, 320 pass, 0 fail, 5 skipped.
+- **Fixtures** are empty, and `git diff 01f962f0..HEAD -- app/js/engine app/js/shared` is empty.
+- **Store probes** (node, real store):
+  - With 2000 stars, `store.set` with a 2001st returns false and nothing changes. The message is "Favorites are full
+    (2000 sounds). Unstar one to add another." Unstarring at the cap works.
+  - `sampler:/Users/x` is refused, and duplicates fold.
+  - A backup with `[valid, path, 7, 'sampler:user:My Piano', …2100 more]` imports fine, keeping the valid ones and
+    the first 2000. `migrate` drops the same entries and is idempotent. So the load and backup paths drop silently
+    and safely, and the store never holds an entry that would make a later strict `set` fail.
+
+### The deferred re-sort, checked
+
+- **What can be stale.** After a star, only the order is stale: the starred row stays in place, and in the Edit menu
+  an unstarred row stays in the Favorites group showing ☆. Every copy's ★/☆, `aria-pressed` and label is updated in
+  place: `slot.js` updates all `[data-star=v]` copies, and the chooser updates `model.favs` and every star button.
+  The next click writes `toggleFavorite(<the store's current list>, v)`, so even a stale row toggles correctly.
+- **Song change.** Both pickers close on leave-song: `slot.js` `onLeaveSong` calls `closeMenu`, and `instrument.js`
+  calls `chooser.close`. Reopening builds the list fresh (`buildMenu`, `buildModel`), so no stale order survives a
+  song change.
+- **Library rescan while open.**
+  - Edit: the `instruments` event runs `buildMenu`, which re-sorts and now keeps the scroll position.
+  - v6: `chooser.refresh()` → `rebuild()`, which re-sorts with `need: drawn` and keeps focus.
+- **Phones.** A phone can't write favorites (round 2). A change on the Mac while a phone's chooser is open isn't shown
+  until the phone's chooser is redrawn (see R3-N2).
+- **Touch.** There's no mouse-leave, so the re-sort waits for a kind change, a search, a fold or reopening, as the
+  lane documents. In the meantime the stars are correct. Only the Favorites kind and group and the starred-first
+  order wait. Nothing is wrong, it's just late.
+- **Keyboard.** Stars are `tabindex=-1`, so keyboard users can't star (R2-N3, still open), and they never create a
+  stale order. After a mouse star the focus sits on the star with `preventScroll`. Arrow keys still move between
+  rows and tiles, and Space or Enter on the focused star toggles it again, consistently. No shortcut changes: ⌘.,
+  Esc and PANIC behave as in rounds 1 and 2, and the S2 test still passes.
+- **v6 tile click with a pending re-sort** (`render({ keepOrder: true, need: drawn })`): the order stays put, so the
+  double-click / Use lands on the sound clicked.
+
+### Nits (round 3)
+
+- **R3-N1. Hand-made packs with free-form ids can't be starred.** Neither scanner (server.js, rig_hostkit) nor the
+  engine restricts a manifest `id`, so a hand-written pack with `"id": "My Piano"` or a non-ASCII id is a working
+  instrument that `FAVORITE_INSTRUMENT_RE` refuses. The user gets "This sound can't be added to Favorites." The
+  converter, the importer (EXSID slugs) and Sunday Keys (`sk-…`) all make conforming ids, so Ryan's library is
+  unaffected. Either accept any printable id without `/` or `\`, or have the pack validator / README say ids are
+  slugs.
+- **R3-N2. An open phone chooser doesn't follow the Mac's favorites.** `render()` reuses `model` unless it is stale
+  or nulled, and the chooser doesn't listen to settings. It has been read-only since round 2, so this is only a
+  display lag until the next reopen or refresh.
+- **R3-N3. `rebuild()` can move the focus off a footer button.** It falls back to the search box when the focused
+  element has no star, value, kind or lib (`chooser.js` `rebuild`). If the pack-folder promise or a rescan arrives
+  while the focus is on Use, Cancel or Remove, the focus goes to the search box. This is rare and harmless.
+  Fall back to `search` only when the old element is no longer connected.
+
+### Unverified (round 3)
+
+- WKWebView, the Swift app, and a real iPhone or iPad (touch re-sort timing, the 44 px stars).
+- The remote-full, ui-v6-edit, settings and ui-v6 suites were not rerun this round. The catalog now imports
+  `FAVORITE_INSTRUMENTS_MAX` from `store.js`, which is pure and already loaded by the full remote
+  (`remote-store.js`), and `full-page.test.mjs` passes.
