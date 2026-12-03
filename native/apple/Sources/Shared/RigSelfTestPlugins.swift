@@ -229,29 +229,43 @@ final class RigSelfTestPlugins {
         let t = Date()
         let webkit = Self.webKitLog(since: t0)
         section["webkitLog"] = webkit
-        let wait = early ? min(3, max(0, left - 1)) : 0
-        poll(wait, { [self] in !crashReports().isEmpty }) { [self] _ in
-            let reports = crashReports()
-            var summaries: [String: [String]] = [:]
-            for u in reports.prefix(3) {
-                let text = (try? String(contentsOf: u, encoding: .utf8)) ?? ""
-                summaries[u.lastPathComponent] = RigCrashReport.summary(text)
-            }
-            section["crashReports"] = summaries
-            let failed = failedRows.isEmpty ? "" : "rows failed: \(failedRows.joined(separator: ", ")); "
-            let names = reports.prefix(3).map(\.lastPathComponent).joined(separator: ", ")
-            let detail = failed + "\(exits.count) process end(s)"
-                + (exits.isEmpty ? "" : ": " + exits.prefix(6).joined(separator: " | "))
-                + "; \(webkit.count) WebKit log line(s); \(reports.count) WebContent crash report(s) since the plugin "
-                + "rows began" + (reports.isEmpty ? "" : " (\(names))")
-            report.check("plugins-diag", false, required: false, ms: ms(since: t), detail)
-            // one line each, so check.sh's grep of `selftest: ` puts them in the CI log itself
-            let err = FileHandle.standardError
-            for l in webkit.prefix(30) { err.write(Data("selftest: webkit-log \(l)\n".utf8)) }
-            for (name, lines) in summaries.sorted(by: { $0.key < $1.key }) {
-                for l in lines { err.write(Data("selftest: crash-report \(name): \(l)\n".utf8)) }
-            }
+        let wait: TimeInterval = early ? min(3, max(0, left - 1)) : 0
+        // named functions, not one closure: Xcode 16.4 (the macos-15 runner) could not type-check the inline form in
+        // reasonable time (run 47086508764)
+        let found: () -> Bool = { [weak self] in !(self?.crashReports().isEmpty ?? true) }
+        poll(wait, found) { [weak self] (_: Bool) in
+            self?.diagReport(exits: exits, webkit: webkit, since: t)
             then()
+        }
+    }
+
+    /// plugins-diag's row and its `selftest: webkit-log` / `selftest: crash-report` lines.
+    private func diagReport(exits: [String], webkit: [String], since t: Date) {
+        let reports: [URL] = crashReports()
+        var summaries: [String: [String]] = [:]
+        for u in reports.prefix(3) {
+            let text: String = (try? String(contentsOf: u, encoding: .utf8)) ?? ""
+            summaries[u.lastPathComponent] = RigCrashReport.summary(text)
+        }
+        section["crashReports"] = summaries
+        var parts: [String] = []
+        if !failedRows.isEmpty { parts.append("rows failed: " + failedRows.joined(separator: ", ")) }
+        var ends: String = "\(exits.count) process end(s)"
+        if !exits.isEmpty { ends += ": " + exits.prefix(6).joined(separator: " | ") }
+        parts.append(ends)
+        parts.append("\(webkit.count) WebKit log line(s)")
+        var crashes: String = "\(reports.count) WebContent crash report(s) since the plugin rows began"
+        if !reports.isEmpty {
+            let names: [String] = reports.prefix(3).map { $0.lastPathComponent }
+            crashes += " (" + names.joined(separator: ", ") + ")"
+        }
+        parts.append(crashes)
+        report.check("plugins-diag", false, required: false, ms: ms(since: t), parts.joined(separator: "; "))
+        // one line each, so check.sh's grep of `selftest: ` puts them in the CI log itself
+        let err = FileHandle.standardError
+        for l in webkit.prefix(30) { err.write(Data("selftest: webkit-log \(l)\n".utf8)) }
+        for (name, lines) in summaries.sorted(by: { $0.key < $1.key }) {
+            for l in lines { err.write(Data("selftest: crash-report \(name): \(l)\n".utf8)) }
         }
     }
 

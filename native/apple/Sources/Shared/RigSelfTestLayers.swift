@@ -117,8 +117,12 @@ final class RigSelfTestLayers {
             settled = true
             let s = (Date().timeIntervalSince(t) * 100).rounded() / 100
             var r = "\(verdict) \(s) s\(note)"
-            if v.on.contains("world") { r += "; up \(handler.up ?? "none"), msg \(handler.msgs)" }
-            r += "; served \(scheme.served.isEmpty ? "nothing" : scheme.served.joined(separator: ", "))"
+            if v.on.contains("world") {
+                let up: String = handler.up ?? "none"
+                r += "; up \(up), msg \(handler.msgs)"
+            }
+            let served: String = scheme.served.isEmpty ? "nothing" : scheme.served.joined(separator: ", ")
+            r += "; served " + served
             self.results[v.name] = r
             if let (w, _, _, _) = self.views.removeValue(forKey: v.name) {
                 w.navigationDelegate = nil
@@ -131,7 +135,8 @@ final class RigSelfTestLayers {
         probe.finished = {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
                 let pid = RigPluginSandbox.pid(of: wv)
-                finish(pid > 0 && Darwin.kill(pid, 0) == 0 ? "alive" : "loaded, then its process was gone")
+                let alive: Bool = pid > 0 && Darwin.kill(pid, 0) == 0
+                finish(alive ? "alive" : "loaded, then its process was gone")
             }
         }
         probe.failed = { why in finish("load failed: \(why)") }

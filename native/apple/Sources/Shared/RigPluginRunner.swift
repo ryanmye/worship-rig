@@ -397,8 +397,8 @@ final class RigPluginRunner: NSObject {
         if exits.count < 50 { exits.append(x) }
         NSLog("rig plugin %@: its web content process ended: %@", plugin.id, x.text)
         pid = 0 // gone: nothing to kill
-        failed("its process ended (\(RigPluginExit.reasonName(reason)), "
-               + "\(viewCommitted ? "after" : "before") its page committed)")
+        let when: String = viewCommitted ? "after" : "before"
+        failed("its process ended (\(RigPluginExit.reasonName(reason)), \(when) its page committed)")
     }
 
     // MARK: stop and failure

@@ -40,11 +40,16 @@ struct RigPluginExit {
 
     /// "crash (…), 0.31 s after its start, before its page committed; served / 200, /main.js 200"
     var text: String {
-        let s = (after * 100).rounded() / 100
-        var t = "\(Self.reasonName(reason)), \(s) s after its start, "
-            + (committed ? "after its page committed" : "before its page committed")
-        let shown = served.prefix(6)
-        t += shown.isEmpty ? "; nothing served" : "; served \(shown.joined(separator: ", "))"
+        // plain statements, no `+` chains of ternaries: Xcode 16.4 gives up on those (lane PLCI, run 47086508764)
+        let s: Double = (after * 100).rounded() / 100
+        let when: String = committed ? "after" : "before"
+        var t: String = "\(Self.reasonName(reason)), \(s) s after its start, \(when) its page committed"
+        let shown: [String] = Array(served.prefix(6))
+        if shown.isEmpty {
+            t += "; nothing served"
+        } else {
+            t += "; served " + shown.joined(separator: ", ")
+        }
         if served.count > shown.count { t += " and \(served.count - shown.count) more" }
         return t
     }
