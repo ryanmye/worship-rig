@@ -426,8 +426,9 @@ final class RigBus: NSObject, RigShellFeature {
         let sha: String = coreGitSha(String(cString: rig_version_string()))
         var candidates: [String] = []
         if !short.isEmpty && !sha.isEmpty { candidates.append(short + "-" + sha) }
-        // a core built without git (tools/mac/check.sh's export: "(nogit)") still gets a per-build id, the app
-        // executable's mtime, so a new build busts the immutable /v/<build>/ cache (dfdc61c CI follow-up)
+        // a core built without a sha ("(nogit)": tools/mac/check.sh --src, a tree outside any checkout; --rev builds
+        // get the exported sha since lane CHECKSH) still gets a per-build id, the app executable's mtime, so a new
+        // build busts the immutable /v/<build>/ cache (dfdc61c CI follow-up)
         let stamp: String = executableStamp()
         if !short.isEmpty && sha.isEmpty && !stamp.isEmpty { candidates.append(short + "-t" + stamp) }
         candidates.append(short)
