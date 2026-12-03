@@ -1066,6 +1066,12 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **Daily summary: dropped.** Ryan: "ignore, im back". No daily summary on #1 or the dashboard.
 - **METER self-test:** record the throttling, don't require it (the default; `remote-v2-meters` unchanged).
 - **Still open:** TOUCH3 (the toast in Perform, the zero points on 5 starter curves, the FP-10 port names), A2 (the new
-  layout as default; Ryan asked which layout), the D58 plugin proposal, and U9 #4 / #7.
+  layout as default; Ryan asked which layout), and the D58 plugin proposal (native/docs/PLUGINS-PROPOSAL.md §8).
+- **U9 #4, the Electron app: retired when 2.0 releases.** Ryan: "electron app is retired when 2.0 releases". 1.x stays
+  where it is (GPL, v1.* tags); 2.0 ships only the native app. The release notes, site and checklist follow (a docs lane).
+- **U9 #7, PANIC and the drone: a double PANIC also stops the drone.** Ryan: "double panic should stop drone". A single
+  PANIC is unchanged (the song's drone keeps going); a second within a short window stops it too. Lane PANIC2.
+- **Conversion waits for the fixes.** Ryan: "fix the bugs before we start conversion": the full Sunday Keys conversion
+  runs after the My Samples fixes (lanes CONVFIX, MENU900) are merged.
 - **Plugins (D58) are sequenced after core testing.** Ryan: "we can make plugins in that order after core i tested n
   done". Order: the plugin API slice, then the conversion importer as plugin #1, then SetFlow (2.1).
