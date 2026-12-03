@@ -1520,6 +1520,40 @@ test('METER (meter-skeptic-2 N5): without o.monoNow the gate uses performance.no
   host.dispose();
 });
 
+// meter-nits-skeptic N-R1: the test above passes with a `Date.now` default too (its stuck clock is o.now, not
+// Date.now), and remote-mac.js passes neither clock, so the default is what runs on the Mac. Pin it: Date.now held
+// still, performance.now stepped by hand.
+test('METER (meter-nits-skeptic N-R1): the default gate clock is performance.now(), not Date.now()', async () => {
+  const realDate = Date.now;
+  let mono = 1000;
+  const out = [];
+  const cbs = [];
+  Date.now = () => 5e12; // the wall clock stuck
+  globalThis.performance.now = () => mono;
+  try {
+    const store = createStore({ storage: memoryStorage(), requestIdle: null, warn: () => {}, autoFlush: false,
+      debounceMs: 0 });
+    const host = createRemoteHost({
+      store, controller: fakeController(store), timers: { setTimeout: () => 0, clearTimeout: () => {} },
+      publish: (j) => out.push(JSON.parse(j)), reply: () => {}, tierOf: () => 'trusted', pulse: (cb) => {
+        cbs.push(cb);
+        return () => {};
+      },
+    });
+    await host.receive({ device: null }, { t: 'subs', meters: { slots: [0] } });
+    for (let i = 0; i < 3; i++) {
+      cbs[0]();
+      cbs[0]();
+      mono += METER_MS;
+    }
+    assert.equal(out.filter((x) => x.t === 'm').length, 3, 'one frame per step of performance.now()');
+    host.dispose();
+  } finally {
+    Date.now = realDate;
+    delete globalThis.performance.now; // back to Performance.prototype.now
+  }
+});
+
 // meter-skeptic-2 N1 / meter-skeptic N1: the slack is what keeps a jittery tick stream on every 2nd tick. Ticks
 // arrive up to JITTER_MS late (evaluateJavaScript delivery on a busy main thread). A frame on a late tick followed by
 // an on-time one two ticks on is 66.7 - 15 = 51.7 ms apart; two adjacent ticks are at most 33.3 + 15 = 48.3 ms
