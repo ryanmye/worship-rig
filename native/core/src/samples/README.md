@@ -20,7 +20,9 @@ a key still queued re-posts its job (claimed once), so the newest song switch ne
 superseded switch. Workers run at utility QoS (Apple) / nice 10 (Linux).
 
 Byte unit = STORED bytes (float32 x4, int16 x2); `capMB`, `decodedMB`, `pinnedMB`, `estimate.mb` and the 1.75 MB
-default per unknown sample (scaled by storage) all use it.
+default per unknown sample (scaled by storage) all use it. HALFMEM: storage is also per instrument (manifest
+`"storage":"int16"` → `DecodeOpts::storeInt16`): such a decode is int16 in a float32 cache and counts 2 bytes per
+sample everywhere (estimates by the url's declared source).
 
 Tests: `tests/samples_*` (suites `samples_decode`, `samples_process`, `samples_cache`, `samples_service`). The
 Chromium-side data comes from `tools/golden/decode-dump/{dump,cache-vectors}.mjs` into

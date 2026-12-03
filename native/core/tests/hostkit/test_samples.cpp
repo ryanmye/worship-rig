@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -105,11 +106,12 @@ struct Eng {
   rig_engine *e = nullptr;
   std::vector<std::string> msgs;
   std::string user;
-  Eng(const std::string &appDir, const std::string &manifest) : user(manifest) {
+  Eng(const std::string &appDir, const std::string &manifest, std::uint32_t cacheMb = 0) : user(manifest) {
     rig_config cfg;
     rig_config_init(&cfg);
     cfg.mode = RIG_MODE_OFFLINE;
     cfg.sample_rate = 48000;
+    cfg.cache_mb = cacheMb;  // HALFMEM: 0 = the desktop profile's 700 MB
     cfg.app_dir = appDir.c_str();
     cfg.user_manifest = user.empty() ? nullptr : user.c_str();
     cfg.on_event = [](void *u, const char *j, size_t n) { static_cast<Eng *>(u)->msgs.emplace_back(j, n); };
@@ -154,6 +156,52 @@ struct Eng {
     for (float x : L) peak = std::max(peak, std::fabs(x));
     return peak;
   }
+  /** Prepare + commit a patch of sampler slots `ids` (no sends); true when committed. */
+  void song(const std::vector<std::string> &ids) {
+    msgs.clear();
+    std::string slots;
+    for (const auto &id : ids)
+      slots += (slots.empty() ? "" : ",") + std::string(R"({"instrument":{"type":"sampler","id":)") + q(id) +
+               R"(},"gain":1,"highNote":127,"sends":{"reverb":0,"delay":0,"chorus":0}})";
+    post(R"({"v":1,"op":"prepare","id":5,"patch":{"slots":[)" + slots + "]}}");
+    long token = -1;
+    for (const auto &r : msgs) {
+      const auto p = r.find("\"token\":");
+      if (p != std::string::npos) token = std::strtol(r.c_str() + p + 8, nullptr, 10);
+    }
+    REQUIRE(token >= 0);
+    post(R"({"v":1,"op":"commit","id":6,"token":)" + std::to_string(token) + R"(,"when":0})");
+  }
+  /** The text of every event and reply since the last clear. */
+  std::string all() const {
+    std::string s;
+    for (const auto &m : msgs) s += m;
+    return s;
+  }
+  /** A number from `get stats` (e.g. "capRefused", "decodedMB"); the events so far are kept (the post flushes the
+   *  queued ones). */
+  double stat(const char *key) {
+    post(R"({"v":1,"op":"get","what":"stats","id":8})");
+    const std::string s = all(), k = std::string("\"") + key + "\":";
+    const auto p = s.rfind(k);
+    REQUIRE(p != std::string::npos);
+    return std::strtod(s.c_str() + p + k.size(), nullptr);
+  }
+  /** Sampler `id` alone; `notes` start at 0.05 s + 10 ms apart, vel 80, held; `sec` rendered: L then R. */
+  std::vector<float> chord(const std::string &id, const std::vector<int> &notes, double sec) {
+    song({id});
+    for (std::size_t i = 0; i < notes.size(); ++i)
+      post(R"({"v":1,"op":"play","id":7,"e":"on","n":)" + std::to_string(notes[i]) + R"(,"vel":80,"when":)" +
+           std::to_string(0.05 + 0.01 * static_cast<double>(i)) + "}");
+    const auto n = static_cast<std::size_t>(sec * 48000);
+    std::vector<float> L(n), R(n);
+    for (std::size_t d = 0; d < n; d += 4800) {
+      float *q2[2] = {L.data() + d, R.data() + d};
+      REQUIRE(rig_offline_render(e, q2, 2, static_cast<std::uint32_t>(std::min<std::size_t>(4800, n - d))) == RIG_OK);
+    }
+    L.insert(L.end(), R.begin(), R.end());
+    return L;
+  }
   /** Prepare + commit sampler `id` alone, hold note 60 from 0.05 s (never released), render `sec`: the left channel. */
   std::vector<float> hold(const std::string &id, double sec) {
     msgs.clear();
@@ -176,6 +224,46 @@ struct Eng {
     return L;
   }
 };
+
+/** HALFMEM: a 32-bit float stereo WAV at `rate` (values off the 16-bit grid, a rate the engine resamples): a decaying
+ *  tone with harmonics plus a little deterministic noise, L and R different. Generated, never committed. */
+std::string wavF32(double sec, int rate) {
+  const auto n = static_cast<std::uint32_t>(sec * rate);
+  std::string d;
+  auto u32 = [&](std::uint32_t v) {
+    for (int i = 0; i < 4; ++i) d.push_back(static_cast<char>((v >> (8 * i)) & 0xFF));
+  };
+  auto u16 = [&](std::uint16_t v) {
+    d.push_back(static_cast<char>(v & 0xFF));
+    d.push_back(static_cast<char>(v >> 8));
+  };
+  d += "RIFF";
+  u32(36 + n * 8);
+  d += "WAVEfmt ";
+  u32(16);
+  u16(3);  // WAVE_FORMAT_IEEE_FLOAT
+  u16(2);
+  u32(static_cast<std::uint32_t>(rate));
+  u32(static_cast<std::uint32_t>(rate) * 8);
+  u16(8);
+  u16(32);
+  d += "data";
+  u32(n * 8);
+  std::uint32_t seed = 12345;
+  for (std::uint32_t i = 0; i < n; ++i) {
+    const double t = static_cast<double>(i) / rate, w = 2 * 3.141592653589793 * 261.63 * t, env = std::exp(-1.5 * t);
+    seed = seed * 1664525u + 1013904223u;
+    const double noise = (static_cast<double>(seed >> 8) / 16777216.0 - 0.5) * 0.01;
+    const float l = static_cast<float>(env * (0.45 * std::sin(w) + 0.15 * std::sin(3 * w + 0.3)) + noise);
+    const float r = static_cast<float>(env * (0.4 * std::sin(w + 0.2) + 0.12 * std::sin(5 * w)) - noise);
+    for (float v : {l, r}) {
+      std::uint32_t b;
+      std::memcpy(&b, &v, 4);
+      u32(b);
+    }
+  }
+  return d;
+}
 
 /** RMS of `d` over [a, b) seconds at 48 kHz, in dB (-inf for digital silence). */
 double rmsDb(const std::vector<float> &d, double a, double b) {
@@ -415,6 +503,100 @@ TEST_SUITE("hostkit-core") {
     const std::vector<float> d = e.hold("user:cap60", 39);
     MESSAGE("user:cap60: 38 s " << rmsDb(d, 38, 38.9) << " dB");
     CHECK(std::fabs(rmsDb(d, 38, 38.9) - rmsDb(d, 2, 3)) < 1.0);  // 60 s cap: the whole 40 s file plays
+  }
+
+  TEST_CASE("HALFMEM: storage int16 passes through the merged manifest; renders within 1 LSB of float32") {
+    // The same float WAV (44.1 kHz stereo, off the 16-bit grid, resampled to 48 kHz) under two instruments, float32
+    // and int16 storage. Notes: 60 (rate 1 after the decode's resample: the fast path), 55 / 64 / 79 (linear
+    // interpolation; 79 reaches the end of the 1.2 s buffer at rate 2.5: end-of-buffer extrapolation), held.
+    TempDir t;
+    const std::string tone = wavF32(1.2, 44100);
+    t.file("S/Eq/f/C4.wav", tone);
+    t.file("S/Eq/h/C4.wav", tone);
+    auto L = [](const char *dir) {
+      return std::string(R"("ext":"wav","layers":[{"vel":[0,127],"dir":")") + dir + R"(","notes":["C4"]}]})";
+    };
+    t.file("S/Eq/manifest.json", R"({"instruments":[{"id":"f32","storage":"float32",)" + L("f") +
+                                     R"(,{"id":"i16","storage":"int16",)" + L("h") + "]}");
+    const std::string mf = t.path + "/m.json";
+    const JVal sum = parse(take(rig_hostkit_scan_samples(("[" + q(t.path + "/S") + "]").c_str(), mf.c_str())));
+    REQUIRE(sum.get("count")->num == 2);
+    {  // hostkit's merged manifest keeps the field as written (server.js rewriteUserInstrument: ...rest)
+      std::ifstream in(mf, std::ios::binary);
+      const JVal m = parse(std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()));
+      CHECK(m.get("instruments")->arr[0].get("storage")->str == "float32");
+      CHECK(m.get("instruments")->arr[1].get("storage")->str == "int16");
+    }
+    const std::vector<int> notes = {60, 55, 64, 79};
+    auto render = [&](const char *id, double *mb) {
+      Eng e(appDir(), mf);
+      std::vector<float> d = e.chord(id, notes, 1.5);
+      if (mb) *mb = e.stat("decodedMB");
+      return d;
+    };
+    double mbF = 0, mbH = 0;
+    const std::vector<float> f = render("user:f32", &mbF), f2 = render("user:f32", nullptr),
+                             h = render("user:i16", &mbH);
+    REQUIRE(f.size() == h.size());
+    double maxRef = 0, maxDiff = 0, maxDiffF = 0, sig = 0, err = 0;
+    for (std::size_t i = 0; i < f.size(); ++i) {
+      const double a = f[i], b = h[i];
+      maxRef = std::max(maxRef, std::fabs(a));
+      maxDiff = std::max(maxDiff, std::fabs(a - b));
+      maxDiffF = std::max(maxDiffF, std::fabs(a - static_cast<double>(f2[i])));
+      sig += a * a;
+      err += (a - b) * (a - b);
+    }
+    const double snr = 10 * std::log10(sig / std::max(err, 1e-300));
+    MESSAGE("float32 vs int16: peak " << maxRef << ", max |diff| " << maxDiff << " = " << maxDiff * 32768
+                                      << " LSB16, SNR " << snr << " dB; decodedMB " << mbF << " vs " << mbH);
+    CHECK(maxRef > 0.1);         // it sounds
+    CHECK(maxDiffF == 0);        // the float32 render is deterministic: every difference below is the storage
+    CHECK(maxDiff > 0);          // int16 really was used
+    CHECK(maxDiff <= 1.0 / 32768);  // at most 1 LSB of a 16-bit signal
+    CHECK(snr > 80);
+    CHECK(mbH == doctest::Approx(mbF / 2).epsilon(0.1));  // stats round to 0.1 MB
+  }
+
+  TEST_CASE("HALFMEM: a switch between two heavy songs: float32 passes the hard cap (refused), int16 fits") {
+    // Cache 4 MB soft / 6 MB hard (the desktop ratio, 1.5x). Four instruments of one 9.5 s mono 48 kHz file each:
+    // 1.74 MB float32, 0.87 MB int16. Song A (a1, a2) plays; preparing song B (b1, b2) keeps A referenced: float32
+    // needs 6.96 MB and b2 is refused (silent), int16 needs 3.48 MB.
+    for (const bool int16 : {false, true}) {
+      INFO("int16 " << int16);
+      TempDir t;
+      const std::string tone = wav(261.63, 9.5);
+      std::string list;
+      for (const char *d : {"a1", "a2", "b1", "b2"}) {
+        t.file(std::string("S/Heavy/") + d + "/C4.wav", tone);
+        list += std::string(list.empty() ? "" : ",") + R"({"id":")" + d + R"(",)" +
+                (int16 ? R"("storage":"int16",)" : "") + R"("ext":"wav","layers":[{"vel":[0,127],"dir":")" + d +
+                R"(","notes":["C4"]}]})";
+      }
+      t.file("S/Heavy/manifest.json", R"({"instruments":[)" + list + "]}");
+      const std::string mf = t.path + "/m.json";
+      take(rig_hostkit_scan_samples(("[" + q(t.path + "/S") + "]").c_str(), mf.c_str()));
+      Eng e(appDir(), mf, 4);
+      e.song({"user:a1", "user:a2"});
+      e.post(R"({"v":1,"op":"play","id":7,"e":"on","n":60,"vel":100,"when":0.05})");
+      std::vector<float> L(4800), R(4800);
+      float *p[2] = {L.data(), R.data()};
+      REQUIRE(rig_offline_render(e.e, p, 2, 4800) == RIG_OK);
+      e.song({"user:b1", "user:b2"});
+      const double refused = e.stat("capRefused"), mb = e.stat("decodedMB"), hard = e.stat("hardCapMB");
+      const std::string events = e.all();
+      MESSAGE(std::string(int16 ? "int16" : "float32") << ": capRefused " << refused << ", decodedMB " << mb << " of "
+                                             << hard << " hard");
+      CHECK(hard == doctest::Approx(6));
+      if (int16) {
+        CHECK(refused == 0);
+        CHECK(events.find("sample cache full") == std::string::npos);
+        CHECK(mb == doctest::Approx(3.5).epsilon(0.05));
+      } else {
+        CHECK(refused >= 1);
+        CHECK(events.find("sample cache full") != std::string::npos);
+      }
+    }
   }
 
   TEST_CASE("a name with a lone surrogate does not cost the core the whole manifest") {

@@ -184,6 +184,12 @@ bool CacheServiceImpl::reloadManifests() {
   if (r == SampleRegistry::UserResult::Failed) return false;
   // a successful reload clears the failure marks and unreferenced buffers of every user sample path, old and new
   cache_.invalidate(dropped);
+  // HALFMEM: the new entries' DecodeOpts (storage) for the estimates of samples not decoded yet (pin budget, `cache
+  // estimate`), as onPaths does for the first load
+  for (const std::string &id : registry_.userOrder())
+    if (const SamplerDef *d = registry_.find(id))
+      for (const Layer &L : d->layers)
+        for (const SampleRef &s : L.samples) cache_.declareSource(s.url, s.midi, d->decodeOpts);
   return true;
 }
 

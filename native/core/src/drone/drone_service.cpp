@@ -42,16 +42,26 @@ samples::HostDecodeFn hostDecoder(const rig_config *c) {
   };
 }
 
+}  // namespace
+
 /** Decode a pad to the engine rate (decodeAudioData's SincResampler when the file rate differs). Worker. */
-std::shared_ptr<const AudioBuf> decodePadFile(const std::string &path, double sr, const samples::HostDecodeFn &host) {
+std::shared_ptr<const AudioBuf> decodePadFile(const std::string &path, double sr, const samples::HostDecodeFn &host,
+                                              std::uint64_t int16MinBytes) {
   samples::DecodeResult r = samples::decodeFile(path, host);
   if (!r.ok() || r.pcm.frames() == 0) return nullptr;
   auto buf = std::make_shared<AudioBuf>();
   for (int c = 0; c < std::min(2, r.pcm.channels); ++c)
     samples::resampleChannel(r.pcm.ch[c], r.pcm.sampleRate, sr, buf->data[c]);
-  buf->seal(sr);
+  const std::uint64_t f32Bytes =
+      static_cast<std::uint64_t>(buf->data[0].size()) * (buf->data[1].empty() ? 1u : 2u) * sizeof(float);
+  if (int16MinBytes && f32Bytes >= int16MinBytes)
+    buf->sealInt16(sr);  // HALFMEM: a large pad (a converted 120 s stereo drone is 46 MB float32) at half the memory
+  else
+    buf->seal(sr);
   return buf;
 }
+
+namespace {
 
 double numOr(yyjson_val *o, const char *k, double d) {
   yyjson_val *v = o ? yyjson_obj_get(o, k) : nullptr;
@@ -129,6 +139,10 @@ DroneServiceImpl::DroneServiceImpl(Model &m) : m_(m) {
       trimDb_ = trims.droneTrim;
   }
   if (c && c->pads_dir) padsDir_ = c->pads_dir;
+  // HALFMEM: the nearest engine setting: sample_storage F32 (Chromium parity) keeps every pad float32, I16 stores
+  // every pad int16; the default (both profiles) is int16 from kPadInt16MinBytes decoded float32 up
+  if (c && c->sample_storage == RIG_SAMPLES_F32) padInt16Min_ = 0;
+  if (c && c->sample_storage == RIG_SAMPLES_I16) padInt16Min_ = 1;
 }
 
 DroneServiceImpl::~DroneServiceImpl() {
@@ -376,12 +390,12 @@ void DroneServiceImpl::decodePad(const std::string &path, std::function<void(std
   const double sr = sampleRate();
   samples::HostDecodeFn host = hostDecoder(m_.env().config);
   if (!realtimeJobs()) {
-    done(decodePadFile(path, sr, host));
+    done(decodePadFile(path, sr, host, padInt16Min_));
     return;
   }
   if (!worker_) worker_ = std::make_unique<DroneWorker>();
-  worker_->post([path, sr, host, done]() -> std::function<void()> {
-    auto buf = decodePadFile(path, sr, host);
+  worker_->post([path, sr, host, done, minB = padInt16Min_]() -> std::function<void()> {
+    auto buf = decodePadFile(path, sr, host, minB);
     return [done, buf] { done(buf); };
   });
   armPoll();

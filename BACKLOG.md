@@ -160,9 +160,10 @@ The full remote stays off by default; none of these is reachable with it off.
       neighbour preload's legacy-cap copy and upgrades in the background; SamplerService::build requests the long key
       only, so a prepare waits ~0.5–1 s per converted instrument (church grand: 0.42 s decode on 2 threads).
       Porting it needs voices to keep the legacy buffer across the table swap. **M, core**
-- [ ] **Desktop sample memory at Sunday Keys sizes** (CONVFIX, Ryan to decide): church grand 369 MB f32, Juno saw pad
-      186 MB; the desktop cache is 700 / 1050 MB, so a switch between two such songs passes the hard cap (refused
-      samples, silent notes). Options: int16 on the desktop, a larger cap, or lighter conversions. **S–M**
+- [x] **Desktop sample memory at Sunday Keys sizes** (CONVFIX; HALFMEM): church grand 369 MB f32, Juno saw pad
+      186 MB; the desktop cache is 700 / 1050 MB, so a switch between two such songs passed the hard cap (refused
+      samples, silent notes). Ryan chose int16 per instrument: manifest `"storage":"int16"` (CONTRACT_CHANGES
+      "## HALFMEM"), written by the converter for the large ones; pads ≥ 20 MB decoded are int16 too.
 - [ ] **My Samples follow-ups (convfix-skeptic N2, N3, N5, N6):** N2 `validate-pack.mjs:111/162` checks a whole pack
       against 120 MB, so a category pack (`sunday-keys-pad/`, ~11 MB per instrument) fails past ~10 instruments
       unless `--max-mb 0`: check per instrument. N3 packs-cap.test.mjs:60 doesn't check "once" for the song-pack scan.

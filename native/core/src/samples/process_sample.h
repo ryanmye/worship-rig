@@ -22,8 +22,12 @@ struct DecodeOpts {
   double maxSec = 0;         // > 0: decode length cap (sustain); 0 = the legacy 10 s / 16 s rule
   double maxMonoLossDb = 0;  // > 0 (stereo only): limit the mono-sum loss to this many dB
   bool hasMaxMonoLoss = false;
+  // HALFMEM: keep the decoded samples as int16 + scale (BufferCache makeStored), half the memory; false = the cache's
+  // storage. Manifest "storage":"int16" (samples/manifest.cpp). processSample itself ignores it.
+  bool storeInt16 = false;
   bool operator==(const DecodeOpts &o) const {
-    return maxSec == o.maxSec && maxMonoLossDb == o.maxMonoLossDb && hasMaxMonoLoss == o.hasMaxMonoLoss;
+    return maxSec == o.maxSec && maxMonoLossDb == o.maxMonoLossDb && hasMaxMonoLoss == o.hasMaxMonoLoss &&
+           storeInt16 == o.storeInt16;
   }
 };
 

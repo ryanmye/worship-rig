@@ -34,6 +34,28 @@ void AudioBuf::seal(double sampleRate) {
   sb.bytes = static_cast<std::uint64_t>(sb.frames) * sb.channels * sizeof(float);
 }
 
+void AudioBuf::sealInt16(double sampleRate) {
+  sb = SampleBuffer{};
+  sb.channels = data[1].empty() ? 1u : 2u;
+  sb.frames = data[0].size();
+  sb.sampleRate = sampleRate;
+  float peak = 0;
+  for (unsigned c = 0; c < sb.channels; ++c)
+    for (float v : data[c]) peak = std::max(peak, std::fabs(v));
+  const float scale = std::max(1.0f / 32768.0f, peak / 32767.0f);
+  for (unsigned c = 0; c < sb.channels; ++c) {
+    i16[c].resize(data[c].size());
+    for (std::size_t i = 0; i < data[c].size(); ++i) {
+      const float q = std::nearbyint(data[c][i] / scale);
+      i16[c][i] = static_cast<std::int16_t>(std::min(32767.0f, std::max(-32768.0f, q)));
+    }
+    std::vector<float>().swap(data[c]);
+    sb.i16[c] = i16[c].data();
+  }
+  sb.i16Scale = scale;
+  sb.bytes = static_cast<std::uint64_t>(sb.frames) * sb.channels * sizeof(std::int16_t);
+}
+
 bool DroneUnit::Events::push(const AudioEvent &e) {
   if (e.kind == EventKind::VoiceEnded) return true;  // the drone's voices are its own business (no slot meters)
   return next ? next->push(e) : false;

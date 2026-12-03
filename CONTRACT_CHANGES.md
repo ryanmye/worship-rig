@@ -15079,3 +15079,73 @@ Ryan (2026-12-02, U9 #7 "should PANIC also stop the drone?"): "double panic shou
   the stop (`liftPanicDrone()`) and writes nothing. Before, it could write `lastDroneOnMode`, another snapshot's
   sound, into the song after a snapshot step. Tests: `panic2-skeptic` R2-N2, and `leak.test.mjs` with a stopped
   drone (R2-N4: `ctl.droneStopped` is the song id, then null; same ctl keys; no leak).
+
+## HALFMEM: half-memory storage for large samples and pads (native/core samples/{manifest,buffer_cache,cache_service}, drone/{drone_unit,drone_service}; tools/exs/validate-pack.mjs)
+
+Ryan (2026-12-02): "ok then some larger sounds at half memory storage. add this into the conversion settings", then
+"large drones etc." too. Converted Sunday Keys instruments decode to 100-370 MB of float32 each; the desktop sample
+cache is 700 MB soft / 1050 MB hard (CONVFIX), so a switch between two songs with such instruments passed the hard
+cap and refused samples (silent notes). No op, reply, event, `rig_config` or contract-minor change; `app/js/engine`
+untouched; no factory manifest changed.
+
+- **Manifest field (per instrument): `"storage": "int16"`.** The native core keeps that instrument's decoded samples
+  as int16 + a per-buffer scale, converted to float at playback (`wa::BufferSource::sampleAt`, the iPad profile's
+  existing int16 read path). Absent or `"float32"` = today: the cache's own storage (float32 desktop, int16 iPad).
+  Any other value (`"INT16"`, `16`, `null`, ...) plays float32 and gives **one** `manifest` warning per manifest
+  load naming up to 5 entries (`Sample manifest: "storage" must be "int16" or "float32"; N instrument(s) use
+  float32 instead: user:x ("INT16"), ...`), so a converter mistake across ~900 packs is one line. Allowed on factory
+  manifests too; none uses it (ctest checks the factory registry). Not part of `decodeOpts` in the instrument
+  catalogue (`userCatalogueJson` = the web registry's shape).
+  - Core: `samples::DecodeOpts::storeInt16` (manifest.cpp parses it next to `maxSec`; it travels with the decode
+    opts through `SamplerService::build`, `CacheService::sampleJobs`, pins / rewarm, `BufferCache::request(key)` via
+    `declareSource`). `BufferCache::storageFor(opts)` picks the storage per decode; `reloadManifests` now declares the
+    user entries' opts (as `onPaths` does at start) so estimates of samples not decoded yet are right after a rescan.
+  - **Memory accounting:** every byte count was already in stored bytes (SETUP_REVIEW 20): `Stored::bytes`,
+    `decodedMB`, `pinnedMB`, `sizes_`, the hard-cap check. New: `estimateBytes` takes the bytes per sample of each
+    url's declared source (`bytesPerSampleOf`): a known length at 2 bytes, the 1.75 MB unknown default at 0.875 MB.
+    The pin budget and `cache estimate` follow.
+  - Same key for both storages: a buffer decoded float32 before a rescan switched the instrument to int16 serves
+    until it leaves the cache (the rescan's `invalidate` drops the unreferenced ones at once).
+  - Hostkit's merged manifest and server.js `scanUserSamples` already passed every instrument key through (`...rest`);
+    now tested. The web engine (frozen, retired at 2.0 per D59) ignores the field: same definition, no warning
+    (node test).
+  - `tools/exs/validate-pack.mjs`: `storage` optional, `"int16"` / `"float32"`; anything else is an error.
+- **Quantisation: round to nearest with clamping, no dither** (unchanged `makeStored`; the iPad has used it since
+  T06): scale 1/32768, or peak/32767 when a buffer passes full scale (mono-loss mid boost), so nothing clips. Why no
+  dither: the error is at most half an LSB of a 16-bit signal (-96 dBFS peak), and the sources are 16- or 24-bit
+  recordings whose own noise floor (and the AAC coding of the conversions) sits well above it, so the error is
+  decorrelated from the music already: there is no low-level truncation distortion for dither to hide. Dither would
+  add ~4.8 dB of noise power for no audible gain, and would make the stored copy non-deterministic across decodes
+  unless seeded. A file that is itself 16-bit at the engine rate converts losslessly.
+- **Pads / My Pads drones (core rule, no manifest):** `drone::decodePadFile` stores a pad int16 when its decoded
+  float32 size is at least `kPadInt16MinBytes` = 20 MB (`AudioBuf::sealInt16`, the float copy is freed; `sb.bytes`
+  counts 2 bytes). A converted 120 s stereo 48 kHz Tonic drone is 44 MB float32 → 22 MB. Every test pad (20 s
+  stereo, 7.3 MB at 48 kHz) and any 1.x-length pad stay float32, so no drone render changes. Engine setting (the
+  nearest one, `rig_config.sample_storage`): `RIG_SAMPLES_F32` (Chromium parity) = pads always float32,
+  `RIG_SAMPLES_I16` = every pad int16, default (both profiles) = the 20 MB rule. The pad cache has no byte budget
+  (3 LRU entries + the playing ones), so there is no accounting to change beyond `sb.bytes`. Frozen drone loops stay
+  float32.
+- **Measurements** (Apple clang Release, the mini):
+  - Two heavy songs (`samples_cache` "HALFMEM: two heavy songs", CONVFIX sizes scaled 1 MB : 1 KiB, 700 / 1050 cap):
+    float32 holds 1048 and refuses 2 of song B's samples (one memory warning); int16 holds 555 (under the 700 soft
+    cap), none refused. Through the engine (hostkit "HALFMEM: a switch between two heavy songs", 4 / 6 MB cap, four
+    1.74 MB instruments): float32 capRefused 1, decodedMB 5.2; int16 capRefused 0, decodedMB 3.5. Full scale: two
+    Sunday Keys songs (grand 369 + pad 186 each) go from 1110 MB (refused) to 555 MB.
+  - Render equivalence, sampler (hostkit "HALFMEM: storage int16 passes through...": a 44.1 kHz float stereo file
+    resampled to 48 kHz, notes 60 / 55 / 64 / 79 held to the buffer end): max |diff| 0.195 LSB16 (5.96e-6), SNR
+    90.9 dB, decodedMB 0.4 → 0.2; float32 rendered twice is bit-identical. Drone pads (31 s files mode at 48 kHz,
+    loop crossfades): max |diff| 0.344 LSB16, SNR 90.5 dB. BufferSource alone (`sources` "HALFMEM: int16 buffers"):
+    every read and interpolation, also across the loop wrap and at negative rate, within 0.5 LSB of the float32
+    reading; Chromium's end-of-buffer extrapolation (`s2 + (s2 - s1) f`, last frame of an unlooped note at a
+    fractional position) can reach 0.5 (1 + 2f) < 1.5 LSB, measured 0.93, on the final sample(s) of a note only.
+  - CPU per voice (BufferSource, 64 voices x 2 ch, best of 3, per 128-frame quantum): rate 1 (fast path) 32.3 ns
+    float32 vs 32.9 ns int16; rate 1.0595 (interpolated) 280 ns vs 363 ns (+83 ns, x1.30): 128 interpolating int16
+    voices cost ~11 µs more per 2.67 ms quantum (0.4 %). The float32 path's code is unchanged.
+- Tests. Failed before the change: `samples_service` "HALFMEM: manifest storage ..." and "... a My Samples rescan
+  ..." (estimate 1.75 MB where 0.875 is expected), `samples_cache` "HALFMEM: an int16 instrument ... counts half" and
+  "... two heavy songs ..." (int16: 2 refused, 1048 held), `drone_files` "HALFMEM: a pad above kPadInt16MinBytes ...",
+  `hostkit-samples` "HALFMEM: storage int16 passes through ..." (diff 0, decodedMB 0.4 / 0.4) and "... a switch
+  between two heavy songs ..." (int16: capRefused 1), `storage-field.test.mjs` validator (2). Verifications that
+  pass on the base too (the paths existed): `sources` "HALFMEM: int16 buffers ..." (BufferSource's int16 read path is
+  the iPad's), "... the factory manifest uses no storage field", and the server.js / web engine node tests.
+  Fixtures and goldens are byte-identical: no factory manifest or test pad uses the field or crosses 20 MB.

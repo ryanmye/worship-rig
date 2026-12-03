@@ -2,7 +2,7 @@
 // applies to the bundled library (reviews/audition-findings.md S2/S3):
 //   - manifest shape: { instruments:[…] } whose entries use app/samples/manifest.json's keys (license/source/
 //     attribution strings, finite gainTrim and release, layers with [lo,hi] vel ranges tiling 0..127, flat note names;
-//     optional group / widthDefault / maxMonoLossDb / maxSec (1..60 s) / undampedFrom (0..128))
+//     optional group / widthDefault / maxMonoLossDb / maxSec (1..60 s) / undampedFrom (0..128) / storage)
 //   - every listed file exists, ffprobe decodes it and it lasts > 0.2 s
 //   - not silent (peak ≥ −60 dBFS), no DC offset (|dc|/peak ≤ 5e-4), not clipped (peak ≤ 0 dBFS)
 //   - total size ≤ maxMb
@@ -22,7 +22,10 @@ const REQUIRED = ['id', 'name', 'category', 'ext', 'layers', 'release', 'gainTri
 // CONVFIX: every optional key the engines honour (app/js/engine/sampler.js normalizeManifest, native/core
 // samples/manifest.cpp): `maxSec` (sustain decode cap, s; null/false = the legacy 10 s / 16 s rule) and `undampedFrom`
 // (round2-engine M1; null = damped). The bundled manifest uses neither, so bundledKeys() alone flagged them.
-const OPTIONAL = ['group', 'widthDefault', 'maxMonoLossDb', 'maxSec', 'undampedFrom'];
+// HALFMEM: `storage` "int16" (the native core keeps the decoded samples as int16: half the sample-cache memory) or
+// "float32" (= absent); the core warns and plays float32 for any other value, so the validator flags it.
+const OPTIONAL = ['group', 'widthDefault', 'maxMonoLossDb', 'maxSec', 'undampedFrom', 'storage'];
+const STORAGE = ['int16', 'float32'];
 /** sampler.js MAX_SEC_RANGE: the engines clamp into it, so a value outside is a mistake in the pack. */
 const MAX_SEC_RANGE = [1, 60];
 
@@ -83,6 +86,9 @@ export function checkManifest(m, keys = bundledKeys()) {
       const u = inst.undampedFrom;
       const ok = Number.isInteger(u) && u >= 0 && u <= 128;
       if (!ok) errors.push(`${id}: "undampedFrom" must be a MIDI note 0..128 (or null)`);
+    }
+    if ('storage' in inst && !STORAGE.includes(inst.storage)) {
+      errors.push(`${id}: "storage" must be "int16" or "float32" (got ${JSON.stringify(inst.storage)})`);
     }
     if (!Array.isArray(inst.layers) || !inst.layers.length) {
       errors.push(`${id}: no layers`);

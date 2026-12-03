@@ -124,4 +124,68 @@ TEST_SUITE("drone_files") {
     for (auto &m : e.msgs) w += m;
     CHECK(rigtest::contains(w, "Pad file failed to load: Pad - D.wav"));
   }
+
+  TEST_CASE("HALFMEM: a pad above kPadInt16MinBytes (decoded float32) is kept int16; renders within 1 LSB") {
+    using rig::drone::decodePadFile;
+    using rig::drone::kPadInt16MinBytes;
+    const std::string pad = kPads + "Test Pad - C.wav";
+    // at 48 kHz: the 44.1 kHz 16-bit test pad goes through the resampler, so its float32 values are off the 16-bit
+    // grid (at 44.1 kHz it would convert to int16 losslessly and prove nothing)
+    constexpr double kSr = 48000;
+    const auto f = decodePadFile(pad, kSr, nullptr, kPadInt16MinBytes);
+    REQUIRE(f);
+    const std::uint64_t f32Bytes = f->sb.frames * f->sb.channels * 4;
+    MESSAGE("fixture pad: " << f->sb.channels << " ch, " << f->seconds() << " s, " << f32Bytes / 1048576.0
+                            << " MB float32; threshold " << kPadInt16MinBytes / 1048576.0 << " MB");
+    CHECK(f32Bytes < kPadInt16MinBytes);  // the test pads (the only pads any render uses) stay float32
+    CHECK(f->sb.f32[0] != nullptr);
+    CHECK(f->sb.bytes == f32Bytes);
+    const auto h = decodePadFile(pad, kSr, nullptr, 1);  // threshold 1 byte: every pad is "large"
+    REQUIRE(h);
+    CHECK(h->sb.f32[0] == nullptr);
+    REQUIRE(h->sb.i16[0] != nullptr);
+    CHECK(h->sb.bytes * 2 == f->sb.bytes);  // counted at 2 bytes per sample
+    CHECK(h->data[0].empty());              // the float32 copy is gone (the memory is really halved)
+    CHECK(h->sb.frames == f->sb.frames);
+    CHECK(h->sb.channels == f->sb.channels);
+    double m = 0;
+    for (unsigned c = 0; c < f->sb.channels; ++c)
+      for (std::uint64_t i = 0; i < f->sb.frames; ++i)
+        m = std::max(m, std::fabs(static_cast<double>(f->sb.f32[c][i]) - h->sb.i16[c][i] * double(h->sb.i16Scale)));
+    CHECK(m <= 0.5 / 32768 + 1e-9);
+    // 0 = off: float32 whatever the size
+    CHECK(decodePadFile(pad, kSr, nullptr, 0)->sb.f32[0] != nullptr);
+
+    // the drone in files mode, 31 s (loop crossfades, two players), float32 vs int16 pads
+    auto run = [](std::uint64_t minBytes) {
+      t13::Eng e(true, kSr);
+      service(e)->setPadInt16MinBytes(minBytes);
+      e.call(R"({"v":1,"op":"drone","id":9,"files":)" + padFiles() + "}");
+      droneConfig(e, R"({"mode":"files","gain":1,"fade":2})", 0);
+      droneKey(e, 0, false, 0);
+      untilSr(e, 31, kSr);
+      std::vector<float> d = e.L;
+      d.insert(d.end(), e.R.begin(), e.R.end());
+      return d;
+    };
+    const std::vector<float> a = run(kPadInt16MinBytes), a2 = run(kPadInt16MinBytes), b = run(1);
+    REQUIRE(a.size() == b.size());
+    double maxDiff = 0, maxDet = 0, sig = 0, err = 0, peak = 0;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+      const double x = a[i], y = b[i];
+      peak = std::max(peak, std::fabs(x));
+      maxDiff = std::max(maxDiff, std::fabs(x - y));
+      maxDet = std::max(maxDet, std::fabs(x - static_cast<double>(a2[i])));
+      sig += x * x;
+      err += (x - y) * (x - y);
+    }
+    const double snr = 10 * std::log10(sig / std::max(err, 1e-300));
+    MESSAGE("drone pads float32 vs int16: peak " << peak << ", max |diff| " << maxDiff * 32768 << " LSB16, SNR "
+                                                 << snr << " dB");
+    CHECK(peak > 0.05);
+    CHECK(maxDet == 0);
+    CHECK(maxDiff > 0);
+    CHECK(maxDiff <= 1.0 / 32768);
+    CHECK(snr > 80);
+  }
 }

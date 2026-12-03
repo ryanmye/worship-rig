@@ -240,9 +240,10 @@ BufferCache::Estimate BufferCache::estimateBytes(const std::vector<std::string> 
   std::map<std::string, std::pair<int, double>> byDir;
   bool dirsBuilt = false;
   Estimate est;
-  const double bps = bytesPerSample();
   for (const std::string &k : uniq) {
     const std::string url = urlOfKey(k);
+    // HALFMEM: an int16 instrument's samples cost 2 bytes per sample in a float32 cache (sources_: its DecodeOpts)
+    const double bps = bytesPerSampleOf(url);
     auto f = failed_.find(url);
     if (f != failed_.end() && f->second.permanent) continue;  // a missing file costs nothing
     auto sz = sizes_.find(k);
@@ -266,7 +267,7 @@ BufferCache::Estimate BufferCache::estimateBytes(const std::vector<std::string> 
       dirsBuilt = true;
     }
     auto d = byDir.find(groupOf(k));
-    est.bytes += d != byDir.end() ? d->second.second / d->second.first : defaultSampleBytes();
+    est.bytes += d != byDir.end() ? d->second.second / d->second.first : kDefaultSampleBytesF32 * bps / 4.0;
     ++est.unknown;
   }
   est.count = static_cast<int>(uniq.size());
@@ -428,6 +429,15 @@ void BufferCache::declareSource(const std::string &url, int midi, const DecodeOp
   sources_[url] = {midi, opts};
 }
 
+Storage BufferCache::storageFor(const DecodeOpts &opts) const {
+  return opts.storeInt16 ? Storage::I16 : cfg_.storage;
+}
+
+int BufferCache::bytesPerSampleOf(const std::string &url) const {
+  auto s = sources_.find(url);
+  return storageFor(s != sources_.end() ? s->second.second : DecodeOpts{}) == Storage::I16 ? 2 : 4;
+}
+
 void BufferCache::request(std::string_view keyv, int priority, Ready ready) {
   const std::string key(keyv);
   SampleJob job;
@@ -487,7 +497,7 @@ void BufferCache::requestJob(const SampleJob &job, int priority, bool takeRef, R
   rq.midi = job.midi;
   rq.opts = job.opts;
   rq.engineRate = cfg_.engineRate;
-  rq.storage = cfg_.storage;
+  rq.storage = storageFor(job.opts);  // HALFMEM: the instrument's own int16, else the cache's storage
   auto claimed = std::make_shared<std::atomic<bool>>(false);
   auto work = [this, key, job, rq, claimed] {
     if (claimed->exchange(true, std::memory_order_acq_rel)) return;  // another copy of this job took it (CORE2A)

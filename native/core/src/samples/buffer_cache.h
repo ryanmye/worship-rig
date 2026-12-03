@@ -8,6 +8,9 @@
 // x 2 for int16 storage (iPad profile). `decodedMB`, `pinnedMB`, `capMB`, the cap itself, `estimateBytes` and the
 // 1.75 MB per unknown sample default all use that one unit; the default is scaled with the storage (1.75 MB float32,
 // 0.875 MB int16). The cap is therefore a real memory budget: 320 MB means 320 MB of resident sample data.
+// HALFMEM: storage is also per instrument: a decode whose DecodeOpts::storeInt16 is set (manifest "storage":"int16")
+// is stored int16 in a float32 cache, and every count above takes 2 bytes per sample for it (sizes, estimates by
+// the url's declared source).
 //
 // Threading: ALL state is control-thread only. Decoding runs on a JobRunner (worker threads, or inline offline); a
 // worker only touches its own data and pushes the finished buffer into a mutex-protected mailbox that pump() drains
@@ -168,6 +171,11 @@ class BufferCache final : public BufferCacheApi {
   /** Change the cap (tests, memory profile); re-evicts. */
   void setCapBytes(std::uint64_t bytes);
   int bytesPerSample() const { return cfg_.storage == Storage::I16 ? 2 : 4; }
+  /** HALFMEM: the storage a decode with `opts` gets: int16 when the instrument asks for it (manifest
+   *  "storage":"int16"), else the cache's own (float32 desktop, int16 iPad). */
+  Storage storageFor(const DecodeOpts &opts) const;
+  /** HALFMEM: stored bytes per sample of `url` as declared (declareSource / requestJob), else the cache's. */
+  int bytesPerSampleOf(const std::string &url) const;
   double defaultSampleBytes() const { return kDefaultSampleBytesF32 * bytesPerSample() / 4.0; }
   Storage storage() const { return cfg_.storage; }
   double engineRate() const { return cfg_.engineRate; }

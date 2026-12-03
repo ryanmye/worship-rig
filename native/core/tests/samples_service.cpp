@@ -198,6 +198,88 @@ TEST_SUITE("samples_service") {
     CHECK(midi == 0);
   }
 
+  TEST_CASE("HALFMEM: manifest storage int16 / float32 / absent; any other value warns once and stays float32") {
+    const std::string json = R"([
+      {"id":"half","storage":"int16","layers":[{"notes":["C4"]}]},
+      {"id":"full","storage":"float32","layers":[{"notes":["C4"]}]},
+      {"id":"plain","layers":[{"notes":["C4"]}]},
+      {"id":"upper","storage":"INT16","layers":[{"notes":["C4"]}]},
+      {"id":"num","storage":16,"layers":[{"notes":["C4"]}]},
+      {"id":"nul","storage":null,"layers":[{"notes":["C4"]}]},
+      {"id":"half2","storage":"int16","maxSec":20,"layers":[{"notes":["C4"]}]}])";
+    yyjson_doc *doc = parse(json);
+    REQUIRE(doc);
+    std::vector<std::string> warns;
+    rig::samples::NormalizeOptions o;
+    o.idPrefix = "user:";
+    o.secondary = true;
+    o.warn = [&](const std::string &w) { warns.push_back(w); };
+    auto defs = rig::samples::normalizeManifest(yyjson_doc_get_root(doc), "/u/p/manifest.json", o);
+    yyjson_doc_free(doc);
+    REQUIRE(defs.size() == 7);
+    std::map<std::string, const rig::samples::SamplerDef *> by;
+    for (const auto &d : defs) by[d.id] = &d;
+    CHECK(by["user:half"]->decodeOpts.storeInt16);
+    CHECK(by["user:half2"]->decodeOpts.storeInt16);
+    CHECK(by["user:half2"]->decodeOpts.maxSec == 20);
+    for (const char *id : {"user:full", "user:plain", "user:upper", "user:num", "user:nul"}) {
+      INFO(id);
+      CHECK_FALSE(by[id]->decodeOpts.storeInt16);
+    }
+    // storage alone does not make decodeOpts non-null: the instrument catalogue stays what the web registry lists
+    CHECK_FALSE(by["user:half"]->hasDecodeOpts);
+    // one warning for the whole manifest, naming the bad entries
+    REQUIRE(warns.size() == 1);
+    CHECK(warns[0].find("\"storage\"") != std::string::npos);
+    CHECK(warns[0].find("upper") != std::string::npos);
+    CHECK(warns[0].find("num") != std::string::npos);
+    CHECK(warns[0].find("nul") != std::string::npos);
+    CHECK(warns[0].find("float32") != std::string::npos);
+    // a factory-style (primary) manifest may use it too
+    doc = parse(R"({"instruments":[{"id":"f","category":"piano","storage":"int16","layers":[{"notes":["C4"]}]}]})");
+    rig::samples::NormalizeOptions p;
+    auto fd = rig::samples::normalizeManifest(yyjson_doc_get_root(doc), "/f/manifest.json", p);
+    yyjson_doc_free(doc);
+    REQUIRE(fd.size() == 1);
+    CHECK(fd[0].decodeOpts.storeInt16);
+    CHECK(fd[0].decodeOpts.maxSec == 30);
+  }
+
+  TEST_CASE("HALFMEM: a My Samples rescan that turns storage int16 on: estimates and new decodes at 2 bytes") {
+    const std::string dir = tmpDir("_halfmem");
+    writeTone(dir + "/k_C4.wav", 261.6);  // 4410 frames, mono
+    const std::string manifest = dir + "/manifest.json";
+    const std::string entry = R"("id":"k","layers":[{"files":{"C4":"k_C4.wav"}}])";
+    writeText(manifest, "[{" + entry + "}]");
+    Env e(RIG_REPO_DIR "/app", manifest);
+    auto &c = e.svc->cache();
+    const std::string url = e.svc->registry().find("user:k")->layers[0].samples[0].url;
+    CHECK(c.estimateBytes({url}).bytes == doctest::Approx(1.75 * 1024 * 1024));  // unknown: the default, float32
+    writeText(manifest, R"([{"storage":"int16",)" + entry + "}]");
+    REQUIRE(e.svc->reloadManifests());
+    const auto *d = e.svc->registry().find("user:k");
+    REQUIRE(d);
+    CHECK(d->decodeOpts.storeInt16);
+    CHECK(c.estimateBytes({url}).bytes == doctest::Approx(0.875 * 1024 * 1024));  // before any decode
+    const rig::SampleBuffer *b = nullptr;
+    c.requestJob({url, 60, d->decodeOpts}, 1, false, [&](const rig::SampleBuffer *x) { b = x; });
+    REQUIRE(b);
+    CHECK(b->i16[0] != nullptr);
+    CHECK(b->bytes == b->frames * 2);
+    CHECK(c.estimateBytes({url}).bytes == doctest::Approx(static_cast<double>(b->bytes)));
+    std::filesystem::remove_all(dir);
+  }
+
+  TEST_CASE("HALFMEM: the factory manifest uses no storage field (fixtures and goldens stay float32)") {
+    rig::samples::SampleRegistry reg;
+    reg.loadFactory(std::string(RIG_REPO_DIR) + "/app", nullptr);
+    REQUIRE(reg.size() > 0);
+    for (const auto &kv : reg.all()) {
+      INFO(kv.first);
+      CHECK_FALSE(kv.second.decodeOpts.storeInt16);
+    }
+  }
+
   TEST_CASE("userManifests / guards: My Samples reload keeps entries on failure, drops them when not served") {
     const std::string dir = tmpDir("_user");
     writeTone(dir + "/keys_C4.wav", 261.6);

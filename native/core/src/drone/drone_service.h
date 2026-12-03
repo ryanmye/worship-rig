@@ -4,6 +4,7 @@
 // low-resource freeze (DECISIONS D5 / O-W3-2: SongState.lowResource x config {droneFreeze}).
 #pragma once
 #include <condition_variable>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -14,6 +15,7 @@
 #include "drone/drone_core.h"
 #include "model/perform.h"
 #include "model/services.h"
+#include "samples/decode.h"
 
 namespace rig {
 class Model;
@@ -22,6 +24,14 @@ struct UnitSpec;
 }  // namespace rig
 
 namespace rig::drone {
+
+/** HALFMEM: a pad whose decoded float32 size is at least this is kept as int16 (half the memory). Above every test
+ *  pad (20 s stereo at 44.1 kHz = 6.7 MB) and any 1.x-length pad; a converted 120 s stereo 48 kHz drone is 44 MB. */
+inline constexpr std::uint64_t kPadInt16MinBytes = 20ull * 1024 * 1024;
+/** Decode a pad to the engine rate `sr` (worker). Stored int16 when its float32 size >= `int16MinBytes` (0 = never).
+ *  Exposed for tests. */
+std::shared_ptr<const AudioBuf> decodePadFile(const std::string &path, double sr, const samples::HostDecodeFn &host,
+                                              std::uint64_t int16MinBytes);
 
 /** One background thread for decodes and loop renders; results run on the control thread (Model timers). */
 class DroneWorker {
@@ -92,6 +102,8 @@ class DroneServiceImpl final : public DroneService, public PerformDrone, public 
   std::string stateJson() const;
   /** Tests (offline engines only: the audio thread owns it in realtime). */
   const DroneUnit *unitForTests() const { return unit_; }
+  /** HALFMEM: the int16 threshold of pads decoded from now on (tests; 0 = float32 always). */
+  void setPadInt16MinBytes(std::uint64_t b) { padInt16Min_ = b; }
 
  private:
   void applyFreeze();
@@ -104,6 +116,7 @@ class DroneServiceImpl final : public DroneService, public PerformDrone, public 
   double trimDb_ = 0;
   bool freezeCfg_ = true, lowRes_ = false, pretendRealtime_ = false, pollArmed_ = false;
   std::string padsDir_;
+  std::uint64_t padInt16Min_ = kPadInt16MinBytes;
   std::unique_ptr<DroneWorker> worker_;
   std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };

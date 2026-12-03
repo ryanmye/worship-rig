@@ -282,6 +282,109 @@ TEST_SUITE("samples_cache") {
           doctest::Approx(0.25).epsilon(1e-4));
   }
 
+  TEST_CASE("HALFMEM: an int16 instrument (DecodeOpts::storeInt16) counts half in a float32 cache") {
+    Rig r(1000 * kK, Storage::F32);
+    r.fake.sizes["/s/half/a.mp3"] = r.fake.sizes["/s/full/a.mp3"] = 40 * kK;
+    DecodeOpts half;
+    half.storeInt16 = true;
+    const SampleBuffer *bh = nullptr, *bf = nullptr;
+    r.c->requestJob({"/s/half/a.mp3", 60, half}, 1, false, [&](const SampleBuffer *b) { bh = b; });
+    r.c->requestJob({"/s/full/a.mp3", 60, {}}, 1, false, [&](const SampleBuffer *b) { bf = b; });
+    REQUIRE(bh);
+    REQUIRE(bf);
+    CHECK(bh->bytes == 20 * kK);
+    CHECK(bh->i16[0] != nullptr);
+    CHECK(bh->f32[0] == nullptr);
+    CHECK(bf->bytes == 40 * kK);
+    CHECK(bf->f32[0] != nullptr);
+    CHECK(r.c->bytes() == 60 * kK);
+    CHECK(r.c->decodedMB() == doctest::Approx(60.0 / 1024));
+    CHECK(r.c->sizes().at("/s/half/a.mp3") == doctest::Approx(20.0 * kK));
+    // estimates: a never-decoded sample of an int16 instrument is the default at 2 bytes (0.875 MB), a known length
+    // at 2 bytes per sample, the same instrument's other samples (same folder) at its decoded average
+    r.c->declareSource("/s/zzz/half.mp3", 60, half);
+    r.c->declareSource("/s/zzz/full.mp3", 60, {});
+    CHECK(r.c->estimateBytes({"/s/zzz/half.mp3"}).bytes == doctest::Approx(0.875 * 1024 * 1024));
+    CHECK(r.c->estimateBytes({"/s/zzz/full.mp3"}).bytes == doctest::Approx(1.75 * 1024 * 1024));
+    CHECK(r.c->estimateBytes({"/s/half/b.mp3"}).bytes == doctest::Approx(20.0 * kK));
+    r.c->trimUnpinned();
+    CHECK(r.c->bytes() == 0);
+    CHECK(r.c->estimateBytes({"/s/half/a.mp3"}).bytes == doctest::Approx(20.0 * kK));  // remembered size
+    r.c->invalidate({"/s/half/a.mp3"});
+    CHECK(r.c->estimateBytes({"/s/half/a.mp3"}).bytes == doctest::Approx(0.875 * 1024 * 1024));
+    // "float32" = today's behaviour = the cache's own storage: an iPad (int16) cache keeps int16 for it
+    Rig ipad(1000 * kK, Storage::I16);
+    ipad.fake.sizes["/s/x.mp3"] = 40 * kK;
+    CHECK(ipad.load("/s/x.mp3")->bytes == 20 * kK);
+  }
+
+  TEST_CASE("HALFMEM: two heavy songs pass the desktop hard cap in float32 and fit with int16 (scaled 1 MB : 1 KiB)") {
+    // CONVFIX's numbers: church grand 369 MB, Juno saw pad 186 MB decoded float32; desktop cap 700 / hard 1050 MB.
+    // Song A = grand + pad (555), song B = a second grand + pad (555). During the switch A's buffers are referenced
+    // (playing) and B's are protected and referenced as they land: 1110 > 1050, so B's last samples are refused.
+    auto run = [](bool int16) {
+      Rig r(700 * kK);
+      BufferCache::Config cfg;
+      cfg.capBytes = 700 * kK;
+      cfg.hardCapBytes = 1050 * kK;
+      cfg.engineRate = 44100;
+      int memWarns = 0;
+      cfg.warnMemory = [&](const std::string &) { ++memWarns; };
+      BufferCache c(cfg, [&r](const LoadRequest &rq) { return r.fake(rq); }, nullptr);
+      struct Inst {
+        std::string dir;
+        int files;
+        std::uint64_t each;  // f32 bytes per file
+      };
+      // 369 = 9 x 41, 186 = 6 x 31 (KiB): several files per instrument as in a real pack
+      const std::vector<Inst> songA = {{"/u/grand-a/", 9, 41 * kK}, {"/u/pad-a/", 6, 31 * kK}};
+      const std::vector<Inst> songB = {{"/u/grand-b/", 9, 41 * kK}, {"/u/pad-b/", 6, 31 * kK}};
+      std::vector<std::string> keysA, keysB;
+      for (const auto *song : {&songA, &songB})
+        for (const Inst &i : *song)
+          for (int f = 0; f < i.files; ++f) {
+            const std::string u = i.dir + std::to_string(f) + ".m4a";
+            r.fake.sizes[u] = i.each;
+            (song == &songA ? keysA : keysB).push_back(u);
+          }
+      DecodeOpts o;
+      o.storeInt16 = int16;
+      std::vector<const SampleBuffer *> held;
+      int refused = 0;
+      auto take = [&](const std::vector<std::string> &keys) {
+        for (const auto &k : keys)
+          c.requestJob({k, 60, o}, 0, true, [&](const SampleBuffer *b) {
+            if (b)
+              held.push_back(b);
+            else
+              ++refused;
+          });
+      };
+      take(keysA);  // song A plays
+      std::vector<std::string> prot = keysA;
+      prot.insert(prot.end(), keysB.begin(), keysB.end());
+      c.protect(prot.data(), prot.size());
+      take(keysB);  // the switch to B
+      struct Out {
+        int refused, capRefused, memWarns;
+        double mb;
+      } out{refused, c.capRefused(), memWarns, c.decodedMB() * 1024};  // KiB here = MB at full scale
+      for (const auto *b : held) c.release(b, 0);
+      return out;
+    };
+    const auto f = run(false), h = run(true);
+    MESSAGE("float32: " << f.mb << " (scaled MB) held, " << f.refused << " samples refused; int16: " << h.mb
+                        << " held, " << h.refused << " refused");
+    CHECK(f.refused > 0);  // today: B's notes go silent
+    CHECK(f.capRefused == f.refused);
+    CHECK(f.memWarns == 1);
+    CHECK(f.mb <= 1050);
+    CHECK(h.refused == 0);  // int16: both songs fit
+    CHECK(h.capRefused == 0);
+    CHECK(h.memWarns == 0);
+    CHECK(h.mb == doctest::Approx(555));  // (369 + 186) x 2 / 2
+  }
+
   TEST_CASE("int16 storage keeps over-range buffers by growing the scale") {
     Processed p;
     p.channels = 1;

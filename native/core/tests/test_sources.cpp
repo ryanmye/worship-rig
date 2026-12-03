@@ -1,6 +1,8 @@
 // T11a: wa::Oscillator / PeriodicWave / BufferSource / ConstantSource against OfflineAudioContext renders of Chromium
 // 157 (tools/golden/vectors/data/sources.txt, dumped by tools/golden/vectors/dump-sources.mjs): every case replays
 // the dumped spec through 128-frame quanta and is compared sample by sample. RIG_T11A_VERBOSE=1 prints the table.
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -346,5 +348,92 @@ TEST_SUITE("sources") {
     CHECK((b[43] == 0.5f && b[44] == 0.0f));
     c.process(384, 48000, b, 128);
     CHECK(c.finished());
+  }
+
+  TEST_CASE("HALFMEM: int16 buffers read within half an LSB of float32 at loop and end boundaries; CPU per voice") {
+    // One stereo buffer (values off the 16-bit grid), stored float32 and int16 (scale 1/32768, round to nearest:
+    // samples/buffer_cache.cpp makeStored). Every read path: rate 1 integer fast path, linear interpolation, the
+    // loop-aware next sample (r1 wraps to the loop start), end-of-buffer extrapolation, negative rate.
+    const std::size_t n = 4801;
+    std::vector<float> f[2];
+    std::vector<std::int16_t> q[2];
+    for (int c = 0; c < 2; ++c) {
+      f[c].resize(n);
+      q[c].resize(n);
+      for (std::size_t i = 0; i < n; ++i) {
+        f[c][i] = static_cast<float>(0.7 * std::sin(0.0137 * static_cast<double>(i) * (c + 1)) +
+                                     0.2 * std::sin(0.31 * static_cast<double>(i)));
+        q[c][i] = static_cast<std::int16_t>(std::nearbyint(f[c][i] * 32768.0f));
+      }
+    }
+    SampleBuffer sf, sq;
+    sf.channels = sq.channels = 2;
+    sf.frames = sq.frames = n;
+    sf.sampleRate = sq.sampleRate = 48000;
+    for (int c = 0; c < 2; ++c) {
+      sf.f32[c] = f[c].data();
+      sq.i16[c] = q[c].data();
+    }
+    sq.i16Scale = 1.0f / 32768.0f;
+    struct Case {
+      double rate;
+      bool loop;
+      double ls, le;
+    };
+    double worst = 0;
+    for (const Case k : {Case{1, false, 0, 0}, Case{1.37, false, 0, 0}, Case{0.61, true, 0.0213, 0.0731},
+                         Case{2.5, true, 0, 0}, Case{1, true, 0.01, 0.05}, Case{-0.8, true, 0.02, 0.09}}) {
+      BufferSource a(&sf), b(&sq);
+      for (BufferSource *s : {&a, &b}) {
+        s->playbackRate().setValue(k.rate);
+        s->setLoop(k.loop, k.ls, k.le);
+        s->start(0, k.rate < 0 ? 0.08 : 0.0);
+      }
+      float la[128], ra[128], lb[128], rb[128];
+      float *oa[2] = {la, ra}, *ob[2] = {lb, rb};
+      double m = 0;
+      for (std::int64_t fr = 0; fr < 128 * 60; fr += 128) {
+        a.process(fr, 48000, oa, 128);
+        b.process(fr, 48000, ob, 128);
+        for (int i = 0; i < 128; ++i)
+          m = std::max({m, std::fabs(static_cast<double>(la[i]) - lb[i]),
+                        std::fabs(static_cast<double>(ra[i]) - rb[i])});
+      }
+      CHECK(a.ended() == b.ended());
+      MESSAGE("rate " << k.rate << " loop " << k.loop << ": max |diff| " << m * 32768 << " LSB16");
+      INFO("rate " << k.rate << " loop " << k.loop);
+      // a read or a linear interpolation (also across the loop wrap) is a convex mix: never more than the stored
+      // error (half an LSB). Only Chromium's end-of-buffer extrapolation (the last frame of an unlooped source at a
+      // fractional position: s2 + (s2 - s1) f) can reach 0.5 (1 + 2f) < 1.5 LSB, on the final sample(s) of a note
+      const bool reachesEnd = !k.loop && k.rate != 1;
+      CHECK(m <= (reachesEnd ? 1.5 : 0.5) / 32768 + 1e-9);
+      worst = std::max(worst, m);
+    }
+    MESSAGE("BufferSource int16 vs float32: max |diff| " << worst * 32768 << " LSB16");
+
+    // CPU (indicative): 64 voices x 2 channels, 375 quanta (1 s), rate 1 (fast path) and 1.0595 (interpolated)
+    for (const double rate : {1.0, 1.0594630943592953}) {
+      double ns[2] = {0, 0};
+      for (int rep = 0; rep < 3; ++rep)
+        for (int which = 0; which < 2; ++which) {
+          std::vector<std::unique_ptr<BufferSource>> v;
+          for (int i = 0; i < 64; ++i) {
+            v.push_back(std::make_unique<BufferSource>(which ? &sq : &sf));
+            v.back()->playbackRate().setValue(rate);
+            v.back()->setLoop(true, 0, 0);
+            v.back()->start(0);
+          }
+          float l[128], r[128];
+          float *o[2] = {l, r};
+          const auto t0 = std::chrono::steady_clock::now();
+          for (std::int64_t fr = 0; fr < 128 * 375; fr += 128)
+            for (auto &s : v) s->process(fr, 48000, o, 128);
+          const double t = std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - t0).count();
+          const double per = t / (64.0 * 375.0);
+          ns[which] = rep == 0 ? per : std::min(ns[which], per);
+        }
+      MESSAGE("BufferSource rate " << rate << ": " << ns[0] << " ns per voice-quantum float32, " << ns[1]
+                                   << " int16 (x" << ns[1] / ns[0] << ")");
+    }
   }
 }

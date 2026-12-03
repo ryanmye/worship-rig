@@ -211,6 +211,8 @@ std::vector<SamplerDef> normalizeManifest(const yyjson_val *json, const std::str
     return out;
   }
   const std::string base = dirOf(manifestPath);
+  std::string badStorage;  // HALFMEM: "<id> (<value>)" of every entry with a storage that is neither int16 nor float32
+  int badStorageN = 0;
   for (const auto &[mapId, inst] : list) {
     if (!isObj(inst)) continue;
     std::string id = mapId;
@@ -316,6 +318,26 @@ std::vector<SamplerDef> normalizeManifest(const yyjson_val *json, const std::str
       d.decodeOpts.maxSec = maxSec;
       d.hasDecodeOpts = true;
     }
+    // HALFMEM (CONTRACT_CHANGES "## HALFMEM"): "storage": "int16" keeps the decoded samples as int16 (half the
+    // memory); absent or "float32" = the cache's own storage. Not part of hasDecodeOpts: the instrument catalogue
+    // (userCatalogueJson) stays what the web registry lists, and the web engine ignores the field.
+    if (const yyjson_val *st = get(inst, "storage")) {
+      auto *sv = const_cast<yyjson_val *>(st);
+      const std::string v = yyjson_is_str(sv) ? std::string(yyjson_get_str(sv), yyjson_get_len(sv)) : std::string();
+      if (yyjson_is_str(sv) && v == "int16") {
+        d.decodeOpts.storeInt16 = true;
+      } else if (!yyjson_is_str(sv) || v != "float32") {
+        if (badStorageN++ < 5) {
+          std::size_t len = 0;
+          char *js = yyjson_val_write(sv, 0, &len);
+          std::size_t cut = std::min<std::size_t>(len, 40);  // short, and never inside a UTF-8 sequence
+          while (js && cut < len && cut > 0 && (static_cast<unsigned char>(js[cut]) & 0xC0) == 0x80) --cut;
+          badStorage += (badStorage.empty() ? "" : ", ") + o.idPrefix + id + " (" +
+                        (js ? std::string(js, cut) + (cut < len ? "..." : "") : std::string("?")) + ")";
+          std::free(js);
+        }
+      }
+    }
     const double wd = toNumber(get(inst, "widthDefault"));
     d.widthDefault = !nullish(get(inst, "widthDefault")) && std::isfinite(wd) ? clampd(wd, 0, 1.5) : 1;
     d.id = o.idPrefix + id;
@@ -335,6 +357,10 @@ std::vector<SamplerDef> normalizeManifest(const yyjson_val *json, const std::str
     d.attribution = strOr(get(inst, "attribution"));
     out.push_back(std::move(d));
   }
+  // one warning per manifest (a converter writing a bad value into ~900 packs is one message, not 900)
+  if (badStorageN && o.warn)
+    o.warn("Sample manifest: \"storage\" must be \"int16\" or \"float32\"; " + std::to_string(badStorageN) +
+           " instrument(s) use float32 instead: " + badStorage + (badStorageN > 5 ? ", ..." : "") + ".");
   return out;
 }
 

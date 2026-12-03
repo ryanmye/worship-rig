@@ -58,9 +58,13 @@ struct InstBox final : Owned {
 /** Decoded, engine-rate audio (pad file or frozen loop). Immutable once shared. */
 struct AudioBuf {
   std::vector<float> data[2];
+  std::vector<std::int16_t> i16[2];  // HALFMEM: a large pad kept as int16 (sealInt16); `data` is then empty
   SampleBuffer sb;
   /** Wrap `data` (1 or 2 channels, equal length) into `sb`. */
   void seal(double sampleRate);
+  /** HALFMEM: as seal, but quantise `data` to int16 (round to nearest, scale 1/32768 unless the peak passes full
+   *  scale: then peak/32767, as samples::makeStored) and free it. sb.bytes counts 2 bytes per sample. */
+  void sealInt16(double sampleRate);
   double seconds() const { return sb.sampleRate > 0 ? static_cast<double>(sb.frames) / sb.sampleRate : 0; }
 };
 

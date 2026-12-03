@@ -7,6 +7,8 @@
 #include <fstream>
 #include <sstream>
 
+#include <unistd.h>  // ::getpid (not pulled in by the headers above with the macOS 26.5 SDK)
+
 namespace devhost {
 
 namespace {
