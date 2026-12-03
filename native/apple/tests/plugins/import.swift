@@ -34,7 +34,9 @@ final class Tree {
         return u
     }
 
-    func dir(_ rel: String) { try? fm.createDirectory(at: root.appendingPathComponent(rel), withIntermediateDirectories: true) }
+    func dir(_ rel: String) {
+        try? fm.createDirectory(at: root.appendingPathComponent(rel), withIntermediateDirectories: true)
+    }
 
     func link(_ rel: String, to target: String) {
         let u = root.appendingPathComponent(rel)
@@ -107,6 +109,21 @@ func testCursors() {
     expect(c.count == 0, "expired cursors are gone: \(c.count)")
 }
 
+/// Mutation testing (LANE.md) found these two guards with no test of their own.
+func testInsideAndDecode() {
+    // a candidate outside the root that shares its first characters is never "inside" (without the prefix check,
+    // "/usr/bin/true" against "/usr/lib" came back as ["true"])
+    expect(RigImportFS.inside("/usr/lib", "/usr/bin/true") == nil, "inside: another folder's file")
+    expect(RigImportFS.inside("/usr/bi", "/usr/bin/true") == nil, "inside: a sibling sharing a prefix")
+    expect(RigImportFS.inside("/usr", "/usr/bin/true") == ["bin", "true"], "inside: a file inside")
+    // limits.chunk is 1 MiB = 3k + 1 bytes, so 1 MiB + 1 bytes is 4 * ceil(...) characters that pass the length
+    // check: only the decoded size refuses it
+    let max = 1 << 20
+    let over = Data(count: max + 1).base64EncodedString()
+    expect(RigStagingRules.decode(over, max: max) == nil, "decode: limits.chunk + 1 bytes")
+    expect(RigStagingRules.decode(Data(count: max).base64EncodedString(), max: max)?.count == max, "decode: a chunk")
+}
+
 func testRange() {
     let r = { (h: String?, size: Int64) in RigByteRange.parse(h, size: size, cap: 100) }
     expect(r(nil, 50) == .init(status: 200, first: 0, last: 49), "no range, small: 200")
@@ -149,8 +166,9 @@ func testListPage() {
     guard case .success(let p) = RigListPage.build(entries[0...], limit: 1000, maxBytes: 60 * 1024, handleFor: {
         t.add(.init(root: 0, path: $0.path, kind: $0.kind, name: $0.name))
     }) else { return expect(false, "page") }
+    let value: [String: Any] = ["entries": p.items, "next": String(repeating: "x", count: 32)]
     let size = (try? JSONSerialization.data(withJSONObject: ["v": 1, "t": "result", "id": "c1", "ok": true,
-                                                             "value": ["entries": p.items, "next": String(repeating: "x", count: 32)]]))?.count ?? 0
+                                                             "value": value]))?.count ?? 0
     expect(p.used < 1000 && p.used > 100 && size < 64 * 1024, "a page shrinks to fit 64 KiB: \(p.used), \(size) B")
     var full = RigHandleTable(max: 5)
     if case .failure(let e) = RigListPage.build(entries[0...], limit: 10, maxBytes: 60 * 1024, handleFor: {
@@ -231,7 +249,8 @@ extension Result where Failure == RigScanTracker.Failure {
 func testSessionChunk() {
     let chunk = String(repeating: "A", count: (1 << 20) / 3 * 4)
     let write = { (id: String, b64: String, extra: String) in
-        #"{"v":1,"t":"call","id":"\#(id)","method":"out.write","args":{"out":"o1","path":"a.wav","b64":"\#(b64)"\#(extra)}}"#
+        #"{"v":1,"t":"call","id":"\#(id)","method":"out.write","args":{"out":"o1","path":"a.wav","b64":"\#(b64)""#
+            + #"\#(extra)}}"#
     }
     let imp = session("importer", #"{"write":["samples"]}"#, extra: ["out.write"])
     let o = imp.receive(msg(write("w1", chunk, "")), now: 1)
@@ -243,8 +262,12 @@ func testSessionChunk() {
     let fat = imp.receive(msg(write("w3", "AAAA", #","pad":"\#(String(repeating: "x", count: 70_000))""#)), now: 1)
     expect(fat.contains { if case .refused(_, "too-large") = $0 { return true } else { return false } },
            "the rest of an out.write over 64 KiB: too-large")
-    let other = imp.receive(msg(#"{"v":1,"t":"log","level":"info","text":"\#(String(repeating: "x", count: 70_000))"}"#),
-                            now: 1)
+    let bigCall = #"{"v":1,"t":"call","id":"s1","method":"storage.set","args":{"key":"k","b64":"\#(chunk)"}}"#
+    let notWrite = imp.receive(msg(bigCall), now: 1)
+    expect(notWrite.contains { if case .refused(_, "too-large") = $0 { return true } else { return false } },
+           "a call over 64 KiB that is not out.write (a b64 arg of a chunk's size): too-large")
+    let long = String(repeating: "x", count: 70_000)
+    let other = imp.receive(msg(#"{"v":1,"t":"log","level":"info","text":"\#(long)"}"#), now: 1)
     expect(other.contains { if case .refused(_, "too-large") = $0 { return true } else { return false } },
            "another message over 64 KiB: too-large")
     let integ = session("integration")
@@ -330,8 +353,12 @@ func addScopeVectors(_ scratch: String) {
     var cur = RigCursorTable(max: 8, ttl: 600)
     let c = cur.make(.init(handle: "H1", listing: 1, offset: 1000), now: 0)
     vector("cursor for another handle") { cur.take(c, handle: "H2", now: 1) == .failure(.otherHandle) ? nil : "taken" }
-    vector("forged cursor") { cur.take("eyJvZmZzZXQiOjEwMDB9", handle: "H1", now: 1) == .failure(.unknown) ? nil : "taken" }
-    vector("a cursor that encodes an offset") { cur.take("1000", handle: "H1", now: 1) == .failure(.unknown) ? nil : "taken" }
+    vector("forged cursor") {
+        cur.take("eyJvZmZzZXQiOjEwMDB9", handle: "H1", now: 1) == .failure(.unknown) ? nil : "taken"
+    }
+    vector("a cursor that encodes an offset") {
+        cur.take("1000", handle: "H1", now: 1) == .failure(.unknown) ? nil : "taken"
+    }
     vector("expired cursor") { cur.take(c, handle: "H1", now: 700) == .failure(.expired) ? nil : "taken" }
 
     // ---- the file tree: traversal, links, swaps, FIFOs
@@ -374,7 +401,9 @@ func addScopeVectors(_ scratch: String) {
     vector("open through a folder link to outside") {
         RigImportFS.open(root, ["outdir", "inner.wav"], dir: false) >= 0 ? "opened" : nil
     }
-    vector("open '..'") { RigImportFS.open(root, ["..", outside.root.lastPathComponent, "secret.wav"], dir: false) >= 0 ? "opened" : nil }
+    vector("open '..'") {
+        RigImportFS.open(root, ["..", outside.root.lastPathComponent, "secret.wav"], dir: false) >= 0 ? "opened" : nil
+    }
     vector("open a component with a slash") { RigImportFS.open(root, ["sub/b.wav"], dir: false) >= 0 ? "opened" : nil }
     vector("open an empty component") { RigImportFS.open(root, ["", "a.wav"], dir: false) >= 0 ? "opened" : nil }
     vector("open a FIFO (never waits)") { RigImportFS.open(root, ["pipe.wav"], dir: false) >= 0 ? "opened" : nil }
@@ -441,7 +470,9 @@ func addScopeVectors(_ scratch: String) {
         return ci.claim("x", dir: false) ? "claimed" : nil
     }
     for b in ["AB=C", "A===", "AB", "A B=", "AAA-", "AAA_", "AA==AA==", String(repeating: "A", count: 4 * 300)] {
-        vector("base64 \(b.prefix(12).debugDescription)") { RigStagingRules.decode(b, max: 600) == nil ? nil : "decoded" }
+        vector("base64 \(b.prefix(12).debugDescription)") {
+            RigStagingRules.decode(b, max: 600) == nil ? nil : "decoded"
+        }
     }
     vector("over the quota") {
         let bud = RigRunBudget(quotaGB: 1e-6, filesMax: 10, floor: 0)
@@ -469,7 +500,9 @@ func addScopeVectors(_ scratch: String) {
         return (try? String(contentsOfFile: outside.path("secret.wav"), encoding: .utf8)) == "SECRET" ? nil : "changed"
     }
     vector("out.write into a linked folder") {
-        if case .success = RigImportFS.write(item, "linkdir/new.wav", Data("x".utf8), append: false) { return "written" }
+        if case .success = RigImportFS.write(item, "linkdir/new.wav", Data("x".utf8), append: false) {
+            return "written"
+        }
         return FileManager.default.fileExists(atPath: outside.path("new.wav")) ? "created outside" : nil
     }
     vector("out.write a path that is not a staging path") {
@@ -484,6 +517,17 @@ func addScopeVectors(_ scratch: String) {
         RigImportFS.removeTree(item, "linkdir")
         return FileManager.default.fileExists(atPath: outside.path("secret.wav")) ? nil : "followed"
     }
+    // (mutation testing: with fstatat following links, the link was left in place; it must go, itself)
+    expect((try? FileManager.default.destinationOfSymbolicLink(atPath: st.path("item/linkdir"))) == nil,
+           "removeTree removes a link to a folder (the link, not the folder)")
+    // a hard link in staging to a file outside it (st_nlink 2): never written through
+    let hard = Tree(scratch, "hard-outside")
+    hard.file("victim.wav", Data("VICTIM".utf8))
+    _ = Darwin.link(hard.path("victim.wav"), st.path("item/hard.wav"))
+    vector("out.write through a hard link") {
+        if case .success = RigImportFS.write(item, "hard.wav", Data("x".utf8), append: true) { return "written" }
+        return (try? String(contentsOfFile: hard.path("victim.wav"), encoding: .utf8)) == "VICTIM" ? nil : "changed"
+    }
     close(item)
 
     // ---- commit: what may be installed (permissions.md `write`, R2-N6)
@@ -495,17 +539,22 @@ func addScopeVectors(_ scratch: String) {
         ("manifest not an object", "samples", goodFiles, ["x"]),
         ("no instruments", "samples", goodFiles, ["instruments": []]),
         ("a layer dir with ..", "samples", goodFiles, samplesManifest([["dir": "../s", "notes": ["C4"]]])),
+        // every layer names its own dir, so the instrument's is never used: still a path the manifest names
+        ("an instrument dir with .. (unused by its layers)", "samples", goodFiles,
+         samplesManifest([goodLayer], extra: ["dir": "../other"])),
         ("a layer dir absolute", "samples", goodFiles, samplesManifest([["dir": "/Users", "notes": ["C4"]]])),
         ("a files value with ..", "samples", goodFiles, samplesManifest([["files": ["C4": "../../etc/passwd"]]])),
         ("a files value absolute", "samples", goodFiles, samplesManifest([["files": ["C4": "/etc/passwd"]]])),
-        ("a files value in another item", "samples", goodFiles, samplesManifest([["files": ["C4": "../other/C4.wav"]]])),
+        ("a files value in another item", "samples", goodFiles,
+         samplesManifest([["files": ["C4": "../other/C4.wav"]]])),
         ("an id used as a folder with ..", "samples", goodFiles, samplesManifest([["notes": ["C4"]]], id: "..")),
         ("an instrument dir with ..", "samples", goodFiles,
          samplesManifest([["notes": ["C4"]]], extra: ["dir": "../.."])),
         ("a note that makes a path with #", "samples", [staged("s/C#4.wav", w)],
          samplesManifest([["dir": "s", "notes": ["C#4"]]])),
         ("a note that is a path", "samples", goodFiles, samplesManifest([["dir": "s", "notes": ["../C4"]]])),
-        ("an ext that is a path", "samples", goodFiles, samplesManifest([["dir": "s", "notes": ["C4"], "ext": "/../x"]])),
+        ("an ext that is a path", "samples", goodFiles,
+         samplesManifest([["dir": "s", "notes": ["C4"], "ext": "/../x"]])),
         ("an ext not a My Samples type", "samples", [staged("s/C4.sh", Data("#!/bin/sh".utf8))],
          samplesManifest([["dir": "s", "notes": ["C4"], "ext": "sh"]])),
         ("a named file missing", "samples", [], samplesManifest([goodLayer])),
@@ -517,14 +566,16 @@ func addScopeVectors(_ scratch: String) {
          samplesManifest([goodLayer])),
         ("a .wav that isn't a WAV", "samples", [staged("s/C4.wav", Data("#!/bin/sh\necho hi\n".utf8))],
          samplesManifest([goodLayer])),
-        ("a link in the item", "samples", goodFiles + [RigStagedEntry(path: "s/D4.wav", kind: .other, bytes: 0, head: Data())],
+        ("a link in the item", "samples",
+         goodFiles + [RigStagedEntry(path: "s/D4.wav", kind: .other, bytes: 0, head: Data())],
          samplesManifest([goodLayer])),
         ("a dot file in the item", "samples", goodFiles + [staged(".DS_Store", Data("x".utf8))],
          samplesManifest([goodLayer])),
         ("an instrument id with a slash", "samples", goodFiles, samplesManifest([goodLayer], id: "a/b")),
         ("a name with RLO", "samples", goodFiles, samplesManifest([goodLayer], extra: ["name": "x\u{202E}y"])),
         ("two instruments with one id", "samples", goodFiles,
-         ["instruments": [["id": "a", "ext": "wav", "layers": [goodLayer]], ["id": "a", "ext": "wav", "layers": [goodLayer]]]]),
+         ["instruments": [["id": "a", "ext": "wav", "layers": [goodLayer]],
+                          ["id": "a", "ext": "wav", "layers": [goodLayer]]]]),
         ("pads: a script", "pads", [staged("x.sh", Data("x".utf8))], nil),
         ("pads: 5 folders deep", "pads", [staged("a/b/c/d/e/p.wav", w)], nil),
         ("pads: .caf is not a pad type", "pads", [staged("p.caf", Data("caff".utf8) + Data(count: 20))], nil),
@@ -614,6 +665,7 @@ func addScopeVectors(_ scratch: String) {
 func testImport(_ scratch: String) {
     testHandles()
     testCursors()
+    testInsideAndDecode()
     testRange()
     testStreamGate()
     testListPage()
