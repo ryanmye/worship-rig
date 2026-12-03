@@ -133,6 +133,39 @@ test('channel.js: a flood is cut to the burst in the plugin\'s process, calls an
   w.close();
 });
 
+test('channel.js (PL3): over maxChars only up to bigChars, within a characters bucket of its own', async () => {
+  const w = worlds({ rate: 100, burst: 200, maxChars: 100, bigChars: 1000, bigRate: 1000, bigBurst: 2500 });
+  const answers = [];
+  w.page.__rigPlugin = { receive: (s) => answers.push(JSON.parse(s)) };
+  await sleep(10);
+  const h = w.page.webkit.messageHandlers.rigPlugin;
+  const big = (id, n) => JSON.stringify({ v: 1, t: 'call', id, method: 'out.write', args: { b64: 'A'.repeat(n) } });
+  h.postMessage(big('a', 800)); // ~880 characters: from the 2500 burst
+  h.postMessage(big('b', 800));
+  h.postMessage(big('c', 800)); // the bucket has ~740 left: refused, answered rate-limited
+  h.postMessage(big('d', 2000)); // over bigChars: bad
+  await sleep(1200);
+  const msgs = w.frames.filter((f) => f.k === 'msg').map((f) => JSON.parse(f.s).id);
+  assert.deepEqual(msgs, ['a', 'b']);
+  assert.deepEqual(w.frames.filter((f) => f.k === 'drop'), [{ k: 'drop', n: 1, bad: 1 }]);
+  assert.deepEqual(answers.map((a) => [a.id, a.error.code]), [['c', 'rate-limited']]);
+  w.tick(1); // 1000 characters later
+  h.postMessage(big('e', 800));
+  h.postMessage('{"v":1,"t":"log"}'); // small messages never touch the characters bucket
+  await sleep(20);
+  assert.deepEqual(w.frames.filter((f) => f.k === 'msg').slice(2).map((f) => JSON.parse(f.s).id ?? 'log'),
+    ['e', 'log']);
+  w.close();
+  // an integration's channel (no bigChars): maxChars is the cap, as in PL2
+  const v = worlds({ rate: 100, burst: 200, maxChars: 100 });
+  await sleep(10);
+  v.page.webkit.messageHandlers.rigPlugin.postMessage(big('x', 200));
+  await sleep(1200);
+  assert.equal(v.frames.filter((f) => f.k === 'msg').length, 0);
+  assert.deepEqual(v.frames.filter((f) => f.k === 'drop'), [{ k: 'drop', n: 0, bad: 1 }]);
+  v.close();
+});
+
 test('channel.js: __rigPluginIn can\'t be replaced, and nothing runs without the native handler', () => {
   const w = worlds();
   assert.throws(() => { 'use strict'; w.iso.__rigPluginIn = null; });

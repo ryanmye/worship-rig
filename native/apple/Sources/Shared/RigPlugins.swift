@@ -62,6 +62,10 @@ final class RigPlugins: NSObject, RigShellFeature {
     var progress: ((RigPluginRunner, [String: Any]) -> Void)?
     var handleFile: ((RigPluginRunner, String, any WKURLSchemeTask) -> Bool)?
     var grantsFor: ((RigInstalledPlugin) -> [String: Any])?
+    /// Lane PL3 (RigPluginImports): every runner event (a run ends on stopped / failed / suspended / restarting), and
+    /// WebKit stopping a /~f/ stream task `handleFile` took.
+    var runEvent: ((RigPluginRunner, String) -> Void)?
+    var stopFile: ((RigPluginRunner, any WKURLSchemeTask) -> Void)?
     /// (plugin id, event, detail) for the self-test and PL4's status light.
     var onEvent: ((String, String, [String: Any]) -> Void)?
 
@@ -433,6 +437,7 @@ final class RigPlugins: NSObject, RigShellFeature {
     // MARK: what runners ask for
 
     func runnerEvent(_ r: RigPluginRunner, _ name: String, _ detail: [String: Any]) {
+        runEvent?(r, name)
         onEvent?(r.id, name, detail)
         changed() // lane PL4: the state, the status light and the log count in Settings › Plugins
     }

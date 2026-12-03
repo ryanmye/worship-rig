@@ -44,6 +44,8 @@ final class RigHost: NSObject, ObservableObject {
     /// Plugins (lane PL2, RigPlugins.swift): nil unless the developer switch was on at launch (§4.3), so with the
     /// switch off nothing is listed, read or started and no plugin method is registered.
     private(set) var plugins: RigPlugins?
+    /// Lane PL3: the importer kind (grants, fs, streams, staging, commit, convert), made with `plugins` only.
+    private(set) var pluginImports: RigPluginImports?
     #endif
     /// window.rig's message handler (`rigShell`); WeakReplyHandler holds it weakly, so the host keeps it.
     private let shellRouter: RigShellRouter
@@ -230,6 +232,9 @@ final class RigHost: NSObject, ObservableObject {
                 WKUserScript(source: src, injectionTime: .atDocumentStart, forMainFrameOnly: true))
             p.pageListens = true
         }
+        let imp = RigPluginImports(plugins: p) // lane PL3
+        shellRouter.register(imp)
+        pluginImports = imp
     }
 
     /// The self-test's `plugins-*` step (RigSelfTestPlugins.swift): plugins on, mid-run, over a temporary store that

@@ -70,6 +70,20 @@ final class RigPluginStore {
     /// self-test pin today's answer and 2.1 changes one place.
     var reservedIdPolicy: (_ manifest: RigPluginManifest, _ signed: Bool) -> String? = { _, _ in nil }
 
+    /// Lane PL3: an importer's picks, [{index, pick, bookmark (security-scoped, read-only), name}]; forgotten on
+    /// remove with the rest of the id's state.
+    func grants(_ id: String) -> [[String: Any]] {
+        ((state[id] as? [String: Any])?["grants"] as? [[String: Any]]) ?? []
+    }
+
+    func setGrants(_ id: String, _ list: [[String: Any]]) {
+        var s = state
+        var e = s[id] as? [String: Any] ?? [:]
+        e["grants"] = list.isEmpty ? nil : list
+        s[id] = e
+        state = s
+    }
+
     func isEnabled(_ id: String) -> Bool { ((state[id] as? [String: Any])?["enabled"] as? Bool) == true }
 
     func setEnabled(_ id: String, _ on: Bool) {

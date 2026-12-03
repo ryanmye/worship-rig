@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lane PL2: compile the plugin host's pure Swift with its unit tests (native/apple/tests/plugins/main.swift) using
+# Lanes PL2 / PL3: compile the plugin host's pure Swift with its unit tests (native/apple/tests/plugins/main.swift) using
 # swiftc alone (no Xcode project, no app, no WebKit) and run them against the manifest vectors.
 #   bash tools/plugins/swift-unit.sh [--out <dir>]     → exit 0 when every test passed (leaves <dir>/plugin-unit,
 #                                                        which manifest-schema.test.mjs runs with --classify)
@@ -18,7 +18,7 @@ swiftc=(xcrun swiftc)
 command -v xcrun > /dev/null 2>&1 || swiftc=(swiftc)
 "${swiftc[@]}" -swift-version 5 -Onone -o "$out/plugin-unit" \
   "$src/RigPluginManifest.swift" "$src/RigPluginPolicy.swift" "$src/RigPluginFiles.swift" "$src/RigPluginStore.swift" \
-  "$src/RigPluginDiag.swift" \
-  "$src/RigPluginGrants.swift" \
-  "$root/native/apple/tests/plugins/main.swift"
+  "$src/RigPluginDiag.swift" "$src/RigPluginGrants.swift" "$src/RigPluginImportPolicy.swift" \
+  "$src/RigPluginImportFS.swift" \
+  "$root/native/apple/tests/plugins/import.swift" "$root/native/apple/tests/plugins/main.swift"
 "$out/plugin-unit" "$root/native/apple/tests/plugins/manifest-vectors.json" "$out"

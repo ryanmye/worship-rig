@@ -60,6 +60,15 @@ struct RigPluginLimits {
     var schemeBurst = 100.0
     /// How long a `rig.act` may wait for the main page before it is answered `timeout`.
     var actTimeout: TimeInterval = 10
+    /// PL3, api.md §8.1 / §12: an importer's `out.write` call may carry one chunk of at most `chunkBytes` decoded bytes
+    /// (base64) on top of the 64 KiB (`limits.chunk` in welcome). 0: no message may pass 64 KiB (the runner sets it
+    /// for every kind but importers). Such big messages also take their size from a bytes bucket of their own, in the
+    /// channel and here, so a plugin can't push more than `bigBytesRate` bytes a second through the main thread.
+    var chunkBytes = 1 << 20
+    var bigBytesRate = Double(32 << 20)
+    var bigBytesBurst = Double(8 << 20)
+    /// The largest message: 64 KiB plus the base64 of one chunk.
+    var bigMessageBytes: Int { chunkBytes > 0 ? maxMessageBytes + (chunkBytes + 2) / 3 * 4 : maxMessageBytes }
     // §4.5: per minute
     var misbehaviourWindow: TimeInterval = 60
     var badMax = 20
@@ -68,7 +77,8 @@ struct RigPluginLimits {
 
     /// What the channel enforces in the plugin's process (handed to channel.js; the same numbers).
     var channelConfig: [String: Any] {
-        ["rate": messageRate, "burst": messageBurst, "maxChars": maxMessageBytes]
+        ["rate": messageRate, "burst": messageBurst, "maxChars": maxMessageBytes,
+         "bigChars": bigMessageBytes, "bigRate": bigBytesRate, "bigBurst": bigBytesBurst]
     }
 
     /// What `welcome` tells the plugin.
@@ -663,6 +673,8 @@ final class RigPluginSession {
     private var progressBucket: RigTokenBucket
     private var logBucket: RigTokenBucket
     private var storageBucket: RigTokenBucket
+    /// PL3: bytes of messages over 64 KiB (an importer's out.write chunks).
+    private var bigBucket: RigTokenBucket
     private var lastNotify: TimeInterval?
     private var badWindow: RigEventWindow
     private var deniedWindow: RigEventWindow
@@ -703,6 +715,8 @@ final class RigPluginSession {
         progressBucket = RigTokenBucket(rate: limits.progressRate, burst: limits.progressRate)
         logBucket = RigTokenBucket(rate: limits.logRate, burst: limits.logRate)
         storageBucket = RigTokenBucket(rate: limits.storageRate, burst: limits.storageBurst)
+        bigBucket = RigTokenBucket(rate: limits.bigBytesRate,
+                                   burst: max(limits.bigBytesBurst, Double(limits.bigMessageBytes)))
         badWindow = RigEventWindow(window: limits.misbehaviourWindow)
         deniedWindow = RigEventWindow(window: limits.misbehaviourWindow)
         limitedWindow = RigEventWindow(window: limits.misbehaviourWindow)
@@ -764,15 +778,28 @@ final class RigPluginSession {
     private func message(_ s: Any?, now: TimeInterval) -> [Output] {
         bump("messages")
         guard let text = s as? String else { return misbehaved("message", "invalid", now) }
-        if text.utf8.count > limits.maxMessageBytes { return misbehaved("message", "too-large", now) }
-        if !messages.take(now) {
+        let size = text.utf8.count
+        // PL3 (api.md §8.1): only an importer's out.write call may pass 64 KiB, by the base64 of one chunk
+        let big = size > limits.maxMessageBytes
+        if big && (manifest.kind != .importer || size > limits.bigMessageBytes) {
+            return misbehaved("message", "too-large", now)
+        }
+        if !messages.take(now) || (big && !bigBucket.take(now, Double(size))) {
             // a call learns why; anything else is dropped
-            let id = Self.callId(text)
-            let answer = id.map { [Output.send(error($0, "rate-limited", "over 100 messages a second"))] } ?? []
+            let id = Self.callId(text, max: limits.bigMessageBytes)
+            let answer = id.map { [Output.send(error($0, "rate-limited", "over the message rate"))] } ?? []
             return limitedHit(now, 1) + answer
         }
         guard let m = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] else {
             return misbehaved("message", "invalid", now)
+        }
+        if big {
+            // the rest of the message (all but the chunk's base64) is held to the 64 KiB
+            let b64 = ((m["args"] as? [String: Any])?["b64"] as? String)?.utf8.count ?? 0
+            guard m["t"] as? String == "call", m["method"] as? String == "out.write",
+                  b64 <= limits.bigMessageBytes - limits.maxMessageBytes, size - b64 <= limits.maxMessageBytes else {
+                return misbehaved("message", "too-large", now)
+            }
         }
         guard Self.isInt(m["v"]), (m["v"] as? NSNumber)?.intValue == 1, let t = m["t"] as? String,
               Self.pluginTypes.contains(t) else {
@@ -846,8 +873,14 @@ final class RigPluginSession {
 
     private func welcome() -> [Output] {
         welcomed = true
+        var lim = limits.welcomeLimits
+        if manifest.kind == .importer {
+            // api.md §8.2: an importer's run limits (PL3)
+            lim["chunk"] = limits.chunkBytes
+            lim["quotaGB"] = (manifest.permissions["quotaGB"] as? NSNumber)?.doubleValue ?? 2
+        }
         let welcome: [String: Any] = ["v": 1, "t": "welcome", "api": RigPluginAPI.version, "rig": rigVersion,
-                                      "grants": grants, "settings": settings, "limits": limits.welcomeLimits]
+                                      "grants": grants, "settings": settings, "limits": lim]
         return [.send(welcome), .ready]
     }
 
@@ -1142,8 +1175,8 @@ final class RigPluginSession {
     }
 
     /// The id of a call, found without trusting the rest (for the rate-limited answer); nil if it isn't a call.
-    static func callId(_ text: String) -> Any? {
-        guard text.utf8.count <= 64 * 1024,
+    static func callId(_ text: String, max: Int = 64 * 1024) -> Any? {
+        guard text.utf8.count <= max,
               let m = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
               m["t"] as? String == "call" else { return nil }
         return validId(m["id"])

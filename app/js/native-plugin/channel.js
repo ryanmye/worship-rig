@@ -1,7 +1,8 @@
 // Plugin API 1.0 (lane PL2; native/docs/PLUGINS-PROPOSAL.md §2.3, §3.2, §3.4): the channel between a plugin's page
 // and Worship Rig. A classic script. RigPluginRunner (native/apple/Sources/Shared/RigPluginRunner.swift) injects it at
 // document start into the plugin's hidden web view, in an ISOLATED content world ('rig-plugin-channel'), after one
-// line `var __rigPluginChannelConfig = {rate, burst, maxChars};`. Nothing in the main app, Chrome or Electron loads it.
+// line `var __rigPluginChannelConfig = {rate, burst, maxChars, bigChars, bigRate, bigBurst};`. Nothing in the main app,
+// Chrome or Electron loads it.
 //
 // Why an isolated world: the native handler `rigPlugin` is registered in that world only, so the plugin's own code
 // (the page world) has no native handler at all (nor rigShell, rig, rigExs: none exist in this view). It talks
@@ -19,7 +20,9 @@
 //                           navigator.mediaDevices / speechSynthesis. They reach the network past the content rule
 //                           list and the CSP, capture, or make sound with no gesture (PL2 review S4), so the host
 //                           refuses to run the plugin unless all four are 'undefined' (fail closed)
-//   {k:'msg', s}            one plugin message, as the plugin sent it (a string of at most maxChars)
+//   {k:'msg', s}            one plugin message, as the plugin sent it (a string of at most maxChars; lane PL3: an
+//                           importer's out.write chunk may make it up to bigChars, and every such message also takes
+//                           its length from a bucket of bigRate characters a second, burst bigBurst)
 //   {k:'drop', n, bad}      at most once a second: messages dropped here (over the bucket) and refused (not a string,
 //                           over maxChars) since the last report; the host counts them toward §4.5's limits
 // From the host: callAsyncJavaScript('__rigPluginIn(s)') in this world → the port → page.js → __rigPlugin.receive.
@@ -32,6 +35,9 @@
   var rate = typeof cfg.rate === 'number' && cfg.rate > 0 ? cfg.rate : 100;
   var burst = typeof cfg.burst === 'number' && cfg.burst >= 1 ? cfg.burst : 200;
   var maxChars = typeof cfg.maxChars === 'number' && cfg.maxChars > 0 ? cfg.maxChars : 65536;
+  var bigChars = typeof cfg.bigChars === 'number' && cfg.bigChars > maxChars ? cfg.bigChars : maxChars;
+  var bigRate = typeof cfg.bigRate === 'number' && cfg.bigRate > 0 ? cfg.bigRate : 0;
+  var bigBurst = typeof cfg.bigBurst === 'number' && cfg.bigBurst >= bigChars ? cfg.bigBurst : bigChars;
   var now = function () {
     return (w.performance && w.performance.now) ? w.performance.now() / 1000 : Date.now() / 1000;
   };
@@ -57,6 +63,20 @@
     last = t;
     if (tokens >= 1) {
       tokens -= 1;
+      return true;
+    }
+    return false;
+  };
+
+  // PL3: the characters of messages over maxChars (an importer's out.write chunks), a bucket of their own
+  var bigTokens = bigBurst;
+  var bigLast = now();
+  var takeBig = function (n) {
+    var t = now();
+    bigTokens = Math.min(bigBurst, bigTokens + Math.max(0, t - bigLast) * bigRate);
+    bigLast = t;
+    if (bigTokens >= n) {
+      bigTokens -= n;
       return true;
     }
     return false;
@@ -89,12 +109,12 @@
   };
   ch.port1.onmessage = function (e) {
     var s = e.data;
-    if (typeof s !== 'string' || s.length > maxChars) {
+    if (typeof s !== 'string' || s.length > bigChars) {
       bad += 1;
       later();
       return;
     }
-    if (!take()) {
+    if (!take() || (s.length > maxChars && !takeBig(s.length))) {
       dropped += 1;
       refuse(s);
       later();

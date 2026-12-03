@@ -98,6 +98,8 @@ final class RigSelfTestPlugins {
     /// RIG_SELFTEST_PLUGIN_DIAG=1: plugins-layers and plugins-diag run even when every plugin page lived (to see
     /// them work on a Mac where plugins run; both are warnings, never a failure).
     static let forceDiag = ProcessInfo.processInfo.environment["RIG_SELFTEST_PLUGIN_DIAG"] == "1"
+    /// Lane PL3's importer rows (RigSelfTestImports.swift), run last on this RigPlugins.
+    private var imports: RigSelfTestImports?
 
     /// Shorter supervision than the app's (RigPluginLimits defaults), so the rows fit the self-test's budget; the
     /// message, act and flood limits are the app's own.
@@ -174,7 +176,9 @@ final class RigSelfTestPlugins {
                                     rowCrashLoop { [self] in
                                         rowFlood { [self] in
                                             rowFetch { [self] in
-                                                rowGraph { [self] in rowUI { [self] in finish(done) } }
+                                                rowGraph { [self] in
+                                                    rowUI { [self] in rowImports { [self] in finish(done) } }
+                                                }
                                             }
                                         }
                                     }
@@ -1647,6 +1651,17 @@ extension RigSelfTestPlugins {
     }
 
     // MARK: plugins-fetch (S3)
+
+    /// Lane PL3: plugins-import, -bad, -scan, -streams (RigSelfTestImports.swift).
+    private func rowImports(_ next: @escaping () -> Void) {
+        guard let p = plugins else { return next() }
+        let step = RigSelfTestImports(host: host, report: report, plugins: p, tempRoot: tmp, deadline: deadline)
+        imports = step
+        step.run { [self] in
+            imports = nil
+            next()
+        }
+    }
 
     fileprivate func rowFetch(_ next: @escaping () -> Void) {
         time("plugins-fetch", 6, { fetch(next) }, next)

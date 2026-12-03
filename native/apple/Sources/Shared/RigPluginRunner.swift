@@ -180,7 +180,10 @@ final class RigPluginRunner: NSObject {
         ucc.add(rules)
         let ch = RigPluginChannel(runner: self, generation: g)
         ucc.add(ch, contentWorld: Self.world, name: "rigPlugin")
-        ucc.addUserScript(WKUserScript(source: owner.channelScript(limits), injectionTime: .atDocumentStart,
+        // PL3: only an importer's channel lets an out.write chunk pass 64 KiB
+        var cl = limits
+        if plugin.manifest.kind != .importer { cl.chunkBytes = 0 }
+        ucc.addUserScript(WKUserScript(source: owner.channelScript(cl), injectionTime: .atDocumentStart,
                                        forMainFrameOnly: true, in: Self.world))
         // PL1's transport (api.md §7) in the plugin's own world: webkit.messageHandlers.rigPlugin and
         // __rigPlugin.receive over channel.js's port (page.js); no native handler is in this world
@@ -406,6 +409,9 @@ final class RigPluginRunner: NSObject {
         if skipped { schemeReads.skipped += 1 } else { schemeReads.made += 1 }
         if onMain { schemeReads.onMain += 1 }
     }
+
+    /// PL3: a /~f/ stream answered 503 (over RigStreamGate): counted like a rate-limited message.
+    func streamLimited() { schemeLimited(gen) }
 
     /// A request over the scheme handler's bucket or queue (answered 503 there): counted like a rate-limited message.
     fileprivate func schemeLimited(_ g: Int) {
@@ -713,6 +719,15 @@ final class RigPluginScheme: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
         let req = task.request
+        // PL3: a /~f/<h> stream of a granted file has its own limits and abort handling (RigPluginImports,
+        // RigStreamGate), not §12.1's (the orchestrator's ruling): handed over before the gate. A handle the run
+        // doesn't have falls through to the gate and a 404 below.
+        if let url = req.url, url.scheme?.lowercased() == RigPluginRunner.scheme, url.host?.lowercased() == plugin.id,
+           url.port == nil, url.user == nil, url.path.hasPrefix("/~f/"), let r = runner,
+           let serve = r.owner?.handleFile, serve(r, String(url.path.dropFirst(4)), task) {
+            r.servedFile(url.path, 200)
+            return
+        }
         lock.lock()
         queue.start(Key(task))
         let allowed = gate.allow(Self.listedPath(req, plugin), now: Date().timeIntervalSince(clock0))
@@ -731,13 +746,7 @@ final class RigPluginScheme: NSObject, WKURLSchemeHandler {
         }
         let rel = String(path.dropFirst())
         if rel.hasPrefix("~f/") {
-            // PL3: fs.open's stream URL for a granted handle; nothing is granted in PL2
-            let h = String(rel.dropFirst(3))
-            if let r = runner, let serve = r.owner?.handleFile, serve(r, h, task) {
-                lock.lock(); queue.close(Key(task)); lock.unlock() // PL3's handler answers (and stops) it now
-                r.servedFile(path, 200)
-                return
-            }
+            // a handle this run doesn't have (PL3's handleFile took the granted ones above)
             return respond(task, 404, "text/plain", Data("not found".utf8), path: path)
         }
         guard RigPluginManifest.validRelativePath(rel), let sha = plugin.files[rel] else {
@@ -763,6 +772,8 @@ final class RigPluginScheme: NSObject, WKURLSchemeHandler {
         let r = queue.stop(Key(task))
         lock.unlock()
         if r == .dropped { noteRead(skipped: true) } // aborted while it waited: never read
+        // PL3: not one of ours: a /~f/ stream (RigPluginImports answers and stops its own tasks)
+        if r == .unknown, let run = runner { run.owner?.stopFile?(run, task) }
     }
 
     /// `/` or a listed file's relative path when `req` is a GET of this view's own origin; else nil (the gate charges
