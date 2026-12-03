@@ -23,7 +23,11 @@ func setPath(_ obj: Any, _ path: [String], _ value: Any?) -> Any {
     let rest = Array(path.dropFirst())
     if var list = obj as? [Any], let i = Int(head) {
         if rest.isEmpty, value == nil { list.remove(at: i); return list }
-        if i < list.count { list[i] = setPath(list[i], rest, value) } else { list.append(setPath([String: Any](), rest, value)) }
+        if i < list.count {
+            list[i] = setPath(list[i], rest, value)
+        } else {
+            list.append(setPath([String: Any](), rest, value))
+        }
         return list
     }
     var d = obj as? [String: Any] ?? [:]
@@ -124,11 +128,16 @@ func testCrashPolicy() {
 
 func testSwitch() {
     typealias D = RigPluginSwitch.Decision
-    expect(RigPluginSwitch.decide(developer: false, pluginsOff: false, optionHeld: false) == D(enabled: false, autoStart: false), "off")
-    expect(RigPluginSwitch.decide(developer: false, pluginsOff: false, optionHeld: true) == D(enabled: false, autoStart: false), "off + ⌥")
-    expect(RigPluginSwitch.decide(developer: true, pluginsOff: false, optionHeld: false) == D(enabled: true, autoStart: true), "on")
-    expect(RigPluginSwitch.decide(developer: true, pluginsOff: false, optionHeld: true) == D(enabled: true, autoStart: false), "on + ⌥")
-    expect(RigPluginSwitch.decide(developer: true, pluginsOff: true, optionHeld: false) == D(enabled: true, autoStart: false), "on + RigPluginsOff")
+    expect(RigPluginSwitch.decide(developer: false, pluginsOff: false, optionHeld: false)
+           == D(enabled: false, autoStart: false), "off")
+    expect(RigPluginSwitch.decide(developer: false, pluginsOff: false, optionHeld: true)
+           == D(enabled: false, autoStart: false), "off + ⌥")
+    expect(RigPluginSwitch.decide(developer: true, pluginsOff: false, optionHeld: false)
+           == D(enabled: true, autoStart: true), "on")
+    expect(RigPluginSwitch.decide(developer: true, pluginsOff: false, optionHeld: true)
+           == D(enabled: true, autoStart: false), "on + ⌥")
+    expect(RigPluginSwitch.decide(developer: true, pluginsOff: true, optionHeld: false)
+           == D(enabled: true, autoStart: false), "on + RigPluginsOff")
 }
 
 func testActions() {
@@ -232,7 +241,8 @@ func testSessionRates() {
         if let e = ended(o) { end = e; break }
     }
     expect(accepted == 199, "burst: 200 messages a run (hello took one), got \(accepted)")
-    expect(limited == 100 && end?.1 == true, "100 rate-limited → suspended for the session (\(limited), \(String(describing: end)))")
+    expect(limited == 100 && end?.1 == true,
+           "100 rate-limited → suspended for the session (\(limited), \(String(describing: end)))")
     expect(s.receive(msg(#"{"v":1,"t":"call","id":"x","method":"rig.info"}"#), now: 2).isEmpty, "nothing after the end")
 
     let d = session("integration")
@@ -256,13 +266,17 @@ func testSessionBad() {
 
 func testSessionPermissions() {
     let imp = session("importer", #"{"read":[{"pick":"file","label":"x","types":[".pkg"]}],"write":["samples"]}"#)
-    expect(errCode(imp.receive(msg(#"{"v":1,"t":"call","id":1,"method":"rig.act","args":{"name":"panic"}}"#), now: 1)) == "unknown-method",
+    expect(errCode(imp.receive(msg(#"{"v":1,"t":"call","id":1,"method":"rig.act","args":{"name":"panic"}}"#), now: 1))
+           == "unknown-method",
            "an importer has no rig.act (api.md §11.1: not for this kind)")
-    expect(errCode(imp.receive(msg(#"{"v":1,"t":"call","id":2,"method":"fs.open","args":{"h":"h1"}}"#), now: 1)) == "unknown-method",
+    expect(errCode(imp.receive(msg(#"{"v":1,"t":"call","id":2,"method":"fs.open","args":{"h":"h1"}}"#), now: 1))
+           == "unknown-method",
            "fs.open waits for PL3")
-    expect(errCode(imp.receive(msg(#"{"v":1,"t":"call","id":3,"method":"convert","args":{}}"#), now: 1)) == "no-permission",
+    expect(errCode(imp.receive(msg(#"{"v":1,"t":"call","id":3,"method":"convert","args":{}}"#), now: 1))
+           == "no-permission",
            "convert without the permission")
-    expect(errCode(imp.receive(msg(#"{"v":1,"t":"call","id":4,"method":"shell.exec","args":{}}"#), now: 1)) == "unknown-method",
+    expect(errCode(imp.receive(msg(#"{"v":1,"t":"call","id":4,"method":"shell.exec","args":{}}"#), now: 1))
+           == "unknown-method",
            "not in the API")
     let pl3 = session("importer", #"{"read":[{"pick":"file","label":"x","types":[".pkg"]}],"write":["samples"]}"#,
                       extra: ["fs.open"])
@@ -272,7 +286,8 @@ func testSessionPermissions() {
     let none = session("importer", #"{"write":["samples"]}"#)
     var end: (String, Bool)?
     for i in 0..<20 {
-        if let e = ended(none.receive(msg(#"{"v":1,"t":"call","id":\#(i),"method":"fs.list","args":{"path":"/etc"}}"#), now: 1)) {
+        if let e = ended(none.receive(msg(
+            #"{"v":1,"t":"call","id":\#(i),"method":"fs.list","args":{"path":"/etc"}}"#), now: 1)) {
             end = e
         }
     }
@@ -281,28 +296,34 @@ func testSessionPermissions() {
 
 func testSessionAct() {
     let s = session("integration", #"{"actions":["transposeBy","panic","cueSong"]}"#)
-    let ok = s.receive(msg(#"{"v":1,"t":"call","id":1,"method":"rig.act","args":{"name":"transposeBy","args":[1]}}"#), now: 1)
+    let ok = s.receive(msg(
+        #"{"v":1,"t":"call","id":1,"method":"rig.act","args":{"name":"transposeBy","args":[1]}}"#), now: 1)
     expect(ok.contains { if case .act(_, "transposeBy", _) = $0 { return true }; return false }, "a granted action")
-    expect(errCode(s.receive(msg(#"{"v":1,"t":"call","id":2,"method":"rig.act","args":{"name":"selectSong"}}"#), now: 1)) == "no-permission",
+    expect(errCode(s.receive(msg(
+        #"{"v":1,"t":"call","id":2,"method":"rig.act","args":{"name":"selectSong"}}"#), now: 1)) == "no-permission",
            "an action not granted")
-    expect(errCode(s.receive(msg(#"{"v":1,"t":"call","id":3,"method":"rig.act","args":{"name":"importJSON"}}"#), now: 1)) == "no-permission",
+    expect(errCode(s.receive(msg(
+        #"{"v":1,"t":"call","id":3,"method":"rig.act","args":{"name":"importJSON"}}"#), now: 1)) == "no-permission",
            "never grantable")
     var acts = 0
     for i in 0..<15 {
-        let o = s.receive(msg(#"{"v":1,"t":"call","id":\#(i + 10),"method":"rig.act","args":{"name":"transposeBy","args":[0]}}"#), now: 2)
+        let o = s.receive(msg(
+            #"{"v":1,"t":"call","id":\#(i + 10),"method":"rig.act","args":{"name":"transposeBy","args":[0]}}"#), now: 2)
         if o.contains(where: { if case .act = $0 { return true }; return false }) { acts += 1 }
     }
     expect(acts == 10, "rig.act 10/s: \(acts)")
     var panics = 0
     for i in 0..<8 {
-        let o = s.receive(msg(#"{"v":1,"t":"call","id":\#(i + 40),"method":"rig.act","args":{"name":"panic"}}"#), now: 2)
+        let o = s.receive(msg(
+            #"{"v":1,"t":"call","id":\#(i + 40),"method":"rig.act","args":{"name":"panic"}}"#), now: 2)
         if o.contains(where: { if case .act = $0 { return true }; return false }) { panics += 1 }
     }
     expect(panics == 5, "PANIC has its own 5/s: \(panics)")
     let h = session("integration", #"{"actions":["cueSong"]}"#)
     var heavy = 0
     for i in 0..<8 {
-        let o = h.receive(msg(#"{"v":1,"t":"call","id":\#(i),"method":"rig.act","args":{"name":"cueSong","args":["s"]}}"#), now: 1)
+        let o = h.receive(msg(
+            #"{"v":1,"t":"call","id":\#(i),"method":"rig.act","args":{"name":"cueSong","args":["s"]}}"#), now: 1)
         if o.contains(where: { if case .act = $0 { return true }; return false }) { heavy += 1 }
     }
     expect(heavy == 4, "HEAVY_OPS burst 4: \(heavy)")
@@ -316,10 +337,12 @@ func testSessionMisc() {
     let s = session("integration", #"{"notify":true}"#)
     let n1 = s.receive(msg(#"{"v":1,"t":"call","id":1,"method":"ui.notify","args":{"text":"hi"}}"#), now: 1)
     expect(n1.contains { if case .notify("hi") = $0 { return true }; return false }, "notify")
-    expect(errCode(s.receive(msg(#"{"v":1,"t":"call","id":2,"method":"ui.notify","args":{"text":"again"}}"#), now: 5)) == "rate-limited",
+    expect(errCode(s.receive(msg(#"{"v":1,"t":"call","id":2,"method":"ui.notify","args":{"text":"again"}}"#), now: 5))
+           == "rate-limited",
            "one notice every 10 s")
     let q = session("integration")
-    expect(errCode(q.receive(msg(#"{"v":1,"t":"call","id":1,"method":"ui.notify","args":{"text":"hi"}}"#), now: 1)) == "no-permission",
+    expect(errCode(q.receive(msg(#"{"v":1,"t":"call","id":1,"method":"ui.notify","args":{"text":"hi"}}"#), now: 1))
+           == "no-permission",
            "notify needs the permission")
     let long = String(repeating: "é", count: 3000)
     let lo = q.receive(msg(#"{"v":1,"t":"log","level":"warn","text":"\#(long)"}"#), now: 1)
@@ -336,7 +359,8 @@ func testSessionMisc() {
     expect(!q.pongOverdue(now: 40), "pong clears it")
     expect(RigPluginSession.validId(true as NSNumber) == nil, "a boolean is no id")
     expect(RigPluginSession.validId("") == nil, "an empty id")
-    let st = q.receive(msg(#"{"v":1,"t":"status","state":"ok","text":"\#(String(repeating: "x", count: 200))"}"#), now: 30)
+    let st = q.receive(msg(
+        #"{"v":1,"t":"status","state":"ok","text":"\#(String(repeating: "x", count: 200))"}"#), now: 30)
     expect(statuses(st).map(\.count) == [80], "status text ≤ 80: \(statuses(st))")
 }
 
@@ -399,8 +423,10 @@ func testSessionPL1() {
     let r = s.receive(msg(#"{"v":1,"t":"result","id":"rig.99","ok":true,"value":1}"#), now: 1)
     expect(r.contains { if case .refused(_, "invalid") = $0 { return true }; return false }, "an unasked result")
     let hc = s.call("importer.scan", ["roots": ["h1"]])
-    let hr = s.receive(msg(#"{"v":1,"t":"result","id":""# + (hc["id"] as! String) + #"","ok":true,"value":{}}"#), now: 1)
-    expect(hr.contains { if case .hostResult(_, true, _, _) = $0 { return true }; return false }, "a host call's result")
+    let hr = s.receive(msg(
+        #"{"v":1,"t":"result","id":""# + (hc["id"] as! String) + #"","ok":true,"value":{}}"#), now: 1)
+    expect(hr.contains { if case .hostResult(_, true, _, _) = $0 { return true }; return false },
+           "a host call's result")
     // unknown fields are ignored in messages (PL1: readers ignore what they don't know)
     expect(value(s.receive(msg(#"{"v":1,"t":"call","id":20,"method":"settings.get","later":1}"#), now: 1)) != nil,
            "an unknown field in a message")
@@ -459,19 +485,22 @@ func testSessionMigrate() {
     expect(!co.contains { if case .ready = $0 { return true }; return false }, "not ready before welcome")
     expect(errCode(c.receive(call(1, "settings.get"), now: 0.5)) == "invalid", "no calls before welcome")
     let id = mc?["id"] as? String ?? ""
-    let done = c.receive(msg(#"{"v":1,"t":"result","id":""# + id + #"","ok":true,"value":{"values":{"seconds":3,"mode":"z"}}}"#), now: 1)
+    let done = c.receive(msg(
+        #"{"v":1,"t":"result","id":""# + id + #"","ok":true,"value":{"values":{"seconds":3,"mode":"z"}}}"#), now: 1)
     var storedRec: RigPluginSettingsRecord?
     for o in done { if case .storeSettings(let r) = o { storedRec = r } }
     expect(storedRec?.version == 2 && storedRec?.values["seconds"] as? Int == 3 && storedRec?.values["mode"] == nil,
            "the answer checked and stored under the new version: \(String(describing: storedRec?.values))")
-    expect(sends(done).first?["t"] as? String == "welcome" && done.contains { if case .ready = $0 { return true }; return false },
+    let readyAfter = done.contains { if case .ready = $0 { return true }; return false }
+    expect(sends(done).first?["t"] as? String == "welcome" && readyAfter,
            "welcome after the migration")
     expect(value(c.receive(call(2, "settings.get"), now: 1)).map { ($0 as? [String: Any])?["seconds"] as? Int } == 3,
            "settings.get has the migrated values")
     // a failed migration: the stored values that fit the new fields, defaults for the rest, nothing stored
     let (f, fo) = start(RigPluginSettingsRecord(version: 1, values: ["seconds": 7, "mode": "q"]), 2)
     let fid = sends(fo).first?["id"] as? String ?? ""
-    let fd = f.receive(msg(#"{"v":1,"t":"result","id":""# + fid + #"","ok":false,"error":{"code":"failed","message":"x"}}"#), now: 1)
+    let fd = f.receive(msg(
+        #"{"v":1,"t":"result","id":""# + fid + #"","ok":false,"error":{"code":"failed","message":"x"}}"#), now: 1)
     expect(!fd.contains { if case .storeSettings = $0 { return true }; return false }, "a failure stores nothing")
     let fs = sends(fd).first?["settings"] as? [String: Any]
     expect(fs?["seconds"] as? Int == 7 && fs?["mode"] == nil, "fallback: \(fs ?? [:])")
@@ -695,7 +724,10 @@ func testFiles(_ scratch: String) {
     expect(l?.skipped.sorted() == [".DS_Store", ".git"], "dot entries skipped: \(String(describing: l?.skipped))")
 
     try! fm.createSymbolicLink(at: src.appendingPathComponent("lib/link.js"), withDestinationURL: outside)
-    do { _ = try RigPluginFiles.list(src); failures.append("a symlink in the folder was listed") } catch let e as RigPluginFilesError {
+    do {
+        _ = try RigPluginFiles.list(src)
+        failures.append("a symlink in the folder was listed")
+    } catch let e as RigPluginFilesError {
         expect(e.message.contains("symbolic link"), "symlink refused: \(e.message)")
     } catch { failures.append("\(error)") }
     try! fm.removeItem(at: src.appendingPathComponent("lib/link.js"))
@@ -706,21 +738,27 @@ func testFiles(_ scratch: String) {
     let dst = root.appendingPathComponent("dst")
     let hashes = try? RigPluginFiles.copy(src, ["lib/a.js", "main.js"], to: dst)
     expect(hashes?["main.js"] == RigPluginFiles.sha256Hex(Data("main".utf8)), "copy hashes the bytes")
-    expect(RigPluginFiles.readVerified(dst, "main.js", sha: hashes?["main.js"] ?? "") == Data("main".utf8), "verified read")
+    expect(RigPluginFiles.readVerified(dst, "main.js", sha: hashes?["main.js"] ?? "") == Data("main".utf8),
+           "verified read")
     expect(RigPluginFiles.readVerified(dst, "lib/a.js", sha: hashes?["main.js"] ?? "") == nil, "wrong hash refused")
     expect(RigPluginFiles.readVerified(dst, "../secret.txt", sha: RigPluginFiles.sha256Hex(Data("secret".utf8))) == nil,
            "'..' refused")
     try! Data("tampered".utf8).write(to: dst.appendingPathComponent("main.js"))
-    expect(RigPluginFiles.readVerified(dst, "main.js", sha: hashes?["main.js"] ?? "") == nil, "a changed file is refused")
+    expect(RigPluginFiles.readVerified(dst, "main.js", sha: hashes?["main.js"] ?? "") == nil,
+           "a changed file is refused")
     // a link swapped in after install: never followed, even when the target's hash is the recorded one
     try! fm.removeItem(at: dst.appendingPathComponent("lib/a.js"))
     try! Data("lib".utf8).write(to: root.appendingPathComponent("a-copy.js"))
-    try! fm.createSymbolicLink(at: dst.appendingPathComponent("lib/a.js"), withDestinationURL: root.appendingPathComponent("a-copy.js"))
-    expect(RigPluginFiles.readVerified(dst, "lib/a.js", sha: hashes?["lib/a.js"] ?? "") == nil, "a link is never followed")
+    try! fm.createSymbolicLink(at: dst.appendingPathComponent("lib/a.js"),
+                                 withDestinationURL: root.appendingPathComponent("a-copy.js"))
+    expect(RigPluginFiles.readVerified(dst, "lib/a.js", sha: hashes?["lib/a.js"] ?? "") == nil,
+           "a link is never followed")
     try! fm.removeItem(at: dst.appendingPathComponent("lib/a.js"))
     try! fm.removeItem(at: dst.appendingPathComponent("lib"))
-    try! fm.createSymbolicLink(at: dst.appendingPathComponent("lib"), withDestinationURL: src.appendingPathComponent("lib"))
-    expect(RigPluginFiles.readVerified(dst, "lib/a.js", sha: hashes?["lib/a.js"] ?? "") == nil, "a linked folder is never followed")
+    try! fm.createSymbolicLink(at: dst.appendingPathComponent("lib"),
+                                 withDestinationURL: src.appendingPathComponent("lib"))
+    expect(RigPluginFiles.readVerified(dst, "lib/a.js", sha: hashes?["lib/a.js"] ?? "") == nil,
+           "a linked folder is never followed")
     // copy refuses a source file that became a link after the listing
     try! fm.removeItem(at: src.appendingPathComponent("main.js"))
     try! fm.createSymbolicLink(at: src.appendingPathComponent("main.js"), withDestinationURL: outside)

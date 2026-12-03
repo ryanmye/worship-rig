@@ -2,7 +2,9 @@
 // app/js/plugin-actions.js over a real store and the real controller (remote-host.js at the trusted tier).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ACTIONS, PAGE_COMMANDS, HELPERS, MAC_ONLY_HELPERS, MAC_ONLY_SHELL } from '../../../app/js/shared/remote-ops.js';
+import {
+  ACTIONS, PAGE_COMMANDS, HELPERS, MAC_ONLY_HELPERS, MAC_ONLY_SHELL,
+} from '../../../app/js/shared/remote-ops.js';
 import {
   PLUGIN_GRANTABLE, PLUGIN_EXCLUDED, pluginDevice, pluginGate, pluginMessage,
 } from '../../../app/js/shared/plugin-ops.js';
@@ -96,7 +98,8 @@ test('plugin-actions: a granted action runs through remote-host on the real cont
 
 test('plugin-actions: refusals (not granted, excluded, Mac-only, bad stamp)', async () => {
   const { pa } = await rig();
-  assert.deepEqual(await pa.act(FROM, { id: 'p1', name: 'selectSong', args: ['x'] }), { ok: false, error: 'no-permission' });
+  assert.deepEqual(await pa.act(FROM, { id: 'p1', name: 'selectSong', args: ['x'] }),
+    { ok: false, error: 'no-permission' });
   const greedy = { ...FROM, granted: ['addFromBank', 'importJSON', 'record'] };
   for (const name of greedy.granted) {
     assert.deepEqual(await pa.act(greedy, { id: 'p2', name }), { ok: false, error: 'no-permission' }, name);

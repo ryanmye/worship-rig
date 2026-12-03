@@ -226,9 +226,12 @@ final class RigPluginRunner: NSObject {
                 let v: Any = owner?.store.storage(plugin.id)[key] ?? NSNull()
                 if let s = session { deliver(s.ok(callId, v)) }
             case .storageSet(let callId, let key, let value):
-                let err = owner?.store.storageSet(plugin.id, key, value, max: limits.storageMaxBytes) ?? "failed"
+                // nil = stored (storageSet's answer); no host at all is `failed`
+                let err: String? = owner.map {
+                    $0.store.storageSet(plugin.id, key, value, max: limits.storageMaxBytes)
+                } ?? "failed"
                 if let s = session {
-                    deliver(err == nil ? s.ok(callId, NSNull()) : s.error(callId, err!, "storage.set: \(err!)"))
+                    deliver(err.map { s.error(callId, $0, "storage.set: \($0)") } ?? s.ok(callId, NSNull()))
                 }
             case .bye:
                 if state == .stopping { teardown(kill: true) }

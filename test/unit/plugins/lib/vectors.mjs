@@ -2,7 +2,8 @@
 // setPath applies them, with own properties only (a key named __proto__ is a key: PL1 review S1).
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-const put = (o, k, v) => Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true });
+const put = (o, k, v) => Object.defineProperty(o, k,
+  { value: v, enumerable: true, writable: true, configurable: true });
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
 function setPath(obj, keys, value, del) {

@@ -94,7 +94,7 @@ test('page.js keeps the first port: a second {rigPluginPort} (the plugin\'s own)
   w.close();
 });
 
-test('channel.js: a flood is cut to the burst in the plugin\'s own process, calls are answered rate-limited', async () => {
+test('channel.js: a flood is cut to the burst in the plugin\'s process, calls answered rate-limited', async () => {
   const w = worlds({ rate: 10, burst: 5, maxChars: 100 });
   const answers = [];
   w.page.__rigPlugin = { receive: (s) => answers.push(JSON.parse(s)) };

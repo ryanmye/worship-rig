@@ -32,7 +32,8 @@
 //                     Swift's stamp (from.plugin, from.granted) and nothing from the message; the toast says "Changed
 //                     by Selftest Bridge"; importJSON / restartAudio / setOutputName (Mac only) / nextSong (not
 //                     granted) are no-permission in Swift, and plugin-actions.js refuses them again when called
-//                     directly with a forged grant, and refuses a device that isn't a plugin id
+//                     directly with a forged grant, and refuses a device that isn't a plugin id; storage.set answers
+//                     null and storage.get reads the value back
 //   plugins-watchdog  a plugin that never says hello is dropped after helloTimeout; one that spins after welcome is
 //                     dropped for no pong, and its process (alive after its view is gone) is killed
 //   plugins-crashloop a plugin whose process is SIGKILLed three times is restarted twice with backoff, then Stopped
@@ -643,6 +644,9 @@ final class RigSelfTestPlugins {
             for n in Self.refusedActs where log(Self.bridgeId, "refuse \(n) ") != "refuse \(n) refused no-permission" {
                 bad.append(log(Self.bridgeId, "refuse \(n) ") ?? "refuse \(n): no answer")
             }
+            // storage.set answers null and storage.get reads it back (the runner once answered every set `failed`)
+            let want = #"storage ok null / ok {"n":7}"#
+            if log(Self.bridgeId, "storage ") != want { bad.append(log(Self.bridgeId, "storage ") ?? "storage: none") }
             let song = d["song"] as? [String: Any] ?? [:]
             let changed = "\(mid["hearIn"] ?? "")" != "\(before["hearIn"] ?? "")"
             if !changed { bad.append("transposeBy +1 left hearIn \(before["hearIn"] ?? "") (mid \(mid))") }
@@ -678,8 +682,8 @@ final class RigSelfTestPlugins {
             report.check("plugins-bridge", bad.isEmpty, ms: ms(since: t), bad.isEmpty
                 ? "transposeBy +1 / -1 through remote-host (hearIn \(before["hearIn"] ?? "") → "
                     + "\(mid["hearIn"] ?? "") → \(song["hearIn"] ?? "")), stamped plugin:\(Self.bridgeId), "
-                    + "toast \"Changed by \(Self.bridgeName)\";\(Self.refusedActs.count) refused in Swift, \(names.count) + a phone "
-                    + "device in plugin-actions.js"
+                    + "toast \"Changed by \(Self.bridgeName)\"; \(Self.refusedActs.count) refused in Swift, "
+                    + "\(names.count) + a phone device in plugin-actions.js"
                 : bad.joined(separator: "; "))
             stop(Self.bridgeId, next)
         }
@@ -1090,6 +1094,8 @@ extension RigSelfTestPlugins {
           await wait(700);
           log('act2 ' + show(await call('rig.act', { name: 'transposeBy', args: [-1] })));
           for (const name of [@REFUSE@]) log('refuse ' + name + ' ' + show(await call('rig.act', { name, args: [] })));
+          const put = await call('storage.set', { key: 'k', value: { n: 7 } });
+          log('storage ' + show(put) + ' / ' + show(await call('storage.get', { key: 'k' })));
           log('bridge done');
         };
         hello();

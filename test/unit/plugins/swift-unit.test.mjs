@@ -42,7 +42,9 @@ test('swift parser vs PL1 schema: valid documents pass, every generated rule cas
   const cases = [];
   for (const doc of valid) {
     cases.push({ rig: '9.0.0', doc, want: true, rule: 'valid' });
-    for (const c of ruleCases(schema, validate, doc)) cases.push({ rig: '9.0.0', doc: c.doc, want: false, rule: c.rule });
+    for (const c of ruleCases(schema, validate, doc)) {
+      cases.push({ rig: '9.0.0', doc: c.doc, want: false, rule: c.rule });
+    }
   }
   for (const c of vec.cases.filter((x) => x.expect !== 'ok' && !x.host)) {
     cases.push({ rig: vec.rigVersion, doc: applyCase(vec.bases[c.base], c), want: false, rule: c.name });
