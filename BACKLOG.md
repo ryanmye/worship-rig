@@ -218,6 +218,16 @@ The full remote stays off by default; none of these is reachable with it off.
       only, so an old token the plugin kept in its storage is not masked. Unverified: nobody has opened Settings ›
       Plugins in the running app or clicked the native folder panel (MAC_CHECK "Plugins (developer switch)"). Spec
       questions 1-10 for PL1 are in native/docs/lanes/PL4-LANE.md. **S**
+- [ ] **PL3 follow-ups (pl3-skeptic R2-1..R2-4, security-midway N1/N7, N9; unverified):** R2-1 `ulimit -f` rounds up
+      to 1024-byte blocks, so a convert output can pass its cap by up to 1023 bytes before the refusal. R2-2 a
+      conversion's reservation is released before its output is counted (a brief quota gap; still refused or aborted).
+      R2-3 an importer start can block the main thread up to 2 s per pick on a hung volume and strands a thread per
+      hung open; a skipped pick shifts later handles (PL1: `index` on each handle). R2-4 a child whose start time can't
+      be read is recorded as (0, 0) and never matched at launch cleanup. N9 the AudioToolbox probe takes ~5 s on a
+      200 MB file of tiny MP3 frames (off main; cap its time). Leftover cleanup runs only while the developer switch is
+      on. Settings › Plugins has no picker or scan/import UI for importers yet (PL4's Run button is the seam). Not
+      verified: NSOpenPanel click, a network or second volume, a real crash, the 1 h import timeout at full length,
+      afconvert hitting RLIMIT_FSIZE inside the app. Spec questions for PL1: native/docs/lanes/PL3-LANE.md. **S–M**
 - [ ] **Snapshot size, S-A:** `snapshotMax` (4 MB UTF-8) against library caps in UTF-16 characters: a library with
       more than ~1.3 M CJK characters (charts and chart history together) can't be mirrored, and the phones then
       never load, silently. Unlikely (~270–400 all-Chinese charts with a full history budget), not impossible.
