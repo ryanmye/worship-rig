@@ -4,13 +4,16 @@
 //
 // Only `name` and `group` of a `user:` instrument reach the UI (engine.listInstruments(); the web engine is frozen,
 // and the native core's entry must stay the web registry's, test/unit/hostkit/samples-shape.test.mjs). So:
-//   - library: the part of the manifest's `group` before a "/" or "›" ("Sunday Keys / Pads"); else the name's
-//     trailing "(…)" when a group names that library, or it is a known importer's (SUFFIX_LIBRARIES: "Church Grand
-//     (Sunday Keys)", "Steinway (GarageBand)") and at least two user instruments share it; else "My Samples"
-//     (menu900-skeptic N2: any shared "(Soft)" made a library);
+//   - library: the part of the manifest's `group` before a "/" or "›" ("Sunday Keys / Pads"); else "My Samples".
+//     Ryan (2026-12-02): GarageBand / Logic imports stay under My Samples, however many: a name suffix never makes
+//     a library (menu900-skeptic N2);
 //   - category: the part after it, or the whole `group` when it has none ("Pads"); none when the engine gave the
-//     user default "My Samples", or it only repeats the library (the importer's "GarageBand" group).
-// Built-in instruments keep their engine groups (the pickers' own groupOf / groupOrder). Pure, except the recents
+//     user default "My Samples", or it only repeats the library;
+//   - source (Ryan: "mark on each instrument their source"): a known origin in the name's "(…)" (SOURCES), else the
+//     group's library, else the pack's folder (when the caller knows it), else none. The suffix the tag shows is left
+//     off the visible name ("Steinway (GarageBand)" reads "Steinway" + the tag).
+// Built-in instruments keep their engine groups (the pickers' own groupOf / groupOrder) and get no source. Favorites
+// (settings.favoriteInstruments, store.js) go first in every group and win search ties. Pure, except the recents
 // (localStorage, guarded).
 
 /** The library of a user instrument that names none. */
@@ -27,8 +30,8 @@ const RECENT_MAX = 8;
 const refKey = (ref) => (ref ? `${ref.type}:${ref.id}` : '');
 const isUser = (it) => !!(it && it.ref && String(it.ref.id || '').startsWith('user:'));
 const SEP = /\s*[/›]\s*/;
-/** Name suffixes that make a library without a `group` naming it: the converters' and importers' origins. */
-export const SUFFIX_LIBRARIES = Object.freeze(['Sunday Keys', 'GarageBand', 'Logic']);
+/** Name suffixes that are a source tag: the converter's and the importer's origins (tools/exs/mapping.mjs). */
+export const SOURCES = Object.freeze(['Sunday Keys', 'GarageBand', 'Logic']);
 const SUFFIX = /\s*\(([^()]+)\)\s*$/;
 
 // categories in a library: the order a keyboard player reaches for them; unknown ones A–Z, then "Other"
@@ -45,53 +48,47 @@ function categoryRank(c) {
 }
 
 /**
- * Where each user instrument sits.
+ * Where each user instrument sits, and its source tag.
  * @param {object[]} list  listInstruments() entries
- * @returns {Map<string, {library:string, category:string|null, short:string}>} by 'type:id' (user entries only)
+ * @param {Map<string,string>|null} [packOf]  user instrument id (without 'user:') → its pack's folder, when known
+ * @returns {Map<string, {library:string, category:string|null, short:string, source:string|null}>} by 'type:id'
+ *   (user entries only)
  */
-export function libraryPlaces(list) {
-  const users = (list || []).filter(isUser);
-  const suffixCount = new Map();
-  const named = new Set(); // libraries a group names: a lone "(Sunday Keys)" joins one
-  for (const it of users) {
-    const m = SUFFIX.exec(String(it.name || ''));
-    if (m) suffixCount.set(m[1].trim(), (suffixCount.get(m[1].trim()) || 0) + 1);
-    const parts = typeof it.group === 'string' ? it.group.trim().split(SEP) : [];
-    if (parts.length > 1 && parts[0]) named.add(parts[0]);
-  }
+export function libraryPlaces(list, packOf = null) {
   const out = new Map();
-  for (const it of users) {
-    const name = String(it.name || it.ref.id.slice(5));
+  for (const it of list || []) {
+    if (!isUser(it)) continue;
+    const id = it.ref.id.slice(5);
+    const name = String(it.name || id);
     const g = typeof it.group === 'string' ? it.group.trim() : '';
-    let library = null;
+    let library = USER_LIBRARY;
     let category = g && g !== USER_LIBRARY ? g : null;
     const parts = category ? category.split(SEP) : [];
     if (parts.length > 1 && parts[0]) {
       library = parts[0];
       category = parts.slice(1).join(' / ').trim() || null;
     }
+    if (category && category.toLowerCase() === library.toLowerCase()) category = null; // "GarageBand / GarageBand"
     const m = SUFFIX.exec(name);
     const sfx = m ? m[1].trim() : '';
-    if (!library && sfx && (named.has(sfx) || (SUFFIX_LIBRARIES.includes(sfx) && suffixCount.get(sfx) >= 2))) {
-      library = sfx;
-    }
-    library = library || USER_LIBRARY;
-    if (category && category.toLowerCase() === library.toLowerCase()) category = null; // "GarageBand › GarageBand"
-    // the library is the heading: "Church Grand (Sunday Keys)" reads "Church Grand" under "Sunday Keys"
-    const short = m && m[1].trim() === library ? name.slice(0, m.index).trim() || name : name;
-    out.set(refKey(it.ref), { library, category, short });
+    const source = (SOURCES.includes(sfx) && sfx) || (library !== USER_LIBRARY ? library : null)
+      || (packOf && packOf.get(id)) || null;
+    // the tag shows the origin: "Church Grand (Sunday Keys)" reads "Church Grand" + "Sunday Keys"
+    const short = m && sfx === source ? name.slice(0, m.index).trim() || name : name;
+    out.set(refKey(it.ref), { library, category, short, source });
   }
   return out;
 }
 
 /**
  * The user libraries, A–Z with "My Samples" last; inside each, categories in CATEGORY_ORDER (none → "Other"),
- * instruments A–Z by short name.
+ * favorites first, then A–Z by short name.
  * @param {object[]} list
  * @param {Map} [places] libraryPlaces(list)
+ * @param {Set<string>} [favs] favorite 'type:id's
  * @returns {Array<{name:string, count:number, categories:Array<{name:string, items:object[]}>}>}
  */
-export function userLibraries(list, places = libraryPlaces(list)) {
+export function userLibraries(list, places = libraryPlaces(list), favs = null) {
   const libs = new Map();
   for (const it of list || []) {
     const p = places.get(refKey(it.ref));
@@ -102,8 +99,9 @@ export function userLibraries(list, places = libraryPlaces(list)) {
     if (!cats.has(c)) cats.set(c, []);
     cats.get(c).push(it);
   }
-  const byShort = (a, b) => places.get(refKey(a.ref)).short.localeCompare(places.get(refKey(b.ref)).short,
-    undefined, { numeric: true, sensitivity: 'base' });
+  const fav = (it) => (favs && favs.has(refKey(it.ref)) ? 0 : 1);
+  const byShort = (a, b) => fav(a) - fav(b) || places.get(refKey(a.ref)).short.localeCompare(
+    places.get(refKey(b.ref)).short, undefined, { numeric: true, sensitivity: 'base' });
   return [...libs.keys()]
     .sort((a, b) => (a === USER_LIBRARY) - (b === USER_LIBRARY) || a.localeCompare(b))
     .map((name) => {
@@ -115,7 +113,29 @@ export function userLibraries(list, places = libraryPlaces(list)) {
 }
 
 /**
- * A search index: one entry per instrument, the text it is found by (name, library, category, its group / kind).
+ * Favorites first, the rest in the order given (stable): the built-in groups and the Recent group.
+ * @param {object[]} items
+ * @param {Set<string>|null} favs
+ * @returns {object[]}
+ */
+export function favoritesFirst(items, favs) {
+  if (!favs || !favs.size) return items;
+  const on = (it) => favs.has(refKey(it.ref));
+  return [...items.filter(on), ...items.filter((it) => !on(it))];
+}
+
+/**
+ * A starred list with `value` added (at the end) or taken out. @param {string[]|undefined} favs @param {string} value
+ * @returns {string[]}
+ */
+export function toggleFavorite(favs, value) {
+  const cur = Array.isArray(favs) ? favs : [];
+  return cur.includes(value) ? cur.filter((x) => x !== value) : [...cur, value];
+}
+
+/**
+ * A search index: one entry per instrument, the text it is found by (name, source, library, category, its group /
+ * kind).
  * @param {object[]} list
  * @param {Map} places  libraryPlaces(list)
  * @param {(it:object) => string} [labelOf]  a built-in instrument's place in words (its group by default; the engine
@@ -129,18 +149,21 @@ export function searchIndex(list, places, labelOf = (it) => it.group || '') {
     const name = String(it.name || '');
     const where = p ? [p.library, p.category].filter(Boolean).join(' · ') : String(labelOf(it) || '');
     const group = typeof it.group === 'string' ? it.group : '';
-    return { it, key, name: name.toLowerCase(), where, hay: `${name} ${where} ${group}`.toLowerCase() };
+    const source = (p && p.source) || '';
+    return { it, key, name: name.toLowerCase(), where, hay: `${name} ${source} ${where} ${group}`.toLowerCase() };
   });
 }
 
 /**
  * Instruments matching every word of `query` (in the name, library or category), best first: the name starts with
  * the query, then a word of the name does, then the name has every word, then only the library / category match.
+ * A favorite wins a tie (same quality).
  * @param {ReturnType<typeof searchIndex>} index
  * @param {string} query
+ * @param {Set<string>|null} [favs] favorite 'type:id's
  * @returns {Array<{it:object, key:string, where:string}>} all matches ([] for a blank query)
  */
-export function searchInstruments(index, query) {
+export function searchInstruments(index, query, favs = null) {
   const q = String(query || '').trim().toLowerCase();
   if (!q) return [];
   const words = q.split(/\s+/);
@@ -152,10 +175,10 @@ export function searchInstruments(index, query) {
     if (e.name.startsWith(q)) r = 0;
     else if (e.name.includes(` ${q}`) || e.name.includes(`(${q}`)) r = 1;
     else if (words.every((w) => e.name.includes(w))) r = 2;
-    ranked.push([r, i, e]);
+    ranked.push([r, favs && favs.has(e.key) ? 0 : 1, i, e]);
   }
-  ranked.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  return ranked.map((x) => x[2]);
+  ranked.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+  return ranked.map((x) => x[3]);
 }
 
 /** The recently picked instruments ('type:id', newest first). @returns {string[]} */

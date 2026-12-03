@@ -3106,6 +3106,7 @@ export function createController(o) {
    * @returns {Promise<{count:number|null, reloaded:boolean, errors?:string[], error?:string}>}
    */
   async function rescanUserSamples() {
+    samplePacks = null; // MENU900: the folders may have changed
     let count = null;
     let errors = [];
     try {
@@ -3140,6 +3141,35 @@ export function createController(o) {
     emit('user-samples', info);
     return info;
   }
+
+  /**
+   * MENU900 (Ryan: "mark on each instrument their source"): user instrument id (without 'user:') → its pack's folder,
+   * from the merged My Samples manifest (each instrument carries `pack`: server.js / rig_hostkit). Asked only when
+   * /api/health says userSamples, once until the next rescan; anything else gives an empty map (no folder tags).
+   * @returns {Promise<Map<string,string>>}
+   */
+  function userSamplePacks() {
+    if (samplePacks) return samplePacks;
+    samplePacks = (async () => {
+      const m = new Map();
+      const web = loc && /^(https?|rig):$/.test(loc.protocol) && typeof globalThis.fetch === 'function';
+      if (!web) return m;
+      try {
+        const h = await localJSON('./api/health');
+        const feat = h && Array.isArray(h.features) ? h.features : [];
+        if (!(h && (h.userSamples === true || feat.includes('user-samples')))) return m;
+        const j = await localJSON('./api/user-samples/manifest.json');
+        for (const it of j && Array.isArray(j.instruments) ? j.instruments : []) {
+          if (it && typeof it.id === 'string' && typeof it.pack === 'string') m.set(it.id, it.pack);
+        }
+      } catch {
+        /* no folder tags */
+      }
+      return m;
+    })();
+    return samplePacks;
+  }
+  let samplePacks = null;
 
   // ---- patch packs (2.x step 1, DECISIONS O-AW-PP): <My Samples>/<slug>/songs/*.json, served by the local server
   const PACKS_EMPTY = Object.freeze({
@@ -5011,6 +5041,7 @@ export function createController(o) {
     listPreviousLibraries,
     restorePreviousLibrary,
     rescanUserSamples,
+    userSamplePacks,
     rescanPatchPacks,
     patchPacks,
     addFromBank,

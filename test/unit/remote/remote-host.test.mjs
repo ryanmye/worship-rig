@@ -397,6 +397,20 @@ test('snapshot inst (menu900-skeptic N1): sized from what the library leaves of 
     assert.deepEqual(s.inst, [], 'nothing left: no instruments (the library is the server\'s to refuse)');
   });
 
+test('MENU900 favorites: the phones get settings.favoriteInstruments in the snapshot; a phone can\'t write it',
+  async () => {
+    const { host, out, store, trusted, control } = setup();
+    store.set('settings.favoriteInstruments', ['synth:bell', 'sampler:user:sk-1']);
+    await host.receive(control, { t: 'get', id: 'g1', what: 'snapshot' });
+    assert.deepEqual(out.filter((m) => m.t === 'snap').at(-1).lib.settings.favoriteInstruments,
+      ['synth:bell', 'sampler:user:sk-1']);
+    const a = await host.receive(trusted, { t: 'op', id: 'f1', op: 'set', path: 'settings.favoriteInstruments',
+      value: [] });
+    assert.equal(a.ok, false);
+    assert.equal(a.error, 'mac-only');
+    assert.deepEqual(store.get().settings.favoriteInstruments, ['synth:bell', 'sampler:user:sk-1']);
+  });
+
 test('get packs / bankSong: trusted only (busv2-review B1 / Q2), answered from an allowlist; unknown is invalid',
   async () => {
     const { host, control, trusted } = setup();

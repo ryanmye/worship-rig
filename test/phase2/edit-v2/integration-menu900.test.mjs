@@ -54,19 +54,24 @@ function wav() {
   for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(6000 * Math.sin(i / 8)), 44 + i * 2);
   return b;
 }
-/** 300 pads, 520 in eight other categories, 75 with no group (their "(Sunday Keys)": Sunday Keys › Other), 5 mine. */
+/**
+ * 300 pads, 520 in eight other categories, 75 with no group (their "(Sunday Keys)" makes no library, Ryan: My
+ * Samples › Other, tagged "Sunday Keys"), 2 GarageBand imports (My Samples › Strings) and 3 of mine (tagged by folder).
+ */
 function makePacks(root) {
   const tone = path.join(root, '.tone.wav');
   fs.writeFileSync(tone, wav());
   for (let k = 0; k < N; k++) {
     const mine = k >= N - 5;
     const cat = k < 300 ? 'Pads' : CATS[k % CATS.length];
-    const name = mine ? `Mine ${k}` : `${WORDS[k % WORDS.length]} ${cat.replace(/s$/, '')} ${k} (Sunday Keys)`;
+    const name = k >= N - 3 ? `Mine ${k}` : mine ? `Steinway ${k} (GarageBand)`
+      : `${WORDS[k % WORDS.length]} ${cat.replace(/s$/, '')} ${k} (Sunday Keys)`;
     const slug = `sk-${String(k).padStart(4, '0')}`;
     fs.mkdirSync(path.join(root, slug, 'a'), { recursive: true });
     for (const note of ['C3', 'C5']) fs.linkSync(tone, path.join(root, slug, 'a', `${note}.wav`));
     const inst = { id: slug, name, ext: 'wav', layers: [{ dir: 'a', notes: ['C3', 'C5'] }], release: 0.3 };
     if (!mine && k < N - 80) inst.group = `Sunday Keys / ${cat}`;
+    if (mine && k < N - 3) inst.group = 'Strings'; // the importer's plain group: a category of My Samples
     fs.writeFileSync(path.join(root, slug, 'manifest.json'), JSON.stringify({ instruments: [inst] }));
   }
 }
@@ -145,14 +150,16 @@ test(`H-v2 Edit menu at ${N} packs: folded libraries, lazy rows, type-to-search,
           search: !!el.querySelector('input[type="search"]'),
           lib: lib && { expanded: lib.getAttribute('aria-expanded'), n: lib.querySelector('small')?.textContent },
           mine: el.querySelectorAll('.ev2-slot-mlib[aria-label="My Samples"] .ev2-slot-mi[data-value]').length,
+          mineFold: el.querySelector('.ev2-slot-mfold[data-fold="My Samples"] small')?.textContent,
           focused: document.activeElement?.getAttribute('aria-checked'),
         };
       }, menu);
       assert.ok(median(times) < OPEN_BUDGET_MS, `open ${times.map((x) => x.toFixed(1))} ms`);
       assert.ok(open.rows < ROWS_MAX, `${open.rows} rows drawn at open`);
       assert.ok(open.search, 'a search box');
-      assert.deepEqual(open.lib, { expanded: 'false', n: '895' }, 'Sunday Keys: one folded row');
-      assert.equal(open.mine, 5, 'a small library (≤ 12) opens unfolded');
+      assert.deepEqual(open.lib, { expanded: 'false', n: '820' }, 'Sunday Keys (a group names it): one folded row');
+      assert.equal(open.mineFold, '80', 'My Samples: the group-less ones, folded (more than 12)');
+      assert.equal(open.mine, 0);
       assert.equal(open.focused, 'true', 'the current instrument has the focus');
 
       // unfold Sunday Keys → its categories (folded); unfold Pads → CHUNK rows and "Show more"
@@ -160,7 +167,7 @@ test(`H-v2 Edit menu at ${N} packs: folded libraries, lazy rows, type-to-search,
       const cats = await ev((m) => [...document.querySelectorAll(`${m} .ev2-slot-mfold.l2`)]
         .map((b) => [b.querySelector('span').textContent, b.getAttribute('aria-expanded')]), menu);
       assert.deepEqual(cats.map((c) => c[0]), ['Piano', 'Keys', 'Organ', 'Pads', 'Strings', 'Leads', 'Arps', 'Guitar',
-        'Bass', 'Other']);
+        'Bass']);
       assert.ok(cats.every((c) => c[1] === 'false'));
       await page.click(`${menu} .ev2-slot-mfold[data-fold="Sunday Keys\u0001Pads"]`);
       const pads = await ev(([m, sk]) => ({
@@ -256,9 +263,9 @@ test(`UI v6 chooser at ${N} packs: folded libraries, lazy tiles, type-to-search,
       const lib = await ev(() => {
         const b = document.querySelector('.v6e-ch-lib[data-lib="Sunday Keys"]');
         return { expanded: b?.getAttribute('aria-expanded'), n: b?.querySelector('small')?.textContent,
-          mine: document.querySelector('.v6e-ch-cat[data-kind="lib\u0001My Samples"] small')?.textContent };
+          mine: document.querySelector('.v6e-ch-lib[data-lib="My Samples"] small')?.textContent };
       });
-      assert.deepEqual(lib, { expanded: 'false', n: '895', mine: '5' });
+      assert.deepEqual(lib, { expanded: 'false', n: '820', mine: '80' });
       // unfold: the categories under it, the first chosen; Pads draws 100 tiles + "Show more"
       await page.click('.v6e-ch-lib[data-lib="Sunday Keys"]');
       await page.click('.v6e-ch-cat[data-kind="cat\u0001Sunday Keys\u0001Pads"]');
@@ -336,3 +343,119 @@ test('Settings › My Samples names the libraries the pickers show them under (n
       await context.close();
     }
   });
+
+// Ryan: "mark on each instrument their source"; "a favorites bar for instruments (favorites tab, then the favorites in
+// front in each category)". Both pickers; the stars are settings.favoriteInstruments (library content).
+test('source tags and favorites: tags searchable, suffix not shown twice; stars, Favorites on top, starred first, '
+  + 'search ties, kept by a reload; the v6 chooser the same', { timeout: 300000 }, async () => {
+  const { context, page, until, ev } = await openApp(false);
+  try {
+    const chg = '#view-edit .ev2-slot-chg';
+    const menu = '#view-edit .ev2-slot-menu';
+    await page.waitForSelector(chg);
+    const openMenu = async () => {
+      if (await ev((m) => document.querySelector(m)?.hidden !== false, menu)) await page.click(chg);
+      await until((m) => document.querySelector(m)?.hidden === false, menu);
+    };
+    const rowsIn = (sel) => ev(([m, s]) => [...document.querySelectorAll(`${m} ${s} .ev2-slot-mrow`)].map((r) => [
+      r.querySelector('.ev2-slot-mi span').textContent, r.querySelector('.ev2-slot-mi-src')?.textContent ?? null,
+      r.querySelector('.ev2-slot-mstar').getAttribute('aria-pressed')]), [menu, sel]);
+    await openMenu();
+    // tags: searchable; the suffix the tag shows is left off; a folder names the rest; built-ins have none
+    await page.fill(`${menu} .ev2-slot-msearch`, 'garageband');
+    assert.deepEqual(await rowsIn('.ev2-slot-mresults'), [['Steinway 895', 'GarageBand', 'false'],
+      ['Steinway 896', 'GarageBand', 'false']]);
+    await page.fill(`${menu} .ev2-slot-msearch`, 'mine 89');
+    await until((m) => !!document.querySelector(`${m} .ev2-slot-mresults .ev2-slot-mi-src`), menu, 10000);
+    assert.deepEqual((await rowsIn('.ev2-slot-mresults')).map((r) => r[1]), ['sk-0897', 'sk-0898', 'sk-0899'],
+      'the pack folder');
+    await page.fill(`${menu} .ev2-slot-msearch`, 'church piano 320');
+    const sk = await rowsIn('.ev2-slot-mresults');
+    assert.deepEqual(sk[0], ['Church Piano 320', 'Sunday Keys', 'false'], JSON.stringify(sk));
+    await page.fill(`${menu} .ev2-slot-msearch`, 'grand');
+    assert.ok((await rowsIn('.ev2-slot-mresults')).every((r) => r[1] === null), 'built-ins: no tag');
+    await page.fill(`${menu} .ev2-slot-msearch`, '');
+    // stars: a user sound and a built-in
+    const star = async (v) => {
+      await page.fill(`${menu} .ev2-slot-msearch`, '');
+      await page.click(`${menu} .ev2-slot-mstar[data-star="${v}"]`);
+    };
+    await page.fill(`${menu} .ev2-slot-msearch`, 'glass pad 23');
+    await page.click(`${menu} .ev2-slot-mresults .ev2-slot-mstar[data-star="sampler:user:sk-0023"]`);
+    await star('synth:bell');
+    assert.deepEqual(await ev(() => window.__rig.store.get().settings.favoriteInstruments),
+      ['sampler:user:sk-0023', 'synth:bell']);
+    const groups = await ev((m) => [...document.querySelectorAll(`${m} .ev2-slot-mg`)].map((g) => g
+      .getAttribute('aria-label')).slice(0, 2), menu);
+    assert.equal(groups[0], 'Favorites', 'Favorites on top (above Recent, when there is one)');
+    const bell = await ev(() => window.__rig.engine.listInstruments().find((x) => x.ref.id === 'bell').name);
+    assert.deepEqual(await rowsIn('.ev2-slot-mfavs'), [['Glass Pad 23', 'Sunday Keys', 'true'], [bell, null, 'true']]);
+    // starred first inside its category and its built-in group
+    await page.click(`${menu} .ev2-slot-mfold[data-fold="Sunday Keys"]`);
+    await page.click(`${menu} .ev2-slot-mfold[data-fold="Sunday Keys\u0001Pads"]`);
+    assert.deepEqual((await rowsIn(SK))[0], ['Glass Pad 23', 'Sunday Keys', 'true']);
+    const bellGroup = await ev((m) => [...document.querySelectorAll(`${m} .ev2-slot-mg:not(.ev2-slot-mfavs)`)]
+      .find((g) => g.getAttribute('aria-label') !== 'Recent' && g.querySelector('[data-value="synth:bell"]'))
+      ?.querySelector('.ev2-slot-mi[data-value]')?.dataset.value, menu);
+    assert.equal(bellGroup, 'synth:bell', 'first in its built-in group');
+    // search: a starred match of the same quality first
+    await page.fill(`${menu} .ev2-slot-msearch`, 'glass pad');
+    assert.equal((await rowsIn('.ev2-slot-mresults'))[0][0], 'Glass Pad 23');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    // kept by a reload (the library, not this page)
+    await page.reload();
+    await until(() => !!(window.__rig && window.__rig.views));
+    const overlay = await page.$('#overlay-start:not([hidden])');
+    if (overlay) await overlay.click();
+    await page.evaluate(() => window.__rig.ctx.setView('edit'));
+    await page.waitForSelector(chg);
+    await until((n) => (window.__rig.engine.listInstruments?.() || []).filter((x) => x.ref.id.startsWith('user:'))
+      .length === n, N, 60000);
+    await openMenu();
+    assert.deepEqual((await rowsIn('.ev2-slot-mfavs')).map((r) => r[2]), ['true', 'true'], 'after a reload');
+    // unstar from the Favorites group
+    await page.click(`${menu} .ev2-slot-mfavs .ev2-slot-mstar[data-star="synth:bell"]`);
+    assert.deepEqual(await ev(() => window.__rig.store.get().settings.favoriteInstruments), ['sampler:user:sk-0023']);
+    await page.keyboard.press('Escape');
+
+    // the v6 chooser: Favorites the first kind, starred first in a kind, a tile's star toggles, tags on tiles
+    await page.goto(page.url().replace('ui6=0', 'ui6=1'));
+    await until(() => !!(window.__rig && window.__rig.views));
+    const ov2 = await page.$('#overlay-start:not([hidden])');
+    if (ov2) await ov2.click();
+    await page.evaluate(() => window.__rig.ctx.setView('edit'));
+    await page.waitForSelector('[data-testid="v6e-change"]', { timeout: 30000 });
+    await until((n) => (window.__rig.engine.listInstruments?.() || []).filter((x) => x.ref.id.startsWith('user:'))
+      .length === n, N, 60000);
+    await page.click('[data-testid="v6e-change"]');
+    await page.waitForSelector('.v6e-ch-cat[data-kind="favs"]');
+    // the pack folders come in after the chooser opened (a redraw for the tags): the focused tile keeps the focus
+    assert.ok(await ev(() => window.__rig.controller.userSamplePacks().then((m) => m.size)) >= N, 'pack folders');
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))));
+    assert.equal(await ev(() => document.activeElement?.closest('[data-testid="v6e-chooser"]') !== null
+      && document.activeElement.classList.contains('v6e-ch-tile')), true, 'focus kept on a tile');
+    assert.equal(await ev(() => document.querySelector('.v6e-ch-cats .v6e-ch-cat')?.dataset.kind), 'favs');
+    await page.click('.v6e-ch-cat[data-kind="favs"]');
+    const favTiles = await ev(() => [...document.querySelectorAll('.v6e-ch-cell')].map((c) => [
+      c.querySelector('.v6e-ch-tile b').textContent, c.querySelector('.v6e-ch-src')?.textContent ?? null,
+      c.querySelector('button.v6e-ch-star')?.getAttribute('aria-pressed')]));
+    assert.deepEqual(favTiles, [['Glass Pad 23', 'Sunday Keys', 'true']]);
+    await page.fill('[data-testid="v6e-ch-search"]', 'organ');
+    const organ = await ev(() => document.querySelector('.v6e-ch-tile')?.dataset.value);
+    await page.click(`button.v6e-ch-star[data-star="${organ}"]`);
+    assert.deepEqual(await ev(() => window.__rig.store.get().settings.favoriteInstruments),
+      ['sampler:user:sk-0023', organ]);
+    await page.fill('[data-testid="v6e-ch-search"]', '');
+    await page.click('.v6e-ch-cat[data-kind="favs"]');
+    assert.equal(await ev(() => document.querySelectorAll('.v6e-ch-cell').length), 2);
+    await page.click('.v6e-ch-lib[data-lib="Sunday Keys"]');
+    await page.click('.v6e-ch-cat[data-kind="cat\u0001Sunday Keys\u0001Pads"]');
+    assert.equal(await ev(() => document.querySelector('.v6e-ch-tile b')?.textContent), 'Glass Pad 23',
+      'starred first in its kind');
+    await page.click('[data-testid="v6e-ch-cancel"]');
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});

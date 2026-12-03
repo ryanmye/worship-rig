@@ -376,11 +376,18 @@ builds the same markup for in-body lines (the Effects tab's three lines).
   - Hide `synth:drone-osc` and `it.hidden` unless the instrument is the current one.
   - A missing instrument shows "<id> (not available)" on top. It is never Recent and never the search's ↓ / Enter
     target (menu900-skeptic S1).
-  - MENU900 (`components/instrument-catalog.js`): My Samples instruments are grouped by library (a manifest `group`
-    "Library / Category", or a known importer's name suffix: Sunday Keys, GarageBand, Logic; else "My Samples"), then
-    category, as folds (`.ev2-slot-mfold`, `aria-expanded`, → / ←). Folded unless the library has ≤ 12 sounds or
-    holds the current one. Long lists draw 100 rows, then a "Show 100 more" item. "Recent" (≤ 8, localStorage
-    `worship-rig.recentInstruments`) on top when there are more than 60 instruments.
+  - MENU900 (`components/instrument-catalog.js`): My Samples instruments are grouped by library (only a manifest
+    `group` "Library / Category" names one, e.g. "Sunday Keys / Pads"; else "My Samples": Ryan, imports stay under My
+    Samples), then category, as folds (`.ev2-slot-mfold`, `aria-expanded`, → / ←). Folded unless the library has
+    ≤ 12 sounds or holds the current one. Long lists draw 100 rows, then a "Show 100 more" item. "Recent" (≤ 8,
+    localStorage `worship-rig.recentInstruments`) on top when there are more than 60 instruments.
+  - Each My Samples row carries a source tag (`small.ev2-slot-mi-src`): "GarageBand" / "Logic" / "Sunday Keys" from
+    the name's suffix (then left off the name), else the group's library, else the pack's folder
+    (`controller.userSamplePacks()`); built-ins none. The tag is searched; the row's value is unchanged.
+  - Each row is a `div.ev2-slot-mrow`: the item, then a star (`button.ev2-slot-mstar[data-star][aria-pressed]`,
+    tabindex -1, mouse / touch) that toggles `settings.favoriteInstruments` (`store.set`). Starred instruments go
+    first in every group, win search ties, and a "Favorites" group (`.ev2-slot-mfavs`) sits on top, above Recent,
+    when the search is empty.
   - A search row (`input.ev2-slot-msearch`, `data-own-escape`, put in on the first open) above the list: every word
     in the name, library or category; a letter typed on a row goes there; ↓ goes to the first result, Enter picks it
     (with no text: focuses the current row, picks nothing); the first Esc empties it, the next closes the menu. Keys

@@ -15215,21 +15215,20 @@ the real UI in Chromium 141, null audio; Mac mini M-series). Lane notes: `LANE.m
   the phone / iPad remote mounts the v6 chooser).
   - Only `name` and `group` of a `user:` instrument reach the UI (the web engine is frozen and the native core's entry
     must stay the web registry's), so the **library** is the part of the manifest's `group` before `/` or `›`
-    (`"Sunday Keys / Pads"`), else a trailing `(…)` in the name that two instruments share or a group names, else
-    "My Samples"; the **category** is the rest of the group (or the whole group without a separator; none when the
-    engine gave the default "My Samples" → "Other"). Built-in instruments keep their engine groups and order.
-    A user instrument with a plain group ("Pads", a GarageBand import's "Strings") now sits under My Samples › Pads
-    instead of a top-level group of its own.
+    (`"Sunday Keys / Pads"`), else "My Samples" (**Ryan: imports stay under My Samples**: a name suffix never makes a
+    library, see below); the **category** is the rest of the group (or the whole group without a separator; none
+    when the engine gave the default "My Samples", or it repeats the library → "Other"). Built-in instruments keep
+    their engine groups and order. A user instrument with a plain group ("Pads", a GarageBand import's "Strings") now
+    sits under My Samples › Pads instead of a top-level group of its own.
   - Libraries are folded by default (a library of ≤ 12 opens unfolded; the current instrument's library and category
     open). Categories in playing order (piano, keys, organ, pads, strings, choir, leads, synth, arps, plucks, bells,
-    mallets, guitar, bass, drone, fx), unknown ones A–Z, "Other" last; sounds A–Z (numeric). Under its library a
-    sound's `(Library)` suffix is left off.
+    mallets, guitar, bass, drone, fx), unknown ones A–Z, "Other" last; sounds A–Z (numeric), favorites first.
   - Long lists draw 100 rows / tiles (`CHUNK`), then "Show 100 more (n not shown)" (a menu item; in the chooser also
     drawn when scrolled near, IntersectionObserver).
-  - Search over name, library, category and the engine group: every word must match; name prefix first, then a word
-    of the name, then the name, then library / category only. Typing a letter on a row / tile moves it to the box;
-    ↓ goes to the results, Enter picks the best match (menu: picks; chooser: chooses, a second Enter uses it); the
-    first Esc empties the box, the next one closes. Folds: Enter / Space / click, → / ← on a fold.
+  - Search over name, library, category, source tag and the engine group: every word must match; name prefix first,
+    then a word of the name, then the name, then library / category / source only. Typing a letter on a row / tile
+    moves it to the box; ↓ goes to the results, Enter picks the best match (menu: picks; chooser: chooses, a second
+    Enter uses it); the first Esc empties the box, the next one closes. Folds: Enter / Space / click, → / ← on a fold.
   - Recent (newest first, ≤ 8, `localStorage['worship-rig.recentInstruments']`) on top when the list has more than 60
     instruments.
   - Edit menu: a search row above the list (sticky); the chooser on a phone (≤ 560 px): the kinds are one sideways
@@ -15260,11 +15259,53 @@ the real UI in Chromium 141, null audio; Mac mini M-series). Lane notes: `LANE.m
 - **Settings › My Samples says where the sounds are.** The status line read "<n> sample instruments in the instrument
   picker under “My Samples”" whatever the library; it now names the pickers' libraries (`userLibraries`): "900 sample
   instruments in the instrument picker under “Sunday Keys” and “My Samples”" (more than three: the first two and
-  "n more libraries"). The GarageBand import's finish line ("They’re in the instrument picker under …") takes the
-  same words (`mountGarageBandImport({ where })`, default “My Samples”), and the Terminal how-to says two or more
-  imports get a “GarageBand” heading: GarageBand / Logic imports are named "<Name> (GarageBand)", so two of them share
-  a suffix and make a library like Sunday Keys does. Test: integration-menu900 "Settings › My Samples names the
-  libraries…" (fails before: "under “My Samples”"); samples-devhost's one-library texts are unchanged.
+  "n more libraries"). The GarageBand import's finish line, the Terminal how-to and the release note keep “My
+  Samples” (imports stay there). Test: integration-menu900 "Settings › My Samples names the libraries…" (fails
+  before: "under “My Samples”"); samples-devhost's one-library texts are unchanged.
+- **Ryan: imports stay under My Samples** (his final answer to menu900-skeptic N2, replacing "a known importer's
+  suffix shared by two or more makes a library"): GarageBand / Logic imports ("<Name> (GarageBand)") sit under My
+  Samples however many there are; only a manifest `group` "Library / Category" makes a library of its own. A
+  group-less pack, Sunday Keys included, stays under My Samples (its "Sunday Keys" source tag says what it is). Test:
+  instrument-catalog "Ryan (N2): GarageBand / Logic imports stay under My Samples…", integration-menu900 (2
+  GarageBand imports, 3 plain packs and 75 group-less Sunday Keys: one "My Samples" fold of 80; no GarageBand
+  heading).
+- **Source tags** (Ryan: "you should mark on each instrument their source"). Every My Samples row (Edit menu:
+  `small.ev2-slot-mi-src`; v6 chooser, so the phone / iPad remote too: `span.v6e-ch-src`) has a small, quiet tag:
+  "GarageBand" / "Logic" / "Sunday Keys" when the name ends in that "(…)" (`SOURCES`; the suffix is then left off
+  the visible name, so it never shows twice), else the group's library, else the pack's folder name, else none.
+  Built-ins have none. The tag is searched ("garageband" finds every import), the row's value (`user:<id>`) is
+  unchanged, and the tag never shrinks (`flex: none`, at most 40% of the row): the name ellipsizes first. The folder
+  comes from the merged manifest (`instruments[].pack`), new `controller.userSamplePacks()` (a cached
+  `Promise<Map id → pack>`, asked only when `/api/health` says userSamples, dropped on rescan): the Mac only; a
+  phone has no such call (`CONTROLLER_DETECTED` in remote/full/views.js), so there a group-less pack with a plain
+  name has no tag. Tests: instrument-catalog "Ryan (N2)…" and "search…", integration-menu900 "source tags and
+  favorites…".
+- **Favorites** (Ryan: "also put a favorites bar for instruments (favorites tab, then the favorites in front in each
+  category)"). New store field **`settings.favoriteInstruments`**: an array of unique `'type:id'` strings
+  (`/^[a-z][a-z0-9-]*:./`, ≤ 300 characters each, at most `FAVORITE_INSTRUMENTS_MAX` 2000), in starring order; set
+  whole only (`store.set('settings.favoriteInstruments', [...])`; a non-array is refused, bad entries dropped, empty
+  or null = absent), normalised the same by `normalizeSettings` (migrate and import). Not device-local: it is part
+  of the library, so it travels with backups / exports and is mirrored to the phones. An id need not be installed
+  (a starred My Samples sound stays starred on a Mac without it, and is simply not listed).
+  - Edit menu: each row is `div.ev2-slot-mrow` (the menu item, then `button.ev2-slot-mstar[data-star]`,
+    `aria-pressed`, ☆ / ★, tabindex -1: mouse / touch, not in the ↑ / ↓ order); built-ins too. A "Favorites" group
+    (`.ev2-slot-mfavs`) is the very first, above Recent, with the source tags, when the search box is empty.
+  - v6 chooser: each tile is in a `div.v6e-ch-cell` with a star button at its right edge (28 px; 44 px on coarse
+    pointers); a "Favorites" kind (`data-kind="favs"`) is the first row, above Recent; its tiles say where each
+    sound sits. The default kind is never Favorites or Recent. A redraw (a star, the pack folders arriving after the
+    chooser opened, `refresh()`) keeps the focused tile / star / kind and the tiles' scroll.
+  - Starred first in every built-in group, library category and kind (`favoritesFirst`, `userLibraries(…, favs)`);
+    search: a starred match ranks above a non-starred one of the same quality (`searchInstruments(…, favs)`).
+  - **Phones are read-only** (the safer choice): the full remote shows the Mac's favorites (Favorites kind, ★ marks,
+    the same order) but has no star buttons (`ctx.instrumentStars: false`), and remote-host refuses a phone's write
+    to it anyway (`settings.favoriteInstruments` is not in `SETTINGS_WRITABLE`: 'mac-only', even trusted). A phone in
+    a musician's hand mid-service should not change the Mac's library; starring is a set-up job at the Mac.
+  - Tests (each fails before): `test/unit/shell/favorite-instruments.test.mjs` (set / validation, kept by a reload,
+    by migrate and by a backup round trip), instrument-catalog "libraries A–Z…; favorites, A–Z" and "search…",
+    integration-menu900 "source tags and favorites…" (toggle, Favorites on top, starred first, search tie, kept by a
+    reload, the v6 chooser the same), remote-full "MENU900 (Ryan): the phone's chooser shows the Mac's favorites first,
+    read-only". A guard, passing before too (remote-host needed no change): remote-host "MENU900 favorites: the phones
+    get settings.favoriteInstruments…; a phone can't write it".
 - **menu900-skeptic fixes** (`native/docs/reviews/menu900-skeptic.md`, MERGE AFTER FIXES):
   - **S1** Edit menu: with a missing current instrument, the search's ↓ / Enter go to the results group
     (`.ev2-slot-mresults`), not the "(not available)" row drawn above it; that row (`data-missing`) is never Recent.
@@ -15274,13 +15315,11 @@ the real UI in Chromium 141, null audio; Mac mini M-series). Lane notes: `LANE.m
   - **N1** `inst` is sized from what the rest of the snapshot frame leaves of `SNAPSHOT_MAX_BYTES` (4 MB, the native
     `snapshotMax`, UTF-8 bytes; new export) less 4 KB, capped at `INST_MAX_CHARS`: a prefix in engine order (none at
     worst), so the server never refuses the snapshot for the list. Entries are path-scrubbed before they are measured.
-  - **N2 (part)** A name suffix makes a library only when a `group` names it or it is a known importer's
-    (`SUFFIX_LIBRARIES`: Sunday Keys, GarageBand, Logic) shared by two or more; a category equal to its library is
-    none ("GarageBand › GarageBand" → "Other"). Whether GarageBand / Logic imports keep their own heading is Ryan's
-    call (asked).
+  - **N2** Superseded by Ryan's answer above (imports stay under My Samples; only a `group` makes a library). A
+    category equal to its library is none.
   - **N5 / N6** JSDoc moved to its functions; `views/edit/CONTRACT.md` describes the new menu.
   - Tests: `test/phase2/edit-v2/integration-menu900-skeptic.test.mjs` (the reviewer's proofs, 0/3 before), the v6
-    ⌘. check in integration-menu900, remote-host "snapshot inst (menu900-skeptic N1)…", instrument-catalog "N2…".
+    ⌘. check in integration-menu900, remote-host "snapshot inst (menu900-skeptic N1)…".
     N3, N7, N8 are open (LANE.md); N4: the ms budgets are not the regression guards, the row / tile / chunk / heap
     limits are.
 - **Not changed:** nothing decodes My Samples at start: `decodedMB` after launch was 448.6 at 3, 900 and 1500 packs

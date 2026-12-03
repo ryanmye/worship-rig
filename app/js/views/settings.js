@@ -1443,7 +1443,7 @@ export function mountSettings(el, ctx) {
   const userSampleCount = () => userSampleList().length;
   /**
    * MENU900: where the pickers show My Samples instruments, in words: “My Samples”, or the libraries they sit under
-   * (“Sunday Keys” and “My Samples”; components/instrument-catalog.js), A–Z with “My Samples” last.
+   * (only a manifest group names one: “Sunday Keys” and “My Samples”; components/instrument-catalog.js), A–Z.
    */
   const userSamplesWhere = () => {
     const libs = userLibraries(userSampleList()).map((l) => `“${l.name}”`);
@@ -1628,7 +1628,7 @@ export function mountSettings(el, ctx) {
 
   // v11-importer (Mac app only): "Import from GarageBand / Logic…" converts instruments in a worker, then Rescans
   const gbImport = rig && typeof rig.garageBandScan === 'function' && typeof rig.garageBandImport === 'function'
-    ? mountGarageBandImport({ rig, h, btn, rescan: () => rescanSamples(), host: dialog, where: userSamplesWhere })
+    ? mountGarageBandImport({ rig, h, btn, rescan: () => rescanSamples(), host: dialog })
     : null;
   if (gbImport) cleanups.push(() => gbImport.destroy());
   async function renderAbout() {
@@ -1712,9 +1712,7 @@ export function mountSettings(el, ctx) {
           : h('ol.st-howto-steps', {},
             h('li', {}, 'On the Mac, open Terminal in the Worship Rig folder and run ', h('code', { text: 'node tools/import-garageband.mjs --list' }), ' to see what GarageBand has installed.'),
             h('li', {}, 'Import one, e.g. ', h('code', { text: 'node tools/import-garageband.mjs --import "Steinway"' }), '. It is copied into the My Samples folder.'),
-            // MENU900: two or more "(GarageBand)" / "(Logic)" names make a library of their own in the pickers
-            h('li', { text: 'Press Rescan (or restart Worship Rig). It shows up in the instrument picker under '
-              + '“My Samples”, or under “GarageBand” (“Logic”) once there are two or more.' }),
+            h('li', { text: 'Press Rescan (or restart Worship Rig). It shows up under “My Samples” in the instrument picker.' }),
           ),
         h('p.st-hint', { text: 'For your own playing only — Apple’s sounds must not be shared or copied to other people.' }),
         docLink,

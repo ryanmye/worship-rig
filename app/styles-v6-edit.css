@@ -318,6 +318,24 @@
   align-items: flex-start; justify-content: center; gap: 2px; padding: 8px 12px; border-radius: 11px;
   border: 1px solid var(--line-2); background: var(--panel-2); text-align: left; }
 .v6.v6-edit .v6e-ch-tile b { font-weight: 700; font-size: 15px; }
+/* MENU900 (Ryan): a tile sits in a cell with its star (a sibling: a button can't hold a button); the source tag is a
+   quiet pill on its own line, so a long name ellipsizes before the tag does */
+.v6.v6-edit .v6e-ch-cell { position: relative; display: flex; min-width: 0; }
+.v6.v6-edit .v6e-ch-cell > .v6e-ch-tile { flex: 1 1 auto; min-width: 0; padding-right: 32px; }
+.v6.v6-edit .v6e-ch-tile b { max-width: 100%; overflow-wrap: anywhere; }
+.v6.v6-edit .v6e-ch-src { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--muted);
+  background: color-mix(in srgb, var(--text) 8%, transparent); }
+.v6.v6-edit .v6e-ch-star { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; padding: 0;
+  display: grid; place-items: center; border: 0; border-radius: 8px; background: none; color: var(--muted);
+  font-size: 16px; line-height: 1; opacity: .6; }
+.v6.v6-edit button.v6e-ch-star { cursor: pointer; }
+.v6.v6-edit .v6e-ch-star[aria-pressed="true"], .v6.v6-edit span.v6e-ch-star { color: #f5c542; opacity: 1; }
+.v6.v6-edit button.v6e-ch-star:hover { opacity: 1; background: color-mix(in srgb, var(--text) 10%, transparent); }
+@media (pointer: coarse) { /* a finger-sized star (44 px, the touch rule) */
+  .v6.v6-edit .v6e-ch-star { top: 0; right: 0; width: 44px; height: 44px; min-height: 44px; }
+  .v6.v6-edit .v6e-ch-cell > .v6e-ch-tile { padding-right: 44px; }
+}
 .v6.v6-edit .v6e-ch-tile small { color: var(--muted); font-size: 12px; }
 .v6.v6-edit .v6e-ch-tile.sel { border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c);
   background: color-mix(in srgb, var(--c) 16%, var(--panel-2)); }

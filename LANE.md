@@ -74,8 +74,8 @@ measured, no memory growth, on the Mac, iPad and phone widths and the phone remo
   frame leaves of the native `snapshotMax` (`SNAPSHOT_MAX_BYTES` 4 MB, UTF-8 bytes, less 4 KB); past either, the
   entries that fit, in the engine's order, so the snapshot is never refused and the phones always load.
 - **`app/js/views/components/instrument-catalog.js` (new, pure):** where a user instrument sits (library from the
-  group's "Library / Category" or a shared "(Library)" name suffix, else My Samples; category from the group),
-  ordering, search index and ranking, Recent (localStorage).
+  group's "Library / Category", else My Samples; category from the group), its source tag, ordering (favorites
+  first), search index and ranking, Recent (localStorage), `toggleFavorite`.
 - **H-v2 Edit menu (`views/edit/panels/slot.js`, `slot.css`):** search row (sticky), built-ins as before, then each
   library as a fold (folded unless ≤ 12 sounds or holding the current one), categories as folds, 100 rows then
   "Show more", Recent when > 60 instruments; type-to-search, ↓ / Enter, → / ← on folds, Esc clears then closes.
@@ -85,7 +85,8 @@ measured, no memory growth, on the Mac, iPad and phone widths and the phone remo
   search first; phone width: kinds in one sideways row, footer words above the buttons, tiles ellipsize.
 - **Full remote phone layout (`app/remote/full/remote.css`):** the chooser is a sheet between header and tab bar.
 - **Settings › My Samples** names the libraries ("900 sample instruments in the instrument picker under “Sunday
-  Keys” and “My Samples”"), the GarageBand import's finish line too (separate commit).
+  Keys” and “My Samples”"). The GarageBand import's finish line, the Terminal how-to and the release note say “My
+  Samples” again (Ryan, below).
 - **rig-devhost builds again on this SDK** (`<unistd.h>` for `::getpid`, devhost.cpp; separate commit).
 - **Skeptic round (native/docs/reviews/menu900-skeptic.md, MERGE AFTER FIXES), fixed in its own commit:**
   - S1: with a missing current instrument, the search's ↓ / Enter go to the results (`.ev2-slot-mresults`), not the
@@ -93,12 +94,37 @@ measured, no memory growth, on the Mac, iPad and phone widths and the phone remo
   - S2: the search boxes (Edit menu and the v6 chooser) stop key propagation only without ⌘ / Ctrl, so ⌘. panics
     (and ⌘E, ⌘R work) in the Chrome version.
   - S3: Enter in an empty search box picks nothing; it focuses the current row.
-  - N1 above; N2 (part): only a known importer suffix (Sunday Keys, GarageBand, Logic; two or more) or one a group
-    names makes a library, and a category equal to its library is none ("GarageBand › GarageBand" → "Other"); the
-    how-to and the release note name Logic too. N5 (JSDoc), N6 (Edit CONTRACT.md) done.
+  - N1 above; N2: settled by Ryan (next bullet); a category equal to its library is none. N5 (JSDoc), N6 (Edit
+    CONTRACT.md) done.
   - Tests: the reviewer's `integration-menu900-skeptic.test.mjs` (S1–S3, 0/3 before), integration-menu900's v6 ⌘.
-    check (S2 in the chooser), remote-host "snapshot inst (menu900-skeptic N1)…", instrument-catalog "N2…"; each
-    fails on the code before the fix.
+    check (S2 in the chooser), remote-host "snapshot inst (menu900-skeptic N1)…"; each fails on the code before the
+    fix.
+- **Ryan: imports stay under My Samples** (his final N2 answer; it replaces the round-1 "a known importer's suffix
+  shared by two or more makes a library"). GarageBand / Logic imports sit under My Samples however many; only a
+  manifest `group` "Library / Category" makes a library; a group-less pack (Sunday Keys too) stays under My Samples.
+- **Source tags** (Ryan: "you should mark on each instrument their source"): each My Samples row in both pickers
+  (so the phone / iPad remote too) has a quiet tag: "GarageBand" / "Logic" / "Sunday Keys" from the name's "(…)"
+  (then left off the visible name), else the group's library, else the pack's folder (new
+  `controller.userSamplePacks()`, from the merged manifest's `pack`), else none; built-ins none. Searchable; the
+  stored value is unchanged; the name ellipsizes before the tag. The folder fallback is the Mac's only: the phone has
+  no `userSamplePacks`, so a group-less pack with a plain name shows no tag there.
+- **Favorites** (Ryan: "also put a favorites bar for instruments (favorites tab, then the favorites in front in each
+  category)"): a star on every row / tile (built-ins too; mouse / touch), a "Favorites" group / kind on top (above
+  Recent), starred first in every group, library category and kind, and a starred search match ranks above an
+  equal non-starred one. Stored as **`settings.favoriteInstruments`** (`store.set`, validated in store.js:
+  unique `'type:id'` strings, ≤ 2000, set whole; kept by migrate, reloads and backups; not device-local, not
+  localStorage).
+  - **Phones: read-only** (the safer of the two): the full remote shows the Mac's favorites (the Favorites kind, ★
+    marks, the same order, mirrored in the snapshot) with no star buttons (`ctx.instrumentStars: false`), and
+    remote-host refuses a phone's write anyway (`settings.favoriteInstruments` is not in `SETTINGS_WRITABLE`:
+    'mac-only', trusted or not). A phone mid-service should not reorder the Mac's library; starring is set-up work
+    at the Mac. Making it trusted-writable later is one allowlist entry plus `instrumentStars`.
+  - Tests (each fails on the code before): `test/unit/shell/favorite-instruments.test.mjs`, instrument-catalog
+    (rewritten for Ryan's rules, tags, favorites order, toggle, search ties), integration-menu900 "source tags and
+    favorites…" (Edit menu and v6 chooser: tags, toggle, Favorites first, starred first, search tie, kept by a reload),
+    remote-full "MENU900 (Ryan): the phone's chooser shows the Mac's favorites first, read-only". remote-host "MENU900
+    favorites…" is a guard (the snapshot carries them, a trusted phone's write is 'mac-only'); it passes before too, as
+    remote-host needed no change.
 - The Edit menu's search row goes in on the first open (an unopened Edit keeps its DOM: ui-v6-edit purity).
   Test edits: the ui-v6 / ui-v6-edit purity request lists allow `instrument-catalog.js`; u5b's "pad" search accepts
   "Strings" (Pads kind) after the sounds named "pad".
@@ -120,11 +146,31 @@ Set the manifest's **`group` to `"Sunday Keys / <Category>"`** on every instrume
 word: `Piano`, `Keys`, `Organ`, `Pads`, `Strings`, `Leads`, `Arps`, `Guitar`, `Bass` (any other word works and sorts
 A–Z after these; `Choir`, `Synth`, `Plucks`, `Bells`, `Mallets`, `Drones`, `FX` also have a place in the order).
 Keep `category` as today (the engine's own use: piano undamped range, maxSec defaults) and keep the
-"<Name> (Sunday Keys)" names: under the "Sunday Keys" heading the suffix is left off, elsewhere (slot titles,
-search results' "Use …") the full name stays. Without a `group`, an instrument still lands in "Sunday Keys" (the
-shared name suffix) but in its "Other" category. Note `verify-output.mjs` already allows `group`.
+"<Name> (Sunday Keys)" names: in the pickers the suffix is shown as the "Sunday Keys" source tag instead, elsewhere
+(slot titles, the "Use …" button) the full name stays. **The `group` is required for the Sunday Keys heading**
+(Ryan: a name suffix never makes a library): without it an instrument sits under My Samples, tagged "Sunday Keys".
+Note `verify-output.mjs` already allows `group`.
 
 ## Gates
+
+**Round 2** (Ryan's answers: imports under My Samples, source tags, favorites; on ab376e60 after the skeptic fixes),
+ports free and fixtures clean first, nothing left running:
+
+- Unit (`RIG_HOSTKIT_CLI` / `RIG_DEVHOST` from the rel build): 1214 pass, 16 skipped, 2 fail as on the base (ffmpeg
+  missing; the exs importer's 1.x parity). Remote unit 202/202.
+- edit-v2 16/16 files (integration-menu900 with the new "source tags and favorites…", -skeptic 3/3).
+- ui-v6-edit 51/51. It caught a regression in this round first: the pack folders arriving after the v6 chooser
+  opened redrew it and dropped the focus ("Perform's Change opens the chooser" focus check); the chooser's redraw now
+  keeps the focused tile / star / kind (integration-menu900 checks it with 900 packs; fails without the restore).
+- remote-full 50/50. Its new favorites test caught the phone's star buttons: the v6 panel ctx carries the app ctx as
+  `app`, so instrument.js reads `(ctx.app || ctx).instrumentStars`.
+- ui-v6 97/98 (U7c, as on the base). settings 132/134 (TOUCH3 [v6] ×2, as on the base; the importer's finish-line
+  test "under “My Samples”" passes).
+- Failing first: integration-menu900 4/4 tests fail on b2f9a004's pickers / catalog / store; remote-full's favorites
+  test fails on b2f9a004's pickers (49/50); favorite-instruments and instrument-catalog fail on the old store /
+  catalog. Core untouched this round (no native files changed), so the core gates were not rerun.
+
+**Round 1:**
 
 After the rebase onto 4d629c5e (CONVFIX), on all three commits; all on this Mac mini (52 GB free), one at a time,
 fixtures checked and ports 8437 / 8438 free first, nothing left running.
@@ -166,9 +212,10 @@ fixtures checked and ports 8437 / 8438 free first, nothing left running.
 - Skeptic N8 (open, intended): with a picker open, letters go to its search, so QWERTY notes no longer play the
   current sound from a focused row or tile.
 - The legacy Perform has no picker (its Change goes to Edit); not touched.
-- Skeptic N2, waiting on Ryan (the orchestrator asked him): GarageBand / Logic imports are named "<Name>
-  (GarageBand)" / "(Logic)", so two or more make a "GarageBand" / "Logic" library in the pickers. Kept as is until he
-  says whether they go back under My Samples (`SUFFIX_LIBRARIES` in instrument-catalog.js is the one place).
+- Favorites are a flat list in starring order in the Favorites group / kind (no reordering by drag). A starred
+  sound that is not installed (another Mac's My Samples) stays in the list but is not shown.
+- The Edit menu's star is not reachable by keyboard (tabindex -1, outside the menu's ↑ / ↓ order; Ryan asked for
+  mouse / touch); a keyboard shortcut to star the focused row would be the follow-up.
 
 ## Unverified
 

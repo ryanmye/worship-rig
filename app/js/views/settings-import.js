@@ -60,17 +60,14 @@ function progressText(it) {
 }
 
 /**
- * @param {{ rig: object, h: Function, btn: Function, rescan: () => Promise<any>, host: HTMLElement,
- *   where?: () => string }} d
+ * @param {{ rig: object, h: Function, btn: Function, rescan: () => Promise<any>, host: HTMLElement }} d
  *   settings.js helpers; `rescan` is Settings' Rescan (controller.rescanUserSamples); `host` = the settings dialog
- *   element the panel overlays; `where` = where the pickers show My Samples instruments, quoted (“My Samples”)
+ *   element the panel overlays
  * @returns {{ button: HTMLElement, line: HTMLElement, open: () => void, close: () => void, readonly isOpen: boolean,
  *   destroy: () => void }}
  */
 export function mountGarageBandImport(d) {
   const { rig, h, btn, rescan, host } = d;
-  /** MENU900: where the pickers show them (settings.js: “My Samples”, or the libraries, e.g. “GarageBand”) */
-  const where = typeof d.where === 'function' ? d.where : () => '“My Samples”';
   const cleanups = [];
   let isOpen = false;
   let view = 'idle'; // idle | scanning | list | empty | error | importing | finished
@@ -350,7 +347,7 @@ export function mountGarageBandImport(d) {
     if (view === 'finished' && job && job.imported) {
       kids.push(h('p.st-hint', { 'data-testid': 'gb-rescan-state', text: rescanState === 'running'
         ? 'Adding them to the instrument picker…'
-        : `They’re in the instrument picker under ${where()}.` }));
+        : 'They’re in the instrument picker under “My Samples”.' }));
     }
     const list = h('div.st-gb-list.st-gb-progress', { 'data-testid': 'gb-progress' });
     for (const it of (job && job.items) || []) {

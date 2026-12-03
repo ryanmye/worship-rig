@@ -206,8 +206,9 @@ your own My Samples instruments plays them too. *(Not yet tried with real packs 
 Sample packs you made with Worship Rig 1.x (**Import from GarageBand / Logic…**) or the command line play in the 2.0
 app as they are, with no import: they are read from the same folder, `~/Music/Worship Rig/Samples` on the Mac and
 **Files › On My iPad › Worship Rig › Samples** on the iPad, and show up under **My Samples** in the instrument picker
-(two or more GarageBand or Logic imports get a **GarageBand** / **Logic** heading of their own, and a pack whose
-manifest `group` reads "Library / Category" goes under that library, folded until you open it or search).
+(a pack whose manifest `group` reads "Library / Category", e.g. "Sunday Keys / Pads", goes under that library
+instead, folded until you open it or search). Each of your instruments shows where it came from in a small tag
+(**GarageBand**, **Logic**, **Sunday Keys** or the pack's folder name), and you can search by it.
 Add or remove a pack, then press **Settings › Sounds & Samples › Rescan**: the picker changes at once, with no
 restart. **Open folder** shows the folder in Finder (on the iPad, in Files), and the folder gets a short README the
 first time. The sample files never leave your computer and are never copied into the app. *(Not yet tried with

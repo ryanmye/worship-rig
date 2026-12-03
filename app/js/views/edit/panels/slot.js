@@ -45,7 +45,7 @@ import { say } from '../../components/voice.js'; // v11-polish: the strip foot's
 import { layerInput, layerFixed } from '../layer-input.js'; // KBD (D42): Played from; TOUCH2: Fixed value
 import {
   libraryPlaces, userLibraries, searchIndex, searchInstruments, recentInstruments, noteRecentInstrument, SMALL_LIBRARY,
-  BIG_LIST, CHUNK,
+  BIG_LIST, CHUNK, favoritesFirst, toggleFavorite,
 } from '../../components/instrument-catalog.js'; // MENU900
 
 /** "Flat" / "Shaped · 3 bands": eq-math says "Custom · …", a word Edit keeps off screen (polish-2B, ux-round2 #5). */
@@ -233,6 +233,19 @@ function mountSlot(el, ctx, opts) {
       return (!HIDDEN_IN_PICKER.has(v) && !it.hidden) || v === cur;
     });
   };
+  // MENU900 (Ryan): the starred instruments (settings.favoriteInstruments: in the library, so in backups and on the
+  // phones) and the pack folders the source tags fall back to (controller.userSamplePacks, read once per rescan)
+  const favList = () => ctx.store.get().settings?.favoriteInstruments || [];
+  let packMap = null;
+  function loadPacks() {
+    const c = ctx.controller;
+    if (!c || typeof c.userSamplePacks !== 'function') return;
+    Promise.resolve(c.userSamplePacks()).then((m) => {
+      if (!(m instanceof Map) || !m.size || m === packMap) return; // nothing new to tag
+      packMap = m;
+      if (menuOpen) buildMenu();
+    }).catch(() => {});
+  }
   /** Fold state for a fresh open: the current instrument's library and category open, small libraries open. */
   function resetMenuState() {
     const list = pickerList();
@@ -259,15 +272,28 @@ function mountSlot(el, ctx, opts) {
     const slot = curSlot();
     const cur = slot ? refKey(slot.instrument) : '';
     const list = pickerList();
-    const places = libraryPlaces(list);
+    const places = libraryPlaces(list, packMap);
+    const favs = new Set(favList());
     const nodes = [];
-    const item = (value, text, checked, title, sub) => h('button.ev2-slot-mi', {
+    const item = (value, text, checked, title, sub, src) => h('button.ev2-slot-mi', {
       type: 'button', role: 'menuitemradio', 'aria-checked': String(checked), tabindex: '-1', title,
       dataset: { value },
     }, h('i.ev2-slot-mi-check', { 'aria-hidden': 'true' }), h('span', { text }),
+    src ? h('small.ev2-slot-mi-src', { text: src }) : null, // MENU900 (Ryan): the source, quiet; the name ellipsizes
     sub ? h('small.ev2-slot-mi-where', { text: sub }) : null);
-    const itemOf = (it, short, sub) => item(refKey(it.ref), short || it.name, refKey(it.ref) === cur,
-      it.license ? `${it.name} — ${it.license}` : it.name, sub);
+    // a row: the item, then its star (mouse / touch; not a menu item, so ↑ / ↓ pass it)
+    const itemOf = (it, sub) => {
+      const v = refKey(it.ref);
+      const p = places.get(v);
+      const b = item(v, (p && p.short) || it.name, v === cur, it.license ? `${it.name} — ${it.license}` : it.name, sub,
+        p && p.source);
+      const on = favs.has(v);
+      return h('div.ev2-slot-mrow', {}, b, h('button.ev2-slot-mstar', {
+        type: 'button', tabindex: '-1', 'aria-pressed': String(on), dataset: { star: v },
+        'aria-label': `${on ? 'Unstar' : 'Star'} ${it.name}`, title: on ? 'Remove from Favorites' : 'Add to Favorites',
+        text: on ? '★' : '☆',
+      }));
+    };
     // a long list: the first rows, then "Show more" (a menu item, so the keyboard reaches it)
     const chunked = (key, items, mk) => {
       const n = Math.max(CHUNK, ms.more.get(key) || 0);
@@ -290,12 +316,18 @@ function mountSlot(el, ctx, opts) {
       nodes.push(h('div.ev2-slot-mg', { role: 'group', 'aria-label': 'This song' }, missing));
     }
     if (ms.q.trim()) {
-      const hits = searchInstruments(searchIndex(list, places), ms.q);
+      const hits = searchInstruments(searchIndex(list, places), ms.q, favs);
       nodes.push(h('div.ev2-slot-mg.ev2-slot-mresults', { role: 'group', 'aria-label': 'Search results' },
         h('div.ev2-slot-mg-head', { 'aria-hidden': 'true',
           text: hits.length ? `${hits.length} ${hits.length === 1 ? 'sound' : 'sounds'}` : 'No sound has that name' }),
-        ...chunked('\u0002search', hits, (e) => itemOf(e.it, places.get(e.key)?.short, e.where))));
+        ...chunked('\u0002search', hits, (e) => itemOf(e.it, e.where))));
     } else {
+      // MENU900 (Ryan: "a favorites bar"): every starred instrument, on top
+      const starred = favList().map((v) => list.find((it) => refKey(it.ref) === v)).filter(Boolean);
+      if (starred.length) {
+        nodes.push(h('div.ev2-slot-mg.ev2-slot-mfavs', { role: 'group', 'aria-label': 'Favorites' },
+          h('div.ev2-slot-mg-head', { 'aria-hidden': 'true', text: 'Favorites' }), ...starred.map((it) => itemOf(it))));
+      }
       if (list.length > BIG_LIST) {
         const recent = recentInstruments().map((v) => list.find((it) => refKey(it.ref) === v)).filter(Boolean);
         if (recent.length) {
@@ -305,22 +337,22 @@ function mountSlot(el, ctx, opts) {
       }
       const builtIn = list.filter((it) => !places.has(refKey(it.ref)));
       for (const g of groupOrder(builtIn)) {
-        const items = builtIn.filter((it) => groupOf(it) === g).map((it) => itemOf(it));
+        const items = favoritesFirst(builtIn.filter((it) => groupOf(it) === g), favs).map((it) => itemOf(it));
         nodes.push(h('div.ev2-slot-mg', { role: 'group', 'aria-label': g },
           h('div.ev2-slot-mg-head', { 'aria-hidden': 'true', text: g }), ...items));
       }
-      for (const lib of userLibraries(list, places)) {
+      for (const lib of userLibraries(list, places, favs)) {
         const open = ms.libs.has(lib.name);
         const kids = [];
         if (open && lib.categories.length === 1) {
           kids.push(...chunked(`${lib.name}\u0001${lib.categories[0].name}`, lib.categories[0].items,
-            (it) => itemOf(it, places.get(refKey(it.ref)).short)));
+            (it) => itemOf(it)));
         } else if (open) {
           for (const c of lib.categories) {
             const key = `${lib.name}\u0001${c.name}`;
             const copen = ms.cats.has(key);
             kids.push(fold(key, c.name, c.items.length, copen, 2));
-            if (copen) kids.push(...chunked(key, c.items, (it) => itemOf(it, places.get(refKey(it.ref)).short)));
+            if (copen) kids.push(...chunked(key, c.items, (it) => itemOf(it)));
           }
         }
         nodes.push(h('div.ev2-slot-mg.ev2-slot-mlib', { role: 'group', 'aria-label': lib.name },
@@ -342,9 +374,12 @@ function mountSlot(el, ctx, opts) {
     const a = document.activeElement;
     const had = a && menuList.contains(a)
       ? { value: a.dataset.value, action: a.dataset.action, fold: a.dataset.fold, more: a.dataset.more,
-        at: menuItems().indexOf(a) } : null;
+        star: a.dataset.star, at: menuItems().indexOf(a) } : null;
     menuList.replaceChildren(...nodes);
-    if (had) {
+    const star = had && had.star !== undefined
+      ? [...menuList.querySelectorAll('.ev2-slot-mstar')].find((x) => x.dataset.star === had.star) : null;
+    if (star) star.focus();
+    else if (had) {
       const items = [...menuList.querySelectorAll('.ev2-slot-mi')];
       // "Show more" gave way to the rows it drew: the first of them (same place in the list) takes the focus
       const next = had.more !== undefined ? menuItems()[had.at]
@@ -359,6 +394,7 @@ function mountSlot(el, ctx, opts) {
     disarm();
     if (!menuOpen) {
       if (!menuList.isConnected) menuEl.append(searchRow, menuList);
+      loadPacks();
       resetMenuState();
       buildMenu();
       menuEl.hidden = false;
@@ -462,6 +498,13 @@ function mountSlot(el, ctx, opts) {
     items[n].focus();
   });
   menuEl.addEventListener('click', (e) => {
+    const st = e.target.closest && e.target.closest('.ev2-slot-mstar');
+    if (st && menuEl.contains(st)) { // MENU900: star / unstar (a library write: settings.favoriteInstruments)
+      ctx.store.set('settings.favoriteInstruments', toggleFavorite(favList(), st.dataset.star));
+      st.focus();
+      buildMenu();
+      return;
+    }
     const b = e.target.closest && e.target.closest('.ev2-slot-mi');
     if (!b || !menuEl.contains(b)) return;
     const keyboard = e.detail === 0;

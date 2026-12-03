@@ -53,6 +53,18 @@
 .ev2 .ev2-slot-mlib .ev2-slot-mi:not(.ev2-slot-mfold) { padding-left: 22px; }
 .ev2 .ev2-slot-mi-caret { width: 8px; flex: none; font-style: normal; font-size: 10px; color: var(--muted, #a3acb8); }
 .ev2 .ev2-slot-mmore { color: var(--muted, #a3acb8); font-weight: 600; }
+/* MENU900 (Ryan): a row is the item plus its star; the source tag is quiet and never shrinks (the name ellipsizes) */
+.ev2 .ev2-slot-mrow { display: flex; align-items: center; min-width: 0; }
+.ev2 .ev2-slot-mrow > .ev2-slot-mi { flex: 1 1 auto; min-width: 0; }
+.ev2 .ev2-slot-mi-src { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 1px 6px; border-radius: 999px; font-size: 10.5px; font-weight: 600; color: var(--muted, #a3acb8);
+  background: color-mix(in srgb, currentColor 8%, transparent); }
+.ev2 .ev2-slot-mstar { flex: none; width: 30px; min-height: 30px; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: var(--muted, #a3acb8); font-size: 15px; line-height: 1; cursor: pointer;
+  opacity: .55; }
+.ev2 .ev2-slot-mstar[aria-pressed="true"] { color: #f5c542; opacity: 1; }
+.ev2 .ev2-slot-mstar:hover, .ev2 .ev2-slot-mstar:focus-visible { opacity: 1; background: #2d333d; outline: none; }
+.ev2 .ev2-slot-mlib .ev2-slot-mrow > .ev2-slot-mi:not(.ev2-slot-mfold) { padding-left: 22px; }
 
 /* ---------------------------------------------------------------- inline confirm (Remove this sound…) */
 .ev2 .ev2-slot-confirm {

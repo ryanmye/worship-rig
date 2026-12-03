@@ -34,7 +34,7 @@ export const ENGINE_DETECTED = Object.freeze(['getEqResponse', 'getSlotPlayRange
   'slotAnalysers', 'reloadManifests', 'analyserL', 'analyserR', 'ctx', 'slotLevel', '_fade', 'setParam']);
 /** Controller members views feature-detect (`typeof controller.x === 'function'`): absent here, by design. */
 export const CONTROLLER_DETECTED = Object.freeze(['resumeAudio', 'eqAudition', 'getEqResponse', 'getSlotPlayRange',
-  'slotAnalysers', 'auditionNote']);
+  'slotAnalysers', 'auditionNote', 'userSamplePacks']); // MENU900: the source tags' pack folders (Mac only)
 
 /**
  * Link one stylesheet from the build's root under `attr` (once) and wait for it.
@@ -179,6 +179,9 @@ export async function mountViews(els, o) {
     // remote-views-skeptic S7, Ryan 2026-11-29: no CSV song lists from a remote until a batch import exists
     // (views/chart/import.js chartReview reads it); a chart file or pasted chart imports as before
     songListImport: false,
+    // MENU900: the instrument chooser shows the Mac's favorites (settings.favoriteInstruments, mirrored) but a phone
+    // does not star or unstar: the library's favorites change on the Mac only (the safer choice; LANE.md)
+    instrumentStars: false,
     // D52: the Charts & notes level writes the chart only: the importer's offers to copy tempo / key / time
     // signature to the song are for full access (views/chart/import.js chartReview reads it at each review)
     get chartOffers() {

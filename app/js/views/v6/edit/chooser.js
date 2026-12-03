@@ -11,7 +11,7 @@ import { h, setText } from '../../edit/lib.js';
 import { groupOf, groupOrder } from '../../edit/panels/slot.js';
 import {
   libraryPlaces, userLibraries, searchIndex, searchInstruments, recentInstruments, noteRecentInstrument, BIG_LIST,
-  CHUNK,
+  CHUNK, favoritesFirst,
 } from '../../components/instrument-catalog.js'; // MENU900
 
 /** The engine's group → the chooser's words (mockup cats). Unknown groups keep their own name. */
@@ -63,6 +63,10 @@ export function chooserKinds(list) {
  * @param {(() => void)|null} [o.onRemove]  "Remove this sound…" (filled places)
  * @param {(reason:string) => void} [o.onClose]  'use' | 'cancel' | 'escape' | 'remove' | 'api'
  * @param {(open:boolean) => void} [o.markDialog]
+ * @param {() => string[]} [o.favorites]  MENU900: the starred 'type:id's (settings.favoriteInstruments)
+ * @param {((value:string) => void)|null} [o.onFavorite]  star / unstar one; null: the stars only show (a phone)
+ * @param {() => (Map<string,string>|Promise<Map<string,string>>|null)} [o.packs]  user instrument id → pack folder
+ *   (controller.userSamplePacks: the source tag's last resort)
  * @returns {{el:HTMLElement, close(reason?:string):boolean, clearSearch():boolean, refresh():void, _debug:object}}
  */
 export function openChooser(o) {
@@ -121,6 +125,30 @@ export function openChooser(o) {
   // it when unfolded; a library of one category is a kind itself). A kind's key: the built-in label, 'recent',
   // 'lib\u0001<L>' (one category) or 'cat\u0001<L>\u0001<C>'. Tiles are drawn CHUNK at a time.
   const openLibs = new Set();
+  const favList = () => (typeof o.favorites === 'function' ? o.favorites() || [] : []);
+  let packMap = null;
+  Promise.resolve(typeof o.packs === 'function' ? o.packs() : null).then((m) => {
+    if (!(m instanceof Map) || !m.size || !open) return; // nothing new to tag: leave the chooser as it is
+    packMap = m;
+    rebuild();
+  }).catch(() => {});
+  /** Rebuild the model and redraw, keeping the focused tile / star / kind and the tiles' scroll (a star, the packs). */
+  function rebuild() {
+    const a = document.activeElement;
+    const had = a instanceof HTMLElement && dlg.contains(a) && a !== search
+      ? { star: a.dataset.star, value: a.dataset.value, kind: a.dataset.kind, lib: a.dataset.lib } : null;
+    const at = tiles.scrollTop;
+    model = null;
+    render();
+    tiles.scrollTop = at;
+    if (!had) return;
+    const sel = had.star !== undefined ? `[data-star="${CSS.escape(had.star)}"]`
+      : had.value !== undefined ? `.v6e-ch-tile[data-value="${CSS.escape(had.value)}"]`
+        : had.kind !== undefined ? `[data-kind="${CSS.escape(had.kind)}"]`
+          : had.lib !== undefined ? `[data-lib="${CSS.escape(had.lib)}"]` : null;
+    const n = sel && dlg.querySelector(sel);
+    if (n instanceof HTMLElement) n.focus({ preventScroll: true });
+  }
   /** @type {{all:object[], places:Map, index:object[], where:Map, kinds:Map, rows:object[], libOf:Map}|null} */
   let model = null;
   let tilesFor = []; // what the tiles show now: [{it, where?}] (where: the search / Recent line under the name)
@@ -129,11 +157,18 @@ export function openChooser(o) {
   let first = true;
   function buildModel() {
     const all = list();
-    const places = libraryPlaces(all);
+    const places = libraryPlaces(all, packMap);
+    const favs = new Set(favList());
     const builtIn = all.filter((it) => !places.has(refKey(it.ref)));
     const kinds = new Map();
     const rows = [];
     const libOf = new Map();
+    // MENU900 (Ryan: "a favorites bar"): every starred instrument, the first kind
+    const starred = favList().map((v) => all.find((it) => refKey(it.ref) === v)).filter(Boolean);
+    if (starred.length) {
+      kinds.set('favs', { label: 'Favorites', items: starred });
+      rows.push({ key: 'favs' });
+    }
     const recent = all.length > BIG_LIST
       ? recentInstruments().map((v) => all.find((it) => refKey(it.ref) === v)).filter(Boolean) : [];
     if (recent.length) {
@@ -141,10 +176,10 @@ export function openChooser(o) {
       rows.push({ key: 'recent' });
     }
     for (const k of chooserKinds(builtIn)) {
-      kinds.set(k.label, k);
+      kinds.set(k.label, { ...k, items: favoritesFirst(k.items, favs) });
       rows.push({ key: k.label });
     }
-    for (const lib of userLibraries(all, places)) {
+    for (const lib of userLibraries(all, places, favs)) {
       const keys = lib.categories.map((c) => (lib.categories.length === 1 ? `lib\u0001${lib.name}`
         : `cat\u0001${lib.name}\u0001${c.name}`));
       lib.categories.forEach((c, j) => {
@@ -155,19 +190,21 @@ export function openChooser(o) {
       rows.push(lib.categories.length === 1 ? { key: keys[0] } : { lib: lib.name, count: lib.count, cats: keys });
     }
     const index = searchIndex(all, places, kindOf);
-    model = { all, places, index, where: new Map(index.map((e) => [e.key, e.where])), kinds, rows, libOf };
+    model = { all, places, favs, index, where: new Map(index.map((e) => [e.key, e.where])), kinds, rows, libOf };
   }
   const shortOf = (it) => model.places.get(refKey(it.ref))?.short || it.name;
 
   function tileOf({ it, where }) {
     const v = refKey(it.ref);
     const isCur = v === cur;
+    const src = model.places.get(v)?.source; // MENU900 (Ryan): the source, quiet, on its own (the name ellipsizes)
     const b = h('button.v6e-ch-tile', {
       type: 'button', 'aria-pressed': String(v === selected), class: `${v === selected ? 'sel' : ''}${isCur
         ? ' cur' : ''}`, dataset: { value: v }, title: it.license ? `${it.name} — ${it.license}` : it.name,
     }, h('b', { text: shortOf(it) }),
     h('small', { text: where ? `${TYPE_WORDS[it.ref.type] || it.ref.type} · ${where}`
       : TYPE_WORDS[it.ref.type] || it.ref.type }),
+    src ? h('span.v6e-ch-src', { text: src }) : null,
     isCur ? h('em.v6e-ch-now', { text: 'playing now' }) : null);
     b.addEventListener('click', () => {
       selected = v;
@@ -175,7 +212,20 @@ export function openChooser(o) {
       tiles.querySelector(`[data-value="${CSS.escape(v)}"]`)?.focus();
     });
     b.addEventListener('dblclick', () => doUse());
-    return b;
+    // the star: a toggle beside the tile (mouse / touch), or only a mark where stars are read-only (a phone)
+    const on = model.favs.has(v);
+    let star = null;
+    if (o.onFavorite) {
+      star = h('button.v6e-ch-star', { type: 'button', tabindex: '-1', 'aria-pressed': String(on),
+        'aria-label': `${on ? 'Unstar' : 'Star'} ${it.name}`, title: on ? 'Remove from Favorites' : 'Add to Favorites',
+        dataset: { star: v }, text: on ? '★' : '☆' });
+      star.addEventListener('click', (e) => {
+        e.stopPropagation();
+        o.onFavorite(v);
+        rebuild();
+      });
+    } else if (on) star = h('span.v6e-ch-star', { 'aria-label': 'Favorite', text: '★' });
+    return h('div.v6e-ch-cell', {}, b, star);
   }
   /** Draw the next CHUNK tiles (the "Show more" tile, or scrolling near it). */
   function drawMore() {
@@ -249,21 +299,26 @@ export function openChooser(o) {
     if (!kind || !kinds.has(kind)) {
       kind = null;
       for (const [key, v] of kinds) {
-        if (!kind && cur && key !== 'recent' && v.items.some((it) => refKey(it.ref) === cur)) kind = key;
+        if (!kind && cur && key !== 'recent' && key !== 'favs' && v.items.some((it) => refKey(it.ref) === cur)) {
+          kind = key;
+        }
       }
-      kind = kind || rows.find((r) => r.key && r.key !== 'recent')?.key || rows.find((r) => r.cats)?.cats[0] || null;
+      kind = kind || rows.find((r) => r.key && r.key !== 'recent' && r.key !== 'favs')?.key
+        || rows.find((r) => r.cats)?.cats[0] || null;
     }
     if (first && kind && model.libOf.has(kind)) openLibs.add(model.libOf.get(kind)); // the current sound's library
     first = false;
     const q = query.trim();
-    const hits = q ? searchInstruments(model.index, q) : null;
+    const hits = q ? searchInstruments(model.index, q, model.favs) : null;
     const hitKeys = hits ? new Set(hits.map((e) => e.key)) : null;
     const countIn = (items) => (hitKeys ? items.filter((it) => hitKeys.has(refKey(it.ref))).length : items.length);
     const out = [];
     for (const r of rows) {
       if (r.key) {
         const k = kinds.get(r.key);
-        if (r.key !== 'recent' || !q) out.push(kindButton(r.key, k.label, countIn(k.items), false, q));
+        if ((r.key !== 'recent' && r.key !== 'favs') || !q) {
+          out.push(kindButton(r.key, k.label, countIn(k.items), false, q));
+        }
         continue;
       }
       const unfolded = openLibs.has(r.lib);
@@ -284,7 +339,8 @@ export function openChooser(o) {
 
     const k = kind ? kinds.get(kind) : null;
     tilesFor = hits ? hits.map((e) => ({ it: e.it, where: e.where }))
-      : (k?.items || []).map((it) => ({ it, where: kind === 'recent' ? model.where.get(refKey(it.ref)) : '' }));
+      : (k?.items || []).map((it) => ({ it, where: kind === 'recent' || kind === 'favs'
+        ? model.where.get(refKey(it.ref)) : '' }));
     tiles.setAttribute('aria-label', q ? `Sounds matching “${q}”`
       : k?.lib ? [k.lib, k.cat].filter((x) => x && x !== 'Other' && x !== k.lib).join(' · ') : k?.label || 'Sounds');
     io?.disconnect();
@@ -456,9 +512,7 @@ export function openChooser(o) {
     },
     /** The instrument list changed (the engine started, a My Samples rescan). */
     refresh: () => {
-      if (!open) return;
-      model = null;
-      render();
+      if (open) rebuild();
     },
     _debug: { selected: () => selected, kind: () => kind },
   };

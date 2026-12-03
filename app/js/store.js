@@ -1303,6 +1303,28 @@ const SETTINGS_VALIDATORS = {
   menuBarMode: (v) => bool(v, INVALID),
 };
 
+/** MENU900: the most starred instruments kept (a sane bound; Ryan's library is ~900 plus the built-ins). */
+export const FAVORITE_INSTRUMENTS_MAX = 2000;
+/**
+ * MENU900: settings.favoriteInstruments as stored: unique 'type:id' strings (≤ 300 characters each, at most
+ * FAVORITE_INSTRUMENTS_MAX, first kept), in the given order. An id need not be installed: a starred My Samples sound
+ * stays starred on a Mac that lacks it.
+ * @param {*} v
+ * @returns {string[]|null} null when `v` is not an array
+ */
+export function normalizeFavoriteInstruments(v) {
+  if (!Array.isArray(v)) return null;
+  const out = [];
+  const seen = new Set();
+  for (const x of v) {
+    if (typeof x !== 'string' || x.length > 300 || !/^[a-z][a-z0-9-]*:./.test(x) || seen.has(x)) continue;
+    seen.add(x);
+    out.push(x);
+    if (out.length >= FAVORITE_INSTRUMENTS_MAX) break;
+  }
+  return out;
+}
+
 function normalizeSettings(raw, songs, setlists) {
   const src = isObj(raw) ? raw : {};
   const out = { ...DEFAULT_SETTINGS };
@@ -1362,6 +1384,12 @@ function normalizeSettings(raw, songs, setlists) {
     const n = normalizeOutputNames(out.outputNames);
     if (n && Object.keys(n).length) out.outputNames = n;
     else delete out.outputNames;
+  }
+  // MENU900 (Ryan: a favorites bar): settings.favoriteInstruments, 'type:id' strings; normalised, empty = absent
+  if (hasOwn(out, 'favoriteInstruments')) {
+    const f = normalizeFavoriteInstruments(out.favoriteInstruments);
+    if (f && f.length) out.favoriteInstruments = f;
+    else delete out.favoriteInstruments;
   }
   // C-SHIP (D33): settings.chartView is false (off) or absent (on). The hidden 2.0 builds stored `true` for on: it
   // folds to absent (still on), and anything else is dropped (on)
@@ -2608,7 +2636,7 @@ export function createStore(opts = {}) {
         const whole = k === 'theme' || k === 'audioSleepSec' || k === 'hotkeys' || k === 'updateCheck'
           || k === 'keyboards' || k === 'click' || k === 'midiClockOut' || k === 'dynamicRange'
           || k === 'droneFreeze' || k === 'chartView' || k === 'uiV6' || k === 'escPanics' || k === 'cvd'
-          || k === 'outputNames'
+          || k === 'outputNames' || k === 'favoriteInstruments'
           || k === 'programChangeChannel' || k === 'touchCurves'
           || k === 'programChangeAction' || hasOwn(SOUND_2_CHOICES, k);
         return hasOwn(SETTINGS_VALIDATORS, k) || whole ? null : { segs, value: clone(value) };
@@ -2639,6 +2667,13 @@ export function createStore(opts = {}) {
         return v === null ? null : { segs, value: v };
       }
       if (k === 'updateCheck') return typeof value === 'boolean' ? { segs, value } : null;
+      // MENU900: the starred instruments, set whole ('type:id' strings; bad entries dropped); empty = absent
+      if (k === 'favoriteInstruments') {
+        if (value === null || value === undefined) return { segs, value: undefined };
+        const f = normalizeFavoriteInstruments(value);
+        if (!f) return null;
+        return { segs, value: f.length ? f : undefined };
+      }
       // C-SHIP (D33): chord charts are on unless switched off: false = off; true / null = absent (on)
       if (k === 'chartView') {
         if (value === null || value === undefined || value === true) return { segs, value: undefined };

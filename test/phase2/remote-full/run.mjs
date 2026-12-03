@@ -260,6 +260,34 @@ try {
       assert.equal(await page.getAttribute(tid('v6e-cat-sound'), 'aria-selected'), 'true');
     });
 
+  await T('MENU900 (Ryan): the phone\'s chooser shows the Mac\'s favorites first, read-only (no star buttons)',
+    async () => {
+      const ids = instruments.filter((it) => !it.hidden).map((it) => `${it.ref.type}:${it.ref.id}`);
+      const favs = [ids[ids.length - 1], ids[3]];
+      mac.store.set('settings.favoriteInstruments', favs);
+      await flush(page);
+      await page.click(tid('v6e-change'));
+      try {
+        await until(() => page.evaluate(() => !!document.querySelector('.v6e-ch-cat[data-kind="favs"]')), 4000,
+          'the Favorites kind');
+        const seen = await page.evaluate(() => ({
+          first: document.querySelector('.v6e-ch-cats .v6e-ch-cat')?.dataset.kind,
+          n: document.querySelector('.v6e-ch-cat[data-kind="favs"] small')?.textContent,
+          buttons: document.querySelectorAll('button.v6e-ch-star').length,
+        }));
+        assert.deepEqual(seen, { first: 'favs', n: '2', buttons: 0 }, 'on top, two, no star buttons');
+        await page.click('.v6e-ch-cat[data-kind="favs"]');
+        const tiles = await page.evaluate(() => [...document.querySelectorAll('.v6e-ch-cell')]
+          .map((c) => [c.querySelector('.v6e-ch-tile').dataset.value, !!c.querySelector('span.v6e-ch-star')]));
+        assert.deepEqual(tiles, favs.map((v) => [v, true]), 'the Mac\'s order, marked');
+      } finally { // the chooser closed and the favorites gone, pass or fail (the next tests use the Edit panel)
+        await page.keyboard.press('Escape');
+        if (await page.locator('.v6e-ch-tile').count()) await page.keyboard.press('Escape');
+        mac.store.set('settings.favoriteInstruments', null);
+        await flush(page);
+      }
+    });
+
   await T('the friendly and Mac-only lists still match the real panels (a renamed selector fails here)', async () => {
     const found = new Set();
     const probe = async (list) => {
