@@ -3,7 +3,7 @@
 //
 //   net.ws.open {url} → {sock}     net.ws.send {sock, text}     net.ws.close {sock}
 //   net.http {url, method?, headers?, body?} → {status, headers, body}
-//   events: net.ws.message {sock, text}, net.ws.closed {sock, code?}
+//   events: net.ws.message {sock, text}, net.ws.closed {sock, code?, reason?}
 //
 // The plugin's page has no network at all (PL2's content rule list and CSP are unchanged by this lane): every byte goes
 // through here. For each connect, and again for each redirect:
@@ -34,6 +34,9 @@ struct RigNetHooks {
     /// 127.0.0.1 counts as a LAN address that isn't the Mac's own, and loopback connections are allowed, so a fake
     /// server on loopback stands in for a LAN device. Everything else about loopback is still refused.
     var loopbackAsLan = false
+    /// A fake DNS that answers later (the unit tests' stand-in for a slow getaddrinfo): the answer, on any thread.
+    /// Counted against the resolve caps like the real one.
+    var resolveLater: ((String, @escaping ([RigNetAddr]?) -> Void) -> Void)?
 }
 
 typealias RigNetDone = (Result<Any, RigPluginCallError>) -> Void
@@ -51,6 +54,12 @@ final class RigPluginNet {
     private var sockets: [String: Socket] = [:]
     private var sockSeq = 0
     private var httpRunning = 0
+    /// Each net.http in flight: its answer with `stopped` (closeAll cancels them: pl7-security-midway S5).
+    private var httpStops: [Int: () -> Void] = [:]
+    private var httpSeq = 0
+    /// getaddrinfo calls of this broker, and of all brokers, still running (main thread; S6).
+    private(set) var resolving = 0
+    private(set) static var resolvingAll = 0
     private var closed = false
     /// For the self-test, the unit tests and Settings › Plugins (main thread).
     private(set) var stats: [String: Int] = [:]
@@ -71,6 +80,8 @@ final class RigPluginNet {
 
     /// Open or opening sockets (Settings › Plugins' connection line).
     var openSockets: Int { sockets.values.filter { $0.state == .open }.count }
+    /// Bytes waiting to be written on a socket (the unit tests).
+    func queued(_ sock: String) -> Int { sockets[sock]?.queued ?? 0 }
     var connectingSockets: Int { sockets.values.filter { $0.state == .connecting }.count }
 
     private func bump(_ k: String, _ n: Int = 1) { stats[k, default: 0] += n }
@@ -121,6 +132,13 @@ final class RigPluginNet {
                 bump("resolves")
                 return finish(fake(n))
             }
+            // S6: getaddrinfo can't be cancelled, and a resolver that never answers holds a GCD worker for tens of
+            // seconds; a few per plugin and in all, counted until they really return (not until the timeout)
+            guard resolving < limits.resolvesPerPlugin, Self.resolvingAll < RigNetLimits.resolvesInAll else {
+                return done(.failure(RigNetRefusal("rate-limited", "net: too many names resolving at once")))
+            }
+            resolving += 1
+            Self.resolvingAll += 1
             bump("resolves")
             var answered = false
             let once = { (a: [RigNetAddr]?) in
@@ -128,10 +146,18 @@ final class RigPluginNet {
                 answered = true
                 finish(a)
             }
+            let back = { [weak self] (a: [RigNetAddr]?) in
+                DispatchQueue.main.async {
+                    Self.resolvingAll -= 1
+                    self?.resolving -= 1
+                    once(a)
+                }
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + limits.resolveTimeout) { once(nil) }
-            DispatchQueue.global(qos: .utility).async {
-                let a = Self.getaddrinfo(n)
-                DispatchQueue.main.async { once(a) }
+            if let later = hooks.resolveLater {
+                later(n, back)
+            } else {
+                DispatchQueue.global(qos: .utility).async { back(Self.getaddrinfo(n)) }
             }
         }
     }
@@ -203,14 +229,32 @@ final class RigPluginNet {
         var head = Data()
         var handshaken = false
         var inBucket: RigTokenBucket
-        var queued = 0
+        /// Pings and pongs (the broker's queue): their own bucket (S3).
+        var ctlBucket: RigTokenBucket
+        /// The broker's queue only: a pong was handed to the connection and isn't written yet. At most one at a
+        /// time (RFC 6455 §5.5.3 lets an endpoint answer only the latest ping; S3).
+        var pongPending = false
         let clock = Date()
+        private let lock = NSLock()
+        private var _queued = 0
 
         init(id: String, limits: RigNetLimits) {
             self.id = id
-            decoder = RigWS.Decoder(maxPayload: limits.wsMaxPayload)
+            decoder = RigWS.Decoder(maxPayload: limits.wsMaxPayload, maxFragments: limits.wsMaxFragments)
             inBucket = RigTokenBucket(rate: limits.wsInRate, burst: limits.wsInBurst)
+            ctlBucket = RigTokenBucket(rate: limits.wsCtlRate, burst: limits.wsCtlBurst)
         }
+
+        /// Bytes handed to the connection and not yet written: the plugin's sends and Rig's own frames (any thread;
+        /// NWConnection.send has no back-pressure, so this is the only bound: S3).
+        var queued: Int { lock.lock(); defer { lock.unlock() }; return _queued }
+        func reserve(_ n: Int, max: Int) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            guard _queued + n <= max else { return false }
+            _queued += n
+            return true
+        }
+        func release(_ n: Int) { lock.lock(); _queued -= n; lock.unlock() }
     }
 
     func wsOpen(_ args: [String: Any], _ done: @escaping RigNetDone) {
@@ -262,7 +306,7 @@ final class RigPluginNet {
                 guard Self.remoteIs(c, a) else {
                     c.cancel()
                     return DispatchQueue.main.async {
-                        answer(Self.err(RigNetRefusal("scope", "the connection did not go to \(a)")))
+                        answer(Self.err(RigNetRefusal("scope", "the connection did not go to the checked address")))
                     }
                 }
                 DispatchQueue.main.async { self?.connectedTo.append(a.description) }
@@ -328,7 +372,7 @@ final class RigPluginNet {
                 c.cancel()
                 return
             }
-            if !s.decoder.failed { self.readFrames(s, c) }
+            if !s.decoder.ended { self.readFrames(s, c) } // N2: nothing is read after a close or a failure
         }
     }
 
@@ -341,9 +385,11 @@ final class RigPluginNet {
                     return fail(s, c, 1008, "rate-limited")
                 }
                 let data: [String: Any] = ["sock": s.id, "text": t]
-                // api.md §8.1: the event must fit in 64 KiB, its JSON escaping included
+                // api.md §8.1: the event must fit in 64 KiB, its JSON escaping included, measured as the runner
+                // writes it (RigPluginRunner.wire: '/' not escaped; S8)
                 let env: [String: Any] = ["v": 1, "t": "event", "name": "net.ws.message", "data": data]
-                guard let j = try? JSONSerialization.data(withJSONObject: env), j.count <= limits.maxMessageBytes else {
+                guard let j = try? JSONSerialization.data(withJSONObject: env, options: [.withoutEscapingSlashes]),
+                      j.count <= limits.maxMessageBytes else {
                     return fail(s, c, 1009, "too-large")
                 }
                 DispatchQueue.main.async { [weak self] in
@@ -352,12 +398,30 @@ final class RigPluginNet {
                     self.event("net.ws.message", data)
                 }
             case .ping(let p):
-                c.send(content: RigWS.frame(.pong, p, mask: RigWS.newMask()), completion: .contentProcessed { _ in })
+                // S3: pings were free, and each queued a pong without limit (1.4 GB in 12 s against a server that
+                // never reads). Their own bucket, one pong at a time, and the pong's bytes counted
+                guard s.ctlBucket.take(Date().timeIntervalSince(s.clock)) else {
+                    return fail(s, c, 1008, "rate-limited")
+                }
+                guard !s.pongPending else { continue }
+                let f = RigWS.frame(.pong, p, mask: RigWS.newMask())
+                guard s.reserve(f.count, max: limits.sendQueueMax) else { return fail(s, c, 1008, "busy") }
+                s.pongPending = true
+                c.send(content: f, completion: .contentProcessed { [weak s] _ in
+                    s?.pongPending = false
+                    s?.release(f.count)
+                })
             case .pong:
-                break
+                guard s.ctlBucket.take(Date().timeIntervalSince(s.clock)) else {
+                    return fail(s, c, 1008, "rate-limited")
+                }
             case .close(let code):
-                c.send(content: RigWS.frame(.close, RigWS.closePayload(1000), mask: RigWS.newMask()),
-                       completion: .contentProcessed { _ in c.cancel() })
+                let f = RigWS.frame(.close, RigWS.closePayload(1000), mask: RigWS.newMask())
+                if s.reserve(f.count, max: limits.sendQueueMax) {
+                    c.send(content: f, completion: .contentProcessed { _ in c.cancel() })
+                } else {
+                    c.cancel()
+                }
                 DispatchQueue.main.async { [weak self] in self?.drop(s, notify: true, code: Int(code ?? 1005)) }
                 return
             case .fail(let code, let why):
@@ -367,8 +431,12 @@ final class RigPluginNet {
     }
 
     private func fail(_ s: Socket, _ c: NWConnection, _ code: UInt16, _ why: String) {
-        c.send(content: RigWS.frame(.close, RigWS.closePayload(code), mask: RigWS.newMask()),
-               completion: .contentProcessed { _ in c.cancel() })
+        let f = RigWS.frame(.close, RigWS.closePayload(code), mask: RigWS.newMask())
+        if s.reserve(f.count, max: limits.sendQueueMax) {
+            c.send(content: f, completion: .contentProcessed { _ in c.cancel() })
+        } else {
+            c.cancel() // the queue is full: the server isn't reading, so no close frame either
+        }
         DispatchQueue.main.async { [weak self] in
             self?.bump("wsFailed")
             self?.lastError = "a socket closed: \(why)"
@@ -380,10 +448,17 @@ final class RigPluginNet {
     private func drop(_ s: Socket, notify: Bool, code: Int? = nil, reason: String? = nil) {
         guard sockets[s.id] === s else { return }
         let wasOpen = s.state == .open
+        let closing = s.state == .closing
         s.state = .gone
         sockets[s.id] = nil
         queue.async { s.gone = true }
-        s.conn?.cancel()
+        if closing, let c = s.conn {
+            // N1: the close frame's send cancels the connection once written; cancelling now would lose it. A
+            // server that never reads gets 2 s
+            queue.asyncAfter(deadline: .now() + 2) { c.cancel() }
+        } else {
+            s.conn?.cancel()
+        }
         if notify && wasOpen {
             var d: [String: Any] = ["sock": s.id]
             if let code { d["code"] = code }
@@ -400,16 +475,13 @@ final class RigPluginNet {
             return refuse(RigNetRefusal("scope", "net.ws.send: \(id.prefix(16)) is not an open socket of this run"),
                           done)
         }
-        let payload = Data(text.utf8)
-        guard s.queued + payload.count <= limits.sendQueueMax else {
+        let frame = RigWS.frame(.text, Data(text.utf8), mask: RigWS.newMask())
+        let n = frame.count
+        guard s.reserve(n, max: limits.sendQueueMax) else {
             return refuse(RigNetRefusal("busy", "net.ws.send: \(limits.sendQueueMax) bytes already waiting"), done)
         }
-        s.queued += payload.count
         bump("wsOut")
-        let n = payload.count
-        c.send(content: RigWS.frame(.text, payload, mask: RigWS.newMask()), completion: .contentProcessed { _ in
-            DispatchQueue.main.async { s.queued -= n }
-        })
+        c.send(content: frame, completion: .contentProcessed { [weak s] _ in s?.release(n) })
         done(.success(NSNull()))
     }
 
@@ -421,9 +493,11 @@ final class RigPluginNet {
             return refuse(RigNetRefusal("scope", "net.ws.close: \(id.prefix(16)) is not a socket of this run"), done)
         }
         if let c = s.conn, s.state == .open {
-            s.state = .closing
-            c.send(content: RigWS.frame(.close, RigWS.closePayload(1000), mask: RigWS.newMask()),
-                   completion: .contentProcessed { _ in c.cancel() })
+            let f = RigWS.frame(.close, RigWS.closePayload(1000), mask: RigWS.newMask())
+            if s.reserve(f.count, max: limits.sendQueueMax) {
+                s.state = .closing
+                c.send(content: f, completion: .contentProcessed { _ in c.cancel() })
+            }
         }
         drop(s, notify: false)
         done(.success(NSNull()))
@@ -472,18 +546,25 @@ final class RigPluginNet {
         if let r = httpLimit(now: now) { return refuse(r, done) }
         httpRunning += 1
         bump("http")
+        httpSeq += 1
+        let callId = httpSeq
         var answered = false
         var current: NWConnection?
         let answer = { [weak self] (r: Result<Any, RigPluginCallError>) in
             guard !answered else { return }
             answered = true
             current?.cancel()
+            self?.httpStops[callId] = nil
             self?.httpRunning -= 1
             if case .failure(let f) = r {
                 self?.lastError = f.message
                 self?.bump("refused.\(f.code)")
             }
             done(r)
+        }
+        // S5: closeAll answers it `stopped` and cancels its connection (api.md §6: nothing runs after stop)
+        httpStops[callId] = {
+            answer(.failure(RigPluginCallError(code: "stopped", message: "the plugin is stopping")))
         }
         let secs = Int(limits.httpTimeout)
         DispatchQueue.main.asyncAfter(deadline: .now() + limits.httpTimeout) {
@@ -496,6 +577,10 @@ final class RigPluginNet {
             }
             resolve(u, scope: e.scope) { [weak self] r in
                 guard let self, !answered else { return }
+                // S5: a name that resolves after the stop began opens nothing
+                guard !self.closed else {
+                    return answer(.failure(RigPluginCallError(code: "stopped", message: "the plugin is stopping")))
+                }
                 let addrs: [RigNetAddr]
                 switch r {
                 case .failure(let f): return answer(Self.err(f))
@@ -570,7 +655,7 @@ final class RigPluginNet {
             switch st {
             case .ready:
                 guard Self.remoteIs(c, a) else {
-                    return finish(.failure(RigNetRefusal("scope", "the connection did not go to \(a)")))
+                    return finish(.failure(RigNetRefusal("scope", "the connection did not go to the checked address")))
                 }
                 DispatchQueue.main.async { self?.connectedTo.append(a.description) }
                 c.send(content: req, completion: .contentProcessed { _ in })
@@ -595,6 +680,9 @@ final class RigPluginNet {
             s.conn?.cancel()
         }
         sockets.removeAll()
+        let stops = httpStops.values
+        httpStops.removeAll()
+        for stop in stops { stop() }
     }
 }
 #endif

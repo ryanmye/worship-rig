@@ -163,6 +163,17 @@ struct RigPluginManifest {
         + #"(/[A-Za-z0-9_](?:[A-Za-z0-9_ .-]{0,253}[A-Za-z0-9_-])?)*"#
     static let licensePattern = #"(LicenseRef-[A-Za-z0-9.-]+|[A-Za-z0-9][A-Za-z0-9.+-]*)"#
     static let actionNamePattern = #"[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*"#
+    /// A `lan` entry's literal host (S4): an IP literal, `<name>.local`, or one label.
+    static func lanHostOK(_ host: String) -> Bool {
+        guard let h = RigNetHost.parse(host, brackets: false) else { return false }
+        switch h {
+        case .ip: return true
+        case .name(let n):
+            let labels = n.split(separator: ".", omittingEmptySubsequences: false)
+            return labels.count == 1 || (labels.count == 2 && labels[1] == "local")
+        }
+    }
+
     static let netHostPattern = #"(\$setting:[A-Za-z][A-Za-z0-9_]{0,63}|[A-Za-z0-9.:-]{1,253})"#
     static let exportNamePattern = #"[A-Za-z][A-Za-z0-9.-]{0,63}"#
     static let settingKeyPattern = #"[A-Za-z][A-Za-z0-9_]{0,63}"#
@@ -603,6 +614,13 @@ private struct RigPluginManifestChecker {
                 else { throw bad(f, "\(f).port must be 1 to 65535") }
                 guard let scope = d["scope"] as? String, scope == "lan" || scope == "internet" else {
                     throw bad(f, "\(f).scope must be lan or internet")
+                }
+                // host rule (pl7-security-midway S4, coordinator's ruling): under lan a literal host is an address, a
+                // .local name or a single-label name, so a public DNS name its author controls can't be pointed at
+                // any LAN device; a host the user picks comes from a `$setting:`
+                if scope == "lan", !host.hasPrefix("$setting:"), !RigPluginManifest.lanHostOK(host) {
+                    throw bad(f, "\(f).host under lan must be an address, a .local name, a single-label name or "
+                              + "$setting:<key>")
                 }
             }
         }

@@ -337,17 +337,14 @@ final class RigPluginRunner: NSObject {
 
     /// One message to the plugin, through the channel's port (arguments, never code).
     func deliver(_ d: [String: Any]) {
-        guard let wv = view, JSONSerialization.isValidJSONObject(d),
-              var data = try? JSONSerialization.data(withJSONObject: d) else { return }
+        guard let wv = view else { return }
         // api.md §8.1: 64 KiB both ways. A result too big to send is answered `too-large` (PL3's fs.list and
-        // importer.scan page under PL1 review S4; until then this keeps the cap); anything else is dropped
-        if data.count > limits.maxMessageBytes {
-            guard d["t"] as? String == "result", let id = d["id"], let s = session,
-                  let e = try? JSONSerialization.data(withJSONObject: s.error(id, "too-large", "over 64 KiB")) else {
-                return NSLog("rig plugin %@: a host message over 64 KiB was not sent", plugin.id)
-            }
-            data = e
-        }
+        // importer.scan page under PL1 review S4; until then this keeps the cap); one that can't be encoded is
+        // answered `failed` (pl7-security-midway S7: it was dropped, and the call never answered); an event that
+        // can't go is dropped and logged. RigPluginSession.wire, unit-tested
+        let (out, note) = RigPluginSession.wire(d, maxBytes: limits.maxMessageBytes)
+        if let note { NSLog("rig plugin %@: %@", plugin.id, note) }
+        guard let data = out else { return }
         let s = String(decoding: data, as: UTF8.self)
         wv.callAsyncJavaScript("return __rigPluginIn(s);", arguments: ["s": s], in: nil, in: Self.world,
                                completionHandler: nil)

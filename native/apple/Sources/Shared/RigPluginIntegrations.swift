@@ -145,6 +145,10 @@ final class RigPluginIntegrations: NSObject, RigShellFeature {
 
     private func call(_ r: RigPluginRunner, _ method: String, _ a: [String: Any],
                       _ done: @escaping (Result<Any, RigPluginCallError>) -> Void) {
+        // pl7-security-midway N6: a run is made only for a running view, whatever the session already refused
+        guard r.state == .running else {
+            return done(.failure(RigPluginCallError(code: "stopped", message: "the plugin is not running")))
+        }
         let x = run(r)
         switch method {
         case "rig.get":

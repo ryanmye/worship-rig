@@ -2585,6 +2585,90 @@
     "code": "invalid",
     "field": "entry"
    }
+  },
+  {
+   "name": "net lan host: a public DNS name is refused (pl7 S4)",
+   "base": "integration",
+   "set": {
+    "permissions.net.0.host": "mixer.example.com",
+    "permissions.net.0.scope": "lan"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.net[0]"
+   },
+   "host": true
+  },
+  {
+   "name": "net lan host: a two-label name that isn't .local is refused (pl7 S4)",
+   "base": "integration",
+   "set": {
+    "permissions.net.0.host": "mixer.lan",
+    "permissions.net.0.scope": "lan"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.net[0]"
+   },
+   "host": true
+  },
+  {
+   "name": "net lan host: localhost is refused (pl7 S4)",
+   "base": "integration",
+   "set": {
+    "permissions.net.0.host": "localhost",
+    "permissions.net.0.scope": "lan"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.net[0]"
+   },
+   "host": true
+  },
+  {
+   "name": "net lan host: an IPv4 address",
+   "base": "integration",
+   "set": {
+    "permissions.net.0.host": "192.168.1.20",
+    "permissions.net.0.scope": "lan"
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "net lan host: an IPv6 address",
+   "base": "integration",
+   "set": {
+    "permissions.net.0.host": "fd00::20",
+    "permissions.net.0.scope": "lan"
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "net lan host: a .local name",
+   "base": "integration",
+   "set": {
+    "permissions.net.0.host": "Mixer.local",
+    "permissions.net.0.scope": "lan"
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "net lan host: a single label",
+   "base": "integration",
+   "set": {
+    "permissions.net.0.host": "mixer",
+    "permissions.net.0.scope": "lan"
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "net internet host: a DNS name stays allowed",
+   "base": "integration",
+   "set": {
+    "permissions.net.0.host": "api.example.com",
+    "permissions.net.0.scope": "internet"
+   },
+   "expect": "ok"
   }
  ],
  "raw": [

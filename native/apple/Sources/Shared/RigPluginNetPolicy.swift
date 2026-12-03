@@ -32,12 +32,20 @@ struct RigNetLimits {
     /// flooding server must not reach the app's main thread (each message is one delivery there).
     var wsInRate = 50.0
     var wsInBurst = 50.0
+    /// Control frames (ping, pong) arriving on one socket: 10 a second (burst 10). Past it the socket is closed: each
+    /// ping costs a pong, and a server that never reads would pile them up in Rig (pl7-security-midway S3).
+    var wsCtlRate = 10.0
+    var wsCtlBurst = 10.0
+    /// Fragments of one WebSocket message: past it the socket is closed (1009), so empty continuations can't spin
+    /// (pl7-security-midway S2).
+    var wsMaxFragments = 128
     /// The largest message the host sends a plugin (api.md §8.1): a net.ws.message event or a net.http result must
     /// fit in it, its JSON escaping included.
     var maxMessageBytes = 64 * 1024
     /// A WebSocket message's payload (UTF-8 bytes) before JSON escaping: frames past it close the socket.
     var wsMaxPayload = 64 * 1024
-    /// Bytes a plugin may have queued on one socket and not yet sent.
+    /// Bytes queued on one socket and not yet sent: the plugin's sends and Rig's own frames (pongs, closes) alike
+    /// (pl7-security-midway S3).
     var sendQueueMax = 1 << 20
     var httpRate = 1.0
     var httpBurst = 1.0
@@ -49,11 +57,18 @@ struct RigNetLimits {
     var openTimeout: TimeInterval = 10
     /// A name that does not resolve in this long fails (getaddrinfo can't be cancelled; its late answer is dropped).
     var resolveTimeout: TimeInterval = 5
+    /// getaddrinfo calls in flight (counted until they really return, not until the timeout), per plugin and in all:
+    /// a resolver that never answers must not tie up GCD's worker threads (pl7-security-midway S6).
+    var resolvesPerPlugin = 2
+    static let resolvesInAll = 8
     /// Redirects followed (each one checked like a new URL, and only to the same host).
     var redirectMax = 3
     /// An HTTP response's (or the WebSocket handshake answer's) head.
     var headMaxBytes = 16 * 1024
+    /// Lines of a head, and of a chunked body's trailers (pl7-security-midway N3).
     var headMaxLines = 100
+    /// Interim (1xx) responses before the real one (N3).
+    var interimMax = 5
     /// An HTTP response body: past it the call answers too-large (it could not fit in a 64 KiB result anyway).
     var bodyMaxBytes = 64 * 1024
     /// A URL a plugin passes.
@@ -79,13 +94,23 @@ struct RigNetAddr: Hashable, CustomStringConvertible {
         case loopback, unspecified, mapped, privateLan = "private", linkLocal = "link-local", ula
         case publicUnicast = "public"
         case multicast, reserved
+        /// A cloud metadata service (AWS IMDS 169.254.169.254 and fd00:ec2::254, the ECS credentials endpoint
+        /// 169.254.170.2): never a target, though it sits in link-local / ULA (pl7-security-midway S9, coordinator's
+        /// ruling).
+        case metadata
     }
+
+    static let metadataAddrs: Set<[UInt8]> = [
+        [169, 254, 169, 254], [169, 254, 170, 2],
+        [0xFD, 0x00, 0x0E, 0xC2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x02, 0x54],
+    ]
 
     /// Which kind of address this is. `mapped` (::ffff:0:0/96) and the other IPv6 forms that carry an IPv4 address
     /// (IPv4-compatible ::/96, NAT64 64:ff9b::/96 and 64:ff9b:1::/48, 6to4 2002::/16, Teredo 2001::/32) are never a
     /// target (permissions.md `net`): each could reach a v4 address the v4 rules would refuse.
     var kind: Class {
         let b = bytes
+        if Self.metadataAddrs.contains(b) { return .metadata }
         if b.count == 4 {
             switch (b[0], b[1]) {
             case (0, _): return b == [0, 0, 0, 0] ? .unspecified : .reserved
@@ -318,7 +343,9 @@ struct RigNetURL: Equatable {
         if case .ip = host, !hostPart.hasPrefix("["), hostPart.contains(":") { return bad("IPv6 needs [ ]") }
         var port = defaultPort(proto)
         if let p = portPart {
-            guard (1...5).contains(p.count), p.allSatisfy({ ("0"..."9").contains($0) }), let n = Int(p),
+            // digits only, no leading zero (N7: `080` and `+80` are refused, as other parsers do)
+            guard (1...5).contains(p.count), p.allSatisfy({ ("0"..."9").contains($0) }), !p.hasPrefix("0"),
+                  let n = Int(p),
                   (1...65535).contains(n) else { return bad("the port must be 1 to 65535") }
             port = n
         }
@@ -380,17 +407,18 @@ enum RigNetGuard {
                       loopbackAsLan: Bool = false) -> Result<[RigNetAddr], RigNetRefusal> {
         guard !addrs.isEmpty else { return .failure(RigNetRefusal("failed", "the name has no address")) }
         for a in addrs {
+            // the messages name no address: the plugin needn't learn what its names resolve to (N5)
             if loopbackAsLan && a == testLan {
                 if scope == "lan" { continue }
-                return .failure(RigNetRefusal("scope", "\(a) is not on the internet"))
+                return .failure(RigNetRefusal("scope", "the host is not on the internet"))
             }
             if own.contains(a) {
-                return .failure(RigNetRefusal("scope", "\(a) is this Mac's own address (never a target)"))
+                return .failure(RigNetRefusal("scope", "the host is this Mac (never a target)"))
             }
             let k = a.kind
             if !RigNetAddr.allowed(k, scope: scope) {
                 let want = scope == "lan" ? "on the local network" : "on the internet"
-                return .failure(RigNetRefusal("scope", "\(a) (\(k.rawValue)) is not \(want)"))
+                return .failure(RigNetRefusal("scope", "the host (\(k.rawValue)) is not \(want)"))
             }
         }
         return .success(addrs)
@@ -477,83 +505,130 @@ enum RigWS {
     /// header, before its bytes are kept, so the buffer never holds more than one message plus a header.
     struct Decoder {
         let maxPayload: Int
+        let maxFragments: Int
         private var buf = Data()
+        /// Where the next frame starts in `buf` (frames are read in place; `buf` is trimmed once per feed, so a read
+        /// of many tiny frames costs its length, not its length squared).
+        private var pos = 0
         private var message: Data?
+        private var fragments = 0
         private(set) var failed = false
+        /// A close frame came (N2): nothing after it is decoded.
+        private(set) var closed = false
+        var ended: Bool { failed || closed }
 
-        init(maxPayload: Int) { self.maxPayload = maxPayload }
+        init(maxPayload: Int, maxFragments: Int = 128) {
+            self.maxPayload = maxPayload
+            self.maxFragments = maxFragments
+        }
 
         mutating func feed(_ d: Data) -> [Event] {
-            guard !failed else { return [] }
+            guard !ended else { return [] }
             buf.append(d)
+            defer {
+                if pos > 0 {
+                    buf = pos >= buf.count ? Data() : Data(buf[(buf.startIndex + pos)...])
+                    pos = 0
+                }
+            }
             var out: [Event] = []
             while let e = next() {
                 out.append(e)
                 if case .fail = e {
                     failed = true
                     buf = Data()
+                    pos = 0
                     message = nil
                     break
                 }
-                if case .close = e { break }
+                if case .close = e {
+                    closed = true
+                    buf = Data()
+                    pos = 0
+                    message = nil
+                    break
+                }
             }
             return out
         }
 
+        /// The next event, or nil for more bytes. A loop, never recursion: a non-final fragment goes round again
+        /// (pl7-security-midway S2: one stack frame per empty continuation crashed Rig at 300 of them).
         private mutating func next() -> Event? {
-            let b = [UInt8](buf.prefix(14))
-            guard b.count >= 2 else { return nil }
+            while true {
+                switch frame() {
+                case .event(let e): return e
+                case .more: return nil
+                case .again: continue
+                }
+            }
+        }
+
+        private enum Step { case event(Event), more, again }
+
+        private mutating func frame() -> Step {
+            let start = buf.startIndex + pos
+            let avail = buf.count - pos
+            let b = [UInt8](buf[start ..< start + min(14, avail)])
+            guard b.count >= 2 else { return .more }
             let fin = b[0] & 0x80 != 0
-            guard b[0] & 0x70 == 0 else { return .fail(1002, "reserved bits set (no extension was agreed)") }
-            guard let op = Op(rawValue: b[0] & 0x0F) else { return .fail(1002, "unknown opcode") }
-            guard b[1] & 0x80 == 0 else { return .fail(1002, "a server frame was masked") }
+            guard b[0] & 0x70 == 0 else { return .event(.fail(1002, "reserved bits set (no extension was agreed)")) }
+            guard let op = Op(rawValue: b[0] & 0x0F) else { return .event(.fail(1002, "unknown opcode")) }
+            guard b[1] & 0x80 == 0 else { return .event(.fail(1002, "a server frame was masked")) }
             var len = Int(b[1] & 0x7F)
             var at = 2
             if len == 126 {
-                guard b.count >= 4 else { return nil }
+                guard b.count >= 4 else { return .more }
                 len = Int(b[2]) << 8 | Int(b[3])
                 at = 4
             } else if len == 127 {
-                guard b.count >= 10 else { return nil }
-                guard b[2] & 0x80 == 0 else { return .fail(1002, "a frame length over 2^63") }
+                guard b.count >= 10 else { return .more }
+                guard b[2] & 0x80 == 0 else { return .event(.fail(1002, "a frame length over 2^63")) }
                 var n: UInt64 = 0
                 for i in 2..<10 { n = n << 8 | UInt64(b[i]) }
-                guard n <= UInt64(Int32.max) else { return .fail(1009, "a frame over \(maxPayload) bytes") }
+                guard n <= UInt64(Int32.max) else { return .event(.fail(1009, "a frame over \(maxPayload) bytes")) }
                 len = Int(n)
                 at = 10
             }
             let control = op.rawValue >= 8
-            if control && (len > 125 || !fin) { return .fail(1002, "a control frame over 125 bytes or fragmented") }
-            if !control && len + (message?.count ?? 0) > maxPayload {
-                return .fail(1009, "a message over \(maxPayload) bytes")
+            if control && (len > 125 || !fin) {
+                return .event(.fail(1002, "a control frame over 125 bytes or fragmented"))
             }
-            guard buf.count >= at + len else { return nil }
-            let payload = Data(buf[buf.startIndex + at ..< buf.startIndex + at + len])
-            buf.removeFirst(at + len)
-            buf = Data(buf) // re-base the indices
+            if !control && len + (message?.count ?? 0) > maxPayload {
+                return .event(.fail(1009, "a message over \(maxPayload) bytes"))
+            }
+            guard avail >= at + len else { return .more }
+            let payload = Data(buf[start + at ..< start + at + len])
+            pos += at + len
             switch op {
-            case .ping: return .ping(payload)
-            case .pong: return .pong
+            case .ping: return .event(.ping(payload))
+            case .pong: return .event(.pong)
             case .close:
-                guard payload.count != 1 else { return .fail(1002, "a close frame of one byte") }
-                return .close(payload.count >= 2 ? UInt16(payload[0]) << 8 | UInt16(payload[1]) : nil)
+                guard payload.count != 1 else { return .event(.fail(1002, "a close frame of one byte")) }
+                return .event(.close(payload.count >= 2 ? UInt16(payload[0]) << 8 | UInt16(payload[1]) : nil))
             case .binary:
                 // api.md §9.4: text only (net.ws.message carries `text`)
-                return .fail(1003, "a binary message (plugins get text only)")
+                return .event(.fail(1003, "a binary message (plugins get text only)"))
             case .text:
-                guard message == nil else { return .fail(1002, "a new message inside a fragmented one") }
-                if fin { return text(payload) }
+                guard message == nil else { return .event(.fail(1002, "a new message inside a fragmented one")) }
+                if fin { return .event(text(payload)) }
                 message = payload
-                return next()
+                fragments = 1
+                return .again
             case .cont:
-                guard var m = message else { return .fail(1002, "a continuation with no message") }
+                guard var m = message else { return .event(.fail(1002, "a continuation with no message")) }
                 m.append(payload)
                 if fin {
                     message = nil
-                    return text(m)
+                    fragments = 0
+                    return .event(text(m))
+                }
+                fragments += 1
+                guard fragments <= maxFragments else {
+                    return .event(.fail(1009, "a message in over \(maxFragments) fragments"))
                 }
                 message = m
-                return next()
+                return .again
             }
         }
 
@@ -674,6 +749,8 @@ enum RigHTTP {
         private var head: Head?
         private var body = Data()
         private var mode: Mode = .head
+        private var interim = 0
+        private var trailers = 0
         private enum Mode { case head, length(Int), chunkSize, chunkData(Int), chunkCRLF, trailer, close }
         private(set) var state: State = .more
 
@@ -697,9 +774,12 @@ enum RigHTTP {
 
         private mutating func fail(_ why: String, _ code: String = "failed") { state = .fail(why, code: code) }
 
+        /// The next `n` bytes (clamped to what there is: a negative or oversized `n` takes nothing or all, never traps:
+        /// pl7-security-midway S1).
         private mutating func take(_ n: Int) -> Data {
-            let d = Data(buf.prefix(n))
-            buf = Data(buf.dropFirst(n))
+            let k = max(0, min(n, buf.count))
+            let d = Data(buf.prefix(k))
+            buf = Data(buf.dropFirst(k))
             return d
         }
 
@@ -726,7 +806,12 @@ enum RigHTTP {
                         return fail("not an HTTP/1.1 response")
                     }
                     _ = take(4)
-                    if (100...199).contains(h.status) { continue } // 100 Continue and the like: the real one follows
+                    if (100...199).contains(h.status) {
+                        // 100 Continue and the like: the real one follows; a few at most (N3)
+                        interim += 1
+                        if interim > limits.interimMax { return fail("over \(limits.interimMax) interim responses") }
+                        continue
+                    }
                     head = h
                     let te = h.values("transfer-encoding").joined(separator: ",").lowercased()
                     let cls = h.values("content-length")
@@ -768,7 +853,14 @@ enum RigHTTP {
                     }
                     let hex = String(decoding: l, as: UTF8.self).split(separator: ";").first ?? ""
                     let t = hex.trimmingCharacters(in: .whitespaces)
-                    guard !t.isEmpty, t.count <= 8, let n = Int(t, radix: 16) else { return fail("a bad chunk size") }
+                    // 1 to 8 ASCII hex digits: Int(_:radix:) alone takes a sign, and "-1" trapped in take()
+                    // (pl7-security-midway S1)
+                    let hexDigits = t.unicodeScalars.allSatisfy {
+                        ("0"..."9").contains($0) || ("a"..."f").contains($0) || ("A"..."F").contains($0)
+                    }
+                    guard (1...8).contains(t.count), hexDigits, let n = Int(t, radix: 16), n >= 0 else {
+                        return fail("a bad chunk size")
+                    }
                     if n == 0 { mode = .trailer; continue }
                     guard body.count + n <= limits.bodyMaxBytes else {
                         return fail("the body is over \(limits.bodyMaxBytes) bytes", "too-large")
@@ -787,7 +879,9 @@ enum RigHTTP {
                         if buf.count > limits.headMaxBytes { fail("trailers too long") }
                         return
                     }
-                    if l.isEmpty { state = .done(head!, body) }
+                    if l.isEmpty { state = .done(head!, body); return }
+                    trailers += 1
+                    if trailers > limits.headMaxLines { return fail("over \(limits.headMaxLines) trailer lines") }
                 }
             }
         }
@@ -840,4 +934,5 @@ struct RigTopicCoalescer {
         last[topic] = now
     }
 }
+
 #endif

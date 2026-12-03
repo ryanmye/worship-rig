@@ -55,6 +55,18 @@ test('topic values: fixed fields only (an allowlist), from a snap and a ctl', ()
   assert.equal(topicValue('nope', m), undefined);
 });
 
+test('a name cut at 200 units never ends in half a surrogate pair (pl7-security-midway S7)', () => {
+  const m = createMirror();
+  const name = `${'a'.repeat(199)}😀 more`; // the emoji's two units are 199 and 200
+  applyFeed(m, snap(lib({ songs: { a: { name, hearIn: 0, tempo: 90 } }, songOrder: ['a'] })));
+  for (const t of ['song', 'library.index']) {
+    const v = JSON.stringify(topicValue(t, m));
+    assert.doesNotThrow(() => encodeURIComponent(v), `${t}: a lone surrogate (Swift can't encode it)`);
+  }
+  assert.equal(topicValue('song', m).name, 'a'.repeat(199));
+  assert.equal(topicValue('song', m).name.length, 199);
+});
+
 test('patches in order apply; a gap asks for a new snap; a hostile path changes nothing', () => {
   const m = createMirror();
   applyFeed(m, snap(lib(), 5));

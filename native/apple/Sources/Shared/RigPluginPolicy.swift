@@ -478,6 +478,27 @@ enum RigPluginSettings {
 
     static let maxBytes = 16 * 1024
 
+    /// The settings a `settings.migrate` may not change (pl7-security-midway S4): every lan-host field, and every
+    /// field a `net` entry's `$setting:` names.
+    static func pinnedKeys(_ m: RigPluginManifest) -> Set<String> {
+        var keys = Set(m.settings.filter { $0["type"] as? String == "lan-host" }.compactMap { $0["key"] as? String })
+        for e in m.permissions["net"] as? [Any] ?? [] {
+            if let h = (e as? [String: Any])?["host"] as? String, h.hasPrefix("$setting:") {
+                keys.insert(String(h.dropFirst(9)))
+            }
+        }
+        return keys
+    }
+
+    /// Two setting values (JSON scalars) are the same.
+    static func same(_ a: Any?, _ b: Any?) -> Bool {
+        switch (a, b) {
+        case (nil, nil): return true
+        case let (x?, y?): return (x as? NSObject)?.isEqual(y) == true
+        default: return false
+        }
+    }
+
     static func jsonBytes(_ o: [String: Any]) -> Int {
         guard JSONSerialization.isValidJSONObject(o), let d = try? JSONSerialization.data(withJSONObject: o) else {
             return Int.max
@@ -941,9 +962,21 @@ final class RigPluginSession {
             migrating = false
             // value.settings.migrate: {values} of at most 32 (PL1 review round 1 S4); anything else is a failure
             if okv, let v = (m["value"] as? [String: Any])?["values"] as? [String: Any], v.count <= 32 {
-                settings = RigPluginSettings.fit(v, manifest)
-                return [.storeSettings(RigPluginSettingsRecord(version: manifest.settingsVersion, values: settings))]
-                    + welcome()
+                var next = RigPluginSettings.fit(v, manifest)
+                // pl7-security-midway S4 (coordinator's ruling): a migration may not move a host the user typed (a
+                // lan-host field, or any field a `net` entry names): it keeps its value, as a failed migration keeps
+                // every value, and the rest of the migration stands
+                var out: [Output] = []
+                for key in RigPluginSettings.pinnedKeys(manifest).sorted()
+                where !RigPluginSettings.same(next[key], settings[key]) {
+                    next[key] = settings[key]
+                    if next[key] == nil { next.removeValue(forKey: key) }
+                    bump("migratePinned")
+                    out.append(.refused(what: "settings.migrate \(key)", code: "no-permission"))
+                }
+                settings = next
+                return out + [.storeSettings(RigPluginSettingsRecord(version: manifest.settingsVersion,
+                                                                     values: settings))] + welcome()
             }
             bump("migrateFailed")
             return [.refused(what: "settings.migrate", code: "failed")] + welcome()
@@ -1252,8 +1285,38 @@ final class RigPluginSession {
     func ok(_ id: Any, _ value: Any) -> [String: Any] { ["v": 1, "t": "result", "id": id, "ok": true, "value": value] }
 
     func error(_ id: Any, _ code: String, _ message: String) -> [String: Any] {
+        Self.errorMessage(id, code, message)
+    }
+
+    static func errorMessage(_ id: Any, _ code: String, _ message: String) -> [String: Any] {
         ["v": 1, "t": "result", "id": id, "ok": false,
          "error": ["code": RigPluginError.codes.contains(code) ? code : "failed", "message": message]]
+    }
+
+    /// A host message as it goes on the wire (RigPluginRunner.deliver), or nil with why. '/' is not escaped, so the
+    /// 64 KiB of api.md §8.1 is what the page's JSON.stringify measured (pl7-security-midway S8). A result that can't
+    /// be encoded (a lone UTF-16 surrogate from the page, S7) or is over 64 KiB is answered `failed` / `too-large`, so
+    /// a call is never left without an answer; an event that can't go is dropped, and said.
+    static func wire(_ d: [String: Any], maxBytes: Int) -> (data: Data?, note: String?) {
+        let opts: JSONSerialization.WritingOptions = [.withoutEscapingSlashes]
+        let isResult = d["t"] as? String == "result"
+        func instead(_ code: String, _ why: String) -> (Data?, String?) {
+            guard isResult, let id = d["id"],
+                  let e = try? JSONSerialization.data(withJSONObject: errorMessage(id, code, why), options: opts) else {
+                let what = "\(d["t"] as? String ?? "message") \(d["name"] as? String ?? "")"
+                return (nil, "a host \(what) was not sent: \(why)")
+            }
+            return (e, "a result was answered \(code): \(why)")
+        }
+        guard JSONSerialization.isValidJSONObject(d) else { return instead("failed", "not JSON") }
+        let data: Data
+        do {
+            data = try JSONSerialization.data(withJSONObject: d, options: opts)
+        } catch {
+            return instead("failed", "it could not be encoded (\((error as NSError).code))")
+        }
+        if data.count > maxBytes { return instead("too-large", "over 64 KiB") }
+        return (data, nil)
     }
 
     /// A call id (api.md §8.2, PL1 review round 1 S3): 1-64 printable ASCII characters (`!` to `~`, no space), or

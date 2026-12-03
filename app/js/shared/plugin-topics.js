@@ -31,7 +31,15 @@ export const VALUE_MAX_BYTES = 64 * 1024 - 1024;
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-const str = (v, max = 200) => (typeof v === 'string' ? v.slice(0, max) : null);
+/**
+ * A string cut to `max` UTF-16 units, never inside a surrogate pair: a lone high surrogate can't be encoded as UTF-8,
+ * and Swift dropped the whole event (or never answered rig.get) for one (pl7-security-midway S7).
+ */
+const str = (v, max = 200) => {
+  if (typeof v !== 'string') return null;
+  const s = v.slice(0, max);
+  return /[\ud800-\udbff]$/.test(s) ? s.slice(0, -1) : s;
+};
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const int = (v) => (Number.isInteger(v) ? v : null);
 const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);

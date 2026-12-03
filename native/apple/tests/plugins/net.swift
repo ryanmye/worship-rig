@@ -387,8 +387,13 @@ final class FakeNetServer {
     private let lock = NSLock()
     private var _accepted = 0
     private var _paths: [String] = []
+    private var _closeFrames: [UInt16] = []
+    private var _ended = 0
     var accepted: Int { lock.lock(); defer { lock.unlock() }; return _accepted }
     var paths: [String] { lock.lock(); defer { lock.unlock() }; return _paths }
+    /// Close frames the broker sent (their codes), and connections that ended (pl7-security-midway N1, S5).
+    var closeFrames: [UInt16] { lock.lock(); defer { lock.unlock() }; return _closeFrames }
+    var ended: Int { lock.lock(); defer { lock.unlock() }; return _ended }
 
     init?() {
         let p = NWParameters.tcp
@@ -408,6 +413,16 @@ final class FakeNetServer {
 
     private func accept(_ c: NWConnection) {
         lock.lock(); _accepted += 1; lock.unlock()
+        var counted = false
+        c.stateUpdateHandler = { [weak self] st in
+            switch st {
+            case .cancelled, .failed:
+                guard let self, !counted else { return }
+                counted = true
+                self.lock.lock(); self._ended += 1; self.lock.unlock()
+            default: break
+            }
+        }
         c.start(queue: queue)
         var buf = Data()
         func readHead() {
@@ -455,6 +470,17 @@ final class FakeNetServer {
         case "/big": send(c, "HTTP/1.1 200 OK\r\n\r\n" + String(repeating: "x", count: 70000))
         case "/chunked": send(c, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nab\r\n0\r\n\r\n")
         case "/slow": break // never answers
+        // pl7-security-midway S1: a negative chunk size (trapped in take(-1))
+        case "/chunkneg": send(c, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n-1\r\nxx\r\n0\r\n\r\n")
+        // N3: endless trailers, and endless interim responses
+        case "/trailers":
+            send(c, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n"
+                 + String(repeating: "a: b\r\n", count: 5000) + "\r\n")
+        case "/interim": send(c, String(repeating: "HTTP/1.1 100 Continue\r\n\r\n", count: 50)
+                              + "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+        // S8: 40 KiB of '/' (82 KiB once Foundation escapes it as \/)
+        case "/slashes":
+            send(c, "HTTP/1.1 200 OK\r\nContent-Length: 40960\r\n\r\n" + String(repeating: "/", count: 40960))
         default: send(c, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
         }
     }
@@ -466,6 +492,8 @@ final class FakeNetServer {
         send(c, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
              + "Sec-WebSocket-Accept: \(RigWS.accept(key))\r\n\r\n", close: false)
         var buf = rest
+        var stopReading = false
+        var quiet = false // "quiet": no more echoes (N1's backlog)
         func handle() {
             // client frames: masked; text commands drive the tests
             while buf.count >= 6 {
@@ -474,11 +502,17 @@ final class FakeNetServer {
                 if len == 126 { len = Int(b[2]) << 8 | Int(b[3]); at = 4 }
                 guard buf.count >= at + 4 + len else { return }
                 let mask = [UInt8](buf[buf.startIndex + at ..< buf.startIndex + at + 4])
-                var p = [UInt8](buf[buf.startIndex + at + 4 ..< buf.startIndex + at + 4 + len])
-                for i in 0..<p.count { p[i] ^= mask[i & 3] }
+                // (unmasked in one pass: an index loop at -Onone took seconds for a 60 KiB frame)
+                let p = buf[buf.startIndex + at + 4 ..< buf.startIndex + at + 4 + len].enumerated()
+                    .map { $0.element ^ mask[$0.offset & 3] }
                 buf = Data(buf.dropFirst(at + 4 + len))
                 let op = b[0] & 0x0F
-                if op == 8 { c.cancel(); return }
+                if op == 8 {
+                    let code = p.count >= 2 ? UInt16(p[0]) << 8 | UInt16(p[1]) : 0
+                    self.lock.lock(); self._closeFrames.append(code); self.lock.unlock()
+                    c.cancel()
+                    return
+                }
                 guard op == 1 else { continue }
                 let t = String(decoding: p, as: UTF8.self)
                 switch t {
@@ -496,11 +530,39 @@ final class FakeNetServer {
                     c.send(content: serverFrame(1, [0x61], masked: true), completion: .contentProcessed { _ in })
                 case "bye": c.send(content: frame(8, Data([0x03, 0xE8])), completion: .contentProcessed { _ in })
                 case "ping": c.send(content: frame(9, Data("p".utf8)), completion: .contentProcessed { _ in })
-                default: c.send(content: frame(1, Data("echo:\(t)".utf8)), completion: .contentProcessed { _ in })
+                case "slashes":
+                    c.send(content: frame(1, Data(repeating: 0x2F, count: 40 * 1024)),
+                           completion: .contentProcessed { _ in })
+                case "pingflood", "pongflood":
+                    // pl7-security-midway S3: 125-byte control frames as fast as the socket takes them, and never read
+                    // again (so every pong the broker queues stays in Rig)
+                    stopReading = true
+                    var chunk = Data()
+                    let op: UInt8 = t == "pingflood" ? 0x89 : 0x8A
+                    while chunk.count < 60 * 1024 {
+                        chunk.append(op)
+                        chunk.append(125)
+                        chunk.append(Data(count: 125))
+                    }
+                    func blast() {
+                        c.send(content: chunk, completion: .contentProcessed { e in if e == nil { blast() } })
+                    }
+                    blast()
+                    return
+                case "quiet": quiet = true
+                case "fragments":
+                    // S2: a text frame, then 100 000 empty continuations, in one write
+                    var d = Data([0x01, 0x00])
+                    for _ in 0..<100_000 { d.append(contentsOf: [0x00, 0x00]) }
+                    c.send(content: d, completion: .contentProcessed { _ in })
+                default:
+                    guard !quiet else { continue }
+                    c.send(content: frame(1, Data("echo:\(t)".utf8)), completion: .contentProcessed { _ in })
                 }
             }
         }
         func read() {
+            guard !stopReading else { return }
             c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { d, _, end, e in
                 if let d { buf.append(d); handle() }
                 if end || e != nil { c.cancel() } else { read() }
@@ -717,6 +779,434 @@ func testBroker() {
     }
 }
 
+// MARK: pl7-security-midway (each reproduced probe is a regression test here)
+
+func rssMB() -> Double {
+    var info = mach_task_basic_info()
+    var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size) / 4
+    let kr = withUnsafeMutablePointer(to: &info) {
+        $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+            task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count)
+        }
+    }
+    return kr == KERN_SUCCESS ? Double(info.resident_size) / 1_048_576 : -1
+}
+
+/// Pure parts: S1 (chunk sizes), S2 (fragments, on a GCD queue as the broker runs it), N2, N3, N5, N7, S7, S8, S9.
+func testReviewPure() {
+    // S1: Int(_:radix:) took a sign; "-1" trapped in take(-1) (exit 133). Each must fail, none may trap.
+    for size in ["-1", "+1", "-0", "0x1", "１", "1 1", "123456789"] {
+        var p = RigHTTP.Parser(limits: RigNetLimits())
+        let st = p.feed(Data("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n\(size)\r\nxx\r\n0\r\n\r\n".utf8))
+        if case .fail(_, let code) = st { expect(code == "failed", "S1 chunk size \(size): \(code)") }
+        else { expect(false, "PL7 S1: chunk size \(size.debugDescription) was accepted: \(st)") }
+    }
+    var okp = RigHTTP.Parser(limits: RigNetLimits())
+    let okBody = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nA\r\n0123456789\r\n0\r\n\r\n"
+    if case .done(_, let b) = okp.feed(Data(okBody.utf8)) {
+        expect(b.count == 10, "an upper-case hex chunk size")
+    } else { expect(false, "S1: a good chunk size was refused") }
+    // S2: 100 000 empty continuations at once, on a serial queue (512 KiB stack): crashed at 300 (-Onone)
+    let g = DispatchGroup()
+    var s2: [RigWS.Event] = []
+    var s2Time: TimeInterval = 0
+    g.enter()
+    DispatchQueue(label: "rig.plugin.net.test").async {
+        var d = Data([0x01, 0x00])
+        for _ in 0..<100_000 { d.append(contentsOf: [0x00, 0x00]) }
+        var dec = RigWS.Decoder(maxPayload: 64 * 1024)
+        let t0 = Date()
+        s2 = dec.feed(d)
+        s2Time = Date().timeIntervalSince(t0)
+        g.leave()
+    }
+    g.wait()
+    if case .fail(let code, _)? = s2.last { expect(code == 1009, "PL7 S2: \(code)") } else {
+        expect(false, "PL7 S2: 100 000 empty continuations were not refused: \(s2.count) events")
+    }
+    expect(s2Time < 1, "S2: refused in \(s2Time) s")
+    // a message in 128 fragments still arrives; 129 is refused
+    func frags(_ n: Int) -> [RigWS.Event] {
+        var d = serverFrame(1, Array("a".utf8), fin: false)
+        for i in 1..<n { d.append(serverFrame(0, Array("a".utf8), fin: i == n - 1)) }
+        var dec = RigWS.Decoder(maxPayload: 64 * 1024)
+        return dec.feed(d)
+    }
+    expect(frags(128) == [.text(String(repeating: "a", count: 128))], "128 fragments make one message")
+    if case .fail(1009, _)? = frags(130).last { expect(true, "") } else { expect(false, "S2: 130 fragments passed") }
+    // the decoder in place: 32 768 pongs in one 64 KiB read decode in linear time
+    var pongs = Data()
+    for _ in 0..<32_768 { pongs.append(contentsOf: [0x8A, 0x00]) }
+    var pd = RigWS.Decoder(maxPayload: 64 * 1024)
+    let tp = Date()
+    let pe = pd.feed(pongs)
+    expect(pe.count == 32_768 && Date().timeIntervalSince(tp) < 0.5,
+           "32 768 pongs in \(Date().timeIntervalSince(tp)) s (no copy per frame)")
+    // N2: nothing after a close frame, in the same read or a later one
+    var cd = RigWS.Decoder(maxPayload: 1000)
+    let ce = cd.feed(serverFrame(8, [0x03, 0xE8]) + serverFrame(1, Array("late".utf8)))
+    expect(ce == [.close(1000)] && cd.ended, "PL7 N2: after a close: \(ce)")
+    expect(cd.feed(serverFrame(1, Array("later".utf8))).isEmpty, "PL7 N2: a later read after a close decodes nothing")
+    // N3: trailers and interim responses are counted
+    var tr = RigHTTP.Parser(limits: RigNetLimits())
+    let ts = tr.feed(Data(("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n"
+                           + String(repeating: "a: b\r\n", count: 101)).utf8))
+    if case .fail = ts { expect(true, "") } else { expect(false, "PL7 N3: 101 trailer lines were accepted") }
+    var ir = RigHTTP.Parser(limits: RigNetLimits())
+    let ist = ir.feed(Data((String(repeating: "HTTP/1.1 100 Continue\r\n\r\n", count: 6)
+                            + "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").utf8))
+    if case .fail = ist { expect(true, "") } else { expect(false, "PL7 N3: 6 interim responses were accepted") }
+    var ir5 = RigHTTP.Parser(limits: RigNetLimits())
+    if case .done = ir5.feed(Data((String(repeating: "HTTP/1.1 103 Early Hints\r\n\r\n", count: 5)
+                                   + "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").utf8)) {
+        expect(true, "")
+    } else { expect(false, "5 interim responses are fine") }
+    // N5: a refusal doesn't say what the name resolved to
+    for (a, scope) in [("93.184.216.34", "lan"), ("192.168.1.5", "lan"), ("10.1.2.3", "internet")] {
+        if case .failure(let r) = RigNetGuard.check([addr(a)], scope: scope, own: [addr("192.168.1.5")]) {
+            expect(!r.message.contains(a), "PL7 N5: the refusal names the address: \(r.message)")
+        } else { expect(false, "N5 \(a) passed") }
+    }
+    // N7: a port with a leading zero or a sign
+    for u in ["ws://h.example:080/", "ws://h.example:0080/", "ws://h.example:+80/"] {
+        if case .success = RigNetURL.parse(u, protos: ["ws"]) { expect(false, "PL7 N7: \(u) was accepted") }
+    }
+    // S9 (coordinator's ruling): cloud metadata is never a target, under either scope
+    for m in ["169.254.169.254", "169.254.170.2", "fd00:ec2::254"] {
+        expect(addr(m).kind == .metadata, "PL7 S9: \(m) is \(addr(m).kind)")
+        for scope in ["lan", "internet"] {
+            if case .success = RigNetGuard.check([addr(m)], scope: scope, own: []) {
+                expect(false, "PL7 S9: \(m) allowed under \(scope)")
+            }
+        }
+    }
+    expect(addr("169.254.169.253").kind == .linkLocal && addr("fd00:ec2::253").kind == .ula, "S9: only those three")
+    // S7: a result with a lone surrogate (as WebKit hands one over) is answered `failed`, never dropped
+    let lone = NSString(characters: [0x41, 0xD83D], length: 2)
+    let (r7, n7) = RigPluginSession.wire(["v": 1, "t": "result", "id": "c1", "ok": true, "value": ["name": lone]],
+                                         maxBytes: 64 * 1024)
+    let j7 = r7.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+    expect(j7?["ok"] as? Bool == false && (j7?["error"] as? [String: Any])?["code"] as? String == "failed"
+           && j7?["id"] as? String == "c1", "PL7 S7: a result that can't be encoded: \(String(describing: j7))")
+    expect(n7 != nil, "S7: and it is logged")
+    let (e7, en7) = RigPluginSession.wire(["v": 1, "t": "event", "name": "state.song", "data": ["name": lone]],
+                                          maxBytes: 64 * 1024)
+    expect(e7 == nil && en7?.contains("state.song") == true, "S7: an event that can't go is dropped and logged")
+    // S8: '/' goes out unescaped, so 40 KiB of it fits (Foundation's default made it 82 KiB: too-large)
+    let (r8, _) = RigPluginSession.wire(["v": 1, "t": "result", "id": "c2", "ok": true,
+                                         "value": ["body": String(repeating: "/", count: 40 * 1024)]],
+                                        maxBytes: 64 * 1024)
+    let j8 = r8.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+    expect(j8?["ok"] as? Bool == true && (r8?.count ?? 0) < 42 * 1024,
+           "PL7 S8: 40 KiB of '/' as \(r8?.count ?? 0) bytes, ok \(String(describing: j8?["ok"]))")
+    let (big, _) = RigPluginSession.wire(["v": 1, "t": "result", "id": "c3", "ok": true,
+                                          "value": String(repeating: "x", count: 70_000)], maxBytes: 64 * 1024)
+    let jb = big.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+    expect((jb?["error"] as? [String: Any])?["code"] as? String == "too-large", "over 64 KiB: too-large")
+}
+
+/// S4 (coordinator's ruling): settings.migrate may not change a lan-host value, nor a field a net entry names.
+func testMigratePinned() {
+    let m = try! RigPluginManifest.parse(Data("""
+        {"api":"1.0","id":"org.example.t","name":"T","version":"1.0.0","kind":"integration","minRig":"1.0.0",
+         "entry":"main.js","author":"a","license":"MIT","settingsVersion":2,
+         "settings":[{"key":"host","type":"lan-host","label":"Host"},{"key":"alt","type":"text","label":"Alt"},
+                     {"key":"name","type":"text","label":"Name"}],
+         "permissions":{"net":[{"proto":"ws","host":"$setting:alt","port":1,"scope":"lan"}]},"integration":{}}
+        """.utf8), rigVersion: "2.0.0").get()
+    let stored = RigPluginSettingsRecord(version: 1, values: ["host": "192.168.1.20", "alt": "10.0.0.2", "name": "a"])
+    let s = RigPluginSession(manifest: m, limits: RigPluginLimits(), rigVersion: "2.0.0", stored: stored)
+    _ = s.receive(up, now: 0)
+    let o = s.receive(msg(hello), now: 0)
+    expect(sends(o).first?["method"] as? String == "settings.migrate", "migrate asked")
+    let r = s.receive(msg(#"{"v":1,"t":"result","id":"rig.migrate","ok":true,"value":{"values":"#
+                          + #"{"host":"192.168.1.1","alt":"10.0.0.1","name":"b"}}}"#), now: 0)
+    let w = sends(r).first { $0["t"] as? String == "welcome" }
+    let set = w?["settings"] as? [String: Any]
+    expect(set?["host"] as? String == "192.168.1.20" && set?["alt"] as? String == "10.0.0.2",
+           "PL7 S4: a migration moved a host: \(String(describing: set))")
+    expect(set?["name"] as? String == "b", "S4: the rest of the migration stands")
+    var stored2: [String: Any]?
+    for x in r { if case .storeSettings(let rec) = x { stored2 = rec.values } }
+    expect(stored2?["host"] as? String == "192.168.1.20", "S4: and the stored value is the old one")
+    expect(r.contains { if case .refused(let w, "no-permission") = $0 { return w.contains("host") }; return false },
+           "S4: the refusal is said")
+    // without a change, nothing is refused
+    let s2 = RigPluginSession(manifest: m, limits: RigPluginLimits(), rigVersion: "2.0.0", stored: stored)
+    _ = s2.receive(up, now: 0)
+    _ = s2.receive(msg(hello), now: 0)
+    let r2 = s2.receive(msg(#"{"v":1,"t":"result","id":"rig.migrate","ok":true,"value":{"values":"#
+                            + #"{"host":"192.168.1.20","alt":"10.0.0.2","name":"c"}}}"#), now: 0)
+    expect(!r2.contains { if case .refused = $0 { return true }; return false }, "S4: an unchanged host is fine")
+}
+
+/// The broker against the fake server: S3, S5, S6, S8, N1, N8.
+func testReviewBroker() {
+    guard let srv = FakeNetServer() else { return expect(false, "the fake server did not start") }
+    defer { srv.stop() }
+    let port = Int(srv.port)
+    var hooks = RigNetHooks()
+    hooks.loopbackAsLan = true
+    hooks.resolve = { _ in [addr("127.0.0.1")] }
+    let entries: [Any] = [["proto": "ws", "host": "lan.local", "port": port, "scope": "lan"],
+                          ["proto": "http", "host": "lan.local", "port": port, "scope": "lan"]]
+    var events: [(String, [String: Any])] = []
+    func broker(_ l: RigNetLimits = RigNetLimits(), _ h: RigNetHooks? = nil) -> RigPluginNet {
+        RigPluginNet(pluginId: "org.example.r", net: entries, limits: l, hooks: h ?? hooks, settings: { [:] },
+                     event: { events.append(($0, $1)) })
+    }
+    func call(_ f: (@escaping RigNetDone) -> Void, wait: TimeInterval = 8) -> Result<Any, RigPluginCallError>? {
+        var r: Result<Any, RigPluginCallError>?
+        f { r = $0 }
+        spinMain(until: { r != nil }, timeout: wait)
+        return r
+    }
+    func code(_ r: Result<Any, RigPluginCallError>?) -> String? {
+        if case .failure(let e)? = r { return e.code }
+        return r == nil ? "no answer" : nil
+    }
+    func open(_ n: RigPluginNet, _ path: String = "/") -> String? {
+        if case .success(let v)? = call({ n.wsOpen(["url": "ws://lan.local:\(port)\(path)"], $0) }) {
+            return (v as? [String: Any])?["sock"] as? String
+        }
+        return nil
+    }
+    func closed(_ sock: String, _ t: TimeInterval) -> [String: Any]? {
+        spinMain(until: { events.contains { $0.0 == "net.ws.closed" && ($0.1["sock"] as? String) == sock } },
+                 timeout: t)
+        return events.first { $0.0 == "net.ws.closed" && ($0.1["sock"] as? String) == sock }?.1
+    }
+
+    // S3a: a ping flood closes the socket (control frames have their own bucket: 10 a second)
+    let a = broker()
+    if let sk = open(a) {
+        let r0 = rssMB()
+        _ = call { a.wsSend(["sock": sk, "text": "pingflood"], $0) }
+        let c = closed(sk, 3)
+        expect(c?["reason"] as? String == "rate-limited" && c?["code"] as? Int == 1008,
+               "PL7 S3: a ping flood: \(String(describing: c))")
+        let grew = rssMB() - r0
+        expect(grew < 50, "S3: \(Int(grew)) MB grown under the ping flood")
+        netEscapes.append(("S3 a ping flood (125-byte pings, never reading)", c?["reason"] as? String, "rate-limited"))
+    } else { expect(false, "S3a: no socket") }
+    if let sk = open(a) {
+        _ = call { a.wsSend(["sock": sk, "text": "pongflood"], $0) }
+        let c = closed(sk, 3)
+        expect(c?["reason"] as? String == "rate-limited", "PL7 S3: a pong flood: \(String(describing: c))")
+    }
+    a.closeAll()
+    // S3b: with the control bucket out of the way, one pong at a time and Rig's own bytes counted keep memory flat
+    // (the review: 9 → 1438 MB in 12 s)
+    var unmetered = RigNetLimits()
+    unmetered.wsCtlRate = 1e9
+    unmetered.wsCtlBurst = 1e9
+    let b = broker(unmetered)
+    if let sk = open(b) {
+        let ev0 = events.count // (socket ids start at s1 in each broker)
+        let r0 = rssMB()
+        _ = call { b.wsSend(["sock": sk, "text": "pingflood"], $0) }
+        let t0 = Date()
+        var peak = r0
+        spinMain(until: {
+            peak = max(peak, rssMB())
+            return Date().timeIntervalSince(t0) > 4
+        }, timeout: 5)
+        let grew = peak - r0
+        expect(grew < 100, "PL7 S3: unmetered pings, one pong at a time: \(Int(grew)) MB grown in 4 s")
+        // one pong at a time never fills the 1 MiB queue: the socket is still open (the queue cap alone would have
+        // closed it, `busy`)
+        let shut = events[ev0...].first { $0.0 == "net.ws.closed" && ($0.1["sock"] as? String) == sk }?.1
+        expect(shut == nil, "PL7 S3: one pong at a time: the socket closed: \(String(describing: shut))")
+        print(String(format: "note: S3 ping flood, control bucket off, 4 s: RSS %.0f → %.0f MB (peak)", r0, peak))
+    } else { expect(false, "S3b: no socket") }
+    b.closeAll()
+    // S3c: Rig's own queued bytes (the pending pong) count toward sendQueueMax with the plugin's sends
+    var small = unmetered
+    small.sendQueueMax = 1000
+    let q = broker(small)
+    if let sk = open(q) {
+        _ = call { q.wsSend(["sock": sk, "text": "pingflood"], $0) }
+        // the server stops reading: once the kernel's buffers are full, a pong stays pending (131 bytes)
+        // a masked 125-byte pong is 131 bytes; pending for good once the TCP window is full (half a second steady)
+        var steady = 0
+        var last = Date()
+        spinMain(until: {
+            if Date().timeIntervalSince(last) >= 0.05 {
+                last = Date()
+                steady = q.queued(sk) >= 131 ? steady + 1 : 0
+            }
+            return steady >= 10
+        }, timeout: 8)
+        let pend = q.queued(sk)
+        let r = call { q.wsSend(["sock": sk, "text": String(repeating: "x", count: 1000 - 8 - pend + 1)], $0) }
+        expect(pend >= 131 && code(r) == "busy", "PL7 S3: the plugin's send counted with Rig's pending pong (\(pend) "
+               + "bytes): \(String(describing: code(r)))")
+    } else { expect(false, "S3c: no socket") }
+    q.closeAll()
+
+    // S8: 40 KiB of '/' arrives (it is 82 KiB only if '/' is escaped)
+    let c8 = broker()
+    if let sk = open(c8) {
+        let before = events.count
+        _ = call { c8.wsSend(["sock": sk, "text": "slashes"], $0) }
+        spinMain(until: { events[before...].contains { $0.0 == "net.ws.message" || $0.0 == "net.ws.closed" } },
+                 timeout: 3)
+        let got = events[before...].first { $0.0 == "net.ws.message" }?.1["text"] as? String
+        expect(got?.count == 40 * 1024, "PL7 S8: 40 KiB of '/' over ws: \(got?.count ?? -1) (closed: "
+               + "\(String(describing: events[before...].first { $0.0 == "net.ws.closed" }?.1)))")
+    }
+    var clock: TimeInterval = 1000
+    func get(_ n: RigPluginNet, _ path: String, wait: TimeInterval = 8) -> Result<Any, RigPluginCallError>? {
+        clock += 2.1
+        return call({ n.http(["url": "http://lan.local:\(port)\(path)"], now: clock, $0) }, wait: wait)
+    }
+    if case .success(let v)? = get(c8, "/slashes") {
+        expect(((v as? [String: Any])?["body"] as? String)?.count == 40960, "S8: an http body of 40 KiB of '/'")
+    } else { expect(false, "PL7 S8: 40 KiB of '/' over http: \(String(describing: code(get(c8, "/slashes"))))") }
+    // S1 and N3 through the broker: answered, and Rig is still here
+    expect(code(get(c8, "/chunkneg")) == "failed", "PL7 S1: a negative chunk size from a server")
+    expect(code(get(c8, "/trailers")) == "failed", "PL7 N3: 5000 trailer lines")
+    expect(code(get(c8, "/interim")) == "failed", "PL7 N3: 50 interim responses")
+    netEscapes.append(("S1 a chunk size of -1", code(get(c8, "/chunkneg")), "failed"))
+    // N1: net.ws.close sends its close frame before the connection ends. 240 KiB go first, so the frame is still
+    // queued when wsClose returns (with an empty queue, loopback wrote it before an early cancel landed); the server
+    // echoes nothing ("quiet"), as 240 KiB of echoes Rig no longer reads stalled the writes past the 2 s
+    if let sk = open(c8) {
+        let n0 = srv.closeFrames.count
+        let big = String(repeating: "x", count: 60 * 1024)
+        _ = call { c8.wsSend(["sock": sk, "text": "quiet"], $0) }
+        for _ in 0..<4 { _ = call { c8.wsSend(["sock": sk, "text": big], $0) } }
+        // (a precondition, not a check: loopback may drain it first, and then the run says so)
+        if c8.queued(sk) == 0 { print("note: N1's backlog was written before the close (a weaker check this run)") }
+        _ = call { c8.wsClose(["sock": sk], $0) }
+        spinMain(until: { srv.closeFrames.count > n0 }, timeout: 3)
+        expect(srv.closeFrames.count == n0 + 1 && srv.closeFrames.last == 1000,
+               "PL7 N1: the server got the close frame: \(srv.closeFrames)")
+    }
+    // S2 through the broker: the socket closes (1009), Rig is still here
+    if let sk = open(c8) {
+        _ = call { c8.wsSend(["sock": sk, "text": "fragments"], $0) }
+        let c = closed(sk, 3)
+        expect(c?["code"] as? Int == 1009, "PL7 S2: 100 000 empty continuations: \(String(describing: c))")
+        netEscapes.append(("S2 100 000 empty continuations", (c?["code"] as? Int).map { "\($0)" }, "1009"))
+    }
+    c8.closeAll()
+
+    // S5: stop answers an http in flight at once and cancels its connection
+    let d = broker()
+    let e0 = srv.ended
+    var r5: Result<Any, RigPluginCallError>?
+    clock += 2.1
+    d.http(["url": "http://lan.local:\(port)/slow"], now: clock) { r5 = $0 }
+    spinMain(until: { srv.accepted > 0 && d.connectedTo.count == 1 }, timeout: 2)
+    d.closeAll()
+    spinMain(until: { r5 != nil && srv.ended > e0 }, timeout: 2)
+    expect(code(r5) == "stopped", "PL7 S5: an http in flight at the stop: \(String(describing: code(r5)))")
+    expect(srv.ended > e0, "PL7 S5: its connection was cancelled")
+    // S5: a name that resolves after the stop opens nothing
+    var pending: [([RigNetAddr]?) -> Void] = []
+    var late = hooks
+    late.resolve = nil
+    late.resolveLater = { _, back in pending.append(back) }
+    let e = broker(RigNetLimits(), late)
+    spinMain(until: { false }, timeout: 0.3) // the server's accept of the call above may still be on its way
+    let acc0 = srv.accepted
+    var r5b: Result<Any, RigPluginCallError>?
+    clock += 2.1
+    e.http(["url": "http://lan.local:\(port)/ok"], now: clock) { r5b = $0 }
+    spinMain(until: { !pending.isEmpty }, timeout: 1)
+    e.closeAll()
+    for p in pending { p([addr("127.0.0.1")]) }
+    pending.removeAll()
+    spinMain(until: { false }, timeout: 0.5)
+    expect(code(r5b) == "stopped" && srv.accepted == acc0 && e.connectedTo.isEmpty,
+           "PL7 S5: a late resolve after the stop: \(String(describing: code(r5b))), \(srv.accepted - acc0) connected "
+           + "\(srv.paths.suffix(3)) \(e.connectedTo)")
+
+    // S6: getaddrinfo calls in flight are capped, per plugin (2) and in all (8), until they really return
+    var lim6 = RigNetLimits()
+    lim6.resolveTimeout = 0.2
+    let brokers = (0..<5).map { _ in broker(lim6, late) }
+    var answers: [String?] = []
+    for n in brokers {
+        for _ in 0..<2 {
+            clock += 2.1
+            n.http(["url": "http://lan.local:\(port)/ok"], now: clock) { answers.append(code($0)) }
+        }
+    }
+    spinMain(until: { answers.count >= 2 }, timeout: 1)
+    expect(pending.count == 8, "PL7 S6: \(pending.count) resolutions running (want 8 in all)")
+    expect(answers.filter { $0 == "rate-limited" }.count == 2, "PL7 S6: the 9th and 10th refused: \(answers)")
+    var third: String?
+    clock += 2.1
+    brokers[0].http(["url": "http://lan.local:\(port)/ok"], now: clock) { third = code($0) }
+    spinMain(until: { third != nil }, timeout: 1)
+    expect(third == "rate-limited", "PL7 S6: a 3rd for one plugin: \(String(describing: third))")
+    // the timeouts answer the calls; the slots stay taken until getaddrinfo returns
+    spinMain(until: { answers.count >= 10 }, timeout: 2)
+    var still: String?
+    clock += 2.1
+    brokers[1].http(["url": "http://lan.local:\(port)/ok"], now: clock) { still = code($0) }
+    spinMain(until: { still != nil }, timeout: 1)
+    expect(still == "rate-limited",
+           "S6: after the timeouts, still capped until the resolver returns: \(String(describing: still))")
+    for p in pending { p(nil) }
+    pending.removeAll()
+    spinMain(until: { RigPluginNet.resolvingAll == 0 }, timeout: 1)
+    expect(RigPluginNet.resolvingAll == 0 && brokers.allSatisfy { $0.resolving == 0 }, "S6: the slots are free again")
+    var again: String?
+    clock += 2.1
+    brokers[1].http(["url": "http://lan.local:\(port)/ok"], now: clock) { again = code($0) }
+    spinMain(until: { !pending.isEmpty }, timeout: 1)
+    expect(pending.count == 1 && again == nil, "S6: a new one resolves")
+    for p in pending { p(nil) }
+    pending.removeAll()
+    spinMain(until: { again != nil }, timeout: 2)
+    for n in brokers { n.closeAll() }
+    netEscapes.append(("S6 a 3rd name resolving at once (per plugin)", third, "rate-limited"))
+
+    // N8: the second layer for the Mac's own address. With the guard bypassed, a connection made the broker's way
+    // (loopback prohibited) to the Mac's own LAN IPv4 doesn't get up; the same without the prohibition does
+    if let mine = RigNetAddr.own().first(where: { $0.isV4 && $0.kind == .privateLan }) {
+        let lp = NWParameters.tcp
+        guard let l = try? NWListener(using: lp) else { return expect(false, "N8: no listener") }
+        var lready = false
+        l.stateUpdateHandler = { if case .ready = $0 { lready = true } }
+        l.newConnectionHandler = { $0.start(queue: .main); $0.cancel() }
+        l.start(queue: .main)
+        spinMain(until: { lready }, timeout: 3)
+        let lport = Int(l.port?.rawValue ?? 0)
+        let n8 = RigPluginNet(pluginId: "n8", net: [], settings: { [:] }, event: { _, _ in })
+        guard case .success(let u) = RigNetURL.parse("http://\(mine.description):\(lport)/", protos: ["http"]) else {
+            return expect(false, "N8 url")
+        }
+        func state(_ c: NWConnection) -> String {
+            var s = "none"
+            c.stateUpdateHandler = { st in
+                switch st {
+                case .ready: s = "ready"
+                case .waiting: s = "waiting"
+                case .failed: s = "failed"
+                default: break
+                }
+            }
+            c.start(queue: .main)
+            spinMain(until: { s != "none" }, timeout: 4)
+            c.cancel()
+            return s
+        }
+        let broker8 = state(n8.connection(u, mine))
+        let plain = state(NWConnection(host: .ipv4(IPv4Address(mine.description)!),
+                                       port: NWEndpoint.Port(rawValue: UInt16(lport))!, using: .tcp))
+        expect(broker8 == "waiting" || broker8 == "failed", "PL7 N8: the broker's own-address connection: \(broker8)")
+        expect(plain == "ready", "N8 control: without the prohibition it connects: \(plain)")
+        print("note: N8 own address \(mine.description): broker \(broker8), control \(plain)")
+        l.cancel()
+    } else {
+        print("note: N8 skipped: no private IPv4 address on this Mac")
+    }
+}
+
 func testNet() {
     testNetAddresses()
     testNetHosts()
@@ -728,6 +1218,9 @@ func testNet() {
     testCoalescer()
     testIntegrationGate()
     testBroker()
+    testReviewPure()
+    testMigratePinned()
+    testReviewBroker()
     let passedEscapes = netEscapes.filter { $0.1 != $0.2 }
     print("net escapes: \(netEscapes.count - passedEscapes.count) of \(netEscapes.count) refused as expected")
     for e in passedEscapes { print("  NOT REFUSED AS EXPECTED: \(e.0): \(e.1 ?? "passed") (want \(e.2))") }

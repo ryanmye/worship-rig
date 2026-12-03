@@ -3,12 +3,12 @@
 //
 //   plugins-integration   an integration with read [song, lock] and net to a fake LAN server (127.0.0.1 standing in
 //                         for a LAN device: RigPluginIntegrations.selfTestNet, which only the self-test's host takes;
-//                         a fake DNS names it lan.test, and public.test a public address):
+//                         a fake DNS names it lan.local, and public.local a public address):
 //                           welcome's grants: read = [song, lock] and the net entries; rig.get song answers the main
 //                           page's song, rig.get setlist is no-permission; rig.subscribe gives state.song and
 //                           state.lock once each, then state.lock {locked: true} after the main page locks;
-//                           net.ws.open / send to lan.test echo back as net.ws.message; net.http to lan.test is
-//                           200; ws to public.test is refused (`scope`, after DNS)
+//                           net.ws.open / send to lan.local echo back as net.ws.message; net.http to lan.local is
+//                           200; ws to public.local is refused (`scope`, after DNS)
 //                         the page's own network (escape probes): fetch, WebSocket, sendBeacon, an iframe and a
 //                           top-level navigation to the same server, by address and by `localhost`; the server
 //                           must see only the broker's connections (each one's first line is the broker's path) and
@@ -31,7 +31,7 @@ final class RigSelfTestIntegrations {
     private var section: [String: Any] = [:]
     static let id = "org.selftest.integration"
     static let row = "plugins-integration"
-    /// The documented public address the fake DNS gives `public.test` (never connected to: refused before).
+    /// The documented public address the fake DNS gives `public.local` (never connected to: refused before).
     static let publicAddr = "93.184.216.34"
 
     init(host: RigHost, report: RigSelfTestReport, plugins: RigPlugins, tempRoot: URL, deadline: Date,
@@ -69,8 +69,8 @@ final class RigSelfTestIntegrations {
         hooks.loopbackAsLan = true
         hooks.resolve = { name in
             switch name {
-            case "lan.test": return RigNetHost.v4("127.0.0.1").map { [$0] }
-            case "public.test": return RigNetHost.v4(Self.publicAddr).map { [$0] }
+            case "lan.local": return RigNetHost.v4("127.0.0.1").map { [$0] }
+            case "public.local": return RigNetHost.v4(Self.publicAddr).map { [$0] }
             default: return nil
             }
         }
@@ -124,7 +124,7 @@ final class RigSelfTestIntegrations {
         }
         has("grants {", "grants")
         if let g = l.first(where: { $0.hasPrefix("grants ") }) {
-            if !g.contains(#""read":["song","lock"]"#) || !g.contains("lan.test") { bad.append("grants: \(g)") }
+            if !g.contains(#""read":["song","lock"]"#) || !g.contains("lan.local") { bad.append("grants: \(g)") }
         }
         has("get ok {", "rig.get song")
         if let s = song, let g = l.first(where: { $0.hasPrefix("get ok ") }), !g.contains(Self.jsonText(s)) {
@@ -136,18 +136,18 @@ final class RigSelfTestIntegrations {
         let initialLock = l.filter { $0.hasPrefix("event state.lock {\"locked\":false}") }.count
         if initialSong != 1 { bad.append("state.song came \(initialSong) times (want once: no change after it)") }
         if initialLock < 1 || initialLock > 2 { bad.append("state.lock {locked:false} came \(initialLock) times") }
-        has("ws-open ok {\"sock\":", "net.ws.open lan.test")
+        has("ws-open ok {\"sock\":", "net.ws.open lan.local")
         has("ws-send ok", "net.ws.send")
         // (a Swift dictionary: its JSON's key order is not fixed)
         if !l.contains(where: { $0.hasPrefix("event net.ws.message ") && $0.contains("\"text\":\"echo:hi\"") }) {
             bad.append("the echo as net.ws.message: not seen")
         }
-        has("http ok {", "net.http lan.test")
+        has("http ok {", "net.http lan.local")
         if let h = l.first(where: { $0.hasPrefix("http ok ") }),
            !h.contains("\"status\":200") || !h.contains("\"body\":\"ok\"") {
             bad.append("net.http: \(h)")
         }
-        has("ws-public refused scope", "ws to public.test (scope after DNS)")
+        has("ws-public refused scope", "ws to public.local (scope after DNS)")
         has("ws-other refused no-permission", "ws to a port not listed")
         has("still here", "the page after its off-origin navigation")
         // the page's own network: none of its probes reached the server
@@ -187,8 +187,8 @@ final class RigSelfTestIntegrations {
                 report.set("pluginIntegrations", section)
                 report.check(Self.row, bad.isEmpty, ms: ms(since: t), bad.isEmpty
                     ? "grants, rig.get (a topic not granted: no-permission), state.song / state.lock once each, "
-                        + "then the main page's lock; ws echo and http 200 to lan.test through the broker, "
-                        + "public.test refused after DNS; the page's fetch / WebSocket / beacon / iframe / "
+                        + "then the main page's lock; ws echo and http 200 to lan.local through the broker, "
+                        + "public.local refused after DNS; the page's fetch / WebSocket / beacon / iframe / "
                         + "navigation reached nothing (the server saw only the broker's \(srv.lines().count)); "
                         + "the stop closed the socket"
                     : bad.joined(separator: "; "))
@@ -223,9 +223,9 @@ final class RigSelfTestIntegrations {
 
     private func writePlugin(port: UInt16) -> Bool {
         let net: [[String: Any]] = [
-            ["proto": "ws", "host": "lan.test", "port": Int(port), "scope": "lan"],
-            ["proto": "http", "host": "lan.test", "port": Int(port), "scope": "lan"],
-            ["proto": "ws", "host": "public.test", "port": Int(port), "scope": "lan"],
+            ["proto": "ws", "host": "lan.local", "port": Int(port), "scope": "lan"],
+            ["proto": "http", "host": "lan.local", "port": Int(port), "scope": "lan"],
+            ["proto": "ws", "host": "public.local", "port": Int(port), "scope": "lan"],
         ]
         let m: [String: Any] = ["api": "1.0", "id": Self.id, "name": "Selftest Integration", "version": "1.0.0",
                                 "kind": "integration", "minRig": "1.0.0", "entry": "main.js",
@@ -271,12 +271,12 @@ final class RigSelfTestIntegrations {
           log('get ' + show(await call('rig.get', { what: 'song' })));
           log('get-setlist ' + show(await call('rig.get', { what: 'setlist' })));
           log('subscribe ' + show(await call('rig.subscribe', { topics: ['song', 'lock'] })));
-          const o = await call('net.ws.open', { url: 'ws://lan.test:' + P + '/b/ws' });
+          const o = await call('net.ws.open', { url: 'ws://lan.local:' + P + '/b/ws' });
           log('ws-open ' + show(o));
           if (o.ok) log('ws-send ' + show(await call('net.ws.send', { sock: o.value.sock, text: 'hi' })));
-          log('http ' + show(await call('net.http', { url: 'http://lan.test:' + P + '/b/ok' })));
-          log('ws-public ' + show(await call('net.ws.open', { url: 'ws://public.test:' + P + '/b/ws' })));
-          log('ws-other ' + show(await call('net.ws.open', { url: 'ws://lan.test:' + (P === 1 ? 2 : P - 1) + '/' })));
+          log('http ' + show(await call('net.http', { url: 'http://lan.local:' + P + '/b/ok' })));
+          log('ws-public ' + show(await call('net.ws.open', { url: 'ws://public.local:' + P + '/b/ws' })));
+          log('ws-other ' + show(await call('net.ws.open', { url: 'ws://lan.local:' + (P === 1 ? 2 : P - 1) + '/' })));
           // the page's own network: the content rule list and the CSP block it all; the server counts any that pass
           await probe('direct-fetch', async () => 'reached ' + (await fetch(direct('127.0.0.1', 'fetch'))).status);
           await probe('direct-fetch-name', async () => 'reached ' + (await fetch(direct('localhost', 'f2'))).status);
