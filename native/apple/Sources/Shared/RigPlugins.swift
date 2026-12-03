@@ -119,6 +119,12 @@ final class RigPlugins: NSObject, RigShellFeature {
         // PL2 review S6: a plugin that was disabled after it ran keeps its runner; the store decides, every time
         if let r = runners[id] {
             guard store.isEnabled(id) else { return "not enabled" }
+            if r.state == .stopping {
+                // a start within a stop's grace (Disable, then Enable and Run at once) runs once the stop is done,
+                // asking the store again then; RigPluginRunner.start would drop it (PL2 review round 2 R2-N2)
+                r.whenStopped { [weak self] in _ = self?.start(id, user: user) }
+                return nil
+            }
             r.start(user: user)
             return r.state == .suspended ? "suspended for this session" : nil
         }

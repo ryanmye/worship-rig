@@ -229,11 +229,17 @@ final class RigPluginRunner: NSObject {
             case .act(let callId, let name, let args):
                 // a plugin being stopped (or not yet welcomed) changes nothing on the rig
                 if state != .running, let s = session {
-                    apply(s.actResult(callId: callId, ack: ["ok": false, "error": "stopping"]), g)
+                    apply(s.actResult(callId: callId, ack: ["ok": false, "error": "stopped"]), g)
                     continue
                 }
                 runAct(callId, name, args, g)
             case .hostCall(let callId, let method, let args):
+                // as for acts (PL2 review round 2 R2-N5): a stopping importer's fs / out / convert calls never run
+                if state != .running, let s = session {
+                    s.answered(callId)
+                    deliver(s.error(callId, "stopped", "\(method): the plugin is being stopped"))
+                    continue
+                }
                 guard let h = owner?.extraMethods[method] else { continue }
                 h(self, method, args) { [weak self] r in
                     guard let self, self.gen == g, let s = self.session else { return }
@@ -398,9 +404,15 @@ final class RigPluginRunner: NSObject {
         state = .stopping
         reason = why
         let g = gen
+        session?.stopSent()
         deliver(["v": 1, "t": "stop", "reason": why])
         event("stopping", ["reason": why])
         after(limits.stopGrace, g) { [weak self] in self?.teardown(kill: true) }
+    }
+
+    /// `f` once the stop under way has finished (a user start within the grace: RigPlugins.start).
+    func whenStopped(_ f: @escaping () -> Void) {
+        if state == .stopping { stopWaiters.append(f) } else { f() }
     }
 
     /// Now, without the grace (app quit).
@@ -579,11 +591,13 @@ enum RigPluginSandbox {
 /// 404. Only this view's own id; only GET.
 final class RigPluginScheme: NSObject, WKURLSchemeHandler {
     /// PL2 review S3: a page fetching a big file of its own in a loop (aborting each) drove the app to ~3 GB, as every
-    /// request read and hashed the whole file with no limit. Now: at most `maxRunning` reads at a time per view and
-    /// `maxWaiting` queued, a bucket of `limits.schemeRate` requests a second; past either the answer is 503 and the
-    /// runner counts it toward the rate-limited suspension. A request aborted before its read is never read
-    /// (`RigSchemeQueue`, unit-tested), and every read runs on a utility queue, never the main thread.
-    static let maxRunning = 2, maxWaiting = 32
+    /// request read and hashed the whole file with no limit. Now: at most `maxRunning` reads at a time per view; a
+    /// bucket of `limits.schemeRate` requests a second (burst `schemeBurst`), past which the answer is 503 and the
+    /// runner counts it toward the rate-limited suspension. The first request for each listed path is free and the
+    /// wait list holds every listed file plus the burst (round 2 S7: a 60-import module graph got 503s and its entry
+    /// never ran): `RigSchemeGate`. A request aborted before its read is never read (`RigSchemeQueue`), and every
+    /// read runs on a utility queue, never the main thread.
+    static let maxRunning = 2
     /// Verified files of at most `cacheFileMax` bytes are kept for the run (bytes that matched their SHA-256), up to
     /// `cacheMax` in all: a plugin's own modules are read and hashed once.
     static let cacheFileMax = 1 << 20, cacheMax = 8 << 20
@@ -601,9 +615,8 @@ final class RigPluginScheme: NSObject, WKURLSchemeHandler {
     private let generation: Int
     private let lock = NSLock()
     // under `lock`
-    private var queue = RigSchemeQueue<Key, Job>(maxRunning: RigPluginScheme.maxRunning,
-                                                 maxWaiting: RigPluginScheme.maxWaiting)
-    private var bucket: RigTokenBucket
+    private var queue: RigSchemeQueue<Key, Job>
+    private var gate: RigSchemeGate
     private var cache: [String: Data] = [:]
     private var cacheBytes = 0
     private let clock0 = Date()
@@ -613,7 +626,10 @@ final class RigPluginScheme: NSObject, WKURLSchemeHandler {
         self.runner = runner
         self.plugin = plugin
         self.generation = generation
-        bucket = RigTokenBucket(rate: limits.schemeRate, burst: limits.schemeBurst)
+        gate = RigSchemeGate(listed: Set(plugin.files.keys).union(["/"]), rate: limits.schemeRate,
+                             burst: limits.schemeBurst)
+        queue = RigSchemeQueue(maxRunning: Self.maxRunning,
+                               maxWaiting: RigSchemeGate.waitCap(files: plugin.files.count, burst: limits.schemeBurst))
     }
 
     static let mime: [String: String] = [
@@ -637,7 +653,7 @@ final class RigPluginScheme: NSObject, WKURLSchemeHandler {
         let req = task.request
         lock.lock()
         queue.start(Key(task))
-        let allowed = bucket.take(Date().timeIntervalSince(clock0))
+        let allowed = gate.allow(Self.listedPath(req, plugin), now: Date().timeIntervalSince(clock0))
         lock.unlock()
         if !allowed { return busy(task, path: req.url?.path ?? "?") }
         guard let url = req.url, url.scheme?.lowercased() == RigPluginRunner.scheme,
@@ -685,6 +701,18 @@ final class RigPluginScheme: NSObject, WKURLSchemeHandler {
         let r = queue.stop(Key(task))
         lock.unlock()
         if r == .dropped { noteRead(skipped: true) } // aborted while it waited: never read
+    }
+
+    /// `/` or a listed file's relative path when `req` is a GET of this view's own origin; else nil (the gate charges
+    /// those a token).
+    private static func listedPath(_ req: URLRequest, _ plugin: RigInstalledPlugin) -> String? {
+        guard let url = req.url, url.scheme?.lowercased() == RigPluginRunner.scheme,
+              url.host?.lowercased() == plugin.id, url.port == nil, url.user == nil,
+              (req.httpMethod ?? "GET") == "GET" else { return nil }
+        let path = url.path
+        if path == "/" || path.isEmpty { return "/" }
+        let rel = String(path.dropFirst())
+        return plugin.files[rel] != nil && RigPluginManifest.validRelativePath(rel) ? rel : nil
     }
 
     private static func type(_ rel: String) -> String {

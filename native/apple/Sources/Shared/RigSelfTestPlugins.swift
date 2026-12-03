@@ -1,5 +1,5 @@
 // The self-test's plugin host rows (lane PL2; RigSelfTest.swift runs them after the importer). UNBUILT on Linux
-// (compiled by mac-check). Everything is generated under the run's temporary root: nine small plugins written as
+// (compiled by mac-check). Everything is generated under the run's temporary root: ten small plugins written as
 // source folders under <temp>/plugin-src, installed into <temp>/PluginsOn, a secret file under <temp>/plugin-secret
 // that no plugin is given, and a loopback TCP + UDP listener on random ports. The host is RigHost's own RigPlugins
 // (enableSelfTestPlugins: no UserDefaults, no Web Inspector, the shorter `limits` below).
@@ -8,10 +8,10 @@
 //                     main page's rigShell has no pluginList, plugin-actions.js was never requested; safe start (⌥ or
 //                     RigPluginsOff) lists but starts nothing, and the same store with auto-start starts its plugin
 //                     (negative control)
-//   plugins-install   install from folder through RigPlugins.install: nine plugins copied in (disabled), the copy is
+//   plugins-install   install from folder through RigPlugins.install: ten plugins copied in (disabled), the copy is
 //                     the installed bytes (the source changed afterwards doesn't matter); a folder with a symlink, an
 //                     unknown manifest key, an id ending in "\n" (PL1 review N3), an entry with "..", and a
-//                     never-grantable action (N9) are refused; the main page's pluginList shows the seven; a plugin
+//                     never-grantable action (N9) are refused; the main page's pluginList shows the ten; a plugin
 //                     that isn't enabled doesn't start
 //   plugins-escape    a plugin page tries to leave its sandbox: ~45 probes (fetch / no-cors / POST / localhost, XHR,
 //                     img, script, stylesheet, CSS image, WebSocket, EventSource, beacon, import(), worker, shared and
@@ -52,6 +52,8 @@
 //                     user start is refused) and its process goes
 //   plugins-fetch     (S3) a page fetching its own 16 MiB file, ~400 in flight, aborting each after 20 ms: suspended
 //                     (the 503s count), the host's footprint within 300 MB, no read on the main thread, no stall
+//   plugins-graph     (round 2 S7) an entry importing 100 modules, then 150 import()s: all load, it says hello and
+//                     runs, and nothing is answered 503
 // The `plugins` section of the JSON has each row's milliseconds and the probe verdicts.
 #if os(macOS)
 import Foundation
@@ -91,10 +93,14 @@ final class RigSelfTestPlugins {
 
     static let ids = ["org.selftest.escape", "org.selftest.other", "org.selftest.bridge", "org.selftest.silent",
                       "org.selftest.spin", "org.selftest.crash", "org.selftest.flood", "org.selftest.fetch",
-                      "org.selftest.migrate"]
+                      "org.selftest.migrate", "org.selftest.graph"]
     static let escapeId = "org.selftest.escape", otherId = "org.selftest.other", bridgeId = "org.selftest.bridge"
     static let silentId = "org.selftest.silent", spinId = "org.selftest.spin", crashId = "org.selftest.crash"
     static let floodId = "org.selftest.flood", fetchId = "org.selftest.fetch", migrateId = "org.selftest.migrate"
+    static let graphId = "org.selftest.graph"
+    /// The graph plugin's modules (PL2 review round 2 S7): its entry imports `graphStatic` of them, then `graphDynamic`
+    /// more with import().
+    static let graphStatic = 100, graphDynamic = 150
     /// The fetch plugin's own big file (PL2 review S3: what it fetches in a loop, aborting each).
     static let bigBytes = 16 << 20
     static let bridgeName = "Selftest Bridge"
@@ -128,7 +134,7 @@ final class RigSelfTestPlugins {
         rowOff { [self] in
             guard let p = host.enableSelfTestPlugins(root: root, limits: Self.limits) else {
                 for r in ["install", "escape", "bridge", "reload", "watchdog", "migrate", "crashloop", "flood",
-                          "fetch"] {
+                          "fetch", "graph"] {
                     report.check("plugins-\(r)", false, "not run: RigHost.enableSelfTestPlugins gave no host")
                 }
                 return finish(done)
@@ -145,7 +151,7 @@ final class RigSelfTestPlugins {
                                 rowMigrate { [self] in
                                     rowCrashLoop { [self] in
                                         rowFlood { [self] in
-                                            rowFetch { [self] in finish(done) }
+                                            rowFetch { [self] in rowGraph { [self] in finish(done) } }
                                         }
                                     }
                                 }
@@ -267,7 +273,7 @@ final class RigSelfTestPlugins {
             .replacingOccurrences(of: "@VERSION@", with: version).utf8)
     }
 
-    /// Writes every source folder (the nine plugins, the bridge's 1.0.1 and the five that must be refused).
+    /// Writes every source folder (the ten plugins, the bridge's 1.0.1 and the five that must be refused).
     private func writeSources() -> Bool {
         let fm = FileManager.default
         try? fm.createDirectory(at: secret.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -330,6 +336,12 @@ final class RigSelfTestPlugins {
             ]),
             "main.js": js(Self.migrateBody, Self.migrateId),
         ]) && ok
+        var graph: [String: Data] = [
+            "manifest.json": manifest(Self.graphId, name: "Selftest Graph"),
+            "main.js": js(Self.graphBody, Self.graphId),
+        ]
+        for i in 0..<(Self.graphStatic + Self.graphDynamic) { graph["m/\(i).js"] = Data("export const v = 1;\n".utf8) }
+        ok = write(src.appendingPathComponent("graph"), graph) && ok
         // refused at install
         ok = write(src.appendingPathComponent("bad-link"), [
             "manifest.json": manifest("org.selftest.badlink", name: "Bad link"), "main.js": js("hello();", "x"),
@@ -437,7 +449,7 @@ final class RigSelfTestPlugins {
             return next()
         }
         var installed: [String: RigInstalledPlugin] = [:]
-        for name in ["escape", "other", "bridge", "silent", "spin", "crash", "flood", "fetch", "migrate"] {
+        for name in ["escape", "other", "bridge", "silent", "spin", "crash", "flood", "fetch", "migrate", "graph"] {
             p.install(from: src.appendingPathComponent(name)) { r in
                 switch r {
                 case .success(let x): installed[x.id] = x
@@ -755,9 +767,10 @@ final class RigSelfTestPlugins {
         guard let p = plugins else { return next() }
         var bad: [String] = []
         if let why = p.start(Self.silentId, user: true) { bad.append("silent: \(why)") }
-        poll(Self.limits.helloTimeout + 2, { [self] in event(Self.silentId, "restarting") != nil }) { [self] _ in
+        let dropped = { [self] in event(Self.silentId, "restarting", since: t) != nil }
+        poll(Self.limits.helloTimeout + 2, dropped) { [self] _ in
             let helloMs = ms(since: t)
-            let why = event(Self.silentId, "restarting")?["reason"] as? String ?? "not dropped"
+            let why = event(Self.silentId, "restarting", since: t)?["reason"] as? String ?? "not dropped"
             if !why.hasPrefix("no hello") { bad.append("silent: \(why)") }
             p.stop(Self.silentId, reason: RigPluginStopReason.user)
             let t1 = Date()
@@ -1014,7 +1027,8 @@ extension RigSelfTestPlugins {
                                         ? "disabled with a runner: start refused (S6); 1.0.1 asking for more landed "
                                             + "disabled (S1); enabled, its first acts ran again (hearIn \(b) → \(m) → "
                                             + "\(e), session \(session0) → \(session1): S5); a hello, a second stop "
-                                            + "and a crash while stopping all finish the stop"
+                                            + "and a crash while stopping all finish the stop; a start in its grace "
+                                            + "runs after it"
                                         : bad.joined(separator: "; "))
                                     next()
                                 }
@@ -1097,11 +1111,67 @@ extension RigSelfTestPlugins {
                         if pid <= 0 || !stopped || st != .stopped || count(id, "restarting", since: t1) > 0 {
                             bad.append("a crash while stopping: pid \(pid), waiter \(stopped), "
                                        + "\(st?.rawValue ?? "-"), \(count(id, "restarting", since: t1)) restarts")
+                            return finish()
                         }
-                        finish()
+                        // round 2 R2-N2: a user start within a stop's grace (Disable, then Enable and Run at once)
+                        // runs once the stop is done; it used to be dropped while start answered nil
+                        if let why = p.start(id, user: true) {
+                            bad.append("start in the grace: the first start: \(why)")
+                            return finish()
+                        }
+                        poll(1, { (p.runner(id)?.pid ?? 0) > 0 }) { [self] _ in
+                            let starts0 = p.runner(id)?.starts ?? 0
+                            p.stop(id, reason: RigPluginStopReason.disable)
+                            let why = p.start(id, user: true)
+                            poll(1.5, { (p.runner(id)?.starts ?? 0) > starts0 }) { _ in
+                                let n = (p.runner(id)?.starts ?? 0) - starts0
+                                if why != nil || n != 1 {
+                                    bad.append("a start in the stop's grace: answered \(why ?? "ok"), \(n) starts "
+                                               + "after the stop (\(p.runner(id)?.state.rawValue ?? "-"))")
+                                }
+                                finish()
+                            }
+                        }
                     }
                 }
             }
+        }
+    }
+
+    // MARK: plugins-graph (round 2 S7)
+
+    fileprivate func rowGraph(_ next: @escaping () -> Void) {
+        time("plugins-graph", 5, { graphRun(next) }, next)
+    }
+
+    /// An entry importing 100 modules, then 150 more with import(): every module loads, the entry runs and says hello,
+    /// and nothing is answered 503 (round 2 S7: the 32-request wait cap answered a 60-import graph 503, and such a
+    /// plugin never started).
+    private func graphRun(_ next: @escaping () -> Void) {
+        let t = Date()
+        guard let p = plugins else { return next() }
+        var bad: [String] = []
+        if let why = p.start(Self.graphId, user: true) { bad.append("start: \(why)") }
+        poll(4, { [self] in
+            log(Self.graphId, "graph done") != nil || event(Self.graphId, "restarting", since: t) != nil
+                || p.runner(Self.graphId)?.state == .suspended
+        }) { [self] _ in
+            let r = p.runner(Self.graphId)
+            let served = r?.served ?? []
+            let busy = served.filter { $0.1 == 503 }.count
+            let modules = served.filter { $0.0.hasPrefix("/m/") && $0.1 == 200 }.count
+            let stat = log(Self.graphId, "static "), dyn = log(Self.graphId, "dynamic ")
+            if stat != "static \(Self.graphStatic)" { bad.append("the entry never ran (\(stat ?? "no log"))") }
+            if dyn != "dynamic \(Self.graphDynamic) of \(Self.graphDynamic)" { bad.append(dyn ?? "no dynamic imports") }
+            if busy > 0 { bad.append("\(busy) requests answered 503") }
+            if let e = event(Self.graphId, "restarting", since: t) { bad.append("dropped: \(e["reason"] ?? "")") }
+            if r?.state != .running { bad.append("state \(r?.state.rawValue ?? "-") \(r?.reason ?? "")") }
+            section["graph"] = ["modules200": modules, "served503": busy, "ms": ms(since: t)]
+            report.check("plugins-graph", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+                ? "an entry importing \(Self.graphStatic) modules ran and said hello; \(Self.graphDynamic) import()s "
+                    + "loaded; \(modules) modules served, 0 answered 503"
+                : bad.joined(separator: "; "))
+            stop(Self.graphId, next)
         }
     }
 
@@ -1435,6 +1505,25 @@ extension RigSelfTestPlugins {
         hello();
 
         """#
+
+    /// The graph plugin's entry: static imports first (hoisted, so its body runs only if every one loaded).
+    static var graphBody: String {
+        let n = graphStatic, d = graphDynamic
+        let imports = (0..<n).map { "import { v as v\($0) } from './m/\($0).js';" }.joined(separator: "\n")
+        let sum = (0..<n).map { "v\($0)" }.joined(separator: " + ")
+        return imports + "\n" + """
+            const total = \(sum); // runs only once every static import loaded
+            onWelcome = async () => {
+              log('static ' + total);
+              const load = (i) => import('./m/' + (\(n) + i) + '.js');
+              const r = await Promise.allSettled(Array.from({ length: \(d) }, (_, i) => load(i)));
+              log('dynamic ' + r.filter((x) => x.status === 'fulfilled').length + ' of \(d)');
+              log('graph done');
+            };
+            hello();
+
+            """
+    }
 
     static let bridgeBody = #"""
         const show = (r) => (r.ok ? 'ok ' + JSON.stringify(r.value) : 'refused ' + r.error.code);

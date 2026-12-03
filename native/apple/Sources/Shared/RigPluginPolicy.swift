@@ -184,6 +184,31 @@ struct RigSchemeQueue<Key: Hashable, Job> {
     }
 }
 
+/// Which own-origin requests cost a token from the scheme bucket (PL2 review round 2, S7). The first request for each
+/// listed path (the page `/` and each installed file) is free: a module graph asks for every file once, all at once,
+/// and an entry importing 100 modules must load. A repeat, a cache hit (a main-thread reply of up to 1 MiB) and an
+/// unlisted path each take a token, so a flood still meets the bucket. `seen` holds listed paths only.
+struct RigSchemeGate {
+    private var bucket: RigTokenBucket
+    private let listed: Set<String>
+    private var seen = Set<String>()
+
+    init(listed: Set<String>, rate: Double, burst: Double) {
+        self.listed = listed
+        bucket = RigTokenBucket(rate: rate, burst: burst)
+    }
+
+    /// `path`: `/` or a listed relative path; nil for anything else (404, 405, another host).
+    mutating func allow(_ path: String?, now: TimeInterval) -> Bool {
+        if let path, listed.contains(path), seen.insert(path).inserted { return true }
+        return bucket.take(now)
+    }
+
+    /// The scheme queue's wait cap: every listed file once plus the bucket's burst, so the gate, not the queue,
+    /// answers 503 (a waiting read holds no bytes, only its task and path).
+    static func waitCap(files: Int, burst: Double) -> Int { files + Int(burst) }
+}
+
 /// Times of events within the last `window` seconds.
 struct RigEventWindow {
     let window: TimeInterval
@@ -563,6 +588,9 @@ final class RigPluginSession {
     private(set) var helloed = false
     private(set) var welcomed = false
     private(set) var ended = false
+    /// The host sent `stop` (Disable, Remove, Reload, quit): in its grace the plugin may tidy up (storage, log, `bye`)
+    /// but change nothing the user sees or plays (PL2 review round 2: R2-N1 ui.notify, R2-N5 PL3's host calls).
+    private(set) var stopping = false
     private(set) var sandboxChecked = false
     private var messages: RigTokenBucket
     private var act: RigTokenBucket
@@ -807,6 +835,9 @@ final class RigPluginSession {
             return misbehaved("call (repeated id)", "invalid", now)
         }
         guard welcomed else { return [.send(error(id, "invalid", "wait for welcome before calling"))] }
+        if stopping, method == "ui.notify" || method == "rig.act" || extraMethods.contains(method) {
+            return [.send(error(id, "stopped", "\(method): the plugin is being stopped"))]
+        }
         // api.md §11.1: unknown-method is "no such method, or not for this kind"; §9.1: the name is checked before
         // the schema (a wrong-direction or unknown method with bad args is still unknown-method)
         guard let spec = Self.methods[method], spec.kind == nil || spec.kind == manifest.kind else {
@@ -1001,6 +1032,9 @@ final class RigPluginSession {
         }
         return out
     }
+
+    /// The host is sending `stop` (see `stopping`).
+    func stopSent() { stopping = true }
 
     func ok(_ id: Any, _ value: Any) -> [String: Any] { ["v": 1, "t": "result", "id": id, "ok": true, "value": value] }
 

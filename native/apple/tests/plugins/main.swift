@@ -858,6 +858,56 @@ func testSchemeQueue() {
     expect(q.stop(7000) == .unknown && q.stopped.isEmpty, "S3 a handed-on request is not marked")
 }
 
+/// PL2 review round 2: S7 (a module graph's requests), R2-N1 / R2-N5 (nothing visible or rig-changing while stopping).
+func testReviewRound2() {
+    // S7: the page, the entry and 100 static imports arrive at once; with 2000 listed files, all load even with the
+    // bucket drained, each once
+    var files = Set((0..<2000).map { "m\($0).js" })
+    files.insert("main.js")
+    var g = RigSchemeGate(listed: files.union(["/"]), rate: 20, burst: 100)
+    var drained = 0
+    while g.allow(nil, now: 0) { drained += 1 }
+    expect(drained == 100, "S7: unlisted requests take the burst: \(drained)")
+    let graph = ["/", "main.js"] + (0..<100).map { "m\($0).js" }
+    let graphOk = graph.filter { g.allow($0, now: 0) }.count
+    expect(graphOk == 102, "S7: a 100-import graph's first requests are free: \(graphOk) of 102")
+    let all = (100..<2000).filter { g.allow("m\($0).js", now: 0) }.count
+    expect(all == 1900, "S7: every listed file once: \(all) of 1900")
+    expect(!g.allow("m5.js", now: 0), "S7: a repeat takes a token (none left)")
+    expect(!g.allow("unlisted.js", now: 0), "S7: an unlisted path takes a token")
+    expect(g.allow("m5.js", now: 0.05), "S7: a repeat after the refill")
+    // the queue holds a whole graph: nothing but the gate answers 503
+    let cap = RigSchemeGate.waitCap(files: 2001, burst: 100)
+    var q = RigSchemeQueue<Int, Int>(maxRunning: 2, maxWaiting: cap)
+    var busy = 0
+    for k in 0..<(2 + 2001 + 100) {
+        q.start(k)
+        if q.admit(k, k) == .busy { busy += 1 }
+    }
+    expect(busy == 0, "S7: 2 reading, 2001 files and the burst waiting, without 503: \(busy) busy")
+    expect(q.admit(9999, 0) == .busy, "S7: past files + burst the queue is full")
+
+    // R2-N1 / R2-N5: once the host sent stop, notify, acts and a later lane's calls are refused; storage and log aren't
+    let s = session("integration", #"{"notify":true,"actions":["transposeBy"]}"#)
+    expect(s.receive(call(1, "ui.notify", #"{"text":"hi"}"#), now: 1).contains {
+        if case .notify = $0 { return true }; return false
+    }, "R2-N1: notify while running")
+    s.stopSent()
+    expect(errCode(s.receive(call(2, "ui.notify", #"{"text":"later"}"#), now: 20)) == "stopped",
+           "R2-N1: no notify while stopping")
+    expect(errCode(s.receive(call(3, "rig.act", #"{"name":"transposeBy","args":[1]}"#), now: 20)) == "stopped",
+           "R2-N1: no act while stopping")
+    let set = s.receive(call(4, "storage.set", #"{"key":"k","value":1}"#), now: 20)
+    expect(errCode(set) == nil && set.contains { if case .storageSet = $0 { return true }; return false },
+           "R2-N1: storage still works while stopping (tidying up)")
+    let x = session("importer", #"{"read":[{"pick":"folder","label":"L","types":[".x"]}],"write":["samples"]}"#,
+                    extra: ["fs.list"])
+    x.stopSent()
+    let h = x.receive(call(1, "fs.list", #"{"h":"h1"}"#), now: 1)
+    expect(errCode(h) == "stopped" && !h.contains { if case .hostCall = $0 { return true }; return false },
+           "R2-N5: no host call while stopping")
+}
+
 func testRound2() {
     let nameOK = { (name: String) -> Bool in
         var o = manifestDict("integration")
@@ -1127,6 +1177,7 @@ testReview()
 testRound1()
 testRound2()
 testSchemeQueue()
+testReviewRound2()
 testFiles(args.count > 2 ? args[2] : NSTemporaryDirectory())
 testStore(args.count > 2 ? args[2] : NSTemporaryDirectory())
 testStoreSecrets(args.count > 2 ? args[2] : NSTemporaryDirectory())

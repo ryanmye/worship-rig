@@ -88,10 +88,18 @@ layers are:
    too, because the check and the reaping need it (review N6). The data store is non-persistent.
 2. **Scheme handler.** It serves only this view's own id: the files in `installed.json`, hash-checked on every
    read. `/~f/<handle>` is PL3's seam and answers 404 today. Only GET is allowed; anything else gets 405, and another
-   host gets 404. Its limits (PL2 review S3):
-   - Every request takes from a per-view bucket (20/s, burst 100). Over it, the answer is 503, and the runner counts it
-     like a rate-limited message, so a flood is suspended (§3.4: 100 in a minute).
-   - At most 2 file reads run at once, and at most 32 wait. Past that, the answer is 503 and it is counted the same.
+   host gets 404. Its limits (PL2 review S3, round 2 S7):
+   - The first request for each listed path (the page `/` and each installed file) is free. A module graph asks for
+     every file once, all at once, so an entry importing 100 modules loads (`plugins-graph`).
+   - Every other request (a repeat, a cache hit, an unlisted path, another method or host) takes from a per-view
+     bucket (20/s, burst 100). Over it, the answer is 503, and the runner counts it like a rate-limited message, so a
+     flood is suspended (§3.4: 100 in a minute).
+   - At most 2 file reads run at once. The wait list holds every listed file plus the burst, so the bucket, not the
+     queue, answers 503: a waiting read holds no bytes, only its task and path.
+   - Round 1's wait cap of 32 answered a 60-import graph 503, so its entry never ran (round 2 S7). The gate is
+     `RigSchemeGate` (pure, unit-tested).
+   - A cache hit still takes a token, unlike the review's suggestion. Each one is a main-thread reply of up to 1 MiB,
+     so a free cache hit would be an unlimited flood. A module graph never needs one: its first requests are free.
    - Reads and hashes run on a utility queue, never the main thread.
    - A request aborted while it waits is dropped unread. One aborted before its read begins is never read. One
      aborted while it reads gets no reply.
@@ -160,6 +168,11 @@ Rate limits and supervision (§3.4, §4.5):
 - A stop waits up to `stopGrace` (2 s) for `bye`. A second stop in that time (Disable, then Reload or Remove) only
   waits too, and a crash in that time finishes the stop instead of restarting the plugin. Both were found while
   revert-checking S6 (below).
+- In that grace the plugin may tidy up (`storage.*`, `log`, `bye`), but `ui.notify`, `rig.act` and a later lane's host
+  calls (PL3's `fs` / `out` / `convert`) answer `stopped`. The session refuses them once the host has sent `stop`
+  (round 2 R2-N1, R2-N5), and the runner refuses acts and host calls again unless the plugin is running.
+- A user start within the grace (Disable, then Enable and Run at once) runs once the stop is done, asking the store
+  again then. Before, `RigPluginRunner.start` dropped it while `pluginStart` answered "started" (round 2 R2-N2).
 - Crashes: restart backoff of 1 s, 5 s, then 30 s. 3 failures in 10 minutes stop the plugin.
 - Audio and the main page carry on throughout.
 
@@ -193,7 +206,7 @@ How it runs:
 | `native/apple/Sources/Shared/RigSelfTest.swift`, `RigHost.swift`, `RigPaths.swift` | wiring (all `#if os(macOS)`) |
 | `app/js/native-plugin/channel.js`, `page.js` | the channel (isolated world) and PL1's transport (page world) |
 | `app/js/plugin-actions.js`, `app/js/shared/plugin-ops.js`, `app/js/main.js` | the bridge onto remote-host (`shared/` stays pure) |
-| `native/apple/tests/plugins/main.swift`, `manifest-vectors.json` | Swift unit tests (618 checks) and 142 manifest vectors |
+| `native/apple/tests/plugins/main.swift`, `manifest-vectors.json` | Swift unit tests (633 checks) and 142 manifest vectors |
 | `tools/plugins/swift-unit.sh`, `tools/plugins/schema-lite.mjs` | swiftc-only unit build; PL1's schema checker (copy) |
 | `test/unit/plugins/*.test.mjs` | channel, plugin-ops, manifest schema (PL1 rule cases through the Swift parser), actions mirror, swift-unit |
 | `native/docs/plugin-api/*.schema.json`, `test/unit/plugins/lib/*` | PL1 copies (below) |
@@ -239,7 +252,7 @@ plugins starts; with auto-start, 1 does.
 
 ### plugins-install
 
-9 plugins are installed, disabled, and listed in `pluginList`. These are refused:
+10 plugins are installed, disabled, and listed in `pluginList`. These are refused:
 - a symlink;
 - an unknown key;
 - an id ending in a newline;
@@ -301,6 +314,11 @@ The bridge from the row before still has its runner, stopped.
   (`enabled` false in the answer and in the store), and `start` answers "not enabled".
 - **S5:** enabled and started within 30 s of the old run's `p1` and `p2`. The new acts must really run (hearIn goes 0 →
   1 → 0), and the new view's session must differ from the old one.
+- **The stop races:**
+  - the bridge stopped in the turn it started is never welcomed, logs nothing, and stops;
+  - the silent plugin stopped twice answers both waiters;
+  - stopped and SIGKILLed, it finishes the stop without a restart;
+  - stopped and started again at once (R2-N2), it runs once more after the stop.
 
 ### plugins-migrate (review N4)
 
@@ -315,6 +333,14 @@ scenario). A 10 ms main-thread ticker samples the host's `phys_footprint` and th
 - the plugin is suspended within 4 s, and at least one request was answered 503;
 - the host's footprint grows by at most 300 MB over its value before the run;
 - the main thread's largest gap is under 250 ms.
+
+### plugins-graph (round 2 S7)
+
+The plugin's entry statically imports 100 modules, then makes 150 `import()`s after `welcome`. The row passes when:
+- the entry ran and said hello (static imports are hoisted, so its body runs only if all 100 loaded);
+- 150 of 150 dynamic imports loaded;
+- no request was answered 503;
+- the plugin is still running and was never dropped.
 
 ### plugins-watchdog
 
@@ -436,6 +462,37 @@ runner never suspends, so this measures the caps alone. Same scenario, a 32 MiB 
 In the app, the 503s suspend the plugin within about 110 ms. plugins-fetch measured a footprint rise of 20–60 MB and a
 main-thread max gap of about 43 ms.
 
+### Round 2 (`pl2-skeptic.md`, Round 2): failing first
+
+Same method: one fix reverted in a copy of the tree, the app built, the self-test run.
+
+| Fix reverted | What failed |
+|---|---|
+| S7, both halves (wait cap 32, every request a token) | plugins-graph: "the entry never ran; no dynamic imports; 40 requests answered 503; dropped: no hello" |
+| S7, the wait cap of 32 only | plugins-graph: the same, with 31 answers of 503 |
+| S7, every request takes a token (the cap kept) | plugins-graph: the same, with 2 answers of 503 (102 requests against a burst of 100) |
+| R2-N2, a start in the grace dropped | plugins-reload: "a start in the stop's grace: answered ok, 0 starts after the stop (stopped)" |
+
+R2-N1 and R2-N5 are unit-tested in the session (mutants below). The runner's own act and host-call guards are a
+second layer.
+
+**The reviewer's `wk/proto3`, rebuilt with the new `RigSchemeGate`.** The stub runner never suspends:
+
+| Entry module | Review: requests / 503s / ran | Now: requests / 503s / ran |
+|---|---|---|
+| 30 static imports | 32 / 0 / yes | 32 / 0 / yes |
+| 40 static imports | 42 / 0 / yes | 42 / 0 / yes |
+| 60 static imports | 62 / 11 / no | 62 / 0 / yes |
+| 150 `import()`s | 152 / 88 / 62 loaded | 152 / 0 / 150 loaded |
+
+The same build against the abort flood (32 MiB, 10 s, no suspension) gave:
+- peak 210 MB;
+- 181 reads, 500 answers of 503, 120 aborted ones never read;
+- 0 reads on the main thread;
+- main-thread max gap 56 ms.
+
+So the free first request didn't loosen S3.
+
 ### Flood
 
 With a direct page-world handler (no channel.js), a flood backed the app's main thread up for more than 4 s. Through
@@ -525,6 +582,8 @@ last code commit; the commit after it changes only this file.
       and permission, and answers unknown-method until a handler is registered.
     - `hostResult` / `session.call`: the importer.scan, import and cancel calls the host makes, checked against each
       call's value schema.
+    - A host call is answered `stopped` unless the plugin is running: once `stop` is sent, the session refuses it,
+      and the runner refuses it again (round 2 R2-N5). PL3's handlers never run in a stop's grace.
   - Status and files:
     - `progress`: already validated (≤ 100 items).
     - `handleFile`: the `rig-plugin://<id>/~f/<h>` stream URLs, which answer 404 today. A task handed to it is
@@ -599,10 +658,24 @@ last code commit; the commit after it changes only this file.
     developer-only and started by the user, so it stalls the UI, not a service. Moving it means making
     `RigPluginStore` safe off the main thread, which is a bigger change than this round. Left for PL4, whose sheet
     starts installs.
-15. **S3's numbers are from this Mac mini.** The bucket (20/s, burst 100), the caps (2 running, 32 waiting) and the
-    cache (1 MiB a file, 8 MiB a view) were picked, not derived. A big file is re-hashed on every request: at 20/s of
-    a 32 MiB file that is up to about 640 MB/s of reads on a utility queue until the plugin is suspended. The cap
-    bounds memory and CPU (two reads at a time); the suspension bounds the total.
+15. **S3's numbers are from this Mac mini.** The bucket (20/s, burst 100), the cap (2 reads at once; files + burst
+    waiting) and the cache (1 MiB a file, 8 MiB a view) were picked, not derived.
+    - A big file is re-read and re-hashed on every request after its first. At 20 requests a second of a 32 MiB file,
+      that is up to about 640 MB/s of reads on a utility queue.
+    - At or under that rate nothing is refused, so the plugin is never suspended, and the cost goes on for as long as
+      the page keeps asking (round 2 R2-N3).
+    - The cap bounds memory and CPU to two reads at a time. Measured by the reviewer at a steady 19 fetches of 32 MiB
+      a second: peak 242 MB, about 0.25 core, main-thread gap 56 ms.
+    - Faster than the rate, the 503s suspend it.
 16. **Speech.** Whether `speechSynthesis` rendered in the app's process or WebKit's was not checked; it is off, and
     the run fails closed if it is present. The other features switched off with it (Notifications, NotificationEvent,
     PushAPI, BackgroundFetchAPI) were not shown to escape; they are off because the page needs none of them.
+17. **Round 2 R2-N4 (not changed): a `storageSet` after `remove` would rebuild the memory cache entry**, so a later
+    reinstall of the same id would inherit it. It can't be reached in PL2: `RigPlugins.remove` tears the runner down
+    before `store.remove`, and frames from a dead session are ignored. A fence on the id until the next install would
+    close it. A crash or force quit loses up to `writeDelay` (0.25 s) of storage writes; that is accepted.
+18. **The numbers for api.md §12 (own-origin requests, per plugin page):**
+    - the first request for each listed file (and the page) is free;
+    - every other request takes one token from a bucket of 20 a second, burst 100;
+    - at most 2 file reads run at once, and up to (listed files + 100) wait;
+    - past the bucket the answer is 503, and 100 such answers in a minute suspend the plugin for the session (§3.4).
