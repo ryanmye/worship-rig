@@ -277,17 +277,18 @@ final class RigSelfTestPlugins {
     static func webKitLog(since: Date, max: Int = 60) -> [String] {
         guard let store = try? OSLogStore(scope: .currentProcessIdentifier) else { return ["(no OSLogStore)"] }
         let pos = store.position(date: since)
-        let pred = NSPredicate(format: "subsystem == 'com.apple.WebKit'")
+        // the words in the store's own predicate: filtering every WebKit line here took 4.7 s on the mini
+        let words = ["processDidTerminate", "requestTermination", "nvalid message", "Message check",
+                     "disabled message receiver", "Could not create a sandbox extension", "didFailToLaunch",
+                     "crash"]
+        let any = words.map { "composedMessage CONTAINS[c] '\($0)'" }.joined(separator: " OR ")
+        let pred = NSPredicate(format: "subsystem == 'com.apple.WebKit' AND (\(any))")
         guard let entries = try? store.getEntries(at: pos, matching: pred) else { return ["(log not readable)"] }
-        let words = ["Terminat", "terminat", "nvalid message", "Message check", "disabled message receiver",
-                     "didClose", "Crash", "crash", "Sandbox", "sandbox"]
         var out: [String] = []
         let f = DateFormatter()
         f.dateFormat = "HH:mm:ss.SSS"
         for e in entries {
-            guard let m = e as? OSLogEntryLog, words.contains(where: { m.composedMessage.contains($0) }) else {
-                continue
-            }
+            guard let m = e as? OSLogEntryLog else { continue }
             out.append("\(f.string(from: m.date)) [\(m.category)] \(m.composedMessage.prefix(300))")
             if out.count >= max { break }
         }
