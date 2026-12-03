@@ -14915,5 +14915,14 @@ remote-mac.js and the engine are unchanged; the full remote stays off by default
   28–32 frames in 2 s (1 frame on the `Date.now` gate), and without `o.monoNow` the gate follows real time.
 - **N3: self-test `remote-v2-meters`** now requires `document.hidden` and `visibilityState === 'hidden'` at the start
   and the end of the ordered-out span (remoteV2Probe phases `meterwatch` / `meterread`), and records a 100 ms page
-  timer's ticks over that span (throttled or not; not throttled means that run doesn't isolate the pulse). With no
-  window the check fails instead of passing on the shown rate alone.
+  timer's ticks over each span (throttled or not; not throttled ordered out means that run doesn't isolate the
+  pulse). The shown span's page state is reported, not required. With no window the check fails instead of passing
+  on the shown rate alone.
+  - Measured (Mac mini, macOS 27.0.1 26A434, WebKit 22625.1.29.11.28, Xcode 27.2; `check.sh --stage
+    apple-mac,selftest`, build 7b76f9b, 3 runs, 55 checks, all required pass): shown 14.8 / 15.2 / 15.2/s, ordered
+    out 15.2 / 15.2 / 14.8/s, page hidden at both ends, its 100 ms timer 6–7 of 20–21 ticks (throttled).
+  - That Mac's session was locked (`remote-session-lock`: locked at launch), so the "shown" span was hidden too
+    (page hidden/hidden, timer throttled): the new detail makes that visible.
+  - Negative controls (the built app copied, its bundled remote-mac.js edited, re-signed ad hoc): pulse disabled →
+    **FAIL** shown 1.0/s, ordered out 1.0/s; pulse kept but the page made to report `document.hidden === false` →
+    **FAIL** on "hidden at both ends: false" (rates 14.8 / 15.2/s). Each failed `remote-v2-meters` only.
