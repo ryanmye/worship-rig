@@ -141,6 +141,12 @@ The full remote stays off by default; none of these is reachable with it off.
       returns no unsubscribe isn't re-subscribed on each `subs` notice (unreachable today); N3 make `remote-v2-meters`
       also check that the page really was hidden or throttled; N5 `performance.now()` for the meter gate instead of
       `Date.now`. **S, cloud**
+- [ ] **METER-NITS review nits (meter-nits-skeptic, verdict MERGE):** N-R2 add two edge-tick cases so the jitter
+      test pins 16 ms, not 12–18.5; N-R3 tie `METER_SLACK_MS` to the 30 Hz tick rate (comment or assert across
+      remote-host.js / bridge-engine.js / meter.h); N-R4/N-R6 wording ("until dispose", "≤ 15 Hz"); N-R5 guard the
+      throw-after-subscribe double subscription (harmless today); N-R7 let `meterwatch` poll up to 1 s for
+      `document.hidden`; N-R8 cosmetic. Also, pending Ryan: an optional `remote-v2-meters-isolated` check
+      (hidden + throttled, not required). **S, cloud**
 - [ ] **Snapshot size, S-A:** `snapshotMax` (4 MB UTF-8) against library caps in UTF-16 characters: a library with
       more than ~1.3 M CJK characters (charts and chart history together) can't be mirrored, and the phones then
       never load, silently. Unlikely (~270–400 all-Chinese charts with a full history budget), not impossible.
