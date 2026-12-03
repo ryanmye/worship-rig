@@ -124,7 +124,11 @@ function installFakeNative(o) {
       const secretKeys = p.settings.filter((f) => f.type === 'secret').map((f) => f.key);
       const values = {};
       for (const f of p.settings) {
-        if (f.type === 'secret') continue;
+        // F.leak: a host that wrongly sends a secret's value (the page must still never show it)
+        if (f.type === 'secret') {
+          if (F.leak && (F.secrets[id] || {})[f.key]) values[f.key] = F.secrets[id][f.key];
+          continue;
+        }
         const v = (F.values[id] || {})[f.key];
         if (v !== undefined) values[f.key] = v;
         else if (f.default !== undefined) values[f.key] = f.default;
@@ -426,6 +430,14 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       assert.ok(!(await html()).includes(STORED_SECRET) && !(await vals()).includes(STORED_SECRET));
       assert.equal(await page.inputValue('[data-testid="pl-field-n"]'), '3');
       assert.equal(await page.inputValue('[data-testid="pl-field-mode"]'), 'a');
+      // even a host that sent the value back (RigPluginForm.view never does) gets an empty box
+      await page.click('[data-testid="pl-form-cancel"]');
+      await ev(() => { window.__pl.leak = true; });
+      await page.click('[data-testid="pl-settings-org.example.secret"]');
+      await until(() => !!document.querySelector('[data-testid="pl-field-token"]'));
+      assert.equal(await page.inputValue('[data-testid="pl-field-token"]'), '');
+      assert.ok(!(await html()).includes(STORED_SECRET) && !(await vals()).includes(STORED_SECRET), 'leaked value');
+      await ev(() => { window.__pl.leak = false; });
       // a bad number: shown at the field, nothing saved
       await page.fill('[data-testid="pl-field-n"]', '12');
       await page.click('[data-testid="pl-form-save"]');

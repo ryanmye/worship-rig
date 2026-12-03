@@ -1425,6 +1425,17 @@ func testInstallAndFence(_ scratch: String) {
     }
     let callMs = Date().timeIntervalSince(t0) * 1000
     listedWhileStaging = store.list(rigVersion: "2.0.0").count
+    // the copy goes on while the main thread is blocked (not one turn of its run loop), so it isn't main-thread work
+    // queued for later either; up to 20 s for a slow disk
+    let idDir = root.appendingPathComponent("Plugins").appendingPathComponent(id)
+    func stagedFiles() -> Int {
+        guard let st = (try? fm.contentsOfDirectory(atPath: idDir.path))?.first(where: { $0.hasPrefix(".staging-") }),
+              let e = fm.enumerator(atPath: idDir.appendingPathComponent(st).path) else { return 0 }
+        return e.allObjects.count
+    }
+    let blockEnd = Date().addingTimeInterval(20)
+    while stagedFiles() < 14 && Date() < blockEnd { Thread.sleep(forTimeInterval: 0.01) }
+    expect(stagedFiles() == 14, "N7: copied while the main thread was blocked (\(stagedFiles()) of 14 files)")
     var gap = 0.0
     var last = Date()
     while result == nil && Date().timeIntervalSince(t0) < 30 {
