@@ -321,8 +321,9 @@ Gate run (eb0322b7 and LANE.md):
 
 ### Mutation runs (Swift unit tests; each mutant must fail them)
 
-All 30 mutants were killed. The N8, R1 manifest plainText and R2 rows come from the final run, after the round-2 tests
-were added. The other rows are from the earlier run, before the round-2 tests. The number is how many tests failed.
+The runner (a scratch script, not committed) copies the pure Swift files and applies one source edit per mutant. It
+then builds the unit tests with swiftc and runs them. All 30 mutants were killed on the final code. The number is how
+many of the 517 checks failed.
 
 | Mutant | Failed |
 |---|---|
@@ -342,7 +343,7 @@ were added. The other rows are from the earlier run, before the round-2 tests. T
 | rate suspend | 3 |
 | R1 repeated id | 2 |
 | R1 ASCII id | 3 |
-| R1 status plainText | 3 |
+| R1 status plainText | 11 |
 | R1 method before args | 2 |
 | R1 migrate cap | 1 |
 | R1 progress cap | 1 |
@@ -356,6 +357,9 @@ were added. The other rows are from the earlier run, before the round-2 tests. T
 | R2 invisible (U+2060–2064, FEFF, FFF9–FFFB, tags) | 19 |
 | R2 combining (> 4 marks) | 2 |
 | R2 display marks | 1 |
+
+Two fixes are in WebKit-facing code that the unit build doesn't compile: the preconnect switch and the timer pile-up.
+For those, the failing-first evidence is the self-test runs above.
 
 ## Gates
 
