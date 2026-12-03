@@ -1,7 +1,8 @@
 // Validates an imported "My Samples" pack (<out>/<id>/manifest.json) with the same checks tools/samples/validate.mjs
 // applies to the bundled library (reviews/audition-findings.md S2/S3):
 //   - manifest shape: { instruments:[…] } whose entries use app/samples/manifest.json's keys (license/source/
-//     attribution strings, finite gainTrim and release, layers with [lo,hi] vel ranges tiling 0..127, flat note names)
+//     attribution strings, finite gainTrim and release, layers with [lo,hi] vel ranges tiling 0..127, flat note names;
+//     optional group / widthDefault / maxMonoLossDb / maxSec (1..60 s) / undampedFrom (0..128))
 //   - every listed file exists, ffprobe decodes it and it lasts > 0.2 s
 //   - not silent (peak ≥ −60 dBFS), no DC offset (|dc|/peak ≤ 5e-4), not clipped (peak ≤ 0 dBFS)
 //   - total size ≤ maxMb
@@ -18,7 +19,12 @@ export const MIN_PEAK_DB = -60;
 export const MAX_DC_RATIO = 5e-4;
 const NOTE_RE = /^(C|Db|D|Eb|E|F|Gb|G|Ab|A|Bb|B)-?\d$/;
 const REQUIRED = ['id', 'name', 'category', 'ext', 'layers', 'release', 'gainTrim', 'license', 'source', 'attribution'];
-const OPTIONAL = ['group', 'widthDefault', 'maxMonoLossDb'];
+// CONVFIX: every optional key the engines honour (app/js/engine/sampler.js normalizeManifest, native/core
+// samples/manifest.cpp): `maxSec` (sustain decode cap, s; null/false = the legacy 10 s / 16 s rule) and `undampedFrom`
+// (round2-engine M1; null = damped). The bundled manifest uses neither, so bundledKeys() alone flagged them.
+const OPTIONAL = ['group', 'widthDefault', 'maxMonoLossDb', 'maxSec', 'undampedFrom'];
+/** sampler.js MAX_SEC_RANGE: the engines clamp into it, so a value outside is a mistake in the pack. */
+const MAX_SEC_RANGE = [1, 60];
 
 /** Keys the bundled manifest uses (so a schema change there is caught here too). */
 export function bundledKeys() {
@@ -66,6 +72,18 @@ export function checkManifest(m, keys = bundledKeys()) {
     for (const k of ['id', 'name', 'category', 'ext', 'license', 'source', 'attribution']) if (k in inst && (typeof inst[k] !== 'string' || !inst[k])) errors.push(`${id}: "${k}" must be a non-empty string`);
     if (!Number.isFinite(inst.gainTrim)) errors.push(`${id}: gainTrim not a number`);
     if (!Number.isFinite(inst.release) || inst.release <= 0) errors.push(`${id}: bad release`);
+    if ('maxSec' in inst && inst.maxSec !== null && inst.maxSec !== false) {
+      const m = inst.maxSec;
+      if (typeof m !== 'number' || !(m >= MAX_SEC_RANGE[0] && m <= MAX_SEC_RANGE[1])) {
+        const [lo, hi] = MAX_SEC_RANGE;
+        errors.push(`${id}: "maxSec" must be a number of seconds from ${lo} to ${hi} (or null)`);
+      }
+    }
+    if ('undampedFrom' in inst && inst.undampedFrom !== null && inst.undampedFrom !== false) {
+      const u = inst.undampedFrom;
+      const ok = Number.isInteger(u) && u >= 0 && u <= 128;
+      if (!ok) errors.push(`${id}: "undampedFrom" must be a MIDI note 0..128 (or null)`);
+    }
     if (!Array.isArray(inst.layers) || !inst.layers.length) {
       errors.push(`${id}: no layers`);
       continue;
