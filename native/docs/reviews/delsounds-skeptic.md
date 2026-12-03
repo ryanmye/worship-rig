@@ -245,3 +245,133 @@ temp file and renames it over `manifest.json` whatever `canTrash` was. It also g
 - The full settings suite in all modes was not run, only `mac`. The lane reports 4 failures that also fail on the
   base.
 - The known items (`.done.json`, MENU900 labels, the real Trash) were taken as stated.
+
+## Round 2 (2026-12-03)
+
+Head ac686070. The fixes are in a6b57d52, rebased onto origin/v2-native ee7a5720. `git range-diff` shows round 1's
+four commits unchanged under their new ids (d676283f, dc25b8d1, b30aeceb, cb297846), plus the fix commit and the
+LANE.md commit. I read the whole of a6b57d52: `sample_delete.{h,cpp}`, the new test cases, `settings-delete-samples.js`,
+`sample-usage.js`, `controller.bankSongs`, and the BACKLOG and CONTRACT_CHANGES lines.
+
+### Verdict: MERGE AFTER FIXES (one new must-fix, small)
+
+S1, S3, N1, N2, N3, N5, N7 and N8 are fixed, and I confirmed each by probe or test. S2 is fixed on APFS and HFS+.
+
+There is one new problem. On a volume with neither `RENAME_EXCL` nor hard links, such as **exFAT**, the new
+"never replace" step fails *after* the old list has gone to the Trash, and the temp file is then deleted. The pack is
+left with **no `manifest.json` at all**, so every other sound in the pack disappears from My Samples (R2-S1 below).
+
+### Evidence (round 2)
+
+- **Apple clang (Release, scratch build at ac686070):** `hostkit-(sample-delete|samples|scan)` 3/3 passed. The
+  sample-delete suite now has 21 cases and 364 assertions, all passing.
+- **ASan+UBSan (Debug):** the same 3/3 passed. My round-2 probe program, built with the sanitizers, ran clean.
+- **Probe program:** `<scratchpad>/probe/probe2.cpp`, C API only, temp trees, a fake trash with before/after hooks.
+  It ran on the scratchpad (APFS) and on 40 MB disk images formatted exFAT, MS-DOS (FAT32), HFS+ and APFS. The
+  images were attached with `-nobrowse` to scratchpad mount points, then detached and deleted. On every run, the
+  lowest free fd was 3 before and after, so no descriptor leaks, failure paths included.
+- **Mutations (scratch copy, one change at a time, the suite rebuilt and re-run):**
+
+  | Change | Caught? |
+  |---|---|
+  | S1: let the map key win again | yes, 6 assertions |
+  | S2: drop the first `check()` | yes |
+  | S2: carry on after `trash(mf)` fails | yes |
+  | N1: drop the `songs` inode comparison | yes |
+  | N1: drop the other-folders inode comparison | yes |
+  | N3: refuse a missing folder | yes |
+  | N2: the old `blocked` rule | yes |
+  | `renameatx_np(RENAME_EXCL)` → plain `renameat` (overwrite) | **no** |
+  | `same()` → always true | **no** (see R2-N2) |
+
+- **JS unit tests (remote, sample-usage, native-shell samples and polyfill, selftest-scripts,
+  `phase1/shell/bank-trial`):** 65/65 pass.
+- **`SETTINGS_MODES=mac node test/phase2/settings/run.mjs`:** 27/27, including the 7 Delete sounds tests and zero
+  console.error.
+  - I then checked out round 1's `settings-delete-samples.js` (b30aeceb). 4 of the Delete sounds tests fail: the
+    focus test, the missing-files/bank test and two others. I restored the file with `git checkout ac686070 --` and
+    the tree was clean.
+  - Ports 8437/8438 were free before and after.
+- **Not re-run:** llvm@20 `-Werror`, the full ctest, `check.sh`, the other settings modes.
+- **Unchanged facts:** `app/js/engine` is untouched, and the fixture folders show no changes.
+- **Machine rules:** at most one heavy job of mine at a time beside the conversion, about 48 GB free, scratch builds
+  and images deleted. Ryan's library and the real Trash were never touched.
+
+### Round-1 findings, re-probed
+
+| Finding | Probe | Result |
+|---|---|---|
+| S1 | R1: the map form from P1 | Deleting "Bee" trashes X (Bee's folder) and removes key `a`. Y (Zed) is untouched. **Fixed.** |
+| S2 | R2: the Trash refuses the old list | The list is byte-identical, no temp file is left, and the error names the sound the list still holds. **Fixed.** |
+| S2 | R3: `manifest.json` is a symlink | It stays a link and its target is byte-identical. **Fixed**, but see R2-N1. |
+| S2 | R4: the pack folder is swapped for a link after the sound folder went | `OUTSIDE/manifest.json` is intact and nothing is written outside. **Fixed.** |
+| S2 | R5: the swap comes right before `trash(manifest)` (the documented remainder) | The swapped-in `OUTSIDE/manifest.json` goes to the Trash (recoverable). The real list stays as it was in the original folder (`RENAME_EXCL` found it still there). Nothing is overwritten. As stated. |
+| S2 | R6: the swap comes after `trash(manifest)` | The new list is placed through the descriptor, in the original folder. Nothing is written outside. |
+| S2 | R7: another writer puts a `manifest.json` in place between the trash and the place step | That file survives, and the error is clear. Good. |
+| S2 | R11: the pack folder turns read-only after the sound folder went | The temp file can't be written. The list is byte-identical. |
+| N1 | R8: dir `Songs` against a `songs/` patch folder | Refused, and `Songs/` stays. |
+| N1 | R8b: dirs `Piano` / `piano` | Both refused as "shared"; the pack can still go whole. **Fixed.** |
+| N2 | (code) | The list now takes the delete's own decision through `ownFolder`. P10's case lines up. **Fixed.** |
+| N3 | R9: a folder that is already gone | Listed as `alone`, `missing:true`; the delete removes only the entry (`"what":"list"`) and the old list goes to the Trash. **Fixed.** |
+| S3 | (code + suite) | Focus goes to Close / the search box on open and is restored by `data-testid` after each redraw. Back is focused on the confirm step, and Tab wraps, including the "working" step. The new suite test fails on the round-1 view. **Fixed.** |
+| N5 | (code + suite) | `controller.bankSongs()` counts bank songs not in the library; trial songs are left out. **Fixed.** |
+
+### R2-S1 (must fix). exFAT and other volumes: the pack loses its whole list
+
+- **Probe V (one ordinary delete of `a` from the two-sound pack `cat`), per volume:**
+
+  | Volume | Result |
+  |---|---|
+  | APFS | ok |
+  | HFS+ | ok |
+  | MS-DOS (FAT32) | ok |
+  | **exFAT** | `"the new list could not be saved (Operation not supported); the old one is in the Trash"`. Folder `cat` holds only `b` (and `._b`). **There is no `manifest.json`**, so `b` and every other sound of the pack vanish from My Samples until the old list is put back from the Trash by hand. |
+
+- **Cause:** `placeAt` tries `renameatx_np(RENAME_EXCL)`, which gets `ENOTSUP` on exFAT, then `linkat`, which also
+  fails because exFAT has no hard links. Both run after `trash(mf)` succeeded. The caller then unlinks the temp file
+  (`sample_delete.cpp`, the `!placeAt` branch), so the new list is lost as well.
+- **The claim this breaks:** CONTRACT_CHANGES says "the list stays exactly as it was" only for a failed check or a
+  failed trash. The `placeAt` branch was the one failure left open, and on exFAT it fires every time.
+- **Who hits it:** this is a guess about Ryan's setup. A Mac's My Samples is on APFS unless the root is linked to an
+  external drive or set with `RIG_USER_SAMPLES`. exFAT is the usual format for a shared external SSD of samples, and
+  the scan resolves a linked root, so the case is plausible. SMB was not tested.
+- **Fix (small), any of these:**
+  1. Check that the volume can do it *before* the old list goes. For example, `renameatx_np(tmp, tmpB, RENAME_EXCL)`
+     between two temp names. On `ENOTSUP`, use the plain path: `trash(mf)`, then `renameat(tmp, "manifest.json")`
+     after `fstatat(dfd, "manifest.json", AT_SYMLINK_NOFOLLOW)` reports `ENOENT`. That leaves a microsecond race
+     with another writer, which is acceptable.
+  2. And at minimum, never unlink the temp file once the old list is in the Trash. Leave it, and name it in the
+     error, so the new list survives.
+- **Test:** the fake trash cannot make `RENAME_EXCL` fail. Add a seam, such as a test hook for `placeAt`'s first
+  try, or run the probe's exFAT image case in a skip-if-no-hdiutil test.
+
+### R2-N: nits
+
+- **R2-N1. When the rewrite can't happen, the sound folder has already gone.**
+  - `rewrite()` runs after the sound folders are trashed. So when its checks fail for a lasting reason (R3: a
+    symlinked `manifest.json`; R11: a read-only pack folder), the folder is in the Trash and the entry stays.
+  - N3 can't clean that entry up later either, because the list-only path takes the same `rewrite()` and fails the
+    same way.
+  - The result is recoverable and the error is clear. But run `check()` plus a trial temp-file create before
+    trashing any folder of that pack, and refuse up front.
+- **R2-N2. Two of the new S2 guards are not pinned by any test.** Swapping `RENAME_EXCL` for an overwriting `renameat`,
+  or making `same()` always true, keeps all 21 cases green. `same()` is mostly backed up by `check()`'s realpath test,
+  but nothing exercises the "a writer put a `manifest.json` in place meanwhile" case. My R7 (the trash hook writes
+  one, then the call must keep it and report EEXIST) is a ready test.
+- **R2-N3. R5's message is wrong.** After the swap, the error says "the old one is in the Trash", but the file in the
+  Trash is the swapped-in one, and the real list is unchanged. This is the documented remainder (BACKLOG). The fix
+  is wording only, e.g. "a manifest.json went to the Trash; check the pack folder".
+- **R2-N4. Stale errno.** In `writeAt`, a short write that returns 0 reports the stale `errno` (`errno ? errno : EIO`).
+  Set `errno = EIO` when `n == 0`. Cosmetic.
+- **Deferred to BACKLOG:** round-1 N4 (undo puzzle and Put Back), N6 (untick inside a group) and the S2 remainder are
+  "DELSOUNDS follow-ups". Agreed.
+
+### Unverified (round 2)
+
+- SMB and other network volumes. The real `trashItem(at:)` on exFAT. The probe's fake trash is a rename on the same
+  volume.
+- An `fsync` failure path. It is read from the code only: `writeAt` fails, the temp file is unlinked, and the old list
+  is never trashed, so the list stays.
+- The llvm@20 `-Werror` build, the full ctest, `check.sh`, and the settings suite's other modes. The lane reports
+  them passing.
+- Focus behaviour with VoiceOver, and the v6 Settings skin over the panel.
