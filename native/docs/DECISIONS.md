@@ -1095,3 +1095,12 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
   showing; it comes on the next connection or when Settings opens. Ryan: "sure". Lane TOUCH3B.
 - **TOUCH3 Q2 (five starter curves send their softest presses to 0, which plays no note): keep them as posted.**
   Ryan: "no", to lifting the 0 points.
+
+## D61: Build the plugins now (Ryan, 2026-12-03, in chat)
+- Ryan: "nevermind build the plugins now if there is the room for it". This lifts D59/D60's gate ("after core testing").
+  The plugin build starts now, in D60's order: Phase 1 cut C (PL1 spec + SDK, PL2 plugin host, PL3 importer kind, PL4
+  Settings › Plugins, all behind the developer switch), then PL5 (the conversion repo as plugin #1), then SetFlow (2.1).
+- "If there is the room": the Mac mini's limits hold. At most two heavy jobs (the Sunday Keys conversion holds one
+  until it ends), builds `-j3`, ctest `-j2`, ASan alone, and at least 30% memory free before a heavy step.
+- The plugins repo (`ryanmye/worship-rig-plugins`) starts as a local git repo. Creating it on GitHub waits for Ryan's
+  OK. Making it public stays tier 1 (D58).
