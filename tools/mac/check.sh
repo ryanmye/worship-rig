@@ -683,6 +683,24 @@ fi
 
 platform_note="no iOS Simulator platform in this Xcode: Ryan decides on 'xcodebuild -downloadPlatform iOS' (several GB)"
 
+# Lane PLCI: an expression this Xcode type-checks in more than RIG_CHECK_TYPECHECK_MS ms (default 150; 0 turns it off)
+# fails the apple stages. Why: the macos-15 runner's Xcode 16.4 gave up on an expression ("unable to type-check this
+# expression in reasonable time", run 47086508764) that Xcode 27 compiled without a word. A heuristic only: Xcode 27's
+# solver took under 50 ms for every expression of the tree, that one included (measured with this switch at 50 ms on
+# 7a8bf2c6), so it would NOT have caught it; it catches expressions slow even for a new solver. On CI
+# (GITHUB_ACTIONS=true) it lists them in the stage's details and does not fail (RIG_CHECK_TYPECHECK_FAIL=1 makes it
+# fail there too): an older Xcode on a slower VM has its own times, and its own hard limit already fails the build.
+typecheck_ms="${RIG_CHECK_TYPECHECK_MS:-150}"
+case "$typecheck_ms" in ''|*[!0-9]*) die_usage "RIG_CHECK_TYPECHECK_MS must be a whole number of ms" ;; esac
+typecheck_fail="${RIG_CHECK_TYPECHECK_FAIL:-}"
+if [ -z "$typecheck_fail" ]; then
+  if [ "${GITHUB_ACTIONS:-}" = true ]; then typecheck_fail=0; else typecheck_fail=1; fi
+fi
+typecheck_flags=()
+if [ "$typecheck_ms" -gt 0 ]; then
+  typecheck_flags=("OTHER_SWIFT_FLAGS=\$(inherited) -Xfrontend -warn-long-expression-type-checking=$typecheck_ms")
+fi
+
 # xcode_build <stage> <scheme> <destination> <sdk> <log> [build settings...]: scheme build; XcodeGen writes no shared
 # schemes for this project.yml, so if xcodebuild has not auto-created one, fall back to a target build
 xcode_build() {
@@ -717,10 +735,26 @@ apple_stage() {  # apple_stage <stage> <build-core flags> <scheme> <destination>
     xg_from=$(($(wc -l < "$log") + 1))
     if run_timeout 300 "$log" in_dir "$src/native/apple" xcodegen generate --spec project.yml; then
       step="xcodebuild $scheme"
-      if xcode_build "$stage" "$scheme" "$dest" "$sdk" "$log" "$@"; then
-        local warn
+      if xcode_build "$stage" "$scheme" "$dest" "$sdk" "$log" "$@" ${typecheck_flags[@]+"${typecheck_flags[@]}"}; then
+        local warn slow
         warn="$(grep -c ': warning: ' "$log" || true)"
-        record "$stage" PASS $((SECONDS - t0)) "$scheme compiled and linked ($dest); $warn compiler warnings" "$errs"
+        # PLCI: each slow expression once (xcodebuild repeats a warning per file list it prints)
+        slow="$(grep -E ': warning: expression took [0-9]+ms to type-check' "$log" \
+          | sed -E 's#^.*/native/apple/#native/apple/#' | sort -u || true)"
+        if [ -z "$slow" ] || [ "$typecheck_fail" != 1 ]; then
+          local note=""
+          if [ -n "$slow" ]; then
+            note="; $(printf '%s\n' "$slow" | wc -l | tr -d ' ') expression(s) over ${typecheck_ms} ms to type-check: "
+            note="$note$(printf '%s\n' "$slow" | head -n 5 | sed -E 's/: warning: expression took ([0-9]+ms).*/ \1/' \
+              | tr '\n' ',' | sed 's/,$//')"
+          fi
+          record "$stage" PASS $((SECONDS - t0)) "$scheme compiled and linked ($dest); $warn compiler warnings$note" \
+            "$errs"
+          return 0
+        fi
+        printf '%s\n' "$slow" | head -n 40 > "$errs"
+        record "$stage" FAIL $((SECONDS - t0)) "$(printf '%s\n' "$slow" | wc -l | tr -d ' ') expression(s) over \
+${typecheck_ms} ms to type-check (RIG_CHECK_TYPECHECK_MS; an older Xcode may give up on them)" "$errs"
         return 0
       fi
       # Xcode 15+ ships the iOS platform (simulator runtime) as a separate download: without it the generic
