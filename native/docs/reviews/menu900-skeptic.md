@@ -192,3 +192,174 @@ Fix: on Enter with an empty `ms.q`, do nothing, or focus the checked row.
   was not run here (the lane reports 49/49).
 - The ui-v6, settings and remote-full suites, the native ctest and the devhost build were not rerun.
 - I didn't measure N1 against a real at-cap library. The arithmetic is from the constants.
+
+## Round 2 (2026-12-02)
+
+`lane-menu900` @ 46484608 (26ec6a92, 3e2021e3, c4281648, b2f9a004, 46484608 on ab376e60), in wt-menu900. node_modules
+is the main checkout's symlink. Ports 8437 and 8438 were free before each browser run. Nothing committed, pushed or
+stashed. New uncommitted proof file: `test/phase2/edit-v2/integration-menu900-skeptic2.test.mjs` (run with
+`node test/phase2/edit-v2/run.mjs --only integration-menu900-skeptic2`). Its two proof tests fail at the lane head;
+its third test is a phone-width check (see below).
+
+### Verdict: MERGE AFTER FIXES
+
+Round 1's S1–S3 and N1 are fixed and tested. The new store field is sound: validated, idempotent through migrate,
+carried by backups and refused from phones at every tier. Source tags never change a stored value. `app/js/engine` and
+`shared/` are untouched, and the fixtures are clean.
+
+One new must-fix (R2-S1): "the v6 chooser keeps focus and scroll when it redraws" is not true for the long lists the
+lane exists for. One more (R2-S2) is the same problem in the Edit menu. Both show up as soon as someone stars a sound
+past the first 100 in a category, which is how favorites will be used with 900 sounds.
+
+### Evidence (round 2)
+
+- **Unit tests:**
+  - `favorite-instruments`, `instrument-catalog` and all of `test/unit/remote/*.test.mjs`: 215 tests, 210 pass,
+    0 fail, the rest skipped (environment).
+  - The store tests: `test/phase1/shell/*store*.test.mjs` plus `test/unit/shell/*`: 117/117. All of
+    `test/phase1/shell/*.test.mjs`: 509/509.
+- **edit-v2:** `slot`, `integration-menu900` (4/4, including the new source-tags and favorites test) and the lane's
+  `integration-menu900-skeptic` (round 1's S1–S3, 3/3): all 3 files pass.
+- **remote-full:** 50/50, with the new "phone's chooser shows the Mac's favorites, read-only" test. WebKit isn't
+  installed, so it was skipped, as always here.
+- **ui-v6-edit:** 51/51.
+- **Proof file** `integration-menu900-skeptic2`:
+  - R2-S1 and R2-S2 fail at the lane head (quoted below).
+  - "R2 check" passes. At 390 × 844 with touch, the My Samples tiles' names, type lines and source pills stay inside
+    the tile and clear of the 44 px star, and there's no sideways scroll. A screenshot is written to
+    `test/phase2/edit-v2/screenshots/menu900-skeptic2-phone.png`. The same check found R2-N5.
+- **Fixtures** are empty, and `app/js/engine` and `app/js/shared` are unchanged since ab376e60.
+
+### Round 1 findings, rechecked
+
+- **S1, S2, S3: fixed.**
+  - The round-1 proof file is now the lane's `integration-menu900-skeptic.test.mjs`, and it passes 3/3 here.
+  - S1: ↓ and Enter aim at `.ev2-slot-mresults`, and the missing row is `data-missing` and never added to Recent
+    (`slot.js`).
+  - S3: Enter with an empty query only focuses the current row.
+  - S2: both search boxes (`slot.js`, `chooser.js`) now stop propagation only without ⌘ or Ctrl. I checked who can
+    hear ⌘ / Ctrl keys from the box now. Only the controller's mod handler does (`controller.js:2062`): ⌘. ⌘E ⌘R
+    ⌘⇧F, and its ⌘←/→ is guarded by `!inText`. No Edit handler binds ⌘Z / ⌘A / ⌘C / ⌘V, so text editing in the box
+    is unaffected.
+- **N1: fixed, with one pre-existing exception.**
+  - `snapshot()` (`remote-host.js`) builds the frame with `inst: []`, measures `utf8Bytes(feedFrame(out))`, and gives
+    `inst` `min(INST_MAX_CHARS, SNAPSHOT_MAX_BYTES − 4096 − that)` bytes. Then `instList` adds entries (already
+    path-scrubbed) while their UTF-8 bytes, commas included, fit.
+  - The published frame is `feedFrame(snapshot())` of the same object, and `JSON.stringify` is deterministic, so the
+    frame is at most `snapshotMax − 4096 − 2` bytes.
+  - The native side counts the same bytes: RigBus `remotePublish` passes `json.utf8.count` to
+    `rig_remote_v2_publish`, and `Feed::classify` refuses only when `json.size() > snapshotMax`.
+  - JS strings with lone surrogates are counted as 3 bytes, which is what Swift's U+FFFD replacement takes.
+    `JSON.stringify` escapes them anyway.
+  - **So `inst` can no longer make a snapshot too big.** The exception is pre-existing: a library that is too big on
+    its own (BACKLOG "Snapshot size, S-A") still gets refused, now with `inst: []`. The lane's test asserts exactly
+    that case, so "phones always load" holds whenever the library itself fits.
+  - Cost (scratchpad script, real store and host): 0.26 ms / 34 KB at 0 user instruments, 5.0 ms / 395 KB at 900,
+    10.5 ms / 838 KB at 2000, per snapshot. That's fine.
+- **N2: answered by Ryan.** Only a manifest `group` "Library / Category" makes a library. Suffixes are now source tags
+  only.
+- **N5, N6: done.** The JSDoc is back in place, and Edit's CONTRACT.md describes the search, folds, Recent,
+  Favorites and stars.
+- **N3, N7, N8:** still open, and LANE.md lists them.
+
+### Must fix (round 2)
+
+#### R2-S1. v6 chooser: toggling a star past the first CHUNK tiles loses the scroll place, and unstarring can drop the focus to `<body>`
+
+`chooser.js:136–151` `rebuild()` saves `tiles.scrollTop` and calls `render()`. render draws only
+`max(CHUNK, index of the selected tile + 1)` tiles (`chooser.js:353`), so whatever the IntersectionObserver had drawn
+past that is gone. `tiles.scrollTop = at` then clamps to the shorter list.
+
+The focus restore only looks among drawn elements (`dlg.querySelector('[data-star=…]')`). An unstarred sound goes back
+to its A–Z place, which may not be drawn, so the focus falls to `<body>` inside a modal dialog. With the focus on
+`<body>`, letters play the computer keyboard, and ← / → are held only by `holdSong`.
+
+Proof (`integration-menu900-skeptic2` "R2-S1"):
+- Setup: 900 packs, Sunday Keys › Pads (300 sounds), scrolled to the end so all 300 are drawn, then the star of the
+  last sound in sight is clicked.
+- Result: `{"before":{"scrollTop":7776,"value":"sampler:user:sk-0292","index":299},"after":{"scrollTop":2332,
+  "tiles":200,…},"unstar":"BODY"}`. The list jumps back about 200 tiles. Unstarring the same sound from the top of
+  the kind leaves `document.activeElement` as `<body>`.
+- The lane's own focus test passes only because its redraw happens at open, inside the first chunk.
+
+Fix:
+- In `rebuild()`, redraw at least the `drawn` count it had before: pass a minimum to `render`, or loop `drawMore()`
+  until `drawn >= prev`, then restore `scrollTop`.
+- When the old focus target has no drawn element, focus its tile, or else the search box (or the kind), never
+  nothing.
+
+#### R2-S2. Edit menu: a star toggled deep in a list scrolls the menu to the top
+
+`slot.js:380` restores the focus to the first `.ev2-slot-mstar` with the same `data-star`. After a star, that is the
+copy in the Favorites group at the top of the menu (and the starred row also moves to the front of its own group).
+`star.focus()` without `preventScroll` then scrolls the menu to it.
+
+Proof ("R2-S2"): Sunday Keys › Pads unfolded with 200 rows, the 150th row's star
+centred and clicked. `menuEl.scrollTop` went from 6424 to 0.
+
+Every star in a long category throws away the place, which is the 900-sound case favorites are for.
+
+Fix: restore the focus to the star in the same group it was clicked in (key it by the group's `aria-label` plus the
+value, or by `had.at`), use `focus({ preventScroll: true })`, and keep `menuEl.scrollTop`. Unstarring in the
+Favorites group may take its place there.
+
+### Nits (round 2)
+
+- **R2-N1. The favorites cap fails silently.** `normalizeFavoriteInstruments` keeps the *first* 2000. `toggleFavorite`
+  appends, so with 2000 stars a new one is dropped by the store while `store.set` still returns true. The star just
+  stays empty, with no word. 2000 is far past real use. If it stays, say "Favorites are full" or refuse in the view.
+- **R2-N2. The validator lets path-like strings through.** `/^[a-z][a-z0-9-]*:./` accepts
+  `'sampler:/Users/ryan/secret'` (checked: stored). The field is library content and mirrored to every tier, like
+  song text, so this is no new leak class. leak.test.mjs doesn't cover the field, and its device-local model doesn't
+  apply (the favorites test asserts it isn't in `DEVICE_LOCAL_SETTINGS`). A tighter id charset (for example
+  `^[a-z]+:[A-Za-z0-9:_.-]{1,290}$`) would keep a crafted backup from mirroring arbitrary text through this field.
+- **R2-N3. Stars can't be reached from the keyboard.** The stars are `tabindex=-1` and outside the arrow order in
+  both pickers, by design ("mouse / touch"). Keyboard users can't star. Fine for now; it goes with N7.
+- **R2-N5. At ≤ 560 px with "Remove this sound…" shown, Cancel overlaps the Use button.** This comes from round 1's
+  footer CSS (`styles-v6-edit.css:441–443`): `auto minmax(0, 1fr) auto` puts Cancel in the `1fr` column, and its
+  nowrap text overflows into Use. Measured in the app's own v6 Edit at 390 px (touch): Remove 55–191, Cancel
+  201–245, "Pick a sound" 211–335, all on the same line. The full remote's sheet is wider (inset 6 px), so it may fit
+  there; remote-full passes, but I didn't check its geometry. Fix: give the flexible column to the Use button (and
+  `min-width: 0` plus ellipsis there), or let the buttons wrap.
+- **R2-N4. A starred row moves under the pointer.** Starring moves the row to the front of its group, so the next
+  click at the same spot lands on a different sound. It's a consequence of Ryan's "favorites first", and worth a
+  look on the Mac.
+
+### The round-2 questions
+
+- **The store field.**
+  - `settings.favoriteInstruments` can only be set whole (a nested path is refused).
+  - Entries are normalized: unique, `type:id`, ≤ 300 characters, at most 2000. An empty list or null means absent.
+  - Normalization is the same in `normalizeSettings`, and `migrate(migrate(x))` equals `migrate(x)` (checked).
+  - It is not device-local, so `exportJSON` / `importJSON({replace})` carry it (test), and the Mac backups use the
+    same export.
+  - Every write goes through `ctx.store.set` with `toggleFavorite(…)`: `slot.js:501`, and `instrument.js`
+    `onFavorite`. No other writer.
+- **Phones.**
+  - `setPathError` (`shared/remote-ops.js:96–98`) answers `mac-only` for every `settings.*` path except
+    `monoOutput` and `performLock`, before any tier logic, so every tier is refused (the unit test checks trusted;
+    control and charts can't `op` at all).
+  - The phone's chooser has no star buttons (`instrumentStars: false`), and the full remote mounts only the v6 Edit
+    (`remote/full/views.js:193`), never `slot.js`'s unguarded star.
+  - The remote-full test checks the read-only display.
+- **Source tags and suffix stripping.**
+  - The value written is still `refKey(it.ref)` everywhere.
+  - The name keeps its full text in the slot title, Perform and the tile `title` / `aria-label`. Search ranks on the
+    full lowercase name, and the tag only adds words to the haystack.
+  - Folder tags come from `controller.userSamplePacks`, Mac only, gated by `/api/health` like the patch packs, and
+    the manifest's `pack` is set by both server.js and rig_hostkit. Folder names never go to the phones (the snapshot
+    has the engine list only).
+  - Phone widths: see the phone check under Evidence.
+- **Keyboard and shortcuts.** No new key handlers. Stars are `tabindex=-1`. Esc, ⌘. and PANIC paths are unchanged
+  from the round-1 fixes, and S2's test covers ⌘. in both boxes.
+- **Boundaries.**
+  - `git diff ab376e60..HEAD -- app/js/engine app/js/shared` is empty.
+  - Views call `ctx.store.set` and `ctx.controller.userSamplePacks()` only. The catalog is still pure apart from
+    guarded localStorage.
+- **Fixtures:** `git status --porcelain native/golden native/core/tests/fixtures test/fixtures` is empty.
+
+### Unverified (round 2)
+
+- WKWebView, the Swift app, and a real iPhone or iPad, as in round 1. The folder tags in the native app (rig_hostkit
+  sets `pack`) were not seen in the app.
+- The settings suite, ui-v6, the native ctest and build-lint were not rerun.

@@ -1306,21 +1306,35 @@ const SETTINGS_VALIDATORS = {
 /** MENU900: the most starred instruments kept (a sane bound; Ryan's library is ~900 plus the built-ins). */
 export const FAVORITE_INSTRUMENTS_MAX = 2000;
 /**
- * MENU900: settings.favoriteInstruments as stored: unique 'type:id' strings (≤ 300 characters each, at most
- * FAVORITE_INSTRUMENTS_MAX, first kept), in the given order. An id need not be installed: a starred My Samples sound
- * stays starred on a Mac that lacks it.
- * @param {*} v
- * @returns {string[]|null} null when `v` is not an array
+ * MENU900 (menu900-skeptic R2-N2): a starred instrument, 'type:id' with an id of the engine's and the converters'
+ * shape (letters, digits, `:_.-`; `user:` ids are pack slugs), so a crafted backup can't mirror free text to the
+ * phones through this field.
  */
-export function normalizeFavoriteInstruments(v) {
+export const FAVORITE_INSTRUMENT_RE = /^[a-z][a-z0-9-]{0,15}:[A-Za-z0-9][A-Za-z0-9:_.-]{0,279}$/;
+/**
+ * MENU900: settings.favoriteInstruments as stored: unique FAVORITE_INSTRUMENT_RE strings, at most
+ * FAVORITE_INSTRUMENTS_MAX (the first kept), in the given order. An id need not be installed: a starred My Samples
+ * sound stays starred on a Mac that lacks it.
+ * @param {*} v
+ * @param {{strict?:boolean}} [o]  strict (store.set): null instead of dropping a bad entry or the ones past the cap
+ * @returns {string[]|null} null when `v` is not an array (or, strict, not all of it fits)
+ */
+export function normalizeFavoriteInstruments(v, { strict = false } = {}) {
   if (!Array.isArray(v)) return null;
   const out = [];
   const seen = new Set();
   for (const x of v) {
-    if (typeof x !== 'string' || x.length > 300 || !/^[a-z][a-z0-9-]*:./.test(x) || seen.has(x)) continue;
+    if (typeof x !== 'string' || !FAVORITE_INSTRUMENT_RE.test(x)) {
+      if (strict) return null;
+      continue;
+    }
+    if (seen.has(x)) continue;
+    if (out.length >= FAVORITE_INSTRUMENTS_MAX) {
+      if (strict) return null; // R2-N1: the 2001st star is refused (store.set false), not silently dropped
+      break;
+    }
     seen.add(x);
     out.push(x);
-    if (out.length >= FAVORITE_INSTRUMENTS_MAX) break;
   }
   return out;
 }
@@ -2667,10 +2681,11 @@ export function createStore(opts = {}) {
         return v === null ? null : { segs, value: v };
       }
       if (k === 'updateCheck') return typeof value === 'boolean' ? { segs, value } : null;
-      // MENU900: the starred instruments, set whole ('type:id' strings; bad entries dropped); empty = absent
+      // MENU900: the starred instruments, set whole; a bad entry or one past the cap refuses the write (R2-N1, R2-N2:
+      // store.set false, so the view can say so); duplicates fold; empty = absent
       if (k === 'favoriteInstruments') {
         if (value === null || value === undefined) return { segs, value: undefined };
-        const f = normalizeFavoriteInstruments(value);
+        const f = normalizeFavoriteInstruments(value, { strict: true });
         if (!f) return null;
         return { segs, value: f.length ? f : undefined };
       }

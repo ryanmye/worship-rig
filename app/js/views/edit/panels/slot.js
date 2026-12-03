@@ -45,7 +45,7 @@ import { say } from '../../components/voice.js'; // v11-polish: the strip foot's
 import { layerInput, layerFixed } from '../layer-input.js'; // KBD (D42): Played from; TOUCH2: Fixed value
 import {
   libraryPlaces, userLibraries, searchIndex, searchInstruments, recentInstruments, noteRecentInstrument, SMALL_LIBRARY,
-  BIG_LIST, CHUNK, favoritesFirst, toggleFavorite,
+  BIG_LIST, CHUNK, favoritesFirst, toggleFavorite, favoritesRefused,
 } from '../../components/instrument-catalog.js'; // MENU900
 
 /** "Flat" / "Shaped · 3 bands": eq-math says "Custom · …", a word Edit keeps off screen (polish-2B, ux-round2 #5). */
@@ -223,6 +223,10 @@ function mountSlot(el, ctx, opts) {
   if (miniEq) miniEq.el.classList.add('ev2-slot-eqmini');
   const actions = h('div.ev2-slot-actions', {}, miniEq ? miniEq.el : null, chgBtn, menuEl);
   let menuOpen = false;
+  // menu900-skeptic R2-N4: a star changes only itself; the menu re-sorts (starred first, the Favorites group) when the
+  // mouse leaves it or the menu is rebuilt for another reason (a fold, a search, reopening), so the next click at the
+  // same spot still lands on the row under the pointer
+  let menuStale = false;
   /** round4-edit-lib n2: true while the shell runs leave-song (hooks, then the blur of the focused song field) */
   let leavingSong = false;
   const menuItems = () => [...menuList.querySelectorAll('[role^="menuitem"]:not([disabled])')];
@@ -374,11 +378,18 @@ function mountSlot(el, ctx, opts) {
     const a = document.activeElement;
     const had = a && menuList.contains(a)
       ? { value: a.dataset.value, action: a.dataset.action, fold: a.dataset.fold, more: a.dataset.more,
-        star: a.dataset.star, at: menuItems().indexOf(a) } : null;
+        star: a.dataset.star, at: menuItems().indexOf(a), group: groupPathOf(a) } : null;
+    const scrollAt = menuEl.scrollTop;
+    menuStale = false;
     menuList.replaceChildren(...nodes);
-    const star = had && had.star !== undefined
-      ? [...menuList.querySelectorAll('.ev2-slot-mstar')].find((x) => x.dataset.star === had.star) : null;
-    if (star) star.focus();
+    menuEl.scrollTop = scrollAt; // a rebuild keeps the place (menu900-skeptic R2-S2); a search puts it back to 0
+    // R2-S2: a star goes back to its copy in the same group (not the Favorites group's copy at the top), without
+    // scrolling; the sound's own row if that copy is gone (unstarred in Favorites)
+    const stars = had && had.star !== undefined
+      ? [...menuList.querySelectorAll('.ev2-slot-mstar')].filter((x) => x.dataset.star === had.star) : [];
+    const star = stars.find((x) => groupPathOf(x) === had.group)
+      || stars.find((x) => !x.closest('.ev2-slot-mfavs')) || stars[0];
+    if (star) star.focus({ preventScroll: true });
     else if (had) {
       const items = [...menuList.querySelectorAll('.ev2-slot-mi')];
       // "Show more" gave way to the rows it drew: the first of them (same place in the list) takes the focus
@@ -388,6 +399,16 @@ function mountSlot(el, ctx, opts) {
           || items.find((x) => x.getAttribute('aria-checked') === 'true') || items[0];
       next?.focus();
     }
+  }
+  /** The groups a menu element sits in, outermost first ("Sunday Keys › Pads"; Favorites, Recent, a built-in group). */
+  function groupPathOf(el) {
+    const out = [];
+    let g = el.closest('[role="group"]');
+    while (g && menuList.contains(g)) {
+      out.unshift(g.getAttribute('aria-label') || '');
+      g = g.parentElement?.closest('[role="group"]');
+    }
+    return out.join('\u0001');
   }
   function openMenu({ focus = true } = {}) {
     cancelConfirm();
@@ -497,12 +518,27 @@ function mountSlot(el, ctx, opts) {
     e.stopPropagation(); // ↑/↓ are the mod wheel and ←/→ the songs elsewhere
     items[n].focus();
   });
+  menuEl.addEventListener('pointerleave', (e) => { // R2-N4: the mouse left the menu: re-sort now
+    if (menuStale && menuOpen && e.pointerType === 'mouse') buildMenu();
+  });
   menuEl.addEventListener('click', (e) => {
     const st = e.target.closest && e.target.closest('.ev2-slot-mstar');
     if (st && menuEl.contains(st)) { // MENU900: star / unstar (a library write: settings.favoriteInstruments)
-      ctx.store.set('settings.favoriteInstruments', toggleFavorite(favList(), st.dataset.star));
-      st.focus();
-      buildMenu();
+      const v = st.dataset.star;
+      const now = !favList().includes(v);
+      if (!ctx.store.set('settings.favoriteInstruments', toggleFavorite(favList(), v))) {
+        ctx.toast(favoritesRefused(favList()), 'warn'); // R2-N1: full (or an id the store doesn't keep)
+        return;
+      }
+      for (const x of menuList.querySelectorAll(`.ev2-slot-mstar[data-star="${CSS.escape(v)}"]`)) {
+        const name = x.getAttribute('aria-label').replace(/^(Un)?star /, '');
+        x.setAttribute('aria-pressed', String(now));
+        x.setAttribute('aria-label', `${now ? 'Unstar' : 'Star'} ${name}`);
+        x.title = now ? 'Remove from Favorites' : 'Add to Favorites';
+        x.textContent = now ? '★' : '☆';
+      }
+      menuStale = true;
+      st.focus({ preventScroll: true });
       return;
     }
     const b = e.target.closest && e.target.closest('.ev2-slot-mi');

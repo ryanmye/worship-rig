@@ -1,7 +1,8 @@
 # Lane MENU900: the instrument pickers at ~900 My Samples packs
 
-Branch `lane-menu900` (from `origin/v2-native` d3064b82, rebased onto 4d629c5e after CONVFIX merged). Not pushed: the
-orchestrator merges after a skeptic review.
+Branch `lane-menu900` (from `origin/v2-native` d3064b82, rebased onto 4d629c5e after CONVFIX merged, then ab376e60,
+then 01f962f0 after HALFMEM). Not pushed: the orchestrator merges after a skeptic review. (This file was `LANE.md` at
+the repo root until round 2.)
 
 ## Goal
 
@@ -110,10 +111,10 @@ measured, no memory growth, on the Mac, iPad and phone widths and the phone remo
   no `userSamplePacks`, so a group-less pack with a plain name shows no tag there.
 - **Favorites** (Ryan: "also put a favorites bar for instruments (favorites tab, then the favorites in front in each
   category)"): a star on every row / tile (built-ins too; mouse / touch), a "Favorites" group / kind on top (above
-  Recent), starred first in every group, library category and kind, and a starred search match ranks above an
-  equal non-starred one. Stored as **`settings.favoriteInstruments`** (`store.set`, validated in store.js:
-  unique `'type:id'` strings, ≤ 2000, set whole; kept by migrate, reloads and backups; not device-local, not
-  localStorage).
+  Recent), starred first in every group, library category and kind, and a starred search match ranks above an equal
+  non-starred one. Stored as **`settings.favoriteInstruments`** (`store.set`, validated in store.js: unique `'type:id'`
+  strings (`FAVORITE_INSTRUMENT_RE`), ≤ 2000, set whole (a bad id or the 2001st refused); kept by migrate, reloads and
+  backups; not device-local, not localStorage).
   - **Phones: read-only** (the safer of the two): the full remote shows the Mac's favorites (the Favorites kind, ★
     marks, the same order, mirrored in the snapshot) with no star buttons (`ctx.instrumentStars: false`), and
     remote-host refuses a phone's write anyway (`settings.favoriteInstruments` is not in `SETTINGS_WRITABLE`:
@@ -125,6 +126,20 @@ measured, no memory growth, on the Mac, iPad and phone widths and the phone remo
     remote-full "MENU900 (Ryan): the phone's chooser shows the Mac's favorites first, read-only". remote-host "MENU900
     favorites…" is a guard (the snapshot carries them, a trusted phone's write is 'mac-only'); it passes before too, as
     remote-host needed no change.
+- **Skeptic round 2 (MERGE AFTER FIXES), fixed in its own commit:**
+  - R2-N4: a star changes only itself; the list re-sorts (starred first, Favorites) when the mouse leaves the menu /
+    tiles or the view changes (fold, kind, search, reopen); on touch, when the view changes. So the next click at
+    the same spot still hits the same sound. This is also what keeps R2-S1 / R2-S2 from showing on every star.
+  - R2-S1: the v6 chooser's redraw draws at least as many tiles as before (and the focused one) before putting the
+    scroll back, and the focus falls back to that sound's tile, then the search box, never `<body>`.
+  - R2-S2: the Edit menu's rebuild keeps its scroll, and a focused star goes back to its copy in the same group,
+    `preventScroll`. (A pointer click leaves nothing focused in Edit, shell.js, so this is for a held focus.)
+  - R2-N1 / R2-N2: `store.set` refuses a bad id (`FAVORITE_INSTRUMENT_RE`: letters, digits, `:_.-`) or a 2001st star;
+    the pickers toast "Favorites are full (2000 sounds). Unstar one to add another."
+  - R2-N5: at ≤ 560 px the chooser footer's flexible column is Use's, so Cancel no longer runs under it.
+  - R2-N3 open (below).
+  - Tests: `integration-menu900-skeptic2.test.mjs` (the reviewer's proofs, extended; 3/3 fail at 46484608),
+    favorite-instruments "menu900-skeptic R2-N1 / R2-N2…".
 - The Edit menu's search row goes in on the first open (an unopened Edit keeps its DOM: ui-v6-edit purity).
   Test edits: the ui-v6 / ui-v6-edit purity request lists allow `instrument-catalog.js`; u5b's "pad" search accepts
   "Strings" (Pads kind) after the sounds named "pad".
@@ -214,8 +229,12 @@ fixtures checked and ports 8437 / 8438 free first, nothing left running.
 - The legacy Perform has no picker (its Change goes to Edit); not touched.
 - Favorites are a flat list in starring order in the Favorites group / kind (no reordering by drag). A starred
   sound that is not installed (another Mac's My Samples) stays in the list but is not shown.
-- The Edit menu's star is not reachable by keyboard (tabindex -1, outside the menu's ↑ / ↓ order; Ryan asked for
-  mouse / touch); a keyboard shortcut to star the focused row would be the follow-up.
+- Skeptic R2-N3 (open, with N7): the stars are not reachable by keyboard in either picker (tabindex -1, outside
+  the ↑ / ↓ order; Ryan asked for mouse / touch). Not trivial: the Edit menu's rows are `role=menuitemradio` and a
+  second focus stop per row needs the combobox / listbox rework N7 asks for; a key (e.g. F on a focused row) to
+  star it would be the cheap follow-up.
+- R2-N4's re-sort on touch waits for a view change (no hover to leave); on a phone that's moot (read-only stars),
+  on an iPad Mac-app touch screen a starred sound shows ★ in place until the kind / search changes.
 
 ## Unverified
 

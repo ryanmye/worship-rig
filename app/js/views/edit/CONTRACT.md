@@ -385,9 +385,11 @@ builds the same markup for in-body lines (the Effects tab's three lines).
     the name's suffix (then left off the name), else the group's library, else the pack's folder
     (`controller.userSamplePacks()`); built-ins none. The tag is searched; the row's value is unchanged.
   - Each row is a `div.ev2-slot-mrow`: the item, then a star (`button.ev2-slot-mstar[data-star][aria-pressed]`,
-    tabindex -1, mouse / touch) that toggles `settings.favoriteInstruments` (`store.set`). Starred instruments go
-    first in every group, win search ties, and a "Favorites" group (`.ev2-slot-mfavs`) sits on top, above Recent,
-    when the search is empty.
+    tabindex -1, mouse / touch) that toggles `settings.favoriteInstruments` (`store.set`; refused when full: a toast
+    says so). Starred instruments go first in every group, win search ties, and a "Favorites" group
+    (`.ev2-slot-mfavs`) sits on top, above Recent, when the search is empty. A star changes only itself; the menu
+    re-sorts when the mouse leaves it or it is rebuilt (fold, search, reopen), keeping its scroll and the focused
+    star's copy in the same group.
   - A search row (`input.ev2-slot-msearch`, `data-own-escape`, put in on the first open) above the list: every word
     in the name, library or category; a letter typed on a row goes there; ↓ goes to the first result, Enter picks it
     (with no text: focuses the current row, picks nothing); the first Esc empties it, the next closes the menu. Keys

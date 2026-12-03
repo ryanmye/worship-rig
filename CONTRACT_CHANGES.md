@@ -15191,7 +15191,7 @@ untouched; no factory manifest changed.
 Ryan (2026-12-02): "make sure our instruments menu is able to support that many sounds" / "make sure the instrument
 picker properly scales with more instruments". The Sunday Keys conversion puts ~900 one-instrument packs in
 `~/Music/Worship Rig/Samples/sk-…/`. Measured with synthetic packs (generated tones; `rig-devhost` = native core +
-the real UI in Chromium 141, null audio; Mac mini M-series). Lane notes: `LANE.md` (lane-menu900).
+the real UI in Chromium 141, null audio; Mac mini M-series). Lane notes: `native/docs/lanes/MENU900-LANE.md`.
 
 - **Pack cap: CONVFIX's stays (2000, `packsCapError`, one code path in server.js and rig_hostkit).** This lane had
   raised it to 5000 in parallel (same "say it once" design, other words); on the rebase it kept CONVFIX's code, text
@@ -15282,11 +15282,13 @@ the real UI in Chromium 141, null audio; Mac mini M-series). Lane notes: `LANE.m
   favorites…".
 - **Favorites** (Ryan: "also put a favorites bar for instruments (favorites tab, then the favorites in front in each
   category)"). New store field **`settings.favoriteInstruments`**: an array of unique `'type:id'` strings
-  (`/^[a-z][a-z0-9-]*:./`, ≤ 300 characters each, at most `FAVORITE_INSTRUMENTS_MAX` 2000), in starring order; set
-  whole only (`store.set('settings.favoriteInstruments', [...])`; a non-array is refused, bad entries dropped, empty
-  or null = absent), normalised the same by `normalizeSettings` (migrate and import). Not device-local: it is part
+  (`FAVORITE_INSTRUMENT_RE`, ≤ 297 characters, at most `FAVORITE_INSTRUMENTS_MAX` 2000), in starring order; set
+  whole only (`store.set('settings.favoriteInstruments', [...])`; a non-array, a bad entry or a 2001st is refused,
+  duplicates fold, empty or null = absent), normalised the same by `normalizeSettings` (migrate and import). Not device-local: it is part
   of the library, so it travels with backups / exports and is mirrored to the phones. An id need not be installed
   (a starred My Samples sound stays starred on a Mac without it, and is simply not listed).
+  - (Round 2: the re-sort after a star waits for the pointer to leave, a bad id or the 2001st star is refused; see
+    "menu900-skeptic round 2 fixes" below.)
   - Edit menu: each row is `div.ev2-slot-mrow` (the menu item, then `button.ev2-slot-mstar[data-star]`,
     `aria-pressed`, ☆ / ★, tabindex -1: mouse / touch, not in the ↑ / ↓ order); built-ins too. A "Favorites" group
     (`.ev2-slot-mfavs`) is the very first, above Recent, with the source tags, when the search box is empty.
@@ -15320,8 +15322,29 @@ the real UI in Chromium 141, null audio; Mac mini M-series). Lane notes: `LANE.m
   - **N5 / N6** JSDoc moved to its functions; `views/edit/CONTRACT.md` describes the new menu.
   - Tests: `test/phase2/edit-v2/integration-menu900-skeptic.test.mjs` (the reviewer's proofs, 0/3 before), the v6
     ⌘. check in integration-menu900, remote-host "snapshot inst (menu900-skeptic N1)…".
-    N3, N7, N8 are open (LANE.md); N4: the ms budgets are not the regression guards, the row / tile / chunk / heap
-    limits are.
+    N3, N7, N8 are open (MENU900-LANE.md); N4: the ms budgets are not the regression guards, the row / tile / chunk /
+    heap limits are.
+- **menu900-skeptic round 2 fixes** (MERGE AFTER FIXES; `native/docs/reviews/menu900-skeptic.md` "## Round 2"):
+  - **R2-N4** A star changes only itself (★ / ☆, `aria-pressed`, every copy of that sound's star); the list re-sorts
+    (starred first, the Favorites group / kind) when the mouse leaves the menu / the tiles (`pointerleave`, mouse
+    only) or the view changes (a fold, a kind, a search, reopening). A touch has no hover, so on a touch screen the
+    re-sort waits for the view to change. The next click at the same spot lands on the sound that was there.
+  - **R2-S1** v6 chooser: a redraw (`rebuild()`: the re-sort, the pack folders, `refresh()`) draws at least as many
+    tiles as were drawn, and the focused sound's tile, before it puts the scroll back; the focus goes back to the
+    same star / tile / kind, else that sound's tile, else the search box: never `<body>` under the open dialog.
+  - **R2-S2** Edit menu: a rebuild keeps `menuEl.scrollTop` (a search still goes to the top), and a focused star goes
+    back to its copy in the same group (by the groups' labels; not the Favorites group's copy), `preventScroll`.
+  - **R2-N1 / R2-N2** `store.set('settings.favoriteInstruments', …)` is strict: an entry that isn't
+    `FAVORITE_INSTRUMENT_RE` (`^[a-z][a-z0-9-]{0,15}:[A-Za-z0-9][A-Za-z0-9:_.-]{0,279}$`, the engine's and the
+    converters' id shape; no paths, spaces or markup) or a 2001st star refuses the write (false); the pickers then
+    say "Favorites are full (2000 sounds). Unstar one to add another." (`favoritesRefused`). Loading (migrate,
+    import) still drops what doesn't fit and keeps the rest.
+  - **R2-N5** v6 chooser at ≤ 560 px: the footer's flexible column is Use's (its text ellipsizes), so Cancel no longer
+    runs under "Use …" when "Remove this sound…" is shown.
+  - R2-N3 (keyboard stars) stays open, with N7.
+  - Tests: `test/phase2/edit-v2/integration-menu900-skeptic2.test.mjs` (the reviewer's R2-S1, R2-S2 and phone check,
+    extended with the re-sort, the focus fallback, "Favorites are full" and the footer; 3/3 fail at 46484608),
+    favorite-instruments "menu900-skeptic R2-N1 / R2-N2…" (fails on the old store).
 - **Not changed:** nothing decodes My Samples at start: `decodedMB` after launch was 448.6 at 3, 900 and 1500 packs
   (the current song's built-ins); core RSS after the scan 11 / 20 / 39 / 57 MB at 3 / 300 / 900 / 1500.
   `app/js/engine` untouched.

@@ -180,7 +180,8 @@ export async function mountViews(els, o) {
     // (views/chart/import.js chartReview reads it); a chart file or pasted chart imports as before
     songListImport: false,
     // MENU900: the instrument chooser shows the Mac's favorites (settings.favoriteInstruments, mirrored) but a phone
-    // does not star or unstar: the library's favorites change on the Mac only (the safer choice; LANE.md)
+    // does not star or unstar: the library's favorites change on the Mac only (the safer choice;
+    // native/docs/lanes/MENU900-LANE.md)
     instrumentStars: false,
     // D52: the Charts & notes level writes the chart only: the importer's offers to copy tempo / key / time
     // signature to the song are for full access (views/chart/import.js chartReview reads it at each review)

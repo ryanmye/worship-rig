@@ -438,9 +438,10 @@
   .v6.v6-edit .v6e-ch-tiles { grid-auto-rows: minmax(58px, auto); }
   .v6.v6-edit .v6e-ch-tile :is(b, small) { max-width: 100%; overflow: hidden; text-overflow: ellipsis;
     white-space: nowrap; }
-  .v6.v6-edit .v6e-ch-f { grid-template-columns: auto minmax(0, 1fr) auto; }
+  /* menu900-skeptic R2-N5: the flexible column is Use's (its "Use <name>" ellipsizes), so Cancel never runs into it */
+  .v6.v6-edit .v6e-ch-f { grid-template-columns: auto auto minmax(0, 1fr); }
   .v6.v6-edit .v6e-ch-keep { grid-column: 1 / -1; grid-row: 1; }
-  .v6.v6-edit .v6e-ch-use { min-width: 0; }
+  .v6.v6-edit .v6e-ch-use { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 }
 /* KBD (D42): Range › Played from (views/edit/layer-input.js; native only: never built in Chrome). Theme tokens only;
    the warning is also said in words (colour-blind modes). */

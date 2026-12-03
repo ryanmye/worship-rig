@@ -132,23 +132,35 @@ export function openChooser(o) {
     packMap = m;
     rebuild();
   }).catch(() => {});
-  /** Rebuild the model and redraw, keeping the focused tile / star / kind and the tiles' scroll (a star, the packs). */
+  /**
+   * Rebuild the model and redraw (the stars re-sorted, the pack folders, refresh()), keeping the place: at least as
+   * many tiles as were drawn, and the focused one, are drawn again before the scroll is put back (menu900-skeptic
+   * R2-S1), and the focus goes back to the same star / tile / kind, else that sound's tile, else the search box:
+   * never <body> under the open dialog (letters would play the computer keyboard).
+   */
   function rebuild() {
+    stale = false;
     const a = document.activeElement;
-    const had = a instanceof HTMLElement && dlg.contains(a) && a !== search
+    const inDlg = a instanceof HTMLElement && dlg.contains(a);
+    const had = inDlg && a !== search
       ? { star: a.dataset.star, value: a.dataset.value, kind: a.dataset.kind, lib: a.dataset.lib } : null;
     const at = tiles.scrollTop;
     model = null;
-    render();
+    render({ need: drawn, show: had?.star ?? had?.value });
     tiles.scrollTop = at;
     if (!had) return;
-    const sel = had.star !== undefined ? `[data-star="${CSS.escape(had.star)}"]`
-      : had.value !== undefined ? `.v6e-ch-tile[data-value="${CSS.escape(had.value)}"]`
-        : had.kind !== undefined ? `[data-kind="${CSS.escape(had.kind)}"]`
-          : had.lib !== undefined ? `[data-lib="${CSS.escape(had.lib)}"]` : null;
-    const n = sel && dlg.querySelector(sel);
-    if (n instanceof HTMLElement) n.focus({ preventScroll: true });
+    const v = had.star ?? had.value;
+    const n = (had.star !== undefined && tiles.querySelector(`[data-star="${CSS.escape(had.star)}"]`))
+      || (v !== undefined && tiles.querySelector(`.v6e-ch-tile[data-value="${CSS.escape(v)}"]`))
+      || (had.kind !== undefined && cats.querySelector(`[data-kind="${CSS.escape(had.kind)}"]:not([disabled])`))
+      || (had.lib !== undefined && cats.querySelector(`[data-lib="${CSS.escape(had.lib)}"]:not([disabled])`))
+      || search;
+    n.focus({ preventScroll: true });
   }
+  // menu900-skeptic R2-N4: a star changes only itself; the list re-sorts (starred first, the Favorites kind) when the
+  // mouse leaves the tiles or the view changes (a kind, a search, reopening), so the next click at the same spot
+  // still lands on the sound under the pointer. A touch has no hover: its re-sort waits for the view to change.
+  let stale = false;
   /** @type {{all:object[], places:Map, index:object[], where:Map, kinds:Map, rows:object[], libOf:Map}|null} */
   let model = null;
   let tilesFor = []; // what the tiles show now: [{it, where?}] (where: the search / Recent line under the name)
@@ -208,7 +220,7 @@ export function openChooser(o) {
     isCur ? h('em.v6e-ch-now', { text: 'playing now' }) : null);
     b.addEventListener('click', () => {
       selected = v;
-      render();
+      render({ keepOrder: true, need: drawn });
       tiles.querySelector(`[data-value="${CSS.escape(v)}"]`)?.focus();
     });
     b.addEventListener('dblclick', () => doUse());
@@ -221,8 +233,18 @@ export function openChooser(o) {
         dataset: { star: v }, text: on ? '★' : '☆' });
       star.addEventListener('click', (e) => {
         e.stopPropagation();
-        o.onFavorite(v);
-        rebuild();
+        if (o.onFavorite(v) === false) return; // refused (Favorites full): the caller said why
+        const now = !model.favs.has(v);
+        if (now) model.favs.add(v);
+        else model.favs.delete(v);
+        for (const s of tiles.querySelectorAll(`button.v6e-ch-star[data-star="${CSS.escape(v)}"]`)) {
+          s.setAttribute('aria-pressed', String(now));
+          s.setAttribute('aria-label', `${now ? 'Unstar' : 'Star'} ${it.name}`);
+          s.title = now ? 'Remove from Favorites' : 'Add to Favorites';
+          s.textContent = now ? '★' : '☆';
+        }
+        stale = true;
+        star.focus({ preventScroll: true });
       });
     } else if (on) star = h('span.v6e-ch-star', { 'aria-label': 'Favorite', text: '★' });
     return h('div.v6e-ch-cell', {}, b, star);
@@ -287,7 +309,15 @@ export function openChooser(o) {
     return b;
   }
 
-  function render({ focusTile = false } = {}) {
+  /**
+   * @param {{focusTile?:boolean, need?:number, show?:string, keepOrder?:boolean}} [r]  need: draw at least this many
+   *   tiles; show: and this sound's tile; keepOrder: a tile was chosen, so a pending re-sort (stale) still waits
+   */
+  function render({ focusTile = false, need = 0, show = undefined, keepOrder = false } = {}) {
+    if (stale && !keepOrder) {
+      stale = false;
+      model = null;
+    }
     if (!model) buildModel();
     const { all, kinds, rows } = model;
     const gone = !!cur && all.length > 0 && !all.some((it) => refKey(it.ref) === cur);
@@ -350,7 +380,8 @@ export function openChooser(o) {
     else if (!tilesFor.length) tiles.append(h('p.v6e-hint', { text: 'No sound has that name.' }));
     else {
       // the chosen tile (at first the one playing now) is drawn, however far down its list it is
-      const want = Math.max(CHUNK, tilesFor.findIndex(({ it }) => refKey(it.ref) === selected) + 1);
+      const at = (v) => (v === undefined ? -1 : tilesFor.findIndex(({ it }) => refKey(it.ref) === v));
+      const want = Math.max(CHUNK, at(selected) + 1, need, at(show) + 1);
       while (drawn < Math.min(want, tilesFor.length)) drawMore();
     }
     const nm = nameOf(selected);
@@ -363,6 +394,9 @@ export function openChooser(o) {
       t?.scrollIntoView?.({ block: 'nearest' });
     }
   }
+  tiles.addEventListener('pointerleave', (e) => { // R2-N4: the mouse left the tiles: re-sort now
+    if (stale && open && e.pointerType === 'mouse') rebuild();
+  });
   if (typeof IntersectionObserver === 'function') {
     io = new IntersectionObserver((es) => {
       if (open && es.some((e) => e.isIntersecting)) drawMore();

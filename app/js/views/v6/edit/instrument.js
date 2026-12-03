@@ -30,7 +30,7 @@ import { rangeKeyboard, rangeText } from '../keyboard.js';
 import { createStrip } from '../strip.js';
 import { slotColor } from '../lib.js';
 import { openChooser } from './chooser.js';
-import { toggleFavorite } from '../../components/instrument-catalog.js'; // MENU900
+import { toggleFavorite, favoritesRefused } from '../../components/instrument-catalog.js'; // MENU900
 import { sameWithDefaults } from './catpanel.js';
 import { layerInput, layerFixed } from '../../edit/layer-input.js'; // KBD (D42) Played from; TOUCH2 Fixed value
 
@@ -939,12 +939,15 @@ export function mountInstrument(host, ctx, opts, env) {
       onRemove: slot ? () => askRemove() : null,
       markDialog: (open) => ctx.markDialog(open, 'v6-chooser'),
       // MENU900 (Ryan: "a favorites bar"): the stars are the library's (settings.favoriteInstruments); a phone shows
-      // them but does not change them (the app ctx's instrumentStars false: the full remote, see LANE.md; a panel
-      // ctx carries the app's as `app`)
+      // them but does not change them (the app ctx's instrumentStars false: the full remote, see MENU900-LANE.md; a
+      // panel ctx carries the app's as `app`)
       favorites: () => ctx.store.get().settings?.favoriteInstruments || [],
-      onFavorite: (ctx.app || ctx).instrumentStars === false ? null
-        : (v) => ctx.store.set('settings.favoriteInstruments',
-          toggleFavorite(ctx.store.get().settings?.favoriteInstruments, v)),
+      onFavorite: (ctx.app || ctx).instrumentStars === false ? null : (v) => {
+        const favs = ctx.store.get().settings?.favoriteInstruments || [];
+        if (ctx.store.set('settings.favoriteInstruments', toggleFavorite(favs, v))) return true;
+        ctx.toast?.(favoritesRefused(favs), 'warn'); // menu900-skeptic R2-N1: full
+        return false;
+      },
       packs: () => (typeof ctx.controller?.userSamplePacks === 'function' ? ctx.controller.userSamplePacks() : null),
       onClose: () => {
         chooser = null;

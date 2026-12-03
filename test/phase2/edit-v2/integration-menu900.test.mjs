@@ -385,6 +385,7 @@ test('source tags and favorites: tags searchable, suffix not shown twice; stars,
     await star('synth:bell');
     assert.deepEqual(await ev(() => window.__rig.store.get().settings.favoriteInstruments),
       ['sampler:user:sk-0023', 'synth:bell']);
+    await page.mouse.move(2, 2); // the menu re-sorts when the mouse leaves it (menu900-skeptic R2-N4)
     const groups = await ev((m) => [...document.querySelectorAll(`${m} .ev2-slot-mg`)].map((g) => g
       .getAttribute('aria-label')).slice(0, 2), menu);
     assert.equal(groups[0], 'Favorites', 'Favorites on top (above Recent, when there is one)');

@@ -16,6 +16,8 @@
 // (settings.favoriteInstruments, store.js) go first in every group and win search ties. Pure, except the recents
 // (localStorage, guarded).
 
+import { FAVORITE_INSTRUMENTS_MAX } from '../../store.js'; // R2-N1: favoritesRefused
+
 /** The library of a user instrument that names none. */
 export const USER_LIBRARY = 'My Samples';
 /** A library this size or smaller opens unfolded (a few GarageBand imports stay one click away, as before). */
@@ -131,6 +133,17 @@ export function favoritesFirst(items, favs) {
 export function toggleFavorite(favs, value) {
   const cur = Array.isArray(favs) ? favs : [];
   return cur.includes(value) ? cur.filter((x) => x !== value) : [...cur, value];
+}
+
+/**
+ * menu900-skeptic R2-N1: what to say when the store refused a star (store.set false).
+ * @param {string[]} favs  the favorites as they are
+ * @returns {string}
+ */
+export function favoritesRefused(favs) {
+  return (favs || []).length >= FAVORITE_INSTRUMENTS_MAX
+    ? `Favorites are full (${FAVORITE_INSTRUMENTS_MAX} sounds). Unstar one to add another.`
+    : 'This sound can’t be added to Favorites.';
 }
 
 /**
