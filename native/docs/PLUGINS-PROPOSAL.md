@@ -227,15 +227,23 @@ for the session.
     "write": ["samples", "pads"], "convert": true, "quotaGB": 40 },
   "importer": { "outputs": ["samples", "pads"] },
   "settings": [{ "key": "padSeconds", "type": "number", "label": "Pad length (s)", "min": 10, "max": 120,
-                 "default": 60 }] }
+                 "default": 60 },
+               { "key": "halfMemoryAboveMb", "type": "number", "label": "Half-memory storage above (MB)",
+                 "min": 0, "max": 1000, "default": 150, "off": true }] }
 ```
+
+**Half-memory storage is a user setting** (Ryan, 2026-12-02: "make sure this is an option for a future user using
+the github plug"). Instruments whose float32 decoded size is above the threshold get the manifest field
+`"storage": "int16"` (lane HALFMEM), which the native app keeps at half the memory. 0 = every instrument, off = none.
+The conversion repo's shared settings (`scripts/lib/settings.mjs`, `settings --print`) are the source the plugin's
+`settings` list mirrors.
 
 The exchange below uses `→` for host to plugin and `←` for plugin to host. Arguments are trimmed.
 
 ```text
 ←  {t:'hello', api:'1.0', id:'com.ryanmye.sunday-keys-import', version:'0.1.0'}
 →  {t:'welcome', api:'1.0', rig:'2.0.0', grants:{read:[{h:'h1', label:'Sunday Keys … .pkg'}]},
-     settings:{padSeconds:60}, limits:{quotaGB:40, chunk:1048576}}
+     settings:{padSeconds:60, halfMemoryAboveMb:150}, limits:{quotaGB:40, chunk:1048576}}
 →  {t:'call', id:1, method:'importer.scan', args:{roots:['h1']}}
 ←  {t:'call', id:'a', method:'fs.open', args:{h:'h1'}}   → {url:'rig-plugin://…/~f/h1', bytes:…}
      (Range fetches read the xar table of contents; DecompressionStream('gzip') unpacks members)
