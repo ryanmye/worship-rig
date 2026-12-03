@@ -861,8 +861,12 @@ func addReviewVectors(_ scratch: String) {
            "S2: a minute of AAC")
     let s2 = Tree(scratch, "s2")
     let out = s2.path("big.out")
-    let pid = RigImportFS.spawnLimited("/bin/dd", ["if=/dev/zero", "of=" + out, "bs=1024", "count=200"], fd3: -1,
-                                       maxFileBytes: 10 << 10, cpuSeconds: 10)
+    // spawned from a GCD queue, as the app's io queue does (skeptic review S1: such a thread blocks SIGXFSZ and
+    // SIGXCPU, and the child inherited that, so this passed only from the main thread)
+    let pid = onQueue {
+        RigImportFS.spawnLimited("/bin/dd", ["if=/dev/zero", "of=" + out, "bs=1024", "count=200"], fd3: -1,
+                                 maxFileBytes: 10 << 10, cpuSeconds: 10)
+    }
     var status: Int32 = 0
     expect(pid > 0 && getpgid(pid) == pid, "N8: the child leads its own process group")
     if pid > 0 { while waitpid(pid, &status, 0) < 0 && errno == EINTR {} }
@@ -924,6 +928,199 @@ func addReviewVectors(_ scratch: String) {
     }
 }
 
+/// `f` run on a serial GCD queue (a worker thread, as the app's run io queue), waited for.
+func onQueue<T>(_ f: @escaping () -> T) -> T {
+    let q = DispatchQueue(label: "pl3.test.worker")
+    let sem = DispatchSemaphore(value: 0)
+    var v: T?
+    q.async {
+        v = f()
+        sem.signal()
+    }
+    sem.wait()
+    return v!
+}
+
+/// Waits for `pid` at most `seconds`, then SIGKILLs it; its wait status and how long it ran.
+func reap(_ pid: pid_t, within seconds: Double) -> (Int32, Double) {
+    let t0 = Date()
+    var st: Int32 = 0
+    while true {
+        let r = waitpid(pid, &st, WNOHANG)
+        if r == pid { return (st, Date().timeIntervalSince(t0)) }
+        if r < 0 && errno != EINTR { return (-1, Date().timeIntervalSince(t0)) }
+        if Date().timeIntervalSince(t0) > seconds {
+            kill(-pid, SIGKILL)
+            kill(pid, SIGKILL)
+        }
+        usleep(20_000)
+    }
+}
+
+/// The skeptic review's fixes (native/docs/reviews/pl3-skeptic.md), each a vector that leaks without its fix.
+func addSkepticVectors(_ scratch: String) {
+    let t = Tree(scratch, "skeptic")
+    defer { t.remove() }
+
+    // S1: the CPU limit fires in a child spawned from a GCD queue (SIGXCPU was blocked there, so it never did)
+    let spin = onQueue {
+        RigImportFS.spawnLimited("/bin/sh", ["-c", "while :; do :; done"], fd3: -1, maxFileBytes: 1 << 20,
+                                 cpuSeconds: 1)
+    }
+    let (spinSt, spinT) = spin > 0 ? reap(spin, within: 6) : (-1, 0)
+    vector("S1: a child spinning past its CPU limit, spawned from a GCD queue") {
+        (spinSt & 0x7F) == SIGXCPU ? nil : String(format: "status %d after %.1f s", spinSt, spinT)
+    }
+
+    // S2: the floor counts what open reservations and queued writes have promised, against one free figure
+    let gib: Int64 = 1 << 30
+    var b = RigRunBudget(quotaGB: 40, filesMax: 2000, floor: 25 * gib)
+    let free: Int64 = 30 * gib
+    let first = b.reserve("c1", size: gib * 9 / 2, free: free)
+    expect(first == nil, "S2: one 4.5 GiB reservation with 30 GiB free: \(first ?? "ok")")
+    vector("S2: a second 4.5 GiB reservation against the same 30 GiB free (floor 25)") {
+        b.reserve("c2", size: gib * 9 / 2, free: free) == nil ? "reserved" : nil
+    }
+    var w = RigRunBudget(quotaGB: 40, filesMax: 2000, floor: 25 * gib)
+    w.writing("w1", bytes: 4 * gib)
+    vector("S2: a write past the floor once a queued write's bytes count") {
+        w.check("o/s/a.wav", size: 2 * gib, free: free) == nil ? "allowed" : nil
+    }
+    w.landed("w1")
+    expect(w.check("o/s/a.wav", size: 2 * gib, free: free) == nil, "S2: the write fits once the queued one landed")
+
+    // S3: an out.write to a converting path can't shrink the conversion's reservation; its final size is checked
+    var q = RigRunBudget(quotaGB: 2, filesMax: 2000, floor: 0)
+    let mib: Int64 = 1 << 20
+    // the same name for both on purpose: the reservation lives apart from the staged sizes (the app names it c<n>)
+    expect(q.reserve("o/s/a.wav", size: 1900 * mib, free: 100 * gib) == nil, "S3: 1.9 GB reserved")
+    q.set("o/s/a.wav", size: 1)
+    vector("S3: a second 1.9 GB conversion after an out.write to the first's path (quota 2 GB)") {
+        q.reserve("c2", size: 1900 * mib, free: 100 * gib) == nil ? "reserved: \(q.bytes >> 20) MiB" : nil
+    }
+    var q2 = RigRunBudget(quotaGB: 2, filesMax: 2000, floor: 0)
+    q2.set("o/s/b.wav", size: 1500 * mib)
+    vector("S3: a finished conversion settling past the quota") {
+        q2.settle("o/s/a.wav", size: 1000 * mib) == nil ? "settled" : nil
+    }
+
+    // (found with N8) a commit in flight keeps its bytes in the quota when its area closes first
+    var cm = RigRunBudget(quotaGB: 2, filesMax: 2000, floor: 0)
+    cm.set("A/s/a.wav", size: 1500 * mib)
+    let heldBytes = cm.committing(prefix: "A/s")
+    cm.remove(prefix: "A")
+    vector("a write while another area's commit is in flight (quota 2 GB, 1.5 GB committing)") {
+        cm.check("B/t/b.wav", size: 1000 * mib, free: 100 * gib) == nil ? "allowed" : nil
+    }
+    cm.refund(heldBytes)
+    expect(cm.bytes == 0, "a refused commit gives its bytes back: \(cm.bytes)")
+
+    // N1: 20 installs at once are 20 records
+    let led = t.root.appendingPathComponent("imports.json")
+    DispatchQueue.concurrentPerform(iterations: 20) { i in RigImportLedger.append(led, ["slug": "s\(i)"]) }
+    RigImportLedger.queue.sync {}
+    let recs = ((try? Data(contentsOf: led)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [Any]) ?? []
+    vector("N1: 20 concurrent ledger appends") { recs.count == 20 ? nil : "\(recs.count) of 20 recorded" }
+
+    // N2: valid grants come in read[i] order whatever order they were stored in (a re-pick went last)
+    let ra: [String: Any] = ["pick": "folder", "label": "Library", "types": [".wav"]]
+    let rb: [String: Any] = ["pick": "folder", "label": "Presets", "types": [".plist"]]
+    var ga = RigGrantRules.recorded(ra)
+    ga["index"] = 0
+    var gb = RigGrantRules.recorded(rb)
+    gb["index"] = 1
+    vector("N2: a re-picked index 0 stored after index 1") {
+        let order = RigGrantRules.valid([gb, ga], [ra, rb]).compactMap { $0["index"] as? Int }
+        return order == [0, 1] ? nil : "order \(order)"
+    }
+
+    // N6: a pick on a hung volume doesn't hold the caller past the timeout
+    t.dir("grantA")
+    let okRoot = RigImportFS.openRoot(t.path("grantA"), folder: true, label: "grantA", types: [])
+    let t0 = Date()
+    let roots = RigGrantOpen.roots([.init(bookmark: Data([1]), folder: true, types: []),
+                                    .init(bookmark: Data([2]), folder: true, types: [])], timeout: 0.3) { p in
+        if p.bookmark == Data([1]) { Thread.sleep(forTimeInterval: 2) }
+        return p.bookmark == Data([2]) ? okRoot : nil
+    }
+    let took = Date().timeIntervalSince(t0)
+    vector("N6: opening grants with one on a hung volume") {
+        took < 1 && roots.count == 2 && roots[0] == nil && roots[1] != nil ? nil : String(format: "%.2f s", took)
+    }
+    okRoot?.close()
+
+    // N7: a child is in the ledger file when spawn returns; a leftover bash is never killed at launch
+    let curl = t.root.appendingPathComponent("children.json")
+    let ledger = RigChildLedger(url: curl)
+    let kid = onQueue { ledger.spawn("/bin/sleep", ["30"], fd3: -1, maxFileBytes: 1 << 20, cpuSeconds: 30) }
+    let listed = ((try? Data(contentsOf: curl)).flatMap { try? JSONSerialization.jsonObject(with: $0) }
+        as? [[String: Any]]) ?? []
+    vector("N7: a conversion child recorded before spawn returns") {
+        listed.contains { ($0["pid"] as? NSNumber)?.int32Value == kid } ? nil : "not in the file: \(listed)"
+    }
+    ledger.killAll()
+    _ = reap(kid, within: 2)
+    ledger.remove(kid)
+    let shell = RigImportFS.spawn("/bin/bash", ["-c", "sleep 30; :"], fd3: -1)
+    usleep(100_000)
+    if shell > 0, let st = RigImportFS.startTime(shell) {
+        let u = t.root.appendingPathComponent("leftover.json")
+        try? JSONSerialization.data(withJSONObject: [["pid": Int64(shell), "sec": st.0, "usec": st.1]]).write(to: u)
+        let n = RigImportFS.killLeftoverChildren(u)
+        vector("N7: a leftover record naming a running bash") { n == 0 ? nil : "killed \(n)" }
+    } else { expect(false, "N7: spawn a bash") }
+    if shell > 0 { kill(-shell, SIGKILL); _ = reap(shell, within: 2) }
+
+    // N10: chunk + 1 bytes is too-large; not base64 is invalid
+    let chunk = 1 << 20
+    let plus1 = String(repeating: "A", count: (chunk + 1 + 2) / 3 * 4 - 1) + "="
+    vector("N10: out.write of chunk + 1 bytes answers too-large") {
+        switch RigStagingRules.writeSize(plus1, chunk: chunk) {
+        case .failure(let e): return e.code == "too-large" ? nil : e.code
+        case .success(let n): return "accepted \(n)"
+        }
+    }
+    expect((try? RigStagingRules.writeSize("AAAA", chunk: chunk).get()) == 3, "N10: 4 characters are 3 bytes")
+    if case .failure(let e) = RigStagingRules.writeSize("AAA", chunk: chunk) {
+        expect(e.code == "invalid", "N10: 3 characters: \(e.code)")
+    } else { expect(false, "N10: 3 characters accepted") }
+
+    // N10: a folder that vanished answers scope from fs.list, as fs.stat does
+    t.dir("g/gone")
+    if let root = RigImportFS.openRoot(t.path("g"), folder: true, label: "g", types: []) {
+        try? FileManager.default.removeItem(atPath: t.path("g/gone"))
+        vector("N10: fs.list of a folder that vanished") {
+            switch RigImportFS.list(root, ["gone"], max: 100) {
+            case .failure(let e): return e.code == "scope" ? nil : e.code
+            case .success: return "listed"
+            }
+        }
+        root.close()
+    } else { expect(false, "N10: open g") }
+
+    // N10: two importers installing the same instrument id at once: one does (`disk` stands for My Samples)
+    let reg = RigInstrumentIds()
+    let installs = NSLock()
+    var did = 0
+    var disk = Set<String>()
+    let onDisk = { () -> Set<String> in
+        installs.lock()
+        defer { installs.unlock() }
+        return disk
+    }
+    DispatchQueue.concurrentPerform(iterations: 2) { _ in
+        _ = reg.claim(["felt"], known: onDisk, install: {
+            Thread.sleep(forTimeInterval: 0.05)
+            installs.lock()
+            did += 1
+            disk.insert("felt")
+            installs.unlock()
+            return nil
+        })
+    }
+    vector("N10: the same instrument id from two importers at once") { did == 1 ? nil : "installed \(did) times" }
+}
+
 func testImport(_ scratch: String) {
     testHandles()
     testCursors()
@@ -936,6 +1133,7 @@ func testImport(_ scratch: String) {
     testCommitRules()
     addScopeVectors(scratch)
     addReviewVectors(scratch)
+    addSkepticVectors(scratch)
     let leaked = scopeTable.compactMap { v in v.leaked.map { "\(v.name): \($0)" } }
     expect(leaked.isEmpty, "scope vectors not refused: \(leaked.joined(separator: "; "))")
     passed += scopeTable.count - leaked.count

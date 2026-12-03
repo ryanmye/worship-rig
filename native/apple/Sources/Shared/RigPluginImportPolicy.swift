@@ -71,6 +71,17 @@ struct RigImportLimits {
     var manifestMaxBytes = 1 << 20
     var manifestInstrumentsMax = 256
     var itemFilesMax = 2000
+    /// Grant roots are resolved and opened off the main thread, which waits at most this long for all of them (a pick
+    /// on a hung volume is left out of the run: skeptic review N6).
+    var grantOpenTimeout: TimeInterval = 2
+    /// importer.import: one call (500 keys) may take this long; then it is cancelled (skeptic review N4).
+    var importTimeout: TimeInterval = 3600
+    /// After importer.cancel (the user's, the run's abort or the import timeout), an importer.import the plugin hasn't
+    /// answered within this long is answered `cancelled` by Rig, and the plugin is stopped (skeptic review N4).
+    var cancelGrace: TimeInterval = 10
+    /// The self-test only: each out.commit waits this long on io before it starts (a commit still in flight when the
+    /// call that made it has been answered: skeptic review N8). 0 in the app.
+    var commitDelay: TimeInterval = 0
 }
 
 /// A refusal from PL3's rules: an api.md §11 code and a message for people.
@@ -531,12 +542,16 @@ enum RigGrantRules {
             && types == want["types"] as? [String]
     }
 
-    /// The grants still valid against the manifest's `read` list (by index), in order.
+    /// The grants still valid against the manifest's `read` list (by index), ordered by that index, one per index
+    /// (the last stored wins). welcome's `grants.read` follows this order, so handle i is the pick for the i-th entry
+    /// that has one, whatever order the picks were made in (skeptic review N2: a re-pick went last).
     static func valid(_ grants: [[String: Any]], _ reads: [[String: Any]]) -> [[String: Any]] {
-        grants.filter { g in
-            guard let i = g["index"] as? Int, i >= 0, i < reads.count else { return false }
-            return matches(g, reads[i])
+        var byIndex: [Int: [String: Any]] = [:]
+        for g in grants {
+            guard let i = g["index"] as? Int, i >= 0, i < reads.count, matches(g, reads[i]) else { continue }
+            byIndex[i] = g
         }
+        return byIndex.keys.sorted().map { byIndex[$0]! }
     }
 }
 
@@ -585,6 +600,18 @@ enum RigStagingRules {
             i = u.index(before: i)
         }
         return n / 4 * 3 - pad
+    }
+
+    /// out.write's b64 against `limits.chunk`, from its length and padding alone: the decoded size, `invalid` when
+    /// it can't be base64, `too-large` past the chunk (skeptic review N10: chunk + 1 or + 2 bytes answered `invalid`).
+    static func writeSize(_ b64: String, chunk: Int) -> Result<Int, RigImportError> {
+        guard let n = decodedCount(b64) else {
+            return .failure(RigImportError("invalid", "b64: base64 (a multiple of 4 characters)"))
+        }
+        guard n <= chunk else {
+            return .failure(RigImportError("too-large", "more than limits.chunk (\(chunk)) bytes"))
+        }
+        return .success(n)
     }
 
     /// Decoded base64 of out.write: nil when it isn't strict base64 (the schema's pattern: padding only at the end,
@@ -658,19 +685,59 @@ struct RigRunBudget {
         self.floor = floor
     }
 
-    var bytes: Int64 { staged.values.reduce(0, +) + installedBytes }
+    /// Conversions running: id → the most bytes each may still write (skeptic review S3: kept apart from `staged`,
+    /// so an out.write to the same path can't shrink one). They count toward the quota and the floor.
+    private(set) var reserved: [String: Int64] = [:]
+    /// out.write calls queued on io: id → bytes not on the disk yet. They count toward the floor only (their bytes
+    /// are already in `staged` for the quota).
+    private(set) var inFlight: [String: Int64] = [:]
+
+    var bytes: Int64 { staged.values.reduce(0, +) + installedBytes + reserved.values.reduce(0, +) }
+    /// Bytes promised and not yet written: what a fresh free-space figure doesn't show yet (skeptic review S2).
+    var unwritten: Int64 { reserved.values.reduce(0, +) + inFlight.values.reduce(0, +) }
 
     /// May `key` (an "<out>/<slug>/<path>" staging key) grow to `size` bytes, with `free` bytes free on the disk?
     /// nil = yes; else the `too-large` reason.
     /// `free` nil (not known yet) refuses any growth (review N6: the floor was skipped until the first figure came).
+    /// `free` is read just before the call (skeptic review S2: a figure from the run's start let conversions take the
+    /// disk below the floor), and what other conversions and writes have promised comes off it.
     func check(_ key: String, size: Int64, free: Int64?) -> String? {
         if !created.contains(key) && files + 1 > filesMax { return "more than \(filesMax) files in one run" }
-        let grow = size - (staged[key] ?? 0)
+        return room(size - (staged[key] ?? 0), free: free)
+    }
+
+    /// `grow` more bytes within the quota and above the floor: nil, or the `too-large` reason.
+    func room(_ grow: Int64, free: Int64?) -> String? {
         if bytes + grow > quotaBytes { return "over this importer's quota of \(quotaBytes / 1_073_741_824) GB" }
         if grow > 0 {
             guard let free else { return "the free disk space is not known" }
-            if free - grow < floor { return "less than \(floor >> 30) GB would be left on the disk" }
+            if free - unwritten - grow < floor { return "less than \(floor >> 30) GB would be left on the disk" }
         }
+        return nil
+    }
+
+    /// A conversion's output: up to `size` bytes held under `id` until `release` (nil), or the `too-large` reason.
+    mutating func reserve(_ id: String, size: Int64, free: Int64?) -> String? {
+        if let why = room(size, free: free) { return why }
+        reserved[id] = size
+        return nil
+    }
+
+    mutating func release(_ id: String) { reserved[id] = nil }
+
+    /// An out.write's bytes queued for the disk (floor only), until `landed`.
+    mutating func writing(_ id: String, bytes: Int64) { inFlight[id] = bytes }
+    mutating func landed(_ id: String) { inFlight[id] = nil }
+
+    /// A finished conversion's output in place of what `key` held, checked against the quota once more (skeptic
+    /// review S3: it was set without a check). Its bytes are on the disk already, so the floor isn't asked again.
+    /// nil (set), or the `too-large` reason (and nothing changes).
+    mutating func settle(_ key: String, size: Int64) -> String? {
+        let grow = size - (staged[key] ?? 0)
+        if grow > 0 && bytes + grow > quotaBytes {
+            return "over this importer's quota of \(quotaBytes / 1_073_741_824) GB"
+        }
+        set(key, size: size)
         return nil
     }
 
@@ -705,13 +772,20 @@ struct RigRunBudget {
         for k in staged.keys where k == prefix || k.hasPrefix(prefix + "/") { staged[k] = nil }
     }
 
-    /// An item went into place: its bytes now count as installed.
-    mutating func installed(prefix: String) {
+    /// out.commit starts: the item's staged bytes count as installed from now, so the area closing (its
+    /// importer.import answered) before the commit lands can't drop them from the quota (found with skeptic review
+    /// N8). What it took; `refund` gives back what didn't go in.
+    mutating func committing(prefix: String) -> Int64 {
+        var n: Int64 = 0
         for (k, v) in staged where k.hasPrefix(prefix + "/") {
-            installedBytes += v
+            n += v
             staged[k] = nil
         }
+        installedBytes += n
+        return n
     }
+
+    mutating func refund(_ n: Int64) { installedBytes -= max(0, min(n, installedBytes)) }
 }
 
 // MARK: - commit

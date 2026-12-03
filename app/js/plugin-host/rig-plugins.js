@@ -24,6 +24,14 @@
 //   rig.plugins.onChange(cb)           → unsubscribe; cb() when a plugin's state, status or logs changed (coalesced)
 //   rig.plugins.watch(on)              → Settings › Plugins is on show or not: Swift pushes changes only while
 //                                        it is (review N9)
+// Lane PL3 (an importer's picks and runs; RigPluginImports, the same rigShell, registered only with the switch on):
+//   rig.plugins.grants(id)             → {grants:[{index, pick, label, types, picked}]}   picked: the name, or null
+//   rig.plugins.pickGrant(id, index)   → {ok, picked} | {ok:false, cancelled} | {ok:false, error}   the open panel
+//   rig.plugins.revokeGrant(id, index) → {ok}   index omitted: every pick; a running importer stops (`revoked`)
+//   rig.plugins.scan(id)               → {ok, items, pages} | {ok:false, code, error}   starts it if need be
+//   rig.plugins.importItems(id, keys)  → {ok, imported, failed, installed, error}
+//   rig.plugins.cancelImport(id)       → {ok}
+//   rig.plugins.importState(id)        → {state, items, installed, bytes, files, aborted}
 (function () {
   'use strict';
   var w = window;
@@ -60,6 +68,22 @@
     },
     watch: function (on) { return shell.call('pluginWatch', { on: on === true }); },
     logs: byId('pluginLogs'),
+    grants: byId('pluginGrantList'),
+    pickGrant: function (id, index) {
+      return shell.call('pluginGrantPick', { id: str(id), index: typeof index === 'number' ? index : -1 });
+    },
+    revokeGrant: function (id, index) {
+      var b = { id: str(id) };
+      if (typeof index === 'number') b.index = index;
+      return shell.call('pluginGrantRevoke', b);
+    },
+    scan: byId('pluginImportScan'),
+    importItems: function (id, keys) {
+      return shell.call('pluginImportRun', { id: str(id),
+        keys: Array.isArray(keys) ? keys.filter(function (k) { return typeof k === 'string'; }) : [] });
+    },
+    cancelImport: byId('pluginImportCancel'),
+    importState: byId('pluginImportState'),
     onChange: function (cb) {
       if (typeof cb !== 'function') return function () {};
       cbs.push(cb);

@@ -1652,10 +1652,11 @@ extension RigSelfTestPlugins {
 
     // MARK: plugins-fetch (S3)
 
-    /// Lane PL3: plugins-import, -bad, -scan, -streams (RigSelfTestImports.swift).
+    /// Lane PL3: the plugins-import* rows (RigSelfTestImports.swift), approved through `allow` as PL4's sheet would.
     private func rowImports(_ next: @escaping () -> Void) {
         guard let p = plugins else { return next() }
-        let step = RigSelfTestImports(host: host, report: report, plugins: p, tempRoot: tmp, deadline: deadline)
+        let step = RigSelfTestImports(host: host, report: report, plugins: p, tempRoot: tmp, deadline: deadline,
+                                      allow: { [weak self] id in self?.allow(p, id) })
         imports = step
         step.run { [self] in
             imports = nil

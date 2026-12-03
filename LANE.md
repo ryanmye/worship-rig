@@ -5,8 +5,11 @@ Branch `lane-pl3`, from v2-native cfe54bb4 (PL2 merge). Spec: PL1's `spec/api.md
 the developer switch: `RigHost.attachPlugins` makes a `RigPluginImports` only when `RigPlugins` exists, so with the
 switch off none of it exists, registers or loads.
 
-The mid-way security review is `native/docs/reviews/pl3-security-midway.md` (verdict CONTINUE AFTER FIXES). Every
-S- and N-item is fixed or ruled on below; each fix has a check that failed with the fix reverted ("Evidence").
+The mid-way security review is `native/docs/reviews/pl3-security-midway.md` (verdict CONTINUE AFTER FIXES). The
+pre-merge skeptic review is `native/docs/reviews/pl3-skeptic.md` (verdict MERGE AFTER FIXES, S1–S3). Every S- and
+N-item of both is fixed or ruled on below; each fix has a check that failed with the fix reverted ("Evidence").
+Rebased onto v2-native f9ebf975 (PL4 merged): the self-test's importer is approved through PL4's `allow()`, and
+`window.rig.plugins` (PL4's page API) has members for this lane's rigShell methods.
 
 ## Design as built
 
@@ -19,11 +22,15 @@ S- and N-item is fixed or ruled on below; each fix has a check that failed with 
   when the user picked. An upgrade that changes any of them at that index, a reorder or a removal included, voids the
   grant: `validGrants` drops it from the store the next time it is read, and the user picks again (coordinator's
   ruling on PL4 review N3; this also closes review N1, where a widened `types` reused the old pick).
-- `pluginGrantRevoke` removes one (or all) and stops a running importer with reason `revoked`. From the moment the stop
-  starts, no `/~f/` request is served and every stream in flight stops (review N2).
-- When a run starts (`RigPlugins.grantsFor`, as the session is created), each grant is resolved and opened once as an
-  fd (`RigGrantRoot`: O_NOFOLLOW, O_DIRECTORY for folders), and welcome's `grants.read` gets an opaque random handle
-  and the picked item's name per grant (≤ 16). A bookmark that no longer resolves or opens is skipped, with a log line.
+- `pluginGrantRevoke` removes one (or all) and stops a running importer with reason `revoked`. A re-pick that replaces
+  a grant stops it the same way (skeptic N5). From the moment the stop starts, no `/~f/` request is served and every
+  stream in flight stops (review N2).
+- When a run starts (`RigPlugins.grantsFor`, as the session is created), each grant is resolved
+  (`.withoutUI, .withoutMounting`) and opened once as an fd (`RigGrantRoot`: O_NOFOLLOW, O_DIRECTORY for folders), off
+  the main thread (`RigGrantOpen`, one concurrent queue); main waits for them at most 2 s in all, and a pick not there
+  in time (a hung or unmounted volume) is left out of the run and closed when it comes (skeptic N6). welcome's
+  `grants.read` gets an opaque random handle and the picked item's name per grant (≤ 16), in `read[i]` order whatever
+  order the picks were made in (skeptic N2). A bookmark that no longer resolves or opens is skipped, with a log line.
 
 ### A run (`RigImportRun`)
 
@@ -77,13 +84,22 @@ queue never dups a number the run has closed (review N13).
 - Staging paths are `relPath`s of at most 16 components (review S1). A path outside the item answers `scope`; a case or
   file/folder clash (`RigCaseIndex`) answers `invalid`.
 - `out.write`'s base64 is decoded on `io`, not the main thread (review N5). The budget is checked on main with the exact
-  decoded size, computed from the length and the padding (`decodedCount`).
+  decoded size, computed from the length and the padding (`writeSize`: past `limits.chunk` is `too-large`, not
+  `invalid`: skeptic N10).
+- A path a conversion of the item is writing answers `busy` to `out.write`, `out.mkdir` and another `convert` (as dst or
+  staged src) until the conversion ends (skeptic S3).
 - Writes open without O_TRUNC, check that the target is a plain file with one link, and only then `ftruncate`, so a
   hard link out of staging is never emptied (review N3).
 - The budget (`RigRunBudget`) counts quotaGB, 2000 files a run (out.mkdir's folders included: review N6) and the
-  free-disk floor (25 GB). The floor holds from the first write: the free space is read in `grantsFor`, and an unknown
-  figure refuses growth (review N6). Past any of them the call answers `too-large` and the run aborts: the plugin is
-  sent `importer.cancel`, conversions are killed and staging is emptied. Items already installed stay (PL1 ruling).
+  free-disk floor (25 GB). The free space is read (statfs on main, the app's own support folder) right before every
+  out.write and every conversion's reservation, and what is promised but not on the disk yet comes off it: running
+  conversions' reservations and queued writes (`unwritten`; skeptic S2). An unknown figure refuses growth (review N6).
+  Conversions' reservations live in their own map (`reserve` / `release`), which no out.write can shrink, and a
+  finished conversion's real size is checked against the quota once more (`settle`; skeptic S3). An item being
+  committed counts as installed from out.commit on (`committing` / `refund`), so its area closing first can't take
+  it out of the quota (found with skeptic N8). Past any limit the call answers `too-large` and the run aborts: the
+  plugin is sent `importer.cancel` (enforced: see the drivers), conversions are killed and staging is emptied. Items
+  already installed stay (PL1 ruling).
 - `out.commit` runs as one block on `io`:
   1. `raw/` goes, then the item is walked (lstat, never followed).
   2. `RigCommitRules` makes the plan: the kind's allowlist (permissions.md `write`), the header sniff, and the samples
@@ -95,9 +111,11 @@ queue never dups a number the run has closed (review N13).
   5. The floor is checked on the destination's volume when the install copies there (review N6).
   6. The planned files go into `<dest>/.rig-plugin-commit-<rand>/<slug>/`, renamed when the volume is the same and
      copied otherwise, each 0644 with `com.apple.quarantine`.
-  7. rig_hostkit, the app's own scanner, reads that folder. A clash with an installed instrument id answers `failed`
-     (`exists`).
-  8. One `renameatx_np(RENAME_EXCL)` puts the folder in place, never over one.
+  7. rig_hostkit, the app's own scanner, reads that folder.
+  8. Under one lock for every importer (`RigInstrumentIds`), the folder's instrument ids are checked against My
+     Samples as it is now (rig_hostkit, read inside the lock, so another importer's install that just finished is
+     seen), and one `renameatx_np(RENAME_EXCL)` puts the folder in place, never over one (skeptic N10: each run read
+     the ids once, so two importers at once could install the same id). A clash answers `failed` (`exists`).
 - Anything refused is quarantined: `<plugins>/<id>/.import-quarantine/<stamp>-<slug>-<rand>/` with `reason.json`
   (PLUGINS-PROPOSAL §4.5). The newest 8 items within 256 MB are kept, and older ones are removed whole.
 - `removeTree` works at any depth without recursion and with two fds. It flattens: subfolders move up into the top
@@ -119,16 +137,21 @@ queue never dups a number the run has closed (review N13).
   3. afconvert runs through `/bin/bash -c 'ulimit -c 0 && ulimit -t <2×timeout> && ulimit -f <cap> ...; exec
      afconvert'` with a fixed script and positional arguments (`RigImportFS.spawnLimited`). A child that writes past
      its reservation dies of SIGXFSZ, even when the app is gone. bash is used, not /bin/sh, because `ulimit -f` counts
-     1024-byte blocks there and 512 in zsh and dash, which /bin/sh can point at (measured).
+     1024-byte blocks there and 512 in zsh and dash, which /bin/sh can point at (measured). The child starts with an
+     empty signal mask and SIGXFSZ / SIGXCPU at their default action (POSIX_SPAWN_SETSIGMASK | SETSIGDEF): it is
+     spawned from the run's io queue, a GCD worker thread that blocks both, and posix_spawn passes the caller's mask
+     on, so before skeptic S1 the CPU limit never fired and RLIMIT_FSIZE only gave EFBIG.
   4. A 100 ms size watch on the temp file kills past the reservation too.
 - The child gets the source as fd 3 (`/dev/fd/3`), /dev/null for stdio, nothing else inherited, and PATH alone in its
   environment. It leads its own process group (POSIX_SPAWN_SETPGROUP).
 - Kills go to the group, on main, only while the pid is unreaped. The child is waited for with `waitid(WNOWAIT)` and
   reaped on main, so a kill never reaches a reused pid (review N8).
 - Lifecycle:
-  - Every live child is listed with its start time in `<plugins>/.import-children.json`. The next launch kills those
-    still running, matched by pid and start time, so a reused pid is left alone (review N8).
-  - App quit kills every child.
+  - Every live child is listed with its start time in `<plugins>/.import-children.json` by `RigChildLedger`, on the
+    thread that spawns it, before the spawn call returns (skeptic N7). The next launch kills those still running,
+    matched by pid, start time and executable `/usr/bin/afconvert` only (skeptic N7: `/bin/bash` was accepted too), so
+    a reused pid is left alone (review N8).
+  - App quit kills every child in the ledger, one main hasn't heard of yet included.
   - Committing, aborting or closing an item kills its conversions (review S2).
 - At most 2 conversions run and 16 wait per run, each for at most 120 s (`timeout`). `convert.cancel` cancels all.
 
@@ -138,16 +161,27 @@ queue never dups a number the run has closed (review N13).
   repeated key, or `next` with no items, answers `invalid`.
 - `pluginImportRun` sends `importer.import` of the ticked keys, 500 per call, each call with a staging area `out` of
   its own. When the call answers, the area and anything uncommitted in it are deleted.
-- `pluginImportCancel`, `pluginImportState`, `pluginGrantPick`, `pluginGrantList`, `pluginGrantRevoke`.
+- `pluginImportCancel`, `pluginImportState`, `pluginGrantPick`, `pluginGrantList`, `pluginGrantRevoke`. The page
+  reaches them through PL4's `window.rig.plugins`: `grants`, `pickGrant`, `revokeGrant`, `scan`, `importItems`,
+  `cancelImport`, `importState`.
+- Each scan has a number: a page answer to an older scan (one that timed out while a new one runs) is dropped, and the
+  deadline forgets its call's wait (skeptic N3).
+- `importer.cancel` is enforced (skeptic N4). After the user's Cancel, a run's abort, or an `importer.import` call past
+  `importTimeout` (1 h), the waiting call has `cancelGrace` (10 s) to answer; then Rig answers it `cancelled` itself and
+  stops the plugin (reason `user`: api.md has no word for it; a spec question).
 - Progress keeps only `name`, `state`, `done` and `total` per scanned key. The session refuses unknown item fields and
   counts past 2^40. Progress is not activity for the idle drop: a plugin that only reports progress is idle (review
   S3).
 - After an import call with samples installed, Rig rescans My Samples once (`samples.handle("rescanUserSamples")`).
   `out.commit` answers `rescanned: false`, which is the truth: the rescan is per import call, not per item (review
   N11d).
+- A commit that lands after its `importer.import` call was answered (the plugin answered without waiting for it, or
+  stopped meanwhile) still installs: it was atomic and under way. Rig rescans My Samples for it then and sends an
+  `imported` event of its own with `late: true` (skeptic N8; this lane's pick of the two the review offered).
 - Events through `RigPlugins.onEvent`: `importProgress {state, items}` and `imported {ok, imported, failed, installed,
   error}`.
-- What a plugin installed is logged in `<plugins>/<id>/.imports.json` (≤ 5000 records).
+- What a plugin installed is logged in `<plugins>/<id>/.imports.json` (≤ 5000 records), appended on one serial queue
+  (`RigImportLedger`; skeptic N1: concurrent appends lost records).
 
 ### Idle drop
 

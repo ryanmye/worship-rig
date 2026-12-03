@@ -18,13 +18,22 @@
 //                          overwrite), each kept in quarantine with reason.json
 //   plugins-import-scan    importer.scan over the caps: 21 pages of 100 (too-large), 41 pages (too-large), a repeated
 //                          key (invalid), a page with next but no items (invalid)
-//   plugins-import-convert (review S2) a 10-minute source (mono 8 kHz, 4.8 MB): its AAC conversion is killed when its
-//                          item is aborted 150 ms in (answered `cancelled` at once, not after the second it takes);
+//   plugins-import-convert (review S2) a 10-minute source (mono 8 kHz, 4.8 MB): while its AAC conversion runs, an
+//                          out.write and an out.mkdir on its dst answer `busy` (skeptic review S3); it is killed when
+//                          its item is aborted 150 ms in (answered `cancelled` at once, not after the second it takes);
 //                          its WAV conversion (57 MB, past the plugin's 0.05 GB quota) is refused `too-large` from
 //                          the source's length before any child runs, and the run aborts
 //   plugins-import-idle    (review S3, N2) a plugin that only sends progress (every 150 ms) is idle: with idleDrop at
 //                          0.6 s the idle check stops it; on `stop` it fetches /~f/ of a file, which is refused (404:
 //                          streams stop when stopping starts)
+//   plugins-import-lifecycle (skeptic review N3, N4, N5, N8) a commit that lands after its importer.import call was
+//                          answered is installed and rescanned for (N8); an importer.import that ignores
+//                          importer.cancel is answered `cancelled` by Rig within the grace and the plugin stopped (N4);
+//                          a scan that timed out answers late into the next scan, which still ends with its own items
+//                          (N3); re-picking a grant stops the running run as `revoked` (N5)
+//   plugins-import-floor   (skeptic review S2) with the free space faked just over the floor: of two conversions at
+//                          once, the second is refused (the first's reservation counts); in a new run, a conversion
+//                          after the free space fell is refused (the figure is read again, not kept from the start)
 //   plugins-import-writes  (review N5) 1 MiB out.write chunks at the channel's byte rate for 2.4 s: the main thread's
 //                          CPU time over that span, as a share of it, is at most 10%
 //   plugins-import-streams a 16 MiB clip of a 17 MiB file (206, honest Content-Range), no Range → 413; 8 fetches
@@ -44,16 +53,20 @@ final class RigSelfTestImports {
     private let plugins: RigPlugins
     private let tmp: URL
     private let deadline: Date
+    /// RigSelfTestPlugins' allow(): the permission sheet's approval (lane PL4: nothing starts without it).
+    private let allow: (String) -> Void
     private var section: [String: Any] = [:]
     private let t0 = Date()
     static let id = "org.selftest.importer"
 
-    init(host: RigHost, report: RigSelfTestReport, plugins: RigPlugins, tempRoot: URL, deadline: Date) {
+    init(host: RigHost, report: RigSelfTestReport, plugins: RigPlugins, tempRoot: URL, deadline: Date,
+         allow: @escaping (String) -> Void) {
         self.host = host
         self.report = report
         self.plugins = plugins
         tmp = tempRoot
         self.deadline = deadline
+        self.allow = allow
     }
 
     private var imports: RigPluginImports? { host.pluginImports }
@@ -66,7 +79,8 @@ final class RigSelfTestImports {
     private func logs() -> [String] { plugins.runner(Self.id)?.logs ?? [] }
     private func log(_ prefix: String) -> String? { logs().last { $0.hasPrefix(prefix) } }
     private static let rows = ["plugins-import", "plugins-import-bad", "plugins-import-scan", "plugins-import-convert",
-                               "plugins-import-idle", "plugins-import-writes", "plugins-import-streams"]
+                               "plugins-import-idle", "plugins-import-lifecycle", "plugins-import-floor",
+                               "plugins-import-writes", "plugins-import-streams"]
 
     func run(_ done: @escaping () -> Void) {
         guard let imp = imports else {
@@ -88,6 +102,7 @@ final class RigSelfTestImports {
                 for r in Self.rows { report.check(r, false, "not run: the importer did not install: \(r)") }
                 return done()
             }
+            allow(Self.id)
             plugins.setEnabled(Self.id, true)
             if let why = imp.grant(Self.id, index: 0, url: lib) {
                 for r in Self.rows { report.check(r, false, "not run: the grant was refused: \(why)") }
@@ -97,9 +112,13 @@ final class RigSelfTestImports {
                 rowScan(imp) { [self] in
                     rowConvert(imp) { [self] in
                         rowIdle(imp) { [self] in
-                            rowWrites(imp) { [self] in
-                                rowStreams(imp) { [self] in
-                                    end(done)
+                            rowLifecycle(imp) { [self] in
+                                rowFloor(imp) { [self] in
+                                    rowWrites(imp) { [self] in
+                                        rowStreams(imp) { [self] in
+                                            end(done)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -187,6 +206,8 @@ final class RigSelfTestImports {
             try Data(count: 17 << 20).write(to: lib.appendingPathComponent("big.wav"))
             // 10 minutes of a quiet tone, mono 8 kHz 8-bit (4.8 MB): a source whose conversions are long and big
             try Self.longWav(seconds: 600).write(to: lib.appendingPathComponent("long.wav"))
+            // 160 s of the same (1.3 MB): a WAV conversion of it reserves about 20 MB (plugins-import-floor)
+            try Self.longWav(seconds: 160).write(to: lib.appendingPathComponent("mid.wav"))
             let secret = tmp.appendingPathComponent("import-secret/secret.wav")
             try fm.createDirectory(at: secret.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Self.wav(hz: 100, ms: 10).write(to: secret)
@@ -432,6 +453,11 @@ final class RigSelfTestImports {
                 if kc["code"] as? String != "cancelled" || ((kc["ms"] as? Int) ?? 9999) > 500 {
                     bad.append("aborting the item did not stop its conversion at once: \(kc)")
                 }
+                // skeptic review S3: a path being converted can't be written or made a folder meanwhile
+                if kc["write"] as? String != "busy" || kc["mkdir"] as? String != "busy" {
+                    bad.append("out.write / out.mkdir on a converting dst: \(kc["write"] ?? "nil") / "
+                               + "\(kc["mkdir"] ?? "nil") (want busy)")
+                }
                 let huge = log("huge ") ?? "none"
                 if huge != "huge too-large" { bad.append("a conversion past the quota: \(huge)") }
                 if d("convert.refusedSize") != 1 { bad.append("refused by size: \(d("convert.refusedSize"))") }
@@ -441,7 +467,8 @@ final class RigSelfTestImports {
                 section["convert"] = ["killconv": kc, "huge": huge, "refusedSize": d("convert.refusedSize"),
                                       "aborted": st["aborted"] ?? NSNull()]
                 report.check("plugins-import-convert", bad.isEmpty, ms: ms(since: t), bad.isEmpty
-                             ? "an aborted item's conversion answered cancelled in \(kc["ms"] ?? "?") ms; a 57 MB "
+                             ? "out.write / out.mkdir on a converting dst: busy; "
+                                + "an aborted item's conversion answered cancelled in \(kc["ms"] ?? "?") ms; a 57 MB "
                                 + "WAV past 0.05 GB refused before it ran, the run aborted"
                              : bad.joined(separator: "; "))
                 next()
@@ -489,6 +516,174 @@ final class RigSelfTestImports {
                                      ? "\(sent) progress messages and nothing else: stopped as idle; a /~f/ fetch "
                                         + "after stop: 404" : bad.joined(separator: "; "))
                         next()
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: plugins-import-lifecycle (skeptic review N3, N4, N5, N8)
+
+    private func stopped(_ then: @escaping (String?) -> Void) {
+        poll(4, { [self] in
+            let st = plugins.runner(Self.id)?.state
+            return st == nil || st == .stopped || st == .failed
+        }) { [self] _ in then(plugins.runner(Self.id)?.reason) }
+    }
+
+    private func myIds() -> String {
+        let raw = rig_hostkit_user_samples_manifest_json(RigPaths.userSampleRootsJSON)
+        defer { rig_hostkit_free(raw) }
+        return raw.map { String(cString: $0) } ?? ""
+    }
+
+    private func rowLifecycle(_ imp: RigPluginImports, _ next: @escaping () -> Void) {
+        guard left > 14 else {
+            report.check("plugins-import-lifecycle", false, "not run: out of budget")
+            return next()
+        }
+        let t = Date()
+        var bad: [String] = []
+        var got: [String: Any] = [:]
+        let keep = imp.limits
+        var l = keep
+        l.commitDelay = 0.4
+        l.cancelGrace = 0.4
+        l.scanTimeout = 1.0
+        imp.setLimits(l)
+        let finish = { [self] in
+            imp.setLimits(keep)
+            setMode("normal")
+            section["lifecycle"] = got
+            report.check("plugins-import-lifecycle", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+                         ? "a commit landing after its call was answered: installed and rescanned (N8); a cancel "
+                            + "ignored: answered cancelled, the plugin stopped (N4); a late scan answer dropped (N3); "
+                            + "a re-pick stopped the run as revoked (N5)" : bad.joined(separator: "; "))
+            next()
+        }
+        setMode("normal")
+        imp.scan(Self.id) { [self] scan in
+            if scan["ok"] as? Bool != true { bad.append("scan: \(scan)") }
+            // N8: the plugin answers importer.import while its commit is still on io (held 0.4 s)
+            let late0 = imp.stats["commit.late", default: 0], rescan0 = imp.stats["rescan", default: 0]
+            imp.runImport(Self.id, keys: ["late"]) { [self] _ in
+                poll(3, { imp.stats["commit.late", default: 0] > late0 }) { [self] _ in
+                    let late = imp.stats["commit.late", default: 0] - late0
+                    let rescans = imp.stats["rescan", default: 0] - rescan0
+                    got["late"] = ["commits": late, "rescans": rescans, "log": log("late ") ?? "none"] as [String: Any]
+                    if late != 1 || rescans < 1 { bad.append("N8: \(late) late commits, \(rescans) rescans") }
+                    if !myIds().contains("\"pl3-late\"") { bad.append("N8: My Samples does not have pl3-late") }
+                    // its bytes stayed in the run's quota though its area closed first
+                    let held = (imp.state(Self.id)["bytes"] as? Int64) ?? 0
+                    got["lateBytes"] = held
+                    if held < Int64(Self.wav(hz: 261.6, ms: 100).count) {
+                        bad.append("N8: the run counts \(held) bytes")
+                    }
+                    // N4: an importer.import that never answers, cancelled 0.2 s in
+                    let t4 = Date()
+                    var answer: [String: Any]?
+                    imp.runImport(Self.id, keys: ["stuck"]) { answer = $0 }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { imp.cancel(Self.id) }
+                    poll(3, { answer != nil }) { [self] _ in
+                        let took = ms(since: t4)
+                        got["stuck"] = ["answer": answer ?? [:], "ms": took] as [String: Any]
+                        if (answer?["error"] as? String) != "cancelled" || took > 2000 {
+                            bad.append("N4: \(answer.map { "\($0)" } ?? "no answer") after \(Int(took)) ms")
+                        }
+                        stopped { [self] why in
+                            got["stuckStop"] = why ?? "nil"
+                            if why != RigPluginStopReason.user {
+                                bad.append("N4: the plugin stopped as \(why ?? "nil")")
+                            }
+                            lateScan(imp) { [self] n3 in
+                                bad += n3
+                                // N5: a re-pick while the run is live
+                                imp.grant(Self.id, index: 0, url: lib)
+                                stopped { why in
+                                    got["repick"] = why ?? "nil"
+                                    if why != RigPluginStopReason.revoked {
+                                        bad.append("N5: a re-pick left the run going (\(why ?? "running"))")
+                                    }
+                                    finish()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// N3: the first scan's answer comes 1.3 s in, after its 1 s deadline and while a second scan (answered at 0.6 s
+    /// into it) is running; the second must end with its own item.
+    private func lateScan(_ imp: RigPluginImports, _ then: @escaping ([String]) -> Void) {
+        setMode("slowscan")
+        var first: [String: Any]?, second: [String: Any]?
+        imp.scan(Self.id) { [self] r in
+            first = r
+            imp.scan(Self.id) { second = $0 }
+            poll(3, { second != nil }) { [self] _ in
+                var bad: [String] = []
+                section["lateScan"] = ["first": first ?? [:], "second": second ?? [:]] as [String: Any]
+                if (first?["code"] as? String) != "timeout" { bad.append("N3: the first scan: \(first ?? [:])") }
+                let keys = ((second?["items"] as? [[String: Any]]) ?? []).compactMap { $0["key"] as? String }
+                if second?["ok"] as? Bool != true || keys != ["new"] {
+                    bad.append("N3: the second scan: \(second.map { "\($0)" } ?? "no answer")")
+                }
+                setMode("normal")
+                then(bad)
+            }
+        }
+    }
+
+    // MARK: plugins-import-floor (skeptic review S2)
+
+    private func rowFloor(_ imp: RigPluginImports, _ next: @escaping () -> Void) {
+        guard left > 10 else {
+            report.check("plugins-import-floor", false, "not run: out of budget")
+            return next()
+        }
+        let t = Date()
+        var bad: [String] = []
+        let real = imp.freeProbe
+        let floor = imp.limits.freeDiskFloor
+        let mb: Int64 = 1_000_000
+        // two conversions at once, 30 MB over the floor: each reserves about 20 MB
+        imp.freeProbe = { _ in floor + 30 * mb }
+        setMode("normal")
+        imp.scan(Self.id) { [self] _ in
+            imp.runImport(Self.id, keys: ["floorpair"]) { [self] _ in
+                let pair = parse(log("floorpair "), "floorpair ")
+                if pair["d"] as? String != "too-large" || !((pair["dm"] as? String) ?? "").contains("would be left") {
+                    bad.append("two conversions over the floor: \(pair)")
+                }
+                plugins.stop(Self.id, reason: RigPluginStopReason.user) { [self] in
+                    stopped { [self] _ in
+                        // a new run; the free space falls to 15 MB over the floor once the first conversion is done
+                        let done0 = imp.stats["convert.done", default: 0]
+                        imp.freeProbe = { _ in
+                            floor + (imp.stats["convert.done", default: 0] > done0 ? 15 : 30) * mb
+                        }
+                        imp.scan(Self.id) { [self] _ in
+                            imp.runImport(Self.id, keys: ["floorseq"]) { [self] _ in
+                                imp.freeProbe = real
+                                let seq = parse(log("floorseq "), "floorseq ")
+                                if seq["a"] as? String != "ok" || seq["b"] as? String != "too-large"
+                                    || !((seq["bm"] as? String) ?? "").contains("would be left") {
+                                    bad.append("a conversion after the free space fell: \(seq)")
+                                }
+                                section["floor"] = ["pair": pair, "seq": seq]
+                                plugins.stop(Self.id, reason: RigPluginStopReason.user) { [self] in
+                                    stopped { [self] _ in
+                                        report.check("plugins-import-floor", bad.isEmpty, ms: ms(since: t),
+                                                     bad.isEmpty ? "of two conversions 30 MB over the floor the "
+                                                        + "second was refused; one after the free space fell was "
+                                                        + "refused" : bad.joined(separator: "; "))
+                                        next()
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -631,6 +826,7 @@ final class RigSelfTestImports {
         };
         let W = null;
         let MODE = 'normal';
+        let SLOW = 0;
         const FILES = {};
         let ROOT = null;
         window.__rigPlugin = {
@@ -666,7 +862,7 @@ final class RigSelfTestImports {
         }
 
         const ITEMS = ['pack', 'pads', 'bad', 'bad2', 'bad3', 'again', 'clash', 'probe', 'flood', 'writes', 'killconv',
-          'huge'].map(
+          'huge', 'late', 'stuck', 'floorpair', 'floorseq'].map(
           (key) => ({ key, name: 'Item ' + key, out: key === 'pads' ? 'pads' : 'samples', bytes: 1000 }));
 
         async function onCall(m) {
@@ -687,6 +883,13 @@ final class RigSelfTestImports {
               return answer(m.id, page === 0 ? { items: [item('a')], next: '1' } : { items: [item('a')] });
             }
             if (mode === 'empty') return answer(m.id, { items: [], next: '1' });
+            if (mode === 'slowscan') {
+              // skeptic review N3: the first answer comes after the host's deadline, during the next scan
+              SLOW += 1;
+              const n = SLOW;
+              await new Promise((r) => setTimeout(r, n === 1 ? 1300 : 600));
+              return answer(m.id, { items: [item(n === 1 ? 'old' : 'new')] });
+            }
             if (mode === 'chatter') {
               // review S3: progress and nothing else, every 150 ms (under §12's 10 a second)
               let n = 0;
@@ -852,11 +1055,45 @@ final class RigSelfTestImports {
           async killconv(out) {
             await call('out.begin', { out, kind: 'pads', slug: 'selftest-killconv' });
             const c = call('convert', { src: FILES['long.wav'].h, dst: `${out}:k.m4a`, format: 'aac' });
+            // skeptic review S3: its dst can't be written (that once shrank the conversion's reservation)
+            const wr = code(await call('out.write', { out, path: 'k.m4a', b64: 'AAAA' }));
+            const mk = code(await call('out.mkdir', { out, path: 'k.m4a' }));
             await new Promise((r) => setTimeout(r, 150));
             const t = Date.now();
             await call('out.abort', { out });
             const r = await c;
-            log('killconv ' + JSON.stringify({ code: code(r), ms: Date.now() - t }));
+            log('killconv ' + JSON.stringify({ code: code(r), ms: Date.now() - t, write: wr, mkdir: mk }));
+            return 'ok';
+          },
+          // skeptic review N8: the answer goes before the commit lands (the self-test holds commits 0.4 s on io)
+          async late(out) {
+            await call('out.begin', { out, kind: 'samples', slug: 'selftest-late' });
+            await call('out.write', { out, path: 'piano/C4.wav', b64: b64(await bytesOf('a.wav')) });
+            const p = { instruments: [Object.assign({}, PIANO.instruments[0], { id: 'pl3-late',
+              layers: [{ notes: ['C4'] }] })] };
+            call('out.commit', { out, manifest: p }).then((r) => log('late ' + code(r)));
+            return 'ok';
+          },
+          // skeptic review N4: never answers (importer.cancel is answered, the import never is)
+          async stuck() {
+            await new Promise(() => {});
+          },
+          // skeptic review S2: two conversions at once (about 20 MB reserved each), then one after another
+          async floorpair(out) {
+            await call('out.begin', { out, kind: 'pads', slug: 'selftest-floor' });
+            const cv = (dst) => call('convert', { src: FILES['mid.wav'].h, dst: `${out}:${dst}`, format: 'wav' });
+            const [c, d] = await Promise.all([cv('c.wav'), cv('d.wav')]);
+            log('floorpair ' + JSON.stringify({ c: code(c), d: code(d), dm: d.ok ? '' : d.error.message }));
+            await call('out.abort', { out });
+            return 'ok';
+          },
+          async floorseq(out) {
+            await call('out.begin', { out, kind: 'pads', slug: 'selftest-floor2' });
+            const cv = (dst) => call('convert', { src: FILES['mid.wav'].h, dst: `${out}:${dst}`, format: 'wav' });
+            const a = await cv('a.wav');
+            const b = await cv('b.wav');
+            log('floorseq ' + JSON.stringify({ a: code(a), b: code(b), bm: b.ok ? '' : b.error.message }));
+            await call('out.abort', { out });
             return 'ok';
           },
           async huge(out) {

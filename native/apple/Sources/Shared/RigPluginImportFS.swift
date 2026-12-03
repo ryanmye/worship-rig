@@ -159,7 +159,8 @@ enum RigImportFS {
     /// like any other: the user made it inside the folder they granted (LANE.md).
     static func list(_ root: RigGrantRoot, _ comps: [String], max: Int) -> Result<[RigListEntry], RigImportError> {
         let dfd = open(root, comps, dir: true)
-        guard dfd >= 0 else { return .failure(RigImportError("failed", "the folder can no longer be read")) }
+        // gone, or no longer a folder inside the grant: `scope`, as fs.stat and fs.open answer (skeptic review N10)
+        guard dfd >= 0 else { return .failure(RigImportError("scope", "it can no longer be read inside the grant")) }
         defer { close(dfd) }
         let base = root.dupFd()
         guard base >= 0 else { return .failure(RigImportError("failed", "the folder can no longer be read")) }
@@ -599,7 +600,19 @@ enum RigImportFS {
         var attr: posix_spawnattr_t?
         posix_spawnattr_init(&attr)
         defer { posix_spawnattr_destroy(&attr) }
-        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETPGROUP))
+        // skeptic review S1: a GCD worker thread (the run's io queue) blocks SIGXFSZ and SIGXCPU, and posix_spawn hands
+        // the caller's mask down: RLIMIT_FSIZE then turned into EFBIG and the CPU limit did nothing. The child starts
+        // with no signal blocked and both at their default action (terminate).
+        var none = sigset_t()
+        sigemptyset(&none)
+        posix_spawnattr_setsigmask(&attr, &none)
+        var dflt = sigset_t()
+        sigemptyset(&dflt)
+        sigaddset(&dflt, SIGXFSZ)
+        sigaddset(&dflt, SIGXCPU)
+        posix_spawnattr_setsigdefault(&attr, &dflt)
+        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETPGROUP
+                                              | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF))
         posix_spawnattr_setpgroup(&attr, 0)
         let argv: [UnsafeMutablePointer<CChar>?] = ([path] + args).map { strdup($0) } + [nil]
         let envp: [UnsafeMutablePointer<CChar>?] = [strdup("PATH=/usr/bin:/bin"), nil]
@@ -621,10 +634,14 @@ enum RigImportFS {
         return (Int64(info.pbi_start_tvsec), Int64(info.pbi_start_tvusec))
     }
 
+    /// What a conversion child runs once bash has exec'd (skeptic review N7: `/bin/bash` was listed too, which a stale
+    /// record could match to a user's shell; bash is the pid only for the moment before its exec).
+    static let leftoverTools: Set<String> = ["/usr/bin/afconvert"]
+
     /// At launch: each child a crashed run listed (`[{pid, sec, usec}]` in `url`) is killed, with its process group,
     /// when the same process (pid and start time) is still there running one of `tools`; a pid since reused by
     /// another process is left alone. The file goes. How many were killed.
-    static func killLeftoverChildren(_ url: URL, tools: Set<String>) -> Int {
+    static func killLeftoverChildren(_ url: URL, tools: Set<String> = leftoverTools) -> Int {
         guard let d = try? Data(contentsOf: url),
               let list = (try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]] else { return 0 }
         var n = 0
@@ -645,6 +662,164 @@ enum RigImportFS {
         var buf = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
         guard proc_pidpath(pid, &buf, UInt32(buf.count)) > 0 else { return nil }
         return String(cString: buf)
+    }
+}
+
+/// The conversion children alive (pid → start time), and their file (<plugins>/.import-children.json) for the launch
+/// after a crash. A child is recorded by the thread that spawns it, before `spawn` returns (skeptic review N7: it was
+/// recorded one hop later, on main, and a quit in between left it out). The file is written in order on a queue of
+/// its own; a child is removed only once it is reaped, so `killAll` never reaches a reused pid.
+final class RigChildLedger {
+    let url: URL?
+    private let lock = NSLock()
+    private var children: [pid_t: (Int64, Int64)] = [:]
+    private let writer = DispatchQueue(label: "rig.plugin.import.children", qos: .utility)
+
+    init(url: URL?) { self.url = url }
+
+    /// RigImportFS.spawnLimited, recorded (in memory and in the file) before this returns.
+    func spawn(_ tool: String, _ args: [String], fd3: Int32, maxFileBytes: Int64, cpuSeconds: Int) -> pid_t {
+        lock.lock()
+        defer { lock.unlock() }
+        let pid = RigImportFS.spawnLimited(tool, args, fd3: fd3, maxFileBytes: maxFileBytes, cpuSeconds: cpuSeconds)
+        guard pid > 0 else { return pid }
+        children[pid] = RigImportFS.startTime(pid) ?? (0, 0)
+        let snap = children
+        writer.sync { Self.write(url, snap) }
+        return pid
+    }
+
+    /// `pid` was reaped.
+    func remove(_ pid: pid_t) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard children.removeValue(forKey: pid) != nil else { return }
+        let snap = children
+        writer.async { [url] in Self.write(url, snap) }
+    }
+
+    var pids: [pid_t] {
+        lock.lock()
+        defer { lock.unlock() }
+        return Array(children.keys)
+    }
+
+    /// The app quits: every child, with its process group.
+    func killAll() {
+        lock.lock()
+        defer { lock.unlock() }
+        for p in children.keys {
+            kill(-p, SIGKILL)
+            kill(p, SIGKILL)
+        }
+    }
+
+    private static func write(_ url: URL?, _ list: [pid_t: (Int64, Int64)]) {
+        guard let url else { return }
+        if list.isEmpty { try? FileManager.default.removeItem(at: url); return }
+        let rows: [[String: Int64]] = list.map { pid, t in ["pid": Int64(pid), "sec": t.0, "usec": t.1] }
+        if let d = try? JSONSerialization.data(withJSONObject: rows) { try? d.write(to: url, options: [.atomic]) }
+    }
+}
+
+/// <plugins>/<id>/.imports.json, what a plugin installed: each record appended on one serial queue (skeptic review N1:
+/// read, append and write ran on a concurrent queue, and two commits close together lost one).
+enum RigImportLedger {
+    static let queue = DispatchQueue(label: "rig.plugin.import.ledger", qos: .utility)
+    static let maxRecords = 5000
+
+    static func append(_ url: URL, _ rec: [String: Any], on q: DispatchQueue = queue) {
+        q.async { appendNow(url, rec) }
+    }
+
+    /// The read-modify-write itself (on `queue` only).
+    static func appendNow(_ url: URL, _ rec: [String: Any]) {
+        var list = ((try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) }
+            as? [[String: Any]]) ?? []
+        list.append(rec)
+        if list.count > maxRecords { list.removeFirst(list.count - maxRecords) }
+        if let d = try? JSONSerialization.data(withJSONObject: list, options: [.sortedKeys]) {
+            try? d.write(to: url, options: [.atomic])
+        }
+    }
+}
+
+/// One lock for every importer's instrument-id check and the rename that installs (skeptic review N10: each run
+/// cached My Samples' ids once, so two importers at once could install the same id). `known` is read inside the lock,
+/// after any other install finished, so it sees what that one put in place.
+final class RigInstrumentIds {
+    static let shared = RigInstrumentIds()
+    private let lock = NSLock()
+
+    /// Under the lock: `ids` checked against `known()` (My Samples now); `install` runs only when none clashes. nil,
+    /// or why not.
+    func claim(_ ids: Set<String>, known: () -> Set<String>, install: () -> RigImportError?) -> RigImportError? {
+        lock.lock()
+        defer { lock.unlock() }
+        if !ids.isEmpty, let clash = ids.intersection(known()).sorted().first {
+            return RigImportError("failed", "exists: the instrument id \(clash) is already in My Samples")
+        }
+        return install()
+    }
+}
+
+/// Grant roots opened off the calling thread (skeptic review N6: bookmark resolution can mount a volume, and an open
+/// on a hung network mount blocks): each on a queue of its own, waited for at most `timeout` in all. A root that comes
+/// later is closed; a pick that isn't there in time is left out of this run.
+enum RigGrantOpen {
+    struct Pick {
+        let bookmark: Data
+        let folder: Bool
+        let types: [String]
+    }
+
+    /// The bookmark resolved without UI and without mounting anything, then its root opened inside its scope.
+    static func open(_ p: Pick) -> RigGrantRoot? {
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: p.bookmark, options: [.withSecurityScope, .withoutUI,
+                                                                             .withoutMounting],
+                                 relativeTo: nil, bookmarkDataIsStale: &stale) else { return nil }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        return RigImportFS.openRoot(url.path, folder: p.folder, label: url.lastPathComponent, types: p.types)
+    }
+
+    static let queue = DispatchQueue(label: "rig.plugin.import.grants", qos: .userInitiated, attributes: .concurrent)
+
+    /// `work` for each pick, at most `timeout` seconds in all: the roots in order, nil for one that failed or was late.
+    static func roots(_ picks: [Pick], timeout: TimeInterval,
+                      work: @escaping (Pick) -> RigGrantRoot? = open) -> [RigGrantRoot?] {
+        final class Box {
+            let lock = NSLock()
+            var out: [RigGrantRoot?]
+            var left: Int
+            var abandoned = false
+            let sem = DispatchSemaphore(value: 0)
+            init(_ n: Int) { out = Array(repeating: nil, count: n); left = n }
+        }
+        guard !picks.isEmpty else { return [] }
+        let box = Box(picks.count)
+        for (i, p) in picks.enumerated() {
+            queue.async {
+                let r = work(p)
+                box.lock.lock()
+                if box.abandoned {
+                    box.lock.unlock()
+                    r?.close()
+                    return
+                }
+                box.out[i] = r
+                box.left -= 1
+                let last = box.left == 0
+                box.lock.unlock()
+                if last { box.sem.signal() }
+            }
+        }
+        _ = box.sem.wait(timeout: .now() + timeout)
+        box.lock.lock()
+        defer { box.lock.unlock() }
+        box.abandoned = true
+        return box.out
     }
 }
 
