@@ -858,7 +858,7 @@ if want selftest; then
           'process BEGINSWITH "com.apple.WebKit" OR subsystem == "com.apple.WebKit" OR process == "ReportCrash"
            OR (process == "kernel" AND (eventMessage CONTAINS "WebContent" OR eventMessage CONTAINS "Sandbox"))' \
           2>&1 | head -n 50000 > "$out/webkit.log" || true
-        pat='nvalid message|Message check|MESSAGE_CHECK|disabled message receiver|reason=|requestTermination'
+        pat='nvalid message|Message check|MESSAGE_CHECK|disabled message|reason=|requestTermination'
         pat="$pat|Sandbox|deny\\("
         grep -E "$pat" "$out/webkit.log" | grep -v 'reason=IdleExit' | head -n 40 | cut -c1-400 \
           | sed 's/^/  webkit.log: /' || true

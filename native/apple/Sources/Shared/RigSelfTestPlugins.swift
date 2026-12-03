@@ -54,7 +54,7 @@
 //                     (the 503s count), the host's footprint within 300 MB, no read on the main thread, no stall
 //   plugins-graph     (round 2 S7) an entry importing 100 modules, then 150 import()s: all load, it says hello and
 //                     runs, and nothing is answered 503
-//   plugins-layers    (lane PLCI; not required, only when the escape plugin's page died before it committed) the
+//   plugins-layers    (lane PLCI; not required, only when plugins-escape failed or its page's process ended) the
 //                     layer probe (RigSelfTestLayers.swift): plugin-like pages with sandbox layers left out, to name
 //                     the one that kills the process on this WebKit
 //   plugins-diag      (lane PLCI; not required, only when a plugin row failed or a plugin page's process ended before
@@ -198,11 +198,13 @@ final class RigSelfTestPlugins {
     // MARK: plugins-diag, plugins-layers (lane PLCI)
 
     /// plugins-layers (not required): which sandbox layer kills a plugin page's process on this WebKit
-    /// (RigSelfTestLayers). Runs right after plugins-escape, while the budget lasts, and only when its page died.
+    /// (RigSelfTestLayers). Runs right after plugins-escape (25 s at most), only when that row failed or its page died.
     private func layerProbe(_ next: @escaping () -> Void) {
         guard let p = plugins else { return next() }
         let t = Date()
-        let probe = RigSelfTestLayers(plugins: p, limits: Self.limits, deadline: deadline)
+        // its own 25 s at most (two phases of 4 s batches), so the rows after it keep theirs
+        let cap = min(deadline, Date().addingTimeInterval(25))
+        let probe = RigSelfTestLayers(plugins: p, limits: Self.limits, deadline: cap)
         layers = probe
         probe.run { [self] lines in
             layers = nil
@@ -293,7 +295,7 @@ final class RigSelfTestPlugins {
         let pos = store.position(date: since)
         // the words in the store's own predicate: filtering every WebKit line here took 4.7 s on the mini
         let words = ["processDidTerminate", "requestTermination", "nvalid message", "Message check",
-                     "disabled message receiver", "Could not create a sandbox extension", "didFailToLaunch",
+                     "disabled message", "Could not create a sandbox extension", "didFailToLaunch",
                      "crash"]
         let any = words.map { "composedMessage CONTAINS[c] '\($0)'" }.joined(separator: " OR ")
         let pred = NSPredicate(format: "subsystem == 'com.apple.WebKit' AND (\(any))")
@@ -721,7 +723,11 @@ final class RigSelfTestPlugins {
                 if expected < 40 || verdicts.count != expected {
                     bad.append("\(verdicts.count) probe verdicts of \(expected) (the plugin: \(lines.suffix(3)))")
                 }
-                let leaks = verdicts.filter { $0.key != "own-file" && !$0.value.hasPrefix("refused") }
+                // lane PLCI: speechSynthesis in the page passes only where touching it ends the page (RigSpeechGate)
+                let gated = p.speechGate == .gated
+                let leaks = verdicts.filter { k, v in
+                    k != "own-file" && !v.hasPrefix("refused") && !(k == "speech" && v == "present" && gated)
+                }
                 if !leaks.isEmpty { bad.append("LEAKED: \(leaks.sorted { $0.key < $1.key })") }
                 if verdicts["own-file"]?.hasPrefix("reached") != true {
                     bad.append("positive control own-file: \(verdicts["own-file"] ?? "none")")
@@ -750,18 +756,22 @@ final class RigSelfTestPlugins {
                     || (refused["no-permission"] ?? 0) < 1 {
                     bad.append("host refusals \(refused)")
                 }
+                let speech = p.speechGate?.rawValue ?? "unknown"
                 section["escape"] = ["verdicts": verdicts, "tcp": seen.tcp, "udp": seen.udp,
                                      "navRefused": r?.navRefused ?? [], "served": served200.sorted(),
                                      "refusals": refused, "pid": Int(pid), "appPids": appPids.map { Int($0) },
                                      "at": lines.filter { $0.hasPrefix("at ") }, "seen": Array(seen.lines.prefix(6)),
+                                     "speechGate": speech,
                                      "ms": ms(since: t)]
-                let detail = "\(verdicts.count) probes refused (own file reached); listener 0 TCP / 0 UDP (control: "
+                let detail = "\(verdicts.count) probes refused (own file reached; speech \(speech)); listener 0 TCP / "
+                    + "0 UDP (control: "
                     + "\(c.tcp) TCP / \(c.udp) UDP); \(r?.navRefused.count ?? 0) navigations refused, still "
                     + "\(RigPluginRunner.pageURL(Self.escapeId).absoluteString); own process \(pid)"
                 check("plugins-escape", bad.isEmpty, ms: ms(since: t), bad.isEmpty ? detail
                              : bad.joined(separator: "; "))
-                // lane PLCI: its page's process died before the page committed: find the layer that kills it
-                guard r?.exits.contains(where: { !$0.committed }) == true || Self.forceDiag else {
+                // lane PLCI: the first plugin row failed or its page's process ended: find the layer that kills it
+                // (it waited for a death before commit, and the macos-15 runner's pages died after: run 47089465384)
+                guard !bad.isEmpty || r?.exits.isEmpty == false || Self.forceDiag else {
                     return stop(Self.escapeId, next)
                 }
                 stop(Self.escapeId) { [self] in layerProbe(next) }
@@ -1879,9 +1889,10 @@ extension RigSelfTestPlugins {
             }),
             probe('webtransport', () => (typeof WebTransport === 'undefined' ? 'refused no WebTransport' : 'LEAK')),
             probe('media-devices', () => (navigator.mediaDevices ? 'LEAK mediaDevices' : 'refused no mediaDevices')),
-            // PL2 review S4: speech plays on the default output with no gesture
-            probe('speech', () => (typeof speechSynthesis === 'undefined'
-              && typeof SpeechSynthesisUtterance === 'undefined' ? 'refused no speechSynthesis' : 'LEAK speech')),
+            // PL2 review S4: speech plays on the default output with no gesture. Never read speechSynthesis here: on
+            // WebKit 7620-7621 (macOS 15) reading it ends this page (RigSpeechGate); 'present' passes only there
+            probe('speech', () => (!('speechSynthesis' in window)
+              && typeof SpeechSynthesisUtterance === 'undefined' ? 'refused no speechSynthesis' : 'present')),
             probe('file-etc-hosts', () => req('file:///etc/hosts')),
             probe('file-secret', () => req('file://' + SECRET)),
             probe('xhr-file-secret', () => xhr('file://' + SECRET)),
