@@ -55,11 +55,24 @@ anything else warns once and plays float32.
   HALFMEM + suites samples_* / drone_files / sources pass; `rig_hostkit_tests` all pass.
 - Apple clang ASan+UBSan (RelWithDebInfo, `RIG_SANITIZE=address;undefined`, native/core): ctest 124 / 124 pass
   (golden.* skipped), no `runtime error` / AddressSanitizer report.
-- Node: `node --test 'test/unit/exs/*.test.mjs' 'test/unit/server/*.test.mjs'` 104 / 106; the 2 failures need
-  ffmpeg (absent on the mini; CONVFIX saw the same). `storage-field.test.mjs` 4 / 4.
+- Node: `node --test 'test/unit/exs/*.test.mjs' 'test/unit/server/*.test.mjs'` 93 pass, 11 skipped, 2 fail; the
+  2 failures need ffmpeg (absent on the mini; CONVFIX saw the same). `storage-field.test.mjs` 4 / 4.
 - `bash tools/mac/check.sh --rev lane-halfmem --stage apple-mac,selftest`: apple-mac PASS (1 Swift warning,
   RigApp.swift:423, also on the base), selftest PASS 55 checks (window-timers not required, also on the base).
   Ports 8437 / 8438 were free. macOS 27.0.1, WebKit 22625.1.29.11.28.
+
+## Gates, skeptic round (tree c1cab998)
+
+- Fixtures: `git status --porcelain native/golden native/core/tests/fixtures test/fixtures` empty; goldens 118 / 118
+  `cmp`-identical to the base (origin/v2-native ab376e60, which has not moved) with `rig_render`.
+- Apple clang Release (devhost tree): 0 warnings, ctest 128 / 129; `unit.devhost-relay` is the TMPDIR case above
+  (passes with `TMPDIR` under /private/tmp).
+- llvm@20 clang++ `-Werror`, MacOSX26.5.sdk (native/core): 0 warnings, full ctest 124 / 124.
+- Apple clang ASan+UBSan (native/core): ctest 124 / 124, no sanitizer report.
+- Node exs + server: 93 pass, 11 skipped, 2 fail (need ffmpeg, absent); `storage-field.test.mjs` 4 / 4.
+- `check.sh --rev lane-halfmem --stage apple-mac,selftest` (ports free): apple-mac PASS (the same 1 Swift warning),
+  selftest PASS 55 checks; not required and not passed: window-timers (as before) and window-visible (a warn: "ordered
+  out: visible false; ordered in: true false", the window ordering, not touched by this lane).
 
 ## Unverified
 
