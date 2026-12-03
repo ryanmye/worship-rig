@@ -35,6 +35,13 @@ on:
       - 'test/phase2/remote-full/**'
       - 'test/phase2/pw-browser.mjs'
       - '.github/workflows/native-core.yml'
+  # D59: a one-off mac-check on another runner (`-f mac_runner=macos-26`); a dispatch run skips every other job
+  workflow_dispatch:
+    inputs:
+      mac_runner:
+        description: 'runs-on label for mac-check'
+        type: string
+        default: macos-15
 
 env:
   # must equal native/golden/manifest.json chromiumPin.version (ci-goldens.mjs refuses any other browser)
@@ -42,6 +49,7 @@ env:
 
 jobs:
   goldens:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -81,6 +89,7 @@ jobs:
           retention-days: 3
 
   build-test:
+    if: github.event_name != 'workflow_dispatch'
     needs: goldens
     strategy:
       fail-fast: false
@@ -124,6 +133,7 @@ jobs:
           TMPDIR: ${{ runner.temp }}
 
   sanitizers:
+    if: github.event_name != 'workflow_dispatch'
     needs: goldens
     runs-on: ubuntu-latest
     steps:
@@ -170,7 +180,7 @@ jobs:
   # Mac push agent runs (tier 1). check-out/summary.json lists the first 80 compiler errors per stage, so the cloud can
   # fix Swift without a Mac. The probe needs a real output device: it stays on Ryan's Mac. UNVERIFIED until pushed.
   mac-check:
-    runs-on: macos-15
+    runs-on: ${{ inputs.mac_runner || 'macos-15' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -221,6 +231,7 @@ jobs:
   # 972e0ee failure was a test bug, fixed in 933f011).
   # Playwright's browsers are not cached (no job here caches them; test.yml downloads its Chromium the same way).
   remote-webkit:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 30
     env:

@@ -14926,3 +14926,17 @@ remote-mac.js and the engine are unchanged; the full remote stays off by default
   - Negative controls (the built app copied, its bundled remote-mac.js edited, re-signed ad hoc): pulse disabled →
     **FAIL** shown 1.0/s, ordered out 1.0/s; pulse kept but the page made to report `document.hidden === false` →
     **FAIL** on "hidden at both ends: false" (rates 14.8 / 15.2/s). Each failed `remote-v2-meters` only.
+
+## MAC26 (D59)
+`.github/workflows/native-core.yml` only; no app, engine or contract change.
+- **What:** a `workflow_dispatch` trigger with one input, `mac_runner` (string, default `macos-15`). `mac-check` runs on
+  `${{ inputs.mac_runner || 'macos-15' }}`; goldens, build-test, sanitizers and remote-webkit carry
+  `if: github.event_name != 'workflow_dispatch'`, so a dispatch run is mac-check alone.
+- **Why:** D59, Ryan: run mac-check on macOS 26 once, not as a standing leg ("only once, then just check all the
+  affected code and nothing more"). Anything the run finds is fixed in the affected code only.
+- **Push / pull_request unchanged:** `inputs` is empty there, so mac-check resolves to `macos-15`; the new job `if`s are
+  true, the same as no `if` (the implicit `success()` stays). Parse check: the file with the D59 edits taken back out
+  parses (js-yaml) identical to the v2-native file before them.
+- **Run it:** `gh workflow run native-core.yml --ref v2-native -f mac_runner=macos-26`. The file is not on main; GitHub
+  dispatches it on another branch through the API / gh because native-core has already run (the web UI's Run button
+  needs the file on main). `macos-26` is a hosted label (arm64) in GitHub's runner table as of 2026-12-02.
