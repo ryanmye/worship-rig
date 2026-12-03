@@ -3,12 +3,18 @@
 Reviewer: skeptic (Claude), 2026-12-02. Scope: `git diff 18409ef9..b4af1e82` (app/js/remote-host.js,
 test/unit/remote/remote-host.test.mjs, native/apple/Sources/Shared/RigSelfTest.swift, CONTRACT_CHANGES
 `## METER-NITS`). These fix N1, N2, N3 and N5 of meter-skeptic-2.md. Box: Mac mini, macOS 27.0.1, Xcode 27.2,
-WebKit 22625.1.29.11.28, **screen locked** (so every self-test span reads the page as hidden). Branch
-`review-meter-nits` (local, not pushed).
+WebKit 22625.1.29.11.28. Branch `review-meter-nits` (local, not pushed).
+
+**The session was not locked during my self-test runs.** The brief said the screen was locked, but all four of my
+self-test runs read `remote-session-lock: … unlocked`. Their "shown" span had the page `visible/visible` with an
+unthrottled timer (20 of 20–21 ticks). So unlike the builder's runs, mine are unlocked-Mac runs, and they cover the
+two things LANE.md left unverified: the 0.5 s settle, and negative control A with a real shown span. I don't know
+when or why the session state changed.
 
 ## Verdict: MERGE
 
-GATE_PLACEHOLDER
+Take this branch's N-R1 test with it. All three gates pass; gate 2's one failure is the known `remote` flake (30/30
+on the rerun).
 
 No S findings. The four fixes do what they say, each has a test that fails without it, and `window == nil` failing
 is no CI risk (the branch can't be reached in the self-test). My one test gap (N-R1) is fixed by a test on this
@@ -52,14 +58,15 @@ No S (must-fix) findings.
   - Unreachable: `_addTickListener` throws only before it adds anything. No change needed; noted for completeness.
 - **N-R6: stale comment.** remote-host.js:821 still says "together they stay at ≤ 15 Hz plus slack"; :28 and the
   test now say the cap is 20/s.
-- **N-R7: the 0.5 s settle before the ordered-out `meterwatch` has never been checked on an unlocked Mac.**
+- **N-R7 (now checked; no action): the 0.5 s settle before the ordered-out `meterwatch`.**
   RigSelfTest.swift:2158-2160.
-  - On this locked Mac the page is hidden before `orderOut`, so "hidden at the start" passes trivially. The
-    builder's runs prove nothing about how fast an unlocked page turns hidden.
-  - The only unlocked evidence is CI (see the CI risk section): `document hidden` 2 s after `orderOut`.
-  - **Guess:** WebKit updates the page's visibility within milliseconds of `orderOut` (the window's off-screen
-    notification), so 0.5 s is plenty. If you want to remove the race, have `meterwatch` wait up to 1 s for
-    `document.hidden`, as the `locked` phase does with its 50 ms loop.
+  - The builder's runs were on a locked session, where the page is hidden before `orderOut`. So they proved nothing
+    about how fast an unlocked page turns hidden.
+  - My 3 unlocked runs plus the negative control: the page went `visible/visible` (shown) to `hidden/hidden`
+    (ordered out) within the 0.5 s settle every time.
+  - CI shows `document hidden` 2 s after `orderOut`.
+  - Optional hardening: have `meterwatch` wait up to 1 s for `document.hidden`, as the `locked` phase does with its
+    50 ms loop. That removes the timing race on a slower runner.
 - **N-R8 (cosmetic): `page(hiddenAt)` is computed twice.** RigSelfTest.swift:2217-2218.
 
 ## Look-hard items
@@ -109,9 +116,23 @@ Lifecycle (code read, plus the mutations below):
 
 ### N3: the self-test
 
-- **Can it false-fail on a normal unlocked Mac?**
-  - Only if the ordered-out page isn't `hidden` 0.5 s after `orderOut` (N-R7). CI says it is hidden at 2 s.
+- **Can it false-fail on a normal unlocked Mac? Not that I saw.**
+  - Unlocked here, 3 of 3 passed:
+
+    | run | shown | ordered out | page shown → ordered out | ordered-out timer |
+    |---|---|---|---|---|
+    | 1 | 15.2/s | 14.8/s | visible/visible → hidden/hidden | 6 of 20 |
+    | 2 | 15.3/s | 14.8/s | visible/visible → hidden/hidden | 7 of 21 |
+    | 3 | 14.8/s | 15.2/s | visible/visible → hidden/hidden | 7 of 20 |
+
+  - The only way it could false-fail is the page not being `hidden` 0.5 s after `orderOut` on a slow runner (N-R7).
   - The shown span's state isn't required, so a transparent or occluded "shown" window can't fail it.
+  - **Negative control A on an unlocked session** (which LANE.md could not run): the built app copied with ditto,
+    its bundled remote-mac.js `pulse:` made falsy, `codesign --force --deep -s -`, then `check.sh --stage selftest
+    --app <copy>`.
+    - Result: **FAIL `remote-v2-meters` only: shown 14.3/s, ordered out 1.0/s**, page hidden at both ends, timer 6
+      of 21.
+    - This matches meter-skeptic-2's control (14.3 / 1.0), and isolates the ordered-out half.
 - **Can it false-pass?**
   - Yes, in one case: WebKit stops throttling hidden pages. Then the page is hidden, the timer alone gives ~15/s, and
     the check passes with the pulse removed. The detail says so ("does not isolate the core's ticks"), but the check
@@ -157,7 +178,8 @@ My view: **don't require it. Make the loss of coverage visible with a separate `
   - `window-timers`: 7 of 21 (throttled).
   - So on the runner there is a window, ordering it out makes the page `hidden`, and its timers are throttled.
 - **Remaining risk (low; a guess):**
-  - The new requirement reads `hidden` 0.5 s after `orderOut`; CI's evidence is at 2 s (N-R7).
+  - The new requirement reads `hidden` 0.5 s after `orderOut`. CI's evidence is at 2 s; on this Mac, unlocked, 0.5 s
+    was enough 4 times out of 4 (N-R7). A slower runner could be slower to turn the page hidden.
   - The CI job's 5-minute step timeout is unaffected: the change adds four short JS calls.
   - The first mac-check after merge settles it. If it fails there, the detail names the visibility at each end.
 
@@ -191,7 +213,8 @@ Mutations applied to the working tree one at a time, run against remote-host.tes
 | S1: drop `age < 0` | 1: the S1 test |
 | N1: slack 0 / 10 / 19 / 20 | the N1 test (slack 0 also fails "does not double") |
 | N1: slack 12–18.5 | 0 (N-R2) |
-| N3 | not mutated by me; the builder's two negative controls (pulse off; page reporting visible) each failed only `remote-v2-meters`. I did not repeat them. |
+| N3: pulse off in the bundled app (unlocked session) | `remote-v2-meters` only (shown 14.3/s, ordered out 1.0/s) |
+| N3: page reporting visible | not repeated; the builder's control B failed `remote-v2-meters` only |
 
 ## Gates
 
@@ -212,11 +235,20 @@ Mutations applied to the working tree one at a time, run against remote-host.tes
    - Caveat: during the first run, one mutation of remote-host.js was in the working tree for about a second (the
      N-R1 check). That was while the `remote` suite ran, which doesn't load that file. remote-full ran after it
      was restored.
-GATE3_PLACEHOLDER
+3. **Swift:** `bash tools/mac/check.sh --rev HEAD --stage apple-mac,selftest --jobs 4 --cache
+   <wt>/.review-tmp/check-cache --out <wt>/.review-tmp/check-out`, at 826c3a4. The Swift there is identical to
+   b4af1e82; only my test and this file differ.
+   - **apple-mac PASS** (30 s). There are 3 warnings, all pre-existing: RigApp.swift:423, RigAudioConvert.swift:467,
+     RigSelfTest.swift:1798.
+   - **selftest PASS**: 55 checks, every required one passed.
+   - "Not required, did not pass" listed `remote-v2-live` and `window-timers` only. `window-visible` was ok ("document
+     hidden"), unlike the builder's locked runs.
+   - It was rerun twice with `--stage selftest --app <that build>`: PASS both times (numbers in the N3 table).
 
 ## Unverified
 
-- Anything on an unlocked Mac: the 0.5 s settle (N-R7), and a "shown" span that really is visible.
+- Why the session read unlocked when the brief said it was locked. I didn't touch the session.
+- The first mac-check on a macos-15 runner with this change. I can't push.
 - Real tick jitter on a busy Mac (N1's premise), a real phone, menu-bar mode, ⌘H, minimised.
 - The 60 Hz case (N-R3) is arithmetic only.
 - WebKit (Playwright) for gate 2: Chromium only here.
