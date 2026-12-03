@@ -799,7 +799,9 @@ if want selftest; then
     esac
     secs="$(printf '%s' "$line" | sed -nE 's/.*"seconds":([0-9.]+).*/\1/p')"
     nchecks="$(printf '%s' "$line" | grep -o '"required":' | wc -l | tr -d ' ' || true)"
-    # a crash leaves a report; keep it with the logs (CI uploads the out dir)
+    # a crash leaves a report; keep it with the logs (CI uploads the out dir). Lane PLCI: the WebKit processes' too
+    # (a plugin page's WebContent process that crashed: the app summarises it in its plugins-diag lines, the whole
+    # report is here)
     crash=""
     reports="$HOME/Library/Logs/DiagnosticReports"
     # ReportCrash writes the .ips a moment after the process dies: give it a few seconds after a signal exit
@@ -808,8 +810,24 @@ if want selftest; then
       while IFS= read -r f; do
         [ -n "$f" ] || continue
         cp "$f" "$out/" 2>/dev/null && crash="${crash:+$crash }$(basename "$f")"
-      done < <(find "$reports" -maxdepth 1 -name 'Worship Rig*' -newer "$state/selftest.start" 2>/dev/null)
+      done < <(find "$reports" -maxdepth 1 \( -name 'Worship Rig*' -o -name '*com.apple.WebKit.*' \) \
+                 -newer "$state/selftest.start" 2>/dev/null | head -n 20)
     fi
+    # Lane PLCI: on a failure, the WebKit processes' own log for the run (webkit.log, uploaded with the rest): the
+    # network or GPU process ending a WebContent process for an invalid IPC message logs it there and nowhere else, and
+    # a sandbox denial is the kernel's. The lines that name a cause go in this run's output too.
+    case "$line" in *'"pass":true'*) ;; *)
+      since="$(date -r "$state/selftest.start" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || true)"
+      if [ -n "$since" ] && [ -x /usr/bin/log ]; then
+        tmo 90 /usr/bin/log show --style compact --info --start "$since" --predicate \
+          'process BEGINSWITH "com.apple.WebKit" OR subsystem == "com.apple.WebKit" OR process == "ReportCrash"
+           OR (process == "kernel" AND (eventMessage CONTAINS "WebContent" OR eventMessage CONTAINS "Sandbox"))' \
+          2>&1 | head -n 50000 > "$out/webkit.log" || true
+        pat='nvalid message|Message check|MESSAGE_CHECK|disabled message receiver|reason=|requestTermination|Sandbox|deny\('
+        grep -E "$pat" "$out/webkit.log" | grep -v 'reason=IdleExit' | head -n 40 | cut -c1-400 \
+          | sed 's/^/  webkit.log: /' || true
+      fi ;;
+    esac
     # the stderr tail when the app logged no FAIL line (a crash, a hang, no result), before the crash note (E4 review)
     if [ ! -s "$errs" ] && { [ "$rc" -ne 0 ] || [ -z "$line" ]; }; then tail -n 20 "$log" > "$errs"; fi
     [ -z "$crash" ] || echo "crash report(s) copied: $crash" >> "$errs"
