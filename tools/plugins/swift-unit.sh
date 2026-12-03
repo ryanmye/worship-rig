@@ -8,7 +8,10 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd -P)"
 out=""
 if [ "${1:-}" = "--out" ] && [ -n "${2:-}" ]; then out="$2"; fi
-[ -n "$out" ] || out="$(mktemp -d "${TMPDIR:-/tmp}/rig-plugin-unit.XXXXXX")"
+if [ -z "$out" ]; then
+  out="$(mktemp -d "${TMPDIR:-/tmp}/rig-plugin-unit.XXXXXX")"
+  trap 'rm -rf "${out:?}"' EXIT # a directory of our own: gone when we are
+fi
 mkdir -p "$out"
 src="$root/native/apple/Sources/Shared"
 swiftc=(xcrun swiftc)
