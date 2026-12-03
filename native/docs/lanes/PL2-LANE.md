@@ -123,7 +123,19 @@ layers are:
 
    Fail closed works two ways:
    - channel.js's first `up` frame reports whether `RTCPeerConnection`, `WebTransport`, `navigator.mediaDevices` and
-     `speechSynthesis` exist. The session refuses the run unless all four are undefined.
+     `speechSynthesis` exist. The session refuses the run unless all four are undefined, with one exception (lane
+     PLCI): `speechSynthesis` may be present where WebKit ends the page that touches it. channel.js checks it with
+     `'speechSynthesis' in w` and never reads it.
+   - Speech on macOS 15 (lane PLCI). WebKit 7620-7621 keeps `speechSynthesis` in the page with its switch off. The
+     UI process gates all seven `Speech*` messages (`EnabledBy=SpeechSynthesisAPIEnabled`) and kills a page that
+     sends one, and reading the property sends `SpeechSynthesisResetState`. The macos-15 runner (WebKit
+     20621.3.11.11.3, run 47089465384, 74 such lines in webkit.log) lost every plugin page that way: the `up` frame
+     read `typeof speechSynthesis`.
+     - WebKit 7622 and later drop the property.
+     - 7619 and earlier gate neither the property nor the messages (source, read with gh).
+     - So before the first start, `RigSpeechProbe` touches the property once in a hidden page with the same switches
+       off. The verdict `absent` or `gated` lets runs go ahead. `open` (the page went on) refuses every start with
+       "sandbox: this macOS can't sandbox plugins: its WebKit keeps speech synthesis on in a plugin page".
    - The page can't observe LinkPreconnect or DNS prefetching, so `harden` returns the required switches it could not
      find, and the runner refuses to start if any are missing. A missing `_setDNSPrefetchingEnabled:` now refuses too
      (review N2).
@@ -268,7 +280,8 @@ This row runs 49 probes, then 10 navigations, from a real plugin page:
 - **Prefetching:** preconnect, prefetch.
 - **Media and frames:** video, audio, iframe.
 - **WebRTC and friends:** RTCPeerConnection to the UDP port, in the page and in a frame; WebTransport; mediaDevices;
-  `speechSynthesis` and `SpeechSynthesisUtterance` (review S4).
+  `speechSynthesis` and `SpeechSynthesisUtterance` (review S4; checked with `in`, and "present" passes only when the
+  speech verdict is `gated`).
 - **Local files and other origins:** `file:///etc/hosts`; the secret file through fetch and XHR; `rig://app`; another
   plugin's origin; a protocol-relative host.
 - **Its own origin:** unlisted, tampered, listed-then-symlinked and planted-symlink files; `..`, `%2e%2e` and `..%2f`;
@@ -673,7 +686,8 @@ last code commit; the commit after it changes only this file.
       a second: peak 242 MB, about 0.25 core, main-thread gap 56 ms.
     - Faster than the rate, the 503s suspend it.
 16. **Speech.** Whether `speechSynthesis` rendered in the app's process or WebKit's was not checked; it is off, and
-    the run fails closed if it is present. The other features switched off with it (Notifications, NotificationEvent,
+    the run fails closed if it is present, unless WebKit ends the page that touches it (lane PLCI; that this holds
+    on the macos-15 runner is shown by its logs, not yet by a green run there). The other features switched off with it (Notifications, NotificationEvent,
     PushAPI, BackgroundFetchAPI) were not shown to escape; they are off because the page needs none of them.
 17. **Round 2 R2-N4 (not changed): a `storageSet` after `remove` would rebuild the memory cache entry**, so a later
     reinstall of the same id would inherit it. It can't be reached in PL2: `RigPlugins.remove` tears the runner down
