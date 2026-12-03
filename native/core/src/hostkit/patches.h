@@ -16,7 +16,9 @@
 namespace rig::hostkit {
 
 // server.js:76-88
-inline constexpr std::size_t kUserPacksMax = 500;
+// CONVFIX: USER_PACKS_MAX was 500, passed silently (a ~900-pack Sunday Keys conversion lost the rest); now 2000,
+// and a scan that stops there says so once (packsCapError)
+inline constexpr std::size_t kUserPacksMax = 2000;
 inline constexpr long long kFileMaxBytes = 1024 * 1024;
 inline constexpr std::size_t kFilesMax = 200;
 inline constexpr std::size_t kSongsPerFileMax = 100;
@@ -27,6 +29,12 @@ inline constexpr std::size_t kMaxSlots = 16;
 inline constexpr long long kPackJsonMaxBytes = 64 * 1024;
 inline constexpr std::size_t kSlugMax = 200;
 inline constexpr std::size_t kFileNameMax = 245;
+
+/** server.js packsCapError: the error line a scan adds once when it stops at kUserPacksMax folders. */
+inline std::string packsCapError(const std::string &root, const std::string &name) {
+  return jsPathJoin(root, name) + ": more than " + std::to_string(kUserPacksMax) +
+         " packs in My Samples; this folder and the ones after it were not read";
+}
 
 struct ScanOptions {
   bool checkUserIds = false;                // server.js `userIds` given (not null)

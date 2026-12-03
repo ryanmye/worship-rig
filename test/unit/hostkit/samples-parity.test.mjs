@@ -92,7 +92,10 @@ for (const variant of ['main', 'caps', 'edge']) {
       if (variant === 'main') {
         assert.ok(s.instruments.length > 60 && s.errors.length > 100 && urls > 100, 'the tree exercises the scanner');
       }
-      if (variant === 'caps') assert.equal(s.packs.size, 500);
+      if (variant === 'caps') {
+        assert.equal(s.packs.size, server.USER_PACKS_MAX);
+        assert.equal(s.errors.filter((e) => e.includes(`more than ${server.USER_PACKS_MAX} packs`)).length, 1);
+      }
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

@@ -73,7 +73,13 @@ const AUDIO_EXTS = new Set(['.mp3', '.wav', '.flac', '.ogg', '.oga', '.opus', '.
 /** Audio served from "My Samples" packs (GarageBand conversions are .m4a/.wav; .caf/.aif as found). */
 const USER_SAMPLE_EXTS = Object.freeze(['.mp3', '.wav', '.m4a', '.aac', '.caf', '.aif', '.aiff', '.flac', '.ogg', '.oga', '.opus', '.webm']);
 const USER_MANIFEST_MAX_BYTES = 4 * 1024 * 1024;
-const USER_PACKS_MAX = 500;
+// CONVFIX: was 500, and the scans stopped there without a word. A Sunday Keys conversion writes ~900 packs (one per
+// instrument), so the packs after the 500th (by name) went missing, and with them any patch pack sorted after them.
+// Past the cap the scan now says so (packsCapError). Mirrored by rig_hostkit kUserPacksMax (hostkit/patches.h).
+const USER_PACKS_MAX = 2000;
+/** The error line a scan adds once when it stops at USER_PACKS_MAX folders (rig_hostkit: packsCapError). */
+const packsCapError = (root, name) => `${path.join(root, name)}: more than ${USER_PACKS_MAX} packs in My Samples; `
+  + 'this folder and the ones after it were not read';
 /** Patch packs (O-AW-PP): caps per file, per pack and per scan. A song export is ~5-20 KB. */
 const USER_PATCH_FILE_MAX_BYTES = 1024 * 1024;
 const USER_PATCH_FILES_MAX = 200;
@@ -341,6 +347,7 @@ async function scanUserSamples(roots, token) {
   const packs = new Map();
   const errors = [];
   const ids = new Set();
+  let capped = false;
   for (const root of roots || []) {
     let rootReal;
     try {
@@ -358,8 +365,13 @@ async function scanUserSamples(roots, token) {
     }
     entries.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
     for (const e of entries) {
-      if (packs.size >= USER_PACKS_MAX) break;
+      if (capped) break;
       if (e.name.startsWith('.') || !(e.isDirectory() || e.isSymbolicLink())) continue;
+      if (packs.size >= USER_PACKS_MAX) {
+        capped = true;
+        errors.push(packsCapError(root, e.name));
+        break;
+      }
       const slug = e.name;
       if (packs.has(slug)) {
         errors.push(`${path.join(root, slug)}: a pack named "${slug}" was already found in an earlier folder; skipped`);
@@ -446,6 +458,7 @@ function deeperThan(v, max, d = 0) {
 async function listPackDirs(roots, errors) {
   const out = [];
   const slugs = new Set();
+  let capped = false;
   for (const root of roots || []) {
     let rootReal;
     let entries;
@@ -458,8 +471,13 @@ async function listPackDirs(roots, errors) {
     }
     entries.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
     for (const e of entries) {
-      if (slugs.size >= USER_PACKS_MAX) break;
+      if (capped) break;
       if (e.name.startsWith('.') || !(e.isDirectory() || e.isSymbolicLink())) continue;
+      if (slugs.size >= USER_PACKS_MAX) {
+        capped = true;
+        errors.push(packsCapError(root, e.name));
+        break;
+      }
       let dir;
       try {
         dir = await fsp.realpath(path.join(rootReal, e.name));
@@ -1188,5 +1206,5 @@ function probeHealth(port, host = '127.0.0.1') {
 module.exports = {
   createServer, parseRange, mimeFor, safeJoin, walkPads, probeHealth, scanUserSamples, defaultUserSampleRoots, userSamplesHome,
   scanUserPatches, hasUserPatches,
-  PAD_EXTS, USER_SAMPLE_EXTS, APP_ID, CSP, KEY_HEADER,
+  PAD_EXTS, USER_SAMPLE_EXTS, USER_PACKS_MAX, APP_ID, CSP, KEY_HEADER,
 };

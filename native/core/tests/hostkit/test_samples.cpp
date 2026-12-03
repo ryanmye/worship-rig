@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
@@ -18,6 +19,7 @@
 #include "js_json.h"
 #include "rig/rig_engine.h"
 #include "rig/rig_hostkit.h"
+#include "patches.h"  // kUserPacksMax
 #include "samples.h"
 
 using namespace rig::hostkit;
@@ -152,7 +154,37 @@ struct Eng {
     for (float x : L) peak = std::max(peak, std::fabs(x));
     return peak;
   }
+  /** Prepare + commit sampler `id` alone, hold note 60 from 0.05 s (never released), render `sec`: the left channel. */
+  std::vector<float> hold(const std::string &id, double sec) {
+    msgs.clear();
+    post(R"({"v":1,"op":"prepare","id":5,"patch":{"slots":[{"instrument":{"type":"sampler","id":)" + q(id) +
+         R"(},"gain":1,"sends":{"reverb":0,"delay":0,"chorus":0}}]}})");
+    long token = -1;
+    for (const auto &r : msgs) {
+      const auto p = r.find("\"token\":");
+      if (p != std::string::npos) token = std::strtol(r.c_str() + p + 8, nullptr, 10);
+    }
+    REQUIRE(token >= 0);
+    post(R"({"v":1,"op":"commit","id":6,"token":)" + std::to_string(token) + R"(,"when":0})");
+    post(R"({"v":1,"op":"play","id":7,"e":"on","n":60,"vel":100,"when":0.05})");
+    const auto n = static_cast<std::size_t>(sec * 48000);
+    std::vector<float> L(n), R(n);
+    for (std::size_t d = 0; d < n; d += 4800) {
+      float *q2[2] = {L.data() + d, R.data() + d};
+      REQUIRE(rig_offline_render(e, q2, 2, static_cast<std::uint32_t>(std::min<std::size_t>(4800, n - d))) == RIG_OK);
+    }
+    return L;
+  }
 };
+
+/** RMS of `d` over [a, b) seconds at 48 kHz, in dB (-inf for digital silence). */
+double rmsDb(const std::vector<float> &d, double a, double b) {
+  const auto i0 = static_cast<std::size_t>(a * 48000), i1 = std::min(d.size(), static_cast<std::size_t>(b * 48000));
+  double s = 0;
+  for (std::size_t i = i0; i < i1; ++i) s += static_cast<double>(d[i]) * d[i];
+  const double r = std::sqrt(s / static_cast<double>(std::max<std::size_t>(1, i1 - i0)));
+  return r > 0 ? 20 * std::log10(r) : -INFINITY;
+}
 
 std::string appDir() {
   return std::string(RIG_REPO_DIR) + "/app";
@@ -312,6 +344,77 @@ TEST_SUITE("hostkit-core") {
     CHECK(e.instruments(true).find("\"user:late\"") != std::string::npos);
     CHECK(e.play("user:late") > 0.01f);
     CHECK(e.play("user:keys-\xC3\xBC") > 0.01f);
+  }
+
+  TEST_CASE("CONVFIX: 900 converted packs are all scanned; past kUserPacksMax one error line says so") {
+    TempDir t;
+    auto pack = [&](std::size_t i) {
+      char slug[16];
+      std::snprintf(slug, sizeof slug, "sk-%04zu", i);
+      t.file(std::string("S/") + slug + "/manifest.json",
+             std::string(R"({"instruments":[{"id":")") + slug + R"(","ext":"m4a","maxSec":30,"layers":[{"vel":[0,127],)"
+             R"("dir":"v0-127","notes":["C4"]}]}]})");
+    };
+    for (std::size_t i = 0; i < 900; ++i) pack(i);
+    const std::string roots = "[" + q(t.path + "/S") + "]";
+    const std::string mf = t.path + "/m.json";
+    const JVal sum = parse(take(rig_hostkit_scan_samples(roots.c_str(), mf.c_str())));
+    CHECK(sum.get("count")->num == 900);  // was 500: the scan stopped there without a word
+    CHECK(sum.get("errors")->arr.empty());
+    CHECK(sum.get("instruments")->arr.back().get("id")->str == "sk-0899");
+    Eng e(appDir(), mf);
+    const std::string list = e.instruments(false);
+    CHECK(list.find(R"("id":"user:sk-0899")") != std::string::npos);
+    CHECK(list.find(R"("decodeOpts":{"maxSec":30})") != std::string::npos);
+
+    for (std::size_t i = 900; i < kUserPacksMax + 2; ++i) pack(i);
+    const std::string twice = "[" + q(t.path + "/S") + "," + q(t.path + "/S") + "]";
+    const JVal over = parse(take(rig_hostkit_scan_samples(twice.c_str(), nullptr)));
+    CHECK(over.get("count")->num == static_cast<double>(kUserPacksMax));
+    char first[16];
+    std::snprintf(first, sizeof first, "sk-%04zu", kUserPacksMax);
+    REQUIRE(over.get("errors")->arr.size() == 1);  // once, although a second root follows
+    const std::string line = t.path + "/S/" + first + ": more than " + std::to_string(kUserPacksMax) +
+                             " packs in My Samples; this folder and the ones after it were not read";
+    CHECK(over.get("errors")->arr[0].str == line);
+  }
+
+  TEST_CASE("CONVFIX: a user: sampler holds to its manifest maxSec (20 / 30 / 60 s) in the core; none: 16 s") {
+    // One generated 40 s WAV (C4, constant level), four instruments on it. JS reference: sampler.js normalizeManifest
+    // + processSample (cap = maxSec, 1 s fade-out at the cap; none: 16 s at/below C4). Not committed: written here.
+    TempDir t;
+    // a file per instrument: a legacy-cap request takes a long variant of the same file as its stand-in (BufferCache
+    // adoptLong, as the web cache), which would hide the 16 s cap here
+    const std::string tone = wav(261.63, 40);
+    for (const char *d : {"a20", "a30", "a60", "leg"}) t.file(std::string("S/Long/") + d + "/C4.wav", tone);
+    auto L = [](const char *dir) {
+      return std::string(R"("ext":"wav","layers":[{"vel":[0,127],"dir":")") + dir + R"(","notes":["C4"]}]})";
+    };
+    t.file("S/Long/manifest.json", R"({"instruments":[{"id":"cap20","maxSec":20,)" + L("a20") +
+                                       R"(,{"id":"cap30","category":"pad","maxSec":30,)" + L("a30") +
+                                       R"(,{"id":"cap60","maxSec":60,)" + L("a60") +
+                                       R"(,{"id":"legacy","category":"piano",)" + L("leg") + "]}");
+    const std::string mf = t.path + "/m.json";
+    const JVal sum = parse(take(rig_hostkit_scan_samples(("[" + q(t.path + "/S") + "]").c_str(), mf.c_str())));
+    REQUIRE(sum.get("count")->num == 4);
+    Eng e(appDir(), mf);
+    struct Case {
+      const char *id;
+      double cap;  // s after the note-on (0.05 s) at which the sample ends
+    };
+    for (const Case c : {Case{"user:cap20", 20}, Case{"user:cap30", 30}, Case{"user:legacy", 16}}) {
+      const std::vector<float> d = e.hold(c.id, c.cap + 2);
+      const double held = rmsDb(d, 2, 3), beforeFade = rmsDb(d, c.cap - 1.6, c.cap - 1.1),
+                   after = rmsDb(d, c.cap + 0.5, c.cap + 1.5);
+      MESSAGE(std::string(c.id) << ": 2 s " << held << " dB, " << c.cap - 1.6 << " s " << beforeFade << " dB, "
+                                << c.cap + 0.5 << " s " << after << " dB");
+      CHECK(held > -40);
+      CHECK(std::fabs(beforeFade - held) < 1.0);  // still at full level a second before the cap (no early cut)
+      CHECK(after < held - 80);                   // over at the cap
+    }
+    const std::vector<float> d = e.hold("user:cap60", 39);
+    MESSAGE("user:cap60: 38 s " << rmsDb(d, 38, 38.9) << " dB");
+    CHECK(std::fabs(rmsDb(d, 38, 38.9) - rmsDb(d, 2, 3)) < 1.0);  // 60 s cap: the whole 40 s file plays
   }
 
   TEST_CASE("a name with a lone surrogate does not cost the core the whole manifest") {

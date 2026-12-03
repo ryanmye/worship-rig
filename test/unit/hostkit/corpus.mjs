@@ -7,6 +7,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+
+/** server.js USER_PACKS_MAX (rig_hostkit kUserPacksMax): 2000 since CONVFIX (was 500). */
+export const USER_PACKS_MAX = createRequire(import.meta.url)('../../../server.js').USER_PACKS_MAX;
 
 /** mulberry32 */
 export function rng(seed) {
@@ -328,7 +332,7 @@ export function buildTree(dir, variant = 'main') {
  * cuts inside a surrogate pair (folder message, pack name at 120); a file name whose UTF-16 length, not its byte
  * length, crosses 245; songs/ as a file and as a link; a song linked from elsewhere in its pack, to a folder, through
  * a file (ENOTDIR); 800 KB of nesting; repeated id / bank keys; __proto__ envelopes; NFC / NFD twins; mtimes before
- * 1970 with half milliseconds (Math.round); and the 500-folder cap (USER_PACKS_MAX), which ends the listing.
+ * 1970 with half milliseconds (Math.round); and the USER_PACKS_MAX-folder cap, which ends the listing.
  * @returns {string[]} the roots
  */
 function buildEdgeTree(dir) {
@@ -410,8 +414,10 @@ function buildEdgeTree(dir) {
   write(path.join(real, 'Clash'), 'a file');
   write(path.join(r2, 'Clash', 'songs', 'a.json'), ok('Clash'));
   write(path.join(r2, 'Names', 'songs', 'a.json'), ok('Names again'));
-  // USER_PACKS_MAX (500) folders: the rest of the listing is cut, the root after it too
-  for (let i = 0; i < 505; i++) fs.mkdirSync(path.join(r2, `p${String(i).padStart(3, '0')}`), { recursive: true });
+  // USER_PACKS_MAX folders: the rest of the listing is cut with one error line (CONVFIX), the root after it too
+  for (let i = 0; i < USER_PACKS_MAX + 5; i++) {
+    fs.mkdirSync(path.join(r2, `p${String(i).padStart(4, '0')}`), { recursive: true });
+  }
   write(path.join(r2, 'zz after the cap', 'songs', 'a.json'), ok('Never'));
   const r3 = path.join(dir, 'root three');
   write(path.join(r3, 'Third', 'songs', 'a.json'), ok('Third'));

@@ -15,7 +15,7 @@
 
 #include "fs_node.h"
 #include "js_text.h"
-#include "patches.h"  // kUserPacksMax
+#include "patches.h"  // kUserPacksMax, packsCapError
 
 namespace rig::hostkit {
 
@@ -261,6 +261,7 @@ void instrumentList(const SampleScan &s, std::string &out) {
 SampleScan scanUserSamples(const std::vector<std::string> &roots) {
   SampleScan s;
   std::unordered_set<std::string> ids, slugs;
+  bool capped = false;
   for (const std::string &root : roots) {
     std::string rootReal;
     struct stat st;
@@ -273,8 +274,13 @@ SampleScan scanUserSamples(const std::vector<std::string> &roots) {
     }
     localeSort(list, [](const Dirent &e) -> const std::string & { return e.name; });
     for (const Dirent &e : list) {
-      if (s.packs.size() >= kUserPacksMax) break;
+      if (capped) break;
       if (e.name.rfind('.', 0) == 0 || !(e.isDir || e.isLink)) continue;
+      if (s.packs.size() >= kUserPacksMax) {
+        capped = true;
+        s.errors.push_back(packsCapError(root, e.name));
+        break;
+      }
       const std::string &slug = e.name;
       if (slugs.count(slug)) {
         s.errors.push_back(jsPathJoin(root, slug) + ": a pack named \"" + slug +

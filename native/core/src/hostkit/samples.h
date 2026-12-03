@@ -21,7 +21,7 @@ namespace rig::hostkit {
 
 // server.js:75-76
 inline constexpr long long kUserManifestMaxBytes = 4 * 1024 * 1024;
-// kUserPacksMax (500) is patches.h's
+// kUserPacksMax (2000) and packsCapError are patches.h's
 inline constexpr int kManifestMaxDepth = 256;
 
 struct SamplePack {

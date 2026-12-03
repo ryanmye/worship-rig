@@ -2,10 +2,10 @@
 // (seeded). Only manifest.json files and folders are made, in a temp folder at test time: no audio at all (the scanner
 // never opens a sample; the round trip that decodes one is the ctest hostkit-core case, with a generated WAV).
 //   buildSampleTree(dir, variant)  'main' (hand-made cases + 160 random manifests over two roots), 'caps' (the
-//   500-pack cap, a 4 MiB manifest), 'edge' (links, odd names, non-UTF-8, permissions); returns the roots.
+//   USER_PACKS_MAX-pack cap, a 4 MiB manifest), 'edge' (links, odd names, non-UTF-8, permissions); returns the roots.
 import fs from 'node:fs';
 import path from 'node:path';
-import { rng } from './corpus.mjs';
+import { rng, USER_PACKS_MAX } from './corpus.mjs';
 
 const pick = (r, a) => a[Math.floor(r() * a.length)];
 const int = (r, lo, hi) => lo + Math.floor(r() * (hi - lo + 1));
@@ -200,8 +200,9 @@ export function buildSampleTree(dir, variant = 'main') {
     };
     manifest(a, 'Big Ok', big(4 * 1024 * 1024).replace('big4194304', 'bigok'));
     manifest(a, 'Big Over', big(4 * 1024 * 1024 + 1));
-    // 520 packs: the scan stops at 500 registered packs (a later root too); some without a manifest don't count
-    for (let i = 0; i < 520; i++) {
+    // USER_PACKS_MAX + 60 folders (CONVFIX: the cap is 2000, was 500): the scan stops at USER_PACKS_MAX registered
+    // packs with one error line (a later root too); some without a manifest don't count
+    for (let i = 0; i < USER_PACKS_MAX + 60; i++) {
       if (i % 50 === 7) fs.mkdirSync(path.join(a, `p${i}`));
       else manifest(a, `p${i}`, `[{"id":"i${i}","layers":[{}]}]`);
     }

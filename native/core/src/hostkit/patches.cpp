@@ -45,6 +45,7 @@ struct PackDir {
 std::vector<PackDir> listPackDirs(const std::vector<std::string> &roots, std::vector<std::string> &errors) {
   std::vector<PackDir> out;
   std::unordered_set<std::string> slugs;
+  bool capped = false;
   for (const std::string &root : roots) {
     std::string rootReal;
     struct stat st;
@@ -53,8 +54,13 @@ std::vector<PackDir> listPackDirs(const std::vector<std::string> &roots, std::ve
     if (!fsReaddir(rootReal, &entries)) continue;
     localeSort(entries, [](const Dirent &e) -> const std::string & { return e.name; });
     for (const Dirent &e : entries) {
-      if (slugs.size() >= kUserPacksMax) break;
+      if (capped) break;
       if (e.name.rfind('.', 0) == 0 || !(e.isDir || e.isLink)) continue;
+      if (slugs.size() >= kUserPacksMax) {
+        capped = true;
+        errors.push_back(packsCapError(root, e.name));
+        break;
+      }
       std::string dir;
       struct stat ds;
       if (!fsRealpath(jsPathJoin(rootReal, e.name), &dir, nullptr) || !fsStat(dir, &ds, nullptr) ||
