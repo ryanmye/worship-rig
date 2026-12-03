@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <map>
 #include <set>
 #include <thread>
 
@@ -73,6 +74,7 @@ BufferCache::Config cacheConfig(const rig_config *c, rig::Model &m, std::functio
   // bound: 16 sampler slots can reference > 2 GB of float32 samples).
   cfg.hardCapBytes = ipad(c) ? cfg.capBytes : cfg.capBytes / 2 * 3;
   cfg.storage = storageOf(c);
+  cfg.forceF32 = c && c->sample_storage == RIG_SAMPLES_F32;  // halfmem-skeptic N2: parity is total
   cfg.engineRate = m.env().sampleRate;
   cfg.warn = std::move(warn);
   return cfg;
@@ -190,7 +192,39 @@ bool CacheServiceImpl::reloadManifests() {
     if (const SamplerDef *d = registry_.find(id))
       for (const Layer &L : d->layers)
         for (const SampleRef &s : L.samples) cache_.declareSource(s.url, s.midi, d->decodeOpts);
+  refreshPinJobs();
   return true;
+}
+
+// halfmem-skeptic S1: the jobs a rewarm decodes (pinJobs_) carry the DecodeOpts of the preload that pinned them. A
+// rescan may change a user instrument's storage or maxSec; without this the next rewarm decoded the pinned samples
+// with the old opts (float32 after a switch to int16) and wrote them back into the cache's declared sources. A
+// long-cap job (the playing song's instrument) moves to the new cap, and its pin with it; a legacy-cap job stays at
+// the legacy cap. Ids are not needed: the urls of the new user entries name the jobs.
+void CacheServiceImpl::refreshPinJobs() {
+  std::map<std::string, const SamplerDef *> byUrl;
+  for (const std::string &id : registry_.userOrder())
+    if (const SamplerDef *d = registry_.find(id))
+      for (const Layer &L : d->layers)
+        for (const SampleRef &s : L.samples) byUrl[s.url] = d;
+  for (auto &pj : pinJobs_) {
+    SampleJob &job = pj.second;
+    auto it = byUrl.find(job.url);
+    if (it == byUrl.end()) continue;
+    const bool longCap = job.opts.maxSec > 0;
+    job.opts = it->second->decodeOpts;
+    if (!longCap) {
+      job.opts.maxSec = 0;
+      continue;
+    }
+    const std::string key = cache_.keyOf(job.url, job.midi, job.opts.maxSec);
+    if (key == pj.first) continue;
+    if (cache_.pins().count(pj.first)) {
+      cache_.unpin({pj.first});
+      cache_.pinAdd({key});
+    }
+    pj.first = key;
+  }
 }
 
 // ---- patches -> keys -----------------------------------------------------------------------------------------

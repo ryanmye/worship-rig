@@ -430,7 +430,7 @@ void BufferCache::declareSource(const std::string &url, int midi, const DecodeOp
 }
 
 Storage BufferCache::storageFor(const DecodeOpts &opts) const {
-  return opts.storeInt16 ? Storage::I16 : cfg_.storage;
+  return opts.storeInt16 && !cfg_.forceF32 ? Storage::I16 : cfg_.storage;
 }
 
 int BufferCache::bytesPerSampleOf(const std::string &url) const {

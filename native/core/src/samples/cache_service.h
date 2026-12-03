@@ -125,6 +125,8 @@ class CacheServiceImpl final : public rig::CacheService {
   std::string loadedApp_;
   std::vector<std::shared_ptr<PreloadOp>> ops_;
   std::vector<std::pair<std::string, SampleJob>> pinJobs_;
+  /** halfmem-skeptic S1: pinJobs_ take the DecodeOpts (storage, maxSec) of the reloaded user entries. */
+  void refreshPinJobs();
   std::vector<std::string> pinIds_;  // O-AW-4: sampler ids of the pinned songs (pinJobs_'s instruments), for rewarm
   std::vector<std::string> lowResSavedPins_;
   bool lowRes_ = false, rewarming_ = false, rewarmInSync_ = false;

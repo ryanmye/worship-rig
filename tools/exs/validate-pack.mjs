@@ -23,7 +23,8 @@ const REQUIRED = ['id', 'name', 'category', 'ext', 'layers', 'release', 'gainTri
 // samples/manifest.cpp): `maxSec` (sustain decode cap, s; null/false = the legacy 10 s / 16 s rule) and `undampedFrom`
 // (round2-engine M1; null = damped). The bundled manifest uses neither, so bundledKeys() alone flagged them.
 // HALFMEM: `storage` "int16" (the native core keeps the decoded samples as int16: half the sample-cache memory) or
-// "float32" (= absent); the core warns and plays float32 for any other value, so the validator flags it.
+// "float32" (= absent: the app's own storage, which is int16 on the iPad, so it never forces float32); the core warns
+// and keeps its own storage for any other value, so the validator flags it.
 const OPTIONAL = ['group', 'widthDefault', 'maxMonoLossDb', 'maxSec', 'undampedFrom', 'storage'];
 const STORAGE = ['int16', 'float32'];
 /** sampler.js MAX_SEC_RANGE: the engines clamp into it, so a value outside is a mistake in the pack. */

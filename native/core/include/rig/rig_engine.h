@@ -112,7 +112,8 @@ typedef enum rig_profile {
 /** How decoded sample data is stored in the cache. */
 typedef enum rig_sample_storage {
   RIG_SAMPLES_DEFAULT = 0, /**< profile decides */
-  RIG_SAMPLES_F32 = 1,     /**< float32: Chromium parity (goldens) */
+  RIG_SAMPLES_F32 = 1,     /**< float32: Chromium parity (goldens); also overrides manifest "storage":"int16" and
+                                makes every My Pads file float32 (HALFMEM) */
   RIG_SAMPLES_I16 = 2      /**< int16 + per-buffer scale: half the memory; goldens at statistical tolerance */
 } rig_sample_storage;
 

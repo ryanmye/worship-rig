@@ -15118,11 +15118,11 @@ untouched; no factory manifest changed.
   add ~4.8 dB of noise power for no audible gain, and would make the stored copy non-deterministic across decodes
   unless seeded. A file that is itself 16-bit at the engine rate converts losslessly.
 - **Pads / My Pads drones (core rule, no manifest):** `drone::decodePadFile` stores a pad int16 when its decoded
-  float32 size is at least `kPadInt16MinBytes` = 20 MB (`AudioBuf::sealInt16`, the float copy is freed; `sb.bytes`
-  counts 2 bytes). A converted 120 s stereo 48 kHz Tonic drone is 44 MB float32 → 22 MB. Every test pad (20 s
-  stereo, 7.3 MB at 48 kHz) and any 1.x-length pad stay float32, so no drone render changes. Engine setting (the
+  float32 size is at least `kPadInt16MinBytes` = 20 MiB (`AudioBuf::sealInt16`, the float copy is freed; `sb.bytes`
+  counts 2 bytes). A converted 120 s stereo 48 kHz Tonic drone is 43.9 MiB (46.1 MB) float32 → 22 MiB. Every
+  test pad (20 s stereo, 7.3 MiB at 48 kHz) and any 1.x-length pad stay float32, so no drone render changes. Engine setting (the
   nearest one, `rig_config.sample_storage`): `RIG_SAMPLES_F32` (Chromium parity) = pads always float32,
-  `RIG_SAMPLES_I16` = every pad int16, default (both profiles) = the 20 MB rule. The pad cache has no byte budget
+  `RIG_SAMPLES_I16` = every pad int16, default (both profiles) = the 20 MiB rule. The pad cache has no byte budget
   (3 LRU entries + the playing ones), so there is no accounting to change beyond `sb.bytes`. Frozen drone loops stay
   float32.
 - **Measurements** (Apple clang Release, the mini):
@@ -15148,4 +15148,41 @@ untouched; no factory manifest changed.
   between two heavy songs ..." (int16: capRefused 1), `storage-field.test.mjs` validator (2). Verifications that
   pass on the base too (the paths existed): `sources` "HALFMEM: int16 buffers ..." (BufferSource's int16 read path is
   the iPad's), "... the factory manifest uses no storage field", and the server.js / web engine node tests.
-  Fixtures and goldens are byte-identical: no factory manifest or test pad uses the field or crosses 20 MB.
+  Fixtures and goldens are byte-identical: no factory manifest or test pad uses the field or crosses 20 MiB.
+
+### HALFMEM skeptic fixes (native/docs/reviews/halfmem-skeptic.md: MERGE AFTER FIXES)
+
+- **S1: a rewarm after a rescan used the pre-rescan decode opts.** `CacheServiceImpl::rewarmFrom` decodes the jobs
+  `preloadAsync` remembered (`pinJobs_`), with their `DecodeOpts`; `reloadManifests` did not refresh them, so after a
+  rescan to `"storage":"int16"` the pinned samples came back float32 (and `requestJob` wrote float32 back into the
+  declared sources the estimates read) until a later preload named the song again. Now `reloadManifests` calls
+  `refreshPinJobs()`: every pinned job of a user url takes the new entry's opts. A legacy-cap job stays at the legacy
+  cap; a long-cap job (the playing song's instrument) moves to the new `maxSec`, and its pin is moved to the new key
+  (the same staleness existed for a `maxSec` changed by a rescan, before this lane). Not covered: an instrument whose
+  `maxSec` goes from none to a value keeps its legacy-cap pin until the next preload re-keys it.
+  Tests: "HALFMEM review S1: a rewarm after a rescan to int16 ..." (the reviewer's proof: float32, 17640 bytes for
+  4410 frames before; int16, 8820 bytes now) and "halfmem-skeptic S1: a rescan that changes maxSec re-keys ..."
+  (before: the `#max=20` buffer came back; now `#max=25`, 25.0 s, pinned).
+- **N2: `RIG_SAMPLES_F32` (Chromium parity) is total again.** `BufferCache::Config::forceF32` (set by `cacheConfig`
+  from `rig_config.sample_storage == RIG_SAMPLES_F32`) makes `storageFor` return float32 also for
+  `"storage":"int16"`; with pads already float32 under F32, that setting means float32 everywhere (`rig_engine.h`
+  says so). Tests: `samples_cache` "halfmem-skeptic N2: Config::forceF32 ..." and `samples_service` "halfmem-skeptic
+  N2: rig_config sample_storage F32 ..." (DEFAULT / I16 store int16, F32 float32); both failed before.
+- **N3 (reduced):** `decodePadFile` frees each decoded channel right after resampling it, so a large pad's peak is
+  one decoded channel lower; `sealInt16` still builds the int16 copy before freeing the float32 one (a ~22 MiB
+  transient for a 120 s stereo drone on the drone worker, outside any cache budget). Known.
+- **N1 (known):** both storages share one cache key. A float32 buffer still referenced across a rescan to int16 keeps
+  serving until it leaves the cache; meanwhile `estimateBytes` (pin budget, `cache estimate`) prices it at the new
+  storage, since `invalidate` drops its size record (pre-existing). The real accounting (`bytes_`, the hard cap) uses
+  the buffer's own bytes and stays exact. Two manifest entries sharing sample files with different `storage`: the
+  first decode wins for both.
+- **N4:** sizes in one unit: `kPadInt16MinBytes` is 20 MiB; a 120 s stereo 48 kHz drone is 43.9 MiB.
+- **N5: "float32" means "the cache's own storage"**, which is int16 on the iPad profile (the whole iPad cache has been
+  int16 since T06). `"storage":"float32"` never forces float32; only `RIG_SAMPLES_F32` does. Noted in
+  docs/garageband-import.md and validate-pack.mjs.
+- **N6: pad storage follows the engine rate.** The threshold is on the decoded size at the engine rate, so a 55-69 s
+  stereo drone (18.5-25.3 MiB) can be float32 at 44.1 kHz and int16 at 48 kHz, and change at a rate change
+  (`padCache_.clear()` re-decodes). Expected: each `AudioBuf` says what it holds and `BufferSource` reads either.
+- **N7: iPad pads change too.** Before HALFMEM an iPad pad was always float32 (only the sample cache was int16); now
+  an iPad pad of 20 MiB or more decoded is int16, as on the desktop.
+

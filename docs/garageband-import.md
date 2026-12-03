@@ -163,6 +163,12 @@ The app loads each `<slug>/manifest.json` as a secondary manifest, with ids name
 serves the files through `/user-samples/…` (see CONTRACT_CHANGES "## shell-3"). Re-importing an instrument replaces
 its folder atomically. To remove one, delete its folder and rescan.
 
+**Half-memory storage** (optional, per instrument; CONTRACT_CHANGES "## HALFMEM"): `"storage": "int16"` makes the
+native app keep the instrument's decoded samples as 16-bit, half the memory, within half an LSB of the float32
+original. `"float32"` (or no key) means the app's own storage: float32 on the Mac, but int16 on the iPad, whose whole
+sample cache is int16. It never forces float32. Any other value is ignored with one warning. The web engine ignores
+the key.
+
 **Folder names (ids) and non-Latin names** (EXSID). The id is the instrument's name in lower-case ASCII
 (`Yamaha Grand Piano` → `yamaha-grand-piano`, accents dropped: `Bösendorfer` → `bosendorfer`). A name that loses
 letters or digits that way (Japanese, Chinese, Korean, Cyrillic, Greek, Arabic, `ß`, `ø`, `ł`, or only emoji) gets

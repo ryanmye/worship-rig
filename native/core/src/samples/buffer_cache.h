@@ -109,6 +109,9 @@ class BufferCache final : public BufferCacheApi {
     // profile (ARCHITECTURE section 7).
     std::uint64_t hardCapBytes = 0;
     std::function<void(const std::string &)> warnMemory;
+    // halfmem-skeptic N2: rig_config.sample_storage = RIG_SAMPLES_F32 ("Chromium parity") stores every decode
+    // float32, also an instrument whose manifest says "storage":"int16"
+    bool forceF32 = false;
   };
   using Ready = BufferCacheApi::Ready;
 
@@ -172,7 +175,7 @@ class BufferCache final : public BufferCacheApi {
   void setCapBytes(std::uint64_t bytes);
   int bytesPerSample() const { return cfg_.storage == Storage::I16 ? 2 : 4; }
   /** HALFMEM: the storage a decode with `opts` gets: int16 when the instrument asks for it (manifest
-   *  "storage":"int16"), else the cache's own (float32 desktop, int16 iPad). */
+   *  "storage":"int16") unless Config::forceF32, else the cache's own (float32 desktop, int16 iPad). */
   Storage storageFor(const DecodeOpts &opts) const;
   /** HALFMEM: stored bytes per sample of `url` as declared (declareSource / requestJob), else the cache's. */
   int bytesPerSampleOf(const std::string &url) const;

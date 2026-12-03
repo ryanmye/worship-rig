@@ -23,6 +23,18 @@ anything else warns once and plays float32.
   engine ignores it (tested, no change).
 - Details and every number: CONTRACT_CHANGES "## HALFMEM".
 
+- iPad: the sample cache was int16 already; pads were always float32 and now a pad of 20 MiB or more decoded is
+  int16 there too (halfmem-skeptic N7). `"storage":"float32"` means the cache's own storage (int16 on the iPad), never
+  a forced float32 (N5); only `rig_config.sample_storage = RIG_SAMPLES_F32` forces float32 everywhere (N2).
+
+## Skeptic round (native/docs/reviews/halfmem-skeptic.md: MERGE AFTER FIXES)
+
+- S1 fixed: `reloadManifests` → `refreshPinJobs()` gives the remembered pinned jobs the new entries' opts (storage,
+  and `maxSec` for a long-cap job, whose pin moves to the new key). The reviewer's proof test is the fix test, plus a
+  `maxSec` case; both failed with the fix disabled.
+- N2 fixed (`Config::forceF32` from `RIG_SAMPLES_F32`), N3 reduced (decoded channels freed early), N4 sizes in MiB,
+  N5 / N6 / N7 documented (CONTRACT_CHANGES, docs/garageband-import.md, validate-pack.mjs). N1 known.
+
 ## Also changed
 
 - `native/devhost/src/devhost.cpp`: `#include <unistd.h>` for `::getpid` (the devhost tree did not build with the

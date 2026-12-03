@@ -50,12 +50,14 @@ std::shared_ptr<const AudioBuf> decodePadFile(const std::string &path, double sr
   samples::DecodeResult r = samples::decodeFile(path, host);
   if (!r.ok() || r.pcm.frames() == 0) return nullptr;
   auto buf = std::make_shared<AudioBuf>();
-  for (int c = 0; c < std::min(2, r.pcm.channels); ++c)
+  for (int c = 0; c < std::min(2, r.pcm.channels); ++c) {
     samples::resampleChannel(r.pcm.ch[c], r.pcm.sampleRate, sr, buf->data[c]);
+    std::vector<float>().swap(r.pcm.ch[c]);  // halfmem-skeptic N3: the decoded copy goes before the next one is made
+  }
   const std::uint64_t f32Bytes =
       static_cast<std::uint64_t>(buf->data[0].size()) * (buf->data[1].empty() ? 1u : 2u) * sizeof(float);
   if (int16MinBytes && f32Bytes >= int16MinBytes)
-    buf->sealInt16(sr);  // HALFMEM: a large pad (a converted 120 s stereo drone is 46 MB float32) at half the memory
+    buf->sealInt16(sr);  // HALFMEM: a large pad (120 s stereo at 48 kHz: 43.9 MiB float32) at half the memory
   else
     buf->seal(sr);
   return buf;

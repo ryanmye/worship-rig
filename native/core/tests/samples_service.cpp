@@ -43,9 +43,11 @@ struct Env {
   std::unique_ptr<rig::Model> model;
   CacheServiceImpl *svc = nullptr;
   explicit Env(const std::string &app = RIG_REPO_DIR "/app", const std::string &user = {}, double sr = 44100,
-               rig_mode mode = RIG_MODE_OFFLINE, std::uint32_t cacheMb = 0) {
+               rig_mode mode = RIG_MODE_OFFLINE, std::uint32_t cacheMb = 0,
+               rig_sample_storage storage = RIG_SAMPLES_DEFAULT) {
     rig::ensureModulesRegistered();
     rig_config_init(&cfg);
+    cfg.sample_storage = storage;  // halfmem-skeptic N2
     cfg.cache_mb = cacheMb;  // review F2 stress: a small cap so the hard cap refuses decodes
     cfg.mode = mode;  // Lane F2: realtime = decodes on the pool, integrated by svc->pump() (the control loop's)
     cfg.sample_rate = sr;
@@ -267,6 +269,97 @@ TEST_SUITE("samples_service") {
     CHECK(b->i16[0] != nullptr);
     CHECK(b->bytes == b->frames * 2);
     CHECK(c.estimateBytes({url}).bytes == doctest::Approx(static_cast<double>(b->bytes)));
+    std::filesystem::remove_all(dir);
+  }
+
+  // halfmem-skeptic S1 (the reviewer's proof, kept as the fix test): pinJobs_ kept the DecodeOpts of the preload that
+  // pinned a sample. A rescan that turned "storage":"int16" on did not refresh them, so the next rewarm decoded the
+  // pinned sample float32 again (and its requestJob reset sources_ to float32 for the estimates).
+  TEST_CASE("HALFMEM review S1: a rewarm after a rescan to int16 decodes the pinned sample int16") {
+    const std::string dir = tmpDir("_halfmem_rewarm");
+    writeTone(dir + "/k_C4.wav", 261.6);
+    const std::string manifest = dir + "/manifest.json";
+    const std::string entry = R"("id":"k","layers":[{"files":{"C4":"k_C4.wav"}}])";
+    writeText(manifest, "[{" + entry + "}]");
+    Env e(RIG_REPO_DIR "/app", manifest);
+    auto &c = e.svc->cache();
+    yyjson_doc *P = parse(R"([{"slots":[{"instrument":{"type":"sampler","id":"user:k"}},null,null,null]}])");
+    e.svc->preload(yyjson_doc_get_root(P), "replace");  // pins user:k's sample; pinJobs_ = float32 opts
+    const std::string url = e.svc->registry().find("user:k")->layers[0].samples[0].url;
+    REQUIRE(c.has(url));
+    writeText(manifest, R"([{"storage":"int16",)" + entry + "}]");
+    REQUIRE(e.svc->reloadManifests());  // drops the unreferenced float32 buffer; the pin stays
+    CHECK_FALSE(c.has(url));
+    CHECK(c.estimateBytes({url}).bytes == doctest::Approx(0.875 * 1024 * 1024));  // declared int16
+    rig::PatchSpec ps;
+    std::string err;
+    REQUIRE(rig::parsePatch(yyjson_arr_get_first(yyjson_doc_get_root(P)), ps, &err));
+    e.svc->onCommit(ps, 0);  // rewarmPins: the pinned sample comes back
+    REQUIRE(c.has(url));
+    const rig::SampleBuffer *b = c.acquire(url);
+    REQUIRE(b);
+    MESSAGE("rewarmed buffer: " << std::string(b->i16[0] ? "int16" : "float32") << ", " << b->bytes << " bytes for "
+                                << b->frames << " frames");
+    CHECK(b->i16[0] != nullptr);                // the instrument now says int16
+    CHECK(b->bytes == b->frames * b->channels * 2);
+    c.release(b, 0);
+    CHECK(c.bytesPerSampleOf(url) == 2);        // sources_ still says int16 after the rewarm
+    yyjson_doc_free(P);
+    std::filesystem::remove_all(dir);
+  }
+
+  TEST_CASE("halfmem-skeptic S1: a rescan that changes maxSec re-keys the playing instrument's pinned long variant") {
+    const std::string dir = tmpDir("_halfmem_maxsec");
+    writeTone(dir + "/k_C4.wav", 261.6, 44100, 30 * 44100);  // 30 s: longer than every cap below
+    const std::string manifest = dir + "/manifest.json";
+    const std::string entry = R"("id":"k","layers":[{"files":{"C4":"k_C4.wav"}}])";
+    writeText(manifest, R"([{"maxSec":20,)" + entry + "}]");
+    Env e(RIG_REPO_DIR "/app", manifest);
+    auto &c = e.svc->cache();
+    auto &live = e.model->patchMut().slots[0];  // the playing song uses it: pinned at its long cap
+    live.present = true;
+    live.instType = "sampler";
+    live.instId = "user:k";
+    yyjson_doc *P = parse(R"([{"slots":[{"instrument":{"type":"sampler","id":"user:k"}},null,null,null]}])");
+    e.svc->preload(yyjson_doc_get_root(P), "replace");
+    const std::string url = e.svc->registry().find("user:k")->layers[0].samples[0].url;
+    REQUIRE(c.has(url + "#max=20"));
+    CHECK(c.pins().count(url + "#max=20"));
+    writeText(manifest, R"([{"maxSec":25,)" + entry + "}]");
+    REQUIRE(e.svc->reloadManifests());
+    CHECK_FALSE(c.has(url + "#max=20"));
+    rig::PatchSpec ps;
+    std::string err;
+    REQUIRE(rig::parsePatch(yyjson_arr_get_first(yyjson_doc_get_root(P)), ps, &err));
+    e.svc->onCommit(ps, 0);  // rewarmPins
+    CHECK_FALSE(c.has(url + "#max=20"));
+    REQUIRE(c.has(url + "#max=25"));
+    CHECK(c.pins().count(url + "#max=25"));
+    CHECK_FALSE(c.pins().count(url + "#max=20"));
+    const rig::SampleBuffer *b = c.peek(url + "#max=25");
+    REQUIRE(b);
+    MESSAGE("rewarmed after maxSec 20 -> 25: " << static_cast<double>(b->frames) / 44100 << " s");
+    CHECK(static_cast<double>(b->frames) / 44100 == doctest::Approx(25).epsilon(0.01));
+    yyjson_doc_free(P);
+    std::filesystem::remove_all(dir);
+  }
+
+  TEST_CASE("halfmem-skeptic N2: rig_config sample_storage F32 keeps a storage:int16 instrument float32") {
+    const std::string dir = tmpDir("_halfmem_f32");
+    writeTone(dir + "/k_C4.wav", 261.6);
+    const std::string manifest = dir + "/manifest.json";
+    writeText(manifest, R"([{"id":"k","storage":"int16","layers":[{"files":{"C4":"k_C4.wav"}}]}])");
+    for (const auto st : {RIG_SAMPLES_DEFAULT, RIG_SAMPLES_F32, RIG_SAMPLES_I16}) {
+      INFO("sample_storage " << static_cast<int>(st));
+      Env e(RIG_REPO_DIR "/app", manifest, 44100, RIG_MODE_OFFLINE, 0, st);
+      const auto *d = e.svc->registry().find("user:k");
+      REQUIRE(d);
+      const rig::SampleBuffer *b = nullptr;
+      e.svc->cache().requestJob({d->layers[0].samples[0].url, 60, d->decodeOpts}, 1, false,
+                                [&](const rig::SampleBuffer *x) { b = x; });
+      REQUIRE(b);
+      CHECK((b->i16[0] != nullptr) == (st != RIG_SAMPLES_F32));
+    }
     std::filesystem::remove_all(dir);
   }
 

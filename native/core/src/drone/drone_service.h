@@ -25,8 +25,11 @@ struct UnitSpec;
 
 namespace rig::drone {
 
-/** HALFMEM: a pad whose decoded float32 size is at least this is kept as int16 (half the memory). Above every test
- *  pad (20 s stereo at 44.1 kHz = 6.7 MB) and any 1.x-length pad; a converted 120 s stereo 48 kHz drone is 44 MB. */
+/** HALFMEM: a pad whose decoded float32 size is at least this (20 MiB) is kept as int16 (half the memory). Above
+ *  every test pad (20 s stereo: 6.7 MiB at 44.1 kHz, 7.3 MiB at 48 kHz); a converted 120 s stereo drone is 43.9 MiB
+ *  at 48 kHz. The decoded size depends on the engine rate, so a pad near the threshold (a 55-69 s stereo drone is
+ *  18.5-25.3 MiB) can be float32 at 44.1 kHz and int16 at 48 kHz, and change at a rate change (each AudioBuf says
+ *  what it holds; BufferSource reads either). */
 inline constexpr std::uint64_t kPadInt16MinBytes = 20ull * 1024 * 1024;
 /** Decode a pad to the engine rate `sr` (worker). Stored int16 when its float32 size >= `int16MinBytes` (0 = never).
  *  Exposed for tests. */

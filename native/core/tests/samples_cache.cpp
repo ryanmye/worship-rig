@@ -318,6 +318,25 @@ TEST_SUITE("samples_cache") {
     CHECK(ipad.load("/s/x.mp3")->bytes == 20 * kK);
   }
 
+  TEST_CASE("halfmem-skeptic N2: Config::forceF32 (RIG_SAMPLES_F32, Chromium parity) stores storage:int16 float32") {
+    Fake fake;
+    BufferCache::Config cfg;
+    cfg.capBytes = 1000 * kK;
+    cfg.engineRate = 44100;
+    cfg.forceF32 = true;
+    BufferCache c(cfg, [&fake](const LoadRequest &rq) { return fake(rq); }, nullptr);
+    fake.sizes["/s/a.mp3"] = 40 * kK;
+    DecodeOpts half;
+    half.storeInt16 = true;
+    const SampleBuffer *b = nullptr;
+    c.requestJob({"/s/a.mp3", 60, half}, 1, false, [&](const SampleBuffer *x) { b = x; });
+    REQUIRE(b);
+    CHECK(b->f32[0] != nullptr);
+    CHECK(b->bytes == 40 * kK);
+    CHECK(c.bytesPerSampleOf("/s/a.mp3") == 4);
+    CHECK(c.storageFor(half) == Storage::F32);
+  }
+
   TEST_CASE("HALFMEM: two heavy songs pass the desktop hard cap in float32 and fit with int16 (scaled 1 MB : 1 KiB)") {
     // CONVFIX's numbers: church grand 369 MB, Juno saw pad 186 MB decoded float32; desktop cap 700 / hard 1050 MB.
     // Song A = grand + pad (555), song B = a second grand + pad (555). During the switch A's buffers are referenced
