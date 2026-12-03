@@ -1,0 +1,329 @@
+# Lane PL3: the importer kind (Mac app)
+
+Branch `lane-pl3`, from v2-native cfe54bb4 (PL2 merge). Spec: PL1's `spec/api.md` §6, §8.1, §9.3, §11, §12 and
+`permissions.md` (`read`, `write`, `convert`, `quotaGB`), PLUGINS-PROPOSAL §3.3–3.6 and §4.5. Everything here is behind
+the developer switch: `RigHost.attachPlugins` makes a `RigPluginImports` only when `RigPlugins` exists, so with the
+switch off none of it exists, registers or loads.
+
+The mid-way security review is `native/docs/reviews/pl3-security-midway.md` (verdict CONTINUE AFTER FIXES). Every
+S- and N-item is fixed or ruled on below; each fix has a check that failed with the fix reverted ("Evidence").
+
+## Design as built
+
+### Grants (`RigPluginImports` grants section, `RigPluginStore.grants`, `RigGrantRules`)
+
+- One NSOpenPanel sheet per manifest `read` entry (`pluginGrantPick`): a folder, or a file of the listed `types`. The
+  answer is kept as a security-scoped, read-only bookmark in `RigPluginStore` state (`state[id].grants`, a list of
+  `{index, pick, label, types, bookmark, name}`).
+- A grant is bound to its `read` entry by index, and records that entry's `pick`, `label` and `types` as they were
+  when the user picked. An upgrade that changes any of them at that index, a reorder or a removal included, voids the
+  grant: `validGrants` drops it from the store the next time it is read, and the user picks again (coordinator's
+  ruling on PL4 review N3; this also closes review N1, where a widened `types` reused the old pick).
+- `pluginGrantRevoke` removes one (or all) and stops a running importer with reason `revoked`. From the moment the stop
+  starts, no `/~f/` request is served and every stream in flight stops (review N2).
+- When a run starts (`RigPlugins.grantsFor`, as the session is created), each grant is resolved and opened once as an
+  fd (`RigGrantRoot`: O_NOFOLLOW, O_DIRECTORY for folders), and welcome's `grants.read` gets an opaque random handle
+  and the picked item's name per grant (≤ 16). A bookmark that no longer resolves or opens is skipped, with a log line.
+
+### A run (`RigImportRun`)
+
+A run lasts from `grantsFor` to the runner's end (`stopped`, `failed`, `suspended`, `restarting`). It owns:
+
+- the grant roots;
+- `RigHandleTable` (random 22-character ids, at most 100,000);
+- `RigCursorTable` (at most 256, 600 s TTL, each bound to its handle);
+- the listings (at most 16 kept);
+- the staging folder `<plugins>/<id>/.import-staging/<token>/` (0700);
+- the budget (`RigRunBudget`);
+- a serial `io` queue: every fd is used and closed there.
+
+The end of a run kills its conversions, drops waiting streams, answers every host wait `stopped`, and deletes its
+staging. A grant root's fd is reached only through `RigGrantRoot.dupFd()`, under the lock `close()` takes, so a stream
+queue never dups a number the run has closed (review N13).
+
+### fs.list / fs.stat / fs.open (`RigImportFS`)
+
+- Every use re-opens the handle's path component by component from the root fd with `openat(O_NOFOLLOW)`, O_NONBLOCK
+  at the last component. A link or FIFO swapped in after a listing is refused, never followed or waited on.
+- A listing shows folders and the files the pick's `types` offer. Hidden items are never listed or opened: a leading
+  dot, or the Finder's UF_HIDDEN flag (`~/Library` when someone grants their home folder), on the way or at the end
+  (review N4).
+- A link is listed only when its target resolves inside the same grant and isn't hidden or reached through a hidden
+  folder. It is then listed under its own name with the target's own link-free path.
+- **Hard links are accepted.** A hard link inside the granted folder to a file outside it is read like any file there:
+  the user made it inside the folder they granted. Reviewer finding N4 (T2) and coordinator ruling.
+- Pages are capped at 1000 entries or 60 KiB of JSON. `next` is a cursor bound to its handle; another handle's, a
+  forged or an expired cursor answers `scope`.
+- `rewinddir` follows every `fdopendir`: dup'd fds share the directory offset, so without it a second listing of the
+  root came back empty (found by the self-test).
+
+### /~f/<h> streams (`RigPluginRunner`'s scheme seam → `RigPluginImports.handleFile`)
+
+- `fs.open` answers `rig-plugin://<id>/~f/<h>`. The scheme handler gives `/~f/` of the plugin's own host to
+  `handleFile` before PL2's request gate.
+- Limits come from `RigStreamGate`: 4 streams running and 4 waiting per plugin, 8 running in all, and 40 requests a
+  second (burst 80). Past those, the request is answered 503 and counted as rate-limited, like PL2's fetch flood.
+- Responses: a `Range` (`RigByteRange`) is clipped to 16 MiB with an honest `Content-Range`. No Range on a file over
+  16 MiB answers 413; anything but GET answers 405.
+- Reads are 1 MiB on a concurrent `streamIO` queue. A chunk goes to WebKit only while the task is live: WebKit's `stop`
+  reaches `stopFile` (PL2's stop is forwarded for tasks it doesn't know). Calling `didReceive` after a stop throws, as
+  the stopFile mutant showed.
+- Since review N2, `handleFile` and `going` also need the runner to be `.running`. A stopping plugin gets 404 and its
+  streams end.
+
+### out.* (staging) and out.commit
+
+- `out.begin {out, kind, slug}`, then `out.write {out, path, b64, append?}` and `out.mkdir`.
+- Staging paths are `relPath`s of at most 16 components (review S1). A path outside the item answers `scope`; a case or
+  file/folder clash (`RigCaseIndex`) answers `invalid`.
+- `out.write`'s base64 is decoded on `io`, not the main thread (review N5). The budget is checked on main with the exact
+  decoded size, computed from the length and the padding (`decodedCount`).
+- Writes open without O_TRUNC, check that the target is a plain file with one link, and only then `ftruncate`, so a
+  hard link out of staging is never emptied (review N3).
+- The budget (`RigRunBudget`) counts quotaGB, 2000 files a run (out.mkdir's folders included: review N6) and the
+  free-disk floor (25 GB). The floor holds from the first write: the free space is read in `grantsFor`, and an unknown
+  figure refuses growth (review N6). Past any of them the call answers `too-large` and the run aborts: the plugin is
+  sent `importer.cancel`, conversions are killed and staging is emptied. Items already installed stay (PL1 ruling).
+- `out.commit` runs as one block on `io`:
+  1. `raw/` goes, then the item is walked (lstat, never followed).
+  2. `RigCommitRules` makes the plan: the kind's allowlist (permissions.md `write`), the header sniff, and the samples
+     manifest. The manifest passes only the keys `normalizeManifest` and rig_hostkit read, each type-checked, and at
+     most 1 MiB (review N9).
+  3. Every planned audio file is opened by AudioToolbox through its fd, as its extension's type (review N10).
+  4. The collision rules apply: no name already in the destination in any case, and no slug another My Samples root
+     has.
+  5. The floor is checked on the destination's volume when the install copies there (review N6).
+  6. The planned files go into `<dest>/.rig-plugin-commit-<rand>/<slug>/`, renamed when the volume is the same and
+     copied otherwise, each 0644 with `com.apple.quarantine`.
+  7. rig_hostkit, the app's own scanner, reads that folder. A clash with an installed instrument id answers `failed`
+     (`exists`).
+  8. One `renameatx_np(RENAME_EXCL)` puts the folder in place, never over one.
+- Anything refused is quarantined: `<plugins>/<id>/.import-quarantine/<stamp>-<slug>-<rand>/` with `reason.json`
+  (PLUGINS-PROPOSAL §4.5). The newest 8 items within 256 MB are kept, and older ones are removed whole.
+- `removeTree` works at any depth without recursion and with two fds. It flattens: subfolders move up into the top
+  folder under fresh names with `renameatx_np(RENAME_EXCL)`, then go. It never follows a link (review S1: the old
+  depth-64 cap left deep trees on the disk).
+- Destinations: samples and patch packs go to My Samples' first root (`RigPaths.userSamplesHome`); pads go to
+  `~/Music/Worship Rig/Pads` (the self-test uses `<tmp>/Pads`).
+
+### convert (`afconvert` in a child)
+
+- `convert {src, dst, format, rate?}`. `src` is a file handle, or `"<out>:<path>"` in the same open item; `dst` is
+  `"<out>:<path>"` ending `.m4a` (aac) or `.wav`.
+- Each conversion counts toward the files cap when it is asked for (review S2). Then:
+  1. On `io`, the source is opened through the grant and AudioToolbox reads its channels, rate and length
+     (`RigAudioProbe.info`; the longest of the estimated duration and packets × frames per packet).
+  2. On main, the output's most bytes are reserved in the budget: `outputCap`, 16-bit PCM (or 192 kb/s per stereo pair
+     for AAC) × 1.25 + 1 MiB. Past the quota or the floor the conversion answers `too-large` before anything runs, and
+     the run aborts.
+  3. afconvert runs through `/bin/bash -c 'ulimit -c 0 && ulimit -t <2×timeout> && ulimit -f <cap> ...; exec
+     afconvert'` with a fixed script and positional arguments (`RigImportFS.spawnLimited`). A child that writes past
+     its reservation dies of SIGXFSZ, even when the app is gone. bash is used, not /bin/sh, because `ulimit -f` counts
+     1024-byte blocks there and 512 in zsh and dash, which /bin/sh can point at (measured).
+  4. A 100 ms size watch on the temp file kills past the reservation too.
+- The child gets the source as fd 3 (`/dev/fd/3`), /dev/null for stdio, nothing else inherited, and PATH alone in its
+  environment. It leads its own process group (POSIX_SPAWN_SETPGROUP).
+- Kills go to the group, on main, only while the pid is unreaped. The child is waited for with `waitid(WNOWAIT)` and
+  reaped on main, so a kill never reaches a reused pid (review N8).
+- Lifecycle:
+  - Every live child is listed with its start time in `<plugins>/.import-children.json`. The next launch kills those
+    still running, matched by pid and start time, so a reused pid is left alone (review N8).
+  - App quit kills every child.
+  - Committing, aborting or closing an item kills its conversions (review S2).
+- At most 2 conversions run and 16 wait per run, each for at most 120 s (`timeout`). `convert.cancel` cancels all.
+
+### Drivers for PL4 (rigShell methods)
+
+- `pluginImportScan` pages `importer.scan` through `RigScanTracker`: 100 per page, 40 pages, 2000 items, 600 s. A
+  repeated key, or `next` with no items, answers `invalid`.
+- `pluginImportRun` sends `importer.import` of the ticked keys, 500 per call, each call with a staging area `out` of
+  its own. When the call answers, the area and anything uncommitted in it are deleted.
+- `pluginImportCancel`, `pluginImportState`, `pluginGrantPick`, `pluginGrantList`, `pluginGrantRevoke`.
+- Progress keeps only `name`, `state`, `done` and `total` per scanned key. The session refuses unknown item fields and
+  counts past 2^40. Progress is not activity for the idle drop: a plugin that only reports progress is idle (review
+  S3).
+- After an import call with samples installed, Rig rescans My Samples once (`samples.handle("rescanUserSamples")`).
+  `out.commit` answers `rescanned: false`, which is the truth: the rescan is per import call, not per item (review
+  N11d).
+- Events through `RigPlugins.onEvent`: `importProgress {state, items}` and `imported {ok, imported, failed, installed,
+  error}`.
+- What a plugin installed is logged in `<plugins>/<id>/.imports.json` (≤ 5000 records).
+
+### Idle drop
+
+A running importer with no message for `RigPluginLimits.idleDrop` (600 s) is stopped (`idle`). A message here means
+a call or an answer, not progress. Runs with a conversion running are skipped. The check runs every 30 s.
+
+## Files
+
+| File | What |
+|---|---|
+| `native/apple/Sources/Shared/RigPluginImports.swift` | the kind: runs, grants, fs.*, out.*, commit, convert, streams, drivers |
+| `native/apple/Sources/Shared/RigPluginImportFS.swift` | pure file I/O: grant roots, link-free opens, list, write, removeTree, walk, stage/finish/abandon, spawnLimited, RigAudioProbe |
+| `native/apple/Sources/Shared/RigPluginImportPolicy.swift` | pure policy: limits, handles, cursors, pages, Range, stream gate, scan tracker, staging rules, budget, grant rules, commit rules, sniff |
+| `native/apple/Sources/Shared/RigSelfTestImports.swift` | the self-test rows below |
+| `native/apple/tests/plugins/import.swift` | unit tests and the scope-vector table (176 vectors) |
+| small additive hooks | `RigPlugins` (`runEvent`, `stopFile`), `RigPluginRunner` (/~f/ seam, `streamLimited`, stop forwarding, `chunkBytes = 0` for non-importers), `RigPluginPolicy` (big out.write messages, `validProgress`), `RigPluginStore` (grants), `RigHost` (attach), `RigSelfTestPlugins` (runs the rows), `channel.js` (bigChars bucket), `tools/plugins/swift-unit.sh` |
+
+## Self-test rows (`RigSelfTestImports`, after PL2's rows)
+
+All rows run inside the plugin rows' 75 s budget (PLCI). Measured on the rebased branch (check8, e1d75a9): the
+importer rows take 4.5 s together (import 0.44, scan 0.04, convert 0.16, idle 1.28, writes 2.55, streams 0.06), and
+all plugin rows take 27.4 s. The whole self-test takes 64.9 s.
+
+| Row | What it shows |
+|---|---|
+| plugins-import | A bookmark grant gives welcome one opaque handle. fs.list lists the WAVs, the sub-folder and the inside link, but not the hidden file, the .txt or the outside link. Scan, then import: a samples pack from Range fetches (two pieces, append) plus an afconvert AAC, and a pads item from two conversions. Both are installed 0644 with com.apple.quarantine, `raw/` is gone, and My Samples reads both instruments. 31 scope probes are refused with their codes, including (review N12) `/~f/` from another plugin's origin and from `rig://app`, a path where the handle goes, an iframe (blocked by CSP) and a top-frame navigation (refused by the delegate), with that handle never served. |
+| plugins-import-bad | Refused: a .sh in the item, a manifest naming `../`, text named .wav, an installed slug, and an installed instrument id. Each leaves no trace in Samples and no commit folder, the installed pack is unchanged, and each is quarantined with reason.json. |
+| plugins-import-scan | 21 pages of 100: too-large. 41 pages: too-large. A repeated key: invalid. `next` with no items: invalid. |
+| plugins-import-convert (S2) | A 10-minute source (mono 8 kHz, 4.8 MB) is converted to AAC and its item is aborted 150 ms in: the conversion answers `cancelled` in 1 ms. Its WAV conversion (57 MB, past the plugin's 0.05 GB quota) is refused `too-large` before any child runs, and the run aborts. |
+| plugins-import-idle (S3, N2) | A plugin that only sends progress every 150 ms is stopped as idle (idleDrop 0.6 s for the row). A `/~f/` fetch it makes after `stop` gets 404. |
+| plugins-import-writes (N5) | 1 MiB out.write chunks at the channel's byte rate for 2.4 s: 13 MiB at 5.2 MiB/s, with the main thread's CPU time 2.1% of the span (`thread_info` on main; WebKit's own work on main included). |
+| plugins-import-streams | A 16 MiB clip of a 17 MiB file (206, honest Content-Range); no Range: 413. 8 fetches aborted 5 ms in reach the gate. 150 at once: peak 4 running per plugin, 100 answered 503, the plugin suspended. Nothing is read on the main thread, every stream finishes, and the largest main-thread gap is 13 ms. |
+| (after) | The plugin stopped and its staging folder is gone. |
+
+## Evidence
+
+### Before the review (pre-midpoint, commits bcb36ddb, c4734cec)
+
+| What | Found by | Without it |
+|---|---|---|
+| `rewinddir` after `fdopendir` | plugins-import (first run), then a unit test | the root's second listing was empty |
+| `stopFile` forwarded from PL2's scheme `stop` | app mutant | the app crashed: "This task has already been stopped" (`didReceive` after a stop) |
+| the installed-instrument-id check (`knownIds`) | app mutant | plugins-import-bad: `clash` installed |
+| 24 Swift policy mutants | `pl3-mutate.py`, unit tests | all killed (6 survived the first run; the tests that kill them were added in c4734cec) |
+| 3 channel.js mutants (the bigChars bucket) | node tests | all killed |
+
+### The review's fixes, each reverted (unit tests: `swift-unit.sh`; app: check.sh self-test)
+
+| Fix | Reverted to | What failed |
+|---|---|---|
+| S1 depth cap | `validPath` without the 16-component cap | unit: "S1: a 17-component staging path: valid" (and convert dst) |
+| S1 removeTree | the old recursive version with depth < 64 | unit: "S1: a 301-deep tree is removed: left on the disk" |
+| S2 reservation | no budget check of the predicted size | self-test plugins-import-convert: "huge ok", 0 refused by size, 1 conversion finished, the run did not abort |
+| S2 item kill | out.abort without `cancelConverts(of:)` | self-test: "cancelled" after 858 ms (the encode ran to its end) |
+| S2 RLIMIT_FSIZE | the `ulimit -f` step removed | unit: dd wrote 204800 bytes, exit 0 (want SIGXFSZ at 10 KiB) |
+| S2 output cap | WAV cap 1 byte per sample | unit: "20 min of stereo WAV is bounded" |
+| S3 progress fields | `validProgress` without the field allowlist | unit: "a progress item with an unknown field: accepted" |
+| S3 progress bound | counts unbounded | unit: "a progress count past 2^40: accepted" |
+| S3 idle | progress `touch`es the run again | self-test plugins-import-idle: "progress alone kept the run alive" |
+| N2 | `handleFile` and `going` without `.running` | self-test plugins-import-idle: "stopfetch 206 (want 404)" |
+| N3 | O_TRUNC before the link check | unit: "N3: out.write (replace) through a hard link: truncated" |
+| N4 UF_HIDDEN | listed | unit: "only the visible file is listed: [Library, a.wav, flagged.wav]" |
+| N4 open | no UF_HIDDEN check on the way | unit: a link into a UF_HIDDEN folder listed |
+| N4 dot names | `openChain` allows them in a grant | unit: "open a file in a dot folder: opened" |
+| N4 inside() | dot components allowed | unit: "inside() through a dot component: [.hid, secret.wav]" (first run: survived, because the vector used a path that doesn't exist; fixed to use the real tree) |
+| N5 decodedCount | padding ignored | unit: "decodedCount of 1 bytes" |
+| N6 unknown free | allowed | unit: "a write before the free space is known: allowed" |
+| N6 out.mkdir | not counted | unit: "out.mkdir past the files cap: allowed" |
+| N6 destination | no floor on another volume (and unknown free allowed) | unit: both destinationRoom vectors allowed |
+| N8 process group | no POSIX_SPAWN_SETPGROUP | unit: "the child leads its own process group" |
+| N8 leftovers | pid matched without start time | unit: the other process (a reused pid) killed too (killed 2) |
+| N9 | any instrument key / any layer key / top-level junk / values unchecked / unused notes unchecked | unit: each of the 12 N9 vectors planned |
+| N10 | the header sniff alone (and no packet check) | unit: "ID3 and shell text named .mp3: opened"; "a WAV header with no data chunk: opened" |
+| N11a | a path for a handle is `invalid` again | self-test plugins-import: "probe statPath: invalid (want scope)" |
+| N13 | `dupFd` dups a closed number | unit: "a closed root's fd: dup'd" (the number is reused by the next open) |
+| grants bound to read[i] | only the pick compared / not bound to the index | unit: types widened, label changed, reorder: kept |
+
+All 52 unit mutants and reverts (`pl3-revert.py`: the 24 earlier ones and 28 for this round) are killed, and the tree
+is restored byte for byte after each. The app reverts ran in two builds (S2 ×2, S3, N11a together, each failing its
+own line; N2 alone).
+
+### N5: the main-thread cost, measured
+
+- Unit benchmark (`-O`, this M4, Swift side only): `RigPluginSession.receive` of a 1 MiB out.write message takes
+  1.78 ms (JSON parse and checks). `decodedCount` takes 0 ms. The decode (4.4 ms) now runs on io.
+- At 8 MiB/s of characters that is about 1.1% of the main thread; at the old 32 MiB/s it was 4.3%. The reviewer's
+  16.4 ms per message included the decode and was not reproduced here.
+- Self-test end to end (WebKit's main-thread work included): 2.1% of the main thread at 5.2 MiB/s decoded, which is the
+  channel's limit for 1 MiB chunks.
+
+### Grants and upgrades
+
+Unit only: `RigGrantRules` vectors (types widened, label changed, pick changed, reordered, removed, a grant recording
+only its pick). The app's `validGrants` (drop from the store) has no end-to-end row.
+
+## Gates
+
+On lane-pl3 e1d75a9b, rebased onto v2-native 81cc971c:
+
+| Gate | Result |
+|---|---|
+| `tools/mac/check.sh --rev lane-pl3 --stage apple-mac,selftest --jobs 3` | apple-mac PASS (1 warning: `RigApp.swift:423`, not this lane's file, on v2-native as it is), selftest PASS: 74 checks, every required one passed, 64.9 s |
+| `tools/plugins/swift-unit.sh` | exit 0: ok 999, 176 of 176 scope vectors refused |
+| `node --test test/unit/plugins/*.test.mjs` | 42 pass, 0 fail |
+| fixtures | `git status` clean apart from LANE.md (committed with this); the self-test writes only under its temporary root |
+| `SETTINGS_MODES=mac node test/phase2/settings/run.mjs` | not run: this lane touches neither settings nor main.js |
+
+## Seams
+
+### PL4 (Settings › Plugins)
+
+- rigShell: `pluginGrantPick {id, index}` → `{ok, picked | cancelled | error}`; `pluginGrantList {id}` →
+  `{grants: [{index, pick, label, types, picked}]}`; `pluginGrantRevoke {id, index?}`; `pluginImportScan {id}` →
+  `{ok, items, pages}` or `{ok: false, code, error}`; `pluginImportRun {id, keys}` → `{ok, imported, failed,
+  installed, error}`; `pluginImportCancel {id}`; `pluginImportState {id}` → `{state, items, installed, bytes, files,
+  aborted}`.
+- Events (`RigPlugins.onEvent`): `importProgress`, `imported`.
+- Grants are bound to `read[i]` by index and voided by any change there (pick, label, types, a reorder). PL4's upgrade
+  sheet re-prompts on any positional change. After an upgrade `pluginGrantList` shows `picked: null` for a voided pick.
+- `.imports.json` per plugin: the ledger for "installed by".
+
+### PL5 / later
+
+- Updating or removing what a plugin installed: the ledger has slug, kind, bytes and time. Nothing removes installs
+  yet.
+- Leftovers are cleaned only with the switch on (review N7, accepted): staging, crashed commit folders
+  (`.rig-plugin-commit-*`, which no scanner lists since every scanner skips dot names) and conversion children. A
+  conversion child left by a crash also stops by its own CPU limit and RLIMIT_FSIZE.
+
+## Unverified (said plainly)
+
+- The NSOpenPanel path (`pluginGrantPick`) was never clicked. The self-test grants through `grant(url:)`, the same code
+  after the panel.
+- A cross-volume install (copy instead of rename, and the destination floor) runs on no test: this Mac has one volume.
+  `destinationRoom` is unit-tested; its call in `commit` is not.
+- The 8-streams-across-plugins cap is unit-tested only (`RigStreamGate`); the self-test has one plugin.
+- The idle drop at its real 600 s is not run; the self-test runs it at 0.6 s.
+- Revoke end to end (with a running import) is not run. The stopping path is the same as the idle row's stop.
+- convert's timeout and `convert.cancel` with a real child are not run end to end; item abort is.
+- The launch cleanup of conversion children is unit-tested (`killLeftoverChildren` with `sleep`), not after a real
+  crash.
+- Grant roots are opened on the main thread in `grantsFor` (one open per grant). A grant on a hung network volume would
+  block it.
+- The self-test streams 64 KiB chunks, not the app's 1 MiB: at 1 MiB an aborted fetch is already fully handed over.
+- AudioToolbox parses plugin-written files in the app's process (commit and convert sources). A crash there would take
+  the app down. A child process per file was the alternative; this was chosen for simplicity, and the files are only
+  imported while the developer switch is on.
+- An MP3 frame header followed by other bytes still opens as MP3: AudioToolbox found 2 packets in `0xFF 0xFB` + HTML.
+  MP3 has no container to check. Such a file is inert: 0644, quarantined, and decoded only by WebAudio.
+- Ogg, Opus and WebM keep the header sniff alone: AudioToolbox does not read them.
+- WebKit's own cost of a big message on the main thread is in the self-test's end-to-end figure only; the unit
+  benchmark covers the Swift side (1.8 ms per 1 MiB chunk, `-O`).
+
+## Spec questions for PL1
+
+- **Path where a handle goes** (review N11a; ruling: follow §11 exactly): `scope`, as §11.1 says ("a handle or path
+  outside what was granted or staged"). A non-string `h` stays `invalid`.
+- **Quota abort** (N11b; ruling): items committed before the abort stay installed. PL1 will change §9.3's "nothing is
+  installed".
+- **A refused commit is quarantined** (N11c; ruling, proposal §4.5), not deleted as permissions.md says.
+- **`rescanned`** (N11d; ruling: return the truth): `false`. The rescan runs once per `importer.import` call. The
+  example in §3.5 shows `true`.
+- **Unknown progress item fields** are refused (`invalid`). The schema's `progressItem` doesn't say
+  `additionalProperties: false`; should it? Counts are capped at 2^40.
+- **The samples manifest** accepts only the keys the engine reads (listed in `RigCommitRules.instrumentKeys` /
+  `layerKeys`) and only `instruments` at the top, at most 1 MiB. permissions.md could list them.
+- **Staging depth**: at most 16 components. Not in §4.3.
+- **Hidden files** (dot names and UF_HIDDEN) are never listed or opened inside a grant, and **hard links** inside a
+  grant are accepted. Neither is in permissions.md `read`.
+- **`types` filter**: a folder grant lists only the pick's `types` (plus folders); a file grant is the file.
+- **Collisions**: never replace. A slug taken in the destination (any case) or in another My Samples root, or an
+  installed instrument id, answers `failed` with a message starting `exists`.
+- **`out` ids** are per `importer.import` call; another call's `out` answers `scope`.
+- **Streams**: 4 running + 4 waiting per plugin, 8 in all, 503 past them (counted as rate-limited), 16 MiB per
+  response (413 without a Range on a larger file).
+- **Pads destination**: `~/Music/Worship Rig/Pads`, not the user's chosen pad folder (D60 Q2).
+- **A scan with no grants** is refused before the plugin is asked ("nothing picked").
+- **Grants and upgrades**: bound to `read[i]` by index and voided by any change there (the coordinator's ruling). The
+  spec could say so.
