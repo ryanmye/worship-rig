@@ -552,6 +552,8 @@ final class RigSelfTestPlugins {
                 if !alive.contains(RigPluginRunner.pageURL(Self.escapeId).absoluteString) {
                     bad.append("after the navigations: \(alive.isEmpty ? "no answer" : alive)")
                 }
+                // ~10 pings by now (every 0.3 s): fired timers are dropped, so only the next ping and hello's are left
+                if (r?.pendingTimers ?? 0) > 4 { bad.append("\(r?.pendingTimers ?? 0) timers pending in the host") }
                 if r?.state != .running || r?.starts != 1 || r?.readies != 1 {
                     bad.append("state \(r?.state.rawValue ?? "none") (\(r?.reason ?? "")), \(r?.starts ?? 0) starts")
                 }

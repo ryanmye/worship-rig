@@ -56,7 +56,12 @@ final class RigPluginRunner: NSObject {
     /// Bumped for every view: a callback for an older one is ignored.
     private var gen = 0
     private(set) var pid: pid_t = 0
-    private var timers: [DispatchWorkItem] = []
+    /// The pending timers of this run, each removed when it fires (the 5 s ping alone would otherwise add 17 000 a
+    /// day to a plugin that runs all day).
+    private var timers: [Int: DispatchWorkItem] = [:]
+    private var timerSeq = 0
+    /// How many timers are pending (the self-test checks that a running plugin's don't pile up).
+    var pendingTimers: Int { timers.count }
     private var stopWaiters: [() -> Void] = []
     private var actSeq = 0
     private var acts: [Int: DispatchWorkItem] = [:]
@@ -91,11 +96,15 @@ final class RigPluginRunner: NSObject {
     }
 
     private func after(_ s: TimeInterval, _ g: Int, _ f: @escaping () -> Void) {
+        timerSeq += 1
+        let k = timerSeq
         let t = DispatchWorkItem { [weak self] in
-            guard let self, self.gen == g else { return }
+            guard let self else { return }
+            self.timers[k] = nil
+            guard self.gen == g else { return }
             f()
         }
-        timers.append(t)
+        timers[k] = t
         DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: t)
     }
 
@@ -193,7 +202,7 @@ final class RigPluginRunner: NSObject {
                 return
             case .ready:
                 readies += 1
-                timers.forEach { $0.cancel() }
+                timers.values.forEach { $0.cancel() }
                 timers.removeAll()
                 state = .running
                 event("ready", ["pid": Int(pid)])
@@ -342,7 +351,7 @@ final class RigPluginRunner: NSObject {
     /// switch going off and a revocation all come here. `done` once stopped.
     func stop(reason why: String, done: (() -> Void)? = nil) {
         if let done { stopWaiters.append(done) }
-        timers.forEach { $0.cancel() }
+        timers.values.forEach { $0.cancel() }
         timers.removeAll()
         guard view != nil else {
             if state != .suspended && state != .failed { state = .stopped }
@@ -360,7 +369,7 @@ final class RigPluginRunner: NSObject {
 
     /// Now, without the grace (app quit).
     func stopNow() {
-        timers.forEach { $0.cancel() }
+        timers.values.forEach { $0.cancel() }
         timers.removeAll()
         if view != nil { teardown(kill: true, killNow: true) }
         if state != .suspended { state = .stopped }
@@ -419,7 +428,7 @@ final class RigPluginRunner: NSObject {
 
     /// Release the view and its handlers; then make sure its process is gone (RigPlugins.reap).
     private func teardown(kill: Bool, killNow: Bool = false, settle: Bool = true) {
-        timers.forEach { $0.cancel() }
+        timers.values.forEach { $0.cancel() }
         timers.removeAll()
         for (_, t) in acts { t.cancel() }
         acts.removeAll()
