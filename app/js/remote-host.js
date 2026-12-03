@@ -35,10 +35,18 @@ export const EDITED_TOAST_MS = 30000;
 export const RET_MAX_CHARS = 65536;
 /**
  * MENU900: the snapshot's instrument list (`inst`) has its own cap. It went through RET_MAX_CHARS, so a Mac with more
- * than ~85 My Samples instruments sent the phones none. 2 M characters is ~4800 native `user:` entries (~430 each)
- * and half of the native server's snapshotMax (4 MB); past it, the entries that fit.
+ * than ~85 My Samples instruments sent the phones none. 2 M is ~4800 native `user:` entries (~430 bytes each); the
+ * list also gets only what the rest of the snapshot leaves of SNAPSHOT_MAX_BYTES (menu900-skeptic N1). Past either,
+ * the entries that fit, in the engine's order.
  */
 export const INST_MAX_CHARS = 2 * 1024 * 1024;
+/**
+ * menu900-skeptic N1: the native server's `snapshotMax` (remote_v2.h, UTF-8 bytes of the published frame); a bigger
+ * snapshot is refused and the phones never load. The library alone may be LIBRARY_RESTORE_MAX_CHARS (2.5 M) with its
+ * histories, so `inst` is sized from what the frame without it leaves, less SNAPSHOT_SLACK_BYTES.
+ */
+export const SNAPSHOT_MAX_BYTES = 4 * 1024 * 1024;
+const SNAPSHOT_SLACK_BYTES = 4096;
 /** round 2 S2-3: `get baseline` may carry a whole song (a 64 K-character chart, notes, the patch). */
 export const BASELINE_MAX_CHARS = 400000;
 /**
@@ -248,38 +256,39 @@ const PATH_START = String.raw`(?:file:/+)?(?:~/|/(?:users|volumes|home|private|v
   + String.raw`network|opt|mnt|media|srv)/|[a-z]:\\|\\\\[^\\\s]+\\|%2f(?:users|volumes|home)%2f)`;
 const PATH_RE = new RegExp(String.raw`(^|[\s("'=:\[])${PATH_START}[^"')\]\n;]*?(?=[)"'\]\n;]| \(|[.,:] |\.$|$)`, 'gi');
 /**
- * busv2-review B1: library-like data from the Mac (the snapshot's instrument list, a `get bankSong` preview) with
- * path-like text cut out, as a last line. A helper's or action's return goes through shapeReturn instead (round 2
- * N2-2: fixed shapes, no free text). Applied after jsonRet, so it only meets JSON.
- */
-/**
- * MENU900: the instrument list for a snapshot, as plain JSON: whole when it fits INST_MAX_CHARS, else the entries
- * that fit, in the engine's order (built-ins first). A non-array or unserializable entry is left out.
+ * MENU900: the instrument list for a snapshot, as plain JSON, path-scrubbed: the entries that fit `budget` UTF-8
+ * bytes (all of them, usually), in the engine's order (built-ins first). An unserializable entry is left out.
  * @param {*} list engine.listInstruments()
+ * @param {number} budget bytes the list's JSON may take
  * @returns {object[]}
  */
-function instList(list) {
+function instList(list, budget) {
   if (!Array.isArray(list)) return [];
-  const whole = jsonRet(list, INST_MAX_CHARS);
-  if (whole) return whole;
   const out = [];
   let n = 2; // []
   for (const e of list) {
-    const s = (() => {
-      try {
-        return JSON.stringify(e);
-      } catch {
-        return undefined;
-      }
-    })();
+    let v;
+    let s;
+    try {
+      v = scrubPaths(JSON.parse(JSON.stringify(e)));
+      s = JSON.stringify(v);
+    } catch {
+      continue;
+    }
     if (s === undefined) continue;
-    if (n + s.length + 1 > INST_MAX_CHARS) break;
-    n += s.length + 1;
-    out.push(JSON.parse(s));
+    const b = utf8Bytes(s) + (out.length ? 1 : 0);
+    if (n + b > budget) break;
+    n += b;
+    out.push(v);
   }
   return out;
 }
 
+/**
+ * busv2-review B1: library-like data from the Mac (the snapshot's instrument list, a `get bankSong` preview) with
+ * path-like text cut out, as a last line. A helper's or action's return goes through shapeReturn instead (round 2
+ * N2-2: fixed shapes, no free text). Applied after jsonRet, so it only meets JSON.
+ */
 function scrubPaths(v) {
   if (typeof v === 'string') return v.replace(PATH_RE, '$1…');
   if (Array.isArray(v)) return v.map(scrubPaths);
@@ -729,13 +738,17 @@ export function createRemoteHost(o) {
     store.flush?.();
     flushPatches();
     const list = engine && typeof engine.listInstruments === 'function' ? safe(() => engine.listInstruments(), []) : [];
-    const inst = instList(list); // MENU900: its own cap (jsonRet's 64 K one emptied it past ~85 My Samples)
     const c = ctlState();
     lastCtl = c;
+    const snap = { t: 'snap', seq, epoch, lib: mirrorState(store.get()), inst: [] };
+    const out = { ...snap, ctl: { t: 'ctl', seq, epoch, ...c } };
+    // MENU900: `inst` has its own cap (jsonRet's 64 K one emptied it past ~85 My Samples), and gets only what the
+    // rest of the frame leaves of SNAPSHOT_MAX_BYTES (menu900-skeptic N1: a refused snapshot never loads the phones)
+    const left = SNAPSHOT_MAX_BYTES - SNAPSHOT_SLACK_BYTES - utf8Bytes(feedFrame(out));
     // busv2-review B1: an instrument list entry has no path field today; scrubbed anyway (My Samples are Mac files)
     // instruments are the Mac's list (library-like data), path-scrubbed as a last line; returns use shapeReturn
-    const snap = { t: 'snap', seq, epoch, lib: mirrorState(store.get()), inst: scrubPaths(inst || []) };
-    return { ...snap, ctl: { t: 'ctl', seq, epoch, ...c } };
+    out.inst = instList(list, Math.min(INST_MAX_CHARS, left));
+    return out;
   }
 
   // ---- main-thread budget (round 2 N2-7): token buckets of milliseconds, per device and for all devices together

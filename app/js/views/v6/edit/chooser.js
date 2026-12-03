@@ -347,7 +347,9 @@ export function openChooser(o) {
       e.preventDefault();
       tiles.querySelector('.v6e-ch-tile')?.click();
     }
-    e.stopPropagation(); // typed letters never reach the computer keyboard / song navigation
+    // typed letters never reach the computer keyboard / song navigation; menu900-skeptic S2: ⌘ / Ctrl shortcuts
+    // do (⌘. panics, ⌘E, ⌘R: the Chrome version hears them on document)
+    if (!e.metaKey && !e.ctrlKey) e.stopPropagation();
   });
   cancel.addEventListener('click', () => close('cancel'));
   use.addEventListener('click', doUse);
@@ -443,7 +445,6 @@ export function openChooser(o) {
   return {
     el: back,
     close,
-    /** The instrument list changed (the engine started, a My Samples rescan). */
     /** MENU900: empty the search box (the first Esc). @returns {boolean} it had text */
     clearSearch: () => {
       if (!open || !query) return false;
@@ -453,6 +454,7 @@ export function openChooser(o) {
       search.focus();
       return true;
     },
+    /** The instrument list changed (the engine started, a My Samples rescan). */
     refresh: () => {
       if (!open) return;
       model = null;

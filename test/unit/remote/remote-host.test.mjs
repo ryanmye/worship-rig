@@ -7,6 +7,7 @@ import { createStore, memoryStorage, DEVICE_LOCAL_SETTINGS } from '../../../app/
 import {
   createRemoteHost, mirrorState, PATCH_MIN_MS, METER_MS, EDITED_TOAST_MS, BUDGET, feedFrame, LAG_TICK_MS, LAG_MAX_MS,
   SERIAL_MIN_MS, LAG_CONTROL_MS, SERIAL_CMDS, LIVE_FLAG, METER_SLACK_MS, RET_MAX_CHARS, INST_MAX_CHARS,
+  SNAPSHOT_MAX_BYTES,
 } from '../../../app/js/remote-host.js';
 import { ACTIONS, PAGE_COMMANDS } from '../../../app/js/shared/remote-ops.js';
 import { decodeMeters } from '../../../app/js/shared/meter-feed.js';
@@ -370,6 +371,30 @@ test('snapshot inst: 900 My Samples instruments all reach the remote; past INST_
     assert.ok(s.inst.length > 0 && s.inst.length < list.length, `${s.inst.length} of ${list.length}`);
     assert.ok(JSON.stringify(s.inst).length <= INST_MAX_CHARS);
     assert.deepEqual(s.inst[0], list[0]);
+  });
+
+test('snapshot inst (menu900-skeptic N1): sized from what the library leaves of snapshotMax, so the frame always fits',
+  async () => {
+    const entry = (k) => ({ ref: { type: 'sampler', id: `user:sk-${k}` }, name: `Klang ${k} (Sunday Keys) ü`,
+      group: 'Sunday Keys / Pads', hidden: false, layers: 3, range: [21, 108], samples: 66 });
+    const list = Array.from({ length: 2000 }, (_, k) => entry(k));
+    const { host, out, control, store } = setup({ engine: { listInstruments: () => list } });
+    const get = store.get.bind(store);
+    const frame = async (big) => {
+      // a library this many UTF-8 bytes bigger (2-byte characters: the byte count, not the character count, binds)
+      store.get = () => ({ ...get(), bigText: 'é'.repeat(Math.round(big / 2)) });
+      await host.receive(control, { t: 'get', id: `g${big}`, what: 'snapshot' });
+      return out.filter((m) => m.t === 'snap').at(-1);
+    };
+    const bytes = (v) => Buffer.byteLength(JSON.stringify(v));
+    let s = await frame(0);
+    assert.equal(s.inst.length, 2000, 'a small library: every instrument');
+    s = await frame(3.9e6);
+    assert.ok(bytes(s) <= SNAPSHOT_MAX_BYTES, `${bytes(s)} bytes`);
+    assert.ok(s.inst.length > 0 && s.inst.length < 2000, `${s.inst.length} instruments`);
+    assert.deepEqual(s.inst[0], list[0], 'a prefix in the engine\'s order');
+    s = await frame(SNAPSHOT_MAX_BYTES - 1000);
+    assert.deepEqual(s.inst, [], 'nothing left: no instruments (the library is the server\'s to refuse)');
   });
 
 test('get packs / bankSong: trusted only (busv2-review B1 / Q2), answered from an allowlist; unknown is invalid',

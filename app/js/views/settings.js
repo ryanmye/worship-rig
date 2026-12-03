@@ -1712,9 +1712,9 @@ export function mountSettings(el, ctx) {
           : h('ol.st-howto-steps', {},
             h('li', {}, 'On the Mac, open Terminal in the Worship Rig folder and run ', h('code', { text: 'node tools/import-garageband.mjs --list' }), ' to see what GarageBand has installed.'),
             h('li', {}, 'Import one, e.g. ', h('code', { text: 'node tools/import-garageband.mjs --import "Steinway"' }), '. It is copied into the My Samples folder.'),
-            // MENU900: two or more "(GarageBand)" names make a library of their own in the pickers
+            // MENU900: two or more "(GarageBand)" / "(Logic)" names make a library of their own in the pickers
             h('li', { text: 'Press Rescan (or restart Worship Rig). It shows up in the instrument picker under '
-              + '“My Samples”, or under “GarageBand” once there are two or more.' }),
+              + '“My Samples”, or under “GarageBand” (“Logic”) once there are two or more.' }),
           ),
         h('p.st-hint', { text: 'For your own playing only — Apple’s sounds must not be shared or copied to other people.' }),
         docLink,

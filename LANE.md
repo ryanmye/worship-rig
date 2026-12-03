@@ -70,7 +70,9 @@ measured, no memory growth, on the Mac, iPad and phone widths and the phone remo
   "900 converted packs…", `test/unit/server/packs-cap.test.mjs` and the parity corpora cover the same), and kept
   2000: at ~31 KB core RSS and ~0.44 KB of remote `inst` per pack, 2000 packs are ~70 MB and ~0.9 MB (under
   `INST_MAX_CHARS` 2 M and the 4 MB `snapshotMax`), 5000 would be ~165 MB and ~2.2 MB (past `INST_MAX_CHARS`).
-- **Remote snapshot:** `inst` has its own cap `INST_MAX_CHARS` (2 M characters); past it, the entries that fit.
+- **Remote snapshot:** `inst` has its own cap `INST_MAX_CHARS` (2 M), and (skeptic N1) only what the rest of the
+  frame leaves of the native `snapshotMax` (`SNAPSHOT_MAX_BYTES` 4 MB, UTF-8 bytes, less 4 KB); past either, the
+  entries that fit, in the engine's order, so the snapshot is never refused and the phones always load.
 - **`app/js/views/components/instrument-catalog.js` (new, pure):** where a user instrument sits (library from the
   group's "Library / Category" or a shared "(Library)" name suffix, else My Samples; category from the group),
   ordering, search index and ranking, Recent (localStorage).
@@ -85,6 +87,18 @@ measured, no memory growth, on the Mac, iPad and phone widths and the phone remo
 - **Settings › My Samples** names the libraries ("900 sample instruments in the instrument picker under “Sunday
   Keys” and “My Samples”"), the GarageBand import's finish line too (separate commit).
 - **rig-devhost builds again on this SDK** (`<unistd.h>` for `::getpid`, devhost.cpp; separate commit).
+- **Skeptic round (native/docs/reviews/menu900-skeptic.md, MERGE AFTER FIXES), fixed in its own commit:**
+  - S1: with a missing current instrument, the search's ↓ / Enter go to the results (`.ev2-slot-mresults`), not the
+    "(not available)" row above them; that row is never Recent.
+  - S2: the search boxes (Edit menu and the v6 chooser) stop key propagation only without ⌘ / Ctrl, so ⌘. panics
+    (and ⌘E, ⌘R work) in the Chrome version.
+  - S3: Enter in an empty search box picks nothing; it focuses the current row.
+  - N1 above; N2 (part): only a known importer suffix (Sunday Keys, GarageBand, Logic; two or more) or one a group
+    names makes a library, and a category equal to its library is none ("GarageBand › GarageBand" → "Other"); the
+    how-to and the release note name Logic too. N5 (JSDoc), N6 (Edit CONTRACT.md) done.
+  - Tests: the reviewer's `integration-menu900-skeptic.test.mjs` (S1–S3, 0/3 before), integration-menu900's v6 ⌘.
+    check (S2 in the chooser), remote-host "snapshot inst (menu900-skeptic N1)…", instrument-catalog "N2…"; each
+    fails on the code before the fix.
 - The Edit menu's search row goes in on the first open (an unopened Edit keeps its DOM: ui-v6-edit purity).
   Test edits: the ui-v6 / ui-v6-edit purity request lists allow `instrument-catalog.js`; u5b's "pad" search accepts
   "Strings" (Pads kind) after the sounds named "pad".
@@ -137,12 +151,24 @@ fixtures checked and ports 8437 / 8438 free first, nothing left running.
 
 ## Open points
 
-- `snapshotMax` (4 MB, native server) counts the library and `inst` together; at 1500 packs `inst` is ~650 KB. A very
-  large library plus thousands of packs could pass it (BACKLOG "Snapshot size, S-A" is the same question).
+- **The ms budgets in integration-menu900 are not the regression guards** (skeptic N4): open and first keystroke
+  < 200 ms pass on the old pickers too (14.8–18.7 ms at 900). The guards that fail on the old code are structural:
+  < 250 menu rows at open (old: 943), ≤ 101 rows / ≤ 100 tiles after the first keystroke, 100 + "Show 100 more (200
+  not shown)", heap growth < 1 MB over 20 opens. The ms budgets only catch a gross slowdown (a CI box with 2 slow
+  CPUs needs the headroom). No test scrolls a whole category to its end in the chooser (each chunk re-arms the
+  observer; search covers the full index).
+- `snapshotMax`: `inst` now yields to the library (N1). A library near its 2.5 M-character cap with many non-ASCII
+  characters can still pass 4 MB on its own (BACKLOG "Snapshot size, S-A"); not this lane's.
+- Skeptic N3 (open): the v6 chooser has no small-library unfolding (the Edit menu opens libraries of ≤ 12); a few
+  GarageBand imports in two categories are one more click there than the old single "My Samples" kind.
+- Skeptic N7 (open): the Edit menu's search `<input>` sits inside `role="menu"` (screen readers expect only items);
+  a combobox / listbox pattern would be right. ↑ from the first row wraps to "Remove this sound…", not the box.
+- Skeptic N8 (open, intended): with a picker open, letters go to its search, so QWERTY notes no longer play the
+  current sound from a focused row or tile.
 - The legacy Perform has no picker (its Change goes to Edit); not touched.
-- GarageBand / Logic imports are named "<Name> (GarageBand)": two or more now make a "GarageBand" library in the
-  pickers (the shared-suffix rule that files Sunday Keys without a group). Intended, and the Settings texts and the
-  2.0 release note say so, but it was not asked for: Ryan may prefer them under My Samples.
+- Skeptic N2, waiting on Ryan (the orchestrator asked him): GarageBand / Logic imports are named "<Name>
+  (GarageBand)" / "(Logic)", so two or more make a "GarageBand" / "Logic" library in the pickers. Kept as is until he
+  says whether they go back under My Samples (`SUFFIX_LIBRARIES` in instrument-catalog.js is the one place).
 
 ## Unverified
 

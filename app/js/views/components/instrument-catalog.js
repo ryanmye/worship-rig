@@ -5,10 +5,11 @@
 // Only `name` and `group` of a `user:` instrument reach the UI (engine.listInstruments(); the web engine is frozen,
 // and the native core's entry must stay the web registry's, test/unit/hostkit/samples-shape.test.mjs). So:
 //   - library: the part of the manifest's `group` before a "/" or "›" ("Sunday Keys / Pads"); else the name's
-//     trailing "(…)" when at least two user instruments share it or a group names that library ("Church Grand
-//     (Sunday Keys)"); else "My Samples";
+//     trailing "(…)" when a group names that library, or it is a known importer's (SUFFIX_LIBRARIES: "Church Grand
+//     (Sunday Keys)", "Steinway (GarageBand)") and at least two user instruments share it; else "My Samples"
+//     (menu900-skeptic N2: any shared "(Soft)" made a library);
 //   - category: the part after it, or the whole `group` when it has none ("Pads"); none when the engine gave the
-//     user default "My Samples".
+//     user default "My Samples", or it only repeats the library (the importer's "GarageBand" group).
 // Built-in instruments keep their engine groups (the pickers' own groupOf / groupOrder). Pure, except the recents
 // (localStorage, guarded).
 
@@ -26,6 +27,8 @@ const RECENT_MAX = 8;
 const refKey = (ref) => (ref ? `${ref.type}:${ref.id}` : '');
 const isUser = (it) => !!(it && it.ref && String(it.ref.id || '').startsWith('user:'));
 const SEP = /\s*[/›]\s*/;
+/** Name suffixes that make a library without a `group` naming it: the converters' and importers' origins. */
+export const SUFFIX_LIBRARIES = Object.freeze(['Sunday Keys', 'GarageBand', 'Logic']);
 const SUFFIX = /\s*\(([^()]+)\)\s*$/;
 
 // categories in a library: the order a keyboard player reaches for them; unknown ones A–Z, then "Other"
@@ -68,8 +71,12 @@ export function libraryPlaces(list) {
       category = parts.slice(1).join(' / ').trim() || null;
     }
     const m = SUFFIX.exec(name);
-    if (!library && m && (suffixCount.get(m[1].trim()) >= 2 || named.has(m[1].trim()))) library = m[1].trim();
+    const sfx = m ? m[1].trim() : '';
+    if (!library && sfx && (named.has(sfx) || (SUFFIX_LIBRARIES.includes(sfx) && suffixCount.get(sfx) >= 2))) {
+      library = sfx;
+    }
     library = library || USER_LIBRARY;
+    if (category && category.toLowerCase() === library.toLowerCase()) category = null; // "GarageBand › GarageBand"
     // the library is the heading: "Church Grand (Sunday Keys)" reads "Church Grand" under "Sunday Keys"
     const short = m && m[1].trim() === library ? name.slice(0, m.index).trim() || name : name;
     out.set(refKey(it.ref), { library, category, short });

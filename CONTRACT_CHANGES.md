@@ -15250,8 +15250,9 @@ the real UI in Chromium 141, null audio; Mac mini M-series). Lane notes: `LANE.m
     its search row on the first open.) The v6 chooser opened in ~2 ms before at every N (it drew only the current
     kind); now 2–8 ms with the library rows. The Edit menu had no search before. JS heap over 28 opens / closes:
     +0.2 MB at every N (3 included), so nothing grows with the list. Test:
-    `test/phase2/edit-v2/integration-menu900.test.mjs` (900 synthetic packs through server.js and the web engine: open and first keystroke < 200 ms, < 250 menu rows at
-    open, folds, chunks, keyboard pick, Recent, Esc, heap growth < 1 MB over 20 opens; it fails on the old pickers).
+    `test/phase2/edit-v2/integration-menu900.test.mjs` (900 synthetic packs through server.js and the web engine:
+    open and first keystroke < 200 ms, < 250 menu rows at open, folds, chunks, keyboard pick, Recent, Esc, heap
+    growth < 1 MB over 20 opens; the row / chunk / heap limits fail on the old pickers, the ms budgets don't).
   - The Edit menu's search row and list go into the (empty, hidden) menu on its first open, so an unopened Edit is the
     DOM it was (ui-v6-edit flag-off purity). The purity request lists in ui-v6 / ui-v6-edit allow
     `views/components/instrument-catalog.js`; u5b's chooser search for "pad" now also finds "Strings" (a Pads kind
@@ -15264,6 +15265,24 @@ the real UI in Chromium 141, null audio; Mac mini M-series). Lane notes: `LANE.m
   imports get a “GarageBand” heading: GarageBand / Logic imports are named "<Name> (GarageBand)", so two of them share
   a suffix and make a library like Sunday Keys does. Test: integration-menu900 "Settings › My Samples names the
   libraries…" (fails before: "under “My Samples”"); samples-devhost's one-library texts are unchanged.
+- **menu900-skeptic fixes** (`native/docs/reviews/menu900-skeptic.md`, MERGE AFTER FIXES):
+  - **S1** Edit menu: with a missing current instrument, the search's ↓ / Enter go to the results group
+    (`.ev2-slot-mresults`), not the "(not available)" row drawn above it; that row (`data-missing`) is never Recent.
+  - **S2** The search boxes (Edit menu, v6 chooser) stop a key's propagation only without ⌘ / Ctrl: ⌘. (PANIC), ⌘E
+    and ⌘R reach the controller's document keydown in the Chrome version (Edit CONTRACT: "⌘. / Ctrl+. still panics").
+  - **S3** Enter in an empty Edit-menu search box (e.g. after the first Esc) picks nothing; it focuses the current row.
+  - **N1** `inst` is sized from what the rest of the snapshot frame leaves of `SNAPSHOT_MAX_BYTES` (4 MB, the native
+    `snapshotMax`, UTF-8 bytes; new export) less 4 KB, capped at `INST_MAX_CHARS`: a prefix in engine order (none at
+    worst), so the server never refuses the snapshot for the list. Entries are path-scrubbed before they are measured.
+  - **N2 (part)** A name suffix makes a library only when a `group` names it or it is a known importer's
+    (`SUFFIX_LIBRARIES`: Sunday Keys, GarageBand, Logic) shared by two or more; a category equal to its library is
+    none ("GarageBand › GarageBand" → "Other"). Whether GarageBand / Logic imports keep their own heading is Ryan's
+    call (asked).
+  - **N5 / N6** JSDoc moved to its functions; `views/edit/CONTRACT.md` describes the new menu.
+  - Tests: `test/phase2/edit-v2/integration-menu900-skeptic.test.mjs` (the reviewer's proofs, 0/3 before), the v6
+    ⌘. check in integration-menu900, remote-host "snapshot inst (menu900-skeptic N1)…", instrument-catalog "N2…".
+    N3, N7, N8 are open (LANE.md); N4: the ms budgets are not the regression guards, the row / tile / chunk / heap
+    limits are.
 - **Not changed:** nothing decodes My Samples at start: `decodedMB` after launch was 448.6 at 3, 900 and 1500 packs
   (the current song's built-ins); core RSS after the scan 11 / 20 / 39 / 57 MB at 3 / 300 / 900 / 1500.
   `app/js/engine` untouched.

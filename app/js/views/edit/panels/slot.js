@@ -284,12 +284,14 @@ function mountSlot(el, ctx, opts) {
     }, h('i.ev2-slot-mi-caret', { 'aria-hidden': 'true', text: open ? '▾' : '▸' }), h('span', { text }),
     h('small.ev2-slot-mi-n', { text: String(count) }));
     if (cur && !list.some((it) => refKey(it.ref) === cur)) {
-      nodes.push(h('div.ev2-slot-mg', { role: 'group', 'aria-label': 'This song' },
-        item(cur, `${slot.instrument.id} (not available)`, true, 'This instrument is not available on this computer')));
+      const missing = item(cur, `${slot.instrument.id} (not available)`, true,
+        'This instrument is not available on this computer');
+      missing.dataset.missing = ''; // menu900-skeptic S1: never Recent, never the search box's ↓ / Enter target
+      nodes.push(h('div.ev2-slot-mg', { role: 'group', 'aria-label': 'This song' }, missing));
     }
     if (ms.q.trim()) {
       const hits = searchInstruments(searchIndex(list, places), ms.q);
-      nodes.push(h('div.ev2-slot-mg', { role: 'group', 'aria-label': 'Search results' },
+      nodes.push(h('div.ev2-slot-mg.ev2-slot-mresults', { role: 'group', 'aria-label': 'Search results' },
         h('div.ev2-slot-mg-head', { 'aria-hidden': 'true',
           text: hits.length ? `${hits.length} ${hits.length === 1 ? 'sound' : 'sounds'}` : 'No sound has that name' }),
         ...chunked('\u0002search', hits, (e) => itemOf(e.it, places.get(e.key)?.short, e.where))));
@@ -403,19 +405,25 @@ function mountSlot(el, ctx, opts) {
     menuEl.scrollTop = 0; // the best matches are at the top
   });
   searchEl.addEventListener('keydown', (e) => {
+    // menu900-skeptic S1: ↓ / Enter aim at the search results (not a "(not available)" row drawn above them)
+    const best = () => menuList.querySelector('.ev2-slot-mresults .ev2-slot-mi[data-value]');
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      menuItems()[0]?.focus();
+      (best() || menuItems().find((b) => b.dataset.missing === undefined) || menuItems()[0])?.focus();
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      menuList.querySelector('.ev2-slot-mi[data-value]')?.click();
+      // S3: with no query (e.g. right after Esc emptied it) Enter picks nothing; it goes to the current row
+      if (ms.q.trim()) best()?.click();
+      else menuItems().find((b) => b.getAttribute('aria-checked') === 'true')?.focus();
     } else if (e.key === 'Escape') {
       if (!clearMenuSearch()) closeMenu(true);
       e.preventDefault();
     } else if (e.key === 'Tab') {
       closeMenu(false);
     }
-    e.stopPropagation(); // typed letters and arrows never reach the computer keyboard / song navigation
+    // typed letters and arrows never reach the computer keyboard / song navigation; S2: ⌘ / Ctrl shortcuts do
+    // (⌘. panics, ⌘E, ⌘R: the Chrome version hears them on document)
+    if (!e.metaKey && !e.ctrlKey) e.stopPropagation();
   });
   menuEl.addEventListener('keydown', (e) => {
     if (e.target === searchEl) return;
@@ -479,7 +487,7 @@ function mountSlot(el, ctx, opts) {
       return;
     }
     closeMenu(keyboard);
-    noteRecentInstrument(b.dataset.value);
+    if (b.dataset.missing === undefined) noteRecentInstrument(b.dataset.value); // S1: not an id this Mac lacks
     pickInstrument(b.dataset.value);
   });
 

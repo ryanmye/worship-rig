@@ -287,6 +287,21 @@ test(`UI v6 chooser at ${N} packs: folded libraries, lazy tiles, type-to-search,
         top: document.querySelector('.v6e-ch-tile small')?.textContent }));
       assert.equal(chosen.use, 'Use Glass Pad 23 (Sunday Keys)');
       assert.equal(chosen.top, 'sampled · Sunday Keys · Pads');
+      // menu900-skeptic S2: ⌘. in the search box still panics (the Chrome version hears it on document)
+      const offs = await ev(() => {
+        const e = window.__rig.engine;
+        window.__offs = 0;
+        const was = e.allNotesOff.bind(e);
+        e.allNotesOff = (...a) => {
+          window.__offs += 1;
+          return was(...a);
+        };
+        document.querySelector('[data-testid="v6e-ch-search"]').focus();
+        return window.__offs;
+      });
+      await page.keyboard.press('Meta+Period');
+      assert.equal(await ev(() => window.__offs) - offs, 1, '⌘. in the chooser search panics');
+      await page.focus('[data-testid="v6e-ch-search"]');
       // Esc: the search first, then the dialog
       await page.keyboard.press('Escape');
       assert.equal(await ev(() => document.querySelector('[data-testid="v6e-ch-search"]')?.value), '');

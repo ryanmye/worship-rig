@@ -321,7 +321,7 @@ builds the same markup for in-body lines (the Effects tab's three lines).
   of buttons with `aria-pressed`.
 - **Menus** ("Change instrument ▾", "⋯ Song", "Vibe"):
   - a `role=menu` of `role=menuitem` buttons with ↑/↓/Home/End between items
-  - open → focus the first item
+  - open → focus the first item (MENU900: "Change instrument" focuses the current instrument's row)
   - Esc (through `ctx.onEscape`) closes the menu and returns focus to its button
   - an outside click closes it
   - while open, `ctx.markDialog(true, '<token>')`
@@ -372,9 +372,19 @@ builds the same markup for in-body lines (the Effects tab's three lines).
 - Sub-line: "Piano · sampled (Salamander) · click an underlined word to jump to its control".
 - Action "Change instrument ▾" is a menu of instruments grouped by engine group:
   - Order: `INSTRUMENT_GROUPS` (copy edit.js's list, which includes 'Guitar & Plucks'), then unknown groups A–Z,
-    then 'My Samples' last. `category:'pluck'` without a group → 'Guitar & Plucks'.
+    then the user libraries. `category:'pluck'` without a group → 'Guitar & Plucks'.
   - Hide `synth:drone-osc` and `it.hidden` unless the instrument is the current one.
-  - A missing instrument shows "<id> (not available)".
+  - A missing instrument shows "<id> (not available)" on top. It is never Recent and never the search's ↓ / Enter
+    target (menu900-skeptic S1).
+  - MENU900 (`components/instrument-catalog.js`): My Samples instruments are grouped by library (a manifest `group`
+    "Library / Category", or a known importer's name suffix: Sunday Keys, GarageBand, Logic; else "My Samples"), then
+    category, as folds (`.ev2-slot-mfold`, `aria-expanded`, → / ←). Folded unless the library has ≤ 12 sounds or
+    holds the current one. Long lists draw 100 rows, then a "Show 100 more" item. "Recent" (≤ 8, localStorage
+    `worship-rig.recentInstruments`) on top when there are more than 60 instruments.
+  - A search row (`input.ev2-slot-msearch`, `data-own-escape`, put in on the first open) above the list: every word
+    in the name, library or category; a letter typed on a row goes there; ↓ goes to the first result, Enter picks it
+    (with no text: focuses the current row, picks nothing); the first Esc empties it, the next closes the menu. Keys
+    stop there, except with ⌘ / Ctrl held (⌘. still panics, ⌘E, ⌘R).
 - Picking an instrument:
   - into an empty slot → `ctx.set('slots.<i>', defaultSlot(i, ref))` (ui-edit "empty a slot and fill it again": Extra
     role default `sends.delay = 0.2`)
