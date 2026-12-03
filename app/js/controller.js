@@ -685,6 +685,17 @@ export function createController(o) {
     const order = slotOrder && slotOrder.song === prev ? slotOrder.order : null;
     slotOrder = null;
     const a = before || live(prev); // v11-scenes: diff what the engine plays (the playing scene on top of the song)
+    // PANIC2 S2: any write of the stopped song's own drone.mode (a full remote's ON tile on the trusted tier, an
+    // import, a raw set) ends the stop: from here the song's drone plays as written (b below)
+    const lifted = panicDroneId !== null && panicDroneId === next.id && prev.id === next.id
+      && (prev.drone && prev.drone.mode) !== (next.drone && next.drone.mode);
+    if (lifted) panicDroneId = null;
+    // the views and remote-host's ctl drop the stop once the engine has it (every way out below)
+    const liftedNotice = () => {
+      if (!lifted) return;
+      emit('scene', sceneInfo());
+      if (bus) publishState();
+    };
     // D26.1: an edit of the song's own sends / Space / Echo / drone mode or key under a scene that holds that field
     // (a view, the bus or an import wrote the store) goes on top of the scene like a live move, so it is heard
     const sc = prev.id === next.id ? sceneFor(next) : null;
@@ -694,15 +705,18 @@ export function createController(o) {
     }
     if (structuralChange(prev.patch, next.patch, engineSlots())) {
       reprepare(next.id);
+      liftedNotice();
       return;
     }
     const b = live(next);
     if (applyParamDiff(a, b) === false) {
       reprepare(next.id, true);
+      liftedNotice();
       return;
     }
     applySongLevel(b, a, false);
     applied = next;
+    liftedNotice();
   }
 
   async function preparePatch(song) {
@@ -2534,7 +2548,7 @@ export function createController(o) {
    * engine's allNotesOff leaves every drone alone by contract (ENGINE_CONTRACT), and the views' drone state reads the
    * song (menuBarState().droneOn is false with no song), so nothing else could reach that drone.
    */
-  function panic() {
+  function panic(opts) {
     call('allNotesOff');
     heldBySrc.clear();
     heldCount.clear();
@@ -2548,8 +2562,12 @@ export function createController(o) {
     swellActive = false; // round4-controller C8: engine.allNotesOff() drops the swell, so the next toggle starts one
     stopClickForPanic();
     droneOffIfOrphaned();
-    const droneStopped = secondPanic() && panicDroneOff();
-    emit('action', droneStopped ? { type: 'panic', drone: 'stopped' } : { type: 'panic' });
+    // PANIC2 S1: {count:false} (a remote's re-sent copy of one press) runs PANIC but is never a second press
+    const counted = !(opts && typeof opts === 'object' && opts.count === false);
+    const stopped = counted && secondPanic() ? panicDroneOff() : null;
+    // N5: the stopped song and sound, so a view's ON tile brings that sound back (its "last source")
+    emit('action', stopped ? { type: 'panic', drone: 'stopped', id: stopped.id, mode: stopped.mode }
+      : { type: 'panic' });
   }
   /**
    * PANIC2 (Ryan 2026-12-02, U9 #7: "double panic should stop drone"): true when this PANIC is the second of a double
@@ -2571,20 +2589,21 @@ export function createController(o) {
   /**
    * PANIC2: stop the drone the applied song (or its scene) plays, transiently (panicDroneId; the song is not edited):
    * the drone's own fade (drone.configure {mode:'off'} through applySongLevel, the ON tile's path), the views and the
-   * menu bar / remote state show it off. @returns {boolean} true when a drone was playing and was stopped
+   * menu bar / remote state show it off. @returns {{id:string, mode:string}|null} the song and the sound it stopped
    */
   function panicDroneOff() {
-    if (secondary || !applied || !store.currentSong()) return false; // no song: droneOffIfOrphaned's case
+    if (secondary || !applied || !store.currentSong()) return null; // no song: droneOffIfOrphaned's case
     const cur = store.getSong(appliedId);
     if (cur && cur !== applied && targetId === appliedId) applyDiff(applied, cur); // pending edits first
     const from = live(applied);
-    if (!from.drone || from.drone.mode === 'off') return false;
+    if (!from.drone || from.drone.mode === 'off') return null;
     lastDroneOnMode = from.drone.mode; // the bus / remote droneToggle turns this sound back on
     panicDroneId = applied.id;
     applySongLevel(live(applied), from, false);
-    emit('scene', sceneInfo()); // the views re-read controller.scenes.view() (the drone ON tile)
+    // the views re-read controller.scenes.view() (the drone ON tile); remote-host's ctl carries droneStopped (S2)
+    emit('scene', sceneInfo());
     if (bus) publishState();
-    return true;
+    return { id: applied.id, mode: from.drone.mode };
   }
   /** PANIC2: the drone a double PANIC stopped plays again (the song's / scene's, with the drone's own fade-in). */
   function liftPanicDrone() {
@@ -4791,13 +4810,15 @@ export function createController(o) {
    * command list stays D34's. Only remote-host calls this.
    * @param {object} cmd a bus v1 command with via:'remote' (shared/remote-ops.js busCommandOf)
    * @param {'control'|'trusted'} tier
+   * @param {{repeat?:boolean}} [opts] PANIC2 S1: repeat = a PANIC remote-host got without an id (remote_server.cpp's
+   *   S3-2 trailing copy, the N4-2 owed PANIC): it runs, but never counts toward a double PANIC
    * @returns {boolean} true when the command was valid and handled
    */
-  function handleRemoteCommand(cmd, tier) {
+  function handleRemoteCommand(cmd, tier, opts) {
     if (!cmd || typeof cmd !== 'object' || cmd.via !== 'remote') return false;
-    return runCommand(cmd, tier === 'trusted' ? 'trusted' : 'control');
+    return runCommand(cmd, tier === 'trusted' ? 'trusted' : 'control', !!(opts && opts.repeat === true));
   }
-  function runCommand(cmd, tier) {
+  function runCommand(cmd, tier, repeat = false) {
     const err = commandError(cmd);
     if (err) {
       console.warn(`[controller] ignored a bus command (${err})`);
@@ -4832,7 +4853,7 @@ export function createController(o) {
         modes.prev();
         break;
       case 'panic':
-        panic();
+        panic(repeat ? { count: false } : undefined); // PANIC2 S1: a server's re-sent copy is not a second press
         break;
       case 'fadeOutAll':
         fadeOutAll();
@@ -4954,6 +4975,8 @@ export function createController(o) {
     goTarget,
     switchPromise,
     panic,
+    /** PANIC2: the id of the song whose drone a double PANIC stopped (transient; null = none). */
+    droneStopped: () => panicDroneId,
     fadeOutAll,
     toggleView,
     transposeUp,

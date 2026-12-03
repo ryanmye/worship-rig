@@ -372,7 +372,8 @@ Loaded by main.js only when `rig.remote` exists (native Mac). It:
   microtask and at most every 50 ms, tagged with `seq`, `by` (device id or `mac`) and `cause` (op id);
 - publishes `ctl` on change (≤ 10/s): controller status, `songState` of the setlist window, scene state (id, n,
   tweak), cue/go, trial, click on and tempo, recording and elapsed, `engineSlots`, wheel values, Lock, screen lock,
-  audio state, the Revert baseline (§4.8), Mac app version;
+  audio state, the Revert baseline (§4.8), Mac app version, `droneStopped` (PANIC2: the song whose drone a double
+  PANIC stopped, or null; the phone's `scenes.view` shows that drone off);
 - builds the snapshot on request (`JSON.stringify` of the state, `inst`, `ctl`), cached per seq;
 - tracks "Edited from" (§4.8);
 - reads the meters and spectrum that remotes subscribed to and sends `m` (§4.5).

@@ -25,7 +25,8 @@ Branch `lane-panic2` from `origin/v2-native` d3064b82. Not pushed; the orchestra
   - The engine diff path.
   - `controller.scenes.view()`, so the Perform, v6 and Edit drone ON tiles show **off**. A `scene` event makes the
     views re-read.
-  - `menuBarState().droneOn` is false, so the popover and the phone show the drone off.
+  - `menuBarState().droneOn` is false, so the popover and the **basic** phone show the drone off. The **full**
+    remote learns it from `ctl.droneStopped` (skeptic S2 fix, below).
   - Audio restarts and scene steps: the drone stays off.
 
   The double PANIC's event is `{type:'panic', drone:'stopped'}`. Nothing in the library changes, and Revert has
@@ -57,8 +58,8 @@ brings back the same sound.
   1.5 s leaves room for it.
 - A PANIC pressed again *after listening*, because another note got stuck, usually comes later than that. It keeps
   today's single-PANIC behaviour and leaves the drone.
-- 80 ms is below the fastest deliberate double tap (about 100 ms or more). It covers footswitch contact bounce, or
-  one press delivered twice, so a bounce can't turn one press into a drone stop. A side effect: the existing tests
+- 80 ms is below the fastest deliberate double tap (about 100 ms or more). It covers bounce on the **press** and one
+  press delivered twice. It does not cover bounce on the **release** (skeptic N1, below). A side effect: the existing tests
   that run with a frozen clock (`now: () => 0`) and call `panic()` several times keep passing unchanged.
 
 ## Changes
@@ -132,14 +133,84 @@ all 5 pass.
 
 Ports 8437 and 8438 were free before each UI run, and no server was left running.
 
+### Gates after the skeptic fixes
+
+- `panic2-skeptic.test.mjs` (3) and `panic2.test.mjs` (5): 8/8 pass. The 3 fix tests fail on the lane commit
+  1c67239a, with that commit's `controller.js`, `remote-host.js` and `remote-controller.js` swapped in (0/3):
+  - S1: 1 drone-off call where 0 is expected.
+  - S2: the event and the ctl don't name the stop.
+  - S2b: 0 drone-on calls where 1 is expected.
+- `node test/phase1/shell/run.mjs --only unit`: 508/508.
+- `node test/phase1/shell/run.mjs --skip unit`: browser PASS, electron PASS. `main.js` changed for N2.
+- `node --test test/unit/remote test/unit/native-shell test/unit/hostkit`: 298 pass, 0 fail. This includes
+  `leak.test.mjs`, which checks the new `ctl.droneStopped` field.
+- `node test/run-all.mjs --only remote,remote-full`: remote 30/30, remote-full 49/49.
+- ui-core: 95/96. The one failure is "hardware-fixes: Quick shows 'Bluetooth output adds ~176 ms…'". It expects
+  the device name 'JBL Charge 5 (Bluetooth)' and gets 'device:default'. It also fails with the lane commit's app
+  files swapped back in (95/96, same test), and it passed earlier today on the same code. It depends on this Mac's
+  audio output and has nothing to do with PANIC.
+- ui-v6: 97/98, the same "U7c song menu … Delete (hold)" failure that also happens on base (see above).
+- Ports 8437 and 8438 were free before each run, and no server was left running.
+
+## Skeptic review fixes (native/docs/reviews/panic2-skeptic.md, MERGE AFTER FIXES)
+
+- **S1: one phone tap could stop the drone.** remote_server.cpp hands one phone PANIC to the page twice: the PANIC,
+  the batch queued before it, then an id-less `cmd panic` copy (round 3 S3-2). With 80 ms or more of page work in
+  between, the copy counted as a second press.
+  - Fix, page side only (the core is frozen and unchanged). The full remote page always sends PANIC with an id
+    (`transport.js` `request`). remote-host now runs an **id-less** `cmd panic` or `act panic` as a repeat:
+    `handleRemoteCommand(cmd, tier, {repeat:true})` → `panic({count:false})`. It still panics, but never counts
+    toward a double and never arms the window.
+  - The N4-2 owed PANIC is id-less too, so it's treated the same way, which errs toward a single PANIC.
+  - The basic phone (remote_service.cpp) is right as it is. Each id runs once, same-turn copies fold
+    (`panicQueued_`), and every tap reaches `panic()` once through the bus.
+- **S2: the full remote showed the drone ON and couldn't bring it back.** Fixed in two parts:
+  - On the Mac, `applyDiff` ends the stop on any store write that changes the stopped song's own `drone.mode`: a
+    trusted phone's set, Edit, an import, a raw set. The song then plays as written.
+  - The `ctl` carries `droneStopped` (from the new `controller.droneStopped()`), and remote-controller shows it.
+    `scenes.view` shows that drone off. A change of `droneStopped` emits `scene`, so the phone's views re-render.
+    While stopped, `scenes.take('…drone.mode', v)` sends `cmd droneOn`, at either tier, which lifts the stop on the
+    Mac through `adjustScene`. It returns true when `v` is the sound that comes back, so nothing is written.
+  - Release notes and MAC_CHECK item 13 now cover the full remote.
+- **N5 (cheap, done): the ON tile could bring back a stale sound.** The double PANIC's event is now
+  `{type:'panic', drone:'stopped', id, mode}`. Perform, the v6 sidebar and the Edit shell record `mode` as their
+  "last source", so the tap brings back the sound that was stopped. Phones still get `{type:'panic'}` only
+  (`remoteEvent`).
+- **N2 (cheap, done): a held ⌘. in Electron.** The main window's `before-input-event` now drops an auto-repeated ⌘.
+  (Ctrl+. off the Mac) before the menu accelerator, so holding the key is one press. This matches RigMenus N1 in the
+  native app. Not run in Electron here: Electron's documentation says `preventDefault` there also stops menu
+  shortcuts, but I haven't tried it on a Mac.
+
+### Known behaviour / open (skeptic N1, N3, N4, N6, N7)
+
+- **N1, open:** a learned PANIC footswitch that bounces on **release** (127 → 0 → 127 → 0, a press-length after the
+  press) counts as a second press. The 80 ms guard is measured from the counted press, so it only covers bounce on
+  the press. Most controllers debounce in firmware; Ryan's footswitch is unverified. MAC_CHECK item 13 now asks for
+  one long stomp while checking the drone keeps going. If it fails, debounce the learned PANIC control from its
+  last release.
+- **N3, known behaviour:** the stop survives scene changes. A snapshot that brings the pads in for a bridge stays
+  silent until someone taps the drone ON tile. The release notes say so ("stays off through snapshot changes").
+  This could be a question for Ryan.
+- **N4, known behaviour:** "Save as scene" or **Update** while the drone is stopped saves the drone off into that
+  scene, because it saves what is heard. That matches what the screen shows, but Update writes it into the scene for
+  later services too. Not changed; an option is to capture `drone.mode` without the stop overlay.
+- **N6, known behaviour:**
+  - A double PANIC while the next song loads stops the outgoing song's drone. The commit clears the stop and the new
+    song's drone starts, per the stated rule.
+  - Revert leaves the stop in place. The drone comes back with the ON tile or the next song.
+- **N7, known, safe:** while remote-host loads, remote-mac.js delivers the queued messages in one synchronous loop.
+  A real double PANIC from a phone in that window arrives about 0 ms apart, counts as one press (under 80 ms), and
+  leaves the drone.
+
 ## Not verified / open
 
 - **Not tried on the Mac app with the 2.0 core:** no native build in this light lane. The bridge engine gets the
   same `drone.configure {mode:'off'}` the ON tile sends today, so the fade is the core's existing drone fade. Also
   not tried: the real ⌃⌥⌘P, the popover and a phone. MAC_CHECK item 13 now asks for this.
-- **Writes that bypass `scenes.take`** (an import, a trusted remote's raw `set`) don't lift the stop. The drone stays
-  off until the ON tile or the next song.
 - **"Save as scene" while the drone is stopped** saves what is heard, which is drone off.
 - **The Mac app's page-reload PANIC** (`RigHost` `play panic` straight to the core) is unchanged and doesn't count
   toward a double press.
 - **The 80 ms and 1500 ms values are reasoned, not measured** on Ryan's footswitch.
+- **The real gap between the S1 copies** on a loaded WKWebView isn't measured. With the fix it no longer matters.
+- **Whether a held ⌃⌥⌘P (Carbon global hotkey) auto-repeats** is unverified. If it does, holding it would count as a
+  double.

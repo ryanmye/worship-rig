@@ -619,6 +619,9 @@ export function createRemoteHost(o) {
       screenLocked: !!safe(screenLocked, false),
       baseline: baselineView(b),
       edited: ed ? { songId: cur, device: ed.device, name: ed.name } : null,
+      // PANIC2 S2: the song whose drone a double PANIC stopped (transient, not in the library mirror): the full
+      // remote's scenes.view() shows that drone off, as the Mac does
+      droneStopped: str(safe(() => controller.droneStopped?.()), 200),
       mac: str(o.macVersion, 40),
     };
   }
@@ -943,13 +946,16 @@ export function createRemoteHost(o) {
    * busv2-review Q1: TIERED_ACTIONS get the device's tier as an extra parameter after their args (the row's arg count
    * is fixed, so a message can never supply it).
    */
-  function prepareAction(msg, tier) {
+  function prepareAction(msg, tier, repeat = false) {
     const name = msg.fn;
     if (typeof name !== 'string' || !hasOwn(ACTIONS, name)) return { ok: false, error: 'invalid' };
     const a = checkArgs(ACTIONS[name], msg.args);
     if (!a.ok) return { ok: false, error: 'invalid' };
     let fn;
-    if (name === 'revert') {
+    if (name === 'panic' && repeat) {
+      if (typeof controller.panic !== 'function') return { ok: false, error: 'failed' };
+      fn = () => controller.panic({ count: false }); // PANIC2 S1: an id-less PANIC is a re-sent copy
+    } else if (name === 'revert') {
       if (!o.baseline || typeof o.baseline.revert !== 'function') return { ok: false, error: 'failed' };
       fn = () => o.baseline.revert();
     } else if (name.startsWith('scenes.')) {
@@ -979,12 +985,13 @@ export function createRemoteHost(o) {
       },
     };
   }
-  function runCmd(msg, tier) {
+  function runCmd(msg, tier, repeat = false) {
     const cmd = busCommandOf(msg.cmd);
     if (!cmd) return { ok: false, error: 'invalid' };
     // busv2-review N6: the tiered entry point, never handleCommand (the bus's callback)
     if (typeof controller.handleRemoteCommand !== 'function') return { ok: false, error: 'failed' };
-    const ran = controller.handleRemoteCommand(cmd, tier);
+    const ran = repeat ? controller.handleRemoteCommand(cmd, tier, { repeat: true })
+      : controller.handleRemoteCommand(cmd, tier);
     if (ran) return { ok: true };
     return { ok: false, error: macLocked() && cmd.type !== 'panic' ? 'locked' : 'failed' };
   }
@@ -1103,9 +1110,12 @@ export function createRemoteHost(o) {
         const run = () => (msg.op === 'set' ? runSet(msg) : runHelper(msg));
         r = store.withAuthor ? store.withAuthor({ name, device }, run) : run(); // review S4: and its device id
       }
-      else if (msg.t === 'cmd') r = runCmd(msg, tier);
+      // PANIC2 S1: the full remote page sends every PANIC with an id (transport.js request), so an id-less one is a
+      // copy of a press it already sent: remote_server.cpp's S3-2 trailing `cmd panic`, the N4-2 owed PANIC. It runs
+      // (PANIC always runs) but never counts toward a double PANIC, so one tap can't stop the drone.
+      else if (msg.t === 'cmd') r = runCmd(msg, tier, panic && !id);
       else if (msg.t === 'act') {
-        const x = prepareAction(msg, tier);
+        const x = prepareAction(msg, tier, panic && !id);
         if (x.call) {
           const v = x.call();
           if (v && typeof v.then === 'function') later = v;

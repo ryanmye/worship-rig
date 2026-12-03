@@ -313,6 +313,15 @@ function createCore(root, appCtx) {
   if (controller && typeof controller.addEventListener === 'function') {
     controller.addEventListener('scene', onScene);
     cleanups.push(() => controller.removeEventListener('scene', onScene));
+    // PANIC2 N5: a double PANIC stopped the drone: the ON tile brings back that sound (as when the tile turned it off)
+    const onAction = (e) => {
+      const det = (e && e.detail) || {};
+      if (det.type === 'panic' && det.drone === 'stopped' && typeof det.id === 'string' && det.mode) {
+        core.lastDroneSource = { songId: det.id, mode: det.mode };
+      }
+    };
+    controller.addEventListener('action', onAction);
+    cleanups.push(() => controller.removeEventListener('action', onAction));
   }
 
   // ---- instruments (arrive when the engine starts; change on a My Samples rescan)

@@ -1897,6 +1897,8 @@ export function mountPerform(root, ctx) {
   d.listen(controller, 'action', (e) => {
     const det = e.detail || {};
     if (det.type === 'swell') wheelRaf.push();
+    // PANIC2 N5: a double PANIC stopped the drone: the ON tile brings back that sound (as when the tile turned it off)
+    if (det.type === 'panic' && det.drone === 'stopped' && det.mode) lastDroneSource = det.mode;
     if (det.type === 'panic') {
       piano.releaseAll();
       bendValue = 0;

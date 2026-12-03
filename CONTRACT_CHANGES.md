@@ -15038,10 +15038,41 @@ Ryan (2026-12-02, U9 #7 "should PANIC also stop the drone?"): "double panic shou
   view's ON tile / sound choice (`scenes.take`) and of the bus `droneToggle`. The song's (or scene's) drone fades back
   in; nothing is written when that is the sound asked for, else the view writes the song as today. `lastDroneOnMode`
   is set to the stopped sound, so the phone's Drone brings that sound back.
-- Not covered: a store write of `drone.mode` that bypasses `scenes.take` (an import, a trusted remote's raw `set`)
-  leaves the stop in place (the drone stays off until the ON tile or the next song). "Save as scene" while stopped
-  saves what plays (drone off).
+- "Save as scene" while stopped saves what plays (drone off).
 - Tests: `test/phase1/shell/panic2.test.mjs` (5 tests: double within the window, edge at exactly 1500 ms, apart /
   bounced presses leave the drone, MIDI / bus / remote / menu / Esc mixes, on again via `scenes.take` and
   `droneToggle`, next song and re-select, a scene-held drone). All 5 fail on v2-native d3064b82; the existing PANIC
   tests (`empty-silence`, `remote-bus`, `menubar`, …, clock fixed at 0) pass unchanged.
+
+### PANIC2 skeptic fixes (native/docs/reviews/panic2-skeptic.md; app/js/controller.js, remote-host.js, remote-controller.js)
+
+- **S1: a remote's re-sent PANIC never counts.** `panic(opts)` takes `{count:false}`: it runs PANIC but neither counts
+  toward a double nor arms the window. `handleRemoteCommand(cmd, tier, {repeat:true})` passes it for a `panic`.
+  remote-host runs an **id-less** `cmd panic` / `act panic` as such a repeat. The full remote page sends every PANIC
+  with an id (`transport.js` `request`), so an id-less one is a copy of a press already sent:
+  - remote_server.cpp's S3-2 trailing `{"t":"cmd","cmd":"panic"}` (one phone tap could stop the drone when the batch
+    in between took 80 ms or more on the page);
+  - the N4-2 owed PANIC.
+  Not counting it errs toward a single PANIC. The core is unchanged. The basic phone (remote_service.cpp) needs no
+  change: an id runs once and same-turn copies fold (`panicQueued_`), and it reaches `panic()` once per tap through
+  the bus.
+- **S2: the stop reaches the full remote, and any write ends it.**
+  - `controller.droneStopped()` (new) returns the stopped song's id or null.
+  - remote-host's `ctl` carries `droneStopped` (allowlisted by name; a song id, no device-local data).
+  - remote-controller's `scenes.view()` shows that song's drone `mode:'off'`. A change of `droneStopped` emits
+    `scene`, so the views re-render.
+  - Its `scenes.take('…drone.mode', v)` while stopped sends `cmd droneOn`, at any tier. That is the Mac's
+    `droneToggle {on:true}`, which lifts the stop through `adjustScene`. The take returns true when `v` is the
+    sound that comes back (nothing is written), else false (the view writes `v` as today).
+  - On the Mac, `applyDiff` ends the stop on any store write that changes the stopped song's own `drone.mode`: a
+    trusted phone's `set`, Edit, an import, a raw set. The song then plays as written. This replaces the "not
+    covered" item above.
+- **N5: the double PANIC's event** is `{type:'panic', drone:'stopped', id, mode}`. Perform, v6 and Edit's ON tiles
+  record `mode` as their "last source", so the tap brings back the stopped sound, not an older one.
+  `remoteEvent` still sends phones `{type:'panic'}` only.
+- **N2: Electron** (main.js): an auto-repeated ⌘. keyDown is dropped in the main window's `before-input-event`,
+  before Rig › Panic's accelerator, so a held ⌘. is one press, as RigMenus N1 does in the native app.
+- Tests: `test/phase1/shell/panic2-skeptic.test.mjs`, the reviewer's proofs extended into the fixes' tests (3). They
+  fail on 1c67239a (S1: 1 drone-off where 0 is expected; S2: no `droneStopped` in the ctl / the old event shape; S2b:
+  0 drone-on calls where 1 is expected) and pass now.
+

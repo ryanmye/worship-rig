@@ -288,6 +288,13 @@ export default {
 
     d.add(store.subscribe(() => render()));
     d.listen(controller, 'scene', () => render());
+    // PANIC2 N5: a double PANIC stopped the drone: the ON tile brings back that sound (as when the tile turned it off)
+    d.listen(controller, 'action', (e) => {
+      const det = (e && e.detail) || {};
+      if (det.type === 'panic' && det.drone === 'stopped' && typeof det.id === 'string' && det.mode) {
+        Object.assign(last, { id: det.id, source: det.mode });
+      }
+    });
     d.listen(controller, 'pads', (e) => {
       padsInfo = e.detail || null;
       render();

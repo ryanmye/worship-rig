@@ -151,7 +151,8 @@ export function createRemoteController(o) {
       status = c.status;
       emit('status', { ...status });
     }
-    if (!prev || !same(prev.scenes, c.scenes)) emit('scene', c.scenes);
+    // PANIC2 S2: a drone stopped / back (ctl.droneStopped) re-renders the views as a scene change does
+    if (!prev || !same(prev.scenes, c.scenes) || prev.droneStopped !== c.droneStopped) emit('scene', c.scenes);
     if (!prev || !same(prev.trial, c.trial)) emit('trial', c.trial);
     if (!prev || !same(prev.goTarget, c.goTarget)) emit('song', { goTarget: c.goTarget });
     if (!prev || prev.locked !== c.locked || prev.screenLocked !== c.screenLocked) {
@@ -181,9 +182,10 @@ export function createRemoteController(o) {
     state: () => (isObj(ctl && ctl.scenes) ? { ...ctl.scenes } : { id: null, n: null, count: 0 }),
     view(song) {
       const sc = ctl && ctl.scenes;
-      if (!song || !isObj(sc) || sc.id !== song.id || !Number.isInteger(sc.n)) return song;
-      const scene = Array.isArray(song.scenes) ? song.scenes[sc.n] : null;
-      return scene ? applyScene(song, scene) : song;
+      const scene = song && isObj(sc) && sc.id === song.id && Number.isInteger(sc.n) && Array.isArray(song.scenes)
+        ? song.scenes[sc.n] : null;
+      const heard = scene ? applyScene(song, scene) : song;
+      return droneStoppedOn(heard) ? { ...heard, drone: { ...heard.drone, mode: 'off' } } : heard;
     },
     go: (n) => act('scenes.go', [n ?? null]),
     next: () => cmd('scenes.next'),
@@ -203,6 +205,21 @@ export function createRemoteController(o) {
     },
     take(addr, value) {
       const f = sceneFieldOf(addr);
+      // PANIC2 S2: the drone a double PANIC stopped (ctl.droneStopped) comes back with the Mac's droneOn (any tier),
+      // which lifts the stop there; nothing is written when that is the sound asked for, else the view writes it
+      if (f && f.path === 'drone.mode' && ctl && typeof ctl.droneStopped === 'string'
+        && (!f.id || f.id === ctl.droneStopped) && o.store) {
+        const song = o.store.getSong(ctl.droneStopped);
+        if (song && (!f.id || f.id === song.id) && o.store.get().settings.currentSongId === song.id) {
+          if (value === 'off') return true;
+          api.droneOn();
+          const st0 = ctl.scenes;
+          const sc0 = isObj(st0) && st0.id === song.id && Number.isInteger(st0.n) && Array.isArray(song.scenes)
+            ? song.scenes[st0.n] : null;
+          const own = (sc0 ? applyScene(song, sc0) : song).drone;
+          if (own && own.mode === value) return true;
+        }
+      }
       const st = ctl && ctl.scenes;
       if (!f || !isObj(st) || (f.id && f.id !== st.id)) return false;
       if (!f.unit) return scenes.adjust(f.path, value);
@@ -216,6 +233,11 @@ export function createRemoteController(o) {
     },
     max: SCENE_MAX,
   });
+  /** PANIC2 S2: true when `song` is the one whose drone a double PANIC stopped on the Mac (ctl.droneStopped). */
+  function droneStoppedOn(song) {
+    return !!(song && ctl && typeof ctl.droneStopped === 'string' && ctl.droneStopped === song.id && isObj(song.drone)
+      && song.drone.mode !== 'off');
+  }
   /** The snapshot playing on the Mac's current song, from the mirror (null: none). */
   function playing() {
     const st = ctl && ctl.scenes;

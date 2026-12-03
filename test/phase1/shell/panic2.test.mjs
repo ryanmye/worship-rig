@@ -49,7 +49,7 @@ test('PANIC2: a single PANIC is today\'s; a second within the window also stops 
     ctl.panic();
     assert.deepEqual(engine.calls.map((c) => c[0]), ['allNotesOff', 'drone.configure'], 'PANIC first, then the drone');
     assert.deepEqual(engine.calls[1][1], { ...song.drone, mode: 'off' }, 'the ON tile\'s path: the drone\'s own fade');
-    assert.deepEqual(actions.at(-1), { type: 'panic', drone: 'stopped' });
+    assert.deepEqual(actions.at(-1), { type: 'panic', drone: 'stopped', id: song.id, mode: 'synth' });
     assert.equal(store.currentSong().drone.mode, 'synth', 'transient: the song is not edited');
     assert.equal(store.currentSong(), song, 'nothing written');
     assert.equal(ctl.scenes.view(song).drone.mode, 'off', 'the views show the drone off');

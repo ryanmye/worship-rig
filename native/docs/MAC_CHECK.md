@@ -603,6 +603,9 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
 - [ ] 13. **PANIC / Esc / Lock**: Esc closes a menu then panics; ⌘. panics at once; Esc always panics on; Lock taps on,
   holds off. On a song with its drone on: one PANIC leaves the drone; PANIC twice quickly (also the button then
   ⌃⌥⌘P) fades it out without a click and its ON tile goes off; tap it on again; the next song plays its drone.
+  With the full remote on a phone: after a double PANIC on the Mac its Drone tile shows off, one tap brings the drone
+  back, and the song is not edited (Perform shows no change); one PANIC tap on the phone leaves the drone. A learned
+  PANIC footswitch: stomp **once** (hold it a moment, then let go) and check the drone keeps going (release bounce).
 - [ ] 14. **Sleep / wake and an audio device change** (headphones ↔ interface) while the app plays.
 - [ ] 15. **The new layout** (Settings › Look › Perform view › Try the new layout): go through U9-review-list.md
   sections 2–9 and answer each numbered item:
