@@ -54,9 +54,17 @@
 //                     (the 503s count), the host's footprint within 300 MB, no read on the main thread, no stall
 //   plugins-graph     (round 2 S7) an entry importing 100 modules, then 150 import()s: all load, it says hello and
 //                     runs, and nothing is answered 503
+//   plugins-layers    (lane PLCI; not required, only when the escape plugin's page died before it committed) the
+//                     layer probe (RigSelfTestLayers.swift): plugin-like pages with sandbox layers left out, to name
+//                     the one that kills the process on this WebKit
+//   plugins-diag      (lane PLCI; not required, only when a plugin row failed or a plugin page's process ended before
+//                     its page committed) every end of a plugin's process with WebKit's reason, the app's own WebKit
+//                     log lines about it (process terminations, invalid IPC messages) and a summary of each fresh
+//                     WebContent crash report in ~/Library/Logs/DiagnosticReports, so a CI log says why
 // The `plugins` section of the JSON has each row's milliseconds and the probe verdicts.
 #if os(macOS)
 import Foundation
+import OSLog
 import WebKit
 
 final class RigSelfTestPlugins {
@@ -76,6 +84,12 @@ final class RigSelfTestPlugins {
     private let ctlNet = RigSelfTestNet()
     private var control: WKWebView?
     private var controlScheme: RigSelfTestControlScheme?
+    /// The plugin rows that failed (plugins-diag runs when there is one).
+    private var failedRows: [String] = []
+    private var layers: RigSelfTestLayers?
+    /// RIG_SELFTEST_PLUGIN_DIAG=1: plugins-layers and plugins-diag run even when every plugin page lived (to see
+    /// them work on a Mac where plugins run; both are warnings, never a failure).
+    static let forceDiag = ProcessInfo.processInfo.environment["RIG_SELFTEST_PLUGIN_DIAG"] == "1"
 
     /// Shorter supervision than the app's (RigPluginLimits defaults), so the rows fit the self-test's budget; the
     /// message, act and flood limits are the app's own.
@@ -135,7 +149,7 @@ final class RigSelfTestPlugins {
             guard let p = host.enableSelfTestPlugins(root: root, limits: Self.limits) else {
                 for r in ["install", "escape", "bridge", "reload", "watchdog", "migrate", "crashloop", "flood",
                           "fetch", "graph"] {
-                    report.check("plugins-\(r)", false, "not run: RigHost.enableSelfTestPlugins gave no host")
+                    check("plugins-\(r)", false, "not run: RigHost.enableSelfTestPlugins gave no host")
                 }
                 return finish(done)
             }
@@ -169,15 +183,121 @@ final class RigSelfTestPlugins {
         net.stop()
         ctlNet.stop()
         control = nil
-        section["totalMs"] = ms(since: t0)
-        report.set("plugins", section)
-        done()
+        diagnose { [self] in
+            section["totalMs"] = ms(since: t0)
+            report.set("plugins", section)
+            done()
+        }
+    }
+
+    private func check(_ name: String, _ ok: Bool, ms: Double? = nil, _ detail: String) {
+        if !ok { failedRows.append(name) }
+        report.check(name, ok, ms: ms, detail)
+    }
+
+    // MARK: plugins-diag, plugins-layers (lane PLCI)
+
+    /// plugins-layers (not required): which sandbox layer kills a plugin page's process on this WebKit
+    /// (RigSelfTestLayers). Runs right after plugins-escape, while the budget lasts, and only when its page died.
+    private func layerProbe(_ next: @escaping () -> Void) {
+        guard let p = plugins else { return next() }
+        let t = Date()
+        let probe = RigSelfTestLayers(plugins: p, limits: Self.limits, deadline: deadline)
+        layers = probe
+        probe.run { [self] lines in
+            layers = nil
+            section["layers"] = lines
+            report.check("plugins-layers", false, required: false, ms: ms(since: t), lines.joined(separator: " | "))
+            next()
+        }
+    }
+
+    /// Why plugin pages died, when one did before its page committed or a row failed: each exit (RigPluginExit), the
+    /// app's own WebKit log lines about it, and a summary of each fresh WebContent crash report. ReportCrash writes a
+    /// report a moment after the process dies, so this waits up to 3 s for one (never past the budget).
+    private func diagnose(_ then: @escaping () -> Void) {
+        var exits: [String] = []
+        var early = false
+        for id in Self.ids {
+            for x in plugins?.runner(id)?.exits ?? [] {
+                exits.append("\(id): \(x.text)")
+                if !x.committed { early = true }
+            }
+        }
+        section["exits"] = Array(exits.prefix(40))
+        guard early || !failedRows.isEmpty || Self.forceDiag else { return then() }
+        let t = Date()
+        let webkit = Self.webKitLog(since: t0)
+        section["webkitLog"] = webkit
+        let wait = early ? min(3, max(0, left - 1)) : 0
+        poll(wait, { [self] in !crashReports().isEmpty }) { [self] _ in
+            let reports = crashReports()
+            var summaries: [String: [String]] = [:]
+            for u in reports.prefix(3) {
+                let text = (try? String(contentsOf: u, encoding: .utf8)) ?? ""
+                summaries[u.lastPathComponent] = RigCrashReport.summary(text)
+            }
+            section["crashReports"] = summaries
+            let failed = failedRows.isEmpty ? "" : "rows failed: \(failedRows.joined(separator: ", ")); "
+            let names = reports.prefix(3).map(\.lastPathComponent).joined(separator: ", ")
+            let detail = failed + "\(exits.count) process end(s)"
+                + (exits.isEmpty ? "" : ": " + exits.prefix(6).joined(separator: " | "))
+                + "; \(webkit.count) WebKit log line(s); \(reports.count) WebContent crash report(s) since the plugin "
+                + "rows began" + (reports.isEmpty ? "" : " (\(names))")
+            report.check("plugins-diag", false, required: false, ms: ms(since: t), detail)
+            // one line each, so check.sh's grep of `selftest: ` puts them in the CI log itself
+            let err = FileHandle.standardError
+            for l in webkit.prefix(30) { err.write(Data("selftest: webkit-log \(l)\n".utf8)) }
+            for (name, lines) in summaries.sorted(by: { $0.key < $1.key }) {
+                for l in lines { err.write(Data("selftest: crash-report \(name): \(l)\n".utf8)) }
+            }
+            then()
+        }
+    }
+
+    /// WebContent crash reports written since the plugin rows began, newest first.
+    private func crashReports() -> [URL] {
+        let dir = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Logs/DiagnosticReports", isDirectory: true)
+        let keys: [URLResourceKey] = [.contentModificationDateKey]
+        let all = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys)) ?? []
+        let since = t0.addingTimeInterval(-1)
+        return all.compactMap { u -> (URL, Date)? in
+            guard RigCrashReport.isWebContent(u.lastPathComponent),
+                  let d = (try? u.resourceValues(forKeys: Set(keys)))?.contentModificationDate, d >= since
+            else { return nil }
+            return (u, d)
+        }.sorted { $0.1 > $1.1 }.map(\.0)
+    }
+
+    /// This process's own WebKit log lines since `since` about web processes ending: WebKit's own termination reason
+    /// (`processDidTerminate: … reason=Crash`, `RequestedByNetworkProcess`, …) and invalid IPC messages
+    /// (`MESSAGE_CHECK`, a message to a receiver its preferences disable). The UI-process side only: the network and
+    /// GPU processes' lines are in check.sh's `log show` (webkit.log).
+    static func webKitLog(since: Date, max: Int = 60) -> [String] {
+        guard let store = try? OSLogStore(scope: .currentProcessIdentifier) else { return ["(no OSLogStore)"] }
+        let pos = store.position(date: since)
+        let pred = NSPredicate(format: "subsystem == 'com.apple.WebKit'")
+        guard let entries = try? store.getEntries(at: pos, matching: pred) else { return ["(log not readable)"] }
+        let words = ["Terminat", "terminat", "nvalid message", "Message check", "disabled message receiver",
+                     "didClose", "Crash", "crash", "Sandbox", "sandbox"]
+        var out: [String] = []
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss.SSS"
+        for e in entries {
+            guard let m = e as? OSLogEntryLog, words.contains(where: { m.composedMessage.contains($0) }) else {
+                continue
+            }
+            out.append("\(f.string(from: m.date)) [\(m.category)] \(m.composedMessage.prefix(300))")
+            if out.count >= max { break }
+        }
+        return out
     }
 
     /// Enough of the budget left for a row that may take `need` seconds; else the row fails as not run.
     private func time(_ row: String, _ need: TimeInterval, _ go: () -> Void, _ next: @escaping () -> Void) {
         if left < need {
-            report.check(row, false, "not run: \(Int(left)) s of the self-test's budget left, the row needs "
+            check(row, false, "not run: \(Int(left)) s of the self-test's budget left, the row needs "
                          + "\(Int(need))")
             return next()
         }
@@ -426,7 +546,7 @@ final class RigSelfTestPlugins {
             let req = appRequests().filter { $0.contains("plugin-actions") || $0.contains("native-plugin") }
             if !req.isEmpty { bad.append("the main page requested \(req)") }
             section["offMs"] = ms(since: t)
-            report.check("plugins-off", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+            check("plugins-off", bad.isEmpty, ms: ms(since: t), bad.isEmpty
                 ? "no host, no folder, no pluginList, no plugin script; ⌥ / RigPluginsOff start 0 of 1 enabled "
                     + "(auto-start: 1)"
                 : bad.joined(separator: "; "))
@@ -441,11 +561,11 @@ final class RigSelfTestPlugins {
         guard let p = plugins else { return next() }
         var bad: [String] = []
         guard net.start() else {
-            report.check("plugins-install", false, "the loopback listener could not start")
+            check("plugins-install", false, "the loopback listener could not start")
             return next()
         }
         guard writeSources() else {
-            report.check("plugins-install", false, "cannot write the plugin sources under \(tmp.path)")
+            check("plugins-install", false, "cannot write the plugin sources under \(tmp.path)")
             return next()
         }
         var installed: [String: RigInstalledPlugin] = [:]
@@ -498,7 +618,7 @@ final class RigSelfTestPlugins {
             if let pr = d?["problems"] as? [String: Any], !pr.isEmpty { bad.append("problems: \(pr)") }
             for id in Self.ids where id != Self.otherId { p.setEnabled(id, true) }
             section["installMs"] = ms(since: t)
-            report.check("plugins-install", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+            check("plugins-install", bad.isEmpty, ms: ms(since: t), bad.isEmpty
                 ? "\(installed.count) installed disabled and listed; refused: \(refusedText.joined(separator: ", "))"
                 : bad.joined(separator: "; "))
             next()
@@ -519,7 +639,7 @@ final class RigSelfTestPlugins {
         conf.websiteDataStore = .nonPersistent()
         conf.preferences.inactiveSchedulingPolicy = WKPreferences.InactiveSchedulingPolicy.none
         guard ctlNet.start() else {
-            report.check("plugins-escape", false, "the control's loopback listener could not start")
+            check("plugins-escape", false, "the control's loopback listener could not start")
             return next()
         }
         let sch = RigSelfTestControlScheme(js: Self.controlJS
@@ -623,9 +743,13 @@ final class RigSelfTestPlugins {
                 let detail = "\(verdicts.count) probes refused (own file reached); listener 0 TCP / 0 UDP (control: "
                     + "\(c.tcp) TCP / \(c.udp) UDP); \(r?.navRefused.count ?? 0) navigations refused, still "
                     + "\(RigPluginRunner.pageURL(Self.escapeId).absoluteString); own process \(pid)"
-                report.check("plugins-escape", bad.isEmpty, ms: ms(since: t), bad.isEmpty ? detail
+                check("plugins-escape", bad.isEmpty, ms: ms(since: t), bad.isEmpty ? detail
                              : bad.joined(separator: "; "))
-                stop(Self.escapeId, next)
+                // lane PLCI: its page's process died before the page committed: find the layer that kills it
+                guard r?.exits.contains(where: { !$0.committed }) == true || Self.forceDiag else {
+                    return stop(Self.escapeId, next)
+                }
+                stop(Self.escapeId) { [self] in layerProbe(next) }
             }
         }
     }
@@ -659,7 +783,7 @@ final class RigSelfTestPlugins {
         """) { [self] before, err in
             guard let before, before["id"] != nil else {
                 let why = err ?? "\(before ?? [:])"
-                report.check("plugins-bridge", false, "no song or no __rigShell.pluginAct: \(why)")
+                check("plugins-bridge", false, "no song or no __rigShell.pluginAct: \(why)")
                 return next()
             }
             if let why = p.start(Self.bridgeId, user: true) { bad.append("start: \(why)") }
@@ -699,7 +823,7 @@ final class RigSelfTestPlugins {
         let names = ["importJSON", "restartAudio", "setOutputName", "addFromBank", "set"]
         page(gate, ["names": names, "id": Self.bridgeId]) { [self] d, err in
             guard let d else {
-                report.check("plugins-bridge", false, "the main page: \(err ?? "?")")
+                check("plugins-bridge", false, "the main page: \(err ?? "?")")
                 return stop(Self.bridgeId, next)
             }
             let lines = logs(Self.bridgeId)
@@ -746,7 +870,7 @@ final class RigSelfTestPlugins {
                 bad.append("device phone:1: \(g["phone"] ?? "")")
             }
             section["bridge"] = ["logs": Array(lines.prefix(12)), "gate": g, "acts": acts.count, "ms": ms(since: t)]
-            report.check("plugins-bridge", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+            check("plugins-bridge", bad.isEmpty, ms: ms(since: t), bad.isEmpty
                 ? "transposeBy +1 / -1 through remote-host (hearIn \(before["hearIn"] ?? "") → "
                     + "\(mid["hearIn"] ?? "") → \(song["hearIn"] ?? "")), stamped plugin:\(Self.bridgeId), "
                     + "toast \"Changed by \(Self.bridgeName)\"; \(Self.refusedActs.count) refused in Swift, "
@@ -796,7 +920,7 @@ final class RigSelfTestPlugins {
                             }
                             section["watchdog"] = ["helloDropMs": helloMs, "pongDropMs": dropMs, "spinPid": Int(pid),
                                                    "reapedByHost": reaped, "ms": ms(since: t)]
-                            report.check("plugins-watchdog", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+                            check("plugins-watchdog", bad.isEmpty, ms: ms(since: t), bad.isEmpty
                                 ? "no hello: dropped in \(Int(helloMs)) ms; spinning: no pong, dropped in "
                                     + "\(Int(dropMs)) ms, process \(pid) gone ("
                                     + (reaped ? "killed by the host)" : "ended)")
@@ -865,7 +989,7 @@ final class RigSelfTestPlugins {
                             if !again { bad.append("a user start after the crash loop did not run it") }
                             section["crashloop"] = ["killed": killed.map { Int($0) }, "reason": reason,
                                                     "sinkFrames": [sink0, sink1], "ms": ms(since: t)]
-                            report.check("plugins-crashloop", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+                            check("plugins-crashloop", bad.isEmpty, ms: ms(since: t), bad.isEmpty
                                 ? "3 SIGKILLs: 2 restarts, then Stopped (\(reason)); null output \(sink1 - sink0) "
                                     + "frames on, main page answering; a user start runs it again"
                                 : bad.joined(separator: "; "))
@@ -948,7 +1072,7 @@ final class RigSelfTestPlugins {
                                             "rttMs": Int(rtt), "frames": frames, "cap": cap, "spanS": span,
                                             "stats": r?.lastStats ?? [:], "sinkFrames": [sink0, sink1],
                                             "ms": ms(since: t)]
-                        report.check("plugins-flood", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+                        check("plugins-flood", bad.isEmpty, ms: ms(since: t), bad.isEmpty
                             ? "\(dropped) dropped in the plugin's process, \(frames) frames crossed (cap \(cap)), "
                                 + "suspended after \(String(format: "%.2f", span)) s; main thread max gap "
                                 + "\(Int(maxGap * 1000)) ms (before: \(Int(baseGap * 1000))), page \(Int(rtt)) ms, "
@@ -1023,7 +1147,7 @@ extension RigSelfTestPlugins {
                                     bad += races
                                     section["reload"] = ["sessions": [session0, session1], "hearIn": [b, m, e],
                                                          "ms": ms(since: t)]
-                                    report.check("plugins-reload", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+                                    check("plugins-reload", bad.isEmpty, ms: ms(since: t), bad.isEmpty
                                         ? "disabled with a runner: start refused (S6); 1.0.1 asking for more landed "
                                             + "disabled (S1); enabled, its first acts ran again (hearIn \(b) → \(m) → "
                                             + "\(e), session \(session0) → \(session1): S5); a hello, a second stop "
@@ -1167,7 +1291,7 @@ extension RigSelfTestPlugins {
             if let e = event(Self.graphId, "restarting", since: t) { bad.append("dropped: \(e["reason"] ?? "")") }
             if r?.state != .running { bad.append("state \(r?.state.rawValue ?? "-") \(r?.reason ?? "")") }
             section["graph"] = ["modules200": modules, "served503": busy, "ms": ms(since: t)]
-            report.check("plugins-graph", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+            check("plugins-graph", bad.isEmpty, ms: ms(since: t), bad.isEmpty
                 ? "an entry importing \(Self.graphStatic) modules ran and said hello; \(Self.graphDynamic) import()s "
                     + "loaded; \(modules) modules served, 0 answered 503"
                 : bad.joined(separator: "; "))
@@ -1200,7 +1324,7 @@ extension RigSelfTestPlugins {
             if stored?.version != 2 || stored?.values["n"] as? String != "migrated" {
                 bad.append("stored \(String(describing: stored))")
             }
-            report.check("plugins-migrate", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+            check("plugins-migrate", bad.isEmpty, ms: ms(since: t), bad.isEmpty
                 ? "hello at 1.1 s, settings.migrate answered 0.8 s later (hello limit 1.5 s): welcomed with the "
                     + "migrated values, stored as version 2"
                 : bad.joined(separator: "; "))
@@ -1266,7 +1390,7 @@ extension RigSelfTestPlugins {
                                     "schemeLimited": limited, "maxGapMs": Int(maxGap * 1000), "suspendedMs": at,
                                     "reads": reads.made, "skippedAborted": reads.skipped, "readsOnMain": reads.onMain,
                                     "ms": ms(since: t)]
-                report.check("plugins-fetch", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+                check("plugins-fetch", bad.isEmpty, ms: ms(since: t), bad.isEmpty
                     ? "a 16 MiB own file fetched in a loop: \(ok) served, \(limited) refused 503, suspended after "
                         + "\(Int(at)) ms; \(reads.made) reads (0 on the main thread), \(reads.skipped) aborted ones "
                         + "never read; host footprint \(Int(base)) → peak \(Int(peak)) MB, main thread max gap "
