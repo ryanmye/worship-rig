@@ -150,12 +150,19 @@ The full remote stays off by default; none of these is reachable with it off.
 - [ ] **OUT per-pair compressor setting** (D59, Ryan: "yes compressor option would be nice"): each extra output pair
       already has its own master chain with the glue compressor; add a per-pair setting (on/off or amount) in
       Settings › Audio › Output names. Engine is frozen on the web side; native core + UI. **M, Mac**
-- [ ] **Pack validator `maxSec`** (sk-mainstage trial, 2026-12-02): the My Samples pack validator's schema list lacks
+- [x] **Pack validator `maxSec`** (sk-mainstage trial, 2026-12-02): the My Samples pack validator's schema list lacks
       `maxSec`, which the engine and server honour; a pack with `maxSec` is flagged. Add it, with a failing-first test.
-      **S**
+      **S** — done in lane CONVFIX (also `undampedFrom`; and the 500-pack scan cap, now 2000 with an error line).
 - [ ] **Self-test reporting (mac26fix-skeptic N2–N4):** a timed-out self-test is reported as "N required check(s)
       failed" (check.sh:810/822, native-core.yml:216) instead of the timeout; warn when a passing run uses more than
       ~75 % of the 90 s budget; round `at`/`ms`/`seconds` in selftest.json. **S**
+- [ ] **Native switch to a `maxSec` sampler waits for the long decode** (CONVFIX): sampler.js starts on the
+      neighbour preload's legacy-cap copy and upgrades in the background; SamplerService::build requests the long key
+      only, so a prepare waits ~0.5–1 s per converted instrument (church grand: 0.42 s decode on 2 threads).
+      Porting it needs voices to keep the legacy buffer across the table swap. **M, core**
+- [ ] **Desktop sample memory at Sunday Keys sizes** (CONVFIX, Ryan to decide): church grand 369 MB f32, Juno saw pad
+      186 MB; the desktop cache is 700 / 1050 MB, so a switch between two such songs passes the hard cap (refused
+      samples, silent notes). Options: int16 on the desktop, a larger cap, or lighter conversions. **S–M**
 - [ ] **Snapshot size, S-A:** `snapshotMax` (4 MB UTF-8) against library caps in UTF-16 characters: a library with
       more than ~1.3 M CJK characters (charts and chart history together) can't be mirrored, and the phones then
       never load, silently. Unlikely (~270–400 all-Chinese charts with a full history budget), not impossible.

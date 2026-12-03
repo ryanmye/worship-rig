@@ -14980,3 +14980,34 @@ virtual M1). `RigSelfTest.swift`, `RigSelfTestImporter.swift` (comment), `RigAud
   27.2) `check.sh --src . --stage apple-mac,selftest,apple-sim`: PASS, PASS (55 checks, 37.9 s, remote-v2-live ok),
   PASS; the commit itself (`--rev`, clean cache): apple-mac PASS, selftest PASS (55 checks, 36.7 s). A slowed local run (`taskpolicy -b`) is too noisy to stand in for the CI VM (60+ s once, 51.5 s once) and it
   fails menubar-hidden's 200 ms trailing deadline, which macOS 26 CI passed at 177 ms: close to its limit there too.
+
+## CONVFIX: My Samples at Sunday Keys scale (tools/exs/validate-pack.mjs; server.js; native/core/src/hostkit/{patches.h,patches.cpp,samples.cpp})
+
+Lane CONVFIX (2026-12-02), Ryan: "fix the bugs before we start conversion". ~900 converted packs go into
+`~/Music/Worship Rig/Samples/sk-*` (AAC .m4a 48 kHz, `maxSec` 20 / 30, `license: personal-use`). No op, reply,
+event or contract-minor change; `app/js/engine` untouched.
+- **Pack validator: `maxSec` and `undampedFrom` are optional keys** (`validate-pack.mjs` `OPTIONAL`). It flagged
+  every pack with either one ("key is not in app/samples/manifest.json's schema": `bundledKeys()` reads the bundled
+  manifest, which uses neither), although both engines honour both. A value is range-checked: `maxSec` a number in
+  [1, 60] s (`MAX_SEC_RANGE`) or null/false; `undampedFrom` an integer 0..128 or null/false.
+  Test: `test/unit/exs/validate-pack.test.mjs` (2 of 3 fail before).
+- **Pack cap 500 → 2000, and no longer silent** (`server.js` `USER_PACKS_MAX`, now exported; rig_hostkit
+  `kUserPacksMax`). Both scans (`scanUserSamples`, and `listPackDirs` under `scanUserPatches`) stopped at 500 folders
+  without a word: with 900 `sk-*` packs the ~400 sorted last were missing from the picker, and so was any song pack
+  sorted after them. Past the cap a scan now adds one error line, once per scan (later roots included):
+  `<root>/<first folder not read>: more than 2000 packs in My Samples; this folder and the ones after it were not
+  read` (`packsCapError`, same text in both). Dot-folders and plain files no longer reach the cap check (they were
+  skipped anyway). Tests: `test/unit/server/packs-cap.test.mjs` (2 of 2 fail before: 500 of 900),
+  `native/core/tests/hostkit/test_samples.cpp` "CONVFIX: 900 converted packs…" (fails before: 500 == 900);
+  `samples-corpus.mjs` / `corpus.mjs` (parity, the 'caps' / edge trees) now build `USER_PACKS_MAX + 60` / `+ 5`
+  folders.
+- **Checked, unchanged:** the native core honours a user pack's `maxSec` like the web engine (manifest.cpp →
+  `decodeOpts.maxSec` → processSample cap; sampler_service.cpp builds with the long key). New ctest
+  "CONVFIX: a user: sampler holds to its manifest maxSec": a generated 40 s WAV held from 0.05 s through hostkit →
+  core: maxSec 20 / 30 end at the cap (−20.1 dB a second and a half before, −inf half a second after), maxSec 60
+  plays the whole file (−20.1 dB at 38 s), no maxSec ends at 16 s (C4). AAC: `rig_apple_decode_file` on the trial
+  packs gives exactly afinfo's valid frames (960000 / 1440000; priming dropped), 48 kHz stereo; 66 files (1008 s) in
+  0.42 s on 2 threads.
+- **Found, not changed** (BACKLOG rows, LANE.md): the native switch to a `maxSec` sampler waits for its long
+  decodes (no legacy-copy start + upgrade as sampler.js `_load`), and the desktop cache (700 / 1050 MB f32) is tight
+  for converted pianos (church grand 369 MB decoded).
