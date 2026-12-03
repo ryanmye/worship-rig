@@ -1,0 +1,314 @@
+// Plugin storage and discovery (PLUGINS-PROPOSAL §2.3 layout, §5 flow 2 "Install from folder", §4.4). Lane PL2. macOS
+// only. UNBUILT on Linux (compiled by mac-check).
+//
+//   <root> = ~/Library/Application Support/Worship Rig Native/Plugins   (RigPaths.pluginsDir; the self-test's temp)
+//   <root>/<id>/<version>/        the plugin's files, as copied at install (0700)
+//   <root>/<id>/installed.json    the host's record: {id, version, files: {path: sha256}, installedAt, signed: false}.
+//                                 The scheme handler serves only these paths, and only while each still hashes to
+//                                 its value (RigPluginFiles.readVerified). PL6's signature covers the same map.
+//   <root>/<id>/data.json         storage.get / .set, at most 256 KB (RigPluginLimits.storageMaxBytes)
+//   UserDefaults `rigPlugins`     {<id>: {enabled: Bool, settings: "<JSON>", settingsVersion: Int}} (PL3 adds the
+//                                 grants here; PL4's form writes the settings through setSettings). The values are
+//                                 kept as JSON text: a switched-off number is null, which a property list can't hold.
+//   Keychain                      `secret` settings (PL1 review N6): generic passwords, service
+//                                 "com.ryanmye.worshiprig.native.plugin.<id>", account = the key. Never in
+//                                 UserDefaults, data.json, a log or a backup; removed with the plugin.
+//
+// Discovery reads only installed.json records and the manifest inside the version folder (re-validated: a manifest
+// written for a newer host after an app downgrade is listed as a problem, not run). Install copies, never links or
+// moves, and leaves the plugin disabled: PL4's permission sheet enables it.
+//
+// The proposal says `~/Library/Application Support/Worship Rig/Plugins/`; the native app's support folder is
+// "Worship Rig Native" (RigPaths.supportDirName: the Electron app owns "Worship Rig"), so that is where they go.
+#if os(macOS)
+import Foundation
+import Security
+
+struct RigInstalledPlugin {
+    let manifest: RigPluginManifest
+    /// The version folder (the plugin's files).
+    let dir: URL
+    /// path → SHA-256, from installed.json.
+    let files: [String: String]
+    let signed: Bool
+    let installedAt: Double
+    var enabled: Bool
+
+    var id: String { manifest.id }
+}
+
+final class RigPluginStore {
+    let root: URL
+    /// false in the self-test: nothing is read from or written to UserDefaults.
+    let persist: Bool
+    static let defaultsKey = "rigPlugins"
+    private var memory: [String: Any] = [:]
+    /// persist == false: the secrets the Keychain would hold, by id then key.
+    private var memorySecrets: [String: [String: String]] = [:]
+    /// Folders that failed discovery, with why (listed by PL4 so a broken plugin can be removed).
+    private(set) var problems: [String: String] = [:]
+
+    init(root: URL, persist: Bool) {
+        self.root = root
+        self.persist = persist
+    }
+
+    // MARK: state
+
+    private var state: [String: Any] {
+        get { persist ? (UserDefaults.standard.dictionary(forKey: Self.defaultsKey) ?? [:]) : memory }
+        set {
+            if persist { UserDefaults.standard.set(newValue, forKey: Self.defaultsKey) } else { memory = newValue }
+        }
+    }
+
+    /// Ruling (k): in 2.0 there is no signing and the developer switch is the only gate, so an unsigned folder
+    /// install may use any id, `com.ryanmye.*` included. TODO(2.1 signing, PL6): set this to refuse a reserved id
+    /// unless the signature is Ryan's (`signed` is always false in 2.0). The seam is here so the unit tests and the
+    /// self-test pin today's answer and 2.1 changes one place.
+    var reservedIdPolicy: (_ manifest: RigPluginManifest, _ signed: Bool) -> String? = { _, _ in nil }
+
+    func isEnabled(_ id: String) -> Bool { ((state[id] as? [String: Any])?["enabled"] as? Bool) == true }
+
+    func setEnabled(_ id: String, _ on: Bool) {
+        var s = state
+        var e = s[id] as? [String: Any] ?? [:]
+        e["enabled"] = on
+        s[id] = e
+        state = s
+    }
+
+    /// The stored settings values and their settingsVersion; nil when none were ever stored. `secretKeys` (the
+    /// manifest's `secret` fields) are read from the Keychain.
+    func settings(_ id: String, secretKeys: Set<String> = []) -> RigPluginSettingsRecord? {
+        guard let e = state[id] as? [String: Any], let text = e["settings"] as? String,
+              var v = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] else { return nil }
+        for k in secretKeys {
+            v.removeValue(forKey: k)
+            if let x = secret(id, k) { v[k] = x }
+        }
+        return RigPluginSettingsRecord(version: (e["settingsVersion"] as? NSNumber)?.intValue ?? 1, values: v)
+    }
+
+    /// Store `r`; the values of `secretKeys` go to the Keychain (a missing one is deleted there), the rest to
+    /// UserDefaults.
+    func setSettings(_ id: String, _ r: RigPluginSettingsRecord, secretKeys: Set<String> = []) {
+        var plain = r.values
+        for k in secretKeys {
+            let v = plain.removeValue(forKey: k) as? String
+            setSecret(id, k, v)
+        }
+        guard JSONSerialization.isValidJSONObject(plain),
+              let d = try? JSONSerialization.data(withJSONObject: plain, options: [.sortedKeys]) else { return }
+        var s = state
+        var e = s[id] as? [String: Any] ?? [:]
+        e["settings"] = String(decoding: d, as: UTF8.self)
+        e["settingsVersion"] = r.version
+        s[id] = e
+        state = s
+    }
+
+    // MARK: secrets (Keychain)
+
+    static func keychainService(_ id: String) -> String { "com.ryanmye.worshiprig.native.plugin.\(id)" }
+
+    /// What UserDefaults holds for `id` (the self-test and the unit tests check no secret is in it).
+    func rawState(_ id: String) -> [String: Any]? { state[id] as? [String: Any] }
+
+    func secret(_ id: String, _ key: String) -> String? {
+        guard persist else { return memorySecrets[id]?[key] }
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                kSecAttrService as String: Self.keychainService(id), kSecAttrAccount as String: key,
+                                kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+        return String(data: d, encoding: .utf8)
+    }
+
+    func setSecret(_ id: String, _ key: String, _ value: String?) {
+        guard persist else {
+            memorySecrets[id, default: [:]][key] = value
+            return
+        }
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                kSecAttrService as String: Self.keychainService(id), kSecAttrAccount as String: key]
+        SecItemDelete(q as CFDictionary)
+        guard let value else { return }
+        var add = q
+        add[kSecValueData as String] = Data(value.utf8)
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        let st = SecItemAdd(add as CFDictionary, nil)
+        if st != errSecSuccess { NSLog("rig plugins: %@: a secret setting could not be stored (%d)", id, st) }
+    }
+
+    private func forgetSecrets(_ id: String) {
+        guard persist else {
+            memorySecrets.removeValue(forKey: id)
+            return
+        }
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                kSecAttrService as String: Self.keychainService(id)]
+        SecItemDelete(q as CFDictionary)
+    }
+
+    private func forget(_ id: String) {
+        var s = state
+        s.removeValue(forKey: id)
+        state = s
+    }
+
+    // MARK: discovery
+
+    private func ensureRoot() throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+    }
+
+    /// Every installed plugin that still validates, by id order. Folders that don't are in `problems`.
+    func list(rigVersion: String) -> [RigInstalledPlugin] {
+        problems = [:]
+        guard let ids = try? FileManager.default.contentsOfDirectory(atPath: root.path) else { return [] }
+        var out: [RigInstalledPlugin] = []
+        for id in ids.sorted() where !id.hasPrefix(".") {
+            switch load(id, rigVersion: rigVersion) {
+            case .success(let p): out.append(p)
+            case .failure(let e): problems[id] = e.message
+            }
+        }
+        return out
+    }
+
+    func load(_ id: String, rigVersion: String) -> Result<RigInstalledPlugin, RigPluginFilesError> {
+        guard RigPluginManifest.validId(id) else { return .failure(.init(code: "invalid", message: "not a plugin id")) }
+        let base = root.appendingPathComponent(id, isDirectory: true)
+        guard let recData = RigPluginFiles.readSmall(base, "installed.json", max: 1 << 20),
+              let rec = (try? JSONSerialization.jsonObject(with: recData)) as? [String: Any],
+              rec["id"] as? String == id, let version = rec["version"] as? String,
+              RigPluginManifest.semver(version) != nil,
+              let files = rec["files"] as? [String: String] else {
+            return .failure(.init(code: "invalid", message: "installed.json is missing or damaged"))
+        }
+        let dir = base.appendingPathComponent(version, isDirectory: true)
+        guard let sha = files["manifest.json"],
+              let mdata = RigPluginFiles.readVerified(dir, "manifest.json", sha: sha, max: RigPluginManifest.maxBytes)
+        else {
+            return .failure(.init(code: "invalid", message: "manifest.json changed since it was installed"))
+        }
+        switch RigPluginManifest.parse(mdata, rigVersion: rigVersion) {
+        case .failure(let e):
+            return .failure(.init(code: e.code, message: "\(e.field): \(e.message)"))
+        case .success(let m):
+            guard m.id == id, m.version == version else {
+                return .failure(.init(code: "invalid", message: "manifest.json is not \(id) \(version)"))
+            }
+            return .success(RigInstalledPlugin(manifest: m, dir: dir, files: files,
+                                               signed: rec["signed"] as? Bool == true,
+                                               installedAt: rec["installedAt"] as? Double ?? 0,
+                                               enabled: isEnabled(id)))
+        }
+    }
+
+    // MARK: install / remove
+
+    /// Install from folder (§5 flow 2): validate, copy in, record; the plugin is left disabled. Replaces an
+    /// installed copy of the same id (any version: a developer's Reload) once the new one is complete. The caller
+    /// stops a running copy first.
+    func install(from src: URL, rigVersion: String) throws -> RigInstalledPlugin {
+        let listing = try RigPluginFiles.list(src)
+        guard listing.files.contains("manifest.json"),
+              let mdata = RigPluginFiles.readSmall(src, "manifest.json", max: RigPluginManifest.maxBytes + 1) else {
+            throw RigPluginFilesError(code: "invalid", message: "the folder has no manifest.json")
+        }
+        let m: RigPluginManifest
+        switch RigPluginManifest.parse(mdata, rigVersion: rigVersion) {
+        case .failure(let e): throw RigPluginFilesError(code: e.code, message: "\(e.field): \(e.message)")
+        case .success(let x): m = x
+        }
+        if m.kind == .content {
+            // the content-pack installer comes with the CC0 sound packs (§1, 2.0.x); its own lane, not this one
+            throw RigPluginFilesError(code: "invalid", message: "content packs are installed by Worship Rig 2.0.x")
+        }
+        if let why = reservedIdPolicy(m, false) {
+            throw RigPluginFilesError(code: "invalid", message: why)
+        }
+        if let e = m.entry, !listing.files.contains(e) {
+            throw RigPluginFilesError(code: "invalid", message: "entry \(e) is not in the folder")
+        }
+        try ensureRoot()
+        let base = root.appendingPathComponent(m.id, isDirectory: true)
+        let fm = FileManager.default
+        try? fm.createDirectory(at: base, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: base.path, isDirectory: &isDir), isDir.boolValue,
+              (try? fm.destinationOfSymbolicLink(atPath: base.path)) == nil else {
+            throw RigPluginFilesError(code: "failed", message: "cannot make the plugin's folder")
+        }
+        let staging = base.appendingPathComponent(".staging-\(UUID().uuidString)", isDirectory: true)
+        do {
+            let hashes = try RigPluginFiles.copy(src, listing.files, to: staging)
+            // the manifest that was validated is the one copied (re-read from the copy: no TOCTOU on the source)
+            let msha = hashes["manifest.json"] ?? ""
+            guard let copied = RigPluginFiles.readVerified(staging, "manifest.json", sha: msha),
+                  case .success(let cm) = RigPluginManifest.parse(copied, rigVersion: rigVersion),
+                  cm.id == m.id, cm.version == m.version else {
+                throw RigPluginFilesError(code: "invalid", message: "manifest.json changed while it was copied")
+            }
+            let old = (try? fm.contentsOfDirectory(atPath: base.path))?.filter {
+                !$0.hasPrefix(".") && $0 != "installed.json" && $0 != "data.json"
+            } ?? []
+            let dir = base.appendingPathComponent(m.version, isDirectory: true)
+            var aside: URL?
+            if fm.fileExists(atPath: dir.path) {
+                let a = base.appendingPathComponent(".old-\(UUID().uuidString)", isDirectory: true)
+                try fm.moveItem(at: dir, to: a)
+                aside = a
+            }
+            try fm.moveItem(at: staging, to: dir)
+            let rec: [String: Any] = ["id": m.id, "version": m.version, "files": hashes, "signed": false,
+                                      "installedAt": Date().timeIntervalSince1970, "api": m.api]
+            let data = try JSONSerialization.data(withJSONObject: rec, options: [.sortedKeys])
+            try data.write(to: base.appendingPathComponent("installed.json"), options: [.atomic])
+            if let aside { try? fm.removeItem(at: aside) }
+            for v in old where v != m.version { try? fm.removeItem(at: base.appendingPathComponent(v)) }
+            return RigInstalledPlugin(manifest: m, dir: dir, files: hashes, signed: false,
+                                      installedAt: rec["installedAt"] as? Double ?? 0, enabled: isEnabled(m.id))
+        } catch {
+            try? fm.removeItem(at: staging)
+            if let e = error as? RigPluginFilesError { throw e }
+            throw RigPluginFilesError(code: "failed", message: error.localizedDescription)
+        }
+    }
+
+    /// Remove (§5 flow 4): the plugin's folder and data.json go; content it installed stays (it is the user's).
+    func remove(_ id: String) throws {
+        guard RigPluginManifest.validId(id) else { throw RigPluginFilesError(code: "invalid", message: "bad id") }
+        let base = root.appendingPathComponent(id, isDirectory: true)
+        if FileManager.default.fileExists(atPath: base.path) { try FileManager.default.removeItem(at: base) }
+        forget(id)
+        forgetSecrets(id)
+    }
+
+    // MARK: storage (storage.get / storage.set)
+
+    private func dataURL(_ id: String) -> URL { root.appendingPathComponent(id).appendingPathComponent("data.json") }
+
+    func storage(_ id: String) -> [String: Any] {
+        guard let d = RigPluginFiles.readSmall(root.appendingPathComponent(id), "data.json", max: 1 << 20),
+              let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return [:] }
+        return o
+    }
+
+    /// Set one key (nil / NSNull removes it). Refused with `too-large` past `max` bytes in all.
+    func storageSet(_ id: String, _ key: String, _ value: Any?, max: Int) -> String? {
+        var o = storage(id)
+        if value == nil || value is NSNull { o.removeValue(forKey: key) } else { o[key] = value }
+        guard JSONSerialization.isValidJSONObject(o),
+              let data = try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]) else {
+            return "invalid"
+        }
+        if data.count > max { return "too-large" }
+        do { try data.write(to: dataURL(id), options: [.atomic]) } catch { return "failed" }
+        return nil
+    }
+}
+#endif

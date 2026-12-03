@@ -1,0 +1,1561 @@
+{
+ "about": "Plugin API 1.0 manifest cases (PLUGINS-PROPOSAL §3.1, §3.3; PL1 spec/manifest.schema.json at worship-rig-plugins 1fe7804d, copied to native/docs/plugin-api/) for RigPluginManifest.parse, lane PL2. Each case starts from a base, applies `set` (dotted path -> JSON value; a path ending in a number indexes a list) and `del`, and expects ok or {code, field}. `host: true` marks a refusal the schema can't express (the host's own rule); test/unit/plugins/manifest-schema.test.mjs checks every other case agrees with the schema. rigVersion is the host's. Run by tools/plugins/swift-unit.sh (test/unit/plugins/swift-unit.test.mjs). `schemaBug: \"S1\"` marks a case the 1fe7804d copy of schema-lite wrongly accepts (PL1 review S1: prototype names pass `k in obj`); the host refuses it.",
+ "rigVersion": "2.0.0",
+ "bases": {
+  "importer": {
+   "api": "1.0",
+   "id": "com.ryanmye.sunday-keys-import",
+   "name": "Sunday Keys import",
+   "version": "0.1.0",
+   "kind": "importer",
+   "minRig": "2.0.0",
+   "entry": "main.js",
+   "author": "Ryan",
+   "license": "LicenseRef-Private",
+   "permissions": {
+    "read": [
+     {
+      "pick": "file",
+      "label": "Sunday Keys for MainStage installer",
+      "types": [
+       ".pkg"
+      ]
+     },
+     {
+      "pick": "folder",
+      "label": "Or an extracted library",
+      "types": [
+       ".exs",
+       ".caf",
+       ".wav"
+      ]
+     }
+    ],
+    "write": [
+     "samples",
+     "pads"
+    ],
+    "convert": true,
+    "quotaGB": 40
+   },
+   "importer": {
+    "outputs": [
+     "samples",
+     "pads"
+    ]
+   },
+   "settings": [
+    {
+     "key": "padSeconds",
+     "type": "number",
+     "label": "Pad length (s)",
+     "min": 10,
+     "max": 120,
+     "default": 60
+    },
+    {
+     "key": "halfMemoryAboveMb",
+     "type": "number",
+     "label": "Half-memory storage above (MB)",
+     "min": 0,
+     "max": 1000,
+     "default": 150,
+     "off": true
+    }
+   ]
+  },
+  "integration": {
+   "api": "1.0",
+   "id": "com.ryanmye.setflow",
+   "name": "SetFlow",
+   "version": "1.0.0",
+   "kind": "integration",
+   "minRig": "2.0.0",
+   "entry": "main.js",
+   "author": "Ryan",
+   "license": "PolyForm-Noncommercial-1.0.0",
+   "permissions": {
+    "read": [
+     "song",
+     "setlist",
+     "snapshot",
+     "library.index"
+    ],
+    "actions": [
+     "cueSong",
+     "go",
+     "selectSong",
+     "scenes.go",
+     "transposeBy",
+     "swell",
+     "fadeOutAll"
+    ],
+    "net": [
+     {
+      "proto": "ws",
+      "host": "$setting:host",
+      "port": 5280,
+      "scope": "lan"
+     }
+    ],
+    "exports": [
+     {
+      "name": "next",
+      "label": "SetFlow: Next"
+     },
+     {
+      "name": "vamp",
+      "label": "SetFlow: Vamp"
+     }
+    ]
+   },
+   "integration": {
+    "keepPlayingOnDisconnect": true
+   },
+   "settings": [
+    {
+     "key": "host",
+     "type": "lan-host",
+     "label": "SetFlow host",
+     "required": true
+    },
+    {
+     "key": "followKey",
+     "type": "bool",
+     "label": "Follow the key",
+     "default": true
+    },
+    {
+     "key": "sectionMap",
+     "type": "map",
+     "label": "Section → snapshot",
+     "default": {
+      "verse": 1,
+      "chorus": 2
+     }
+    }
+   ]
+  },
+  "content": {
+   "api": "1.0",
+   "id": "org.example.cc0-pads",
+   "name": "CC0 pads",
+   "version": "1.0.0",
+   "kind": "content",
+   "minRig": "2.0.0",
+   "author": "Example",
+   "license": "CC0-1.0",
+   "permissions": {},
+   "content": {
+    "samples": [
+     "samples/strings"
+    ],
+    "pads": [
+     "pads"
+    ]
+   }
+  }
+ },
+ "cases": [
+  {
+   "name": "§3.5 example 1 (plugin #1) is valid",
+   "base": "importer",
+   "expect": "ok",
+   "reserved": true
+  },
+  {
+   "name": "§3.7 example 2 (SetFlow) with minRig 2.0.0 is valid",
+   "base": "integration",
+   "expect": "ok"
+  },
+  {
+   "name": "§3.7 example 2 as written (minRig 2.1.0) needs a newer Rig",
+   "base": "integration",
+   "set": {
+    "minRig": "2.1.0"
+   },
+   "expect": {
+    "code": "api-version",
+    "field": "minRig"
+   },
+   "host": true
+  },
+  {
+   "name": "a content pack is valid",
+   "base": "content",
+   "expect": "ok",
+   "reserved": false
+  },
+  {
+   "name": "an unknown top-level field is refused (PL1: the manifest is strict)",
+   "base": "importer",
+   "set": {
+    "homepage": "https://x"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "homepage"
+   }
+  },
+  {
+   "name": "api 1.1 is refused (newer minor)",
+   "base": "importer",
+   "set": {
+    "api": "1.1"
+   },
+   "expect": {
+    "code": "api-version",
+    "field": "api"
+   },
+   "host": true
+  },
+  {
+   "name": "api 2.0 is refused",
+   "base": "importer",
+   "set": {
+    "api": "2.0"
+   },
+   "expect": {
+    "code": "api-version",
+    "field": "api"
+   },
+   "host": true
+  },
+  {
+   "name": "api 0.9 is refused",
+   "base": "importer",
+   "set": {
+    "api": "0.9"
+   },
+   "expect": {
+    "code": "api-version",
+    "field": "api"
+   },
+   "host": true
+  },
+  {
+   "name": "api as a number is refused",
+   "base": "importer",
+   "set": {
+    "api": 1.0
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "api"
+   }
+  },
+  {
+   "name": "api 1 (no minor) is refused",
+   "base": "importer",
+   "set": {
+    "api": "1"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "api"
+   }
+  },
+  {
+   "name": "missing api",
+   "base": "importer",
+   "del": [
+    "api"
+   ],
+   "expect": {
+    "code": "invalid",
+    "field": "api"
+   }
+  },
+  {
+   "name": "id with capitals",
+   "base": "importer",
+   "set": {
+    "id": "com.Example.x"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "id"
+   }
+  },
+  {
+   "name": "id with one label",
+   "base": "importer",
+   "set": {
+    "id": "plugin"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "id"
+   }
+  },
+  {
+   "name": "id with an empty label",
+   "base": "importer",
+   "set": {
+    "id": "com..x"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "id"
+   }
+  },
+  {
+   "name": "id with a slash (path)",
+   "base": "importer",
+   "set": {
+    "id": "com.x/../y"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "id"
+   }
+  },
+  {
+   "name": "id too long",
+   "base": "importer",
+   "set": {
+    "id": "com.example.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "id"
+   }
+  },
+  {
+   "name": "id label starting with '-'",
+   "base": "importer",
+   "set": {
+    "id": "com.-x"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "id"
+   }
+  },
+  {
+   "name": "version not semver",
+   "base": "importer",
+   "set": {
+    "version": "1.0"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "version"
+   }
+  },
+  {
+   "name": "version with a leading zero",
+   "base": "importer",
+   "set": {
+    "version": "01.0.0"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "version"
+   }
+  },
+  {
+   "name": "version with pre-release and build",
+   "base": "importer",
+   "set": {
+    "version": "1.0.0-beta.2+abc"
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "an empty name",
+   "base": "importer",
+   "set": {
+    "name": ""
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "name"
+   }
+  },
+  {
+   "name": "a long name is allowed (the schema has no length cap)",
+   "base": "importer",
+   "set": {
+    "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "missing license",
+   "base": "importer",
+   "del": [
+    "license"
+   ],
+   "expect": {
+    "code": "invalid",
+    "field": "license"
+   }
+  },
+  {
+   "name": "unknown kind",
+   "base": "importer",
+   "set": {
+    "kind": "audio"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "kind"
+   }
+  },
+  {
+   "name": "entry with ..",
+   "base": "importer",
+   "set": {
+    "entry": "../main.js"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "entry"
+   }
+  },
+  {
+   "name": "entry absolute",
+   "base": "importer",
+   "set": {
+    "entry": "/main.js"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "entry"
+   }
+  },
+  {
+   "name": "entry not .js",
+   "base": "importer",
+   "set": {
+    "entry": "main.wasm"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "entry"
+   }
+  },
+  {
+   "name": "entry a dot-file",
+   "base": "importer",
+   "set": {
+    "entry": "lib/.hidden.js"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "entry"
+   }
+  },
+  {
+   "name": "entry with a backslash",
+   "base": "importer",
+   "set": {
+    "entry": "lib\\main.js"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "entry"
+   }
+  },
+  {
+   "name": "entry in a subfolder",
+   "base": "importer",
+   "set": {
+    "entry": "src/main.js"
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "entry .mjs (PL1: .js only)",
+   "base": "importer",
+   "set": {
+    "entry": "src/main.mjs"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "entry"
+   }
+  },
+  {
+   "name": "code kind without entry",
+   "base": "importer",
+   "del": [
+    "entry"
+   ],
+   "expect": {
+    "code": "invalid",
+    "field": "entry"
+   }
+  },
+  {
+   "name": "content pack with entry",
+   "base": "content",
+   "set": {
+    "entry": "main.js"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "entry"
+   }
+  },
+  {
+   "name": "minRig above this Rig",
+   "base": "importer",
+   "set": {
+    "minRig": "2.0.1"
+   },
+   "expect": {
+    "code": "api-version",
+    "field": "minRig"
+   },
+   "host": true
+  },
+  {
+   "name": "minRig below this Rig",
+   "base": "importer",
+   "set": {
+    "minRig": "1.9.0"
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "unknown permission",
+   "base": "importer",
+   "set": {
+    "permissions.camera": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.camera"
+   }
+  },
+  {
+   "name": "importer asking for actions",
+   "base": "importer",
+   "set": {
+    "permissions.actions": [
+     "panic"
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.actions"
+   }
+  },
+  {
+   "name": "integration asking for write",
+   "base": "integration",
+   "set": {
+    "permissions.write": [
+     "samples"
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.write"
+   }
+  },
+  {
+   "name": "content asking for notify",
+   "base": "content",
+   "set": {
+    "permissions.notify": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.notify"
+   }
+  },
+  {
+   "name": "action importJSON is never grantable",
+   "base": "integration",
+   "set": {
+    "permissions.actions": [
+     "importJSON"
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.actions",
+    "message": "never grantable"
+   },
+   "host": true
+  },
+  {
+   "name": "action setMidiLearn (R9) is never grantable",
+   "base": "integration",
+   "set": {
+    "permissions.actions": [
+     "setMidiLearn"
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.actions",
+    "message": "never grantable"
+   },
+   "host": true
+  },
+  {
+   "name": "helper addSong is never grantable",
+   "base": "integration",
+   "set": {
+    "permissions.actions": [
+     "addSong"
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.actions",
+    "message": "never grantable"
+   },
+   "host": true
+  },
+  {
+   "name": "trashUserSamples (DELSOUNDS) is never grantable",
+   "base": "integration",
+   "set": {
+    "permissions.actions": [
+     "trashUserSamples"
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.actions",
+    "message": "never grantable"
+   },
+   "host": true
+  },
+  {
+   "name": "op set is never grantable",
+   "base": "integration",
+   "set": {
+    "permissions.actions": [
+     "set"
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.actions",
+    "message": "never grantable"
+   },
+   "host": true
+  },
+  {
+   "name": "an unknown action",
+   "base": "integration",
+   "set": {
+    "permissions.actions": [
+     "format"
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.actions"
+   },
+   "host": true
+  },
+  {
+   "name": "page commands are grantable",
+   "base": "integration",
+   "set": {
+    "permissions.actions": [
+     "nextSnapshot",
+     "prevSnapshot",
+     "droneOn",
+     "droneOff",
+     "panic"
+    ]
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "an action listed twice",
+   "base": "integration",
+   "set": {
+    "permissions.actions": [
+     "go",
+     "go"
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.actions"
+   }
+  },
+  {
+   "name": "actions empty",
+   "base": "integration",
+   "set": {
+    "permissions.actions": []
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.actions"
+   }
+  },
+  {
+   "name": "integration read topic unknown",
+   "base": "integration",
+   "set": {
+    "permissions.read": [
+     "tokens"
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.read"
+   }
+  },
+  {
+   "name": "importer read pick unknown",
+   "base": "importer",
+   "set": {
+    "permissions.read.0.pick": "path"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.read[0]"
+   }
+  },
+  {
+   "name": "importer read types not extensions",
+   "base": "importer",
+   "set": {
+    "permissions.read.0.types": [
+     "/etc/passwd"
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.read[0]"
+   }
+  },
+  {
+   "name": "quotaGB over 60",
+   "base": "importer",
+   "set": {
+    "permissions.quotaGB": 61
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.quotaGB"
+   }
+  },
+  {
+   "name": "quotaGB 0",
+   "base": "importer",
+   "set": {
+    "permissions.quotaGB": 0
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.quotaGB"
+   }
+  },
+  {
+   "name": "quotaGB as a string",
+   "base": "importer",
+   "set": {
+    "permissions.quotaGB": "40"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.quotaGB"
+   }
+  },
+  {
+   "name": "write target unknown",
+   "base": "importer",
+   "set": {
+    "permissions.write": [
+     "samples",
+     "library"
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.write"
+   }
+  },
+  {
+   "name": "convert as a string",
+   "base": "importer",
+   "set": {
+    "permissions.convert": "yes"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.convert"
+   }
+  },
+  {
+   "name": "importer outputs beyond write",
+   "base": "importer",
+   "set": {
+    "importer.outputs": [
+     "patches"
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "importer"
+   },
+   "host": true
+  },
+  {
+   "name": "importer without its block",
+   "base": "importer",
+   "del": [
+    "importer"
+   ],
+   "expect": {
+    "code": "invalid",
+    "field": "importer"
+   }
+  },
+  {
+   "name": "importer with an integration block",
+   "base": "importer",
+   "set": {
+    "integration": {}
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "integration"
+   }
+  },
+  {
+   "name": "net proto unknown",
+   "base": "integration",
+   "set": {
+    "permissions.net.0.proto": "udp"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.net[0]"
+   }
+  },
+  {
+   "name": "net host setting not declared",
+   "base": "integration",
+   "set": {
+    "permissions.net.0.host": "$setting:nope"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.net[0]"
+   },
+   "host": true
+  },
+  {
+   "name": "net port out of range",
+   "base": "integration",
+   "set": {
+    "permissions.net.0.port": 70000
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.net[0]"
+   }
+  },
+  {
+   "name": "net scope unknown",
+   "base": "integration",
+   "set": {
+    "permissions.net.0.scope": "any"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.net[0]"
+   }
+  },
+  {
+   "name": "exports name duplicated",
+   "base": "integration",
+   "set": {
+    "permissions.exports.1.name": "next"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.exports[1]"
+   },
+   "host": true
+  },
+  {
+   "name": "settings type unknown",
+   "base": "importer",
+   "set": {
+    "settings.0.type": "file"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "settings[0]"
+   }
+  },
+  {
+   "name": "settings key duplicated",
+   "base": "importer",
+   "set": {
+    "settings.1.key": "padSeconds"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "settings[1]"
+   },
+   "host": true
+  },
+  {
+   "name": "settings default of the wrong type",
+   "base": "importer",
+   "set": {
+    "settings.0.default": "60"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "settings[0]"
+   }
+  },
+  {
+   "name": "a secret with a default",
+   "base": "integration",
+   "set": {
+    "settings.0": {
+     "key": "token",
+     "type": "secret",
+     "label": "Token",
+     "default": "abc"
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "settings[0].default"
+   }
+  },
+  {
+   "name": "choice default not a choice",
+   "base": "integration",
+   "host": true,
+   "set": {
+    "settings.1": {
+     "key": "mode",
+     "type": "choice",
+     "label": "Mode",
+     "choices": [
+      {
+       "value": "a",
+       "label": "A"
+      },
+      {
+       "value": "b",
+       "label": "B"
+      }
+     ],
+     "default": "c"
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "settings[1]"
+   }
+  },
+  {
+   "name": "settingsVersion negative",
+   "base": "importer",
+   "set": {
+    "settingsVersion": -1
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "settingsVersion"
+   }
+  },
+  {
+   "name": "settingsVersion 3",
+   "base": "importer",
+   "set": {
+    "settingsVersion": 3
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "content block with an unknown key",
+   "base": "content",
+   "set": {
+    "content.code": [
+     "x"
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "content.code"
+   }
+  },
+  {
+   "name": "content folder escaping the pack",
+   "base": "content",
+   "set": {
+    "content.samples": [
+     "../x"
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "content"
+   }
+  },
+  {
+   "name": "permissions not an object",
+   "base": "importer",
+   "set": {
+    "permissions": []
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions"
+   }
+  },
+  {
+   "name": "choices as plain strings (PL1: [{value, label}])",
+   "base": "integration",
+   "set": {
+    "settings.1": {
+     "key": "mode",
+     "type": "choice",
+     "label": "Mode",
+     "choices": [
+      "a",
+      "b"
+     ]
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "settings[1]"
+   }
+  },
+  {
+   "name": "a choice field is valid",
+   "base": "integration",
+   "set": {
+    "settings.1": {
+     "key": "mode",
+     "type": "choice",
+     "label": "Mode",
+     "choices": [
+      {
+       "value": "a",
+       "label": "A"
+      },
+      {
+       "value": "b",
+       "label": "B"
+      }
+     ],
+     "default": "b"
+    }
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "choice values twice",
+   "base": "integration",
+   "host": true,
+   "set": {
+    "settings.1": {
+     "key": "mode",
+     "type": "choice",
+     "label": "Mode",
+     "choices": [
+      {
+       "value": "a",
+       "label": "A"
+      },
+      {
+       "value": "a",
+       "label": "B"
+      }
+     ]
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "settings[1]"
+   }
+  },
+  {
+   "name": "id with a trailing newline (ICU '$' would pass it)",
+   "base": "importer",
+   "set": {
+    "id": "com.example.x\n"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "id"
+   }
+  },
+  {
+   "name": "version with a trailing newline",
+   "base": "importer",
+   "set": {
+    "version": "1.0.0\n"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "version"
+   }
+  },
+  {
+   "name": "entry with a trailing newline",
+   "base": "importer",
+   "set": {
+    "entry": "main.js\n"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "entry"
+   }
+  },
+  {
+   "name": "api with a leading zero",
+   "base": "importer",
+   "set": {
+    "api": "01.0"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "api"
+   }
+  },
+  {
+   "name": "settingsVersion 0",
+   "base": "importer",
+   "set": {
+    "settingsVersion": 0
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "settingsVersion"
+   }
+  },
+  {
+   "name": "settingsVersion 1.5",
+   "base": "importer",
+   "set": {
+    "settingsVersion": 1.5
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "settingsVersion"
+   }
+  },
+  {
+   "name": "convert false (PL1: true or absent)",
+   "base": "importer",
+   "set": {
+    "permissions.convert": false
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.convert"
+   }
+  },
+  {
+   "name": "notify false (PL1: true or absent)",
+   "base": "integration",
+   "set": {
+    "permissions.notify": false
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.notify"
+   }
+  },
+  {
+   "name": "notify true is valid",
+   "base": "integration",
+   "set": {
+    "permissions.notify": true
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "convert without write",
+   "base": "importer",
+   "set": {
+    "permissions.convert": true,
+    "importer.outputs": [
+     "samples"
+    ]
+   },
+   "del": [
+    "permissions.write"
+   ],
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.convert"
+   }
+  },
+  {
+   "name": "integration without its block",
+   "base": "integration",
+   "del": [
+    "integration"
+   ],
+   "expect": {
+    "code": "invalid",
+    "field": "integration"
+   }
+  },
+  {
+   "name": "an empty integration block is valid",
+   "base": "integration",
+   "set": {
+    "integration": {}
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "an unknown field in the integration block",
+   "base": "integration",
+   "set": {
+    "integration.autoplay": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "integration.autoplay"
+   }
+  },
+  {
+   "name": "an unknown field in the importer block",
+   "base": "importer",
+   "set": {
+    "importer.run": "x"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "importer.run"
+   }
+  },
+  {
+   "name": "content with settings",
+   "base": "content",
+   "set": {
+    "settings": []
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "settings"
+   }
+  },
+  {
+   "name": "content with settingsVersion",
+   "base": "content",
+   "set": {
+    "settingsVersion": 1
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "settingsVersion"
+   }
+  },
+  {
+   "name": "content without permissions",
+   "base": "content",
+   "del": [
+    "permissions"
+   ],
+   "expect": {
+    "code": "invalid",
+    "field": "permissions"
+   }
+  },
+  {
+   "name": "missing permissions",
+   "base": "integration",
+   "del": [
+    "permissions"
+   ],
+   "expect": {
+    "code": "invalid",
+    "field": "permissions"
+   }
+  },
+  {
+   "name": "settings key of 64 characters",
+   "base": "importer",
+   "set": {
+    "settings.0.key": "kaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "settings key of 65 characters",
+   "base": "importer",
+   "set": {
+    "settings.0.key": "kaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "settings[0]"
+   }
+  },
+  {
+   "name": "off on a text field",
+   "base": "integration",
+   "set": {
+    "settings.0": {
+     "key": "h",
+     "type": "text",
+     "label": "H",
+     "off": true
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "settings[0].off"
+   }
+  },
+  {
+   "name": "an unknown field in a setting",
+   "base": "importer",
+   "set": {
+    "settings.0.step": 1
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "settings[0].step"
+   }
+  },
+  {
+   "name": "number default above max",
+   "base": "importer",
+   "host": true,
+   "set": {
+    "settings.0.default": 500
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "settings[0]"
+   }
+  },
+  {
+   "name": "map default with a boolean value",
+   "base": "integration",
+   "set": {
+    "settings.2.default": {
+     "verse": true
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "settings[2]"
+   }
+  },
+  {
+   "name": "license expression (PL1: one id)",
+   "base": "importer",
+   "set": {
+    "license": "MIT OR Apache-2.0"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "license"
+   }
+  },
+  {
+   "name": "license SPDX id",
+   "base": "importer",
+   "set": {
+    "license": "Apache-2.0"
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "minRig with a pre-release",
+   "base": "importer",
+   "set": {
+    "minRig": "2.0.0-beta"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "minRig"
+   }
+  },
+  {
+   "name": "an unknown field in a net entry",
+   "base": "integration",
+   "set": {
+    "permissions.net.0.path": "/"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.net[0].path"
+   }
+  },
+  {
+   "name": "an unknown field in a read pick",
+   "base": "importer",
+   "set": {
+    "permissions.read.0.max": 3
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.read[0].max"
+   }
+  },
+  {
+   "name": "net host with a bracket",
+   "base": "integration",
+   "set": {
+    "permissions.net.0.host": "[::1]"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.net[0]"
+   }
+  },
+  {
+   "name": "an export name with a dot",
+   "base": "integration",
+   "set": {
+    "permissions.exports.0.name": "set.next"
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "a description is optional and may be empty",
+   "base": "importer",
+   "set": {
+    "description": ""
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "content folder listed twice",
+   "base": "content",
+   "set": {
+    "content.pads": [
+     "pads",
+     "pads"
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "content.pads"
+   }
+  },
+  {
+   "name": "an empty content block",
+   "base": "content",
+   "set": {
+    "content": {}
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "content"
+   }
+  },
+  {
+   "name": "a reserved id installs under the switch (ruling k, 2.0)",
+   "base": "integration",
+   "expect": "ok",
+   "reserved": true
+  },
+  {
+   "name": "a field named constructor (PL1 review S1)",
+   "base": "importer",
+   "schemaBug": "S1",
+   "set": {
+    "constructor": "https://evil.example/x.js"
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "constructor"
+   }
+  },
+  {
+   "name": "a permission named toString (PL1 review S1)",
+   "base": "integration",
+   "schemaBug": "S1",
+   "set": {
+    "permissions.toString": {
+     "x": 1
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.toString"
+   }
+  },
+  {
+   "name": "a secret with __proto__ (PL1 review S1)",
+   "base": "integration",
+   "schemaBug": "S1",
+   "set": {
+    "settings.0": {
+     "key": "token",
+     "type": "secret",
+     "label": "Token",
+     "__proto__": "hunter2"
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "settings[0].__proto__"
+   }
+  },
+  {
+   "name": "a secret with valueOf (PL1 review S1)",
+   "base": "integration",
+   "schemaBug": "S1",
+   "set": {
+    "settings.0": {
+     "key": "token",
+     "type": "secret",
+     "label": "Token",
+     "valueOf": "hunter2"
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "settings[0].valueOf"
+   }
+  },
+  {
+   "name": "a 10 000-character bidi name is valid (shown cleaned and capped: N8)",
+   "base": "integration",
+   "set": {
+    "name": "‮Official\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "expect": "ok"
+  }
+ ],
+ "raw": [
+  {
+   "name": "not JSON",
+   "text": "{nope",
+   "expect": {
+    "code": "invalid",
+    "field": ""
+   }
+  },
+  {
+   "name": "a JSON array",
+   "text": "[]",
+   "expect": {
+    "code": "invalid",
+    "field": ""
+   }
+  },
+  {
+   "name": "over 64 KB",
+   "pad": 65537,
+   "expect": {
+    "code": "too-large",
+    "field": ""
+   }
+  }
+ ]
+}

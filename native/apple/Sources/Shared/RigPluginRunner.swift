@@ -1,0 +1,678 @@
+// One code plugin in its own hidden WKWebView (PLUGINS-PROPOSAL §2.2 option A, §2.3, §4.5). Lane PL2. macOS only.
+// UNBUILT on Linux (compiled by mac-check). Modelled on RigImporter.swift's hidden page (:657-760), generalised.
+//
+// The sandbox, layer by layer (each one is tested by the self-test's `plugins-escape`; LANE.md has what each layer
+// stopped on its own, measured on macOS 27 with a loopback TCP / UDP listener):
+//   - its own WebContent process; a non-persistent data store; no window; unthrottled (it is never on screen);
+//   - the page is rig-plugin://<id>/, a blank page the host writes that loads `entry` as a module;
+//   - RigPluginScheme serves only the files of installed.json, each checked against its SHA-256 every time, never
+//     through a link; nothing else (no file://, no rig://app, no other plugin's origin: one handler per view);
+//   - a WKContentRuleList blocks every load outside rig-plugin://<id>/ (fetch, XHR, WebSocket, EventSource, beacons,
+//     images, media, workers' fetches: measured 0 connections);
+//   - the CSP `default-src 'self'; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none';
+//     form-action 'none'` on every response and in the page (no 'unsafe-eval', no 'unsafe-inline');
+//   - RigPluginNavigation allows the first main-frame load of the page and nothing after it (no reload, no
+//     location change, no form, no download, no new window, no file panel, no camera / microphone);
+//   - WebRTC (PeerConnection) and WebTransport turned off with WKPreferences' feature switches (WebKit SPI: no
+//     public API): both reach the network past the rule list and the CSP (measured: STUN to a loopback UDP port with
+//     the rule list and the CSP on). channel.js reports what the page has before any plugin code runs and
+//     RigPluginSession refuses the run unless both are gone (fail closed, also if the SPI disappears);
+//   - only one native handler, `rigPlugin`, in the isolated world 'rig-plugin-channel'; the plugin's page world has
+//     no handler at all (no rigShell / rig / rigExs either: they are the main page's). page.js gives the page PL1's
+//     transport (webkit.messageHandlers.rigPlugin.postMessage(text) / __rigPlugin.receive(text)) over a MessagePort
+//     to channel.js, which rate-limits before anything crosses to the app;
+//   - the WebContent process must not be the main page's or another plugin's (checked after commit, fail closed);
+//   - teardown kills the process if it outlives the view (a plugin in a busy loop does: measured, LANE.md).
+#if os(macOS)
+import Foundation
+import WebKit
+
+enum RigPluginRunState: String {
+    case stopped, starting, running, stopping, restarting, failed, suspended
+}
+
+final class RigPluginRunner: NSObject {
+    static let scheme = "rig-plugin"
+    static let world = WKContentWorld.world(name: "rig-plugin-channel")
+    static let csp = "default-src 'self'; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; "
+        + "form-action 'none'; worker-src 'self'"
+
+    let plugin: RigInstalledPlugin
+    let limits: RigPluginLimits
+    weak var owner: RigPlugins?
+
+    private(set) var state: RigPluginRunState = .stopped
+    /// Why it last stopped, failed or was suspended (Settings › Plugins shows it, PL4).
+    private(set) var reason: String?
+    private var crash: RigCrashPolicy
+    private(set) var session: RigPluginSession?
+    private(set) var view: WKWebView?
+    private var schemeHandler: RigPluginScheme?
+    private var channel: RigPluginChannel?
+    private var nav: RigPluginNavigation?
+    /// Bumped for every view: a callback for an older one is ignored.
+    private var gen = 0
+    private(set) var pid: pid_t = 0
+    private var timers: [DispatchWorkItem] = []
+    private var stopWaiters: [() -> Void] = []
+    private var actSeq = 0
+    private var acts: [Int: DispatchWorkItem] = [:]
+    private let clock0 = Date()
+
+    // observations (main thread): the self-test and PL4's status read these
+    private(set) var starts = 0
+    private(set) var readies = 0
+    private(set) var crashes = 0
+    private(set) var drops = 0
+    private(set) var navRefused: [String] = []
+    private(set) var served: [(String, Int)] = []
+    private(set) var logs: [String] = []
+    private(set) var refusals: [String: Int] = [:]
+    private(set) var pids: [pid_t] = []
+    /// Channel frames that reached the host (every view; the self-test's `plugins-flood` bounds it) and the last
+    /// session's counters, kept when its view goes.
+    private(set) var frames = 0
+    private(set) var lastStats: [String: Int] = [:]
+
+    init(plugin: RigInstalledPlugin, limits: RigPluginLimits) {
+        self.plugin = plugin
+        self.limits = limits
+        crash = RigCrashPolicy(limits: limits)
+    }
+
+    var id: String { plugin.id }
+    private var now: TimeInterval { Date().timeIntervalSince(clock0) }
+
+    private func event(_ name: String, _ detail: [String: Any] = [:]) {
+        owner?.runnerEvent(self, name, detail)
+    }
+
+    private func after(_ s: TimeInterval, _ g: Int, _ f: @escaping () -> Void) {
+        let t = DispatchWorkItem { [weak self] in
+            guard let self, self.gen == g else { return }
+            f()
+        }
+        timers.append(t)
+        DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: t)
+    }
+
+    // MARK: start
+
+    /// Start (or restart after a crash). `user`: the user's own start (Run, Enable, Settings), which clears the crash
+    /// count and a failure; a suspension lasts until the app relaunches (§3.4).
+    func start(user: Bool) {
+        if state == .suspended {
+            event("refused", ["reason": reason ?? "suspended"])
+            return
+        }
+        if user { crash.reset() }
+        guard view == nil, state != .starting else { return }
+        state = .starting
+        reason = nil
+        gen += 1
+        starts += 1
+        let g = gen
+        event("starting")
+        guard let owner else { return fail("no host", restart: false) }
+        owner.ruleList(for: plugin.id) { [weak self] list in
+            guard let self, self.gen == g, self.state == .starting else { return }
+            guard let list else { return self.fail("sandbox: the content rule list could not be made", restart: false) }
+            self.makeView(list, g)
+        }
+    }
+
+    private func makeView(_ rules: WKContentRuleList, _ g: Int) {
+        guard let owner else { return }
+        let conf = WKWebViewConfiguration()
+        conf.websiteDataStore = .nonPersistent()
+        conf.preferences.javaScriptCanOpenWindowsAutomatically = false
+        conf.preferences.inactiveSchedulingPolicy = WKPreferences.InactiveSchedulingPolicy.none
+        conf.preferences.isElementFullscreenEnabled = false
+        conf.preferences.isFraudulentWebsiteWarningEnabled = false
+        conf.mediaTypesRequiringUserActionForPlayback = .all
+        conf.allowsAirPlayForMediaPlayback = false
+        RigPluginSandbox.harden(conf.preferences)
+        let sch = RigPluginScheme(runner: self, plugin: plugin, generation: g)
+        conf.setURLSchemeHandler(sch, forURLScheme: Self.scheme)
+        let ucc = WKUserContentController()
+        ucc.add(rules)
+        let ch = RigPluginChannel(runner: self, generation: g)
+        ucc.add(ch, contentWorld: Self.world, name: "rigPlugin")
+        ucc.addUserScript(WKUserScript(source: owner.channelScript(limits), injectionTime: .atDocumentStart,
+                                       forMainFrameOnly: true, in: Self.world))
+        // PL1's transport (api.md §7) in the plugin's own world: webkit.messageHandlers.rigPlugin and
+        // __rigPlugin.receive over channel.js's port (page.js); no native handler is in this world
+        ucc.addUserScript(WKUserScript(source: owner.pageScript(), injectionTime: .atDocumentStart,
+                                       forMainFrameOnly: true, in: .page))
+        conf.userContentController = ucc
+        let wv = WKWebView(frame: NSRect(x: 0, y: 0, width: 320, height: 240), configuration: conf)
+        wv.isInspectable = owner.inspectable
+        let n = RigPluginNavigation(runner: self, generation: g)
+        wv.navigationDelegate = n
+        wv.uiDelegate = n
+        schemeHandler = sch
+        channel = ch
+        nav = n
+        view = wv
+        pid = 0
+        session = RigPluginSession(manifest: plugin.manifest, limits: limits, rigVersion: owner.rigVersion,
+                                   extraMethods: Set(owner.extraMethods.keys),
+                                   stored: owner.settingsRecord(for: plugin), grants: owner.grants(for: plugin))
+        after(limits.helloTimeout, g) { [weak self] in
+            guard let self, self.state == .starting else { return }
+            self.dropped("no hello within \(Int(self.limits.helloTimeout)) s")
+        }
+        wv.load(URLRequest(url: Self.pageURL(plugin.id)))
+    }
+
+    static func pageURL(_ id: String) -> URL { URL(string: "\(scheme)://\(id)/")! }
+
+    // MARK: channel frames
+
+    fileprivate func frame(_ body: Any, _ g: Int) {
+        guard g == gen, let session else { return }
+        frames += 1
+        apply(session.receive(body, now: now), g)
+    }
+
+    private func apply(_ outs: [RigPluginSession.Output], _ g: Int) {
+        for o in outs {
+            guard g == gen else { return }
+            switch o {
+            case .send(let d):
+                deliver(d)
+            case .end(let r, let suspend):
+                end(r, suspend: suspend)
+                return
+            case .ready:
+                readies += 1
+                timers.forEach { $0.cancel() }
+                timers.removeAll()
+                state = .running
+                event("ready", ["pid": Int(pid)])
+                schedulePing(g)
+            case .migrating:
+                // PL1 api.md §5.3: 5 s for settings.migrate, then the stored values that fit and the defaults
+                after(limits.migrateTimeout, g) { [weak self] in
+                    guard let self, let s = self.session else { return }
+                    self.apply(s.migrateTimedOut(), g)
+                }
+            case .storeSettings(let rec):
+                owner?.storeSettings(plugin, rec)
+            case .act(let callId, let name, let args):
+                runAct(callId, name, args, g)
+            case .hostCall(let callId, let method, let args):
+                guard let h = owner?.extraMethods[method] else { continue }
+                h(self, method, args) { [weak self] r in
+                    guard let self, self.gen == g, let s = self.session else { return }
+                    switch r {
+                    case .success(let v): self.deliver(s.ok(callId, v))
+                    case .failure(let e): self.deliver(s.error(callId, e.code, e.message))
+                    }
+                }
+            case .hostResult(let id, let ok, let value, let error):
+                owner?.hostResult?(self, id, ok, value, error)
+            case .status(let st, let text):
+                event("status", ["state": st, "text": text])
+            case .progress(let p):
+                owner?.progress?(self, p)
+            case .log(let level, let text):
+                if logs.count < 500 { logs.append(text) }
+                NSLog("rig plugin %@ [%@]: %@", plugin.id, level, text)
+                event("log", ["level": level, "text": text])
+            case .notify(let text):
+                owner?.notify(self, text)
+            case .storageGet(let callId, let key):
+                let v: Any = owner?.store.storage(plugin.id)[key] ?? NSNull()
+                if let s = session { deliver(s.ok(callId, v)) }
+            case .storageSet(let callId, let key, let value):
+                let err = owner?.store.storageSet(plugin.id, key, value, max: limits.storageMaxBytes) ?? "failed"
+                if let s = session {
+                    deliver(err == nil ? s.ok(callId, NSNull()) : s.error(callId, err!, "storage.set: \(err!)"))
+                }
+            case .bye:
+                if state == .stopping { teardown(kill: true) }
+            case .refused(let what, let code):
+                refusals[code, default: 0] += 1
+                // never the message's arguments (a secret could be in them: N6); the name is display-cleaned (N8)
+                if refusals[code]! <= 20 {
+                    NSLog("rig plugin %@: refused %@ (%@)", plugin.id, RigPluginText.display(what, max: 80), code)
+                }
+            }
+        }
+    }
+
+    /// One message to the plugin, through the channel's port (arguments, never code).
+    func deliver(_ d: [String: Any]) {
+        guard let wv = view, JSONSerialization.isValidJSONObject(d),
+              var data = try? JSONSerialization.data(withJSONObject: d) else { return }
+        // api.md §8.1: 64 KiB both ways. A result too big to send is answered `too-large` (PL3's fs.list and
+        // importer.scan page under PL1 review S4; until then this keeps the cap); anything else is dropped
+        if data.count > limits.maxMessageBytes {
+            guard d["t"] as? String == "result", let id = d["id"], let s = session,
+                  let e = try? JSONSerialization.data(withJSONObject: s.error(id, "too-large", "over 64 KiB")) else {
+                return NSLog("rig plugin %@: a host message over 64 KiB was not sent", plugin.id)
+            }
+            data = e
+        }
+        let s = String(decoding: data, as: UTF8.self)
+        wv.callAsyncJavaScript("return __rigPluginIn(s);", arguments: ["s": s], in: nil, in: Self.world,
+                               completionHandler: nil)
+    }
+
+    private func runAct(_ callId: Any, _ name: String, _ args: [Any], _ g: Int) {
+        guard let owner else { return }
+        actSeq += 1
+        let n = actSeq
+        let timeout = DispatchWorkItem { [weak self] in
+            guard let self, self.gen == g, self.acts.removeValue(forKey: n) != nil, let s = self.session else { return }
+            self.apply(s.actResult(callId: callId, ack: nil), g)
+        }
+        acts[n] = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + limits.actTimeout, execute: timeout)
+        owner.act(self, seq: n, session: g, name: name, args: args) { [weak self] ack in
+            guard let self, self.gen == g, let t = self.acts.removeValue(forKey: n), let s = self.session else {
+                return
+            }
+            t.cancel()
+            self.apply(s.actResult(callId: callId, ack: ack), g)
+        }
+    }
+
+    private func schedulePing(_ g: Int) {
+        after(limits.pingEvery, g) { [weak self] in
+            guard let self, let s = self.session, self.state == .running || self.state == .stopping else { return }
+            if s.pongOverdue(now: self.now) {
+                return self.dropped("no pong within \(Int(self.limits.pongTimeout)) s")
+            }
+            self.deliver(s.ping(now: self.now))
+            self.schedulePing(g)
+        }
+    }
+
+    // MARK: page events (RigPluginNavigation)
+
+    fileprivate func committed(_ g: Int) {
+        guard g == gen, let wv = view else { return }
+        let p = RigPluginSandbox.pid(of: wv)
+        pid = p
+        if p > 0 { pids.append(p) }
+        // fail closed: a plugin must never share the main page's (or another plugin's) WebContent process
+        if p > 0, let owner, owner.pidInUse(p, except: self) {
+            fail("sandbox: the plugin's page shares a process with another page", restart: false)
+        }
+    }
+
+    fileprivate func refusedNavigation(_ url: String) {
+        if navRefused.count < 100 { navRefused.append(url) }
+        NSLog("rig plugin %@: navigation refused: %@", plugin.id, url)
+    }
+
+    fileprivate func servedFile(_ path: String, _ status: Int) {
+        if served.count < 500 { served.append((path, status)) }
+    }
+
+    fileprivate func loadFailed(_ g: Int, _ why: String) {
+        guard g == gen, state == .starting else { return }
+        dropped("the page did not load: \(why)")
+    }
+
+    fileprivate func terminated(_ g: Int) {
+        guard g == gen else { return }
+        crashes += 1
+        NSLog("rig plugin %@: its web content process ended", plugin.id)
+        pid = 0 // gone: nothing to kill
+        failed("its process ended")
+    }
+
+    // MARK: stop and failure
+
+    /// Stop (§2.3): `stop`, up to stopGrace for `bye`, then the view and its process go. Quit, Disable, Remove, the
+    /// switch going off and a revocation all come here. `done` once stopped.
+    func stop(reason why: String, done: (() -> Void)? = nil) {
+        if let done { stopWaiters.append(done) }
+        timers.forEach { $0.cancel() }
+        timers.removeAll()
+        guard view != nil else {
+            if state != .suspended && state != .failed { state = .stopped }
+            gen += 1 // a pending restart or rule-list callback is void
+            return settleStop()
+        }
+        guard state != .stopping else { return }
+        state = .stopping
+        reason = why
+        let g = gen
+        deliver(["v": 1, "t": "stop", "reason": why])
+        event("stopping", ["reason": why])
+        after(limits.stopGrace, g) { [weak self] in self?.teardown(kill: true) }
+    }
+
+    /// Now, without the grace (app quit).
+    func stopNow() {
+        timers.forEach { $0.cancel() }
+        timers.removeAll()
+        if view != nil { teardown(kill: true, killNow: true) }
+        if state != .suspended { state = .stopped }
+        gen += 1
+    }
+
+    private func settleStop() {
+        let w = stopWaiters
+        stopWaiters.removeAll()
+        w.forEach { $0() }
+    }
+
+    /// No hello, no pong, the page didn't load: dropped, then the crash rule (§4.5).
+    private func dropped(_ why: String) {
+        drops += 1
+        NSLog("rig plugin %@: dropped: %@", plugin.id, why)
+        failed(why)
+    }
+
+    /// A crash or a drop: restart with backoff, or Stopped after crashMax in crashWindow (§2.3).
+    private func failed(_ why: String) {
+        teardown(kill: true, settle: false)
+        reason = why
+        switch crash.failed(now) {
+        case .restart(let s):
+            state = .restarting
+            event("restarting", ["reason": why, "after": s])
+            let g = gen
+            after(s, g) { [weak self] in
+                guard let self, self.state == .restarting else { return }
+                self.state = .stopped
+                self.start(user: false)
+            }
+        case .stop:
+            state = .stopped
+            reason = "stopped after \(limits.crashMax) failures in \(Int(limits.crashWindow / 60)) minutes: \(why)"
+            NSLog("rig plugin %@: %@", plugin.id, reason!)
+            event("stopped", ["reason": reason!, "crashLoop": true])
+            settleStop()
+        }
+    }
+
+    /// A failure that never restarts (sandbox, hello mismatch, misbehaviour) or a suspension (rate limits).
+    private func end(_ why: String, suspend: Bool) {
+        teardown(kill: true, settle: false)
+        state = suspend ? .suspended : .failed
+        reason = why
+        NSLog("rig plugin %@: %@: %@", plugin.id, suspend ? "suspended for this session" : "stopped", why)
+        event(suspend ? "suspended" : "failed", ["reason": why])
+        settleStop()
+    }
+
+    private func fail(_ why: String, restart: Bool) {
+        if restart { failed(why) } else { end(why, suspend: false) }
+    }
+
+    /// Release the view and its handlers; then make sure its process is gone (RigPlugins.reap).
+    private func teardown(kill: Bool, killNow: Bool = false, settle: Bool = true) {
+        timers.forEach { $0.cancel() }
+        timers.removeAll()
+        for (_, t) in acts { t.cancel() }
+        acts.removeAll()
+        gen += 1
+        if let wv = view {
+            wv.navigationDelegate = nil
+            wv.uiDelegate = nil
+            wv.configuration.userContentController.removeAllScriptMessageHandlers()
+            wv.configuration.userContentController.removeAllUserScripts()
+            wv.configuration.userContentController.removeAllContentRuleLists()
+            wv.stopLoading()
+        }
+        let p = pid
+        if let s = session { lastStats = s.stats }
+        view = nil
+        schemeHandler = nil
+        channel = nil
+        nav = nil
+        session = nil
+        pid = 0
+        if kill, p > 0 { owner?.reap(p, after: killNow ? 0 : limits.killGrace) }
+        if state == .stopping {
+            state = .stopped
+            event("stopped", ["reason": reason ?? ""])
+        }
+        if settle { settleStop() }
+    }
+}
+
+// MARK: - the sandbox switches
+
+enum RigPluginSandbox {
+    /// WebRTC and WebTransport off (WKPreferences SPI: `_setPeerConnectionEnabled:`, `_setMediaStreamEnabled:` and
+    /// `_setEnabled:forFeature:` for the PeerConnectionEnabled / WebTransportEnabled features). Each call is made
+    /// only when WebKit answers to it; if any is gone, channel.js's `up` frame still shows the feature and the run is
+    /// refused (RigPluginSession), so a WebKit change fails closed.
+    static func harden(_ p: WKPreferences) {
+        typealias SetBool = @convention(c) (AnyObject, Selector, Bool) -> Void
+        typealias SetFeature = @convention(c) (AnyObject, Selector, Bool, AnyObject) -> Void
+        for name in ["_setPeerConnectionEnabled:", "_setMediaStreamEnabled:"] {
+            let sel = NSSelectorFromString(name)
+            if p.responds(to: sel), let imp = p.method(for: sel) {
+                unsafeBitCast(imp, to: SetBool.self)(p, sel, false)
+            }
+        }
+        let featuresSel = NSSelectorFromString("_features")
+        let setSel = NSSelectorFromString("_setEnabled:forFeature:")
+        let cls: AnyObject = WKPreferences.self
+        guard cls.responds(to: featuresSel), p.responds(to: setSel), let imp = p.method(for: setSel),
+              let list = cls.perform(featuresSel)?.takeUnretainedValue() as? [NSObject] else { return }
+        let off: Set<String> = ["PeerConnectionEnabled", "WebTransportEnabled", "MediaStreamEnabled"]
+        for f in list {
+            guard f.responds(to: NSSelectorFromString("key")), let key = f.value(forKey: "key") as? String,
+                  off.contains(key) else { continue }
+            unsafeBitCast(imp, to: SetFeature.self)(p, setSel, false, f)
+        }
+    }
+
+    /// The view's WebContent process id (WKWebView SPI `_webProcessIdentifier`), 0 when unknown.
+    static func pid(of wv: WKWebView) -> pid_t {
+        let sel = NSSelectorFromString("_webProcessIdentifier")
+        guard wv.responds(to: sel), let n = wv.value(forKey: "_webProcessIdentifier") as? NSNumber else { return 0 }
+        return n.int32Value
+    }
+
+    /// `pid` is alive and is a WebKit WebContent process.
+    static func isWebContent(_ pid: pid_t) -> Bool {
+        guard pid > 1, Darwin.kill(pid, 0) == 0 else { return false }
+        var buf = [CChar](repeating: 0, count: 4096)
+        guard proc_pidpath(pid, &buf, UInt32(buf.count)) > 0 else { return false }
+        return String(cString: buf).hasSuffix("/com.apple.WebKit.WebContent")
+    }
+}
+
+// MARK: - the plugin's page and files
+
+/// rig-plugin://<id>/ for one view: `/` is the host's blank page; `/<path>` a file of installed.json whose SHA-256 is
+/// still the recorded one; `/~f/<handle>` is PL3's (fs.open's stream URL: `RigPlugins.handleFile`); anything else
+/// 404. Only this view's own id; only GET.
+final class RigPluginScheme: NSObject, WKURLSchemeHandler {
+    private weak var runner: RigPluginRunner?
+    private let plugin: RigInstalledPlugin
+    private let generation: Int
+    private let lock = NSLock()
+    private var stopped = Set<ObjectIdentifier>()
+
+    init(runner: RigPluginRunner, plugin: RigInstalledPlugin, generation: Int) {
+        self.runner = runner
+        self.plugin = plugin
+        self.generation = generation
+    }
+
+    static let mime: [String: String] = [
+        "js": "text/javascript; charset=utf-8", "mjs": "text/javascript; charset=utf-8",
+        "json": "application/json", "html": "text/html; charset=utf-8", "css": "text/css; charset=utf-8",
+        "wasm": "application/wasm", "svg": "image/svg+xml", "png": "image/png", "txt": "text/plain; charset=utf-8",
+    ]
+
+    /// The blank page: the CSP twice (header and meta), the entry as a module.
+    static func page(_ m: RigPluginManifest) -> Data {
+        let entry = (m.entry ?? "").split(separator: "/").map {
+            String($0).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
+        }.joined(separator: "/")
+        let html = "<!doctype html><html><head><meta charset=\"utf-8\">"
+            + "<meta http-equiv=\"Content-Security-Policy\" content=\"\(RigPluginRunner.csp)\">"
+            + "<title>plugin</title></head><body><script type=\"module\" src=\"/\(entry)\"></script></body></html>"
+        return Data(html.utf8)
+    }
+
+    func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
+        lock.lock(); stopped.remove(ObjectIdentifier(task)); lock.unlock()
+        let req = task.request
+        guard let url = req.url, url.scheme?.lowercased() == RigPluginRunner.scheme,
+              url.host?.lowercased() == plugin.id, url.port == nil, url.user == nil else {
+            return respond(task, 404, "text/plain", Data("not found".utf8), path: req.url?.absoluteString ?? "?")
+        }
+        let path = url.path
+        if (req.httpMethod ?? "GET") != "GET" {
+            return respond(task, 405, "text/plain", Data("GET only".utf8), path: path)
+        }
+        if path == "/" || path.isEmpty {
+            return respond(task, 200, "text/html; charset=utf-8", Self.page(plugin.manifest), path: "/")
+        }
+        let rel = String(path.dropFirst())
+        if rel.hasPrefix("~f/") {
+            // PL3: fs.open's stream URL for a granted handle; nothing is granted in PL2
+            let h = String(rel.dropFirst(3))
+            if let r = runner, let serve = r.owner?.handleFile, serve(r, h, task) {
+                r.servedFile(path, 200)
+                return
+            }
+            return respond(task, 404, "text/plain", Data("not found".utf8), path: path)
+        }
+        guard RigPluginManifest.validRelativePath(rel), let sha = plugin.files[rel] else {
+            return respond(task, 404, "text/plain", Data("not found".utf8), path: path)
+        }
+        let dir = plugin.dir
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            guard let data = RigPluginFiles.readVerified(dir, rel, sha: sha) else {
+                NSLog("rig plugin %@: %@ is missing or changed since install: not served", self.plugin.id, rel)
+                return self.respond(task, 404, "text/plain", Data("not found".utf8), path: path)
+            }
+            let ext = (rel as NSString).pathExtension.lowercased()
+            self.respond(task, 200, Self.mime[ext] ?? "application/octet-stream", data, path: path)
+        }
+    }
+
+    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {
+        lock.lock(); stopped.insert(ObjectIdentifier(task)); lock.unlock()
+    }
+
+    private func respond(_ task: any WKURLSchemeTask, _ status: Int, _ type: String, _ body: Data, path: String) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.lock.lock(); let gone = self.stopped.contains(ObjectIdentifier(task)); self.lock.unlock()
+            if gone { return }
+            let headers = ["Content-Type": type, "Content-Length": String(body.count), "Cache-Control": "no-store",
+                           "X-Content-Type-Options": "nosniff", "Content-Security-Policy": RigPluginRunner.csp,
+                           "Cross-Origin-Resource-Policy": "same-origin"]
+            guard let url = task.request.url,
+                  let r = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)
+            else { return }
+            task.didReceive(r)
+            task.didReceive(body)
+            task.didFinish()
+            self.runner?.servedFile(path, status)
+        }
+    }
+}
+
+/// The `rigPlugin` handler (isolated world 'rig-plugin-channel' only): frames from channel.js of this view's main
+/// frame on rig-plugin://<id>.
+final class RigPluginChannel: NSObject, WKScriptMessageHandler {
+    private weak var runner: RigPluginRunner?
+    private let generation: Int
+
+    init(runner: RigPluginRunner, generation: Int) {
+        self.runner = runner
+        self.generation = generation
+    }
+
+    func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let r = runner, let v = r.view, message.webView === v, message.world.name == RigPluginRunner.world.name,
+              message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.protocol == RigPluginRunner.scheme,
+              message.frameInfo.securityOrigin.host == r.id else { return }
+        r.frame(message.body, generation)
+    }
+}
+
+/// The plugin page's navigation: its own page once, nothing else ever; no windows, panels, dialogs, downloads,
+/// camera or microphone; a crash goes to the runner.
+final class RigPluginNavigation: NSObject, WKNavigationDelegate, WKUIDelegate {
+    private weak var runner: RigPluginRunner?
+    private let generation: Int
+    private var loaded = false
+
+    init(runner: RigPluginRunner, generation: Int) {
+        self.runner = runner
+        self.generation = generation
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let r = runner else { return decisionHandler(.cancel) }
+        let url = action.request.url
+        let ok = !loaded && action.targetFrame?.isMainFrame == true && !action.shouldPerformDownload
+            && url == RigPluginRunner.pageURL(r.id)
+        if ok {
+            loaded = true
+        } else {
+            r.refusedNavigation(url?.absoluteString ?? "?")
+        }
+        decisionHandler(ok ? .allow : .cancel)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        guard let r = runner else { return decisionHandler(.cancel) }
+        let ok = response.isForMainFrame && response.canShowMIMEType
+            && response.response.url == RigPluginRunner.pageURL(r.id)
+        decisionHandler(ok ? .allow : .cancel)
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { runner?.committed(generation) }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        runner?.loadFailed(generation, error.localizedDescription)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        runner?.loadFailed(generation, error.localizedDescription)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { runner?.terminated(generation) }
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        runner?.refusedNavigation("window.open " + (navigationAction.request.url?.absoluteString ?? "?"))
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) { completionHandler() }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        completionHandler(false)
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
+        completionHandler(nil)
+    }
+
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        completionHandler(nil)
+    }
+
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+                 decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        decisionHandler(.deny)
+    }
+}
+#endif

@@ -1690,6 +1690,29 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function') {
   }).catch((err) => console.warn('[remote] the full remote could not start', err));
 }
 
+// Plugins (lane PL2, native/apple/Sources/Shared/RigPlugins.swift): a plugin's granted `rig.act` arrives here from
+// Swift as __rigShell.pluginAct(from, msg), and its `ui.notify` as __rigShell.pluginNotify(name, text). Native Mac
+// only; Swift calls them only while the developer switch is on, so plugin-actions.js (and its remote-host instance) is
+// never requested otherwise. `from` is Swift's stamp of the installed plugin, never the plugin's own words.
+if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__rigShell
+  && typeof globalThis.__rigShell === 'object') {
+  let pluginActions = null;
+  globalThis.__rigShell.pluginAct = (from, msg) => {
+    pluginActions ||= import('./plugin-actions.js').then((m) => m.createPluginActions({
+      store, controller, engine, toast, baseline: () => ctx.macBaseline ?? null,
+    }));
+    return pluginActions.then((pa) => pa.act(from, msg), (err) => {
+      console.warn('[plugins] plugin-actions.js could not load', err);
+      pluginActions = null;
+      return { ok: false, error: 'failed' };
+    });
+  };
+  globalThis.__rigShell.pluginNotify = (name, text) => {
+    import('./plugin-actions.js').then((m) => toast(`${m.cleanPluginName(name)}: ${String(text ?? '').slice(0, 80)}`))
+      .catch(() => {});
+  };
+}
+
 // test / debugging handle (not an API)
 globalThis.__rig = { store, engine, controller, midi, recorder, ctx, views: { get perform() { return performView; }, get edit() { return editView; }, get settings() { return settingsView; } }, ready: started, viewsReady, ui: { setBanner, plainMessage, toast } };
 globalThis.__rig.diag = diag;

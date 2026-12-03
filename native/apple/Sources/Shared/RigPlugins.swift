@@ -1,0 +1,372 @@
+// The plugin host (PLUGINS-PROPOSAL §2, §3, §4; D58/D60/D61, cut C: everything behind the developer switch). Lane PL2.
+// macOS only. UNBUILT on Linux (compiled by mac-check).
+//
+//   RigHost ──(switch on at launch)──▶ RigPlugins ──▶ RigPluginStore (folders, installed.json, enabled, data.json)
+//                                                 └─▶ RigPluginRunner × n (a hidden WKWebView each)
+//   plugin `rig.act` ─▶ RigPluginSession (permission, §3.4 buckets) ─▶ RigPlugins.act ─▶ main page
+//            __rigShell.pluginAct(from, msg) (main.js) ─▶ plugin-actions.js ─▶ remote-host.js receive(), the phone's
+//            path: remote-ops.js checks, the tier 'trusted' as the cap, the device stamped 'plugin:<id>' here, never
+//            from the message; MAC_ONLY / R9 names never pass (not grantable, and remote-host refuses them again)
+//
+// The developer switch (§4.3): RigPluginSwitch, read once at launch from UserDefaults `RigPluginDeveloper`. Off: no
+// RigPlugins exists (RigHost.plugins is nil), nothing is listed, read, compiled or started, and main.js never loads
+// plugin-actions.js (only this file calls __rigShell.pluginAct). Safe start (⌥ held at launch, or `RigPluginsOff`):
+// listed, nothing starts by itself.
+//
+// Seams for the next lanes (LANE.md "Seams"):
+//   PL3 importer kind: `extraMethods` (fs.*, out.*, convert answered by PL3's code: the session already checks the
+//       kind and the permission and says unknown-method until a handler is registered), `hostResult` (answers to
+//       importer.scan / .import / .cancel the runner's deliver() sends), `progress`, `handleFile` (fs.open's
+//       rig-plugin://<id>/~f/<h> stream URLs), `grantsFor` (the picked handles in `welcome`), and
+//       RigPluginLimits.idleDrop for "dropped after 600 s idle".
+//   PL4 Settings › Plugins: the rigShell methods below (pluginList / Start / Stop / SetEnabled /
+//       InstallFromFolder / Remove), `onEvent` (status light), RigPluginStore.settings / setSettings (the form's
+//       stored values and their settingsVersion: the session migrates them, PL1 api.md §5.3), `notify`.
+//   2.1 signing (PL6): RigPluginStore.reservedIdPolicy (ruling (k): today every id installs under the switch).
+//   PL7 integration kind: `extraMethods` for rig.get / rig.subscribe / net.*.
+#if os(macOS)
+import AppKit
+import Foundation
+import WebKit
+
+/// A handler for a method a later lane answers: (runner, method, args, done) with a value or an error.
+typealias RigPluginMethod = (RigPluginRunner, String, Any?, @escaping (Result<Any, RigPluginCallError>) -> Void) -> Void
+
+struct RigPluginCallError: Error {
+    let code: String
+    let message: String
+}
+
+final class RigPlugins: NSObject, RigShellFeature {
+    let methods: [String] = ["pluginList", "pluginStart", "pluginStop", "pluginSetEnabled", "pluginInstallFromFolder",
+                             "pluginRemove"]
+    weak var host: RigHost?
+    let store: RigPluginStore
+    var limits: RigPluginLimits
+    /// Start enabled integrations at launch (false in safe start).
+    let autoStart: Bool
+    /// The Web Inspector for plugin pages (the developer switch is on whenever this object exists; not in the
+    /// self-test).
+    var inspectable = true
+    let rigVersion: String
+
+    // seams (see the header)
+    var extraMethods: [String: RigPluginMethod] = [:]
+    var hostResult: ((RigPluginRunner, Any, Bool, Any?, [String: Any]?) -> Void)?
+    var progress: ((RigPluginRunner, [String: Any]) -> Void)?
+    var handleFile: ((RigPluginRunner, String, any WKURLSchemeTask) -> Bool)?
+    var grantsFor: ((RigInstalledPlugin) -> [String: Any])?
+    /// (plugin id, event, detail) for the self-test and PL4's status light.
+    var onEvent: ((String, String, [String: Any]) -> Void)?
+
+    private(set) var runners: [String: RigPluginRunner] = [:]
+    private var rules: [String: WKContentRuleList] = [:]
+    private var ruleWaiters: [String: [(WKContentRuleList?) -> Void]] = [:]
+    private var channelSource: String?
+    private var pageSource: String?
+    /// Processes the host killed after their view was gone (self-test: `plugins-watchdog`).
+    private(set) var reaped: [pid_t] = []
+    private var quitObserver: NSObjectProtocol?
+
+    /// nil unless the developer switch is on (§4.3): the only way RigHost makes one.
+    static func make(decision: RigPluginSwitch.Decision, root: URL, persist: Bool) -> RigPlugins? {
+        guard decision.enabled else { return nil }
+        return RigPlugins(store: RigPluginStore(root: root, persist: persist), autoStart: decision.autoStart)
+    }
+
+    /// The switch as the app reads it at launch (UserDefaults and the ⌥ key now).
+    static var launchDecision: RigPluginSwitch.Decision {
+        let d = UserDefaults.standard
+        return RigPluginSwitch.decide(developer: d.bool(forKey: RigPluginSwitch.developerKey),
+                                      pluginsOff: d.bool(forKey: RigPluginSwitch.offKey),
+                                      optionHeld: NSEvent.modifierFlags.contains(.option))
+    }
+
+    init(store: RigPluginStore, autoStart: Bool, limits: RigPluginLimits = RigPluginLimits()) {
+        self.store = store
+        self.autoStart = autoStart
+        self.limits = limits
+        rigVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.0.0"
+        super.init()
+        quitObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
+                                                              object: nil, queue: .main) { [weak self] _ in
+            self?.stopAll(now: true)
+        }
+    }
+
+    deinit {
+        if let o = quitObserver { NotificationCenter.default.removeObserver(o) }
+    }
+
+    // MARK: launch and management
+
+    /// At launch, once the engine is up: start the enabled integrations (§2.3), unless safe start. Importers start on
+    /// Run (PL3), content packs never.
+    func launch() {
+        let all = store.list(rigVersion: rigVersion)
+        NSLog("rig plugins: developer switch on, %d installed%@", all.count, autoStart ? "" : " (safe start)")
+        guard autoStart else { return }
+        for p in all where p.enabled && p.manifest.kind == .integration { _ = start(p.id, user: false) }
+    }
+
+    func runner(_ id: String) -> RigPluginRunner? { runners[id] }
+
+    /// Start an installed, enabled plugin. nil = started (or starting); else why not.
+    @discardableResult
+    func start(_ id: String, user: Bool) -> String? {
+        if let r = runners[id] {
+            r.start(user: user)
+            return r.state == .suspended ? "suspended for this session" : nil
+        }
+        switch store.load(id, rigVersion: rigVersion) {
+        case .failure(let e):
+            return e.message
+        case .success(let p):
+            guard p.enabled else { return "not enabled" }
+            guard p.manifest.kind != .content else { return "a content pack runs no code" }
+            let r = RigPluginRunner(plugin: p, limits: limits)
+            r.owner = self
+            runners[id] = r
+            r.start(user: user)
+            return nil
+        }
+    }
+
+    func stop(_ id: String, reason: String, done: (() -> Void)? = nil) {
+        guard let r = runners[id] else {
+            done?()
+            return
+        }
+        r.stop(reason: reason, done: done)
+    }
+
+    func stopAll(now: Bool) {
+        for r in runners.values {
+            if now { r.stopNow() } else { r.stop(reason: RigPluginStopReason.quit) }
+        }
+    }
+
+    func setEnabled(_ id: String, _ on: Bool) {
+        store.setEnabled(id, on)
+        if !on { stop(id, reason: RigPluginStopReason.disable) }
+    }
+
+    /// Install from folder (§5 flow 2). A running copy is stopped first and its runner dropped (a reinstalled plugin
+    /// starts with a clean slate, suspension included: the developer's Reload).
+    func install(from src: URL, done: @escaping (Result<RigInstalledPlugin, RigPluginFilesError>) -> Void) {
+        let peek = RigPluginFiles.readSmall(src, "manifest.json", max: RigPluginManifest.maxBytes)
+            .flatMap { try? RigPluginManifest.parse($0, rigVersion: rigVersion).get() }
+        let go = { [weak self] in
+            guard let self else { return }
+            if let id = peek?.id { self.runners.removeValue(forKey: id) }
+            do { done(.success(try self.store.install(from: src, rigVersion: self.rigVersion))) } catch let e
+                as RigPluginFilesError { done(.failure(e)) } catch {
+                done(.failure(RigPluginFilesError(code: "failed", message: "\(error)")))
+            }
+        }
+        if let id = peek?.id, runners[id] != nil {
+            stop(id, reason: RigPluginStopReason.reload, done: go)
+        } else {
+            go()
+        }
+    }
+
+    func remove(_ id: String, done: @escaping (String?) -> Void) {
+        stop(id, reason: RigPluginStopReason.remove) { [weak self] in
+            guard let self else { return }
+            self.runners.removeValue(forKey: id)
+            do {
+                try self.store.remove(id)
+                done(nil)
+            } catch {
+                done("\(error)")
+            }
+        }
+    }
+
+    /// For Settings › Plugins (PL4): every installed plugin, its state and why, and the folders that failed.
+    func list() -> [String: Any] {
+        let items: [[String: Any]] = store.list(rigVersion: rigVersion).map { p in
+            let r = runners[p.id]
+            let m = p.manifest
+            // PL1 review N8: what Settings › Plugins draws is capped and has no control or bidi characters
+            return ["id": m.id, "name": RigPluginText.display(m.name, max: RigPluginText.nameMax),
+                    "version": m.version, "kind": m.kind.rawValue,
+                    "author": RigPluginText.display(m.author, max: RigPluginText.authorMax),
+                    "description": RigPluginText.display(m.description, max: RigPluginText.descriptionMax),
+                    "license": m.license, "signed": p.signed, "reserved": m.reserved,
+                    "enabled": p.enabled, "state": (r?.state ?? .stopped).rawValue, "reason": r?.reason ?? NSNull(),
+                    "permissions": m.permissions, "settings": m.settings]
+        }
+        return ["plugins": items, "problems": store.problems, "safeStart": !autoStart, "api": RigPluginAPI.version]
+    }
+
+    // MARK: rigShell (PL4's Settings › Plugins calls these; registered only while the switch is on)
+
+    func handle(_ m: String, _ body: [String: Any], reply: @escaping (Any?, String?) -> Void) {
+        let id = body["id"] as? String ?? ""
+        switch m {
+        case "pluginList":
+            reply(list(), nil)
+        case "pluginStart":
+            let why = start(id, user: true)
+            reply(why == nil ? ["ok": true] : ["ok": false, "error": why!], nil)
+        case "pluginStop":
+            stop(id, reason: RigPluginStopReason.user) { reply(["ok": true], nil) }
+        case "pluginSetEnabled":
+            setEnabled(id, body["on"] as? Bool == true)
+            reply(["ok": true], nil)
+        case "pluginRemove":
+            remove(id) { e in reply(e == nil ? ["ok": true] : ["ok": false, "error": e!], nil) }
+        case "pluginInstallFromFolder":
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            panel.allowsMultipleSelection = false
+            panel.prompt = "Install"
+            panel.message = "Choose a plugin folder (it has a manifest.json)"
+            panel.begin { [weak self] resp in
+                guard let self, resp == .OK, let url = panel.url else {
+                    return reply(["ok": false, "cancelled": true], nil)
+                }
+                self.install(from: url) { r in
+                    switch r {
+                    case .success(let p): reply(["ok": true, "id": p.id, "version": p.manifest.version], nil)
+                    case .failure(let e): reply(["ok": false, "error": e.message, "code": e.code], nil)
+                    }
+                }
+            }
+        default:
+            reply(["error": "unknown method \(m)"], nil)
+        }
+    }
+
+    // MARK: what runners ask for
+
+    func runnerEvent(_ r: RigPluginRunner, _ name: String, _ detail: [String: Any]) {
+        onEvent?(r.id, name, detail)
+    }
+
+    /// The stored settings and their settingsVersion (nil: never stored, so the manifest's defaults).
+    func settingsRecord(for p: RigInstalledPlugin) -> RigPluginSettingsRecord? {
+        store.settings(p.id, secretKeys: Self.secretKeys(p.manifest))
+    }
+
+    /// A migration's answer, checked by the session (PL1 api.md §5.3 step 3).
+    func storeSettings(_ p: RigInstalledPlugin, _ r: RigPluginSettingsRecord) {
+        store.setSettings(p.id, r, secretKeys: Self.secretKeys(p.manifest))
+    }
+
+    static func secretKeys(_ m: RigPluginManifest) -> Set<String> {
+        Set(m.settings.filter { $0["type"] as? String == "secret" }.compactMap { $0["key"] as? String })
+    }
+
+    func grants(for p: RigInstalledPlugin) -> [String: Any] { grantsFor?(p) ?? [:] }
+
+    /// channel.js with its config line; empty when it can't be read (the run then gets no `up` frame and fails).
+    func channelScript(_ l: RigPluginLimits) -> String {
+        if channelSource == nil {
+            let url = RigPaths.appDir.appendingPathComponent("js/native-plugin/channel.js")
+            channelSource = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+            if channelSource!.isEmpty { NSLog("rig plugins: %@ is missing: no plugin can start", url.path) }
+        }
+        guard let src = channelSource, !src.isEmpty,
+              let cfg = try? JSONSerialization.data(withJSONObject: l.channelConfig, options: [.sortedKeys]) else {
+            return ""
+        }
+        return "var __rigPluginChannelConfig = \(String(decoding: cfg, as: UTF8.self));\n" + src
+    }
+
+    /// page.js (the page world's end of the channel); empty when it can't be read (no hello: the run is dropped).
+    func pageScript() -> String {
+        if pageSource == nil {
+            let url = RigPaths.appDir.appendingPathComponent("js/native-plugin/page.js")
+            pageSource = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+            if pageSource!.isEmpty { NSLog("rig plugins: %@ is missing: no plugin can start", url.path) }
+        }
+        return pageSource ?? ""
+    }
+
+    /// The content rule list for `id`: block every load, then allow rig-plugin://<id>/ only. Compiled once per id
+    /// into <root>/.rules (the self-test's is under its temp root).
+    func ruleList(for id: String, _ done: @escaping (WKContentRuleList?) -> Void) {
+        if let l = rules[id] { return done(l) }
+        if ruleWaiters[id] != nil {
+            ruleWaiters[id]!.append(done)
+            return
+        }
+        ruleWaiters[id] = [done]
+        guard RigPluginManifest.validId(id) else { return settleRules(id, nil) }
+        let escaped = id.replacingOccurrences(of: ".", with: "\\\\.")
+        let json = "[{\"trigger\":{\"url-filter\":\".*\"},\"action\":{\"type\":\"block\"}},"
+            + "{\"trigger\":{\"url-filter\":\"^\(RigPluginRunner.scheme)://\(escaped)/\"},"
+            + "\"action\":{\"type\":\"ignore-previous-rules\"}}]"
+        let dir = store.root.appendingPathComponent(".rules", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        guard let ruleStore = WKContentRuleListStore(url: dir) else { return settleRules(id, nil) }
+        ruleStore.compileContentRuleList(forIdentifier: "rig-plugin-\(id)", encodedContentRuleList: json) {
+            [weak self] list, err in
+            if let err { NSLog("rig plugins: rule list for %@: %@", id, err.localizedDescription) }
+            DispatchQueue.main.async { self?.settleRules(id, list) }
+        }
+    }
+
+    private func settleRules(_ id: String, _ l: WKContentRuleList?) {
+        if let l { rules[id] = l }
+        let w = ruleWaiters.removeValue(forKey: id) ?? []
+        w.forEach { $0(l) }
+    }
+
+    /// `pid` belongs to one of the app's own pages (the main page, the menu-bar popover, the importer's hidden page)
+    /// or to another running plugin.
+    func pidInUse(_ pid: pid_t, except: RigPluginRunner?) -> Bool {
+        let own = [host?.webView, host?.menuBar.miniView, host?.importer.pageView].compactMap { $0 }
+        if own.contains(where: { RigPluginSandbox.pid(of: $0) == pid }) { return true }
+        return runners.values.contains { $0 !== except && $0.pid == pid }
+    }
+
+    /// A released plugin view's process: killed if it is still there after `s` (a busy loop keeps it alive: LANE.md),
+    /// and only if it is a WebContent process no page of ours uses.
+    func reap(_ pid: pid_t, after s: TimeInterval) {
+        let fire = { [weak self] in
+            guard let self, !self.pidInUse(pid, except: nil), RigPluginSandbox.isWebContent(pid) else { return }
+            if Darwin.kill(pid, SIGKILL) == 0 {
+                self.reaped.append(pid)
+                NSLog("rig plugins: killed plugin process %d (still running after its view was released)", pid)
+            }
+        }
+        if s <= 0 { fire() } else { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: fire) }
+    }
+
+    func notify(_ r: RigPluginRunner, _ text: String) {
+        host?.webView.callAsyncJavaScript(
+            "const s = window.__rigShell; if (s && typeof s.pluginNotify === 'function') s.pluginNotify(name, text);",
+            arguments: ["name": RigPluginText.display(r.plugin.manifest.name, max: RigPluginText.nameMax),
+                        "text": text], in: nil, in: .page, completionHandler: nil)
+    }
+
+    /// One granted action on the main page (plugin-actions.js over remote-host). `from` is made here: the plugin's
+    /// message never names a device, a tier or a source (§4.1).
+    func act(_ r: RigPluginRunner, seq: Int, session: Int, name: String, args: [Any],
+             done: @escaping ([String: Any]?) -> Void) {
+        guard let wv = host?.webView else { return done(["ok": false, "error": "failed"]) }
+        // PL1 review S3 / proposal §4.1: the source is stamped here (remote-host's device 'plugin:<id>', `by`); the
+        // plugin's message only ever supplies `name` and `args`
+        let from: [String: Any] = ["plugin": r.id,
+                                   "name": RigPluginText.display(r.plugin.manifest.name, max: RigPluginText.nameMax),
+                                   "session": session, "granted": r.plugin.manifest.actions]
+        var msg: [String: Any] = ["id": "p\(seq)", "name": name]
+        if !args.isEmpty, JSONSerialization.isValidJSONObject(["a": args]) { msg["args"] = args }
+        wv.callAsyncJavaScript(
+            "const s = window.__rigShell; if (!s || typeof s.pluginAct !== 'function') return null; "
+                + "return await s.pluginAct(from, msg);",
+            arguments: ["from": from, "msg": msg], in: nil, in: .page) { res in
+            switch res {
+            case .success(let v): done((v as? [String: Any]) ?? ["ok": false, "error": "busy"])
+            case .failure: done(["ok": false, "error": "failed"])
+            }
+        }
+    }
+}
+#endif

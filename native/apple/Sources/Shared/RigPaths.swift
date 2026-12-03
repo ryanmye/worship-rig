@@ -95,6 +95,18 @@ enum RigPaths {
         return s
     }
 
+    #if os(macOS)
+    /// Lane PL2: installed plugins (PLUGINS-PROPOSAL §2.3). The proposal names "Worship Rig/Plugins"; the native app's
+    /// support folder is "Worship Rig Native" (the Electron app owns "Worship Rig"). Made on first install only (no
+    /// folder exists while the developer switch is off).
+    static var pluginsDir: URL {
+        if let r = overrideRoot { return r.appendingPathComponent("Plugins", isDirectory: true) }
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent(supportDirName, isDirectory: true)
+            .appendingPathComponent("Plugins", isDirectory: true)
+    }
+    #endif
+
     static func ensureDirectories() {
         var dirs = [recordingsDir, backupsDir]
         #if os(iOS)

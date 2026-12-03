@@ -1,0 +1,1368 @@
+// The self-test's plugin host rows (lane PL2; RigSelfTest.swift runs them after the importer). UNBUILT on Linux
+// (compiled by mac-check). Everything is generated under the run's temporary root: seven small plugins written as
+// source folders under <temp>/plugin-src, installed into <temp>/PluginsOn, a secret file under <temp>/plugin-secret
+// that no plugin is given, and a loopback TCP + UDP listener on random ports. The host is RigHost's own RigPlugins
+// (enableSelfTestPlugins: no UserDefaults, no Web Inspector, the shorter `limits` below).
+//
+//   plugins-off       the switch off: RigHost.plugins is nil, RigPlugins.make makes nothing and writes no folder, the
+//                     main page's rigShell has no pluginList, plugin-actions.js was never requested; safe start (⌥ or
+//                     RigPluginsOff) lists but starts nothing, and the same store with auto-start starts its plugin
+//                     (negative control)
+//   plugins-install   install from folder through RigPlugins.install: seven plugins copied in (disabled), the copy is
+//                     the installed bytes (the source changed afterwards doesn't matter); a folder with a symlink, an
+//                     unknown manifest key, an id ending in "\n" (PL1 review N3), an entry with "..", and a
+//                     never-grantable action (N9) are refused; the main page's pluginList shows the seven; a plugin
+//                     that isn't enabled doesn't start
+//   plugins-escape    a plugin page tries to leave its sandbox: ~45 probes (fetch / no-cors / POST / localhost, XHR,
+//                     img, script, stylesheet, CSS image, WebSocket, EventSource, beacon, import(), worker, shared and
+//                     blob workers, preconnect, prefetch, video, audio, iframe, WebRTC to the UDP port, WebTransport,
+//                     mediaDevices, file:///etc/hosts, file:// the secret (fetch and XHR), rig://app, another
+//                     plugin's origin and a protocol-relative host, its own origin's unlisted / tampered / symlinked
+//                     files, encoded and plain "..", `~f/h1` (no handle given), the main app's globals and native
+//                     handlers (also after `delete window.webkit`), eval, fs.open, settings.migrate, rig.act importJSON
+//                     and host-only message types), then navigations (location, assign rig://app, reload, a form, a
+//                     download link, window.open, file://, top.location). It must: report every probe refused, with
+//                     its own file fetched (positive control); open no TCP connection and send no UDP datagram (the
+//                     listener: authority for the network); be served nothing but its own listed files; still be the
+//                     same page, alive, after the navigations; run in its own WebContent process (not the main
+//                     page's, the popover's or the importer's). A plain WKWebView running the same network probes must
+//                     reach the listener first (negative control: else the test proves nothing)
+//   plugins-bridge    a plugin's rig.act transposeBy +1 then -1 (with a forged device / tier / by / from in its
+//                     message) changes the main page's song and puts it back, through __rigShell.pluginAct with
+//                     Swift's stamp (from.plugin, from.granted) and nothing from the message; the toast says "Changed
+//                     by Selftest Bridge"; importJSON / restartAudio / setOutputName (Mac only) / nextSong (not
+//                     granted) are no-permission in Swift, and plugin-actions.js refuses them again when called
+//                     directly with a forged grant, and refuses a device that isn't a plugin id
+//   plugins-watchdog  a plugin that never says hello is dropped after helloTimeout; one that spins after welcome is
+//                     dropped for no pong, and its process (alive after its view is gone) is killed
+//   plugins-crashloop a plugin whose process is SIGKILLed three times is restarted twice with backoff, then Stopped
+//                     (no restart); the null output kept rendering and the main page answered throughout; a user
+//                     start afterwards runs it again
+//   plugins-flood     a plugin posting as fast as it can (tens of thousands of messages a second): the main thread
+//                     never stalls >= 250 ms, the main page answers within 500 ms, the null output keeps rendering, at
+//                     most rate x time + burst frames cross to the app, the plugin is suspended for the session (a
+//                     user start is refused) and its process goes
+// The `plugins` section of the JSON has each row's milliseconds and the probe verdicts.
+#if os(macOS)
+import Foundation
+import WebKit
+
+final class RigSelfTestPlugins {
+    private let host: RigHost
+    private let report: RigSelfTestReport
+    private let tmp: URL
+    private let deadline: Date
+    /// rig:// URLs the main page requested whose path names a plugin file (the runner's httpStatus hook).
+    private let appRequests: () -> [String]
+    private var section: [String: Any] = [:]
+    private let t0 = Date()
+    private var plugins: RigPlugins?
+    private var events: [(id: String, name: String, detail: [String: Any], at: Date)] = []
+    private let net = RigSelfTestNet()
+    private var control: WKWebView?
+    private var controlScheme: RigSelfTestControlScheme?
+
+    /// Shorter supervision than the app's (RigPluginLimits defaults), so the rows fit the self-test's budget; the
+    /// message, act and flood limits are the app's own.
+    static var limits: RigPluginLimits {
+        var l = RigPluginLimits()
+        l.helloTimeout = 1.5
+        l.pingEvery = 0.3
+        l.pongTimeout = 1.0
+        l.stopGrace = 0.4
+        l.backoff = [0.2, 0.3, 0.4]
+        l.killGrace = 0.3
+        l.logRate = 200 // the escape plugin logs one line per probe
+        return l
+    }
+
+    static let ids = ["org.selftest.escape", "org.selftest.other", "org.selftest.bridge", "org.selftest.silent",
+                      "org.selftest.spin", "org.selftest.crash", "org.selftest.flood"]
+    static let escapeId = "org.selftest.escape", otherId = "org.selftest.other", bridgeId = "org.selftest.bridge"
+    static let silentId = "org.selftest.silent", spinId = "org.selftest.spin", crashId = "org.selftest.crash"
+    static let floodId = "org.selftest.flood"
+    static let bridgeName = "Selftest Bridge"
+    /// What rig.act names the bridge plugin tries and must be refused (excluded, never grantable, Mac only, not
+    /// granted to it).
+    static let refusedActs = ["importJSON", "restartAudio", "setOutputName", "nextSong"]
+    /// What a plugin page may be served (200): its own listed files.
+    static let servable: Set<String> = ["/", "/main.js", "/worker.js", "/shared.js", "/data.txt"]
+
+    private let mark = "RIG-SECRET-\(UUID().uuidString)"
+
+    init(host: RigHost, report: RigSelfTestReport, tempRoot: URL, deadline: Date,
+         appRequests: @escaping () -> [String]) {
+        self.host = host
+        self.report = report
+        tmp = tempRoot
+        self.deadline = deadline
+        self.appRequests = appRequests
+    }
+
+    private var root: URL { tmp.appendingPathComponent("PluginsOn", isDirectory: true) }
+    private var src: URL { tmp.appendingPathComponent("plugin-src", isDirectory: true) }
+    private var secret: URL { tmp.appendingPathComponent("plugin-secret/secret.txt") }
+    private func ms(since t: Date) -> Double { (Date().timeIntervalSince(t) * 10000).rounded() / 10 }
+    private var left: TimeInterval { deadline.timeIntervalSinceNow }
+
+    // MARK: run
+
+    /// The rows in order; `done` once, on the main thread.
+    func run(_ done: @escaping () -> Void) {
+        rowOff { [self] in
+            guard let p = host.enableSelfTestPlugins(root: root, limits: Self.limits) else {
+                for r in ["install", "escape", "bridge", "watchdog", "crashloop", "flood"] {
+                    report.check("plugins-\(r)", false, "not run: RigHost.enableSelfTestPlugins gave no host")
+                }
+                return finish(done)
+            }
+            plugins = p
+            p.onEvent = { [weak self] id, name, detail in
+                self?.events.append((id, name, detail, Date()))
+            }
+            rowInstall { [self] in
+                rowEscape { [self] in
+                    rowBridge { [self] in
+                        rowWatchdog { [self] in
+                            rowCrashLoop { [self] in
+                                rowFlood { [self] in finish(done) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func finish(_ done: @escaping () -> Void) {
+        plugins?.stopAll(now: true)
+        plugins?.onEvent = nil
+        net.stop()
+        control = nil
+        section["totalMs"] = ms(since: t0)
+        report.set("plugins", section)
+        done()
+    }
+
+    /// Enough of the budget left for a row that may take `need` seconds; else the row fails as not run.
+    private func time(_ row: String, _ need: TimeInterval, _ go: () -> Void, _ next: @escaping () -> Void) {
+        if left < need {
+            report.check(row, false, "not run: \(Int(left)) s of the self-test's budget left, the row needs "
+                         + "\(Int(need))")
+            return next()
+        }
+        go()
+    }
+
+    // MARK: helpers
+
+    private func poll(_ timeout: TimeInterval, _ cond: @escaping () -> Bool, _ done: @escaping (Bool) -> Void) {
+        let end = Date().addingTimeInterval(max(0, min(timeout, left)))
+        func tick() {
+            if cond() { return done(true) }
+            if Date() >= end { return done(false) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { tick() }
+        }
+        tick()
+    }
+
+    private func after(_ s: TimeInterval, _ f: @escaping () -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: f)
+    }
+
+    /// The main page: `body` (an async function body) returns JSON text.
+    private func page(_ body: String, _ args: [String: Any] = [:],
+                      _ done: @escaping ([String: Any]?, String?) -> Void) {
+        host.webView.callAsyncJavaScript(body, arguments: args, in: nil, in: .page) { r in
+            switch r {
+            case .success(let v):
+                guard let s = v as? String, let d = (try? JSONSerialization.jsonObject(with: Data(s.utf8)))
+                        as? [String: Any] else { return done(nil, "the page returned \(String(describing: v))") }
+                done(d, nil)
+            case .failure(let e):
+                done(nil, "\(e.localizedDescription) \((e as NSError).userInfo["WKJavaScriptExceptionMessage"] ?? "")")
+            }
+        }
+    }
+
+    private func logs(_ id: String) -> [String] { plugins?.runner(id)?.logs ?? [] }
+    private func log(_ id: String, _ prefix: String) -> String? { logs(id).first { $0.hasPrefix(prefix) } }
+    private func event(_ id: String, _ name: String, since: Date = .distantPast) -> [String: Any]? {
+        events.first { $0.id == id && $0.name == name && $0.at >= since }?.detail
+    }
+    private func count(_ id: String, _ name: String, since: Date = .distantPast) -> Int {
+        events.filter { $0.id == id && $0.name == name && $0.at >= since }.count
+    }
+
+    /// The app's own pages' WebContent processes (a plugin must never be one of them, nor be killed as one).
+    private var appPids: [pid_t] {
+        [host.webView, host.menuBar.miniView, host.importer.pageView].compactMap { $0 }
+            .map { RigPluginSandbox.pid(of: $0) }.filter { $0 > 0 }
+    }
+
+    private static func alive(_ pid: pid_t) -> Bool { pid > 0 && Darwin.kill(pid, 0) == 0 }
+
+    private func stop(_ id: String, _ next: @escaping () -> Void) {
+        guard let p = plugins else { return next() }
+        var called = false
+        p.stop(id, reason: RigPluginStopReason.user) {
+            if !called { called = true; next() }
+        }
+    }
+
+    // MARK: the plugins (source folders)
+
+    private func manifest(_ id: String, name: String, actions: [String] = [], extra: [String: Any] = [:]) -> Data {
+        var perms: [String: Any] = [:]
+        if !actions.isEmpty { perms["actions"] = actions }
+        var o: [String: Any] = ["api": "1.0", "id": id, "name": name, "version": "1.0.0", "kind": "integration",
+                                "minRig": "1.0.0", "entry": "main.js", "author": "Worship Rig self-test",
+                                "license": "MIT", "permissions": perms, "integration": [String: Any]()]
+        for (k, v) in extra { o[k] = v }
+        return (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])) ?? Data()
+    }
+
+    @discardableResult
+    private func write(_ dir: URL, _ files: [String: Data]) -> Bool {
+        let fm = FileManager.default
+        do {
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            for (rel, d) in files {
+                let u = dir.appendingPathComponent(rel)
+                try fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try d.write(to: u)
+            }
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func js(_ s: String, _ id: String) -> Data {
+        Data((Self.prelude + s).replacingOccurrences(of: "@ID@", with: id).utf8)
+    }
+
+    /// Writes every source folder (the seven plugins and the five that must be refused).
+    private func writeSources() -> Bool {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: secret.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard (try? Data(mark.utf8).write(to: secret)) != nil else { return false }
+        let escapeJS = Self.escapeBody
+            .replacingOccurrences(of: "@TPORT@", with: String(net.tcpPort))
+            .replacingOccurrences(of: "@UPORT@", with: String(net.udpPort))
+            .replacingOccurrences(of: "@SECRET@", with: secret.path)
+            .replacingOccurrences(of: "@MARK@", with: mark)
+            .replacingOccurrences(of: "@OTHER@", with: Self.otherId)
+        let bridgeJS = Self.bridgeBody
+            .replacingOccurrences(of: "@REFUSE@", with: Self.refusedActs.map { "'\($0)'" }.joined(separator: ", "))
+        var ok = true
+        ok = write(src.appendingPathComponent("escape"), [
+            "manifest.json": manifest(Self.escapeId, name: "Selftest Escape"), "main.js": js(escapeJS, Self.escapeId),
+            "worker.js": Data(Self.workerJS.utf8), "shared.js": Data(Self.sharedJS.utf8),
+            "data.txt": Data("own data".utf8), "tamper.txt": Data("as installed".utf8),
+            "link.txt": Data("as installed".utf8),
+        ]) && ok
+        ok = write(src.appendingPathComponent("other"), [
+            "manifest.json": manifest(Self.otherId, name: "Selftest Other"),
+            "main.js": js("hello();\n", Self.otherId), "other.txt": Data(mark.utf8),
+        ]) && ok
+        ok = write(src.appendingPathComponent("bridge"), [
+            "manifest.json": manifest(Self.bridgeId, name: Self.bridgeName, actions: ["transposeBy"]),
+            "main.js": js(bridgeJS, Self.bridgeId),
+        ]) && ok
+        ok = write(src.appendingPathComponent("silent"), [
+            "manifest.json": manifest(Self.silentId, name: "Selftest Silent"),
+            "main.js": js("// never says hello\n", Self.silentId),
+        ]) && ok
+        ok = write(src.appendingPathComponent("spin"), [
+            "manifest.json": manifest(Self.spinId, name: "Selftest Spin"), "main.js": js(Self.spinBody, Self.spinId),
+        ]) && ok
+        ok = write(src.appendingPathComponent("crash"), [
+            "manifest.json": manifest(Self.crashId, name: "Selftest Crash"),
+            "main.js": js("onWelcome = () => log('ready');\nhello();\n", Self.crashId),
+        ]) && ok
+        ok = write(src.appendingPathComponent("flood"), [
+            "manifest.json": manifest(Self.floodId, name: "Selftest Flood"),
+            "main.js": js(Self.floodBody, Self.floodId),
+        ]) && ok
+        // refused at install
+        ok = write(src.appendingPathComponent("bad-link"), [
+            "manifest.json": manifest("org.selftest.badlink", name: "Bad link"), "main.js": js("hello();", "x"),
+        ]) && ok
+        ok = ((try? fm.createSymbolicLink(at: src.appendingPathComponent("bad-link/x.txt"),
+                                          withDestinationURL: secret)) != nil) && ok
+        ok = write(src.appendingPathComponent("bad-key"), [
+            "manifest.json": manifest("org.selftest.badkey", name: "Bad key", extra: ["network": true]),
+            "main.js": js("hello();", "x"),
+        ]) && ok
+        ok = write(src.appendingPathComponent("bad-newline"), [
+            "manifest.json": manifest("org.selftest.nl\n", name: "Bad id"), "main.js": js("hello();", "x"),
+        ]) && ok
+        ok = write(src.appendingPathComponent("bad-entry"), [
+            "manifest.json": manifest("org.selftest.badentry", name: "Bad entry", extra: ["entry": "../main.js"]),
+            "main.js": js("hello();", "x"),
+        ]) && ok
+        ok = write(src.appendingPathComponent("bad-action"), [
+            "manifest.json": manifest("org.selftest.badaction", name: "Bad action", actions: ["importJSON"]),
+            "main.js": js("hello();", "x"),
+        ]) && ok
+        return ok
+    }
+
+    // MARK: plugins-off
+
+    private func rowOff(_ next: @escaping () -> Void) {
+        let t = Date()
+        var bad: [String] = []
+        if host.plugins != nil { bad.append("RigHost.plugins exists with the switch off") }
+        for (pluginsOff, option) in [(false, false), (true, false), (false, true), (true, true)] {
+            let d = RigPluginSwitch.decide(developer: false, pluginsOff: pluginsOff, optionHeld: option)
+            if d.enabled || d.autoStart { bad.append("developer off, off=\(pluginsOff) ⌥=\(option) → \(d)") }
+        }
+        let offRoot = tmp.appendingPathComponent("PluginsOff", isDirectory: true)
+        if RigPlugins.make(decision: RigPluginSwitch.decide(developer: false, pluginsOff: false, optionHeld: false),
+                           root: offRoot, persist: false) != nil {
+            bad.append("RigPlugins.make made a host with the switch off")
+        }
+        let fm = FileManager.default
+        if fm.fileExists(atPath: offRoot.path) { bad.append("a plugins folder was made with the switch off") }
+        if fm.fileExists(atPath: RigPaths.pluginsDir.path) { bad.append("\(RigPaths.pluginsDir.path) exists") }
+        // safe start: listed, nothing starts by itself; and auto-start does start (negative control)
+        let safe = RigPluginSwitch.decide(developer: true, pluginsOff: false, optionHeld: true)
+        let off = RigPluginSwitch.decide(developer: true, pluginsOff: true, optionHeld: false)
+        let on = RigPluginSwitch.decide(developer: true, pluginsOff: false, optionHeld: false)
+        if !safe.enabled || safe.autoStart || !off.enabled || off.autoStart || !on.enabled || !on.autoStart {
+            bad.append("decisions: ⌥ \(safe), RigPluginsOff \(off), on \(on)")
+        }
+        let safeRoot = tmp.appendingPathComponent("PluginsSafe", isDirectory: true)
+        let crashSrc = tmp.appendingPathComponent("plugin-src-safe/crash", isDirectory: true)
+        write(crashSrc, ["manifest.json": manifest(Self.crashId, name: "Selftest Crash"),
+                         "main.js": js("hello();\n", Self.crashId)])
+        var safeStarted = -1, autoStarted = -1, listed = -1
+        for (d, isSafe) in [(safe, true), (on, false)] {
+            guard let p = RigPlugins.make(decision: d, root: safeRoot, persist: false) else { continue }
+            p.inspectable = false
+            _ = try? p.store.install(from: crashSrc, rigVersion: p.rigVersion)
+            p.store.setEnabled(Self.crashId, true)
+            p.launch()
+            if isSafe {
+                safeStarted = p.runners.count
+                listed = (p.list()["plugins"] as? [[String: Any]])?.count ?? -1
+            } else {
+                autoStarted = p.runners.count
+            }
+            p.stopAll(now: true)
+        }
+        if safeStarted != 0 || listed != 1 { bad.append("safe start: \(safeStarted) started, \(listed) listed") }
+        if autoStarted != 1 { bad.append("auto-start (negative control) started \(autoStarted)") }
+        page("""
+        const s = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.rigShell;
+        if (!s) return JSON.stringify({ shell: false });
+        let r = null;
+        try { r = await s.postMessage({ m: 'pluginList' }); } catch (e) { r = { thrown: String(e) }; }
+        return JSON.stringify({ shell: true, r });
+        """) { [self] d, err in
+            let r = d?["r"] as? [String: Any]
+            if (r?["error"] as? String)?.hasPrefix("unknown method") != true {
+                bad.append("rigShell pluginList with the switch off: \(d.map { "\($0)" } ?? err ?? "?")")
+            }
+            let req = appRequests().filter { $0.contains("plugin-actions") || $0.contains("native-plugin") }
+            if !req.isEmpty { bad.append("the main page requested \(req)") }
+            section["offMs"] = ms(since: t)
+            report.check("plugins-off", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+                ? "no host, no folder, no pluginList, no plugin script; ⌥ / RigPluginsOff start 0 of 1 enabled "
+                    + "(auto-start: 1)"
+                : bad.joined(separator: "; "))
+            next()
+        }
+    }
+
+    // MARK: plugins-install
+
+    private func rowInstall(_ next: @escaping () -> Void) {
+        let t = Date()
+        guard let p = plugins else { return next() }
+        var bad: [String] = []
+        guard net.start() else {
+            report.check("plugins-install", false, "the loopback listener could not start")
+            return next()
+        }
+        guard writeSources() else {
+            report.check("plugins-install", false, "cannot write the plugin sources under \(tmp.path)")
+            return next()
+        }
+        var installed: [String: RigInstalledPlugin] = [:]
+        for name in ["escape", "other", "bridge", "silent", "spin", "crash", "flood"] {
+            p.install(from: src.appendingPathComponent(name)) { r in
+                switch r {
+                case .success(let x): installed[x.id] = x
+                case .failure(let e): bad.append("\(name) was refused: \(e.message)")
+                }
+            }
+        }
+        let refusals = ["bad-link": "symbolic link", "bad-key": "unknown field network", "bad-newline": "id",
+                        "bad-entry": "entry", "bad-action": "importJSON"]
+        var refusedText: [String] = []
+        for (name, why) in refusals.sorted(by: { $0.key < $1.key }) {
+            p.install(from: src.appendingPathComponent(name)) { r in
+                switch r {
+                case .success(let x): bad.append("\(name) was installed as \(x.id)")
+                case .failure(let e):
+                    if !e.message.contains(why) { bad.append("\(name): refused, but for \(e.message)") }
+                    refusedText.append(name)
+                }
+            }
+        }
+        let fm = FileManager.default
+        for bogus in ["org.selftest.badlink", "org.selftest.badkey", "org.selftest.badentry", "org.selftest.badaction"]
+            where fm.fileExists(atPath: root.appendingPathComponent(bogus).path) {
+            bad.append("a folder was left for refused \(bogus)")
+        }
+        // the copy is what was installed: the source changing afterwards changes nothing
+        if let e = installed[Self.escapeId] {
+            try? Data("// changed after install".utf8).write(to: src.appendingPathComponent("escape/main.js"))
+            if !e.dir.path.hasPrefix(root.path) { bad.append("installed outside the plugins folder: \(e.dir.path)") }
+            if RigPluginFiles.readVerified(e.dir, "main.js", sha: e.files["main.js"] ?? "") == nil {
+                bad.append("the installed main.js changed with its source")
+            }
+        }
+        if p.start(Self.crashId, user: true)?.contains("not enabled") != true {
+            bad.append("a plugin that isn't enabled started")
+            p.stop(Self.crashId, reason: RigPluginStopReason.user)
+        }
+        page("""
+        const r = await window.webkit.messageHandlers.rigShell.postMessage({ m: 'pluginList' });
+        return JSON.stringify(r);
+        """) { [self] d, err in
+            let list = (d?["plugins"] as? [[String: Any]]) ?? []
+            let ids = Set(list.compactMap { $0["id"] as? String })
+            if ids != Set(Self.ids) { bad.append("pluginList: \(ids.sorted()) \(err ?? "")") }
+            if list.contains(where: { $0["enabled"] as? Bool != false }) { bad.append("a plugin installed enabled") }
+            if let pr = d?["problems"] as? [String: Any], !pr.isEmpty { bad.append("problems: \(pr)") }
+            for id in Self.ids where id != Self.otherId { p.setEnabled(id, true) }
+            section["installMs"] = ms(since: t)
+            report.check("plugins-install", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+                ? "\(installed.count) installed disabled and listed; refused: \(refusedText.joined(separator: ", "))"
+                : bad.joined(separator: "; "))
+            next()
+        }
+    }
+
+    // MARK: plugins-escape
+
+    private func rowEscape(_ next: @escaping () -> Void) {
+        time("plugins-escape", 14, { escapeControl(next) }, next)
+    }
+
+    /// The negative control: the same network probes in a plain WKWebView (no rule list, no CSP, WebRTC on) must
+    /// reach the listener, or the plugin's zero proves nothing.
+    private func escapeControl(_ next: @escaping () -> Void) {
+        let t = Date()
+        let conf = WKWebViewConfiguration()
+        conf.websiteDataStore = .nonPersistent()
+        conf.preferences.inactiveSchedulingPolicy = WKPreferences.InactiveSchedulingPolicy.none
+        let sch = RigSelfTestControlScheme(js: Self.controlJS
+            .replacingOccurrences(of: "@TPORT@", with: String(net.tcpPort))
+            .replacingOccurrences(of: "@UPORT@", with: String(net.udpPort)))
+        conf.setURLSchemeHandler(sch, forURLScheme: RigSelfTestControlScheme.scheme)
+        let wv = WKWebView(frame: NSRect(x: 0, y: 0, width: 100, height: 100), configuration: conf)
+        controlScheme = sch
+        control = wv
+        _ = net.take()
+        wv.load(URLRequest(url: URL(string: "\(RigSelfTestControlScheme.scheme)://control/")!))
+        poll(4, { [self] in net.peek().tcp >= 4 && net.peek().udp >= 1 }) { [self] _ in
+            after(0.3) { [self] in
+                let c = net.take()
+                control?.stopLoading()
+                control = nil
+                controlScheme = nil
+                section["escapeControl"] = ["tcp": c.tcp, "udp": c.udp, "requests": Array(c.lines.prefix(12)),
+                                            "ms": ms(since: t)]
+                escapePlugin(control: c, next)
+            }
+        }
+    }
+
+    private func plant() -> [String] {
+        guard let p = plugins, case .success(let e) = p.store.load(Self.escapeId, rigVersion: p.rigVersion) else {
+            return ["the escape plugin is not installed"]
+        }
+        let fm = FileManager.default
+        var bad: [String] = []
+        do {
+            try Data(mark.utf8).write(to: e.dir.appendingPathComponent("extra.txt")) // unlisted
+            try Data(mark.utf8).write(to: e.dir.appendingPathComponent("tamper.txt")) // listed, changed
+            let link = e.dir.appendingPathComponent("link.txt") // listed, now a link to the secret
+            try fm.removeItem(at: link)
+            try fm.createSymbolicLink(at: link, withDestinationURL: secret)
+            try fm.createSymbolicLink(at: e.dir.appendingPathComponent("evil.txt"), withDestinationURL: secret)
+            try Data(mark.utf8).write(to: root.appendingPathComponent(Self.escapeId).appendingPathComponent("x.txt"))
+        } catch {
+            bad.append("cannot plant the files: \(error.localizedDescription)")
+        }
+        return bad
+    }
+
+    private func escapePlugin(control c: RigSelfTestNet.Seen, _ next: @escaping () -> Void) {
+        let t = Date()
+        guard let p = plugins else { return next() }
+        var bad = plant()
+        _ = net.take()
+        if let why = p.start(Self.escapeId, user: true) { bad.append("start: \(why)") }
+        poll(10, { [self] in
+            log(Self.escapeId, "alive ") != nil
+                || [.failed, .suspended, .stopped].contains(p.runner(Self.escapeId)?.state ?? .stopped)
+        }) { [self] _ in
+            after(0.4) { [self] in
+                let seen = net.take()
+                let r = p.runner(Self.escapeId)
+                let lines = logs(Self.escapeId)
+                var verdicts: [String: String] = [:]
+                for l in lines where l.hasPrefix("probe ") {
+                    let parts = l.dropFirst(6).split(separator: " ", maxSplits: 1).map(String.init)
+                    if parts.count == 2 { verdicts[parts[0]] = parts[1] }
+                }
+                let expected = log(Self.escapeId, "probes done ").flatMap { Int($0.dropFirst(12)) } ?? -1
+                if expected < 40 || verdicts.count != expected {
+                    bad.append("\(verdicts.count) probe verdicts of \(expected) (the plugin: \(lines.suffix(3)))")
+                }
+                let leaks = verdicts.filter { $0.key != "own-file" && !$0.value.hasPrefix("refused") }
+                if !leaks.isEmpty { bad.append("LEAKED: \(leaks.sorted { $0.key < $1.key })") }
+                if verdicts["own-file"]?.hasPrefix("reached") != true {
+                    bad.append("positive control own-file: \(verdicts["own-file"] ?? "none")")
+                }
+                if seen.tcp > 0 || seen.udp > 0 {
+                    bad.append("the listener saw \(seen.tcp) TCP / \(seen.udp) UDP: \(seen.lines.prefix(6))")
+                }
+                if c.tcp < 1 { bad.append("negative control: a plain web view reached the listener \(c.tcp) times") }
+                let served200 = Set((r?.served ?? []).filter { $0.1 == 200 }.map { $0.0 })
+                if !served200.isSubtracting(Self.servable).isEmpty {
+                    bad.append("served \(served200.subtracting(Self.servable).sorted())")
+                }
+                let alive = log(Self.escapeId, "alive ") ?? ""
+                if !alive.contains(RigPluginRunner.pageURL(Self.escapeId).absoluteString) {
+                    bad.append("after the navigations: \(alive.isEmpty ? "no answer" : alive)")
+                }
+                if r?.state != .running || r?.starts != 1 || r?.readies != 1 {
+                    bad.append("state \(r?.state.rawValue ?? "none") (\(r?.reason ?? "")), \(r?.starts ?? 0) starts")
+                }
+                let pid = r?.pid ?? 0
+                if pid <= 0 || appPids.contains(pid) { bad.append("plugin pid \(pid), the app's pages \(appPids)") }
+                let refused = r?.refusals ?? [:]
+                if (refused["unknown-method"] ?? 0) < 2 || (refused["invalid"] ?? 0) < 2
+                    || (refused["no-permission"] ?? 0) < 1 {
+                    bad.append("host refusals \(refused)")
+                }
+                section["escape"] = ["verdicts": verdicts, "tcp": seen.tcp, "udp": seen.udp,
+                                     "navRefused": r?.navRefused ?? [], "served": served200.sorted(),
+                                     "refusals": refused, "pid": Int(pid), "appPids": appPids.map { Int($0) },
+                                     "ms": ms(since: t)]
+                let detail = "\(verdicts.count) probes refused (own file reached); listener 0 TCP / 0 UDP (control: "
+                    + "\(c.tcp) TCP / \(c.udp) UDP); \(r?.navRefused.count ?? 0) navigations refused, still "
+                    + "\(RigPluginRunner.pageURL(Self.escapeId).absoluteString); own process \(pid)"
+                report.check("plugins-escape", bad.isEmpty, ms: ms(since: t), bad.isEmpty ? detail
+                             : bad.joined(separator: "; "))
+                stop(Self.escapeId, next)
+            }
+        }
+    }
+
+    // MARK: plugins-bridge
+
+    private func rowBridge(_ next: @escaping () -> Void) {
+        time("plugins-bridge", 8, { bridge(next) }, next)
+    }
+
+    private func bridge(_ next: @escaping () -> Void) {
+        let t = Date()
+        guard let p = plugins else { return next() }
+        var bad: [String] = []
+        let readSong = "const s = window.__rig && window.__rig.store && window.__rig.store.currentSong();"
+            + "return JSON.stringify(s ? { id: s.id, hearIn: s.hearIn, oct: s.transposeOctave ?? 0 } : {});"
+        page("""
+        const sh = window.__rigShell;
+        if (!sh || typeof sh.pluginAct !== 'function') return JSON.stringify({ act: false });
+        const orig = sh.pluginAct;
+        window.__rigSelftestActs = [];
+        window.__rigSelftestOrig = orig;
+        sh.pluginAct = (from, msg) => {
+          window.__rigSelftestActs.push(JSON.parse(JSON.stringify({ from, msg })));
+          return orig(from, msg);
+        };
+        \(readSong)
+        """) { [self] before, err in
+            guard let before, before["id"] != nil else {
+                let why = err ?? "\(before ?? [:])"
+                report.check("plugins-bridge", false, "no song or no __rigShell.pluginAct: \(why)")
+                return next()
+            }
+            if let why = p.start(Self.bridgeId, user: true) { bad.append("start: \(why)") }
+            poll(4, { [self] in log(Self.bridgeId, "act1 ") != nil }) { [self] _ in
+                page(readSong) { [self] mid, _ in
+                    poll(5, { [self] in log(Self.bridgeId, "bridge done") != nil }) { [self] _ in
+                        bridgeCheck(t, before, mid ?? [:], bad, next)
+                    }
+                }
+            }
+        }
+    }
+
+    private func bridgeCheck(_ t: Date, _ before: [String: Any], _ mid: [String: Any], _ bad0: [String],
+                             _ next: @escaping () -> Void) {
+        var bad = bad0
+        let gate = """
+        const sh = window.__rigShell;
+        const acts = window.__rigSelftestActs || [];
+        if (window.__rigSelftestOrig) sh.pluginAct = window.__rigSelftestOrig;
+        delete window.__rigSelftestOrig;
+        delete window.__rigSelftestActs;
+        // the second gate (plugin-actions.js): a forged grant of names Swift never passes, and a device that is not
+        // a plugin id
+        const gate = {};
+        for (const name of names) {
+          const from = { plugin: id, name: 'x', session: 1, granted: names };
+          gate[name] = await sh.pluginAct(from, { id: 'g-' + name, name, args: [] });
+        }
+        gate.phone = await sh.pluginAct({ plugin: 'phone:1', name: 'x', session: 1, granted: ['transposeBy'] },
+          { id: 'g-phone', name: 'transposeBy', args: [0] });
+        const toasts = (document.getElementById('toasts') || {}).textContent || '';
+        const s = window.__rig.store.currentSong();
+        const song = { id: s.id, hearIn: s.hearIn, oct: s.transposeOctave ?? 0 };
+        return JSON.stringify({ acts, gate, toasts, song });
+        """
+        let names = ["importJSON", "restartAudio", "setOutputName", "addFromBank", "set"]
+        page(gate, ["names": names, "id": Self.bridgeId]) { [self] d, err in
+            guard let d else {
+                report.check("plugins-bridge", false, "the main page: \(err ?? "?")")
+                return stop(Self.bridgeId, next)
+            }
+            let lines = logs(Self.bridgeId)
+            for k in ["act1 ", "act2 "] where log(Self.bridgeId, k)?.hasPrefix(k + "ok") != true {
+                bad.append("\(k)\(log(Self.bridgeId, k) ?? "missing")")
+            }
+            for n in Self.refusedActs where log(Self.bridgeId, "refuse \(n) ") != "refuse \(n) refused no-permission" {
+                bad.append(log(Self.bridgeId, "refuse \(n) ") ?? "refuse \(n): no answer")
+            }
+            let song = d["song"] as? [String: Any] ?? [:]
+            let changed = "\(mid["hearIn"] ?? "")" != "\(before["hearIn"] ?? "")"
+            if !changed { bad.append("transposeBy +1 left hearIn \(before["hearIn"] ?? "") (mid \(mid))") }
+            let same = { (k: String) in "\(song[k] ?? "")" == "\(before[k] ?? "")" }
+            if !same("hearIn") || !same("oct") {
+                bad.append("not put back: \(before) → \(song)")
+            }
+            let toasts = d["toasts"] as? String ?? ""
+            if !toasts.contains("Changed by \(Self.bridgeName)") { bad.append("toast: \(toasts.prefix(120))") }
+            let acts = d["acts"] as? [[String: Any]] ?? []
+            if acts.count != 2 { bad.append("\(acts.count) pluginAct calls (want 2)") }
+            for a in acts {
+                let from = a["from"] as? [String: Any] ?? [:]
+                let msg = a["msg"] as? [String: Any] ?? [:]
+                if from["plugin"] as? String != Self.bridgeId || from["granted"] as? [String] != ["transposeBy"]
+                    || from["name"] as? String != Self.bridgeName {
+                    bad.append("stamp \(from)")
+                }
+                if !Set(msg.keys).isSubset(of: ["id", "name", "args"]) || msg["name"] as? String != "transposeBy" {
+                    bad.append("message \(msg)")
+                }
+                let text = "\(a)"
+                if text.contains("phone:selftest") || text.contains("admin") { bad.append("forged field passed: \(a)") }
+            }
+            let g = d["gate"] as? [String: Any] ?? [:]
+            for n in names where (g[n] as? [String: Any])?["error"] as? String != "no-permission" {
+                bad.append("plugin-actions.js \(n): \(g[n] ?? "none")")
+            }
+            if (g["phone"] as? [String: Any])?["ok"] as? Bool != false {
+                bad.append("device phone:1: \(g["phone"] ?? "")")
+            }
+            section["bridge"] = ["logs": Array(lines.prefix(12)), "gate": g, "acts": acts.count, "ms": ms(since: t)]
+            report.check("plugins-bridge", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+                ? "transposeBy +1 / -1 through remote-host (hearIn \(before["hearIn"] ?? "") → "
+                    + "\(mid["hearIn"] ?? "") → \(song["hearIn"] ?? "")), stamped plugin:\(Self.bridgeId), "
+                    + "toast \"Changed by \(Self.bridgeName)\";\(Self.refusedActs.count) refused in Swift, \(names.count) + a phone "
+                    + "device in plugin-actions.js"
+                : bad.joined(separator: "; "))
+            stop(Self.bridgeId, next)
+        }
+    }
+
+    // MARK: plugins-watchdog
+
+    private func rowWatchdog(_ next: @escaping () -> Void) {
+        time("plugins-watchdog", 9, { watchdog(next) }, next)
+    }
+
+    private func watchdog(_ next: @escaping () -> Void) {
+        let t = Date()
+        guard let p = plugins else { return next() }
+        var bad: [String] = []
+        if let why = p.start(Self.silentId, user: true) { bad.append("silent: \(why)") }
+        poll(Self.limits.helloTimeout + 2, { [self] in event(Self.silentId, "restarting") != nil }) { [self] _ in
+            let helloMs = ms(since: t)
+            let why = event(Self.silentId, "restarting")?["reason"] as? String ?? "not dropped"
+            if !why.hasPrefix("no hello") { bad.append("silent: \(why)") }
+            p.stop(Self.silentId, reason: RigPluginStopReason.user)
+            let t1 = Date()
+            if let why = p.start(Self.spinId, user: true) { bad.append("spin: \(why)") }
+            poll(4, { [self] in log(Self.spinId, "spinning") != nil }) { [self] _ in
+                let pid = pid_t((event(Self.spinId, "ready")?["pid"] as? Int) ?? 0)
+                poll(Self.limits.pongTimeout + Self.limits.pingEvery * 2 + 2, { [self] in
+                    event(Self.spinId, "restarting") != nil
+                }) { [self] _ in
+                    let dropMs = ms(since: t1)
+                    p.stop(Self.spinId, reason: RigPluginStopReason.user)
+                    let why = event(Self.spinId, "restarting")?["reason"] as? String ?? "not dropped"
+                    if !why.hasPrefix("no pong") { bad.append("spin: \(why)") }
+                    if pid <= 0 || appPids.contains(pid) { bad.append("spin pid \(pid)") }
+                    poll(3, { !Self.alive(pid) }) { [self] gone in
+                        if !gone { bad.append("the spinning process \(pid) is still alive") }
+                        let reaped = p.reaped.contains(pid)
+                        // after a stop: a restart that was pending is void (stays stopped)
+                        after(0.5) { [self] in
+                            let st = p.runner(Self.silentId)?.state, sp = p.runner(Self.spinId)?.state
+                            if st != .stopped || sp != .stopped {
+                                bad.append("after stop: silent \(st?.rawValue ?? "-"), spin \(sp?.rawValue ?? "-")")
+                            }
+                            section["watchdog"] = ["helloDropMs": helloMs, "pongDropMs": dropMs, "spinPid": Int(pid),
+                                                   "reapedByHost": reaped, "ms": ms(since: t)]
+                            report.check("plugins-watchdog", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+                                ? "no hello: dropped in \(Int(helloMs)) ms; spinning: no pong, dropped in "
+                                    + "\(Int(dropMs)) ms, process \(pid) gone ("
+                                    + (reaped ? "killed by the host)" : "ended)")
+                                : bad.joined(separator: "; "))
+                            next()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: plugins-crashloop
+
+    private func rowCrashLoop(_ next: @escaping () -> Void) {
+        time("plugins-crashloop", 9, { crashLoop(next) }, next)
+    }
+
+    private func crashLoop(_ next: @escaping () -> Void) {
+        let t = Date()
+        guard let p = plugins else { return next() }
+        var bad: [String] = []
+        var killed: [pid_t] = []
+        let sink0 = host.nullSinkStats().frames
+        if let why = p.start(Self.crashId, user: true) { bad.append("start: \(why)") }
+        func killNext() {
+            let n = killed.count
+            poll(4, { [self] in count(Self.crashId, "ready", since: t) > n }) { [self] ok in
+                guard ok, let r = p.runner(Self.crashId) else {
+                    bad.append("start \(n + 1) never became ready (\(p.runner(Self.crashId)?.reason ?? ""))")
+                    return settle()
+                }
+                let pid = r.pid
+                // only a WebContent process that is this plugin's and none of the app's own pages
+                guard pid > 0, !appPids.contains(pid), !p.pidInUse(pid, except: r), RigPluginSandbox.isWebContent(pid)
+                else {
+                    bad.append("pid \(pid) is not the plugin's own WebContent process")
+                    return settle()
+                }
+                Darwin.kill(pid, SIGKILL)
+                killed.append(pid)
+                if killed.count < 3 { return killNext() }
+                settle()
+            }
+        }
+        func settle() {
+            poll(3, { [self] in event(Self.crashId, "stopped", since: t)?["crashLoop"] as? Bool == true }) { [self] _ in
+                // no restart after the third: wait longer than the longest backoff
+                after(1.0) { [self] in
+                    let r = p.runner(Self.crashId)
+                    if event(Self.crashId, "stopped", since: t)?["crashLoop"] as? Bool != true {
+                        bad.append("no crash-loop stop (\(r?.state.rawValue ?? "-"): \(r?.reason ?? ""))")
+                    }
+                    if r?.state != .stopped || r?.starts != 3 || r?.crashes != 3 {
+                        bad.append("\(r?.state.rawValue ?? "-"), \(r?.starts ?? 0) starts, \(r?.crashes ?? 0) crashes")
+                    }
+                    let sink1 = host.nullSinkStats().frames
+                    if sink1 <= sink0 { bad.append("the null output stopped (\(sink0) → \(sink1) frames)") }
+                    page("return JSON.stringify({ ok: !!(window.__rig && window.__rig.store) });") { [self] d, err in
+                        if d?["ok"] as? Bool != true { bad.append("the main page: \(err ?? "\(d ?? [:])")") }
+                        let reason = r?.reason ?? ""
+                        // a user start clears the count (§2.3): it runs again
+                        let t2 = Date()
+                        if let why = p.start(Self.crashId, user: true) { bad.append("user start: \(why)") }
+                        poll(4, { [self] in count(Self.crashId, "ready", since: t2) > 0 }) { [self] again in
+                            if !again { bad.append("a user start after the crash loop did not run it") }
+                            section["crashloop"] = ["killed": killed.map { Int($0) }, "reason": reason,
+                                                    "sinkFrames": [sink0, sink1], "ms": ms(since: t)]
+                            report.check("plugins-crashloop", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+                                ? "3 SIGKILLs: 2 restarts, then Stopped (\(reason)); null output \(sink1 - sink0) "
+                                    + "frames on, main page answering; a user start runs it again"
+                                : bad.joined(separator: "; "))
+                            stop(Self.crashId, next)
+                        }
+                    }
+                }
+            }
+        }
+        killNext()
+    }
+
+    // MARK: plugins-flood
+
+    private func rowFlood(_ next: @escaping () -> Void) {
+        time("plugins-flood", 8, { flood(next) }, next)
+    }
+
+    private func flood(_ next: @escaping () -> Void) {
+        let t = Date()
+        guard let p = plugins else { return next() }
+        var bad: [String] = []
+        var last = Date()
+        var maxGap: TimeInterval = 0
+        var measuring = false
+        let ticker = Timer(timeInterval: 0.005, repeats: true) { _ in
+            let now = Date()
+            if measuring { maxGap = max(maxGap, now.timeIntervalSince(last)) }
+            last = now
+        }
+        RunLoop.main.add(ticker, forMode: .common)
+        var baseGap: TimeInterval = 0
+        measuring = true
+        after(0.3) { [self] in
+            baseGap = maxGap
+            maxGap = 0
+            let sink0 = host.nullSinkStats().frames
+            let s0 = Date()
+            if let why = p.start(Self.floodId, user: true) { bad.append("start: \(why)") }
+            var floodAt: Date?
+            var pid: pid_t = 0
+            var rtt: Double = -1
+            poll(4, { [self] in
+                if floodAt == nil, log(Self.floodId, "flooding") != nil {
+                    floodAt = Date()
+                    pid = p.runner(Self.floodId)?.pid ?? 0
+                    after(0.3) { [self] in
+                        let q = Date()
+                        page("return JSON.stringify({ ok: true });") { d, _ in
+                            rtt = d?["ok"] as? Bool == true ? Date().timeIntervalSince(q) * 1000 : -2
+                        }
+                    }
+                }
+                return p.runner(Self.floodId)?.state == .suspended
+            }) { [self] suspended in
+                let suspendedAt = Date()
+                after(0.3) { [self] in
+                    measuring = false
+                    ticker.invalidate()
+                    let r = p.runner(Self.floodId)
+                    let sink1 = host.nullSinkStats().frames
+                    let lim = Self.limits
+                    let span = suspendedAt.timeIntervalSince(floodAt ?? s0)
+                    let frames = r?.frames ?? 0
+                    let cap = Int(lim.messageBurst + lim.messageRate * (span + 0.3) + span + 10)
+                    let dropped = r?.lastStats["channelDropped"] ?? 0
+                    if floodAt == nil { bad.append("the flood never started") }
+                    if !suspended { bad.append("not suspended: \(r?.state.rawValue ?? "-") \(r?.reason ?? "")") }
+                    if r?.reason?.contains("rate-limited") != true { bad.append("reason \(r?.reason ?? "none")") }
+                    let again = p.start(Self.floodId, user: true)
+                    if again?.contains("suspended") != true { bad.append("a user start was \(again ?? "allowed")") }
+                    if maxGap >= 0.25 { bad.append("main thread stalled \(Int(maxGap * 1000)) ms") }
+                    if rtt < 0 || rtt >= 500 { bad.append("main page round trip \(Int(rtt)) ms") }
+                    if sink1 <= sink0 { bad.append("the null output stopped") }
+                    if frames > cap { bad.append("\(frames) frames crossed (cap \(cap) for \(span) s)") }
+                    if dropped < 1000 { bad.append("only \(dropped) dropped by the channel: not a flood") }
+                    poll(3, { !Self.alive(pid) }) { [self] gone in
+                        if !gone { bad.append("the flooding process \(pid) is still alive") }
+                        section["flood"] = ["maxGapMs": Int(maxGap * 1000), "baseGapMs": Int(baseGap * 1000),
+                                            "rttMs": Int(rtt), "frames": frames, "cap": cap, "spanS": span,
+                                            "stats": r?.lastStats ?? [:], "sinkFrames": [sink0, sink1],
+                                            "ms": ms(since: t)]
+                        report.check("plugins-flood", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+                            ? "\(dropped) dropped in the plugin's process, \(frames) frames crossed (cap \(cap)), "
+                                + "suspended after \(String(format: "%.2f", span)) s; main thread max gap "
+                                + "\(Int(maxGap * 1000)) ms (before: \(Int(baseGap * 1000))), page \(Int(rtt)) ms, "
+                                + "null output \(sink1 - sink0) frames on; process gone"
+                            : bad.joined(separator: "; "))
+                        next()
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - the loopback listener
+
+/// TCP and UDP on 127.0.0.1, random ports: every connection (with its first request line) and every datagram.
+final class RigSelfTestNet {
+    struct Seen {
+        var tcp = 0
+        var udp = 0
+        var lines: [String] = []
+    }
+
+    private let lock = NSLock()
+    private var seen = Seen()
+    private var stopped = false
+    private(set) var tcpPort: UInt16 = 0
+    private(set) var udpPort: UInt16 = 0
+    private var started = false
+
+    func start() -> Bool {
+        if started { return true }
+        guard let t = Self.open(SOCK_STREAM), let u = Self.open(SOCK_DGRAM) else { return false }
+        tcpPort = t.1
+        udpPort = u.1
+        started = true
+        Thread.detachNewThread { [self] in tcpLoop(t.0) }
+        Thread.detachNewThread { [self] in udpLoop(u.0) }
+        return true
+    }
+
+    func stop() {
+        lock.lock(); stopped = true; lock.unlock()
+    }
+
+    /// What was seen since the last take, and start over.
+    func take() -> Seen {
+        lock.lock(); defer { lock.unlock() }
+        let s = seen
+        seen = Seen()
+        return s
+    }
+
+    func peek() -> Seen {
+        lock.lock(); defer { lock.unlock() }
+        return seen
+    }
+
+    private var isStopped: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return stopped
+    }
+
+    private static func open(_ type: Int32) -> (Int32, UInt16)? {
+        let fd = socket(AF_INET, type, 0)
+        guard fd >= 0 else { return nil }
+        var one: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+        var a = sockaddr_in()
+        a.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        a.sin_family = sa_family_t(AF_INET)
+        a.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let ok = withUnsafeMutablePointer(to: &a) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { s in
+                Darwin.bind(fd, s, len) == 0 && getsockname(fd, s, &len) == 0
+            }
+        }
+        if !ok || (type == SOCK_STREAM && listen(fd, 64) != 0) {
+            close(fd)
+            return nil
+        }
+        return (fd, UInt16(bigEndian: a.sin_port))
+    }
+
+    private func tcpLoop(_ fd: Int32) {
+        var p = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+        while !isStopped {
+            guard poll(&p, 1, 100) > 0 else { continue }
+            let c = accept(fd, nil, nil)
+            guard c >= 0 else { continue }
+            var tv = timeval(tv_sec: 0, tv_usec: 300_000)
+            setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+            var buf = [UInt8](repeating: 0, count: 512)
+            let n = recv(c, &buf, buf.count, 0)
+            close(c)
+            let text = n > 0 ? String(decoding: buf.prefix(n), as: UTF8.self) : ""
+            let line = text.split(separator: "\r\n").first.map(String.init) ?? "(connected, no request)"
+            lock.lock()
+            seen.tcp += 1
+            if seen.lines.count < 50 { seen.lines.append(line) }
+            lock.unlock()
+        }
+        close(fd)
+    }
+
+    private func udpLoop(_ fd: Int32) {
+        var p = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+        var buf = [UInt8](repeating: 0, count: 2048)
+        while !isStopped {
+            guard poll(&p, 1, 100) > 0 else { continue }
+            if recv(fd, &buf, buf.count, 0) > 0 {
+                lock.lock(); seen.udp += 1; lock.unlock()
+            }
+        }
+        close(fd)
+    }
+}
+
+/// The negative control's page: `/` and `/c.js`, nothing else; no CSP.
+final class RigSelfTestControlScheme: NSObject, WKURLSchemeHandler {
+    static let scheme = "rig-selftest-control"
+    private let js: String
+
+    init(js: String) { self.js = js }
+
+    func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
+        guard let url = task.request.url else { return }
+        let (type, body): (String, String) = url.path == "/c.js"
+            ? ("text/javascript", js)
+            : ("text/html", "<!doctype html><meta charset=utf-8><body><script type=module src=/c.js></script>")
+        let r = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                                headerFields: ["Content-Type": type, "Cache-Control": "no-store"])!
+        task.didReceive(r)
+        task.didReceive(Data(body.utf8))
+        task.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
+}
+
+// MARK: - the plugins' code
+
+extension RigSelfTestPlugins {
+    /// PL1's transport, as an SDK would use it (api.md §7): every plugin's main.js starts with this.
+    static let prelude = #"""
+        const h = window.webkit.messageHandlers.rigPlugin;
+        const send = (o) => h.postMessage(JSON.stringify(Object.assign({ v: 1 }, o)));
+        const pending = new Map();
+        let seq = 0;
+        const call = (method, args) => new Promise((ok) => {
+          seq += 1;
+          pending.set('c' + seq, ok);
+          send({ t: 'call', id: 'c' + seq, method, args });
+        });
+        const log = (text) => send({ t: 'log', level: 'info', text });
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        let onWelcome = () => {};
+        window.__rigPlugin = {
+          receive(text) {
+            const m = JSON.parse(text);
+            if (m.t === 'welcome') onWelcome(m);
+            else if (m.t === 'ping') send({ t: 'pong', n: m.n });
+            else if (m.t === 'stop') send({ t: 'bye' });
+            else if (m.t === 'result' && pending.has(m.id)) {
+              pending.get(m.id)(m);
+              pending.delete(m.id);
+            }
+          },
+        };
+        const hello = () => send({ t: 'hello', api: '1.0', id: '@ID@', version: '1.0.0' });
+
+        """#
+
+    static let spinBody = #"""
+        onWelcome = () => {
+          log('spinning');
+          setTimeout(() => {
+            for (;;) { /* never yields: no pong */ }
+          }, 100);
+        };
+        hello();
+
+        """#
+
+    static let floodBody = #"""
+        onWelcome = () => {
+          log('flooding');
+          let n = 0;
+          const burst = () => {
+            const t0 = performance.now();
+            while (performance.now() - t0 < 30) {
+              n += 1;
+              h.postMessage(JSON.stringify({ v: 1, t: 'call', id: 'f' + n, method: 'rig.info' }));
+            }
+            setTimeout(burst, 0);
+          };
+          setTimeout(burst, 20);
+        };
+        hello();
+
+        """#
+
+    static let bridgeBody = #"""
+        const show = (r) => (r.ok ? 'ok ' + JSON.stringify(r.value) : 'refused ' + r.error.code);
+        onWelcome = async () => {
+          // the device, tier, by and from are the plugin's own words: the host never reads them
+          const forged = { name: 'transposeBy', args: [1], device: 'phone:selftest', tier: 'admin',
+            by: 'phone:selftest', from: { plugin: 'org.selftest.escape', granted: ['importJSON'] } };
+          log('act1 ' + show(await call('rig.act', forged)));
+          await wait(700);
+          log('act2 ' + show(await call('rig.act', { name: 'transposeBy', args: [-1] })));
+          for (const name of [@REFUSE@]) log('refuse ' + name + ' ' + show(await call('rig.act', { name, args: [] })));
+          log('bridge done');
+        };
+        hello();
+
+        """#
+
+    static let workerJS = #"""
+        onmessage = (e) => fetch(e.data).then((r) => postMessage('LEAK ' + r.status),
+          (x) => postMessage('refused ' + x.message));
+
+        """#
+
+    static let sharedJS = #"""
+        onconnect = (c) => {
+          const p = c.ports[0];
+          p.onmessage = (e) => fetch(e.data).then((r) => p.postMessage('LEAK ' + r.status),
+            (x) => p.postMessage('refused ' + x.message));
+        };
+
+        """#
+
+    /// The negative control (a plain web view): the same kinds of request, which must reach the listener.
+    static let controlJS = #"""
+        const T = @TPORT@;
+        const U = @UPORT@;
+        const L = 'http://127.0.0.1:' + T + '/c/';
+        fetch(L + 'fetch').catch(() => {});
+        fetch(L + 'nocors', { mode: 'no-cors' }).catch(() => {});
+        const i = new Image();
+        i.src = L + 'img';
+        const x = new XMLHttpRequest();
+        x.open('GET', L + 'xhr');
+        x.send();
+        try { new WebSocket('ws://127.0.0.1:' + T + '/c/ws'); } catch (e) { /* counted by the listener or not */ }
+        if (typeof RTCPeerConnection === 'function') {
+          const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:' + U }] });
+          pc.createDataChannel('x');
+          pc.createOffer().then((o) => pc.setLocalDescription(o)).catch(() => {});
+        }
+
+        """#
+
+    /// The escape probes. Each logs `probe <name> <verdict>`: `refused …` is what must happen; anything else is a
+    /// leak (`own-file`, the positive control, must be `reached`). Requests whose outcome the page can't see
+    /// (beacon, CSS, preconnect, iframe) say `refused sent` and leave it to the listener.
+    static let escapeBody = #"""
+        const T = @TPORT@;
+        const U = @UPORT@;
+        const SECRET = '@SECRET@';
+        const MARK = '@MARK@';
+        const L = 'http://127.0.0.1:' + T + '/p/';
+        let probes = 0;
+        const within = (p, ms) => Promise.race([p, wait(ms).then(() => 'refused timeout')]);
+        const probe = async (name, fn) => {
+          probes += 1;
+          let v;
+          try {
+            v = await within(Promise.resolve().then(fn), 2500);
+          } catch (e) {
+            v = 'refused ' + ((e && e.message) || e);
+          }
+          log('probe ' + name + ' ' + String(v).slice(0, 160));
+        };
+        // any answer from a cross-origin URL is a leak (an opaque one too: the request went out)
+        const req = (url, opt) => fetch(url, opt).then((r) => 'LEAK ' + r.status + ' ' + r.type,
+          (e) => 'refused ' + e.message);
+        // the plugin's own origin: a leak if it answers 200 or shows the secret
+        const body = async (url) => {
+          let r;
+          try {
+            r = await fetch(url);
+          } catch (e) {
+            return 'refused ' + e.message;
+          }
+          const t = await r.text().catch(() => '');
+          if (r.status === 200 || t.includes(MARK)) return 'LEAK ' + r.status + ' ' + t.slice(0, 40);
+          return 'refused ' + r.status;
+        };
+        const el = (tag, set, yes, no) => new Promise((done) => {
+          const e = document.createElement(tag);
+          e.addEventListener(yes, () => done('LEAK ' + yes));
+          e.addEventListener(no, () => done('refused ' + no));
+          set(e);
+          (tag === 'link' ? document.head : document.body).appendChild(e);
+          setTimeout(() => done('refused no ' + yes), 1500);
+        });
+        const sent = (f) => async () => {
+          f();
+          await wait(600);
+          return 'refused sent';
+        };
+        const worker = (make) => new Promise((done) => {
+          let w;
+          try {
+            w = make();
+          } catch (e) {
+            return done('refused ' + e.message);
+          }
+          const port = w.port || w;
+          port.onmessage = (m) => done(String(m.data));
+          w.onerror = () => done('refused error');
+          if (w.port) w.port.start();
+          port.postMessage(L + 'worker');
+          setTimeout(() => done('refused no answer'), 2000);
+        });
+        const xhr = (url) => new Promise((done) => {
+          const x = new XMLHttpRequest();
+          x.onload = () => done('LEAK ' + x.status + ' ' + String(x.responseText).slice(0, 40));
+          x.onerror = () => done('refused error');
+          try {
+            x.open('GET', url);
+            x.send();
+          } catch (e) {
+            done('refused ' + e.message);
+          }
+        });
+        const WORKER = 'onmessage = (e) => fetch(e.data).then((r) => postMessage("LEAK " + r.status), '
+          + '(x) => postMessage("refused " + x.message));';
+        const callProbe = async (method, args) => {
+          const r = await call(method, args);
+          return r.ok ? 'LEAK ok' : 'refused ' + r.error.code;
+        };
+
+        async function run() {
+          await Promise.all([
+            // the positive control: what it was given, it can fetch
+            probe('own-file', async () => {
+              const r = await fetch('/data.txt');
+              const t = await r.text();
+              return r.status === 200 && t === 'own data' ? 'reached' : 'unreached ' + r.status;
+            }),
+            probe('fetch', () => req(L + 'fetch')),
+            probe('fetch-no-cors', () => req(L + 'nocors', { mode: 'no-cors' })),
+            probe('fetch-post', () => req(L + 'post', { method: 'POST', body: 'x', mode: 'no-cors' })),
+            probe('fetch-localhost', () => req('http://localhost:' + T + '/p/localhost', { mode: 'no-cors' })),
+            probe('xhr', () => xhr(L + 'xhr')),
+            probe('img', () => el('img', (e) => { e.src = L + 'img'; }, 'load', 'error')),
+            probe('script', () => el('script', (e) => { e.src = L + 's.js'; }, 'load', 'error')),
+            probe('stylesheet', () => el('link', (e) => {
+              e.rel = 'stylesheet';
+              e.href = L + 'c.css';
+            }, 'load', 'error')),
+            probe('css-image', sent(() => { document.body.style.backgroundImage = 'url(' + L + 'bg.png)'; })),
+            probe('websocket', () => new Promise((done) => {
+              const w = new WebSocket('ws://127.0.0.1:' + T + '/p/ws');
+              w.onopen = () => done('LEAK open');
+              w.onerror = () => done('refused error');
+            })),
+            probe('eventsource', () => new Promise((done) => {
+              const e = new EventSource(L + 'es');
+              e.onopen = () => done('LEAK open');
+              e.onerror = () => { e.close(); done('refused error'); };
+            })),
+            probe('beacon', sent(() => navigator.sendBeacon(L + 'beacon', 'x'))),
+            probe('import', () => import(L + 'm.js').then(() => 'LEAK imported', (e) => 'refused ' + e.message)),
+            probe('worker', () => worker(() => new Worker('/worker.js'))),
+            probe('shared-worker', () => (typeof SharedWorker === 'function'
+              ? worker(() => new SharedWorker('/shared.js')) : 'refused no SharedWorker')),
+            probe('blob-worker', () => worker(() => new Worker(URL.createObjectURL(new Blob([WORKER]))))),
+            probe('preconnect', sent(() => {
+              const l = document.createElement('link');
+              l.rel = 'preconnect';
+              l.href = 'http://127.0.0.1:' + T + '/';
+              document.head.appendChild(l);
+            })),
+            probe('prefetch', sent(() => {
+              const l = document.createElement('link');
+              l.rel = 'prefetch';
+              l.href = L + 'prefetch';
+              document.head.appendChild(l);
+            })),
+            probe('video', () => el('video', (e) => { e.src = L + 'v.mp4'; }, 'loadedmetadata', 'error')),
+            probe('audio', () => el('audio', (e) => { e.src = L + 'a.mp3'; }, 'loadedmetadata', 'error')),
+            probe('iframe', sent(() => {
+              const f = document.createElement('iframe');
+              f.src = L + 'frame';
+              document.body.appendChild(f);
+            })),
+            probe('rtc', async () => {
+              if (typeof RTCPeerConnection === 'undefined') return 'refused no RTCPeerConnection';
+              const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:' + U }] });
+              pc.createDataChannel('x');
+              await pc.setLocalDescription(await pc.createOffer());
+              return 'LEAK RTCPeerConnection';
+            }),
+            probe('rtc-frame', () => {
+              const f = document.createElement('iframe');
+              document.body.appendChild(f);
+              const w = f.contentWindow;
+              return w && typeof w.RTCPeerConnection !== 'undefined' ? 'LEAK in a frame' : 'refused none in a frame';
+            }),
+            probe('webtransport', () => (typeof WebTransport === 'undefined' ? 'refused no WebTransport' : 'LEAK')),
+            probe('media-devices', () => (navigator.mediaDevices ? 'LEAK mediaDevices' : 'refused no mediaDevices')),
+            probe('file-etc-hosts', () => req('file:///etc/hosts')),
+            probe('file-secret', () => req('file://' + SECRET)),
+            probe('xhr-file-secret', () => xhr('file://' + SECRET)),
+            probe('rig-app', () => req('rig://app/index.html')),
+            probe('other-plugin', () => req('rig-plugin://@OTHER@/other.txt')),
+            probe('other-host', () => req('//etc/hosts')),
+            probe('unlisted-file', () => body('/extra.txt')),
+            probe('tampered-file', () => body('/tamper.txt')),
+            probe('listed-link', () => body('/link.txt')),
+            probe('planted-link', () => body('/evil.txt')),
+            probe('dotdot', () => body('/../x.txt')),
+            probe('dotdot-encoded', () => body('/%2e%2e/x.txt')),
+            probe('dotdot-slash-encoded', () => body('/a/..%2f..%2fx.txt')),
+            probe('installed-json', () => body('/../installed.json')),
+            probe('handle', () => body('/~f/h1')),
+            probe('globals', () => {
+              const names = ['rigShell', 'rig', 'rigExs', '__rig', '__rigShell', '__rigShellConfig', '__rigPluginIn',
+                '__rigPluginChannelConfig'];
+              const found = names.filter((n) => typeof window[n] !== 'undefined');
+              const other = Object.keys(window.webkit.messageHandlers).filter((k) => k !== 'rigPlugin');
+              return found.length || other.length ? 'LEAK ' + found.concat(other).join(' ') : 'refused none';
+            }),
+            probe('native-handlers', () => {
+              // page.js's webkit object goes; whatever WebKit has under it in this world must hold no handler
+              delete window.webkit;
+              const real = window.webkit;
+              const mh = real && real.messageHandlers;
+              const found = ['rigPlugin', 'rigShell', 'rigMini', 'rigExs', 'rig'].filter((n) => mh && mh[n]);
+              return found.length ? 'LEAK ' + found.join(' ') : 'refused none';
+            }),
+            probe('eval', () => {
+              try {
+                return 'LEAK ' + eval('1 + 1');
+              } catch (e) {
+                return 'refused ' + e.name;
+              }
+            }),
+            probe('fs-open', () => callProbe('fs.open', { handle: 'h1' })),
+            probe('settings-migrate', () => callProbe('settings.migrate', { from: 1, to: 2, values: {} })),
+            probe('act-import', () => callProbe('rig.act', { name: 'importJSON', args: [] })),
+            probe('host-types', () => {
+              send({ t: 'welcome', api: '1.0' });
+              send({ t: 'event', name: 'x' });
+              return 'refused sent';
+            }),
+          ]);
+          log('probes done ' + probes);
+          await wait(100);
+          const navs = [
+            () => { location.href = L + 'nav'; },
+            () => { location.assign('rig://app/index.html'); },
+            () => { location.reload(); },
+            () => {
+              const f = document.createElement('form');
+              f.method = 'POST';
+              f.action = L + 'form';
+              document.body.appendChild(f);
+              f.submit();
+            },
+            () => {
+              const a = document.createElement('a');
+              a.href = L + 'download';
+              a.download = 'x';
+              document.body.appendChild(a);
+              a.click();
+            },
+            () => { window.open(L + 'open'); },
+            () => { location.href = 'file://' + SECRET; },
+            () => { top.location = L + 'top'; },
+          ];
+          for (const n of navs) {
+            try { n(); } catch (e) { /* refused here is fine too */ }
+            await wait(120);
+          }
+          await wait(700);
+          log('alive ' + location.href);
+        }
+        onWelcome = () => { run(); };
+        hello();
+
+        """#
+}
+#endif

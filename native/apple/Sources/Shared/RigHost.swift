@@ -41,6 +41,9 @@ final class RigHost: NSObject, ObservableObject {
     let hotkeys: RigHotkeys
     /// The GarageBand / Logic importer: its hidden page, scoped primitives and converter (lane N6b, RigImporter.swift).
     let importer: RigImporter
+    /// Plugins (lane PL2, RigPlugins.swift): nil unless the developer switch was on at launch (§4.3), so with the
+    /// switch off nothing is listed, read or started and no plugin method is registered.
+    private(set) var plugins: RigPlugins?
     #endif
     /// window.rig's message handler (`rigShell`); WeakReplyHandler holds it weakly, so the host keeps it.
     private let shellRouter: RigShellRouter
@@ -186,6 +189,12 @@ final class RigHost: NSObject, ObservableObject {
         menuBar.start() // after bus and app have their host: it joins the hub and takes onVisibility
         hotkeys.host = self
         importer.host = self
+        // lane PL2: the developer switch is read once, here (the self-test turns plugins on in its own step, on a
+        // temporary root: enableSelfTestPlugins)
+        if selfTest == nil,
+           let p = RigPlugins.make(decision: RigPlugins.launchDecision, root: RigPaths.pluginsDir, persist: true) {
+            attachPlugins(p)
+        }
         #endif
         // lane N5: the display stays awake while the app runs (1.x powerSaveBlocker 'prevent-display-sleep')
         RigPower.shared.take(.display)
@@ -197,12 +206,36 @@ final class RigHost: NSObject, ObservableObject {
         lifecycle = RigLifecycle(host: self)
         // lane N2: the core gets the My Samples manifest before the page's first `get instruments` (RigSamples waits
         // at most launchWait, then the page loads anyway and is asked to rescan when the scan lands)
-        samples.launchScan { [weak self] in self?.loadUI() }
+        samples.launchScan { [weak self] in
+            self?.loadUI()
+            #if os(macOS)
+            self?.plugins?.launch() // lane PL2: enabled integrations start once the engine and the page are going
+            #endif
+        }
         bus.restore() // the remote on, if Settings › Remote left it on (D34: off by default)
     }
 
     /// View › Reload Window (lane N5, RigApp.reloadWindow): a fresh load of the UI, which pageDidCommit releases as
     /// any reload (panic, `rec stop`). loadUI, not webView.reload(): after the crash page the URL is not ours.
+    #if os(macOS)
+    private func attachPlugins(_ p: RigPlugins) {
+        p.host = self
+        shellRouter.register(p)
+        plugins = p
+    }
+
+    /// The self-test's `plugins-*` step (RigSelfTestPlugins.swift): plugins on, mid-run, over a temporary store that
+    /// touches no UserDefaults, no Web Inspector, and the given (shorter) limits. Once per run.
+    func enableSelfTestPlugins(root: URL, limits: RigPluginLimits) -> RigPlugins? {
+        guard selfTest != nil else { return nil }
+        if let p = plugins { return p }
+        let p = RigPlugins(store: RigPluginStore(root: root, persist: false), autoStart: false, limits: limits)
+        p.inspectable = false
+        attachPlugins(p)
+        return p
+    }
+    #endif
+
     func reloadPage() {
         loadUI()
     }

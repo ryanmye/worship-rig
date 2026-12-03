@@ -132,6 +132,16 @@
 //              importer (a generated .exs + CAF + WAV library under <temp>: scan, import through window.rig and the
 //              hidden importer page, the m4a pack on disk, nothing written outside <temp>, then a rescan lists
 //              user:selftest-keys) and importer-cuts (the decoded m4a files frame-exact within the AAC priming)
+//   plugins-*  (lane PL2, RigSelfTestPlugins.swift) the plugin host, switched on mid-run over <temp>/PluginsOn with
+//              shorter supervision limits: plugins-off (the switch off: no host, no folder, no pluginList, no plugin
+//              script; safe start starts nothing), plugins-install (install from folder copies in; a symlink, an
+//              unknown key, an id ending in a newline, "..", a never-grantable action refused), plugins-escape (~45
+//              probes from a plugin page: network, file://, rig://app, another plugin, unlisted / tampered / linked
+//              files, handles, globals, navigations; a loopback TCP + UDP listener sees nothing, and sees a plain web
+//              view's probes: negative control), plugins-bridge (rig.act through remote-host, stamped, toast, refusals
+//              in Swift and in plugin-actions.js), plugins-watchdog (no hello, no pong: dropped; a spinning process
+//              killed), plugins-crashloop (3 SIGKILLs → Stopped, audio and page on), plugins-flood (suspended, main
+//              thread gap < 250 ms, frames within rate x time + burst)
 //   midi       (not required) the CoreMIDI client was created
 //   webcontent the WebContent process did not terminate
 //   console    zero console.error / uncaught errors / unhandled rejections / resource or CSP errors on the page
@@ -1212,6 +1222,8 @@ final class RigSelfTestRunner {
     private var patchRequests = 0 // rig://app/api/user-patches responses (lane N1: none while there is no pack)
     private var panicsOut = 0 // `play panic` messages the page posted (lane N5: the menu's Panic reached the core)
     private var importerStep: RigSelfTestImporter? // lane N6b, while it runs
+    private var pluginsStep: RigSelfTestPlugins? // lane PL2, while it runs
+    private var pluginRequests: [String] = [] // rig:// requests naming a plugin script (lane PL2: none while off)
     private var startedAt = Date() // set again in start(): the importer steps' deadline (n6b-skeptic T1)
     private let env = ProcessInfo.processInfo.environment
 
@@ -1249,6 +1261,7 @@ final class RigSelfTestRunner {
             guard let self else { return }
             self.httpCount += 1
             if url.contains("/api/user-patches") { self.patchRequests += 1 }
+            if url.contains("plugin"), self.pluginRequests.count < 50 { self.pluginRequests.append(url) }
             if status >= 400, self.httpErrors.count < 50 { self.httpErrors.append("\(status) \(url)") }
         }
         hooks.pageMessage = { [weak self] body in
@@ -3369,6 +3382,19 @@ final class RigSelfTestRunner {
         importerStep = step
         step.run { [self] in
             importerStep = nil
+            stepPlugins()
+        }
+    }
+
+    /// Lane PL2: the plugin host rows (RigSelfTestPlugins.swift), then the end.
+    private func stepPlugins() {
+        guard let tmp = tempRoot else { return stepEnd() }
+        let step = RigSelfTestPlugins(host: host, report: report, tempRoot: tmp,
+                                      deadline: startedAt.addingTimeInterval(RigSelfTest.budget - 5),
+                                      appRequests: { [weak self] in self?.pluginRequests ?? [] })
+        pluginsStep = step
+        step.run { [self] in
+            pluginsStep = nil
             stepEnd()
         }
     }
