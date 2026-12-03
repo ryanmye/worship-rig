@@ -412,3 +412,82 @@ Everything is under the same scratchpad:
 - `wk/stops/` (the stop states);
 - `wk/n2/` (N2);
 - `node/dedupe-r2.test.mjs` (S5).
+
+## Round 3 (bb3ed6c7..94d22229: 19d229ec, 94d22229)
+
+### Verdict: MERGE
+
+- S7 is fixed, and the "first request free" rule does not open a new flood.
+- R2-N1, R2-N2 and R2-N5 are fixed.
+- Nothing new must be fixed.
+
+### Gates (ran)
+
+- **App and self-test:** `bash tools/mac/check.sh --rev lane-pl2 --stage apple-mac,selftest --jobs 3` at 94d22229:
+  - apple-mac PASS;
+  - selftest PASS: 67 checks, every required one passed, 59.8 s;
+  - `plugins-graph`: the entry importing 100 modules ran, 150 `import()`s loaded, 250 modules served, 0 answered 503;
+  - `plugins-reload`: "a start in its grace runs after it" (R2-N2);
+  - `plugins-fetch`: suspended after 100 ms, 0 reads on the main thread.
+- **Swift unit:** `bash tools/plugins/swift-unit.sh`: ok 633.
+- **Node:** `node --test test/unit/plugins/*.test.mjs`: 40 pass.
+- The worktree is clean afterwards. I deleted my check.sh cache.
+
+### S7: `RigSchemeGate`
+
+All of these ran in `wk/proto4`, which holds the lane's 94d22229 `RigPluginScheme`, `RigSchemeQueue`,
+`RigSchemeGate` and `harden`, copied verbatim, under the stub runner.
+
+- **Module graphs now load.**
+  - 60 static imports: the entry ran, with 0 answers of 503. In round 2 it got 11 and never ran.
+  - 150 `import()` calls: 150 loaded, 0 answers of 503. In round 2, 88 failed.
+- **The free first request is bounded by the files map.** I ran a plugin with 1990 listed tiny files, fetched all at
+  once, which is near the 2000-file install cap:
+  - all 1990 answered 200 in 108 ms;
+  - host footprint 23 MB;
+  - main-thread max gap 62 ms, the same as this harness's idle baseline.
+
+  Then 300 repeats: 100 answered 200 and 200 answered 503, so repeats pay the bucket.
+- **The pass is keyed by the decoded path.** Every variant took a token (answered 503 once the bucket was empty):
+  `/t0.txt?x=1`, `/t%30.txt`, `/T0.txt`, `/nope.txt` and `/t1.txt#f`. Another host or a method other than GET makes
+  `listedPath` nil, so those pay too (reasoned).
+- **Worst case per view:** every listed path is free once, so at most 2001 requests and 64 MiB of reads (the
+  install's total cap), two reads at a time.
+  - The wait list holds files + 100 jobs with no bytes in them.
+  - A restart makes a new view with a fresh `seen` set. Restarts are bounded by the crash policy and by the user.
+- **Abort flood:** peak footprint 242 MB, 505 answers of 503, 118 aborted requests never read, 0 reads on the main
+  thread. The stub runner never suspends, so this measures the caps alone; it was 2956 MB before round 1.
+- **The deviation is right: cache hits should not be free.** A cache hit is a main-thread reply of up to 1 MiB. A
+  module graph only needs first requests, and those are free. A free cache hit would bring back an unlimited
+  main-thread flood. I agree with the author.
+
+### Revert claims spot-checked (ran)
+
+| Mutant | Result |
+|---|---|
+| Repeats free | killed: 1 of 633 checks failed |
+| `ui.notify` allowed while stopping | killed: 1 of 633 checks failed |
+| Unlisted paths free once (my own, not in LANE.md's table) | killed: 1 of 633 checks failed |
+
+### Stop states, re-run (`wk/stops`, the lane's 94d22229 `RigPluginRunner.swift`)
+
+- **R2-N1 is fixed.** Stopping during `settings.migrate` now shows 0 notices; in round 2 it showed 1. Acts still 0,
+  `storage.set` still works in the grace, and the waiter is answered.
+- **R2-N5:** the runner and the session both refuse host calls while stopping, and the mutant "host calls while
+  stopping" is in the author's table. I did not re-run it, because `extraMethods` is empty in PL2.
+- **R2-N2 (reasoned).** `whenStopped` runs after the earlier waiters, in order, and `start` then asks the store again.
+  So a Reload's install runs first and lands disabled (S1), and the queued start answers "not enabled". After a
+  Remove, the queued start finds no plugin. My harness calls the runner directly, so for this one I rely on the
+  self-test's `plugins-reload` row.
+
+### Notes (none must be fixed)
+
+- **Round 2 R2-N4 is left as is.** A `storageSet` after `remove` would rebuild the cache entry. The author documents
+  it (LANE.md item 17), and it can't be reached in PL2.
+- **The `/~f/` streams' cap is PL3's,** as noted.
+
+### Scratch artefacts (round 3, not committed)
+
+- `wk/proto4/` (S7, the free-first flood, the variants, the abort flood);
+- `wk/stops/` (re-run);
+- `mut3/` (the mutants; deleted after the run).
