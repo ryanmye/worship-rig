@@ -14,7 +14,7 @@ const PAGE = fs.readFileSync(path.join(root, 'app/js/native-plugin/page.js'), 'u
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Two worlds over one fake window: `iso` (channel.js, with the native handler) and `page` (page.js, the plugin). */
-function worlds(cfg = { rate: 100, burst: 200, maxChars: 65536 }, has = {}) {
+function worlds(cfg = { rate: 100, burst: 200, maxChars: 65536 }, has = {}, define = {}) {
   const frames = [];
   const listeners = new Set();
   const ports = [];
@@ -31,6 +31,7 @@ function worlds(cfg = { rate: 100, burst: 200, maxChars: 65536 }, has = {}) {
     postMessage: post, document: doc, MessageChannel, setTimeout, performance: { now: () => clock * 1000 },
     __rigPluginChannelConfig: cfg, ...has,
   };
+  Object.defineProperties(iso, define);
   iso.window = iso;
   const page = {
     addEventListener: (t, f) => t === 'message' && listeners.add(f),
@@ -54,8 +55,18 @@ test('channel.js: the up frame first, with what the page has', () => {
   // what a page that still has them reports (the host then refuses the run: RigPluginSession)
   const v = worlds(undefined, { RTCPeerConnection: function RTC() {}, WebTransport: function WT() {},
     navigator: { mediaDevices: {} }, speechSynthesis: { speak() {} } });
-  assert.deepEqual(v.frames[0], { k: 'up', rtc: 'function', wt: 'function', md: 'object', sp: 'object' });
   v.close();
+  assert.deepEqual(v.frames[0], { k: 'up', rtc: 'function', wt: 'function', md: 'object', sp: 'present' });
+});
+
+test('channel.js: the up frame never reads speechSynthesis (lane PLCI)', () => {
+  // WebKit 7620-7621 (macOS 15) keeps the property with the switch off and ends the page's process when it is read
+  // (macos-15 run 47089465384: "Received an invalid message 'WebPageProxy_SpeechSynthesisResetState'")
+  let reads = 0;
+  const w = worlds(undefined, {}, { speechSynthesis: { get: () => { reads += 1; return {}; } } });
+  w.close();
+  assert.equal(reads, 0, 'the getter ran');
+  assert.equal(w.frames[0].sp, 'present');
 });
 
 test('page.js: webkit.messageHandlers.rigPlugin.postMessage(text) reaches the host, early ones too', async () => {

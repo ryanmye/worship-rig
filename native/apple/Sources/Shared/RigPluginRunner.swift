@@ -138,11 +138,19 @@ final class RigPluginRunner: NSObject {
         owner.ruleList(for: plugin.id) { [weak self] list in
             guard let self, self.gen == g, self.state == .starting else { return }
             guard let list else { return self.fail("sandbox: the content rule list could not be made", restart: false) }
-            self.makeView(list, g)
+            // lane PLCI: a WebKit that lets a plugin page speak runs no plugin (RigSpeechGate)
+            owner.speechGate { [weak self] gate in
+                guard let self, self.gen == g, self.state == .starting else { return }
+                switch gate {
+                case .absent, .gated: self.makeView(list, g, speechGated: gate == .gated)
+                case .open: self.fail(RigSpeechGate.refusal, restart: false)
+                case nil: self.fail("sandbox: the speech synthesis check did not finish", restart: false)
+                }
+            }
         }
     }
 
-    private func makeView(_ rules: WKContentRuleList, _ g: Int) {
+    private func makeView(_ rules: WKContentRuleList, _ g: Int, speechGated: Bool) {
         guard let owner else { return }
         let conf = WKWebViewConfiguration()
         conf.websiteDataStore = .nonPersistent()
@@ -186,7 +194,8 @@ final class RigPluginRunner: NSObject {
         runSession = owner.nextSession()
         session = RigPluginSession(manifest: plugin.manifest, limits: limits, rigVersion: owner.rigVersion,
                                    extraMethods: Set(owner.extraMethods.keys),
-                                   stored: owner.settingsRecord(for: plugin), grants: owner.grants(for: plugin))
+                                   stored: owner.settingsRecord(for: plugin), grants: owner.grants(for: plugin),
+                                   speechGated: speechGated)
         after(limits.helloTimeout, g) { [weak self] in
             // the hello only: once it came, a migration has its own 5 s (migrateTimeout; PL2 review N4)
             guard let self, self.state == .starting, self.session?.helloed != true else { return }

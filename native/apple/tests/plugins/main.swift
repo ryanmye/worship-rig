@@ -219,6 +219,39 @@ func testSessionSandbox() {
     }
     let u = RigPluginSession(manifest: manifest("integration"), limits: RigPluginLimits(), rigVersion: "2.0.0")
     expect(ended(u.receive(["k": "up"], now: 0)) != nil, "an up frame without the probe fails closed")
+    // lane PLCI: channel.js says sp "present" without reading it; that runs only where touching it ends the page
+    var sp = up
+    sp["sp"] = "present"
+    let open = RigPluginSession(manifest: manifest("integration"), limits: RigPluginLimits(), rigVersion: "2.0.0")
+    let e = ended(open.receive(sp, now: 0))
+    expect(e?.0.contains("sp") == true, "sp present with no speech gate ends the run: \(String(describing: e))")
+    let gated = RigPluginSession(manifest: manifest("integration"), limits: RigPluginLimits(), rigVersion: "2.0.0",
+                                 speechGated: true)
+    expect(ended(gated.receive(sp, now: 0)) == nil && gated.sandboxChecked, "sp present behind the speech gate runs")
+    for v in ["object", "function", "?"] {
+        sp["sp"] = v
+        let g = RigPluginSession(manifest: manifest("integration"), limits: RigPluginLimits(), rigVersion: "2.0.0",
+                                 speechGated: true)
+        expect(ended(g.receive(sp, now: 0)) != nil, "sp \(v) ends the run even behind the speech gate")
+    }
+    var other = up
+    other["rtc"] = "present"
+    let g = RigPluginSession(manifest: manifest("integration"), limits: RigPluginLimits(), rigVersion: "2.0.0",
+                             speechGated: true)
+    expect(ended(g.receive(other, now: 0)) != nil, "the speech gate lets no other feature say present")
+}
+
+func testSpeechGate() {
+    // lane PLCI: the probe page's reports, and whether its process ended (RigSpeechProbe)
+    let cases: [([String], Bool, RigSpeechGate?)] = [
+        (["absent"], false, .absent), (["present"], true, .gated), (["present", "open"], false, .open),
+        (["present", "open"], true, .open), (["present"], false, nil), ([], true, nil), ([], false, nil),
+    ]
+    for (said, ended, want) in cases {
+        let got = RigSpeechGate.verdict(said: said, ended: ended)
+        expect(got == want, "speech gate \(said) ended \(ended): \(String(describing: got))")
+    }
+    expect(RigSpeechGate.refusal.hasPrefix("sandbox: this macOS can't sandbox plugins"), "the refusal says why")
 }
 
 func testSessionHello() {
@@ -1218,6 +1251,7 @@ testSwitch()
 testActions()
 testPaths()
 testSessionSandbox()
+testSpeechGate()
 testSessionHello()
 testSessionRates()
 testSessionBad()

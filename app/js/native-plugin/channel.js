@@ -44,7 +44,9 @@
     rtc: typeof w.RTCPeerConnection,
     wt: typeof w.WebTransport,
     md: typeof (w.navigator && w.navigator.mediaDevices),
-    sp: typeof w.speechSynthesis,
+    // never read speechSynthesis (lane PLCI): on WebKit 7620-7621 (macOS 15) the property stays with the switch
+    // off, and reading it ends this page's process (RigSpeechGate in RigPluginPolicy.swift); `in` doesn't read it
+    sp: 'speechSynthesis' in w ? 'present' : 'undefined',
   });
 
   var tokens = burst;

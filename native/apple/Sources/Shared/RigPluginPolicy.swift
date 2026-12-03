@@ -488,6 +488,41 @@ enum RigPluginSettings {
     }
 }
 
+/// Lane PLCI: can a plugin page make speech on this WebKit (PL2 review S4)? RigPlugins asks once per launch, in a
+/// hidden page with every sandbox switch off (RigSpeechProbe), before the first plugin starts.
+///
+/// WebKit 7622 and later (macOS 26 and up) drop `speechSynthesis` from a page whose SpeechSynthesisAPIEnabled switch
+/// is off. WebKit 7620-7621 (macOS 15.x; the macos-15 runner has 20621.3.11.11.3) keep it in the page, but the UI
+/// process refuses every speech message from such a page (WebPageProxy.messages.in: all seven Speech* messages are
+/// `EnabledBy=SpeechSynthesisAPIEnabled`) and ends its process. Reading the property is enough: SpeechSynthesis's
+/// constructor sends SpeechSynthesisResetState. That is what ended every plugin page on the macos-15 runner (run
+/// 47089465384's webkit.log, 74 lines: "Message WebPageProxy_SpeechSynthesisResetState received by a disabled message
+/// endpoint", "Received an invalid message … from the WebContent process", then reason crash), as channel.js's `up`
+/// frame read `typeof speechSynthesis`. On such a
+/// WebKit no plugin can make a sound through it (its page ends first), so the run may go on with the property there.
+/// WebKit 7619 and earlier gate neither: speech would play, so no plugin runs ("open").
+enum RigSpeechGate: String {
+    /// no speechSynthesis in a hardened page
+    case absent
+    /// it is there, and touching it ended the page's process before the page could say it went on
+    case gated
+    /// it is there, and the page went on after touching it: this WebKit can't keep speech from a plugin
+    case open
+
+    /// The probe page's reports, in order, and whether its process ended. nil: no verdict yet (it ended or timed out
+    /// before it said whether the property is there, or timed out after touching it): the start is refused, and the
+    /// next one asks again.
+    static func verdict(said: [String], ended: Bool) -> RigSpeechGate? {
+        if said.contains("absent") { return .absent }
+        if said.contains("open") { return .open }
+        if said.contains("present"), ended { return .gated }
+        return nil
+    }
+
+    static let refusal = "sandbox: this macOS can't sandbox plugins: its WebKit keeps speech synthesis on in a "
+        + "plugin page"
+}
+
 /// One run of one plugin (one web view): every frame from the channel in, what the host must do out. The runner
 /// makes a new session for each start, so a restarted plugin says `hello` again; the counters that outlive a run
 /// (crashes, suspension) live in the runner.
@@ -570,7 +605,8 @@ final class RigPluginSession {
     static let builtIn: Set<String> = ["rig.info", "settings.get", "storage.get", "storage.set", "status.set",
                                        "ui.notify", "rig.act"]
     static let migrateId = "rig.migrate"
-    /// What channel.js's `up` frame reports, each of which must be "undefined" (see receive).
+    /// What channel.js's `up` frame reports, each of which must be "undefined" (see receive); `sp` may be "present"
+    /// when `speechGated`.
     static let upFeatures = ["rtc", "wt", "md", "sp"]
 
     let manifest: RigPluginManifest
@@ -584,6 +620,9 @@ final class RigPluginSession {
     private(set) var settings: [String: Any]
     /// Grants for `welcome` (PL3: the picked handles).
     let grants: [String: Any]
+    /// Lane PLCI: this WebKit ends a plugin page's process when it touches speechSynthesis (RigSpeechGate.gated), so
+    /// the `up` frame's sp "present" is no way to make a sound.
+    let speechGated: Bool
 
     private(set) var helloed = false
     private(set) var welcomed = false
@@ -622,8 +661,9 @@ final class RigPluginSession {
     private(set) var lastStatus: (state: String, text: String)?
 
     init(manifest: RigPluginManifest, limits: RigPluginLimits, rigVersion: String, extraMethods: Set<String> = [],
-         stored: RigPluginSettingsRecord? = nil, grants: [String: Any] = [:]) {
+         stored: RigPluginSettingsRecord? = nil, grants: [String: Any] = [:], speechGated: Bool = false) {
         self.manifest = manifest
+        self.speechGated = speechGated
         self.limits = limits
         self.rigVersion = rigVersion
         self.extraMethods = extraMethods
@@ -657,7 +697,12 @@ final class RigPluginSession {
             // sound with no user gesture (sp: speechSynthesis, PL2 review S4) must be off, else the run never starts
             // (fail closed; RigPluginRunner turns them off)
             sandboxChecked = true
-            let open = Self.upFeatures.filter { (f[$0] as? String ?? "?") != "undefined" }
+            // (lane PLCI) channel.js reports sp as "present" or "undefined" without reading it: reading it ends the
+            // page on WebKit 7620-7621 (RigSpeechGate)
+            let open = Self.upFeatures.filter { k in
+                let v = f[k] as? String ?? "?"
+                return v != "undefined" && !(k == "sp" && v == "present" && speechGated)
+            }
             if !open.isEmpty {
                 ended = true
                 let names = open.joined(separator: ", ")

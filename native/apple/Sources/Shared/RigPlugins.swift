@@ -63,6 +63,10 @@ final class RigPlugins: NSObject, RigShellFeature {
     private(set) var runners: [String: RigPluginRunner] = [:]
     private var rules: [String: WKContentRuleList] = [:]
     private var ruleWaiters: [String: [(WKContentRuleList?) -> Void]] = [:]
+    /// Lane PLCI: can a plugin page make speech on this WebKit (RigSpeechGate)? Asked once, before the first start.
+    private(set) var speechGate: RigSpeechGate?
+    private var speechWaiters: [(RigSpeechGate?) -> Void] = []
+    private var speechProbe: RigSpeechProbe?
     private var channelSource: String?
     private var pageSource: String?
     /// Processes the host killed after their view was gone (self-test: `plugins-watchdog`).
@@ -322,6 +326,27 @@ final class RigPlugins: NSObject, RigShellFeature {
         }
     }
 
+    /// The speech verdict (RigSpeechGate): asked once in a hidden hardened page, then kept for the launch. nil: the
+    /// probe found nothing (its page ended before it reported, or timed out): this start is refused, the next asks
+    /// again.
+    func speechGate(_ done: @escaping (RigSpeechGate?) -> Void) {
+        if let v = speechGate { return done(v) }
+        speechWaiters.append(done)
+        guard speechProbe == nil else { return }
+        let probe = RigSpeechProbe()
+        speechProbe = probe
+        probe.run(timeout: 8) { [weak self] v, said in
+            guard let self else { return }
+            self.speechProbe = nil
+            self.speechGate = v
+            NSLog("rig plugins: speech synthesis in a plugin page: %@ (the probe page said %@)",
+                  v?.rawValue ?? "unknown", said.joined(separator: ", "))
+            let w = self.speechWaiters
+            self.speechWaiters = []
+            w.forEach { $0(v) }
+        }
+    }
+
     private func settleRules(_ id: String, _ l: WKContentRuleList?) {
         if let l { rules[id] = l }
         let w = ruleWaiters.removeValue(forKey: id) ?? []
@@ -387,6 +412,70 @@ final class RigPlugins: NSObject, RigShellFeature {
             case .failure: done(["ok": false, "error": "failed"])
             }
         }
+    }
+}
+
+/// Lane PLCI: RigSpeechGate's probe. A hidden page with every sandbox switch a plugin page has off
+/// (RigPluginSandbox.harden), in its own WebContent process, says whether `speechSynthesis` is there; if it is, it
+/// touches it (which plays nothing: no utterance) and says it went on 1.5 s later. Its process ending between the two
+/// is WebKit refusing the page's speech messages (WebKit 7620-7621).
+final class RigSpeechProbe: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+    static let script = """
+        const h = window.webkit.messageHandlers.rigSpeechGate;
+        if (!('speechSynthesis' in window)) {
+          h.postMessage('absent');
+        } else {
+          h.postMessage('present');
+          setTimeout(() => {
+            try { window.speechSynthesis.getVoices(); } catch (e) {}
+            setTimeout(() => h.postMessage('open'), 1500);
+          }, 50);
+        }
+        """
+    private var view: WKWebView?
+    private(set) var said: [String] = []
+    private var ended = false
+    private var done: ((RigSpeechGate?, [String]) -> Void)?
+
+    func run(timeout: TimeInterval, _ done: @escaping (RigSpeechGate?, [String]) -> Void) {
+        self.done = done
+        let conf = WKWebViewConfiguration()
+        conf.websiteDataStore = .nonPersistent()
+        conf.preferences.inactiveSchedulingPolicy = WKPreferences.InactiveSchedulingPolicy.none
+        let missing = RigPluginSandbox.harden(conf.preferences)
+        if !missing.isEmpty { NSLog("rig plugins: speech probe: WebKit has no switch for %@", "\(missing)") }
+        let ucc = WKUserContentController()
+        ucc.add(self, name: "rigSpeechGate")
+        conf.userContentController = ucc
+        let wv = WKWebView(frame: NSRect(x: 0, y: 0, width: 10, height: 10), configuration: conf)
+        wv.navigationDelegate = self
+        view = wv
+        wv.loadHTMLString("<!doctype html><title>speech</title><script>\(Self.script)</script>", baseURL: nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in self?.settle() }
+    }
+
+    func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let s = message.body as? String, said.count < 4 else { return }
+        said.append(s)
+        if s != "present" { settle() }
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        ended = true
+        settle()
+    }
+
+    private func settle() {
+        guard let d = done else { return }
+        done = nil
+        let v = RigSpeechGate.verdict(said: said, ended: ended)
+        if let wv = view {
+            wv.navigationDelegate = nil
+            wv.configuration.userContentController.removeAllScriptMessageHandlers()
+            wv.stopLoading()
+        }
+        view = nil
+        d(v, said)
     }
 }
 #endif
