@@ -163,6 +163,12 @@ The full remote stays off by default; none of these is reachable with it off.
 - [ ] **Desktop sample memory at Sunday Keys sizes** (CONVFIX, Ryan to decide): church grand 369 MB f32, Juno saw pad
       186 MB; the desktop cache is 700 / 1050 MB, so a switch between two such songs passes the hard cap (refused
       samples, silent notes). Options: int16 on the desktop, a larger cap, or lighter conversions. **S–M**
+- [ ] **My Samples follow-ups (convfix-skeptic N2, N3, N5, N6):** N2 `validate-pack.mjs:111/162` checks a whole pack
+      against 120 MB, so a category pack (`sunday-keys-pad/`, ~11 MB per instrument) fails past ~10 instruments
+      unless `--max-mb 0`: check per instrument. N3 packs-cap.test.mjs:60 doesn't check "once" for the song-pack scan.
+      N5 the cap error says "more than 2000" even when the next folder isn't a pack, and the native launch scan only
+      logs it (shown after Rescan). N6 each remote snapshot carries the instrument list (~355 KB at 900, ~790 KB at
+      2000, of snapshotMax 4 MB): add to the S-A sizing. **S**
 - [ ] **Snapshot size, S-A:** `snapshotMax` (4 MB UTF-8) against library caps in UTF-16 characters: a library with
       more than ~1.3 M CJK characters (charts and chart history together) can't be mirrored, and the phones then
       never load, silently. Unlikely (~270–400 all-Chinese charts with a full history budget), not impossible.

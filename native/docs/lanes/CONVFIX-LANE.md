@@ -100,3 +100,9 @@ Interface notes: CONTRACT_CHANGES.md `## CONVFIX`.
   CPU-count string (×8 vs ×2), and `importer-host.test.mjs` "progress snapshots" is a timing flake (passes alone,
   fails one run in two under load; importer-host.js untouched). `test/phase1/shell/shell3.test.mjs` 20/20.
 - UI suites: not run (no UI file changed; ports 8437/8438 were free).
+
+## Review (convfix-skeptic: MERGE)
+No S findings. Note N1: the converter now writes category packs (`sunday-keys-<category>/<slug>/`), so ~900
+instruments are a handful of packs; the 2000 cap fix still holds for one-pack-per-instrument libraries. N4: the second
+packs-cap test failed before because `USER_PACKS_MAX` wasn't exported, not with "500 !== 900". N2, N3, N5, N6 go to
+BACKLOG; N9 (pianos without `undampedFrom`) goes to the conversion repo.
