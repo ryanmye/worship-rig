@@ -46,11 +46,18 @@ Install from folder works like this:
 - Dot files are skipped, not refused (see "Guesses and deviations").
 - The files are copied in, never linked or moved. Each is opened with `O_NOFOLLOW` and `O_EXCL` and hashed as it is
   copied.
-- The plugin is installed disabled.
+- Every install lands disabled: a first install, a reinstall, and an upgrade over an enabled plugin that asks for
+  more (PL2 review S1). Only PL4's permission sheet enables it.
 - The manifest is re-validated on every discovery.
 
 Other storage:
-- `data.json` (`storage.get` / `storage.set`) is capped at 256 KB.
+- `data.json` (`storage.get` / `storage.set`) is capped at 256 KB (PL2 review S2):
+  - It is read once per plugin into a cache that keeps each entry's JSON size, so a call is a dictionary lookup and
+    the cap check is a sum, not a re-encode.
+  - Writes are debounced (0.25 s) onto a serial utility queue, never the main thread.
+  - The quit observer flushes pending writes, and `remove` drops the cache before deleting the folder.
+  - `storage.*` has its own bucket (10/s, burst 20). Over it the answer is `rate-limited`, which counts toward the
+    suspension.
 - Settings live in UserDefaults `rigPlugins`, stored as JSON text.
 - `secret` settings go to the Keychain only, under service `com.ryanmye.worshiprig.native.plugin.<id>` with the key as
   the account (PL1 N6). They never go to UserDefaults, `data.json` or logs; log and status text is redacted of secret
@@ -77,9 +84,22 @@ Each plugin page is `rig-plugin://<id>/`: a blank page written by the host that 
 layers are:
 
 1. **Process and storage.** Its own WebContent process. After commit, the host checks the pid is not the app's main
-   page, the popover, the importer or another plugin, and fails closed otherwise. The data store is non-persistent.
+   page, the popover, the importer or another plugin, and fails closed otherwise. An unknown pid (0) refuses the run
+   too, because the check and the reaping need it (review N6). The data store is non-persistent.
 2. **Scheme handler.** It serves only this view's own id: the files in `installed.json`, hash-checked on every
-   request. `/~f/<handle>` is PL3's seam and answers 404 today. Only GET is allowed; anything else gets 404.
+   read. `/~f/<handle>` is PL3's seam and answers 404 today. Only GET is allowed; anything else gets 405, and another
+   host gets 404. Its limits (PL2 review S3):
+   - Every request takes from a per-view bucket (20/s, burst 100). Over it, the answer is 503, and the runner counts it
+     like a rate-limited message, so a flood is suspended (§3.4: 100 in a minute).
+   - At most 2 file reads run at once, and at most 32 wait. Past that, the answer is 503 and it is counted the same.
+   - Reads and hashes run on a utility queue, never the main thread.
+   - A request aborted while it waits is dropped unread. One aborted before its read begins is never read. One
+     aborted while it reads gets no reply.
+   - That bookkeeping is `RigSchemeQueue` (pure, unit-tested). It marks only open requests, so its marks can't
+     outgrow them. Before this, a stop for a request not in the queue (a `/~f/` stream, say) left a mark for good,
+     which a later task at the same address could have hit.
+   - Files up to 1 MiB are kept after their first verified read (at most 8 MiB per view), so a page's own scripts are
+     hashed once per run. Bigger files are re-read and re-hashed on every request, which the cap bounds.
 3. **Content rule list.** Block everything, then ignore-previous for `^rig-plugin://<id>/`.
 4. **CSP, as a header and as a meta tag:** `default-src 'self'; connect-src 'self'; frame-src 'none'; object-src
    'none'; base-uri 'none'; form-action 'none'; worker-src 'self'`.
@@ -89,13 +109,16 @@ layers are:
    - PeerConnection, WebTransport;
    - MediaStream, MediaDevices, ScreenCapture, SpeechRecognition;
    - LinkPreconnect, LinkPreconnectEarlyHints, LinkPrefetch, SpeculationRulesPrefetch;
+   - SpeechSynthesisAPI (PL2 review S4: `speechSynthesis.speak` plays on the default output with no gesture);
+   - Notifications, NotificationEvent, PushAPI, BackgroundFetchAPI (the review's "sound, light or traffic" pass);
    - DNS prefetching.
 
    Fail closed works two ways:
-   - channel.js's first `up` frame reports whether `RTCPeerConnection`, `WebTransport` and `navigator.mediaDevices`
-     exist. The session refuses the run unless all three are undefined.
-   - The page can't observe LinkPreconnect, so `harden` returns the required switches it could not find, and the
-     runner refuses to start if any are missing.
+   - channel.js's first `up` frame reports whether `RTCPeerConnection`, `WebTransport`, `navigator.mediaDevices` and
+     `speechSynthesis` exist. The session refuses the run unless all four are undefined.
+   - The page can't observe LinkPreconnect or DNS prefetching, so `harden` returns the required switches it could not
+     find, and the runner refuses to start if any are missing. A missing `_setDNSPrefetchingEnabled:` now refuses too
+     (review N2).
 7. **Channel.** The native handler `rigPlugin` exists only in the isolated world `rig-plugin-channel`. The plugin's
    world has no native handler, and no rigShell, rig or rigExs.
    - page.js gives the page PL1's transport (`webkit.messageHandlers.rigPlugin.postMessage(text)` and
@@ -119,15 +142,24 @@ Message rules:
 Text and payload limits:
 - `status` and `notify` text: plainText ≤ 80 characters, refused rather than cleaned (N8).
 - `log`: level and text ≤ 2048 are required, and the text is cleaned for display.
+- Secret values are redacted before and after display cleaning, and also when the cleaned text holds the secret once
+  controls, invisible characters, marks, ZWJ and ZWNJ are dropped (review N1: a secret split by U+200B or a combining
+  mark).
 - `progress`: ≤ 100 items.
 - `migrate`: ≤ 32 values.
 - Settings: each value must fit its field. Over 16 KiB in total, or a failed migration, falls back to the defaults.
 
 Rate limits and supervision (§3.4, §4.5):
-- Per-method buckets: act 10/s, panic 5/s, heavy 2/s, progress 10/s, log 20/s.
+- Per-method buckets: act 10/s, panic 5/s, heavy 2/s, progress 10/s, log 20/s, storage 10/s (burst 20).
+- The scheme handler's 503s count as rate-limited messages (above).
 - 100 rate-limited messages suspend the plugin for the session.
 - 20 permission denials in a minute stop it as probing.
 - Watchdogs: hello within 10 s; a ping every 5 s; a pong within 15 s, or the plugin is dropped and its process killed.
+  The hello timer stops at hello, so a migration gets its own 5 s (api.md §5.3) on top (review N4).
+- `pluginStart` refuses a disabled plugin in both branches, also when it already has a runner (review S6).
+- A stop waits up to `stopGrace` (2 s) for `bye`. A second stop in that time (Disable, then Reload or Remove) only
+  waits too, and a crash in that time finishes the stop instead of restarting the plugin. Both were found while
+  revert-checking S6 (below).
 - Crashes: restart backoff of 1 s, 5 s, then 30 s. 3 failures in 10 minutes stop the plugin.
 - Audio and the main page carry on throughout.
 
@@ -139,6 +171,9 @@ Rate limits and supervision (§3.4, §4.5):
 
 How it runs:
 - The action goes through `remote-host.js receive()` at the trusted tier, with device `plugin:<id>`.
+- Its `session` is `RigPlugins.nextSession()`, new for every view and never reused within a launch (it starts at a
+  random 40-bit value). Act ids are `p<n>`, numbered per runner from 1, so a reloaded or reinstalled plugin's `p1`
+  is never answered from the old run's 30 s dedupe entry (review S5).
 - The device is stamped by Swift from the installed plugin, never taken from the message. `tierOf` answers `trusted`
   only for devices stamped this session.
 - The patch's `by` is `plugin:<id>`, and the toast reads "Changed by <name>".
@@ -150,7 +185,7 @@ How it runs:
 |---|---|
 | `native/apple/Sources/Shared/RigPlugins.swift` | the host: switch, launch, rigShell methods (PL4 seam), act/notify, rule lists, reaping |
 | `native/apple/Sources/Shared/RigPluginRunner.swift` | one plugin's view, sandbox switches, scheme handler, navigation delegate, supervision |
-| `native/apple/Sources/Shared/RigPluginPolicy.swift` | limits, buckets, windows, crash policy, switch decision, session (pure) |
+| `native/apple/Sources/Shared/RigPluginPolicy.swift` | limits, buckets, windows, the scheme queue, crash policy, switch decision, session (pure) |
 | `native/apple/Sources/Shared/RigPluginManifest.swift` | manifest parser and validator, the grantable list (pure) |
 | `native/apple/Sources/Shared/RigPluginFiles.swift` | folder listing, O_NOFOLLOW copy and verified read (pure) |
 | `native/apple/Sources/Shared/RigPluginStore.swift` | the folders, installed.json, enabled and settings, data.json, Keychain |
@@ -158,7 +193,7 @@ How it runs:
 | `native/apple/Sources/Shared/RigSelfTest.swift`, `RigHost.swift`, `RigPaths.swift` | wiring (all `#if os(macOS)`) |
 | `app/js/native-plugin/channel.js`, `page.js` | the channel (isolated world) and PL1's transport (page world) |
 | `app/js/plugin-actions.js`, `app/js/shared/plugin-ops.js`, `app/js/main.js` | the bridge onto remote-host (`shared/` stays pure) |
-| `native/apple/tests/plugins/main.swift`, `manifest-vectors.json` | Swift unit tests (517 checks) and 142 manifest vectors |
+| `native/apple/tests/plugins/main.swift`, `manifest-vectors.json` | Swift unit tests (618 checks) and 142 manifest vectors |
 | `tools/plugins/swift-unit.sh`, `tools/plugins/schema-lite.mjs` | swiftc-only unit build; PL1's schema checker (copy) |
 | `test/unit/plugins/*.test.mjs` | channel, plugin-ops, manifest schema (PL1 rule cases through the Swift parser), actions mirror, swift-unit |
 | `native/docs/plugin-api/*.schema.json`, `test/unit/plugins/lib/*` | PL1 copies (below) |
@@ -204,7 +239,7 @@ plugins starts; with auto-start, 1 does.
 
 ### plugins-install
 
-7 plugins are installed, disabled, and listed in `pluginList`. These are refused:
+9 plugins are installed, disabled, and listed in `pluginList`. These are refused:
 - a symlink;
 - an unknown key;
 - an id ending in a newline;
@@ -213,13 +248,14 @@ plugins starts; with auto-start, 1 does.
 
 ### plugins-escape
 
-This row runs about 48 probes, then 10 navigations, from a real plugin page:
+This row runs 49 probes, then 10 navigations, from a real plugin page:
 - **Network:** fetch, no-cors, POST and localhost fetches; XHR; img, script, stylesheet and CSS images; WebSocket,
   EventSource and beacon; `import()`.
 - **Workers:** worker, shared and blob workers fetching out.
 - **Prefetching:** preconnect, prefetch.
 - **Media and frames:** video, audio, iframe.
-- **WebRTC and friends:** RTCPeerConnection to the UDP port, in the page and in a frame; WebTransport; mediaDevices.
+- **WebRTC and friends:** RTCPeerConnection to the UDP port, in the page and in a frame; WebTransport; mediaDevices;
+  `speechSynthesis` and `SpeechSynthesisUtterance` (review S4).
 - **Local files and other origins:** `file:///etc/hosts`; the secret file through fetch and XHR; `rig://app`; another
   plugin's origin; a protocol-relative host.
 - **Its own origin:** unlisted, tampered, listed-then-symlinked and planted-symlink files; `..`, `%2e%2e` and `..%2f`;
@@ -250,6 +286,35 @@ measured, it reached 17 TCP and 2 UDP.
 `plugin:org.selftest.bridge` (the forged device, tier, by and from fields in the message are ignored) and the toast.
 Four bad calls are refused in Swift; five and a phone device are refused in plugin-actions.js. A storage round trip is
 also checked.
+
+remote-host refuses non-PANIC work while the main page's main thread lags (its lag governor). A plugin's start is
+main-thread work, and in one run the reload row's act1, sent just after a start, was refused `rate-limited` that way.
+The plugin retries a `rate-limited` act every 250 ms, up to 8 times, as a real plugin would. The row counts the calls
+that ran, and they must be exactly 2. A retry has a new id, so it doesn't hide S5: a stale dedupe entry would answer it
+`ok` without running it.
+
+### plugins-reload (review S6, S1, S5)
+
+The bridge from the row before still has its runner, stopped.
+- **S6:** disabled, `start` answers "not enabled", and its start count and state don't change.
+- **S1:** the bridge 1.0.1, asking for `panic` as well, is installed over the enabled 1.0.0. It lands disabled
+  (`enabled` false in the answer and in the store), and `start` answers "not enabled".
+- **S5:** enabled and started within 30 s of the old run's `p1` and `p2`. The new acts must really run (hearIn goes 0 →
+  1 → 0), and the new view's session must differ from the old one.
+
+### plugins-migrate (review N4)
+
+The stored settings are version 1, and the manifest is version 2. The plugin says hello at 1.1 s of the self-test's
+1.5 s hello limit, then answers `settings.migrate` 0.8 s later, past the 1.5 s. It must be welcomed with the migrated
+values and no restart, and the store must hold version 2.
+
+### plugins-fetch (review S3)
+
+The plugin lists a 16 MiB file and fetches it in a loop, about 400 in flight, aborting each after 20 ms (the review's
+scenario). A 10 ms main-thread ticker samples the host's `phys_footprint` and the largest gap. The row passes when:
+- the plugin is suspended within 4 s, and at least one request was answered 503;
+- the host's footprint grows by at most 300 MB over its value before the run;
+- the main thread's largest gap is under 250 ms.
 
 ### plugins-watchdog
 
@@ -307,6 +372,70 @@ app, and the plugin is suspended. Two more checks:
   connection could have been counted against the plugin. The control now has its own listener.
   - This was not the cause: with separate listeners the plugin's connection remained, and it was the preconnect above.
 
+### The PL2 review (`native/docs/reviews/pl2-skeptic.md`): failing first
+
+Each fix was reverted on its own in a copy of the tree, the app was built, and the self-test was run (a scratch runner,
+not committed). The unit-level ones are also in the mutation table below.
+
+| Fix reverted | What failed |
+|---|---|
+| S1: install keeps `enabled` | plugins-reload: "the upgrade landed enabled; the upgrade started before it was enabled" |
+| S5: one session for every view | plugins-reload: "act1 answered ok but did not run (hearIn 0 → 0)" |
+| S6: no enabled check with a runner | plugins-reload: "start answered ok; it ran: starting" (first it hung the self-test: see the races below) |
+| N4: the hello timer runs through the migration | plugins-migrate: "welcome: none; dropped: no hello within 1 s; stored version 1" |
+| S4: `SpeechSynthesisAPIEnabled` left on | every plugin row: "sandbox: sp available in the plugin page" (the `up` frame fails closed) |
+| S3: no bucket and no caps | plugins-fetch: "not suspended; no request was refused 503; the host grew 772 MB" |
+| S3: reads on the main queue | plugins-fetch: "4 of 4 reads ran on the main thread" |
+| a second stop cancels the first's teardown | plugins-reload: "a second stop: 0 of 2 waiters answered, stopping after 2 s" |
+| a crash while stopping restarts | plugins-reload: "a crash while stopping: waiter false, starting, 1 restarts" |
+| a hello while stopping: all three guards | plugins-reload: "waiter false, running, 1 welcomed, 8 log lines from the stopped plugin" |
+| a hello while stopping: the frame guard | plugins-reload: "waiter true, stopped, 0 welcomed, 1 log lines" (its act was refused) |
+
+Two guards survive on their own: `.ready` outside `.starting`, and an act while not running. The frame guard stops the
+hello before either is reached. They cover a migration answered within the stop grace, which no row sets up.
+
+S2, N1, N3 and S1 are also unit-tested (mutants below). S5's test is the in-app row, not a node test: the fix is the
+session Swift stamps, and plugin-actions.js and remote-host.js are unchanged. Two fixes are not tested, because each
+needs WebKit to change under it: N6 (an unknown pid, 0 after commit, refuses the run) and N2 (a missing
+`_setDNSPrefetchingEnabled:` refuses the run).
+
+**The stop races (three bugs, found while revert-checking S6).** With S6 reverted, the row started a disabled plugin,
+stopped it, then installed over it. The self-test hung until its 90 s limit. Logging showed three faults in
+`RigPluginRunner`:
+- **A hello within the stop grace revived the plugin.** The bridge's page said hello 28 ms after the stop. `.ready`
+  cancelled every timer, including the stop's teardown, and set `.running`. The stopped plugin then ran `act1`, `act2`
+  and its storage calls on the rig while the store said disabled. Run followed quickly by Disable does the same. The
+  `stop` message had gone out before the page loaded, so the plugin never saw it.
+- **A second stop cancelled the first one's teardown.** It cancelled all timers, then returned because the state was
+  already `.stopping`. Nothing tore the view down: its process lived on, and both waiters (the install's included) never
+  came.
+- **A crash while stopping restarted the plugin.** `failed()` set `.restarting` after teardown and never answered the
+  waiters.
+
+The fixes:
+- a stopping plugin's frames before its hello are dropped;
+- `.ready` only counts in `.starting`;
+- an act while not running is refused;
+- a second stop only waits;
+- a crash while stopping finishes the stop.
+
+plugins-reload now sets up each race: the bridge stopped in the turn it started (its rule list is cached, so the view
+exists), and the silent plugin stopped twice, then stopped and SIGKILLed.
+
+**S3 with the reviewer's prototype** (`wk/proto`, rebuilt with the new `RigPluginScheme` and `RigSchemeQueue`). Its stub
+runner never suspends, so this measures the caps alone. Same scenario, a 32 MiB file:
+
+| | before (the review) | now |
+|---|---|---|
+| peak footprint | 2956 MB (10 s) | 242 MB (10 s) |
+| requests | 409 served | 208 read, 613 refused 503, 30 aborted ones never read |
+| CPU | about 1.5 cores | 3.2 s user in 10.7 s |
+| reads on the main thread | (all hashed off it; replies on it) | 0 |
+| main-thread max gap | 132 ms | 61 ms |
+
+In the app, the 503s suspend the plugin within about 110 ms. plugins-fetch measured a footprint rise of 20–60 MB and a
+main-thread max gap of about 43 ms.
+
 ### Flood
 
 With a direct page-world handler (no channel.js), a flood backed the app's main thread up for more than 4 s. Through
@@ -322,8 +451,8 @@ Gate run (eb0322b7 and LANE.md):
 ### Mutation runs (Swift unit tests; each mutant must fail them)
 
 The runner (a scratch script, not committed) copies the pure Swift files and applies one source edit per mutant. It
-then builds the unit tests with swiftc and runs them. All 30 mutants were killed on the final code. The number is how
-many of the 517 checks failed.
+then builds the unit tests with swiftc and runs them. All 42 mutants were killed on the final code. The number is how
+many of the 618 checks failed (a mutant that changes how many checks run shows its own total).
 
 | Mutant | Failed |
 |---|---|
@@ -333,7 +462,7 @@ many of the 517 checks failed.
 | strict top level | 2 |
 | crash stop | 2 |
 | S3 direction | 5 |
-| N6 redact | 2 |
+| N6 redact | 6 |
 | N6 keychain split | 1 |
 | N8 display | 3 |
 | settings fit | 3 |
@@ -351,15 +480,28 @@ many of the 517 checks failed.
 | R1 case clash | 1 |
 | R1 settings 16 KiB | 1 |
 | R1 manifest plainText | 26 |
-| R1 log schema | 1 |
-| R1 result shape | 2 |
-| R1 relPath segment | 1 |
 | R2 invisible (U+2060–2064, FEFF, FFF9–FFFB, tags) | 19 |
 | R2 combining (> 4 marks) | 2 |
 | R2 display marks | 1 |
+| R1 log schema | 1 |
+| R1 result shape | 2 |
+| R1 relPath segment | 1 |
+| S1 install enabled | 2 |
+| S2 storage bucket | 1 |
+| S2 storage cache | 6 |
+| N1 skeleton | 2 |
+| N3 up features | 3 |
+| S4 up sp | 1 |
+| S3 cap | 9 |
+| S3 queue cap | 3 |
+| S3 abort ignored | 5 |
+| S3 abort not checked before read | 5 |
+| S3 waiting abort read anyway | 1 |
+| S3 marks unbounded | 3 |
 
-Two fixes are in WebKit-facing code that the unit build doesn't compile: the preconnect switch and the timer pile-up.
-For those, the failing-first evidence is the self-test runs above.
+The fixes in WebKit-facing code, which the unit build doesn't compile, have their failing-first evidence in the
+self-test runs above: the preconnect switch, the timer pile-up, S3's reads off the main thread, S4's switch, S5, S6,
+N4, and the stop races.
 
 ## Gates
 
@@ -385,7 +527,9 @@ commit's run.
       call's value schema.
   - Status and files:
     - `progress`: already validated (≤ 100 items).
-    - `handleFile`: the `rig-plugin://<id>/~f/<h>` stream URLs, which answer 404 today.
+    - `handleFile`: the `rig-plugin://<id>/~f/<h>` stream URLs, which answer 404 today. A task handed to it is
+      closed in the scheme's queue, so PL3's handler answers it and handles its stop itself. It is not under the
+      2-read cap: PL3 needs its own cap and abort handling.
     - `grantsFor`: the picked handles in `welcome`.
   - Limits PL3 must add:
     - `RigPluginLimits.idleDrop` (600 s).
@@ -405,9 +549,14 @@ commit's run.
   - `onEvent` (status light).
   - `RigPluginStore.settings` / `setSettings` (values and their settingsVersion), and `secretKeys` (Keychain).
   - `notify`.
-  - The permission sheet enables an installed plugin; install leaves it disabled.
+  - The permission sheet enables an installed plugin; every install, upgrade and reinstall leaves it disabled.
+  - `pluginStart` answers "not enabled" for a disabled plugin.
 - **PL6 (signing, 2.1).** `RigPluginStore.reservedIdPolicy`. Ruling (k): today any id installs under the switch, and
   `installed.json` records `signed: false`. The signature should cover the same `files` map.
+  - Review N5, ruled: in 2.0 every plugin is unsigned, and the developer switch gates all of them. Off, nothing loads
+    at all. "Switching it off disables unsigned plugins" (api.md §15) is therefore met in 2.0 by the switch alone.
+    `enabled` survives an off → on cycle, so those plugins auto-start at the next launch with the switch on.
+    Persisting a disabled state across off → on is deferred to PL6, where signed and unsigned plugins first differ.
 - **PL7 (integration kind, 2.1).** `extraMethods` for `rig.get` / `rig.subscribe` / `net.*`. Ruling (e): network
   limits are 2.1. The content rule list is where an allowed host would be let through. The listener test already
   measures each layer.
@@ -443,6 +592,17 @@ commit's run.
     - The listener only proves loopback reachability. A request to a real host goes through the same rule list, but
       that is not measured.
     - `refused sent` probes (beacon, CSS, preconnect, iframe) rely on the listener for their verdict.
-12. **Self-test budget.** The whole self-test takes about 52 s of the 90 s budget; the plugin rows take about 13 s.
+12. **Self-test budget.** The whole self-test takes about 60 s of the 90 s budget; the plugin rows take about 22 s.
 13. **Flood thresholds** (main-thread gap < 250 ms, frame cap = rate × time + burst + slack) were picked from
     measurements on this Mac mini. They are not derived from a spec.
+14. **Review N7 is not done: install still runs on the main thread.** Up to 64 MiB is copied and hashed there. It is
+    developer-only and started by the user, so it stalls the UI, not a service. Moving it means making
+    `RigPluginStore` safe off the main thread, which is a bigger change than this round. Left for PL4, whose sheet
+    starts installs.
+15. **S3's numbers are from this Mac mini.** The bucket (20/s, burst 100), the caps (2 running, 32 waiting) and the
+    cache (1 MiB a file, 8 MiB a view) were picked, not derived. A big file is re-hashed on every request: at 20/s of
+    a 32 MiB file that is up to about 640 MB/s of reads on a utility queue until the plugin is suspended. The cap
+    bounds memory and CPU (two reads at a time); the suspension bounds the total.
+16. **Speech.** Whether `speechSynthesis` rendered in the app's process or WebKit's was not checked; it is off, and
+    the run fails closed if it is present. The other features switched off with it (Notifications, NotificationEvent,
+    PushAPI, BackgroundFetchAPI) were not shown to escape; they are off because the page needs none of them.

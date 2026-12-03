@@ -816,6 +816,48 @@ func testReviewPL2(_ scratch: String) {
 /// PL1 review round 2 (worship-rig-plugins 44cbddd, R2-N2): plainText also refuses invisible characters, interlinear
 /// annotation, tag characters and more than 4 combining marks in a row; ZWJ / ZWNJ, accents and emoji stay fine. The
 /// same vectors as PL1's test/review-round1.test.mjs "R2-N2", through the manifest and a status message.
+/// PL2 review S3: the scheme handler's caps, aborts and marks (`RigSchemeQueue`).
+func testSchemeQueue() {
+    var q = RigSchemeQueue<Int, String>(maxRunning: 2, maxWaiting: 32)
+    var admits: [RigSchemeQueue<Int, String>.Admit] = []
+    for k in 0..<40 {
+        q.start(k)
+        admits.append(q.admit(k, "job\(k)"))
+    }
+    expect(admits.filter { $0 == .run }.count == 2, "S3 cap: 2 run at once")
+    expect(admits.filter { $0 == .wait }.count == 32, "S3 cap: 32 wait")
+    expect(admits.filter { $0 == .busy }.count == 6, "S3 cap: the rest are busy (503)")
+    for k in 34..<40 { _ = q.reply(k) } // the busy ones are answered 503
+    // an abort while it waits: dropped, never handed out to read
+    expect(q.stop(5) == .dropped, "S3 abort of a waiting read drops it")
+    // an abort of a running one before its read: the read is skipped, and it is done (never answered)
+    expect(q.stop(0) == .marked, "S3 abort of a running read marks it")
+    expect(!q.begin(0), "S3 a read aborted before it began is never made")
+    expect(!q.open.contains(0) && !q.stopped.contains(0), "S3 a skipped read leaves no mark")
+    // an abort after the read began: the reply is dropped (WebKit refuses a reply to a stopped task)
+    expect(q.begin(1), "S3 a live read begins")
+    expect(q.stop(1) == .marked, "S3 abort during a read marks it")
+    expect(!q.reply(1), "S3 no reply to an aborted read")
+    // the queue hands out the waiting ones in order, never the dropped one, and the running count falls to 0
+    var order: [Int] = []
+    while let n = q.finish() {
+        order.append(n.key)
+        expect(q.begin(n.key), "S3 queued read \(n.key) begins")
+        expect(q.reply(n.key), "S3 queued read \(n.key) is answered")
+    }
+    _ = q.finish()
+    expect(order == Array(2..<34).filter { $0 != 5 }, "S3 queue order without the aborted one: \(order)")
+    expect(q.running == 0 && q.waitingCount == 0, "S3 nothing running: \(q.running) \(q.waitingCount)")
+    // stops for requests that are done (or were never ours) never add a mark: the set can't grow
+    let unknown = (0..<1000).filter { q.stop($0) == .unknown }.count
+    expect(unknown == 1000, "S3 stops of finished requests are ignored: \(unknown) of 1000")
+    expect(q.stopped.isEmpty && q.open.isEmpty, "S3 no marks left: \(q.stopped.count) \(q.open.count)")
+    // handed on (PL3's /~f/ streams): no longer ours, so a later stop is not marked
+    q.start(7000)
+    q.close(7000)
+    expect(q.stop(7000) == .unknown && q.stopped.isEmpty, "S3 a handed-on request is not marked")
+}
+
 func testRound2() {
     let nameOK = { (name: String) -> Bool in
         var o = manifestDict("integration")
@@ -1084,6 +1126,7 @@ testSessionMigrate()
 testReview()
 testRound1()
 testRound2()
+testSchemeQueue()
 testFiles(args.count > 2 ? args[2] : NSTemporaryDirectory())
 testStore(args.count > 2 ? args[2] : NSTemporaryDirectory())
 testStoreSecrets(args.count > 2 ? args[2] : NSTemporaryDirectory())

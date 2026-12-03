@@ -102,6 +102,88 @@ struct RigTokenBucket {
     }
 }
 
+/// The scheme handler's requests (PL2 review S3), pure so the unit build tests it: at most `maxRunning` file reads at
+/// a time and `maxWaiting` queued; an abort drops a waiting read unread and marks an open one, so its read is skipped
+/// or its reply dropped. Only open requests are marked, so the marks never outgrow the open requests.
+struct RigSchemeQueue<Key: Hashable, Job> {
+    enum Admit: Equatable { case run, wait, busy }
+    enum Stop: Equatable { case dropped, marked, unknown }
+
+    let maxRunning: Int
+    let maxWaiting: Int
+    private(set) var running = 0
+    private var waiting: [(key: Key, job: Job)] = []
+    /// Started and not yet answered (or handed on).
+    private(set) var open = Set<Key>()
+    /// Open and aborted.
+    private(set) var stopped = Set<Key>()
+
+    init(maxRunning: Int, maxWaiting: Int) {
+        self.maxRunning = max(1, maxRunning)
+        self.maxWaiting = max(0, maxWaiting)
+    }
+
+    var waitingCount: Int { waiting.count }
+
+    /// A request has started: it will be answered with `reply` or handed on with `close`.
+    mutating func start(_ key: Key) { open.insert(key) }
+
+    /// A started request needs a file read: run it now, queue it, or (past both caps) answer it busy.
+    mutating func admit(_ key: Key, _ job: Job) -> Admit {
+        if running < maxRunning {
+            running += 1
+            return .run
+        }
+        if waiting.count < maxWaiting {
+            waiting.append((key, job))
+            return .wait
+        }
+        return .busy
+    }
+
+    /// WebKit stopped it (an abort).
+    mutating func stop(_ key: Key) -> Stop {
+        if let i = waiting.firstIndex(where: { $0.key == key }) {
+            waiting.remove(at: i)
+            open.remove(key)
+            stopped.remove(key)
+            return .dropped
+        }
+        guard open.contains(key) else { return .unknown }
+        stopped.insert(key)
+        return .marked
+    }
+
+    /// Just before the read: false when it was aborted since (it is then done: never read, never answered).
+    mutating func begin(_ key: Key) -> Bool {
+        guard stopped.contains(key) else { return true }
+        stopped.remove(key)
+        open.remove(key)
+        return false
+    }
+
+    /// Just before the reply: false when it was aborted (no reply may go to a stopped task). It is done either way.
+    mutating func reply(_ key: Key) -> Bool {
+        open.remove(key)
+        return stopped.remove(key) == nil
+    }
+
+    /// Handed on (PL3's `/~f/` streams answer their own task): no longer ours.
+    mutating func close(_ key: Key) {
+        open.remove(key)
+        stopped.remove(key)
+    }
+
+    /// A read is done: the next queued one to run (still counted as running), or nil.
+    mutating func finish() -> (key: Key, job: Job)? {
+        if waiting.isEmpty {
+            running = max(0, running - 1)
+            return nil
+        }
+        return waiting.removeFirst()
+    }
+}
+
 /// Times of events within the last `window` seconds.
 struct RigEventWindow {
     let window: TimeInterval

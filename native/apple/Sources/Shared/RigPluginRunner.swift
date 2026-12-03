@@ -191,6 +191,10 @@ final class RigPluginRunner: NSObject {
 
     fileprivate func frame(_ body: Any, _ g: Int) {
         guard g == gen, let session else { return }
+        // stopped before its hello (Disable or Remove right after Run): it is never welcomed, and its teardown comes
+        // at stopGrace. Before this, the welcome cancelled the teardown and set it running: a disabled plugin acted
+        // (found by the plugins-reload row with the S6 fix reverted)
+        if state == .stopping, !session.helloed { return }
         frames += 1
         apply(session.receive(body, now: now), g)
     }
@@ -205,6 +209,9 @@ final class RigPluginRunner: NSObject {
                 end(r, suspend: suspend)
                 return
             case .ready:
+                // welcomed while being stopped (a migration answered within the grace): it stays stopping, and its
+                // teardown stays set
+                guard state == .starting else { continue }
                 readies += 1
                 timers.values.forEach { $0.cancel() }
                 timers.removeAll()
@@ -220,6 +227,11 @@ final class RigPluginRunner: NSObject {
             case .storeSettings(let rec):
                 owner?.storeSettings(plugin, rec)
             case .act(let callId, let name, let args):
+                // a plugin being stopped (or not yet welcomed) changes nothing on the rig
+                if state != .running, let s = session {
+                    apply(s.actResult(callId: callId, ack: ["ok": false, "error": "stopping"]), g)
+                    continue
+                }
                 runAct(callId, name, args, g)
             case .hostCall(let callId, let method, let args):
                 guard let h = owner?.extraMethods[method] else { continue }
@@ -334,6 +346,15 @@ final class RigPluginRunner: NSObject {
         NSLog("rig plugin %@: navigation refused: %@", plugin.id, url)
     }
 
+    /// The scheme handler's reads this launch (the self-test's plugins-fetch): made, skipped after an abort, and made
+    /// on the main thread (must stay 0: PL2 review S3).
+    private(set) var schemeReads = (made: 0, skipped: 0, onMain: 0)
+
+    fileprivate func schemeRead(skipped: Bool, onMain: Bool) {
+        if skipped { schemeReads.skipped += 1 } else { schemeReads.made += 1 }
+        if onMain { schemeReads.onMain += 1 }
+    }
+
     /// A request over the scheme handler's bucket or queue (answered 503 there): counted like a rate-limited message.
     fileprivate func schemeLimited(_ g: Int) {
         guard g == gen, let s = session else { return }
@@ -363,6 +384,10 @@ final class RigPluginRunner: NSObject {
     /// switch going off and a revocation all come here. `done` once stopped.
     func stop(reason why: String, done: (() -> Void)? = nil) {
         if let done { stopWaiters.append(done) }
+        // a second stop while the first waits for `bye` (Disable, then Reload or Remove) only waits too: cancelling
+        // the timers here would cancel the first one's teardown, and the view, its process and both waiters would
+        // stay forever (found by the plugins-reload row with the S6 fix reverted)
+        if view != nil, state == .stopping { return }
         timers.values.forEach { $0.cancel() }
         timers.removeAll()
         guard view != nil else {
@@ -370,7 +395,6 @@ final class RigPluginRunner: NSObject {
             gen += 1 // a pending restart or rule-list callback is void
             return settleStop()
         }
-        guard state != .stopping else { return }
         state = .stopping
         reason = why
         let g = gen
@@ -403,6 +427,9 @@ final class RigPluginRunner: NSObject {
 
     /// A crash or a drop: restart with backoff, or Stopped after crashMax in crashWindow (§2.3).
     private func failed(_ why: String) {
+        // a crash while it was being stopped (Disable, Remove, Reload) finishes the stop: it never restarts, and the
+        // stop's waiters are answered
+        if state == .stopping { return teardown(kill: true) }
         teardown(kill: true, settle: false)
         reason = why
         switch crash.failed(now) {
@@ -554,7 +581,8 @@ final class RigPluginScheme: NSObject, WKURLSchemeHandler {
     /// PL2 review S3: a page fetching a big file of its own in a loop (aborting each) drove the app to ~3 GB, as every
     /// request read and hashed the whole file with no limit. Now: at most `maxRunning` reads at a time per view and
     /// `maxWaiting` queued, a bucket of `limits.schemeRate` requests a second; past either the answer is 503 and the
-    /// runner counts it toward the rate-limited suspension. A request aborted while it waits is never read.
+    /// runner counts it toward the rate-limited suspension. A request aborted before its read is never read
+    /// (`RigSchemeQueue`, unit-tested), and every read runs on a utility queue, never the main thread.
     static let maxRunning = 2, maxWaiting = 32
     /// Verified files of at most `cacheFileMax` bytes are kept for the run (bytes that matched their SHA-256), up to
     /// `cacheMax` in all: a plugin's own modules are read and hashed once.
@@ -566,15 +594,15 @@ final class RigPluginScheme: NSObject, WKURLSchemeHandler {
         let sha: String
         let path: String
     }
+    private typealias Key = ObjectIdentifier
 
     private weak var runner: RigPluginRunner?
     private let plugin: RigInstalledPlugin
     private let generation: Int
     private let lock = NSLock()
     // under `lock`
-    private var stopped = Set<ObjectIdentifier>()
-    private var running = 0
-    private var waiting: [Job] = []
+    private var queue = RigSchemeQueue<Key, Job>(maxRunning: RigPluginScheme.maxRunning,
+                                                 maxWaiting: RigPluginScheme.maxWaiting)
     private var bucket: RigTokenBucket
     private var cache: [String: Data] = [:]
     private var cacheBytes = 0
@@ -608,6 +636,7 @@ final class RigPluginScheme: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
         let req = task.request
         lock.lock()
+        queue.start(Key(task))
         let allowed = bucket.take(Date().timeIntervalSince(clock0))
         lock.unlock()
         if !allowed { return busy(task, path: req.url?.path ?? "?") }
@@ -627,6 +656,7 @@ final class RigPluginScheme: NSObject, WKURLSchemeHandler {
             // PL3: fs.open's stream URL for a granted handle; nothing is granted in PL2
             let h = String(rel.dropFirst(3))
             if let r = runner, let serve = r.owner?.handleFile, serve(r, h, task) {
+                lock.lock(); queue.close(Key(task)); lock.unlock() // PL3's handler answers (and stops) it now
                 r.servedFile(path, 200)
                 return
             }
@@ -641,28 +671,20 @@ final class RigPluginScheme: NSObject, WKURLSchemeHandler {
             return respond(task, 200, Self.type(rel), d, path: path)
         }
         let job = Job(task: task, rel: rel, sha: sha, path: path)
-        if running < Self.maxRunning {
-            running += 1
-            lock.unlock()
-            run(job)
-        } else if waiting.count < Self.maxWaiting {
-            waiting.append(job)
-            lock.unlock()
-        } else {
-            lock.unlock()
-            busy(task, path: path)
+        let admit = queue.admit(Key(task), job)
+        lock.unlock()
+        switch admit {
+        case .run: run(job)
+        case .wait: break
+        case .busy: busy(task, path: path)
         }
     }
 
     func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {
-        let k = ObjectIdentifier(task)
         lock.lock()
-        if let i = waiting.firstIndex(where: { ObjectIdentifier($0.task) == k }) {
-            waiting.remove(at: i) // never read
-        } else {
-            stopped.insert(k)
-        }
+        let r = queue.stop(Key(task))
         lock.unlock()
+        if r == .dropped { noteRead(skipped: true) } // aborted while it waited: never read
     }
 
     private static func type(_ rel: String) -> String {
@@ -673,11 +695,11 @@ final class RigPluginScheme: NSObject, WKURLSchemeHandler {
     private func run(_ job: Job) {
         work.async { [weak self] in
             guard let self else { return }
-            let k = ObjectIdentifier(job.task)
             self.lock.lock()
-            let gone = self.stopped.remove(k) != nil
+            let go = self.queue.begin(Key(job.task))
             self.lock.unlock()
-            if !gone {
+            self.noteRead(skipped: !go)
+            if go {
                 if let data = RigPluginFiles.readVerified(self.plugin.dir, job.rel, sha: job.sha) {
                     if data.count <= Self.cacheFileMax {
                         self.lock.lock()
@@ -694,15 +716,16 @@ final class RigPluginScheme: NSObject, WKURLSchemeHandler {
                 }
             }
             self.lock.lock()
-            if self.waiting.isEmpty {
-                self.running -= 1
-                self.lock.unlock()
-            } else {
-                let next = self.waiting.removeFirst()
-                self.lock.unlock()
-                self.run(next)
-            }
+            let next = self.queue.finish()
+            self.lock.unlock()
+            if let next { self.run(next.job) }
         }
+    }
+
+    /// The self-test's count of reads (plugins-fetch): skipped after an abort, and any made on the main thread.
+    private func noteRead(skipped: Bool) {
+        let main = !skipped && Thread.isMainThread
+        DispatchQueue.main.async { [weak self] in self?.runner?.schemeRead(skipped: skipped, onMain: main) }
     }
 
     /// 503: over the bucket or the queue. The runner counts it (100 in a minute: suspended).
@@ -715,8 +738,8 @@ final class RigPluginScheme: NSObject, WKURLSchemeHandler {
     private func respond(_ task: any WKURLSchemeTask, _ status: Int, _ type: String, _ body: Data, path: String) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.lock.lock(); let gone = self.stopped.remove(ObjectIdentifier(task)) != nil; self.lock.unlock()
-            if gone { return }
+            self.lock.lock(); let live = self.queue.reply(Key(task)); self.lock.unlock()
+            if !live { return } // stopped: WebKit refuses a reply to a stopped task
             let headers = ["Content-Type": type, "Content-Length": String(body.count), "Cache-Control": "no-store",
                            "X-Content-Type-Options": "nosniff", "Content-Security-Policy": RigPluginRunner.csp,
                            "Cross-Origin-Resource-Policy": "same-origin"]

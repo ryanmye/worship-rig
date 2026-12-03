@@ -1,5 +1,5 @@
 // The self-test's plugin host rows (lane PL2; RigSelfTest.swift runs them after the importer). UNBUILT on Linux
-// (compiled by mac-check). Everything is generated under the run's temporary root: seven small plugins written as
+// (compiled by mac-check). Everything is generated under the run's temporary root: nine small plugins written as
 // source folders under <temp>/plugin-src, installed into <temp>/PluginsOn, a secret file under <temp>/plugin-secret
 // that no plugin is given, and a loopback TCP + UDP listener on random ports. The host is RigHost's own RigPlugins
 // (enableSelfTestPlugins: no UserDefaults, no Web Inspector, the shorter `limits` below).
@@ -8,7 +8,7 @@
 //                     main page's rigShell has no pluginList, plugin-actions.js was never requested; safe start (⌥ or
 //                     RigPluginsOff) lists but starts nothing, and the same store with auto-start starts its plugin
 //                     (negative control)
-//   plugins-install   install from folder through RigPlugins.install: seven plugins copied in (disabled), the copy is
+//   plugins-install   install from folder through RigPlugins.install: nine plugins copied in (disabled), the copy is
 //                     the installed bytes (the source changed afterwards doesn't matter); a folder with a symlink, an
 //                     unknown manifest key, an id ending in "\n" (PL1 review N3), an entry with "..", and a
 //                     never-grantable action (N9) are refused; the main page's pluginList shows the seven; a plugin
@@ -35,8 +35,14 @@
 //                     granted) are no-permission in Swift, and plugin-actions.js refuses them again when called
 //                     directly with a forged grant, and refuses a device that isn't a plugin id; storage.set answers
 //                     null and storage.get reads the value back
+//   plugins-reload    (PL2 review) disabled with a runner, a start is refused (S6); 1.0.1 asking for more, installed
+//                     over the enabled 1.0.0, lands disabled (S1); enabled again within the old run's 30 s dedupe, its
+//                     acts really run (S5); then the stop races: a hello within the stop grace never welcomes it, a
+//                     second stop doesn't cancel the first one's teardown, and a crash while stopping never restarts it
 //   plugins-watchdog  a plugin that never says hello is dropped after helloTimeout; one that spins after welcome is
 //                     dropped for no pong, and its process (alive after its view is gone) is killed
+//   plugins-migrate   (N4) a hello late in the hello limit, then settings.migrate answered past it: welcomed with the
+//                     migrated values, stored under the new version
 //   plugins-crashloop a plugin whose process is SIGKILLed three times is restarted twice with backoff, then Stopped
 //                     (no restart); the null output kept rendering and the main page answered throughout; a user
 //                     start afterwards runs it again
@@ -44,6 +50,8 @@
 //                     never stalls >= 250 ms, the main page answers within 500 ms, the null output keeps rendering, at
 //                     most rate x time + burst frames cross to the app, the plugin is suspended for the session (a
 //                     user start is refused) and its process goes
+//   plugins-fetch     (S3) a page fetching its own 16 MiB file, ~400 in flight, aborting each after 20 ms: suspended
+//                     (the 503s count), the host's footprint within 300 MB, no read on the main thread, no stall
 // The `plugins` section of the JSON has each row's milliseconds and the probe verdicts.
 #if os(macOS)
 import Foundation
@@ -254,11 +262,12 @@ final class RigSelfTestPlugins {
         }
     }
 
-    private func js(_ s: String, _ id: String) -> Data {
-        Data((Self.prelude + s).replacingOccurrences(of: "@ID@", with: id).utf8)
+    private func js(_ s: String, _ id: String, version: String = "1.0.0") -> Data {
+        Data((Self.prelude + s).replacingOccurrences(of: "@ID@", with: id)
+            .replacingOccurrences(of: "@VERSION@", with: version).utf8)
     }
 
-    /// Writes every source folder (the seven plugins and the five that must be refused).
+    /// Writes every source folder (the nine plugins, the bridge's 1.0.1 and the five that must be refused).
     private func writeSources() -> Bool {
         let fm = FileManager.default
         try? fm.createDirectory(at: secret.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -305,7 +314,7 @@ final class RigSelfTestPlugins {
         ok = write(src.appendingPathComponent("bridge2"), [
             "manifest.json": manifest(Self.bridgeId, name: Self.bridgeName, actions: ["transposeBy", "panic"],
                                       extra: ["version": "1.0.1"]),
-            "main.js": js(bridgeJS, Self.bridgeId),
+            "main.js": js(bridgeJS, Self.bridgeId, version: "1.0.1"),
         ]) && ok
         var big = Data(count: Self.bigBytes)
         big.withUnsafeMutableBytes { b in
@@ -627,9 +636,12 @@ final class RigSelfTestPlugins {
         const orig = sh.pluginAct;
         window.__rigSelftestActs = [];
         window.__rigSelftestOrig = orig;
-        sh.pluginAct = (from, msg) => {
-          window.__rigSelftestActs.push(JSON.parse(JSON.stringify({ from, msg })));
-          return orig(from, msg);
+        sh.pluginAct = async (from, msg) => {
+          const a = JSON.parse(JSON.stringify({ from, msg }));
+          window.__rigSelftestActs.push(a);
+          const r = await orig(from, msg);
+          a.ok = !!(r && r.ok);
+          return r;
         };
         \(readSong)
         """) { [self] before, err in
@@ -698,7 +710,9 @@ final class RigSelfTestPlugins {
             let toasts = d["toasts"] as? String ?? ""
             if !toasts.contains("Changed by \(Self.bridgeName)") { bad.append("toast: \(toasts.prefix(120))") }
             let acts = d["acts"] as? [[String: Any]] ?? []
-            if acts.count != 2 { bad.append("\(acts.count) pluginAct calls (want 2)") }
+            // a call the main page refused while it lagged is retried by the plugin (bridgeBody): two must run
+            let ran = acts.filter { $0["ok"] as? Bool == true }.count
+            if ran != 2 { bad.append("\(ran) of \(acts.count) pluginAct calls ran (want 2)") }
             for a in acts {
                 let from = a["from"] as? [String: Any] ?? [:]
                 let msg = a["msg"] as? [String: Any] ?? [:]
@@ -709,7 +723,7 @@ final class RigSelfTestPlugins {
                 if !Set(msg.keys).isSubset(of: ["id", "name", "args"]) || msg["name"] as? String != "transposeBy" {
                     bad.append("message \(msg)")
                 }
-                let text = "\(a)"
+                let text = "\(from) \(msg)"
                 if text.contains("phone:selftest") || text.contains("admin") { bad.append("forged field passed: \(a)") }
             }
             let g = d["gate"] as? [String: Any] ?? [:]
@@ -941,7 +955,7 @@ extension RigSelfTestPlugins {
     // MARK: plugins-reload (S6, S1, S5)
 
     fileprivate func rowReload(_ next: @escaping () -> Void) {
-        time("plugins-reload", 7, { reload(next) }, next)
+        time("plugins-reload", 10, { reload(next) }, next)
     }
 
     /// The bridge ran in plugins-bridge (its runner is kept, stopped). S6: disabled, a start is refused and runs
@@ -992,16 +1006,99 @@ extension RigSelfTestPlugins {
                                 let e = "\(end?["hearIn"] ?? "")"
                                 if m == b { bad.append("S5: act1 answered ok but did not run (hearIn \(b) → \(m))") }
                                 if e != b { bad.append("not put back: hearIn \(b) → \(m) → \(e)") }
-                                section["reload"] = ["sessions": [session0, session1], "hearIn": [b, m, e],
-                                                     "ms": ms(since: t)]
-                                report.check("plugins-reload", bad.isEmpty, ms: ms(since: t), bad.isEmpty
-                                    ? "disabled with a runner: start refused (S6); 1.0.1 asking for more landed "
-                                        + "disabled (S1); enabled, its p1 / p2 ran again (hearIn \(b) → \(m) → \(e), "
-                                        + "session \(session0) → \(session1): S5)"
-                                    : bad.joined(separator: "; "))
-                                stop(Self.bridgeId, next)
+                                stopRaces { [self] races in
+                                    bad += races
+                                    section["reload"] = ["sessions": [session0, session1], "hearIn": [b, m, e],
+                                                         "ms": ms(since: t)]
+                                    report.check("plugins-reload", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+                                        ? "disabled with a runner: start refused (S6); 1.0.1 asking for more landed "
+                                            + "disabled (S1); enabled, its first acts ran again (hearIn \(b) → \(m) → "
+                                            + "\(e), session \(session0) → \(session1): S5); a hello, a second stop "
+                                            + "and a crash while stopping all finish the stop"
+                                        : bad.joined(separator: "; "))
+                                    next()
+                                }
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Three races in a stop that waits for `bye`, found while revert-checking S6. A hello within the grace (the
+    /// bridge, stopped in the turn it started) must not welcome it: it must not run or act, and the stop must finish.
+    /// A second stop (Disable, then Reload or Remove) must not cancel the first one's teardown, and a crash while
+    /// stopping must finish the stop, never restart the plugin (the silent plugin, which never says `bye`). Every
+    /// waiter is answered.
+    private func stopRaces(_ done: @escaping ([String]) -> Void) {
+        guard let p = plugins else { return done([]) }
+        let b = Self.bridgeId
+        stop(b) { [self] in
+            let t0 = Date(), logs0 = logs(b).count, s0 = p.runner(b)?.runSession ?? 0
+            var stopped = false
+            let why = p.start(b, user: true)
+            // its rule list is cached, so its view is made in this turn: stopped before its page can say hello
+            let made = why == nil && p.runner(b)?.state == .starting && (p.runner(b)?.runSession ?? 0) != s0
+            p.stop(b, reason: RigPluginStopReason.disable) { stopped = true }
+            after(1.2) { [self] in
+                var bad: [String] = []
+                let st = p.runner(b)?.state, ready = count(b, "ready", since: t0), extra = logs(b).count - logs0
+                if !made {
+                    bad.append("a hello while stopping: not set up (start \(why ?? "ok"), view made in the turn: no)")
+                } else if !stopped || st != .stopped || ready > 0 || extra > 0 {
+                    bad.append("a hello while stopping: waiter \(stopped), \(st?.rawValue ?? "-"), \(ready) welcomed, "
+                               + "\(extra) log lines from the stopped plugin")
+                }
+                silentRaces(bad, done)
+            }
+        }
+    }
+
+    private func silentRaces(_ bad0: [String], _ done: @escaping ([String]) -> Void) {
+        guard let p = plugins else { return done(bad0) }
+        let id = Self.silentId
+        let wasOn = p.store.isEnabled(id)
+        p.store.setEnabled(id, true)
+        var bad = bad0
+        let finish = { [self] in
+            p.store.setEnabled(id, wasOn)
+            // not waiting on the stop alone: with either race back, its waiter would never come
+            var sent = false
+            let go = { if !sent { sent = true; done(bad) } }
+            p.stop(id, reason: RigPluginStopReason.user) { go() }
+            after(1) { go() }
+        }
+        if let why = p.start(id, user: true) {
+            bad.append("stop races: start \(why)")
+            return finish()
+        }
+        poll(1, { (p.runner(id)?.pid ?? 0) > 0 }) { [self] _ in
+            var calls = 0
+            p.stop(id, reason: RigPluginStopReason.disable) { calls += 1 }
+            p.stop(id, reason: RigPluginStopReason.reload) { calls += 1 }
+            poll(2, { calls == 2 && p.runner(id)?.state == .stopped }) { [self] _ in
+                if calls != 2 || p.runner(id)?.state != .stopped {
+                    bad.append("a second stop: \(calls) of 2 waiters answered, \(p.runner(id)?.state.rawValue ?? "-") "
+                               + "after 2 s")
+                    return finish()
+                }
+                if let why = p.start(id, user: true) {
+                    bad.append("stop races: restart \(why)")
+                    return finish()
+                }
+                poll(1, { (p.runner(id)?.pid ?? 0) > 0 }) { [self] _ in
+                    let t1 = Date(), pid = p.runner(id)?.pid ?? 0
+                    var stopped = false
+                    p.stop(id, reason: RigPluginStopReason.disable) { stopped = true }
+                    if pid > 0 { Darwin.kill(pid, SIGKILL) }
+                    after(1.2) { [self] in
+                        let st = p.runner(id)?.state
+                        if pid <= 0 || !stopped || st != .stopped || count(id, "restarting", since: t1) > 0 {
+                            bad.append("a crash while stopping: pid \(pid), waiter \(stopped), "
+                                       + "\(st?.rawValue ?? "-"), \(count(id, "restarting", since: t1)) restarts")
+                        }
+                        finish()
                     }
                 }
             }
@@ -1087,17 +1184,22 @@ extension RigSelfTestPlugins {
                 let ok = served.filter { $0.0 == "/big.bin" && $0.1 == 200 }.count
                 let busy = served.filter { $0.1 == 503 }.count
                 let limited = r?.lastStats["schemeLimited"] ?? 0
+                let reads = r?.schemeReads ?? (made: 0, skipped: 0, onMain: 0)
                 if log(Self.fetchId, "fetching") == nil { bad.append("the fetch loop never started") }
+                if reads.made < 1 { bad.append("no file was read") }
+                if reads.onMain > 0 { bad.append("\(reads.onMain) of \(reads.made) reads ran on the main thread") }
                 if !suspended { bad.append("not suspended: \(r?.state.rawValue ?? "-") \(r?.reason ?? "")") }
                 if limited < 1 { bad.append("no request was refused 503") }
                 if peak - base > 300 { bad.append("the host grew \(Int(peak - base)) MB") }
                 if maxGap >= 0.25 { bad.append("main thread stalled \(Int(maxGap * 1000)) ms") }
                 section["fetch"] = ["baseMB": Int(base), "peakMB": Int(peak), "served200": ok, "served503": busy,
                                     "schemeLimited": limited, "maxGapMs": Int(maxGap * 1000), "suspendedMs": at,
+                                    "reads": reads.made, "skippedAborted": reads.skipped, "readsOnMain": reads.onMain,
                                     "ms": ms(since: t)]
                 report.check("plugins-fetch", bad.isEmpty, ms: ms(since: t), bad.isEmpty
                     ? "a 16 MiB own file fetched in a loop: \(ok) served, \(limited) refused 503, suspended after "
-                        + "\(Int(at)) ms; host footprint \(Int(base)) → peak \(Int(peak)) MB, main thread max gap "
+                        + "\(Int(at)) ms; \(reads.made) reads (0 on the main thread), \(reads.skipped) aborted ones "
+                        + "never read; host footprint \(Int(base)) → peak \(Int(peak)) MB, main thread max gap "
                         + "\(Int(maxGap * 1000)) ms"
                     : bad.joined(separator: "; "))
                 stop(Self.fetchId, next)
@@ -1301,7 +1403,7 @@ extension RigSelfTestPlugins {
             }
           },
         };
-        const hello = () => send({ t: 'hello', api: '1.0', id: '@ID@', version: '1.0.0' });
+        const hello = () => send({ t: 'hello', api: '1.0', id: '@ID@', version: '@VERSION@' });
 
         """#
 
@@ -1336,13 +1438,22 @@ extension RigSelfTestPlugins {
 
     static let bridgeBody = #"""
         const show = (r) => (r.ok ? 'ok ' + JSON.stringify(r.value) : 'refused ' + r.error.code);
+        // remote-host refuses work while the main thread lags (a plugin's start is main-thread work): a plugin
+        // retries. A retried act gets a new id, so a stale dedupe entry would still answer it without running it.
+        const act = async (m) => {
+          for (let i = 1; ; i += 1) {
+            const r = await call('rig.act', m);
+            if (r.ok || r.error.code !== 'rate-limited' || i === 8) return r;
+            await wait(250);
+          }
+        };
         onWelcome = async () => {
           // the device, tier, by and from are the plugin's own words: the host never reads them
           const forged = { name: 'transposeBy', args: [1], device: 'phone:selftest', tier: 'admin',
             by: 'phone:selftest', from: { plugin: 'org.selftest.escape', granted: ['importJSON'] } };
-          log('act1 ' + show(await call('rig.act', forged)));
+          log('act1 ' + show(await act(forged)));
           await wait(700);
-          log('act2 ' + show(await call('rig.act', { name: 'transposeBy', args: [-1] })));
+          log('act2 ' + show(await act({ name: 'transposeBy', args: [-1] })));
           for (const name of [@REFUSE@]) log('refuse ' + name + ' ' + show(await call('rig.act', { name, args: [] })));
           const put = await call('storage.set', { key: 'k', value: { n: 7 } });
           log('storage ' + show(put) + ' / ' + show(await call('storage.get', { key: 'k' })));
