@@ -77,6 +77,18 @@ Mac only (the remote can never delete); rescan afterwards; only paths inside the
 
 ## Gates
 
+Round 3 (skeptic round 2 fixes), on e9a40202, under the 16 GB limits (builds -j3, ctest -j2, ASan alone, memory
+free 67–70% at each step):
+
+- Fixtures byte-identical. ctest 125/125 with Apple clang, llvm@20 `-Werror` (26.5 SDK; full build, 0 warnings) and
+  ASan+UBSan; `unit.hostkit-sample-delete` 25 cases, 420 assertions.
+- `check.sh --rev lane-delsounds --stage apple-mac,selftest --jobs 3`: apple-mac PASS (the RigApp.swift:423 warning),
+  selftest PASS, 56 checks, every required one passed, `samples-delete` ok; not required, not passed: window-timers.
+- Unit (native-shell, remote, selftest, shared, shell, bank-trial): 763 tests, 758 pass, 0 fail.
+- Settings, `SETTINGS_MODES=mac,app`: 70/71; the one failure is the app mode's Bluetooth hint, which fails on the
+  base ee7a5720 too. All 7 Delete sounds tests and zero console.error pass.
+- By hand: exFAT, FAT32, HFS+ and APFS disk images (probe, see CONTRACT_CHANGES), detached and deleted.
+
 Round 2, on a6b57d52 (rebased onto ee7a5720), one heavy job at a time:
 
 - Fixtures byte-identical (`git status --porcelain native/golden native/core/tests/fixtures test/fixtures` empty).
