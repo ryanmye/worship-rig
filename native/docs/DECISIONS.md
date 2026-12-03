@@ -1009,3 +1009,20 @@ settle D50's deferred licence bits and U9-review-list item 3.
   `releases/latest/download/Worship-Rig-arm64.dmg`. They serve 1.1.2's arm64 file until 2.0.0 is published, so
   they never 404, and they need no edit for each 2.x release. Later 2.x releases are ticked "latest" too
   (RELEASE-CHECKLIST-2.0 A1, D3, E2).
+
+## D58: A plugin and external-tool API is in 2.0 (Ryan, 2026-12-02)
+Ryan asked for "plugins and external tools for rig in some api format (see if industry/current stuff uses anything)",
+and then, when told the research had started: "好，加进2.0" ("OK, add it to 2.0"). This moves it out of the 2.x list
+and into the 2.0 scope, so the 2.0 tag now waits for it as well.
+- **Scope:** an API format, aligned with what live-music and worship tools already use, for (a) external tools that
+  control or follow Rig, and (b) plugins Rig loads. The first plugin is Ryan's private conversion repo
+  (`ryanmye/worship-rig-conversion`), packaged as a **library-importer** plugin. It converts sampler libraries he
+  owns into My Samples / My Pads, and none of that content goes into this repo.
+- **Rules that still apply:**
+  - new third-party code is permissive only, with a LICENSES.md row;
+  - `app/js/engine` stays frozen;
+  - anything network-facing follows the remote lane's trust rules (D49/D52/D53) and gets a review partway through;
+  - nothing is switched on before its skeptic review.
+- **Open:** the design: plugin kinds, transport, manifest, sandbox and permissions, and which parts are v1. It
+  comes from the research in progress (industry survey and a map of Rig's current interfaces), as a proposal for
+  Ryan to approve before building. Its RELEASE-CHECKLIST-2.0 rows are added with the design.
