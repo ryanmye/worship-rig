@@ -19,19 +19,19 @@ build dirs inside the worktree, ccache; never push; no git stash.
 - [x] 7. Gate 1: `check.sh --quick --rev HEAD`
 - [x] 8. Gate 3: fixtures check; final report here
 
-Next step: none; lane done, report below. Orchestrator: remove LANE.md at merge; delete build-checksh/ (1.1 GB)
-and .probe/ (740 MB: check.sh cache + outputs).
+Next step: none; review round 1 done, report below. Orchestrator: remove LANE.md at merge; delete build-checksh/
+(~1.1 GB) and .probe/ (core3 run logs only now).
 
 ## Review round 1 (native/docs/reviews/checksh-skeptic.md on review-checksh f629c96b: MERGE AFTER FIXES)
 
 - [x] S1 test_core3: subtract a small wake slack (kWakeSlackMs = 10), not max(40, idleGap); fix the comment;
       isolated light-song mutation; core3 x20 idle, x12 under 16 `nice yes`
 - [x] N1 correct the 8-organ claim (CONTRACT_CHANGES, LANE.md) with measured numbers
-- [ ] N2 check-sh.test.mjs test 4: guard on `git rev-parse --show-toplevel` == ROOT
-- [ ] N5 test for check.sh `--src` unsetting RIG_GIT_DESCRIBE (fails without the line)
-- [ ] N6 RigBus.swift:429 stale "(nogit)" comment
-- [ ] N3, N4, N7: listed as known nits (not fixed)
-- [ ] Gates again: 3 configs full build + ctest, fixtures, check-sh.test.mjs
+- [x] N2 check-sh.test.mjs test 4: guard on `git rev-parse --show-toplevel` == ROOT
+- [x] N5 test for check.sh `--src` unsetting RIG_GIT_DESCRIBE (fails without the line)
+- [x] N6 RigBus.swift:429 stale "(nogit)" comment
+- [x] N3, N4, N7: listed as known nits (not fixed)
+- [x] Gates again: 3 configs full build + ctest, fixtures, check-sh.test.mjs
 
 ## Findings
 
@@ -79,19 +79,21 @@ and .probe/ (740 MB: check.sh cache + outputs).
 - Fails without it: check-sh.test.mjs test 2 failed at be3e3272 with ['server.js'].
 
 ### 3. unit.core3 `CHECK(buildMs > 200)` at test_core3.cpp:292
-- Root cause: not load. The M4 is fast: 16 organs build in ~170 ms when idle, so a constant fitted to ~1 s (Linux)
-  and ~300 ms (macos-15) fails on every run here (172.2 and 155.7 ms in the 9b1f3d95 check.sh run; 172-179 ms in
-  three direct runs).
+- Root cause: not load. The M4 is fast: 16 organs build in ~145-180 ms when idle, so a constant fitted to ~1 s
+  (Linux) and ~300 ms (macos-15) fails on every run here (172.2 and 155.7 ms in the 9b1f3d95 check.sh run).
 - What the check proves: that the switch's build was heavy enough for `gap < bound` to tell an inline build (which
   would hold the loop for the whole build) from an off-thread one. So the needed condition is "the build outlasted
   this box's bound", and the bound is already measured on the box (gapBound of the idle loop).
-- Fix (d634e16d): workMs = from the switch lane's release (SwitchHold holds the job before it builds) to the
-  prepare's reply; `CHECK(workMs - max(40, idleGap) > bound)` (the reply waits up to one tick, so one tick gap is
-  taken off). Off-thread is also shown apart from timing: waitHeld (the lane held the job while a play was answered)
-  and buildsOffThread == 16, both unchanged. M4 idle: ~130 > 50.
-- Not weaker in the way that matters: mutation heavySong(0, 4) -> 17 > 50 FAILS, heavySong(0, 8) -> 45 > 50 FAILS
-  (8 organs, 85 ms of work, already fails: the check is conservative). Fails without the fix: the 9b1f3d95 core run
-  above. Gate 2 below.
+- Fix (d634e16d, reworked in review round 1: 1089170e, 68fecc87, 25f9096f): workMs = from the switch lane's release
+  (SwitchHold holds the job before it builds) to the prepare's reply;
+  `CHECK(workMs - kWakeSlackMs > std::max(bound, 1.5 * kMaxGapMs))`, kWakeSlackMs = 10 (the held lane's 2 ms poll +
+  the control loop's 4 ms wait; the reply is not tick-aligned, review S1). Floor 75 ms in Release (375 sanitized) on
+  an idle box, the bound itself above it. Off-thread is also shown apart from timing: waitHeld and
+  buildsOffThread == 16, both unchanged.
+- Numbers: see "Review round 1 numbers" below (idle x20 20/20, loaded x12 12/12, 4-organ isolated mutation fails
+  13/13, 8 organs passes).
+- The first version (`workMs - max(40, idleGap) > bound`) was wrong in its premise (the reply waits for a tick) and
+  its "8 organs fails" claim overstated one run (review N1).
 
 ### 4. Self-test stamped "2.0.0-<HEAD>" instead of --rev
 - Real. Root cause: native/core/CMakeLists.txt ran `git -C <source>/../.. rev-parse --short HEAD`; an export is not a
@@ -107,27 +109,57 @@ and .probe/ (740 MB: check.sh cache + outputs).
   selftest says "build 2.0.0-df874b3". Test 4: a build in the checkout itself still stamps HEAD.
 
 ### Commits (lane-checksh, not pushed)
-4214f6f3 LANE.md; be3e3272 failing-first test; 9b1f3d95 check.sh + CMakeLists (1, 2, 4); d634e16d test_core3 (3);
-34b7d93c MAC_CHECK.md; f520b8ee CONTRACT_CHANGES "CHECKSH"; WIP LANE.md commits after.
+- Round 0: 4214f6f3 LANE.md; be3e3272 failing-first test; 9b1f3d95 check.sh + CMakeLists (1, 2, 4); d634e16d
+  test_core3 (3); 34b7d93c MAC_CHECK.md; f520b8ee CONTRACT_CHANGES "CHECKSH"; LANE.md WIPs to c37ee22a.
+- Review round 1: 34dc95d5 checklist; 1089170e, 68fecc87, 25f9096f test_core3 (S1); 30645ace CONTRACT_CHANGES +
+  LANE numbers (S1, N1); 5abcd3af check-sh.test.mjs (N2, N5); 41917d10 RigBus.swift comment (N6); final LANE.md.
 
 ### Gates
-1. check.sh --quick --rev HEAD (df874b3), --jobs 4: exit 0; core 110 passed / 0 failed / 0 skipped of 110, 13
-   golden.* not run as designed, no flaky rerun; apple-mac PASS. (Before: 76 pass / 34 fail.)
-2. On d634e16d, full build + ctest (123 = 110 + 13 golden skipped, golden out absent): Apple clang 21 Release 110/110;
-   llvm@20 20.1.8 -Werror with the MacOSX26.5 CLT SDK 110/110, 0 warnings; Apple clang ASan+UBSan 110/110, 0
-   sanitizer reports. Later commits touch only docs, LANE.md and the test file's comment.
-3. Fixtures: git status empty.
+1. (round 0) check.sh --quick --rev HEAD (df874b3), --jobs 4: exit 0; core 110 passed / 0 failed / 0 skipped of 110,
+   13 golden.* not run as designed, no flaky rerun; apple-mac PASS. (Before: 76 pass / 34 fail.) Not rerun in round
+   1: round 1 changed test_core3 (covered by gate 2), the test file, a Swift comment and docs; check.sh and
+   CMakeLists.txt are unchanged since df874b3 (the N5 mutation was reverted).
+2. Round 1, on 41917d10's sources (test_core3 final), full build + ctest of 123 (110 + 13 golden.* skipped, golden
+   out absent):
+   - Apple clang 21 Release: 100% of 123 (core3 7.6 s). The tree was configured at 1089170e, so it stamps that sha:
+     stamps are configure-time (not new).
+   - llvm@20 20.1.8 clang++ -Werror, CMAKE_OSX_SYSROOT=MacOSX26.5.sdk (fresh configure): 0 warnings, 100% of 123.
+   - Apple clang ASan+UBSan (RelWithDebInfo): 0 warnings, 100% of 123, 0 `runtime error:` / AddressSanitizer lines;
+     core3 22.5 s; heaviness 859 > 375.
+3. Fixtures: `git status --porcelain native/golden native/core/tests/fixtures test/fixtures` empty; no change under
+   native/core/src or app/js.
+4. `node --test test/unit/mac-check/check-sh.test.mjs`: 5/5 pass, 2.7 s.
+
+### Review round 1: N2, N5, N6
+- N2 (5abcd3af): test 4 skips (t.skip) unless `git rev-parse --show-toplevel` (realpath) is ROOT. Shown: the old test
+  run from a `git archive` export inside the worktree FAILED (the -D said "nogit", the test wanted the outer HEAD);
+  the new one reports SKIP there and passes in the worktree.
+- N5 (5abcd3af): test 5 runs `check.sh --src <minimal tree> --stage core` with fake cmake/ninja first on PATH and
+  RIG_GIT_DESCRIBE=deadbee in the caller's environment; the fake cmake records what the configure saw and exits 1.
+  Passes ('<unset>'); with the `unset RIG_GIT_DESCRIBE` line deleted it FAILS ('deadbee'). Line restored.
+- N6 (41917d10): RigBus.swift comment: "(nogit)" now means `--src` or a tree outside any checkout; --rev builds get
+  the exported sha. Comment only (no Swift build run).
+
+### Known nits, not fixed (review)
+- N3: check-sh.test.mjs's import walk follows only single-quoted specifiers and `path.join|resolve(root|ROOT|repo|
+  REPO, '…')`; double quotes, template literals, `new URL(…, import.meta.url)`, `__dirname` joins and spawned files
+  would be missed (nothing is missed today).
+- N4: the stamp test's copy filter skips only `native/core/build*` (other local build/IDE dirs would be copied).
+- N7: check.sh stamps 7 characters ($sha7), a checkout build `git rev-parse --short` (8 here); RigBus takes 7, so
+  staticBuild agrees; the hello/probe `engine` string differs in length.
 
 ### Unverified / guesses
 - golden.* were skipped everywhere (no native/golden/out here), so no golden render was cmp'd locally. No core source
   or engine file changed, and no fixture holds the version string, so I expect them unchanged (guess, not measured);
   CI's goldens job is the check.
-- core3's new check on slower or loaded boxes (Linux CI 2-CPU, macos-15, TSan) not run here. From the old comments'
-  numbers (Linux ~1 s, macos-15 ~300 ms for 16 organs) it should pass with a wide margin there; a box much faster than
-  the M4 (16 organs in < ~90 ms) would fail it, which would mean the song is no longer heavy enough to prove anything.
-- The test file's cmake tests run on Linux CI only if cmake is on the runner (they skip without it); not run on Linux.
-- Not run: probe and apple-sim stages; the full `npm test` unit suite (only the check-sh, release and whitelist
-  files).
+- core3's new check on Linux CI (2 slow CPUs), macos-15 and TSan: not run. Reasoned from the test's own recorded
+  numbers: 16 organs ~1 s (Linux) / ~300 ms (macos-15) against max(bound, 75) + 10, where bound is 50 or
+  1.5 x idleGap (macos-15's 94 ms idle gap -> needs > 151 ms; ~120 ms -> > 190 ms). TSan floor 375 + 10 against
+  "several seconds". A box that builds 16 organs in < ~85 ms would fail it: then the song is too light to prove
+  anything, and the test should grow it.
+- The 4-organ mutation's margin is thin under load: 70-73 vs 75 while another lane built. The floor is absolute, so
+  on a loaded box a 4-organ song can pass; it is then also slow enough that an inline build would break the bound.
+- Not run: check.sh's probe and apple-sim stages; check.sh gate 1 again after round 1; the full `npm test` unit suite.
 
 ### Review round 1 numbers (M4, Apple clang Release, build-checksh/rel)
 - S1: new check `workMs - kWakeSlackMs(10) > max(bound, 1.5 x kMaxGapMs)` (floor 75 ms Release, 375 sanitized).
