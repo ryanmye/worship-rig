@@ -28,6 +28,31 @@ anything else warns once and plays float32.
 - `native/devhost/src/devhost.cpp`: `#include <unistd.h>` for `::getpid` (the devhost tree did not build with the
   mini's CLT 26.5 SDK). The same line as lane MENU900's, so the two merge cleanly.
 
-## Gates
+## Gates (tree 15d5a899 = the code; this commit only adds these notes)
 
-See the report (filled in below once run).
+- Disk 50 GB free before the builds (49 GB after). Builds -j6, trees in the session scratchpad (deleted after).
+- Fixtures: `git status --porcelain native/golden native/core/tests/fixtures test/fixtures` empty. Goldens: all 118
+  fixtures of `native/golden/manifest.json` rendered with `rig_render` from the base (origin/v2-native ab376e60) and
+  from this lane: 118 / 118 `cmp`-identical.
+- Apple clang Release (devhost tree, `DEVHOST_CORE_TESTS=ON`, `-Werror` project default): build OK, 0 warnings;
+  ctest 128 / 129 pass (golden.* 13 skipped: renders not in git). The one failure, `unit.devhost-relay` "a rescan adds
+  a pack" (test_relay.cpp:185), is the mini's `TMPDIR` (`/var/folders/...` is a link to `/private/var/...`: the
+  scanner's realpath differs from the test's path): it fails the same way on the base build and passes with
+  `TMPDIR` under `/private/tmp`. Not this lane's.
+- llvm@20 20.1.8 clang++ `-Werror`, sysroot MacOSX26.5.sdk (native/core): build OK, 0 warnings; `rig_tests`
+  HALFMEM + suites samples_* / drone_files / sources pass; `rig_hostkit_tests` all pass.
+- Apple clang ASan+UBSan (RelWithDebInfo, `RIG_SANITIZE=address;undefined`, native/core): ctest 124 / 124 pass
+  (golden.* skipped), no `runtime error` / AddressSanitizer report.
+- Node: `node --test 'test/unit/exs/*.test.mjs' 'test/unit/server/*.test.mjs'` 104 / 106; the 2 failures need
+  ffmpeg (absent on the mini; CONVFIX saw the same). `storage-field.test.mjs` 4 / 4.
+- `bash tools/mac/check.sh --rev lane-halfmem --stage apple-mac,selftest`: apple-mac PASS (1 Swift warning,
+  RigApp.swift:423, also on the base), selftest PASS 55 checks (window-timers not required, also on the base).
+  Ports 8437 / 8438 were free. macOS 27.0.1, WebKit 22625.1.29.11.28.
+
+## Unverified
+
+- No real Sunday Keys pack was played with `storage:int16` (the converter writes it in parallel); the sizes are
+  CONVFIX's frame counts, the renders generated files.
+- The pad rule was tested with the 20 s test pads (forced by threshold) and a resampled render, not a real 120 s
+  Tonic drone; the realtime (worker-thread) pad decode path takes the same function.
+- CPU figures are one run of a micro-benchmark on the mini (BufferSource only, not a full song render).
