@@ -4868,6 +4868,12 @@ export function createController(o) {
         const isOn = heard.drone.mode !== 'off';
         // D45: `on` (the browser remote) sets the drone instead of flipping it; already there = nothing to do
         if (typeof cmd.on === 'boolean' && cmd.on === isOn) break;
+        // PANIC2 R2-N2: a drone a double PANIC stopped comes back as the song (or its scene) has it now; nothing is
+        // written (lastDroneOnMode may be another scene's sound, which the fallback below would write into the song)
+        if (!isOn && panicDroneId !== null && panicDroneId === song.id && appliedId === song.id) {
+          liftPanicDrone();
+          break;
+        }
         let mode;
         if (isOn) {
           lastDroneOnMode = heard.drone.mode;

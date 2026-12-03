@@ -33,12 +33,12 @@ const settle = async () => {
   for (let i = 0; i < 6; i++) await tick();
 };
 
-async function macWithSecrets() {
+async function macWithSecrets(o = {}) {
   const store = makeStore();
   const midi = new MidiInput({ nav: null, warn: () => {} });
   midi.access = {};
   const ctl = createController({ store, engine: fakeEngine(), midi, recorder: null, doc: fakeDoc(), nav: null,
-    win: new EventTarget(), rig: null, timers: fakeTimers(), now: () => 0 });
+    win: new EventTarget(), rig: null, timers: fakeTimers(), now: o.now || (() => 0) });
   await ctl.start();
   await settle();
   const frames = [];
@@ -93,6 +93,42 @@ test('a real controller with MIDI names, a clock output and Mac paths: no publis
     host.dispose();
     ctl.dispose();
   });
+
+test('PANIC2 R2-N4: with a drone stopped by a double PANIC, ctl.droneStopped is the song id (and null after); '
+  + 'no frame leaks', async () => {
+  const clock = { t: 1000 };
+  const { store, ctl, host, frames } = await macWithSecrets({ now: () => clock.t });
+  const id = store.currentSong().id;
+  ctl.panic();
+  clock.t += 400;
+  ctl.panic();
+  await settle();
+  frames.length = 0;
+  host.flush();
+  const snap = host.snapshot();
+  frames.push(JSON.stringify(snap));
+  const ctlKeys = Object.keys(snap.ctl);
+  assert.equal(snap.ctl.droneStopped, id, 'the stopped song, by id');
+  assert.equal(typeof snap.ctl.droneStopped, 'string');
+  const control = { device: 'd2', tier: 'control', name: 'iPad' };
+  await host.receive(control, { t: 'get', id: 'g1', what: 'snapshot' });
+  // the stop and the frames every tier gets: the same field, the same keys, no device-local value
+  const published = frames.map((f) => JSON.parse(f)).filter((m) => m.t === 'snap' || m.t === 'ctl');
+  assert.ok(published.length >= 2);
+  for (const m of published) {
+    const c = m.t === 'snap' ? m.ctl : m;
+    assert.equal(c.droneStopped, id);
+  }
+  for (const f of frames) assert.deepEqual(leaks(f), [], f.slice(0, 300));
+  // back on (a phone's droneOn): null again, and no other key comes or goes
+  await host.receive(control, { t: 'cmd', id: 'c1', cmd: 'droneOn' });
+  await settle();
+  const after = host.snapshot();
+  assert.equal(after.ctl.droneStopped, null);
+  assert.deepEqual(Object.keys(after.ctl), ctlKeys);
+  host.dispose();
+  ctl.dispose();
+});
 
 test('the allowlists themselves: status, events and the packs answer keep only remote-safe fields', () => {
   const s = remoteStatus({

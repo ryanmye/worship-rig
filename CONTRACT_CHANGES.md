@@ -15075,4 +15075,7 @@ Ryan (2026-12-02, U9 #7 "should PANIC also stop the drone?"): "double panic shou
 - Tests: `test/phase1/shell/panic2-skeptic.test.mjs`, the reviewer's proofs extended into the fixes' tests (3). They
   fail on 1c67239a (S1: 1 drone-off where 0 is expected; S2: no `droneStopped` in the ctl / the old event shape; S2b:
   0 drone-on calls where 1 is expected) and pass now.
-
+- Round 2 (R2-N2): `droneToggle` on the stopped song (bus, phone, popover, the full remote's `droneOn`) only lifts
+  the stop (`liftPanicDrone()`) and writes nothing. Before, it could write `lastDroneOnMode`, another snapshot's
+  sound, into the song after a snapshot step. Tests: `panic2-skeptic` R2-N2, and `leak.test.mjs` with a stopped
+  drone (R2-N4: `ctl.droneStopped` is the song id, then null; same ctl keys; no leak).

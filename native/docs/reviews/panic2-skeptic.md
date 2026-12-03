@@ -184,3 +184,110 @@ so it's safe. Note it only.
   the Chromium fallback's "button then Esc" mix really panics twice: in Chromium the clicked button may keep focus,
   so the first Esc only blurs it (main.js:1079-1083). The lane's Playwright check says it does, so I didn't re-check.
 - Library import and undo paths beyond reading `applySong` / `applyDiff`.
+
+## Round 2 (lane-panic2 @ e81f489a)
+
+**Verdict: MERGE.** S1 and S2 are fixed, and I found no new S. The nits below can go to BACKLOG or into a follow-up.
+
+### S1: fixed, and a real second press isn't swallowed
+
+The rule is that a PANIC without an id is a repeat (`panic({count:false})`, remote-host.js:1113-1118). I checked
+that only server copies reach that rule:
+
+- **Full-remote page.** Every PANIC goes through `transport.request`, which always adds an id (full/transport.js:
+  335-340). That covers the PANIC button, ⌘. and Esc (layout.js → `controller.panic` → `cmd('panic')`).
+  `transport.send` (no id) is used only for `trust` and `sub`.
+- **Native server.** `panicJson` keeps the client's id (remote_server.cpp:140-148). Only `kPanicAgain` (the S3-2
+  trailing copy) and the N4-2 owed PANIC are id-less.
+- **Owed PANIC.** It exists only after the PANIC bucket refuses (5/s, burst 10; remote_v2.h:45). A real double tap
+  never reaches it.
+- **remote-mac.js.** Its queue keeps messages as they were sent.
+- **Basic (v1) remote.** It never reaches remote-host: v1 sockets go through `svc_.command` → the bus
+  (remote_server.cpp:1909-1930) → `runCommand` with no repeat flag. They still count, which is right: v1 dedupes by
+  id and folds same-turn copies.
+- **`act panic` vs `cmd panic`.** Both forms are handled the same way (`prepareAction` / `runCmd` with
+  `panic && !id`).
+- **Mac-side sources.** None of them pass `count:false`.
+
+The fix test covers all of this:
+
+- the copy at 120 ms;
+- an id-less copy followed by a real press 400 ms later (one press);
+- `act panic` without an id;
+- a real two-id double tap with the copy between the two presses (the drone stops).
+
+### S2: fixed, and the phone gains no new power
+
+- **Tiers.** At every tier the phone's take now sends `cmd droneOn`. That is D34's own command, which a control
+  device already sent for its ON tile (full/main.js `controlWrite`). D49 / D52 lock rules are unchanged: under Lock a
+  control or charts device's `droneOn` is refused 'locked', as before.
+- **Mac-only list.** Nothing on the R9 Mac-only list (import / restore / backups) is touched.
+- **ctl.** `ctl.droneStopped` is a song id, the same kind of data the library mirror and `ctl.songs` already send to
+  every tier (`str(…, 200)`). It adds about 20 bytes to each ctl / snap (`"droneStopped":null`). The size change is
+  negligible.
+- **Store writes.** The `applyDiff` lift happens only on a change of the stopped song's own `drone.mode`. I found no
+  automatic writer of `drone.mode` in controller.js or store.js. The only one is `droneToggle`'s fallback, which is a
+  turn-on anyway.
+
+### N5 / N2
+
+- **N5.** All `action` listeners are fine with `{type, drone, id, mode}`:
+  - perform.js:1897
+  - v6/perform.js:619
+  - v6/left.js:110
+  - v6/edit/bottom.js:175
+  - v6/sidebar/drone.js:292
+  - edit/shell.js:316
+
+  `remoteEvent` still sends panic as `{}` (remote-host.js:195), so phones never get `id` / `mode`.
+- **N2.** `before-input-event` with `preventDefault` stops the menu accelerator, per Electron's documentation, and the
+  `IS_MAC` / `meta` / `control` split is right. No test covers it (see Unverified).
+
+### Fix tests on 1c67239a
+
+I ran them in a scratch tree from `git archive 1c67239a` with the new test files: S1, S2 and S2b fail, and
+panic2.test 1 fails on the new event shape.
+
+- S1 fails on the drone-off count (`expected 0, actual 1`).
+- S2b fails on the drone playing again (`expected 1, actual 0`).
+- S2's **first** failing assertion is the N5 event shape (`id` / `mode` missing). With that one line removed, S2
+  still fails on 1c67239a, at `snap.ctl.droneStopped` (`undefined` vs the song id). So it fails for the right reason
+  too (R2-N1).
+
+On e81f489a:
+
+- `panic2.test` and `panic2-skeptic.test`: 8/8.
+- `run.mjs --only unit`: 508/508.
+- `test/unit/remote/*.test.mjs`: 180 pass, 5 skipped (no rig-remote-dev), 2 fail. Both failures are
+  `full-page.test` and `full-views.test`, which can't load `acorn` because this worktree has no `node_modules`. In a
+  scratch tree with the main checkout's `node_modules` they pass 18/18.
+
+### New nits
+
+- **R2-N1.** The S2 test checks the N5 event shape before the S2 behaviour, so on the base it stops at N5 first.
+  Move the event assertion into its own test, or after the `droneStopped` checks.
+- **R2-N2. Turning the drone on can write a scene's sound into the song.** This happens on the bus or remote
+  `droneOn` / `droneToggle` path, and on the full remote's take, which sends `droneOn` (controller.js:4864-4879).
+  `lastDroneOnMode` is the sound the double PANIC stopped. If a snapshot that holds a different sound was playing,
+  and the player then steps to a snapshot that doesn't hold the drone, `adjustScene` lifts the stop. The live sound
+  is now the song's own, which isn't the one asked for, so it falls through and `droneToggle` runs
+  `store.set(songs.<id>.drone.mode, <the scene's sound>)`.
+  - Probe in the scratchpad, not in the worktree: snapshot 0 holds 'files', the song is 'synth', double PANIC in
+    snapshot 0, `scenes.go(null)`, then a control phone's `droneToggle {on:true}` → the song's `drone.mode` becomes
+    'files'.
+  - It's a library edit in a rare setup, but it's the edit the lane set out to avoid.
+  - Fix: in `droneToggle`, when the drone is stopped (`panicDroneId === song.id`), call `liftPanicDrone()` and stop
+    there.
+- **R2-N3. N5 doesn't fully reach two places.**
+  - The phone's v6 tile `last` is never updated, because `remoteEvent` strips `id` / `mode`. A stale last source on
+    a trusted phone gives `droneOn` plus a write of that stale sound (round 1's N5, on the phone).
+  - The v6 sidebar's listener only exists while the drone module is mounted.
+
+  Both are rare. Possible fix: add `mode` to `ACTION_DETAIL.panic` when `drone === 'stopped'`.
+- **R2-N4.** `test/unit/remote/leak.test.mjs` never runs with a non-null `droneStopped`. That's no new leak class
+  (it's a song id), but one stopped-state frame there would pin the field's shape.
+
+### Unverified (round 2)
+
+- Electron N2: no Electron run.
+- The full remote on a real phone, and the Mac app: no native or browser suites were run this round.

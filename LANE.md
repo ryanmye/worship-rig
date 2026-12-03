@@ -202,6 +202,43 @@ Ports 8437 and 8438 were free before each UI run, and no server was left running
   A real double PANIC from a phone in that window arrives about 0 ms apart, counts as one press (under 80 ms), and
   leaves the drone.
 
+## Skeptic round 2 (verdict MERGE) fixes
+
+- **R2-N2 fixed: a library edit through the phone or popover Drone.** While the drone is stopped, `droneToggle`
+  (bus, phone, popover, and the full remote's take, which sends `droneOn`) now calls `liftPanicDrone()` and stops
+  there, with no store write.
+  - Before, `lastDroneOnMode` (the sound the double PANIC stopped) could belong to a snapshot. After a step to a
+    snapshot that doesn't hold the drone, the fallback wrote that sound into the song's `drone.mode`: snapshot
+    'files', song 'synth', and the song became 'files'.
+  - Test `panic2-skeptic` R2-N2: fails on e81f489a ('files'), passes now.
+- **R2-N1 fixed:** in the S2 test, the N5 event-shape assertion now comes after the S2 checks. On 1c67239a it
+  fails first at `snap.ctl.droneStopped`.
+- **R2-N4 fixed:** `leak.test.mjs` now runs a stopped state. `ctl.droneStopped` is the song id in snap and ctl
+  frames at both tiers, it goes back to null after a phone's `droneOn`, the ctl's keys stay the same, and no frame
+  leaks anything.
+- **R2-N3, open:** the sound that comes back can be stale on the phone and in v6.
+  - The phone's v6 drone tile never learns the stopped sound. `remoteEvent` sends phones `{type:'panic'}` only, so
+    a trusted phone with a stale last source sends `droneOn` and then writes that stale sound.
+  - The v6 sidebar's listener exists only while the drone module is mounted.
+
+  Both are rare. A possible fix is to add `mode` to `ACTION_DETAIL.panic` when `drone === 'stopped'`, and to keep
+  the v6 "last source" outside the module mount.
+
+### Gates, round 2
+
+- `panic2-skeptic.test.mjs` 4/4 and `panic2.test.mjs` 5/5.
+- `node test/phase1/shell/run.mjs --only unit`: 509/509.
+- `node --test 'test/unit/remote/*.test.mjs'`: 199 pass, 5 skipped, 0 fail. This run used the main checkout's
+  `node_modules`, linked in for the run and not committed.
+- remote-full (browser): 49/49.
+- remote (browser): 29/30. The failure is "zero console errors": one `net::ERR_EMPTY_RESPONSE` on `/api/cmd` in
+  the N1 burst test ("PANIC right after a burst of taps … a 429 is retried").
+  - It failed in 2 runs, and also with e81f489a's `controller.js` swapped back in.
+  - The same suite passed 30/30 on e81f489a earlier today.
+  - So it doesn't come from this change. The suite's server side probably changed under this Mac meanwhile; not
+    investigated further.
+- Ports 8437 and 8438 were free before each run, and no server was left running.
+
 ## Not verified / open
 
 - **Not tried on the Mac app with the 2.0 core:** no native build in this light lane. The bridge engine gets the

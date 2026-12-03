@@ -120,13 +120,13 @@ test('S2: after a double PANIC the full remote shows the drone off; its ON tile 
         clock.t += 400;
         ctl.panic();
         assert.equal(ctl.menuBarState().droneOn, false, 'the Mac: off');
-        // N5: the event names the song and the sound it stopped
-        assert.deepEqual(actions.at(-1), { type: 'panic', drone: 'stopped', id: song.id, mode: 'synth' });
         const snap = await p.resync();
         assert.equal(snap.ctl.droneStopped, song.id, 'the ctl carries the stop');
         assert.equal(snap.lib.songs[song.id].drone.mode, 'synth', 'the library mirror is not edited');
         assert.equal(ctl.droneStopped(), song.id);
         assert.equal(p.c.scenes.view(p.rstore.getSong(song.id)).drone.mode, 'off', tier + ': the phone shows off');
+        // N5 (after the S2 checks, R2-N1): the event names the song and the sound it stopped
+        assert.deepEqual(actions.at(-1), { type: 'panic', drone: 'stopped', id: song.id, mode: 'synth' });
         // the phone's v6 ON tile: scenes.take(drone.mode, its sound) first (as v6/perform.js setSong)
         engine.clear();
         p.sent.length = 0;
@@ -187,6 +187,45 @@ test('S2b: any store write of the stopped song\'s drone.mode (a trusted phone\'s
       await tick();
       assert.equal(droneOnCalls(engine).length, 0, 'still stopped');
       assert.equal(ctl.droneStopped(), song.id);
+    } finally {
+      ctl.dispose();
+    }
+  });
+
+test('R2-N2: a phone / popover droneToggle while stopped lifts the stop and never writes a scene\'s sound into the song',
+  async () => {
+    const { store, engine, clock, ctl } = await setup();
+    try {
+      const song = store.currentSong();
+      // snapshot 0 holds the drone on 'files'; the song's own drone is 'synth'
+      store.set(`songs.${song.id}.drone.mode`, 'files');
+      await tick();
+      assert.ok(ctl.scenes.save(0));
+      assert.ok(ctl.scenes.go(null));
+      store.set(`songs.${song.id}.drone.mode`, 'synth');
+      await tick();
+      assert.ok(ctl.scenes.go(0));
+      assert.equal(ctl.scenes.view(store.currentSong()).drone.mode, 'files', 'the snapshot plays its own sound');
+      // double PANIC under snapshot 0 (lastDroneOnMode = 'files'), then a step to the song's own levels
+      ctl.panic();
+      clock.t += 400;
+      ctl.panic();
+      assert.ok(ctl.scenes.go(null));
+      engine.clear();
+      // a control phone's Drone tile (D34 droneOn), and the menu-bar popover's toggle
+      assert.equal(ctl.handleRemoteCommand({ v: 1, type: 'droneToggle', on: true, via: 'remote' }, 'control'), true);
+      assert.equal(store.getSong(song.id).drone.mode, 'synth', 'the song is not edited');
+      assert.deepEqual(droneOnCalls(engine).map((c) => c[1].mode), ['synth'], 'the song\'s own drone plays again');
+      assert.equal(ctl.droneStopped(), null);
+      // the same through the popover's plain toggle
+      clock.t += 5000;
+      ctl.panic();
+      clock.t += 400;
+      ctl.panic();
+      engine.clear();
+      assert.equal(ctl.handleCommand({ v: 1, type: 'droneToggle' }), true);
+      assert.equal(store.getSong(song.id).drone.mode, 'synth', 'the song is not edited');
+      assert.deepEqual(droneOnCalls(engine).map((c) => c[1].mode), ['synth']);
     } finally {
       ctl.dispose();
     }
