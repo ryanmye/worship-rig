@@ -76,19 +76,21 @@ enum RigCrashReport {
                 as? [String: Any] else { return raw }
         var out: [String] = []
         func add(_ s: String) { if out.count < maxLines { out.append(s) } }
-        let proc = body["procName"] as? String ?? header?["app_name"] as? String ?? "?"
+        let proc: String = (body["procName"] as? String) ?? (header?["app_name"] as? String) ?? "?"
         var first = "process \(proc)"
         if let pid = body["pid"] as? Int { first += " pid \(pid)" }
         if let os = header?["os_version"] as? String { first += ", \(os)" }
         if let parent = body["parentProc"] as? String { first += ", parent \(parent)" }
         add(first)
         if let e = body["exception"] as? [String: Any] {
-            add("exception " + [e["type"], e["signal"], e["subtype"], e["codes"]]
-                .compactMap { $0 as? String }.joined(separator: " "))
+            let words: [String] = ["type", "signal", "subtype", "codes"].compactMap { (k: String) -> String? in
+                e[k] as? String
+            }
+            add("exception " + words.joined(separator: " "))
         }
         if let t = body["termination"] as? [String: Any] {
-            var s = "termination " + [t["namespace"], t["indicator"]].compactMap { $0 as? String }
-                .joined(separator: " ")
+            let words: [String] = ["namespace", "indicator"].compactMap { (k: String) -> String? in t[k] as? String }
+            var s: String = "termination " + words.joined(separator: " ")
             if let by = t["byProc"] as? String { s += " by \(by)" }
             add(s)
             for r in (t["reasons"] as? [String] ?? []).prefix(4) { add("  reason: \(r)") }
@@ -102,11 +104,13 @@ enum RigCrashReport {
         }
         let images = (body["usedImages"] as? [[String: Any]] ?? []).map { $0["name"] as? String ?? "?" }
         let threads = body["threads"] as? [[String: Any]] ?? []
-        let fi = body["faultingThread"] as? Int ?? threads.firstIndex { $0["triggered"] as? Bool == true }
+        var fi: Int? = body["faultingThread"] as? Int
+        if fi == nil { fi = threads.firstIndex { (th: [String: Any]) -> Bool in th["triggered"] as? Bool == true } }
         if let fi, fi >= 0, fi < threads.count {
             let th = threads[fi]
             var s = "crashing thread \(fi)"
-            if let q = th["queue"] as? String ?? th["name"] as? String { s += " (\(q))" }
+            let label: String? = (th["queue"] as? String) ?? (th["name"] as? String)
+            if let label { s += " (\(label))" }
             add(s + ":")
             for (i, f) in (th["frames"] as? [[String: Any]] ?? []).enumerated() {
                 let ii = f["imageIndex"] as? Int ?? -1

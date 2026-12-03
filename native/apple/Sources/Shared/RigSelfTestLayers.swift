@@ -40,21 +40,36 @@ final class RigSelfTestLayers {
 
     /// Phase 1 (12 views, 6 at a time), then phase 2 if `harden` alone kills it; `done` with one line per variant.
     func run(_ done: @escaping ([String]) -> Void) {
-        plugins.ruleList(for: Self.probeId) { [self] rules in
-            let all = Set(Self.layers)
-            var v = [Variant(name: "all", on: all), Variant(name: "none", on: [])]
-            for l in Self.layers { v.append(Variant(name: "all-\(l)", on: all.subtracting([l]))) }
-            for l in Self.layers { v.append(Variant(name: "only-\(l)", on: [l])) }
-            batches(v, rules) { [self] in
-                guard results["only-harden"]?.hasPrefix("died") == true else { return done(lines()) }
-                let each = RigPluginSandbox.setters + RigPluginSandbox.featuresOff.sorted()
-                let singles = each.map { Variant(name: "switch \($0)", on: ["harden"], only: [$0]) }
-                batches(singles, rules) { [self] in done(lines()) }
-            }
+        // named steps, not nested multi-statement closures: Xcode 16.4 (the macos-15 runner) gives up on long ones
+        plugins.ruleList(for: Self.probeId) { [weak self] (rules: WKContentRuleList?) in
+            self?.phase1(rules, done)
         }
     }
 
-    private func lines() -> [String] { results.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" } }
+    private func phase1(_ rules: WKContentRuleList?, _ done: @escaping ([String]) -> Void) {
+        let all: Set<String> = Set(Self.layers)
+        var v: [Variant] = [Variant(name: "all", on: all), Variant(name: "none", on: [])]
+        for l in Self.layers {
+            v.append(Variant(name: "all-" + l, on: all.subtracting([l])))
+            v.append(Variant(name: "only-" + l, on: [l]))
+        }
+        batches(v, rules) { [weak self] in self?.phase2(rules, done) }
+    }
+
+    /// Each switch on its own, only when the switches alone kill the page.
+    private func phase2(_ rules: WKContentRuleList?, _ done: @escaping ([String]) -> Void) {
+        guard results["only-harden"]?.hasPrefix("died") == true else { return done(lines()) }
+        let each: [String] = RigPluginSandbox.setters + RigPluginSandbox.featuresOff.sorted()
+        var singles: [Variant] = []
+        for k in each { singles.append(Variant(name: "switch " + k, on: ["harden"], only: [k])) }
+        batches(singles, rules) { [weak self] in done(self?.lines() ?? []) }
+    }
+
+    private func lines() -> [String] {
+        var out: [String] = []
+        for k in results.keys.sorted() { out.append(k + ": " + (results[k] ?? "")) }
+        return out
+    }
 
     private func batches(_ list: [Variant], _ rules: WKContentRuleList?, _ done: @escaping () -> Void) {
         guard !list.isEmpty else { return done() }
@@ -112,11 +127,11 @@ final class RigSelfTestLayers {
         let t = Date()
         var settled = false
         let probe = Probe()
-        let finish = { [weak self] (verdict: String) in
+        let finish: (String) -> Void = { [weak self] (verdict: String) in
             guard let self, !settled else { return }
             settled = true
-            let s = (Date().timeIntervalSince(t) * 100).rounded() / 100
-            var r = "\(verdict) \(s) s\(note)"
+            let s: Double = (Date().timeIntervalSince(t) * 100).rounded() / 100
+            var r: String = "\(verdict) \(s) s\(note)"
             if v.on.contains("world") {
                 let up: String = handler.up ?? "none"
                 r += "; up \(up), msg \(handler.msgs)"
@@ -131,15 +146,15 @@ final class RigSelfTestLayers {
             }
             done()
         }
-        probe.ended = { reason in finish("died (\(RigPluginExit.reasonName(reason)))") }
-        probe.finished = {
+        probe.ended = { (reason: Int?) in finish("died (" + RigPluginExit.reasonName(reason) + ")") }
+        probe.finished = { () in
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
                 let pid = RigPluginSandbox.pid(of: wv)
                 let alive: Bool = pid > 0 && Darwin.kill(pid, 0) == 0
                 finish(alive ? "alive" : "loaded, then its process was gone")
             }
         }
-        probe.failed = { why in finish("load failed: \(why)") }
+        probe.failed = { (why: String) in finish("load failed: " + why) }
         wv.navigationDelegate = probe
         views[v.name] = (wv, probe, scheme, handler)
         wv.load(URLRequest(url: RigPluginRunner.pageURL(Self.probeId)))
