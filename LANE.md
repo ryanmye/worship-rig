@@ -498,18 +498,18 @@ So the free first request didn't loosen S3.
 With a direct page-world handler (no channel.js), a flood backed the app's main thread up for more than 4 s. Through
 the channel, the shim measured 57416 messages with a main-thread gap of 7 ms.
 
-Gate run (cd446268):
-- 333138 messages were dropped in the plugin's process.
+Gate run (19d229ec):
+- 330187 messages were dropped in the plugin's process.
 - 306 frames crossed (cap 362).
 - The plugin was suspended after 1.21 s.
-- The main thread's largest gap was 44 ms (6 ms before).
+- The main thread's largest gap was 31 ms (6 ms before).
 - The null output stayed on.
 
 ### Mutation runs (Swift unit tests; each mutant must fail them)
 
 The runner (a scratch script, not committed) copies the pure Swift files and applies one source edit per mutant. It
-then builds the unit tests with swiftc and runs them. All 42 mutants were killed on the final code. The number is how
-many of the 618 checks failed (a mutant that changes how many checks run shows its own total).
+then builds the unit tests with swiftc and runs them. All 47 mutants were killed on the final code. The number is how
+many of the 633 checks failed (a mutant that changes how many checks run shows its own total).
 
 | Mutant | Failed |
 |---|---|
@@ -549,29 +549,34 @@ many of the 618 checks failed (a mutant that changes how many checks run shows i
 | N1 skeleton | 2 |
 | N3 up features | 3 |
 | S4 up sp | 1 |
-| S3 cap | 9 |
-| S3 queue cap | 3 |
+| S3 cap | 10 |
+| S3 queue cap | 4 |
 | S3 abort ignored | 5 |
 | S3 abort not checked before read | 5 |
 | S3 waiting abort read anyway | 1 |
+| S7 wait cap 32 | 1 |
+| S7 every request a token | 2 |
+| S7 repeats free | 1 |
+| R2-N1 nothing refused while stopping | 3 |
+| R2-N5 host calls while stopping | 1 |
 | S3 marks unbounded | 3 |
 
 The fixes in WebKit-facing code, which the unit build doesn't compile, have their failing-first evidence in the
 self-test runs above: the preconnect switch, the timer pile-up, S3's reads off the main thread, S4's switch, S5, S6,
-N4, and the stop races.
+N4, the stop races, S7's wiring (plugins-graph) and R2-N2.
 
 ## Gates
 
 | Gate | Result |
 |---|---|
-| `bash tools/mac/check.sh --rev lane-pl2 --stage apple-mac,selftest --jobs 3` | at cd446268: apple-mac PASS; selftest PASS (66 checks, every required one passed, about 59 s); not required and not passing: window-visible, window-timers (headless, as on the base) |
-| Swift unit (`bash tools/plugins/swift-unit.sh`) | ok 618 |
+| `bash tools/mac/check.sh --rev lane-pl2 --stage apple-mac,selftest --jobs 3` | at 19d229ec: apple-mac PASS; selftest PASS (67 checks, every required one passed, about 60 s); not required and not passing: window-visible, window-timers (headless, as on the base) |
+| Swift unit (`bash tools/plugins/swift-unit.sh`) | ok 633 |
 | node (`node --test test/unit/plugins/*.test.mjs`) | 40 pass, 0 fail |
 | `SETTINGS_MODES=mac node test/phase2/settings/run.mjs` | 27/27 passed at ba5cd4a (the base's known failures, the Bluetooth hint and TOUCH3 [v6], did not show). The review round touched neither main.js nor the settings surface, so it was not re-run |
 | `git status --porcelain native/golden native/core/tests/fixtures test/fixtures` | empty |
 | core C++ | unchanged, so no ctest |
 
-The one compiler warning is in `RigApp.swift:423`, which this lane does not touch. The gate rows are from cd446268, the
+The one compiler warning is in `RigApp.swift:423`, which this lane does not touch. The gate rows are from 19d229ec, the
 last code commit; the commit after it changes only this file.
 
 ## Seams
@@ -651,7 +656,7 @@ last code commit; the commit after it changes only this file.
     - The listener only proves loopback reachability. A request to a real host goes through the same rule list, but
       that is not measured.
     - `refused sent` probes (beacon, CSS, preconnect, iframe) rely on the listener for their verdict.
-12. **Self-test budget.** The whole self-test takes about 60 s of the 90 s budget; the plugin rows take about 22 s.
+12. **Self-test budget.** The whole self-test takes about 60 s of the 90 s budget; the plugin rows take about 23 s.
 13. **Flood thresholds** (main-thread gap < 250 ms, frame cap = rate × time + burst + slack) were picked from
     measurements on this Mac mini. They are not derived from a spec.
 14. **Review N7 is not done: install still runs on the main thread.** Up to 64 MiB is copied and hashed there. It is
