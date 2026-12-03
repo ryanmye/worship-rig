@@ -170,6 +170,9 @@ The full remote stays off by default; none of these is reachable with it off.
       N5 the cap error says "more than 2000" even when the next folder isn't a pack, and the native launch scan only
       logs it (shown after Rescan). N6 each remote snapshot carries the instrument list (~355 KB at 900, ~790 KB at
       2000, of snapshotMax 4 MB): add to the S-A sizing. **S**
+- [ ] **HALFMEM N8 (halfmem-skeptic round 2):** `refreshPinJobs` doesn't re-key `lowResSavedPins_`, so a `maxSec`
+      change by a rescan while low-resource mode is on leaves the old key pinned after release (until the next
+      "replace" preload). Apply the same old→new key map; also run the pin-budget check on the re-key's `pinAdd`. **S, core**
 - [ ] **Snapshot size, S-A:** `snapshotMax` (4 MB UTF-8) against library caps in UTF-16 characters: a library with
       more than ~1.3 M CJK characters (charts and chart history together) can't be mirrored, and the phones then
       never load, silently. Unlikely (~270–400 all-Chinese charts with a full history budget), not impossible.

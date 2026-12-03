@@ -182,3 +182,75 @@ pinned samples come back as float32 and stay that way. The fix is small.
   decode inline. The reasoning above (pre-publication seal, mutex handoff, unchanged reader) is the evidence.
 - No real Sunday Keys pack or 120 s Tonic drone was played (same as the lane).
 - I didn't run llvm@20 `-Werror`, ASan, or `check.sh` (the lane's gates).
+
+## Round 2
+
+This round reviews c1cab998 (the skeptic fixes) and 31c9633b (gate notes), still on ab376e60.
+
+### Verdict: MERGE
+
+S1 is fixed, and I found no new S findings. N2 and N3 are done as asked, and N4-N7 are addressed in the comments and
+docs. There is one new nit (N8) on the `maxSec` part of the fix, which goes beyond the storage fix; it doesn't gate
+the merge.
+
+### S1: `refreshPinJobs` (`native/core/src/samples/cache_service.cpp:195`, `:204-228`)
+
+- **The fix.** `reloadManifests` now calls `refreshPinJobs()` after the `declareSource` loop. Each pinned job whose url
+  belongs to a reloaded user entry takes that entry's `DecodeOpts`.
+  - A legacy-cap job keeps `maxSec = 0` and its key, as `sampleJobs` does for an instrument that isn't playing.
+  - A long-cap job gets the new `keyOf`. Its pin moves only if the old key was pinned (`unpin` then `pinAdd`).
+- **No race.** Everything it touches (`pinJobs_`, `pinned_`, `registry_`) is control-thread state. It runs inside
+  `reloadManifests` on the control thread, and the audio graph and the workers never see it.
+  - A rewarm in flight resumes at `rewarmFrom(i + 1)` over entries that were changed in place (same count, same
+    order).
+  - A decode already in flight when the rescan lands still carries the old opts. The buffer then serves under its
+    key, as round 1 said for a buffer in use (N1). That's acceptable.
+- **No eviction of a playing buffer, no double count, no leak.** I checked this with a proof test (uncommitted, since
+  removed; a Release build at -j4): `maxSec` 20 → 25 while a voice holds the `#max=20` buffer (`acquire`).
+  - After the reload the old buffer stays (it's referenced). The pin is on `#max=25` only.
+  - The commit's rewarm decodes `#max=25` next to it. `bytes() == b20 + b25`, and `pinnedBytes() == b25`.
+  - After `release` and `trimUnpinned`, the `#max=20` buffer is gone and `bytes() == b25`.
+  - `unpin` / `pinAdd` only call `evict()`, which never touches an entry with `refs > 0`. The rescan's `invalidate`
+    has already dropped every unreferenced buffer of the rescanned urls, so the move can't push anything
+    unreferenced out either.
+- **Tests.**
+  - The lane's own S1 proof now passes (int16, `bytesPerSampleOf == 2`).
+  - The `maxSec` case passes: re-keyed pin, 25 s buffer.
+  - Suites `samples_service` (with my extra test), `samples_cache`, `drone_files` and `sources` all pass, apart from
+    my N8 check below.
+
+### N2 / N3
+
+- **N2.** `cfg.forceF32 = sample_storage == RIG_SAMPLES_F32` (`cache_service.cpp:77`), and `storageFor` honours it.
+  `bytesPerSampleOf` goes through `storageFor`, so the estimates follow too. It's documented in `rig_engine.h`.
+  - The new tests cover the BufferCache level and all three `sample_storage` values through the service.
+  - The default (`forceF32` false) is unchanged.
+- **N3.** `decodePadFile` swaps each `r.pcm.ch[c]` away right after resampling it, so peak memory is now about the
+  resampled float32 plus the int16 copy. Audio is unchanged.
+
+### New nit
+
+- **N8 (follow-up, maxSec only): the low-resource saved pins aren't re-keyed.**
+  - `refreshPinJobs` moves the live pin set, but not `lowResSavedPins_`.
+  - Proof sequence: `setLowResource(true)`, then a rescan with `maxSec` 25 → 28, then `setLowResource(false)`.
+  - Result: `pins = {k_C4.wav#max=25, k_C4.wav#max=28}`. The stale `#max=25` pin comes back.
+  - Effect: if a voice still held that buffer at the rescan, it stays pinned (resident) after release, until the next
+    "replace" preload.
+  - Scope: it needs low-resource mode plus a rescan that changes `maxSec`. It can't happen for a `storage`-only change,
+    since the key doesn't change. The base never re-keyed any pin, so this is strictly narrower than before.
+  - Fix: apply the same old → new key map to `lowResSavedPins_` in `refreshPinJobs`.
+- `pinAdd` in the re-key skips `withinPinBudget`. A larger new `maxSec` can therefore exceed the pin budget slightly
+  until the next preload. The hard cap still holds. This is cosmetic.
+
+### Checked again
+
+- `git status --porcelain native/golden native/core/tests/fixtures test/fixtures` is empty.
+- `app/js/engine` has no diff.
+- Disk was 51 GB free before and after; the build dir is deleted.
+
+### Not re-run by me
+
+- I took the lane's gates for the goldens, Apple clang ctest, llvm@20, ASan and `check.sh`.
+- Round 2 touches no default render path: `refreshPinJobs` runs only after a reload, `forceF32` is false by default,
+  and N3 changes memory only.
+- There's no new threading, so I didn't build TSan again.
