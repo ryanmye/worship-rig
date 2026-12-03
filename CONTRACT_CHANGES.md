@@ -15511,20 +15511,25 @@ Ryan (2026-12-02): "option to selectively delete sounds". No op, reply, event, `
     and list, pack mates and search, the confirm step's song names and Esc, Move to Trash then Rescan with ids only
     and songs unchanged, a refusal), plus Chrome has no button. New self-test step `samples-delete` (MAC_CHECK.md).
 
-## PL4: Settings › Plugins (app/js/native-plugin/rig-plugins.js, views/settings-plugins.js, shared/plugin-sheet.js, shared/plugin-text.js; RigPlugins.swift, RigPluginStore.swift, RigPluginGrants.swift, RigPluginRunner.swift, RigPluginPolicy.swift, RigHost.swift)
+## PL4: Settings › Plugins (app/js/plugin-host/rig-plugins.js, views/settings-plugins.js, shared/plugin-sheet.js, shared/plugin-text.js; RigPlugins.swift, RigPluginStore.swift, RigPluginGrants.swift, RigPluginRunner.swift, RigPluginPolicy.swift, RigHost.swift)
 
 Lane PL4 (PLUGINS-PROPOSAL §5, §4.3; D58 / D60 / D61, cut C). Everything is behind the plugin developer switch. No op,
 event, store field, schema or remote-ops change; `app/js/engine` untouched. Details and evidence: the lane's LANE.md.
 
 - **New page interface, `window.rig.plugins`** (Mac app, developer switch on only): `list`, `install`, `reload`,
-  `approve(id, version)`, `setEnabled`, `start`, `stop`, `remove`, `settings`, `saveSettings(id, values, secrets)`,
-  `logs`, `onChange(cb)`. It is NOT a native-shell file: RigHost injects it (after the shell script) only when it
-  attaches RigPlugins, so with the switch off the page has no plugin code at all. `__rigShell.pluginChanged()` is
-  Swift's coalesced (≤ 1 per 0.3 s) "redraw the list".
-- **New rigShell methods** (RigPlugins): `pluginApprove {id, version}` (records the manifest's permissions as approved
-  and enables; refuses another installed version), `pluginReload {id}` (installs again from the recorded folder),
+  `approve(id, version, permissions)`, `setEnabled`, `start`, `stop`, `remove`, `settings`,
+  `saveSettings(id, values, secrets, unset)`, `logs`, `onChange(cb)`, `watch(on)`. It is NOT a native-shell file
+  (nor beside the plugin side's channel.js / page.js: it lives in `app/js/plugin-host/`): RigHost injects it (after the
+  shell script) only when it attaches RigPlugins, so with the switch off the page has no plugin code at all.
+  `__rigShell.pluginChanged()` is Swift's coalesced (≤ 1 per 0.3 s) "redraw the list", sent only while the page
+  watches (Settings › Plugins on show: review N9).
+- **New rigShell methods** (RigPlugins): `pluginApprove {id, version, permissions}` (records the manifest's permissions
+  as approved and enables; refuses another installed version, and permissions other than the ones the sheet showed:
+  review N1), `pluginReload {id}` (installs again from the recorded folder; refuses a folder that now holds another
+  plugin: N4), `pluginWatch {on}` (N9),
   `pluginSettings {id}` (`{fields, values, secrets: {key: isSet}, version}`: a secret's value never reaches the
-  page), `pluginSetSettings {id, values, secrets}` (checked field by field, RigPluginForm.merge; a running plugin gets
+  page), `pluginSetSettings {id, values, secrets, unset}` (checked field by field, RigPluginForm.merge; `unset`
+  drops plain fields left empty: N7; a running plugin gets
   `settings.changed`), `pluginLogs {id}` (the last 200 lines, cleaned and redacted). `pluginSetEnabled {on: true}`
   now answers `{ok: false, error: 'needs approval'}` unless the user approved everything the manifest asks for
   (RigPluginGrants.covers). `pluginList` entries gain `approved`, `canReload`, `crashStopped`, `missing`, `status`,
@@ -15532,5 +15537,11 @@ event, store field, schema or remote-ops change; `app/js/engine` untouched. Deta
 - **Host behaviour:** install copies and hashes on a serial install queue (`RigPluginStore.stageAsync`), then commits
   on the main thread (PL2 review N7); after Remove, storage answers `stopped` and keeps nothing until the next install
   (R2-N4); a plugin with an empty `required` setting is not started (api.md §5.2: "fill in its settings first").
-- **UserDefaults `rigPlugins.<id>`** gains `approved` (JSON text) and `source` (the folder path). Both go with Remove.
+- **After pl4-skeptic:** `start` (so launch too) answers `needs approval` unless approved (S2), and RigPlugins' init
+  disables entries enabled without approval (an Enable from the PL2 build). A session redacts every secret value it
+  and its runner's earlier sessions held, and a save re-masks the runner's kept lines (S1). `read` entries compare by
+  position (N3, PL3's index binding: a changed or moved entry asks again). An install asking for no more shrinks
+  `approved` to its request (N2); one of another kind forgets the approval (N5).
+- **UserDefaults `rigPlugins.<id>`** gains `approved` (JSON text), `approvedKind` and `source` (the folder path). All
+  go with Remove.
 - `cleanPluginText` / `cleanPluginName` moved from plugin-actions.js to `shared/plugin-text.js` (re-exported there).

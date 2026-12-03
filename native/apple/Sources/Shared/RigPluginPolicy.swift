@@ -637,7 +637,12 @@ final class RigPluginSession {
     /// What the user stored (PL4), with the version it was stored under; nil: never stored (the defaults).
     let stored: RigPluginSettingsRecord?
     /// The values for `welcome` / `settings.get`: set at hello (after a migration, if one runs).
-    private(set) var settings: [String: Any]
+    private(set) var settings: [String: Any] {
+        didSet { holdSecrets() }
+    }
+    /// Every secret value this session has held, and those its runner's earlier sessions held (`pastSecrets`): a
+    /// secret the user replaces or clears stays redacted, since the plugin may still hold it (PL4 review S1).
+    private(set) var heldSecrets: [String] = []
     /// Grants for `welcome` (PL3: the picked handles).
     let grants: [String: Any]
     /// Lane PLCI: this WebKit ends a plugin page's process when it touches speechSynthesis (RigSpeechGate.gated), so
@@ -681,7 +686,8 @@ final class RigPluginSession {
     private(set) var lastStatus: (state: String, text: String)?
 
     init(manifest: RigPluginManifest, limits: RigPluginLimits, rigVersion: String, extraMethods: Set<String> = [],
-         stored: RigPluginSettingsRecord? = nil, grants: [String: Any] = [:], speechGated: Bool = false) {
+         stored: RigPluginSettingsRecord? = nil, grants: [String: Any] = [:], speechGated: Bool = false,
+         pastSecrets: [String] = []) {
         self.manifest = manifest
         self.speechGated = speechGated
         self.limits = limits
@@ -700,6 +706,8 @@ final class RigPluginSession {
         badWindow = RigEventWindow(window: limits.misbehaviourWindow)
         deniedWindow = RigEventWindow(window: limits.misbehaviourWindow)
         limitedWindow = RigEventWindow(window: limits.misbehaviourWindow)
+        heldSecrets = pastSecrets
+        holdSecrets() // didSet doesn't run in init
     }
 
     private func bump(_ k: String, _ n: Int = 1) { stats[k, default: 0] += n }
@@ -1036,12 +1044,19 @@ final class RigPluginSession {
 
     // MARK: helpers
 
-    /// The values of this plugin's `secret` settings (never logged or shown: N6).
-    var secretValues: [String] {
-        manifest.settings.compactMap { f in
-            guard f["type"] as? String == "secret", let k = f["key"] as? String else { return nil }
-            return settings[k] as? String
+    /// The values of this plugin's `secret` settings now, and every one it held before (never logged or shown: N6;
+    /// PL4 review S1), longest first (so a secret that holds another is masked whole).
+    var secretValues: [String] { heldSecrets }
+
+    private func holdSecrets() {
+        var changed = false
+        for f in manifest.settings where f["type"] as? String == "secret" {
+            guard let k = f["key"] as? String, let v = settings[k] as? String, !v.isEmpty,
+                  !heldSecrets.contains(v) else { continue }
+            heldSecrets.append(v)
+            changed = true
         }
+        if changed { heldSecrets.sort { $0.count > $1.count } }
     }
 
     private func redacted(_ s: String) -> String { RigPluginText.redact(s, secretValues) }

@@ -131,7 +131,7 @@ export const SETTINGS_CATEGORIES = Object.freeze([
   Object.freeze({ id: 'look', label: 'Look' }),
   Object.freeze({ id: 'library', label: 'Library & Backup' }),
   Object.freeze({ id: 'mac', label: 'Mac', mac: true }),
-  // lane PL4: only with the developer switch on (window.rig.plugins exists only then: native-plugin/rig-plugins.js)
+  // lane PL4: only with the developer switch on (window.rig.plugins exists only then: plugin-host/rig-plugins.js)
   Object.freeze({ id: 'plugins', label: 'Plugins', plugins: true }),
   Object.freeze({ id: 'about', label: 'About' }),
 ]);
@@ -2160,6 +2160,7 @@ export function mountSettings(el, ctx) {
     if (focus) tabs.get(cat).focus();
     v6?.shown?.(cat, { remember, focus });
     if (cat === 'plugins') showPlugins();
+    else if (pluginsView) pluginsView.hidden(); // no change pushes while another category shows (PL4 review N9)
     return cat;
   }
   // lane PL4: the Plugins category's module loads the first time the category is shown (never with the switch off)
@@ -2170,6 +2171,7 @@ export function mountSettings(el, ctx) {
       if (destroyed) return;
       pluginsView = m.mountPlugins({ plugins: rig.plugins, h, btn, host: dialog, toast });
       place('plugins', pluginsView.el);
+      if (current !== 'plugins' || !isOpen) pluginsView.hidden(); // left (or closed) while the module loaded
       cleanups.push(() => pluginsView.destroy());
     }, (err) => {
       pluginsLoading = null;
@@ -2312,7 +2314,10 @@ export function mountSettings(el, ctx) {
     stopPedalTest();
     pedalIdle();
     if (gbImport) gbImport.close();
-    if (pluginsView) pluginsView.close();
+    if (pluginsView) {
+      pluginsView.close();
+      pluginsView.hidden();
+    }
     if (hotkeys) hotkeys.cancel();
     keyboards.stop();
     if (learningId) {

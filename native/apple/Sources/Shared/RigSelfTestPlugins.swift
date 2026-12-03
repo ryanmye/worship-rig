@@ -63,9 +63,12 @@
 //                     WebContent crash report in ~/Library/Logs/DiagnosticReports, so a CI log says why
 //   plugins-ui        (lane PL4) Settings › Plugins' host side through the main page's window.rig.plugins: a 48 MiB
 //                     install copied off the main thread (N7: the main thread's largest gap); disabled until the
-//                     sheet's approval (and only for the version it showed); a required secret blocks Run; the form's
-//                     view, the logs and UserDefaults never hold the secret; settings.changed reaches the plugin; the
-//                     page is told of changes; Remove keeps content elsewhere and fences storage (R2-N4)
+//                     sheet's approval (and only for the version and permissions it showed); enabled without one,
+//                     it doesn't start, and a new host disables it (review S2); Reload of a folder holding another
+//                     plugin is refused (N4); a required secret blocks Run; the form's view, the logs and
+//                     UserDefaults never hold the secret, nor a replaced one the plugin still logs (S1);
+//                     settings.changed reaches the plugin; the page is told of changes while it watches; Remove keeps
+//                     content elsewhere and fences storage (R2-N4)
 // The `plugins` section of the JSON has each row's milliseconds and the probe verdicts.
 #if os(macOS)
 import Foundation
@@ -318,6 +321,13 @@ final class RigSelfTestPlugins {
         return out
     }
 
+    /// The permission sheet's Allow (lane PL4): what the installed version asks for is approved, and it is enabled.
+    /// The host starts nothing without that (PL4 review S2), so the rows enable their plugins this way.
+    private func allow(_ p: RigPlugins, _ id: String) {
+        guard case .success(let x) = p.store.load(id, rigVersion: p.rigVersion) else { return }
+        p.store.approve(id, x.manifest.permissions, kind: x.manifest.kind.rawValue)
+    }
+
     /// Enough of the budget left for a row that may take `need` seconds; else the row fails as not run.
     private func time(_ row: String, _ need: TimeInterval, _ go: () -> Void, _ next: @escaping () -> Void) {
         if left < need {
@@ -544,7 +554,7 @@ final class RigSelfTestPlugins {
             guard let p = RigPlugins.make(decision: d, root: safeRoot, persist: false) else { continue }
             p.inspectable = false
             _ = try? p.store.install(from: crashSrc, rigVersion: p.rigVersion)
-            p.store.setEnabled(Self.crashId, true)
+            allow(p, Self.crashId)
             p.launch()
             if isSafe {
                 safeStarted = p.runners.count
@@ -667,7 +677,7 @@ final class RigSelfTestPlugins {
             if ids != Set(Self.ids) { bad.append("pluginList: \(ids.sorted()) \(err ?? "")") }
             if list.contains(where: { $0["enabled"] as? Bool != false }) { bad.append("a plugin installed enabled") }
             if let pr = d?["problems"] as? [String: Any], !pr.isEmpty { bad.append("problems: \(pr)") }
-            for id in Self.ids where id != Self.otherId { p.setEnabled(id, true) }
+            for id in Self.ids where id != Self.otherId { allow(p, id) }
             section["installMs"] = ms(since: t)
             check("plugins-install", bad.isEmpty, ms: ms(since: t), bad.isEmpty
                 ? "\(installed.count) installed disabled and listed; refused: \(refusedText.joined(separator: ", "))"
@@ -1169,7 +1179,7 @@ extension RigSelfTestPlugins {
             bad.append("S6: it ran: \(p.runner(Self.bridgeId)?.state.rawValue ?? "-")")
             p.stop(Self.bridgeId, reason: RigPluginStopReason.user)
         }
-        p.setEnabled(Self.bridgeId, true)
+        allow(p, Self.bridgeId)
         let session0 = p.runner(Self.bridgeId)?.runSession ?? 0
         p.install(from: src.appendingPathComponent("bridge2")) { [self] r in
             switch r {
@@ -1182,7 +1192,7 @@ extension RigSelfTestPlugins {
             if p.start(Self.bridgeId, user: true) != "not enabled" {
                 bad.append("S1: the upgrade started before it was enabled")
             }
-            p.setEnabled(Self.bridgeId, true) // the permission sheet (PL4)
+            allow(p, Self.bridgeId) // the permission sheet (PL4): 1.0.1 asks for more
             let readSong = "const s = window.__rig.store.currentSong();"
                 + "return JSON.stringify({ hearIn: s.hearIn, oct: s.transposeOctave ?? 0 });"
             page(readSong) { [self] before, _ in
@@ -1256,7 +1266,7 @@ extension RigSelfTestPlugins {
         guard let p = plugins else { return done(bad0) }
         let id = Self.silentId
         let wasOn = p.store.isEnabled(id)
-        p.store.setEnabled(id, true)
+        allow(p, id)
         var bad = bad0
         let finish = { [self] in
             p.store.setEnabled(id, wasOn)
@@ -1364,17 +1374,23 @@ extension RigSelfTestPlugins {
         time("plugins-ui", 8, { uiRun(next) }, next)
     }
 
-    static let uiId = "org.selftest.ui", bigId = "org.selftest.big"
+    static let uiId = "org.selftest.ui", bigId = "org.selftest.big", uiPreset = "RIG-UI-PRESET-TOKEN"
     static let uiBody = #"""
         const base = window.__rigPlugin.receive;
         window.__rigPlugin.receive = (text) => {
           const m = JSON.parse(text);
           if (m.t === 'event' && m.name === 'settings.changed') {
-            log('changed n=' + m.data.n + ' token=' + m.data.token);
+            // PL4 review S1: the old token is still in the plugin's memory, and it logs it
+            log('changed n=' + m.data.n + ' token=' + m.data.token + ' old=' + first);
           }
           base(text);
         };
-        onWelcome = (m) => log('welcomed n=' + m.settings.n + ' token=' + m.settings.token);
+        let first = '';
+        onWelcome = (m) => {
+          first = m.settings.token;
+          log('welcomed n=' + m.settings.n + ' token=' + m.settings.token);
+          log('pre=RIG-UI-PRESET-TOKEN'); // not a secret yet: the page makes it the token next (S1, the log ring)
+        };
         hello();
 
         """#
@@ -1388,7 +1404,7 @@ extension RigSelfTestPlugins {
     private func uiRun(_ next: @escaping () -> Void) {
         let t = Date()
         guard let p = plugins, let api = RigPlugins.pageAPIScript() else {
-            check("plugins-ui", false, "no host or no app/js/native-plugin/rig-plugins.js")
+            check("plugins-ui", false, "no host or no app/js/plugin-host/rig-plugins.js")
             return next()
         }
         var bad: [String] = []
@@ -1430,10 +1446,26 @@ extension RigSelfTestPlugins {
             section["uiInstall"] = ["mib": 48, "ms": took, "mainGapMs": (gap * 10000).rounded() / 10]
             p.install(from: uiSrc) { [self] r in
                 if case .failure(let e) = r { bad.append("the UI plugin's install: \(e.message)") }
-                p.pageListens = true // count the page's change pushes (RigHost sets it when it injects the API)
-                host.webView.evaluateJavaScript(api) { [self] _, err in
-                    if let err { bad.append("rig-plugins.js: \(err.localizedDescription)") }
-                    uiPage(p, t, secretValue, content, bad, next)
+                // PL4 review S2: enabled without approval (the PL2 build's Enable): no start, and a new host's
+                // start disables it
+                p.store.setEnabled(Self.uiId, true)
+                let why = p.start(Self.uiId, user: true)
+                if why != "needs approval" { bad.append("S2: enabled, never approved, start: \(why ?? "started")") }
+                withExtendedLifetime(RigPlugins(store: p.store, autoStart: false)) {
+                    if p.store.isEnabled(Self.uiId) { bad.append("S2: still enabled after a host's start") }
+                }
+                // PL4 review N4: Reload from a folder that holds another plugin now is refused
+                p.install(from: bigSrc, expect: Self.uiId) { [self] r in
+                    switch r {
+                    case .failure(let e) where e.code == "other-plugin": break
+                    case .failure(let e): bad.append("N4: refused, but as \(e.code): \(e.message)")
+                    case .success(let x): bad.append("N4: a reload of another plugin's folder installed \(x.id)")
+                    }
+                    p.pageListens = true // count the page's change pushes (RigHost sets it when it injects the API)
+                    host.webView.evaluateJavaScript(api) { [self] _, err in
+                        if let err { bad.append("rig-plugins.js: \(err.localizedDescription)") }
+                        uiPage(p, t, secretValue, content, bad, next)
+                    }
                 }
             }
         }
@@ -1451,11 +1483,17 @@ extension RigSelfTestPlugins {
         const find = async () => ((await P.list()).plugins || []).find((x) => x.id === id) || null;
         const wait = (ms) => new Promise((r) => setTimeout(r, ms));
         const o = {};
+        // PL4 review N9: nothing is pushed while Settings › Plugins isn't on show
+        await P.setEnabled(id, false);
+        await wait(700);
+        o.unwatched = changes;
+        await P.watch(true); // Settings › Plugins on show
         o.list1 = await find();
         o.enableEarly = await P.setEnabled(id, true);
         o.startEarly = await P.start(id);
-        o.approveWrong = await P.approve(id, '9.9.9');
-        o.approve = await P.approve(id, '1.0.0');
+        o.approveWrong = await P.approve(id, '9.9.9', o.list1.permissions);
+        o.approveOther = await P.approve(id, '1.0.0', { notify: true, actions: ['panic'] });
+        o.approve = await P.approve(id, '1.0.0', o.list1.permissions);
         o.list2 = await find();
         o.startMissing = await P.start(id);
         o.saveBad = await P.saveSettings(id, { n: 11 }, {});
@@ -1463,7 +1501,7 @@ extension RigSelfTestPlugins {
         o.view = JSON.stringify(await P.settings(id));
         o.start = await P.start(id);
         for (let i = 0; i < 100 && (await find())?.state !== 'running'; i++) await wait(30);
-        o.save2 = await P.saveSettings(id, { n: 5 }, {});
+        o.save2 = await P.saveSettings(id, { n: 5 }, { token: secret2 });
         for (let i = 0; i < 50; i++) {
           o.logs = await P.logs(id);
           if ((o.logs.lines || []).some((l) => /^changed/.test(l.text))) break;
@@ -1474,8 +1512,9 @@ extension RigSelfTestPlugins {
         await wait(400);
         o.changes = changes;
         off();
+        await P.watch(false);
         return JSON.stringify(o);
-        """, ["secret": secretValue]) { [self] d, err in
+        """, ["secret": secretValue, "secret2": Self.uiPreset]) { [self] d, err in
             guard let d, d["noApi"] == nil else {
                 bad.append("window.rig.plugins: \(d.map { "\($0)" } ?? err ?? "?")")
                 return uiDone(p, t, content, bad, next)
@@ -1492,6 +1531,9 @@ extension RigSelfTestPlugins {
             }
             if obj("startEarly")["ok"] as? Bool != false { bad.append("started before the sheet") }
             if obj("approveWrong")["ok"] as? Bool != false { bad.append("approved another version") }
+            if obj("approveOther")["ok"] as? Bool != false {
+                bad.append("N1: approved permissions the sheet didn't show")
+            }
             if obj("approve")["ok"] as? Bool != true || obj("list2")["enabled"] as? Bool != true {
                 bad.append("approve: \(obj("approve")), enabled \(obj("list2")["enabled"] ?? "?")")
             }
@@ -1511,16 +1553,27 @@ extension RigSelfTestPlugins {
             if !lines.contains(where: { $0.hasPrefix("welcomed n=2 token=•••") }) {
                 bad.append("welcome log: \(lines.first ?? "none")")
             }
-            if !lines.contains(where: { $0.hasPrefix("changed n=5") }) {
-                bad.append("settings.changed never reached the plugin: \(lines)")
+            if !lines.contains(where: { $0.hasPrefix("changed n=5 token=••• old=•••") }) {
+                bad.append("settings.changed never reached the plugin, or a token showed: \(lines.suffix(3))")
             }
-            if lines.contains(where: { $0.contains(secretValue) }) { bad.append("a log line holds the secret") }
+            // PL4 review S1: the replaced secret (which the plugin still holds and logs) stays masked too, and a line
+            // logged before its text became the secret is masked in the kept lines
+            if lines.contains(where: { $0.contains(secretValue) }) { bad.append("a log line holds the old secret") }
+            if !lines.contains(where: { $0.hasPrefix("pre=") })
+                || lines.contains(where: { $0.contains(Self.uiPreset) }) {
+                bad.append("the kept log lines hold the new secret: \(lines.filter { $0.hasPrefix("pre=") })")
+            }
             if "\(p.store.rawState(Self.uiId) ?? [:])".contains(secretValue) {
                 bad.append("the secret is in the settings record")
             }
-            if p.store.secret(Self.uiId, "token") != secretValue { bad.append("the secret was not stored") }
+            if p.store.secret(Self.uiId, "token") != Self.uiPreset {
+                bad.append("the new secret was not stored")
+            }
             if obj("list3")["state"] as? String != "running" { bad.append("state \(obj("list3")["state"] ?? "?")") }
             if (d["changes"] as? Int ?? 0) < 1 { bad.append("the page was never told of a change") }
+            if (d["unwatched"] as? Int ?? -1) != 0 {
+                bad.append("N9: pushed \(d["unwatched"] ?? "?") while not watching")
+            }
             section["ui"] = ["changes": d["changes"] ?? 0, "logLines": lines.count]
             uiDone(p, t, content, bad, next)
         }
@@ -1550,9 +1603,11 @@ extension RigSelfTestPlugins {
             p.pageListens = false
             let g = (section["uiInstall"] as? [String: Any])?["mainGapMs"] ?? "?"
             check("plugins-ui", bad.isEmpty, ms: ms(since: t), bad.isEmpty
-                ? "48 MiB installed off the main thread (largest main gap \(g) ms); disabled until approved; a "
-                    + "required secret blocks Run; the secret never reached the page, a log or UserDefaults; "
-                    + "settings.changed delivered; Remove kept content and fenced storage"
+                ? "48 MiB installed off the main thread (largest main gap \(g) ms); disabled until approved (the "
+                    + "version and permissions the sheet showed); enabled without approval: no start, disabled by a "
+                    + "new host; Reload of another plugin's folder refused; a required secret blocks Run; neither the "
+                    + "secret nor the one it replaced reached the page, a log or UserDefaults; settings.changed "
+                    + "delivered; no pushes while not watching; Remove kept content and fenced storage"
                 : bad.joined(separator: "; "))
             next()
         }

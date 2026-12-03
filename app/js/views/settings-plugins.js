@@ -1,6 +1,6 @@
 // Settings › Plugins (lane PL4; PLUGINS-PROPOSAL §5 "Distribution and UI", §4.3 the developer switch, §4.5; D58 /
 // D60 / D61, cut C). The Mac app only, and only with the developer switch on: settings.js imports this module only
-// when window.rig.plugins exists, which Swift injects only then (app/js/native-plugin/rig-plugins.js). With the switch
+// when window.rig.plugins exists, which Swift injects only then (app/js/plugin-host/rig-plugins.js). With the switch
 // off there is no Plugins category, no DOM, no request for this file and no plugin call at all.
 //
 //   Installed     one row per plugin: name, version, id, kind, Unsigned, its state (running / stopped / suspended /
@@ -34,7 +34,8 @@ const clock = (ms) => {
 /**
  * @param {{plugins: object, h: Function, btn: Function, host: HTMLElement, toast?: Function}} d  plugins:
  *   window.rig.plugins; host: the Settings dialog (the overlay covers it)
- * @returns {{el: HTMLElement, refresh: Function, shown: Function, destroy: Function}}
+ * @returns {{el: HTMLElement, refresh: Function, shown: Function, hidden: Function, close: Function,
+ *   destroy: Function}}
  */
 export function mountPlugins(d) {
   const { plugins: api, h, btn, host } = d;
@@ -155,6 +156,14 @@ export function mountPlugins(d) {
   const unsub = api.onChange(() => {
     if (el.isConnected && !el.closest('[hidden]')) refresh();
   });
+  // PL4 review N9: Swift pushes changes only while this category is on show (settings.js calls shown / hidden)
+  let watching = false;
+  const watch = (on) => {
+    if (watching === on || typeof api.watch !== 'function') return;
+    watching = on;
+    Promise.resolve(api.watch(on)).catch(() => {});
+  };
+  watch(true); // mounted when the category is first shown
 
   async function act(fn, done) {
     if (busy) return null;
@@ -206,11 +215,20 @@ export function mountPlugins(d) {
     const prev = before.get(p.id);
     const added = addedPermissions(p.approved, p.permissions);
     if (isObj(p.approved) && !Object.keys(added).length) {
+      // as it was before (on, running) again; what the host refuses is said (PL4 review N8)
+      let after = '';
       if (prev && prev.enabled) {
         const e = await api.setEnabled(p.id, true);
-        if (e && e.ok && prev.state === 'running') await api.start(p.id);
+        if (!e || !e.ok) {
+          after = ` It stays off: ${errText(e)}.`;
+        } else if (prev.state === 'running') {
+          const st = await api.start(p.id);
+          if (!st || !st.ok) after = ` It didn't start again: ${errText(st)}.`;
+        }
+      } else if (prev) {
+        after = ' It stays off, as it was.';
       }
-      say(`${reloadId ? 'Reloaded' : 'Installed'} ${nameOf(p)} ${p.version}. It asks for nothing new.`);
+      say(`${reloadId ? 'Reloaded' : 'Installed'} ${nameOf(p)} ${p.version}. It asks for nothing new.${after}`);
       await refresh();
       return;
     }
@@ -220,7 +238,7 @@ export function mountPlugins(d) {
 
   // ------------------------------------------------------------------------------------------------ the sheet
   function permissionList(p, perms, full) {
-    const lines = permissionLines(perms, p.kind, full);
+    const lines = permissionLines(perms, p.kind, full, p.settings);
     return h('ul.st-pl-perms', { 'data-testid': 'pl-perms' },
       ...lines.map((l) => h('li', { 'data-perm': l.key, text: l.text })));
   }
@@ -228,7 +246,7 @@ export function mountPlugins(d) {
   function openSheet(p, { restart = false } = {}) {
     const upgrade = isObj(p.approved);
     const added = addedPermissions(p.approved, p.permissions);
-    const n = permissionLines(added, p.kind, p.permissions).filter((l) => l.key !== 'none').length;
+    const n = permissionLines(added, p.kind, p.permissions, p.settings).filter((l) => l.key !== 'none').length;
     openOverlay('sheet', p.id, `Allow ${nameOf(p)}?`);
     oBody.replaceChildren(
       h('p.st-pl-who', { text: `${nameOf(p)} ${p.version} · ${cleanPluginText(p.author, 100)} · `
@@ -244,7 +262,8 @@ export function mountPlugins(d) {
       btn('Allow and enable', async () => {
         const v = p.version;
         closeOverlay();
-        await act(() => api.approve(p.id, v), async (r) => {
+        // the version and the permissions this sheet worded: the host approves only those (PL4 review N1)
+        await act(() => api.approve(p.id, v, p.permissions), async (r) => {
           if (!r.ok) return say(`Not enabled: ${errText(r)}.`);
           say(`${nameOf(p)} is enabled.`);
           if (restart) await api.start(p.id);
@@ -261,7 +280,9 @@ export function mountPlugins(d) {
     openOverlay('permissions', p.id, `${nameOf(p)}: permissions`);
     oBody.replaceChildren(permissionList(p, p.permissions, p.permissions),
       p.signed ? null : h('p.st-pl-unsigned', { text: UNSIGNED_LINE }),
-      h('p.st-hint', { text: 'To take them back, disable or remove the plugin.' }));
+      // Disable keeps the approval (Enable doesn't ask again): only Remove takes it back (PL4 review N2)
+      h('p.st-hint', { 'data-testid': 'pl-perm-hint',
+        text: 'Disable stops it from running. To take these permissions back, remove the plugin.' }));
     oFoot.replaceChildren(btn('Close', () => closeOverlay(), { 'data-testid': 'pl-perm-close' }));
     focusFirst();
   }
@@ -291,17 +312,18 @@ export function mountPlugins(d) {
       ...rows.map((x) => x.el)), err);
     oFoot.replaceChildren(
       btn('Save', async () => {
-        const out = { values: {}, secrets: {} };
+        const out = { values: {}, secrets: {}, unset: [] };
         let bad = false;
         for (const x of rows) {
           const v = x.read();
           x.setError(v.error || '');
           if (v.error) bad = true;
           else if (v.secret) out.secrets[x.key] = v.value;
+          else if (v.unset) out.unset.push(x.key);
           else if (!v.skip) out.values[x.key] = v.value;
         }
         if (bad) return;
-        const s = await api.saveSettings(p.id, out.values, out.secrets);
+        const s = await api.saveSettings(p.id, out.values, out.secrets, out.unset);
         if (!s || !s.ok) {
           err.textContent = `Not saved: ${errText(s)}${s && s.key ? ` (${s.key})` : ''}.`;
           return;
@@ -315,7 +337,7 @@ export function mountPlugins(d) {
     focusFirst();
   }
 
-  /** One field of the form: its control, and read() → {value} | {error} | {skip} | {secret, value}. */
+  /** One field of the form: its control, and read() → {value} | {error} | {skip} | {unset} | {secret, value}. */
   function fieldRow(f, value, isSet) {
     const key = String(f.key);
     const id = `st-pl-f-${key}`;
@@ -497,10 +519,16 @@ export function mountPlugins(d) {
     el,
     refresh,
     /** settings.js: the Plugins category was shown (state may have changed while it was hidden). */
-    shown: () => refresh(),
+    shown: () => {
+      watch(true);
+      return refresh();
+    },
+    /** settings.js: another category was shown, or Settings closed: no more pushes (PL4 review N9). */
+    hidden: () => watch(false),
     close: () => closeOverlay(),
     destroy() {
       destroyed = true;
+      watch(false);
       unsub();
       window.removeEventListener('keydown', onKey);
       if (ownsFlag) document.documentElement.removeAttribute('data-gb-import');

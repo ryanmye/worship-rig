@@ -72,9 +72,10 @@ export function quotaOf(p) {
  * @param {object} perms a manifest's `permissions` (or the part an upgrade adds)
  * @param {string} kind 'importer' | 'integration' | 'content'
  * @param {object} [full] the whole `permissions` when `perms` is only the added part (the quota is the whole one's)
+ * @param {object[]} [fields] the manifest's `settings`: a `$setting:` host is worded with its field's default
  * @returns {{key:string, text:string}[]}
  */
-export function permissionLines(perms, kind, full) {
+export function permissionLines(perms, kind, full, fields) {
   const p = isObj(perms) ? perms : {};
   const out = [];
   const add = (key, text) => out.push({ key, text });
@@ -103,9 +104,15 @@ export function permissionLines(perms, kind, full) {
   for (const n of list(p.net)) {
     if (!isObj(n)) continue;
     const host = String(n.host || '');
-    const where = host.startsWith('$setting:')
-      ? `the address in its ${quoted(clean(host.slice(9), 64))} setting`
-      : clean(host, 253);
+    let where = clean(host, 253);
+    if (host.startsWith('$setting:')) {
+      // PL4 review N6: the address the plugin will use until the user types one, named (a later version can change
+      // the default without asking for anything new)
+      const f = list(fields).find((x) => isObj(x) && x.key === host.slice(9));
+      const d = f && typeof f.default === 'string' && f.default ? f.default : '';
+      where = `the address in its ${quoted(clean(f && f.label ? f.label : host.slice(9), 64))} setting`;
+      if (f) where += d ? ` (by default ${clean(d, 253)})` : ' (none until you type one)';
+    }
     const scope = n.scope === 'internet' ? 'the internet' : 'your local network';
     add('net', `Connect to ${where}, port ${Number(n.port) || '?'}, on ${scope}`);
   }
@@ -138,7 +145,13 @@ export function addedPermissions(approved, requested) {
   const out = {};
   for (const [k, v] of Object.entries(req)) {
     if (k === 'quotaGB') continue;
-    if (Array.isArray(v)) {
+    if (k === 'read' && Array.isArray(v)) {
+      // by position (PL4 review N3): PL3 binds a picked file or folder to read[index], so an entry that changed at
+      // all (label, pick, a wider `types`: PL3 review N1) or moved is new
+      const had = list(approved.read).map(canonical);
+      const fresh = v.filter((x, i) => had[i] !== canonical(x));
+      if (fresh.length) out[k] = fresh;
+    } else if (Array.isArray(v)) {
       const have = new Set(list(approved[k]).map(canonical));
       const fresh = v.filter((x) => !have.has(canonical(x)));
       if (fresh.length) out[k] = fresh;
@@ -201,15 +214,17 @@ export function fieldInput(f, v) {
 /**
  * The value for what was typed into field `f`, or {error}. Numbers within min / max; a map from `name = value` lines
  * (a value that reads as a number is one); a text at most 1024 characters; a host the way api.md §5.1 allows it.
- * The host checks every value again (RigPluginForm.merge).
+ * An empty number or host is {unset} (the page sends it in `unset`; the host drops the key). The host checks every
+ * value again (RigPluginForm.merge).
  * @param {object} f the field
  * @param {string} text
- * @returns {{value:*}|{error:string}}
+ * @returns {{value:*}|{error:string}|{unset:true}}
  */
 export function parseField(f, text) {
   const t = String(text ?? '');
   if (f.type === 'number') {
-    if (t.trim() === '') return f.default !== undefined ? { value: f.default } : { error: 'Type a number.' };
+    // left empty: dropped, so the default (or no key) applies (PL4 review N7, api.md §5.2)
+    if (t.trim() === '') return { unset: true };
     const n = Number(t.trim());
     if (!Number.isFinite(n)) return { error: 'Type a number.' };
     if (Number.isFinite(f.min) && n < f.min) return { error: `At least ${f.min}.` };
@@ -217,7 +232,8 @@ export function parseField(f, text) {
     return { value: n };
   }
   if (f.type === 'lan-host') {
-    if (t && !/^[A-Za-z0-9.:-]{1,253}$/.test(t)) return { error: 'A host name or IP address.' };
+    if (!t.trim()) return { unset: true };
+    if (!/^[A-Za-z0-9.:-]{1,253}$/.test(t)) return { error: 'A host name or IP address.' };
     return { value: t };
   }
   if (f.type === 'map') {

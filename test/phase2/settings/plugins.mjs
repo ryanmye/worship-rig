@@ -1,6 +1,6 @@
 // Settings suite, "mac" mode: Settings › Plugins (lane PL4, views/settings-plugins.js) on the settings fixture with a
 // FAKE native window.rig (shell 'native', platform 'macos') standing in for the Mac app. With the developer switch off
-// the fake has no rig.plugins (Swift injects app/js/native-plugin/rig-plugins.js only with it on); with it on, a fake
+// the fake has no rig.plugins (Swift injects app/js/plugin-host/rig-plugins.js only with it on); with it on, a fake
 // rig.plugins answers like RigPlugins.swift (states, approval, the form's view without secrets, logs, remove). What
 // the host itself does (the approval check, the Keychain, the copy off the main thread, the storage fence) is tested
 // in the Swift unit tests and the self-test's plugins-ui row. Called by run.mjs's mac mode; results go into its table.
@@ -28,7 +28,8 @@ export const FAKE_PLUGINS = [
     settings: [{ key: 'token', type: 'secret', label: 'API token', required: true },
       { key: 'n', type: 'number', label: 'Count', min: 0, max: 10, default: 3 },
       { key: 'mode', type: 'choice', label: 'Mode', choices: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }],
-        default: 'a' }] }),
+        default: 'a' },
+      { key: 'mixer', type: 'lan-host', label: 'Mixer' }] }),
 ];
 const STORED_SECRET = 'hunter22-STORED-SECRET';
 /** A first install asking for a little of everything (an importer), and its upgrade asking for one thing more. */
@@ -82,10 +83,15 @@ function installFakeNative(o) {
         permissions: F.next ? F.next.permissions : old.permissions });
       return later({ ok: true, id, version: old.version });
     },
-    approve: async (id, version) => {
+    approve: async (id, version, permissions) => {
       F.calls.push(['approve', id, version]);
+      F.approvedShown = clone(permissions ?? null);
       const p = find(id);
       if (p.version !== version) return { ok: false, error: 'another version' };
+      // RigPlugins.approve (PL4 review N1): only the permissions the sheet showed
+      if (JSON.stringify(permissions) !== JSON.stringify(p.permissions)) {
+        return { ok: false, error: 'other permissions' };
+      }
       p.approved = clone(p.permissions);
       p.enabled = true;
       return { ok: true };
@@ -93,7 +99,7 @@ function installFakeNative(o) {
     setEnabled: async (id, on) => {
       F.calls.push(['setEnabled', id, on]);
       const p = find(id);
-      if (on && !covered(p)) return { ok: false, error: 'needs approval' };
+      if (on && (!covered(p) || F.refuseEnable)) return { ok: false, error: 'needs approval' };
       p.enabled = on;
       if (!on && p.state === 'running') p.state = 'stopped';
       return { ok: true };
@@ -136,9 +142,10 @@ function installFakeNative(o) {
       const secrets = Object.fromEntries(secretKeys.map((k) => [k, !!(F.secrets[id] || {})[k]]));
       return later({ ok: true, fields: p.settings, values, secrets, version: 1 });
     },
-    saveSettings: async (id, values, secrets) => {
+    saveSettings: async (id, values, secrets, unset) => {
       F.calls.push(['saveSettings', id, clone(values), Object.fromEntries(Object.entries(secrets)
         .map(([k, v]) => [k, v === null ? null : `<${String(v).length} chars>`]))]);
+      F.lastUnset = clone(unset ?? null);
       F.lastSecret = Object.values(secrets).find((v) => typeof v === 'string') || F.lastSecret;
       F.values[id] = { ...(F.values[id] || {}), ...values };
       for (const [k, v] of Object.entries(secrets)) {
@@ -161,6 +168,11 @@ function installFakeNative(o) {
     onChange: (cb) => {
       subs.add(cb);
       return () => subs.delete(cb);
+    },
+    watch: async (on) => {
+      F.calls.push(['watch', on]);
+      F.watching = on;
+      return { ok: true };
     },
   };
 }
@@ -259,7 +271,15 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       await page.click('[data-testid="settings-tab-plugins"]');
       await until(() => !!document.querySelector('[data-testid="pl-row-org.example.running"]'));
       assert.ok(requests.some((u) => u.endsWith('/views/settings-plugins.js')));
+      // PL4 review N9: Swift is asked for change pushes only while the category is on show
+      const watching = () => ev(() => window.__pl.watching);
+      await until(() => window.__pl.watching === true);
+      await page.click('[data-testid="settings-tab-about"]');
+      assert.equal(await watching(), false, 'another category: no pushes');
+      await page.click('[data-testid="settings-tab-plugins"]');
+      assert.equal(await watching(), true);
       await closeSettings();
+      assert.equal(await watching(), false, 'Settings closed: no pushes');
     });
 
     await T('Plugins: the list shows each state, the version, the id, Unsigned, the status light and the last error',
@@ -389,6 +409,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         await until(() => document.querySelector('[data-testid="pl-row-org.example.new"]')?.dataset.state
           === 'stopped');
         assert.deepEqual((await calls('approve')).at(-1), ['org.example.new', '1.1.0']);
+        assert.deepEqual(await ev(() => window.__pl.approvedShown), more, 'N1: Allow names what the sheet showed');
         // 1.1.1, the same permissions, over a running copy: no sheet; enabled and started again
         await page.click('[data-testid="pl-run-org.example.new"]');
         await until(() => document.querySelector('[data-testid="pl-row-org.example.new"]')?.dataset.state
@@ -405,6 +426,33 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         assert.equal(await page.isHidden('[data-testid="pl-overlay"]'), true, 'no sheet');
         assert.equal((await calls('approve')).length, approvals);
         assert.deepEqual((await calls('setEnabled')).at(-1), ['org.example.new', true]);
+        // PL4 review N8: one the user had disabled stays off; a refusal is said, not hidden
+        await page.click('[data-testid="pl-disable-org.example.new"]');
+        await until(() => document.querySelector('[data-testid="pl-row-org.example.new"]')?.dataset.state
+          === 'disabled');
+        const enables = (await calls('setEnabled')).length;
+        await ev((perms) => {
+          window.__pl.next = { ...window.__pl.list.find((p) => p.id === 'org.example.new'), version: '1.1.2',
+            permissions: perms };
+        }, more);
+        await page.click('[data-testid="pl-install"]');
+        await until(() => /1\.1\.2/.test(document.querySelector('[data-testid="pl-status"]').textContent));
+        assert.equal(await status(), 'Installed New Importer 1.1.2. It asks for nothing new. It stays off, as it was.');
+        assert.equal((await calls('setEnabled')).length, enables, 'a disabled plugin is not enabled by an upgrade');
+        assert.equal(await rowState('org.example.new'), 'disabled');
+        await ev(() => {
+          window.__pl.list.find((p) => p.id === 'org.example.new').enabled = true;
+          window.__pl.refuseEnable = true;
+          window.__pl.next = { ...window.__pl.list.find((p) => p.id === 'org.example.new'), version: '1.1.3' };
+        });
+        await ev(() => window.__pl.change());
+        await until(() => document.querySelector('[data-testid="pl-row-org.example.new"]')?.dataset.state
+          === 'stopped');
+        await page.click('[data-testid="pl-install"]');
+        await until(() => /1\.1\.3/.test(document.querySelector('[data-testid="pl-status"]').textContent));
+        assert.equal(await status(), 'Installed New Importer 1.1.3. It asks for nothing new. It stays off: '
+          + 'needs approval.');
+        await ev(() => { window.__pl.refuseEnable = false; });
         // a refused folder says why; a cancelled panel says nothing
         await ev(() => { window.__pl.next = { error: 'manifest.json: unknown field "network"' }; });
         await page.click('[data-testid="pl-install"]');
@@ -471,6 +519,14 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       await page.click('[data-testid="pl-form-save"]');
       await until(() => document.querySelector('[data-testid="pl-overlay"]').hidden);
       assert.deepEqual((await calls('saveSettings')).at(-1)[2], { token: null });
+      // PL4 review N7: an optional host left empty, and a number emptied, save: both dropped (default, or no key)
+      await page.click('[data-testid="pl-settings-org.example.secret"]');
+      await until(() => !!document.querySelector('[data-testid="pl-field-mixer"]'));
+      await page.fill('[data-testid="pl-field-n"]', '');
+      await page.click('[data-testid="pl-form-save"]');
+      await until(() => document.querySelector('[data-testid="pl-overlay"]').hidden);
+      assert.deepEqual((await calls('saveSettings')).at(-1)[2], {});
+      assert.deepEqual(await ev(() => window.__pl.lastUnset), ['n', 'mixer']);
       await closeSettings();
     });
 
@@ -490,6 +546,9 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       await until(() => !!document.querySelector('[data-testid="pl-perms"]'));
       assert.deepEqual(await page.$$eval('[data-testid="pl-perms"] li', (l) => l.map((x) => x.textContent)),
         ['Show short messages in Rig (at most one every 10 seconds)']);
+      // PL4 review N2: Disable keeps the approval, so the hint says Remove takes it back
+      assert.equal(await page.textContent('[data-testid="pl-perm-hint"]'),
+        'Disable stops it from running. To take these permissions back, remove the plugin.');
       await page.click('[data-testid="pl-perm-close"]');
       await closeSettings();
     });

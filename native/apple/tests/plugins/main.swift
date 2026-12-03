@@ -1294,6 +1294,30 @@ func testGrants() {
     let label2 = perms(#"{"read":[{"pick":"folder","label":"Other","types":[".wav"]}],"write":["samples"],"#
                        + #""convert":true}"#)
     expect(!RigPluginGrants.covers(approved: imp, requested: label2), "a changed read entry is a new one")
+
+    // PL4 review S3 (PL3 review N1): the same label with wider `types`, or another `pick`, is a new read entry;
+    // N3: read entries bind by position (PL3's picks), so a reorder asks again; fewer entries at the end don't
+    let wider = perms(#"{"read":[{"pick":"folder","label":"L","types":[".wav",".plist",".sqlite"]}],"#
+                      + #""write":["samples"],"convert":true}"#)
+    let wa = RigPluginGrants.added(approved: imp, requested: wider)
+    expect(((wa["read"] as? [[String: Any]])?.first?["types"] as? [String]) == [".wav", ".plist", ".sqlite"]
+           && wa.count == 1, "S3: the same label with wider types is new: \(wa)")
+    let file = perms(#"{"read":[{"pick":"file","label":"L","types":[".wav"]}],"write":["samples"],"convert":true}"#)
+    expect(!RigPluginGrants.covers(approved: imp, requested: file), "S3: the same label, another pick, is new")
+    let two = perms(#"{"read":[{"pick":"folder","label":"A","types":[".exs"]},{"pick":"file","label":"B"}]}"#)
+    let swapped = perms(#"{"read":[{"pick":"file","label":"B"},{"pick":"folder","label":"A","types":[".exs"]}]}"#)
+    expect((RigPluginGrants.added(approved: two, requested: swapped)["read"] as? [Any])?.count == 2,
+           "N3: read entries that moved ask again (PL3 binds a pick to its index)")
+    let first = perms(#"{"read":[{"pick":"folder","label":"A","types":[".exs"]}]}"#)
+    expect(RigPluginGrants.covers(approved: two, requested: first), "N3: the same first entry, one fewer: covered")
+    let three = perms(#"{"read":[{"pick":"folder","label":"A","types":[".exs"]},{"pick":"file","label":"B"},"#
+                      + #"{"pick":"file","label":"C"}]}"#)
+    expect((RigPluginGrants.added(approved: two, requested: three)["read"] as? [[String: Any]])?
+           .map { $0["label"] as? String } == ["C"], "N3: an entry added at the end is the only new one")
+    // N1: the sheet's Allow names what it showed; the same grants in another order are the same
+    expect(RigPluginGrants.same(integ, perms(#"{"notify":true,"actions":["nextSong","panic"]}"#)), "N1: same")
+    expect(!RigPluginGrants.same(integ, integ2) && !RigPluginGrants.same(integ2, integ), "N1: not the same")
+    expect(!RigPluginGrants.same(two, swapped), "N1: read order matters")
 }
 
 func formManifest() -> RigPluginManifest {
@@ -1331,6 +1355,18 @@ func testForm() {
                                                     secrets: ["token": "new-one"], m) {
         expect(all["token"] as? String == "new-one" && all["n"] is NSNull, "a new secret; a number switched off")
     } else { failures.append("merge refused a new secret") }
+    // PL4 review N7: a host or number left empty is dropped (the default, or no key: api.md §5.2)
+    if case .success(let all) = RigPluginForm.merge(stored: stored, values: ["n": 6], secrets: [:],
+                                                    unset: ["host"], m) {
+        expect(all["host"] == nil && (all["n"] as? NSNumber)?.intValue == 6 && all["token"] as? String == "hunter22",
+               "N7: an empty host is dropped: \(all.keys.sorted())")
+        expect((RigPluginSettings.fit(all, m)["host"]) == nil, "N7: no key once fitted (no default)")
+    } else { failures.append("N7: merge refused an empty optional host") }
+    for bad in ["token", "nope"] {
+        if case .success = RigPluginForm.merge(stored: stored, values: [:], secrets: [:], unset: [bad], m) {
+            failures.append("N7: unset \(bad) accepted")
+        }
+    }
     for (values, secrets, key) in [(["n": 11], [:], "n"), (["host": "a b"], [:], "host"),
                                    (["token": "x"], [:], "token"), (["nope": 1], [:], "nope"),
                                    ([:], ["n": "1"], "n"), ([:], ["token": ""], "token"),
@@ -1372,6 +1408,28 @@ func testSettingsChanged() {
     expect(got?["host"] as? String == "h2", "settings.get has the new values")
     let o = s.receive(msg(#"{"v":1,"t":"log","level":"info","text":"tok brand-new"}"#), now: 1)
     expect(!(logTexts(o).first ?? "").contains("brand-new"), "the new secret is redacted: \(logTexts(o))")
+    // PL4 review S1: the plugin still holds the secrets it was given before; replaced or cleared, each stays masked
+    let logged = { (t: String) -> String in
+        logTexts(s.receive(msg(#"{"v":1,"t":"log","level":"info","text":"\#(t)"}"#), now: 2)).first ?? "" }
+    let afterReplace = logged("old one hunter22")
+    expect(!afterReplace.contains("hunter22"), "a replaced secret stays redacted: \(afterReplace)")
+    _ = s.settingsChanged(["host": "h2"]) // Clear: the token is gone from the settings
+    let afterClear = logged("cleared brand-new hunter22")
+    expect(!afterClear.contains("brand-new") && !afterClear.contains("hunter22"),
+           "a cleared secret stays redacted: \(afterClear)")
+    expect(s.secretValues.contains("hunter22") && s.secretValues.contains("brand-new"), "held: \(s.secretValues)")
+    // a later session of the same runner gets them (a restart; the plugin's storage may hold an old token)
+    let s2 = RigPluginSession(manifest: m, limits: RigPluginLimits(), rigVersion: "2.0.0",
+                              stored: RigPluginSettingsRecord(version: 1, values: ["host": "h"]),
+                              pastSecrets: s.secretValues)
+    _ = s2.receive(up, now: 0)
+    _ = s2.receive(msg(#"{"v":1,"t":"hello","api":"1.0","id":"org.example.t","version":"1.0.0"}"#), now: 0)
+    let o2 = logTexts(s2.receive(msg(#"{"v":1,"t":"log","level":"info","text":"kept hunter22"}"#), now: 1))
+    expect(!(o2.first ?? "hunter22").contains("hunter22"), "a past session's secret: \(o2)")
+    // a new secret that holds an old one is masked whole (longest first), not as "•••-longer"
+    _ = s.settingsChanged(["token": "hunter22-longer", "host": "h"])
+    let whole = logged("tok hunter22-longer")
+    expect(whole == "tok •••", "the longer secret masked whole: \(whole)")
     s.stopSent()
     expect(s.settingsChanged(["host": "h3"]) == nil, "nothing while stopping")
 }
@@ -1469,13 +1527,44 @@ func testInstallAndFence(_ scratch: String) {
     if case .failure(let e)? = badR { expect(e.message.contains("symbolic link"), "a link refuses: \(e.message)") }
     else { failures.append("a folder with a link staged") }
 
-    // approval: kept over an install, forgotten with the plugin
+    // approval: kept over an install asking for more (the upgrade sheet's base), forgotten with the plugin
     expect(store.approved(id) == nil, "not approved yet")
-    store.approve(id, ["notify": true])
+    store.approve(id, ["notify": true], kind: "integration")
     expect(store.isEnabled(id) && store.approved(id)?["notify"] as? Bool == true, "approved and enabled")
-    _ = try? store.install(from: src, rigVersion: "2.0.0")
-    expect(!store.isEnabled(id) && store.approved(id)?["notify"] as? Bool == true,
-           "a reinstall lands disabled (S1) and keeps what was approved (the upgrade sheet's base)")
+    let more = root.appendingPathComponent("src-more")
+    writePlugin(more, id: id, version: "1.1.0", perms: ["notify": true, "actions": ["panic"]])
+    _ = try? store.install(from: more, rigVersion: "2.0.0")
+    expect(!store.isEnabled(id) && store.approved(id)?["notify"] as? Bool == true && store.approved(id)?.count == 1,
+           "an upgrade asking for more lands disabled (S1) and keeps what was approved (the sheet's base)")
+    // PL4 review N2: a version asking for less installs quietly and the approval shrinks to it, so asking again
+    // for what it dropped shows the sheet
+    _ = try? store.install(from: src, rigVersion: "2.0.0") // asks for nothing
+    expect(store.approved(id).map { $0.isEmpty } == true, "N2: the approval shrank to {}: \(store.approved(id) ?? [:])")
+    expect(!RigPluginGrants.covers(approved: store.approved(id), requested: ["notify": true]),
+           "N2: asking again for notify is new")
+    // PL4 review N5: content that becomes code (both asking for nothing) is new to the sheet. 2.0 installs no
+    // content pack ("installed by Worship Rig 2.0.x"), so the approval a pack would have is written as it would be
+    let pack = root.appendingPathComponent("src-pack")
+    let pid = "org.example.pack"
+    writePlugin(pack, id: pid)
+    _ = try? store.install(from: pack, rigVersion: "2.0.0")
+    store.approve(pid, [:], kind: "content")
+    expect(store.approvedKind(pid) == "content", "N5: approved as a pack")
+    _ = try? store.install(from: pack, rigVersion: "2.0.0")
+    expect(store.approved(pid) == nil && !store.isEnabled(pid), "N5: a content pack that now runs code asks again")
+    store.approve(pid, [:], kind: "integration")
+    _ = try? store.install(from: pack, rigVersion: "2.0.0")
+    expect(store.approved(pid) != nil, "N5: the same kind keeps its approval")
+    // PL4 review S2: an entry enabled without (enough) approval is disabled at the host's start; an approved one
+    // stays enabled
+    let legacy = root.appendingPathComponent("src-legacy")
+    let lid = "org.example.legacy"
+    writePlugin(legacy, id: lid)
+    _ = try? store.install(from: legacy, rigVersion: "2.0.0")
+    store.setEnabled(lid, true) // enabled on the PL2 build, before the sheet existed
+    store.approve(id, [:], kind: "integration")
+    let off = store.disableUnapproved(rigVersion: "2.0.0")
+    expect(off == [lid] && !store.isEnabled(lid) && store.isEnabled(id), "S2: disabled \(off)")
 
     // R2-N4: the review's repro, then the reinstall
     let small = root.appendingPathComponent("src-small")

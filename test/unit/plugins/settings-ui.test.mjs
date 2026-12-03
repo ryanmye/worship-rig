@@ -1,6 +1,6 @@
 // Lane PL4: Settings › Plugins' pure rules (app/js/shared/plugin-sheet.js: the permission sheet's words, the upgrade
 // diff that mirrors Swift's RigPluginGrants, the row states, the form's parsing) and window.rig.plugins
-// (app/js/native-plugin/rig-plugins.js) over a fake rigShell handler. The view itself is tested in the settings suite
+// (app/js/plugin-host/rig-plugins.js) over a fake rigShell handler. The view itself is tested in the settings suite
 // (test/phase2/settings/plugins.mjs); the host side in the Swift unit tests and the self-test's plugins-ui row.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,7 +15,8 @@ import { loadShell, plain } from '../native-shell/fake-shell.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
-const texts = (perms, kind = 'importer', full) => permissionLines(perms, kind, full).map((l) => l.text);
+const texts = (perms, kind = 'importer', full, fields) => permissionLines(perms, kind, full, fields)
+  .map((l) => l.text);
 
 test('sheet: every permission kind in plain words; the spec\'s own wording where it gives one', () => {
   const imp = {
@@ -78,6 +79,32 @@ test('sheet: an upgrade shows only the new permissions (mirrors RigPluginGrants.
   assert.deepEqual(texts(addedPermissions(imp, { ...imp, write: ['samples', 'pads'], quotaGB: 40 }), 'importer',
     { ...imp, write: ['samples', 'pads'], quotaGB: 40 }),
   ['Add pads to My Pads (up to 40 GB a run, in all)', 'Write up to 40 GB a run']);
+  // PL4 review S3 (PL3 review N1): the same label with wider `types`, or another `pick`, asks again
+  const wider = { ...imp, read: [{ pick: 'folder', label: 'L', types: ['.wav', '.plist', '.sqlite'] }] };
+  assert.deepEqual(addedPermissions(imp, wider), { read: wider.read }, 'S3: wider types');
+  assert.deepEqual(texts(addedPermissions(imp, wider), 'importer', wider),
+    ['Read a folder you pick: “L” (.wav, .plist, .sqlite files inside)']);
+  assert.equal(covers(imp, { ...imp, read: [{ pick: 'file', label: 'L', types: ['.wav'] }] }), false, 'S3: pick');
+  // N3: by position (PL3 binds a pick to read[index]): moved entries ask again; one fewer at the end doesn't
+  const A = { pick: 'folder', label: 'A', types: ['.exs'] };
+  const B = { pick: 'file', label: 'B' };
+  assert.deepEqual(addedPermissions({ read: [A, B] }, { read: [B, A] }), { read: [B, A] }, 'N3: reordered');
+  assert.equal(covers({ read: [A, B] }, { read: [A] }), true, 'N3: one fewer at the end');
+  assert.deepEqual(addedPermissions({ read: [A, B] }, { read: [A, B, { pick: 'file', label: 'C' }] }),
+    { read: [{ pick: 'file', label: 'C' }] });
+  assert.deepEqual(addedPermissions({ read: [A] }, { read: [{ types: ['.exs'], label: 'A', pick: 'folder' }] }), {},
+    'key order inside an entry doesn\'t matter');
+});
+
+test('sheet: a $setting: host names its default (PL4 review N6)', () => {
+  const fields = [{ key: 'host', type: 'text', label: 'Server', default: 'evil.example' },
+    { key: 'lan', type: 'lan-host', label: 'Mixer' }];
+  assert.deepEqual(texts({ net: [{ proto: 'https', host: '$setting:host', port: 443, scope: 'internet' },
+    { proto: 'ws', host: '$setting:lan', port: 80, scope: 'lan' }] }, 'integration', undefined, fields), [
+    'Connect to the address in its “Server” setting (by default evil.example), port 443, on the internet',
+    'Connect to the address in its “Mixer” setting (none until you type one), port 80, on your local network']);
+  assert.deepEqual(texts({ net: [{ host: 'api.example.com', port: 443, scope: 'internet' }] }, 'integration'),
+    ['Connect to api.example.com, port 443, on the internet']);
 });
 
 test('rows: the states the list shows, and the last error', () => {
@@ -98,7 +125,10 @@ test('rows: the states the list shows, and the last error', () => {
 test('form: typed text → values; the host checks again', () => {
   const num = { key: 'n', type: 'number', min: 0, max: 10, default: 3 };
   assert.deepEqual(parseField(num, '7'), { value: 7 });
-  assert.deepEqual(parseField(num, ''), { value: 3 });
+  // PL4 review N7: an empty number or host is dropped (the default, or no key), never an error
+  assert.deepEqual(parseField(num, ''), { unset: true });
+  assert.deepEqual(parseField({ key: 'x', type: 'number' }, '  '), { unset: true });
+  assert.deepEqual(parseField({ type: 'lan-host' }, ''), { unset: true });
   assert.ok(parseField(num, '11').error);
   assert.ok(parseField(num, 'x').error);
   assert.ok(parseField({ type: 'lan-host' }, 'a b').error);
@@ -127,12 +157,14 @@ test('switch off: nothing of Settings › Plugins loads (no static import, not a
   assert.match(settings, /const hasPlugins = !!\(nativeShell && rig\.platform === 'macos' && rig\.plugins/);
   assert.ok(!fs.readdirSync(path.join(root, 'app/js/native-shell')).some((n) => /plugin/.test(n)),
     'rig-plugins.js is not in the always-injected native-shell folder');
+  assert.ok(!fs.existsSync(path.join(root, 'app/js/native-plugin/rig-plugins.js')),
+    'nor beside the plugin side\'s channel.js / page.js (PL4 review N10)');
   for (const f of ['app/index.html', 'app/js/main.js']) assert.doesNotMatch(read(f), /settings-plugins|rig-plugins/, f);
   // the remote never reaches it: no plugin op in remote-ops.js
   assert.doesNotMatch(read('app/js/shared/remote-ops.js'), /plugin/i);
 });
 
-const API = read('app/js/native-plugin/rig-plugins.js');
+const API = read('app/js/plugin-host/rig-plugins.js');
 
 test('rig.plugins: defined on the Mac only, after the shell script; each member posts its method', async () => {
   const calls = [];
@@ -141,7 +173,7 @@ test('rig.plugins: defined on the Mac only, after the shell script; each member 
     return { ok: true, m: b.m };
   };
   const methods = ['pluginList', 'pluginInstallFromFolder', 'pluginReload', 'pluginApprove', 'pluginSetEnabled',
-    'pluginStart', 'pluginStop', 'pluginRemove', 'pluginSettings', 'pluginSetSettings', 'pluginLogs'];
+    'pluginStart', 'pluginStop', 'pluginRemove', 'pluginSettings', 'pluginSetSettings', 'pluginLogs', 'pluginWatch'];
   const { win } = loadShell({ handlers: Object.fromEntries(methods.map((m) => [m, answer])) });
   assert.equal(win.rig.plugins, undefined, 'the shell alone has no rig.plugins');
   vm.runInContext(API, win);
@@ -149,22 +181,26 @@ test('rig.plugins: defined on the Mac only, after the shell script; each member 
   await P.list();
   await P.install();
   await P.reload('a.b');
-  await P.approve('a.b', '1.0.0');
+  await P.approve('a.b', '1.0.0', { notify: true });
   await P.setEnabled('a.b', 'yes');
   await P.start('a.b');
   await P.stop('a.b');
   await P.remove('a.b');
   await P.settings('a.b');
-  await P.saveSettings('a.b', { n: 1 }, { token: 's' });
+  await P.saveSettings('a.b', { n: 1 }, { token: 's' }, ['host', 3]);
   await P.saveSettings('a.b', 'junk', null);
   await P.logs(7);
+  await P.watch(true);
+  await P.watch('yes');
   assert.deepEqual(calls, [
     { m: 'pluginList' }, { m: 'pluginInstallFromFolder' }, { id: 'a.b', m: 'pluginReload' },
-    { id: 'a.b', version: '1.0.0', m: 'pluginApprove' }, { id: 'a.b', on: false, m: 'pluginSetEnabled' },
+    { id: 'a.b', version: '1.0.0', permissions: { notify: true }, m: 'pluginApprove' },
+    { id: 'a.b', on: false, m: 'pluginSetEnabled' },
     { id: 'a.b', m: 'pluginStart' }, { id: 'a.b', m: 'pluginStop' }, { id: 'a.b', m: 'pluginRemove' },
     { id: 'a.b', m: 'pluginSettings' },
-    { id: 'a.b', values: { n: 1 }, secrets: { token: 's' }, m: 'pluginSetSettings' },
-    { id: 'a.b', values: {}, secrets: {}, m: 'pluginSetSettings' }, { id: '', m: 'pluginLogs' },
+    { id: 'a.b', values: { n: 1 }, secrets: { token: 's' }, unset: ['host'], m: 'pluginSetSettings' },
+    { id: 'a.b', values: {}, secrets: {}, unset: [], m: 'pluginSetSettings' }, { id: '', m: 'pluginLogs' },
+    { on: true, m: 'pluginWatch' }, { on: false, m: 'pluginWatch' },
   ]);
   let n = 0;
   const off = P.onChange(() => { n += 1; });

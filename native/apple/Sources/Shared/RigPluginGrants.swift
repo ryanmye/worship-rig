@@ -30,11 +30,19 @@ enum RigPluginGrants {
     /// What `requested` asks for that `approved` doesn't grant, in the manifest's own shape (so the page words it the
     /// same way): list items not approved, `true` switches not approved, a bigger `quotaGB`, any other value that
     /// differs. `approved` nil (never approved): all of `requested`.
+    ///
+    /// `read` entries compare by position (PL4 review N3, the ruling for PL3's seam): PL3 binds the file or folder
+    /// the user picked to `read[index]`, so an entry that changed at all (its label, `pick`, `types`: PL3 review N1,
+    /// a wider `types` re-prompts) or moved to another index is new, and asks again.
     static func added(approved: [String: Any]?, requested: [String: Any]) -> [String: Any] {
         guard let approved else { return requested }
         var out: [String: Any] = [:]
         for (k, v) in requested where k != "quotaGB" {
-            if let list = v as? [Any] {
+            if k == "read", let list = v as? [Any] {
+                let had = (approved[k] as? [Any] ?? []).map(key)
+                let new = list.enumerated().filter { i, x in i >= had.count || had[i] != key(x) }.map(\.element)
+                if !new.isEmpty { out[k] = new }
+            } else if let list = v as? [Any] {
                 let have = Set((approved[k] as? [Any] ?? []).map(key))
                 let new = list.filter { !have.contains(key($0)) }
                 if !new.isEmpty { out[k] = new }
@@ -55,6 +63,12 @@ enum RigPluginGrants {
     /// The user approved everything `requested` asks for (never true before a first approval).
     static func covers(approved: [String: Any]?, requested: [String: Any]) -> Bool {
         approved != nil && added(approved: approved, requested: requested).isEmpty
+    }
+
+    /// The same grants both ways (PL4 review N1: the sheet's Allow names the permissions it showed, and the host
+    /// approves only when they are what the installed version asks for).
+    static func same(_ a: [String: Any], _ b: [String: Any]) -> Bool {
+        added(approved: a, requested: b).isEmpty && added(approved: b, requested: a).isEmpty
     }
 }
 
@@ -78,7 +92,10 @@ enum RigPluginForm {
     /// The page's Save: `values` (the plain fields it changed) and `secrets` (key → a new value, or null to clear;
     /// a secret not named keeps its stored value), each checked against its field, merged over `stored`. The result
     /// is every value to store (secrets included: RigPluginStore moves those to the Keychain), or why not.
-    static func merge(stored: [String: Any]?, values: [String: Any], secrets: [String: Any],
+    ///
+    /// `unset` (PL4 review N7): plain fields the user left empty (an optional host or number); they are dropped, so
+    /// the plugin gets the field's default, or no key (api.md §5.2: "absent from the object").
+    static func merge(stored: [String: Any]?, values: [String: Any], secrets: [String: Any], unset: [String] = [],
                       _ m: RigPluginManifest) -> Result<[String: Any], RigPluginFormError> {
         let fields = Dictionary(m.settings.compactMap { f in (f["key"] as? String).map { ($0, f) } },
                                 uniquingKeysWith: { a, _ in a })
@@ -92,6 +109,12 @@ enum RigPluginForm {
                 return .failure(.init(key: k, message: "doesn't fit the field"))
             }
             out[k] = v
+        }
+        for k in unset {
+            guard fields[k] != nil, !secretSet.contains(k), values[k] == nil else {
+                return .failure(.init(key: k, message: "not a setting of this plugin"))
+            }
+            out.removeValue(forKey: k)
         }
         for (k, v) in secrets {
             guard secretSet.contains(k), let f = fields[k] else {

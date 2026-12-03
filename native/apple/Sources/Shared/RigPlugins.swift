@@ -21,7 +21,7 @@
 //       RigPluginLimits.idleDrop for "dropped after 600 s idle".
 //   PL4 Settings › Plugins (built: LANE.md, lane-pl4): the rigShell methods below (pluginList / Start /
 //       Stop / SetEnabled / InstallFromFolder / Remove, and PL4's Approve / Reload / Settings / SetSettings / Logs),
-//       window.rig.plugins (app/js/native-plugin/rig-plugins.js, injected by RigHost only with the switch on),
+//       window.rig.plugins (app/js/plugin-host/rig-plugins.js, injected by RigHost only with the switch on),
 //       `changed()` → __rigShell.pluginChanged (the list redraws), RigPluginGrants (the sheet's approval),
 //       RigPluginForm (the form; secrets never reach the page), an install staged off the main thread (N7).
 //   2.1 signing (PL6): RigPluginStore.reservedIdPolicy (ruling (k): today every id installs under the switch).
@@ -43,7 +43,8 @@ final class RigPlugins: NSObject, RigShellFeature {
     let methods: [String] = ["pluginList", "pluginStart", "pluginStop", "pluginSetEnabled", "pluginInstallFromFolder",
                              "pluginRemove",
                              // lane PL4 (Settings › Plugins): the permission sheet, Reload, the form, the logs
-                             "pluginApprove", "pluginReload", "pluginSettings", "pluginSetSettings", "pluginLogs"]
+                             "pluginApprove", "pluginReload", "pluginSettings", "pluginSetSettings", "pluginLogs",
+                             "pluginWatch"]
     weak var host: RigHost?
     let store: RigPluginStore
     var limits: RigPluginLimits
@@ -97,6 +98,9 @@ final class RigPlugins: NSObject, RigShellFeature {
         self.limits = limits
         rigVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.0.0"
         super.init()
+        // PL4 review S2: nothing runs on an approval it doesn't have (an entry enabled before the permission sheet)
+        let off = store.disableUnapproved(rigVersion: rigVersion)
+        if !off.isEmpty { NSLog("rig plugins: %d enabled without approval, disabled until approved", off.count) }
         quitObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
                                                               object: nil, queue: .main) { [weak self] _ in
             self?.stopAll(now: true)
@@ -127,6 +131,7 @@ final class RigPlugins: NSObject, RigShellFeature {
         // PL2 review S6: a plugin that was disabled after it ran keeps its runner; the store decides, every time
         if let r = runners[id] {
             guard store.isEnabled(id) else { return "not enabled" }
+            if let why = notApproved(r.plugin) { return why }
             if let why = needsSettings(r.plugin) { return why }
             if r.state == .stopping {
                 // a start within a stop's grace (Disable, then Enable and Run at once) runs once the stop is done,
@@ -143,6 +148,7 @@ final class RigPlugins: NSObject, RigShellFeature {
         case .success(let p):
             guard p.enabled else { return "not enabled" }
             guard p.manifest.kind != .content else { return "a content pack runs no code" }
+            if let why = notApproved(p) { return why }
             if let why = needsSettings(p) { return why }
             let r = RigPluginRunner(plugin: p, limits: limits)
             r.owner = self
@@ -175,7 +181,9 @@ final class RigPlugins: NSObject, RigShellFeature {
     /// review N7, lane PL4: up to 64 MiB); then, on the main thread, a running copy of the same id is stopped and its
     /// runner dropped (a reinstalled plugin starts with a clean slate, suspension included: the developer's Reload),
     /// and the staged folder is installed, disabled (S1).
-    func install(from src: URL, done: @escaping (Result<RigInstalledPlugin, RigPluginFilesError>) -> Void) {
+    /// `expect` (Reload, PL4 review N4): the id the folder must still hold; another plugin there is refused.
+    func install(from src: URL, expect: String? = nil,
+                 done: @escaping (Result<RigInstalledPlugin, RigPluginFilesError>) -> Void) {
         store.stageAsync(from: src, rigVersion: rigVersion) { [weak self] r in
             guard let self else { return }
             switch r {
@@ -183,6 +191,11 @@ final class RigPlugins: NSObject, RigShellFeature {
                 done(.failure(e))
             case .success(let staged):
                 let id = staged.manifest.id
+                if let expect, expect != id {
+                    self.store.discard(staged)
+                    return done(.failure(RigPluginFilesError(
+                        code: "other-plugin", message: "that folder now holds \(id), not \(expect)")))
+                }
                 let go = { [weak self] in
                     guard let self else { return }
                     self.runners.removeValue(forKey: id)
@@ -255,17 +268,23 @@ final class RigPlugins: NSObject, RigShellFeature {
             changed()
             reply(["ok": true], nil)
         case "pluginApprove":
-            reply(approve(id, version: body["version"] as? String ?? ""), nil)
+            reply(approve(id, version: body["version"] as? String ?? "",
+                          shown: body["permissions"] as? [String: Any]), nil)
         case "pluginReload":
             guard let srcURL = store.source(id) else {
                 return reply(["ok": false, "error": "not installed from a folder this Mac still knows"], nil)
             }
-            install(from: srcURL) { r in reply(Self.installAnswer(r), nil) }
+            install(from: srcURL, expect: id) { r in reply(Self.installAnswer(r), nil) }
         case "pluginSettings":
             reply(settingsView(id), nil)
         case "pluginSetSettings":
             reply(saveSettings(id, values: body["values"] as? [String: Any] ?? [:],
-                               secrets: body["secrets"] as? [String: Any] ?? [:]), nil)
+                               secrets: body["secrets"] as? [String: Any] ?? [:],
+                               unset: (body["unset"] as? [Any] ?? []).compactMap { $0 as? String }), nil)
+        case "pluginWatch":
+            // PL4 review N9: Settings › Plugins is on show (or not); only then is the page told of changes
+            pageWatching = body["on"] as? Bool == true
+            reply(["ok": true], nil)
         case "pluginLogs":
             let lines: [[String: Any]] = (runners[id]?.recentLogs ?? []).map {
                 ["at": ($0.at.timeIntervalSince1970 * 1000).rounded(), "level": $0.level, "text": $0.text]
@@ -303,20 +322,29 @@ final class RigPlugins: NSObject, RigShellFeature {
     /// Why the page may not enable `id` yet (never approved, or it asks for more than was approved), or nil.
     func notApproved(_ id: String) -> String? {
         guard case .success(let p) = store.load(id, rigVersion: rigVersion) else { return "not installed" }
-        return RigPluginGrants.covers(approved: store.approved(id), requested: p.manifest.permissions)
+        return notApproved(p)
+    }
+
+    /// The same for an installed plugin: `start` asks it too (PL4 review S2: not only the Enable switch).
+    func notApproved(_ p: RigInstalledPlugin) -> String? {
+        RigPluginGrants.covers(approved: store.approved(p.id), requested: p.manifest.permissions)
             ? nil : "needs approval"
     }
 
-    /// The permission sheet's Enable: the permissions of the version the sheet showed are recorded as approved and
-    /// the plugin is enabled. A different installed version (a reinstall while the sheet was open) is refused.
-    func approve(_ id: String, version: String) -> [String: Any] {
+    /// The permission sheet's Enable: the permissions the sheet showed (`shown`), of the version it showed, are
+    /// recorded as approved and the plugin is enabled. Another installed version, or the same version asking for
+    /// other permissions (a developer's reinstall while the sheet was open: PL4 review N1), is refused.
+    func approve(_ id: String, version: String, shown: [String: Any]?) -> [String: Any] {
         guard case .success(let p) = store.load(id, rigVersion: rigVersion) else {
             return ["ok": false, "error": "not installed"]
         }
         guard p.manifest.version == version else {
             return ["ok": false, "error": "version \(p.manifest.version) is installed now, not \(version)"]
         }
-        store.approve(id, p.manifest.permissions)
+        guard let shown, RigPluginGrants.same(shown, p.manifest.permissions) else {
+            return ["ok": false, "error": "it asks for other permissions now: look again"]
+        }
+        store.approve(id, p.manifest.permissions, kind: p.manifest.kind.rawValue)
         changed()
         return ["ok": true]
     }
@@ -353,12 +381,13 @@ final class RigPlugins: NSObject, RigShellFeature {
 
     /// The form's Save: checked field by field, stored (secrets to the Keychain) under the manifest's settingsVersion,
     /// and sent to a running plugin as `settings.changed`.
-    func saveSettings(_ id: String, values: [String: Any], secrets: [String: Any]) -> [String: Any] {
+    func saveSettings(_ id: String, values: [String: Any], secrets: [String: Any],
+                      unset: [String] = []) -> [String: Any] {
         guard case .success(let p) = store.load(id, rigVersion: rigVersion) else {
             return ["ok": false, "error": "not installed"]
         }
         switch RigPluginForm.merge(stored: settingsRecord(for: p)?.values, values: values, secrets: secrets,
-                                   p.manifest) {
+                                   unset: unset, p.manifest) {
         case .failure(let e):
             return ["ok": false, "error": e.message, "key": e.key]
         case .success(let all):
@@ -374,9 +403,12 @@ final class RigPlugins: NSObject, RigShellFeature {
     private var changePending = false
     /// Set by RigHost when it injected rig-plugins.js into the main page (not in the self-test).
     var pageListens = false
+    /// Settings › Plugins is on show (`pluginWatch`, PL4 review N9): with it closed, a chatty plugin costs the main
+    /// page nothing during a performance.
+    var pageWatching = false
 
     func changed() {
-        guard pageListens, !changePending else { return }
+        guard pageListens, pageWatching, !changePending else { return }
         changePending = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             guard let self else { return }
@@ -387,10 +419,10 @@ final class RigPlugins: NSObject, RigShellFeature {
         }
     }
 
-    /// app/js/native-plugin/rig-plugins.js (window.rig.plugins for Settings › Plugins), or nil when it can't be read.
+    /// app/js/plugin-host/rig-plugins.js (window.rig.plugins for Settings › Plugins), or nil when it can't be read.
     /// Injected only while the switch is on (RigHost.attachPlugins): with it off, the page has no plugin code at all.
     static func pageAPIScript() -> String? {
-        let url = RigPaths.appDir.appendingPathComponent("js/native-plugin/rig-plugins.js")
+        let url = RigPaths.appDir.appendingPathComponent("js/plugin-host/rig-plugins.js")
         guard let src = try? String(contentsOf: url, encoding: .utf8), !src.isEmpty else {
             NSLog("rig plugins: %@ is missing: Settings › Plugins will not show", url.path)
             return nil

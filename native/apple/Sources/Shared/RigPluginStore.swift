@@ -88,16 +88,47 @@ final class RigPluginStore {
         return (try? JSONSerialization.jsonObject(with: Data(t.utf8))) as? [String: Any]
     }
 
-    /// The user approved `permissions` for `id`: recorded, and the plugin enabled.
-    func approve(_ id: String, _ permissions: [String: Any]) {
-        guard JSONSerialization.isValidJSONObject(permissions),
-              let d = try? JSONSerialization.data(withJSONObject: permissions, options: [.sortedKeys]) else { return }
+    /// The user approved `permissions` for `id` (a plugin of `kind`): recorded, and the plugin enabled.
+    func approve(_ id: String, _ permissions: [String: Any], kind: String) {
+        setApproval(id, permissions, kind: kind, enable: true)
+    }
+
+    /// The kind of plugin the approval was for (PL4 review N5: content that becomes code asks again); nil before.
+    func approvedKind(_ id: String) -> String? {
+        (state[id] as? [String: Any])?["approvedKind"] as? String
+    }
+
+    private func setApproval(_ id: String, _ permissions: [String: Any]?, kind: String?, enable: Bool) {
         var s = state
         var e = s[id] as? [String: Any] ?? [:]
-        e["approved"] = String(decoding: d, as: UTF8.self)
-        e["enabled"] = true
+        if let permissions {
+            guard JSONSerialization.isValidJSONObject(permissions),
+                  let d = try? JSONSerialization.data(withJSONObject: permissions, options: [.sortedKeys]) else {
+                return
+            }
+            e["approved"] = String(decoding: d, as: UTF8.self)
+            e["approvedKind"] = kind
+        } else {
+            e.removeValue(forKey: "approved")
+            e.removeValue(forKey: "approvedKind")
+        }
+        if enable { e["enabled"] = true }
         s[id] = e
         state = s
+    }
+
+    /// PL4 review S2: every entry that is enabled without an approval covering what it asks for (enabled before the
+    /// permission sheet existed, or by any path but the sheet) is disabled, so its row shows Enable, which opens the
+    /// sheet. RigPlugins does this at init, before `launch`. The ids it disabled.
+    @discardableResult
+    func disableUnapproved(rigVersion: String) -> [String] {
+        var out: [String] = []
+        for p in list(rigVersion: rigVersion) where p.enabled
+            && !RigPluginGrants.covers(approved: approved(p.id), requested: p.manifest.permissions) {
+            setEnabled(p.id, false)
+            out.append(p.id)
+        }
+        return out
     }
 
     /// PL4: the folder `id` was last installed from (Settings › Plugins' Reload copies it again); nil if unknown.
@@ -374,6 +405,14 @@ final class RigPluginStore {
                 Self.installQueue.async { trash.forEach { try? FileManager.default.removeItem(at: $0) } }
             }
             removed.remove(m.id)
+            if let k = approvedKind(m.id), k != m.kind.rawValue {
+                // PL4 review N5: another kind (content that now runs code) is a new plugin to the sheet
+                setApproval(m.id, nil, kind: nil, enable: false)
+            } else if let a = approved(m.id), RigPluginGrants.covers(approved: a, requested: m.permissions) {
+                // PL4 review N2: asking for no more, it installs quietly, and the approval shrinks to what it asks
+                // now, so a later version asking again for what this one dropped shows the sheet
+                setApproval(m.id, m.permissions, kind: m.kind.rawValue, enable: false)
+            }
             setEnabled(m.id, false)
             setSource(m.id, s.source)
             return RigInstalledPlugin(manifest: m, dir: dir, files: s.hashes, signed: false,

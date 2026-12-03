@@ -81,6 +81,8 @@ final class RigPluginRunner: NSObject {
     /// session), across this runner's views; `logs` above keeps the first 500 for the self-test.
     private(set) var recentLogs: [(at: Date, level: String, text: String)] = []
     static let logKeep = 200
+    /// Every secret value this runner's sessions have held (PL4 review S1): each new session redacts them all.
+    private(set) var heldSecrets: [String] = []
     /// Stopped by the crash rule (§4.5: 3 failures in 10 minutes), until the user starts it again (PL4's state).
     private(set) var crashStopped = false
     private(set) var refusals: [String: Int] = [:]
@@ -202,7 +204,8 @@ final class RigPluginRunner: NSObject {
         session = RigPluginSession(manifest: plugin.manifest, limits: limits, rigVersion: owner.rigVersion,
                                    extraMethods: Set(owner.extraMethods.keys),
                                    stored: owner.settingsRecord(for: plugin), grants: owner.grants(for: plugin),
-                                   speechGated: speechGated)
+                                   speechGated: speechGated, pastSecrets: heldSecrets)
+        heldSecrets = session?.secretValues ?? heldSecrets
         after(limits.helloTimeout, g) { [weak self] in
             // the hello only: once it came, a migration has its own 5 s (migrateTimeout; PL2 review N4)
             guard let self, self.state == .starting, self.session?.helloed != true else { return }
@@ -312,10 +315,18 @@ final class RigPluginRunner: NSObject {
         }
     }
 
-    /// PL4: the user saved new settings; a running plugin gets `settings.changed` (api.md §10).
+    /// PL4: the user saved new settings; a running plugin gets `settings.changed` (api.md §10). Every secret value
+    /// this runner's sessions held stays redacted from then on, and a new one is masked in the lines already kept
+    /// (PL4 review S1: the plugin may have logged it before the user typed it).
     func settingsChanged(_ values: [String: Any]) {
-        guard let s = session, let ev = s.settingsChanged(values) else { return }
-        deliver(ev)
+        guard let s = session else { return }
+        let ev = s.settingsChanged(values)
+        heldSecrets = s.secretValues
+        if !heldSecrets.isEmpty {
+            recentLogs = recentLogs.map { ($0.at, $0.level, RigPluginText.redact($0.text, heldSecrets)) }
+            logs = logs.map { RigPluginText.redact($0, heldSecrets) }
+        }
+        if let ev { deliver(ev) }
     }
 
     /// One message to the plugin, through the channel's port (arguments, never code).
@@ -537,7 +548,7 @@ final class RigPluginRunner: NSObject {
             wv.stopLoading()
         }
         let p = pid
-        if let s = session { lastStats = s.stats }
+        if let s = session { lastStats = s.stats; heldSecrets = s.secretValues } // a migration's too (S1)
         view = nil
         schemeHandler = nil
         channel = nil
