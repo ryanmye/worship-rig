@@ -122,7 +122,7 @@ export const PRIVACY_URL = 'https://ryanmye.github.io/worship-rig/privacy.html';
 /**
  * 2.0 Settings categories, in sidebar order. `mac`: only in the Mac app (rig.isElectron; the native 2.0 app once it
  * has a Mac-only feature: lane N0 `macFeatures`); in Chrome its Menu bar section (mini panel, low-resource) sits in
- * Look instead.
+ * Look instead. `plugins`: only in the native Mac app with the plugin developer switch on (lane PL4).
  */
 export const SETTINGS_CATEGORIES = Object.freeze([
   Object.freeze({ id: 'sound', label: 'Sound' }),
@@ -131,6 +131,8 @@ export const SETTINGS_CATEGORIES = Object.freeze([
   Object.freeze({ id: 'look', label: 'Look' }),
   Object.freeze({ id: 'library', label: 'Library & Backup' }),
   Object.freeze({ id: 'mac', label: 'Mac', mac: true }),
+  // lane PL4: only with the developer switch on (window.rig.plugins exists only then: native-plugin/rig-plugins.js)
+  Object.freeze({ id: 'plugins', label: 'Plugins', plugins: true }),
   Object.freeze({ id: 'about', label: 'About' }),
 ]);
 /**
@@ -346,6 +348,8 @@ export function mountSettings(el, ctx) {
   let v6 = null;
   let v6Loading = null;
   let destroyed = false;
+  let pluginsView = null; // lane PL4: views/settings-plugins.js once the Plugins category was shown (showPlugins)
+  let pluginsLoading = null;
   let statsTimer = null;
   let prevFocus = null;
 
@@ -394,7 +398,11 @@ export function mountSettings(el, ctx) {
   const closeBtn = btn('Close', requestClose, { class: 'st-close', 'aria-label': 'Close settings' });
   // 2.0 restructure: a tab list (role=tablist, roving tabindex, arrows move and select) and one tabpanel per category
   // inside the scrolling .st-body; only the selected panel is shown
-  const cats = SETTINGS_CATEGORIES.filter((c) => !c.mac || macFeatures);
+  // lane PL4: Settings › Plugins exists only while Swift gave the page rig.plugins (the developer switch is on). Off:
+  // no category, no DOM, and views/settings-plugins.js is never requested
+  const hasPlugins = !!(nativeShell && rig.platform === 'macos' && rig.plugins
+    && typeof rig.plugins.list === 'function');
+  const cats = SETTINGS_CATEGORIES.filter((c) => (!c.mac || macFeatures) && (!c.plugins || hasPlugins));
   const uid = titleId.slice(9);
   const nav = h('div.st-nav', { role: 'tablist', 'aria-label': 'Settings categories', 'aria-orientation': 'vertical',
     'data-testid': 'settings-nav' });
@@ -2151,7 +2159,22 @@ export function mountSettings(el, ctx) {
     if (remember) writeLastCat(cat);
     if (focus) tabs.get(cat).focus();
     v6?.shown?.(cat, { remember, focus });
+    if (cat === 'plugins') showPlugins();
     return cat;
+  }
+  // lane PL4: the Plugins category's module loads the first time the category is shown (never with the switch off)
+  function showPlugins() {
+    if (!hasPlugins) return;
+    if (pluginsView) return pluginsView.shown();
+    pluginsLoading ||= import('./settings-plugins.js').then((m) => {
+      if (destroyed) return;
+      pluginsView = m.mountPlugins({ plugins: rig.plugins, h, btn, host: dialog, toast });
+      place('plugins', pluginsView.el);
+      cleanups.push(() => pluginsView.destroy());
+    }, (err) => {
+      pluginsLoading = null;
+      console.warn('[settings] settings-plugins.js could not load', err);
+    });
   }
   listen(nav, 'keydown', (e) => {
     const ids = [...tabs.keys()];
@@ -2289,6 +2312,7 @@ export function mountSettings(el, ctx) {
     stopPedalTest();
     pedalIdle();
     if (gbImport) gbImport.close();
+    if (pluginsView) pluginsView.close();
     if (hotkeys) hotkeys.cancel();
     keyboards.stop();
     if (learningId) {

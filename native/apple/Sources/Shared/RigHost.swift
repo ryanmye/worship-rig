@@ -218,10 +218,18 @@ final class RigHost: NSObject, ObservableObject {
     /// View › Reload Window (lane N5, RigApp.reloadWindow): a fresh load of the UI, which pageDidCommit releases as
     /// any reload (panic, `rec stop`). loadUI, not webView.reload(): after the crash page the URL is not ours.
     #if os(macOS)
-    private func attachPlugins(_ p: RigPlugins) {
+    private func attachPlugins(_ p: RigPlugins, pageAPI: Bool = true) {
         p.host = self
         shellRouter.register(p)
         plugins = p
+        // lane PL4: window.rig.plugins (Settings › Plugins) exists only now, with the switch on; this runs before the
+        // page's first load (init), so its first document has it. The self-test's mid-run host doesn't add it (its
+        // `plugins-ui` row evaluates the same file into the page it checks)
+        if pageAPI, let src = RigPlugins.pageAPIScript() {
+            webView.configuration.userContentController.addUserScript(
+                WKUserScript(source: src, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            p.pageListens = true
+        }
     }
 
     /// The self-test's `plugins-*` step (RigSelfTestPlugins.swift): plugins on, mid-run, over a temporary store that
@@ -231,7 +239,7 @@ final class RigHost: NSObject, ObservableObject {
         if let p = plugins { return p }
         let p = RigPlugins(store: RigPluginStore(root: root, persist: false), autoStart: false, limits: limits)
         p.inspectable = false
-        attachPlugins(p)
+        attachPlugins(p, pageAPI: false)
         return p
     }
     #endif

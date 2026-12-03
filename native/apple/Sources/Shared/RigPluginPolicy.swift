@@ -1101,6 +1101,15 @@ final class RigPluginSession {
     /// The host is sending `stop` (see `stopping`).
     func stopSent() { stopping = true }
 
+    /// PL4: the user saved new settings (api.md §10 `settings.changed`, "the whole new settings object"). From now on
+    /// `settings.get`, the redaction of secrets and the event carry `stored` (fitted to the fields). The event to send,
+    /// or nil before `welcome` (the welcome carries them) and once stopping or ended.
+    func settingsChanged(_ stored: [String: Any]) -> [String: Any]? {
+        settings = RigPluginSettings.fit(stored, manifest)
+        guard welcomed, !migrating, !stopping, !ended else { return nil }
+        return ["v": 1, "t": "event", "name": "settings.changed", "data": settings]
+    }
+
     func ok(_ id: Any, _ value: Any) -> [String: Any] { ["v": 1, "t": "result", "id": id, "ok": true, "value": value] }
 
     func error(_ id: Any, _ code: String, _ message: String) -> [String: Any] {

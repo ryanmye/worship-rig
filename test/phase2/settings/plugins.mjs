@@ -1,0 +1,530 @@
+// Settings suite, "mac" mode: Settings › Plugins (lane PL4, views/settings-plugins.js) on the settings fixture with a
+// FAKE native window.rig (shell 'native', platform 'macos') standing in for the Mac app. With the developer switch off
+// the fake has no rig.plugins (Swift injects app/js/native-plugin/rig-plugins.js only with it on); with it on, a fake
+// rig.plugins answers like RigPlugins.swift (states, approval, the form's view without secrets, logs, remove). What
+// the host itself does (the approval check, the Keychain, the copy off the main thread, the storage fence) is tested
+// in the Swift unit tests and the self-test's plugins-ui row. Called by run.mjs's mac mode; results go into its table.
+import path from 'node:path';
+import os from 'node:os';
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
+import { permissionLines } from '../../../app/js/shared/plugin-sheet.js';
+
+/** What the fake list starts with: one plugin in each state the row shows, and one folder that failed to load. */
+const base = (id, extra = {}) => ({ id, name: id.split('.').pop(), version: '1.0.0', kind: 'integration',
+  author: 'Test', description: '', license: 'MIT', signed: false, reserved: false, enabled: true, state: 'stopped',
+  reason: null, permissions: { notify: true }, settings: [], approved: { notify: true }, canReload: true,
+  crashStopped: false, missing: [], status: null, logs: 0, ...extra });
+export const FAKE_PLUGINS = [
+  base('org.example.running', { name: 'Running One', state: 'running', status: { state: 'ok', text: 'Connected' } }),
+  base('org.example.stopped', { name: 'Stopped One' }),
+  base('org.example.disabled', { name: 'Disabled One', enabled: false }),
+  base('org.example.suspended', { name: 'Suspended One', state: 'suspended',
+    reason: '100 rate-limited messages in a minute' }),
+  base('org.example.crashed', { name: 'Crashed One', crashStopped: true,
+    reason: 'stopped after 3 failures in 10 minutes: the web content process ended' }),
+  base('org.example.secret', { name: 'Secret One', enabled: true, approved: {}, permissions: {},
+    settings: [{ key: 'token', type: 'secret', label: 'API token', required: true },
+      { key: 'n', type: 'number', label: 'Count', min: 0, max: 10, default: 3 },
+      { key: 'mode', type: 'choice', label: 'Mode', choices: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }],
+        default: 'a' }] }),
+];
+const STORED_SECRET = 'hunter22-STORED-SECRET';
+/** A first install asking for a little of everything (an importer), and its upgrade asking for one thing more. */
+const NEW_PERMS = {
+  read: [{ pick: 'folder', label: 'Your library folder', types: ['.exs', '.wav'] }],
+  write: ['samples'], convert: true, quotaGB: 40, notify: true,
+};
+
+function installFakeNative(o) {
+  const subs = new Set();
+  const F = {
+    calls: [],
+    list: o.plugins ? JSON.parse(JSON.stringify(o.plugins)) : null,
+    problems: o.problems || {},
+    safeStart: !!o.safeStart,
+    secrets: {},
+    values: {},
+    next: null, // the next install's plugin entry (or {error}/{cancelled})
+    change() {
+      for (const cb of subs) cb();
+    },
+  };
+  window.__pl = F;
+  const clone = (v) => JSON.parse(JSON.stringify(v));
+  const find = (id) => F.list.find((p) => p.id === id);
+  const later = (v, ms = 20) => new Promise((r) => setTimeout(() => r(clone(v)), ms));
+  window.rig = { isElectron: false, shell: 'native', platform: 'macos', onMenu: () => () => {} };
+  if (!F.list) return; // the developer switch off: no rig.plugins (RigHost injects rig-plugins.js only when on)
+  F.secrets['org.example.secret'] = { token: 'hunter22-STORED-SECRET' };
+  const covered = (p) => p.approved && JSON.stringify(p.approved) === JSON.stringify(p.permissions);
+  window.rig.plugins = {
+    list: () => {
+      F.calls.push(['list']);
+      return later({ plugins: F.list, problems: F.problems, safeStart: F.safeStart, api: '1.0' });
+    },
+    install: async () => {
+      F.calls.push(['install']);
+      const n = F.next;
+      if (!n || n.cancelled) return { ok: false, cancelled: true };
+      if (n.error) return { ok: false, error: n.error, code: 'invalid' };
+      // RigPlugins: a running copy is stopped, the new one lands disabled (S1); `approved` is kept
+      const old = find(n.id);
+      const entry = { ...n, enabled: false, state: 'stopped', approved: old ? old.approved : null };
+      F.list = F.list.filter((p) => p.id !== n.id).concat([entry]);
+      return later({ ok: true, id: n.id, version: n.version }, 80);
+    },
+    reload: async (id) => {
+      F.calls.push(['reload', id]);
+      const old = find(id);
+      Object.assign(old, { enabled: false, state: 'stopped', version: F.next ? F.next.version : old.version,
+        permissions: F.next ? F.next.permissions : old.permissions });
+      return later({ ok: true, id, version: old.version });
+    },
+    approve: async (id, version) => {
+      F.calls.push(['approve', id, version]);
+      const p = find(id);
+      if (p.version !== version) return { ok: false, error: 'another version' };
+      p.approved = clone(p.permissions);
+      p.enabled = true;
+      return { ok: true };
+    },
+    setEnabled: async (id, on) => {
+      F.calls.push(['setEnabled', id, on]);
+      const p = find(id);
+      if (on && !covered(p)) return { ok: false, error: 'needs approval' };
+      p.enabled = on;
+      if (!on && p.state === 'running') p.state = 'stopped';
+      return { ok: true };
+    },
+    start: async (id) => {
+      F.calls.push(['start', id]);
+      const p = find(id);
+      if (!p.enabled) return { ok: false, error: 'not enabled' };
+      p.state = 'running';
+      p.crashStopped = false;
+      return { ok: true };
+    },
+    stop: async (id) => {
+      F.calls.push(['stop', id]);
+      find(id).state = 'stopped';
+      return { ok: true };
+    },
+    remove: async (id) => {
+      F.calls.push(['remove', id]);
+      F.list = F.list.filter((p) => p.id !== id);
+      delete F.problems[id];
+      return later({ ok: true });
+    },
+    // RigPluginForm.view: values without secrets, and which secrets are set
+    settings: async (id) => {
+      F.calls.push(['settings', id]);
+      const p = find(id);
+      const secretKeys = p.settings.filter((f) => f.type === 'secret').map((f) => f.key);
+      const values = {};
+      for (const f of p.settings) {
+        if (f.type === 'secret') continue;
+        const v = (F.values[id] || {})[f.key];
+        if (v !== undefined) values[f.key] = v;
+        else if (f.default !== undefined) values[f.key] = f.default;
+      }
+      const secrets = Object.fromEntries(secretKeys.map((k) => [k, !!(F.secrets[id] || {})[k]]));
+      return later({ ok: true, fields: p.settings, values, secrets, version: 1 });
+    },
+    saveSettings: async (id, values, secrets) => {
+      F.calls.push(['saveSettings', id, clone(values), Object.fromEntries(Object.entries(secrets)
+        .map(([k, v]) => [k, v === null ? null : `<${String(v).length} chars>`]))]);
+      F.lastSecret = Object.values(secrets).find((v) => typeof v === 'string') || F.lastSecret;
+      F.values[id] = { ...(F.values[id] || {}), ...values };
+      for (const [k, v] of Object.entries(secrets)) {
+        F.secrets[id] ||= {};
+        if (v === null) delete F.secrets[id][k];
+        else F.secrets[id][k] = v;
+      }
+      const p = find(id);
+      p.missing = p.settings.filter((f) => f.required && f.type === 'secret' && !(F.secrets[id] || {})[f.key])
+        .map((f) => f.label);
+      return { ok: true };
+    },
+    logs: async (id) => {
+      F.calls.push(['logs', id]);
+      return later({ lines: id === 'org.example.running'
+        ? [{ at: Date.UTC(2026, 11, 3, 10, 0, 0), level: 'info', text: 'connected to ‮evil‬\nline two' },
+          { at: Date.UTC(2026, 11, 3, 10, 0, 1), level: 'error', text: 'token •••' }]
+        : [] });
+    },
+    onChange: (cb) => {
+      subs.add(cb);
+      return () => subs.delete(cb);
+    },
+  };
+}
+
+/**
+ * @param {{browser: import('playwright').Browser, createServer: Function, ROOT: string, SHOTS: string,
+ *   results: object[]}} o
+ */
+export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }) {
+  const mode = 'mac';
+  const userSamplesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-settings-plugins-'));
+  const server = createServer({ appDir: ROOT, port: 0, userSamples: [userSamplesDir] });
+  const info = await server.listen();
+  const origin = `http://127.0.0.1:${info.port}`;
+  const fixture = `${origin}/test/phase2/settings/fixture.html?key=rig.v1`;
+  const errors = [];
+  const T = async (name, fn) => {
+    const t0 = Date.now();
+    try {
+      await fn();
+      results.push({ mode, name, ok: true });
+      console.log(`  ✓ [${mode}] ${name} (${Date.now() - t0} ms)`);
+    } catch (err) {
+      results.push({ mode, name, ok: false, err });
+      const stack = String(err && err.stack ? err.stack : err).split('\n').slice(0, 6).join('\n      ');
+      console.log(`  ✗ [${mode}] ${name}\n      ${stack}`);
+    }
+  };
+  /** A fresh context and page with the fake native rig (`o.plugins` null: the developer switch off). */
+  const open = async (o) => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await pinTheme(context, 'classic');
+    await context.grantPermissions([...MIDI_PERMISSIONS], { origin });
+    await context.addInitScript(installFakeNative, o);
+    const page = await context.newPage();
+    const requests = [];
+    page.on('request', (r) => requests.push(new URL(r.url()).pathname));
+    page.on('console', (m) => m.type() === 'error' && errors.push(`${m.text()} @ ${m.location()?.url || '?'}`));
+    page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+    await page.goto(fixture);
+    await page.waitForFunction(() => !!(window.__rig && window.__rig.views && window.__rig.views.settings), null,
+      { timeout: 20000 });
+    await waitRigReady(page, { timeout: 30000, what: `[${mode}] window.__rig.ready` });
+    const ev = (fn, arg) => page.evaluate(fn, arg);
+    const until = (fn, arg, timeout = 10000) => page.waitForFunction(fn, arg, { timeout, polling: 50 });
+    const show = async (section = 'plugins') => {
+      await ev((s) => window.__rig.ctx.openSettings({ section: s }), section);
+      await until(() => window.__rig.views.settings.isOpen);
+    };
+    const calls = (name) => ev((n) => window.__pl.calls.filter((c) => c[0] === n).map((c) => c.slice(1)), name);
+    return { context, page, requests, ev, until, show, calls };
+  };
+
+  console.log(`\n[${mode}] ${origin} (fake native window.rig: Settings › Plugins)`);
+  try {
+    await T('Plugins, switch off: no category, no DOM, no request for its modules, no plugin call', async () => {
+      const { context, page, requests, ev, until, show } = await open({ plugins: null });
+      try {
+        await show('about');
+        const r = await ev(() => ({
+          tabs: [...document.querySelectorAll('#view-settings [role=tab]')].map((t) => t.dataset.cat),
+          dom: !!document.querySelector('[data-cat="plugins"], [data-testid="settings-plugins"], .st-plugins, '
+            + '[data-testid="pl-overlay"]'),
+          api: typeof window.rig.plugins,
+        }));
+        assert.ok(!r.tabs.includes('plugins'), `tabs: ${r.tabs}`);
+        assert.equal(r.dom, false);
+        assert.equal(r.api, 'undefined');
+        // a deep link to it lands on a category that exists, and still loads nothing
+        await ev(() => window.__rig.ctx.openSettings({ section: 'plugins' }));
+        await until(() => window.__rig.views.settings.isOpen && window.__rig.views.settings.category !== 'plugins');
+        await page.waitForTimeout(300);
+        const plugin = requests.filter((u) => /plugin/.test(u));
+        assert.deepEqual(plugin, [], 'no plugin module requested');
+      } finally {
+        await context.close();
+      }
+    });
+
+    const on = await open({ plugins: FAKE_PLUGINS, problems: { 'org.example.broken': 'manifest.json changed since it '
+      + 'was installed' } });
+    const { page, ev, until, show, calls, requests } = on;
+    const rowState = (id) => page.getAttribute(`[data-testid="pl-row-${id}"]`, 'data-state');
+    const status = () => page.textContent('[data-testid="pl-status"]');
+    const closeSettings = async () => {
+      await page.click('.st-close');
+      await until(() => document.getElementById('view-settings').hidden);
+    };
+
+    await T('Plugins, switch on: a category before About; the module loads when it is first shown', async () => {
+      assert.ok(!requests.some((u) => /settings-plugins/.test(u)), 'not loaded before it is shown');
+      await show('about');
+      const tabs = await ev(() => [...document.querySelectorAll('#view-settings [role=tab]')]
+        .map((t) => t.dataset.cat));
+      assert.deepEqual(tabs.slice(-2), ['plugins', 'about']);
+      await page.click('[data-testid="settings-tab-plugins"]');
+      await until(() => !!document.querySelector('[data-testid="pl-row-org.example.running"]'));
+      assert.ok(requests.some((u) => u.endsWith('/views/settings-plugins.js')));
+      await closeSettings();
+    });
+
+    await T('Plugins: the list shows each state, the version, the id, Unsigned, the status light and the last error',
+      async () => {
+        await show();
+        await until(() => !!document.querySelector('[data-testid="pl-row-org.example.broken"]'));
+        const want = { 'org.example.running': 'running', 'org.example.stopped': 'stopped',
+          'org.example.disabled': 'disabled', 'org.example.suspended': 'suspended',
+          'org.example.crashed': 'crashed-stopped', 'org.example.broken': 'broken' };
+        for (const [id, st] of Object.entries(want)) assert.equal(await rowState(id), st, id);
+        assert.equal(await page.textContent('[data-testid="pl-state-org.example.running"]'), 'Running');
+        assert.equal(await page.textContent('[data-testid="pl-state-org.example.disabled"]'), 'Disabled');
+        assert.equal(await page.textContent('[data-testid="pl-state-org.example.suspended"]'),
+          'Suspended until Rig restarts');
+        assert.equal(await page.textContent('[data-testid="pl-state-org.example.crashed"]'), 'Stopped after crashing');
+        assert.equal(await page.textContent('[data-testid="pl-error-org.example.crashed"]'),
+          'Last error: stopped after 3 failures in 10 minutes: the web content process ended');
+        assert.match(await page.textContent('[data-testid="pl-error-org.example.suspended"]'), /rate-limited/);
+        assert.equal(await page.textContent('[data-testid="pl-light-org.example.running"]'), 'Connected');
+        const row = await page.textContent('[data-testid="pl-row-org.example.stopped"]');
+        assert.match(row, /Stopped One/);
+        assert.match(row, /1\.0\.0/);
+        assert.match(row, /org\.example\.stopped/);
+        assert.match(row, /Unsigned/);
+        assert.match(await page.textContent('[data-testid="pl-row-org.example.broken"]'), /manifest\.json changed/);
+        assert.equal(await page.isHidden('[data-testid="pl-safe-start"]'), true, 'no safe-start line normally');
+        await page.locator('[data-testid="settings-panel-plugins"]').screenshot({
+          path: path.join(SHOTS, 'mac-plugins-list.png') });
+        await closeSettings();
+      });
+
+    await T('Plugins: Run / Stop / Disable; Run waits for a required setting', async () => {
+      await show();
+      await page.click('[data-testid="pl-run-org.example.stopped"]');
+      await until(() => document.querySelector('[data-testid="pl-row-org.example.stopped"]')?.dataset.state
+        === 'running');
+      await page.click('[data-testid="pl-stop-org.example.stopped"]');
+      await until(() => document.querySelector('[data-testid="pl-row-org.example.stopped"]')?.dataset.state
+        === 'stopped');
+      await page.click('[data-testid="pl-disable-org.example.stopped"]');
+      await until(() => document.querySelector('[data-testid="pl-row-org.example.stopped"]')?.dataset.state
+        === 'disabled');
+      // the same permissions as approved: Enable needs no sheet
+      await page.click('[data-testid="pl-enable-org.example.stopped"]');
+      await until(() => document.querySelector('[data-testid="pl-row-org.example.stopped"]')?.dataset.state
+        === 'stopped');
+      assert.equal(await page.isHidden('[data-testid="pl-overlay"]'), true);
+      assert.deepEqual(await calls('start'), [['org.example.stopped']]);
+      assert.deepEqual(await calls('stop'), [['org.example.stopped']]);
+      assert.deepEqual(await calls('setEnabled'), [['org.example.stopped', false], ['org.example.stopped', true]]);
+      // a required secret not set: Run is disabled and the row says why
+      await ev(() => {
+        window.__pl.list.find((p) => p.id === 'org.example.secret').missing = ['API token'];
+        delete window.__pl.secrets['org.example.secret'];
+        window.__pl.change();
+      });
+      await until(() => !!document.querySelector('[data-testid="pl-missing-org.example.secret"]'));
+      assert.equal(await page.isDisabled('[data-testid="pl-run-org.example.secret"]'), true);
+      assert.equal(await page.textContent('[data-testid="pl-missing-org.example.secret"]'),
+        'Needs settings before it can run: API token.');
+      await closeSettings();
+    });
+
+    await T('Plugins: Install from folder → the permission sheet lists every grant; nothing is enabled before Allow',
+      async () => {
+        await ev((perms) => {
+          window.__pl.next = { ...window.__pl.list[0], id: 'org.example.new', name: 'New Importer', kind: 'importer',
+            version: '1.0.0', permissions: perms, approved: null, status: null, settings: [], author: 'Someone' };
+        }, NEW_PERMS);
+        await show();
+        await page.click('[data-testid="pl-install"]');
+        await until(() => !document.querySelector('[data-testid="pl-overlay"]').hidden);
+        const lines = await page.$$eval('[data-testid="pl-perms"] li', (l) => l.map((x) => x.textContent));
+        assert.deepEqual(lines, permissionLines(NEW_PERMS, 'importer').map((l) => l.text), 'every grant, in words');
+        assert.ok(lines.includes('Add instruments to My Samples (up to 40 GB)'));
+        assert.equal(lines.length, 4);
+        assert.equal(await page.textContent('[data-testid="pl-sheet-unsigned"]'),
+          'Not signed: nobody has reviewed this plugin.');
+        assert.equal(await page.textContent('[data-testid="pl-sheet-ask"]'), 'If you allow it, it can:');
+        // installed and listed, but off: no approve, no enable, no start while the sheet is up
+        assert.equal(await rowState('org.example.new'), 'disabled');
+        assert.deepEqual(await calls('approve'), []);
+        assert.equal((await calls('setEnabled')).filter((c) => c[0] === 'org.example.new').length, 0);
+        await ev(() => document.activeElement?.blur?.());
+        await page.locator('[data-testid="pl-overlay"] .st-pl-card').screenshot({
+          path: path.join(SHOTS, 'mac-plugins-sheet.png') });
+        // Esc closes the sheet only (Settings stays open), and the plugin stays off
+        await page.keyboard.press('Escape');
+        await until(() => document.querySelector('[data-testid="pl-overlay"]').hidden);
+        assert.equal(await ev(() => window.__rig.views.settings.isOpen), true, 'Settings is still open');
+        assert.equal(await rowState('org.example.new'), 'disabled');
+        assert.deepEqual(await calls('approve'), []);
+        // Enable on the row opens the sheet again (never approved); Not now keeps it off
+        await page.click('[data-testid="pl-enable-org.example.new"]');
+        await until(() => !document.querySelector('[data-testid="pl-overlay"]').hidden);
+        await page.click('[data-testid="pl-sheet-cancel"]');
+        assert.equal(await rowState('org.example.new'), 'disabled');
+        assert.deepEqual(await calls('approve'), []);
+        assert.deepEqual((await calls('setEnabled')).filter((c) => c[0] === 'org.example.new'), [],
+          'Enable went to the sheet, not to setEnabled');
+        // Allow: approved for the version the sheet showed, and enabled
+        await page.click('[data-testid="pl-enable-org.example.new"]');
+        await until(() => !document.querySelector('[data-testid="pl-overlay"]').hidden);
+        await page.click('[data-testid="pl-sheet-enable"]');
+        await until(() => document.querySelector('[data-testid="pl-row-org.example.new"]')?.dataset.state
+          === 'stopped');
+        assert.deepEqual(await calls('approve'), [['org.example.new', '1.0.0']]);
+        await closeSettings();
+      });
+
+    await T('Plugins: an upgrade shows only its new permissions; one asking for nothing new is enabled again quietly',
+      async () => {
+        const more = { ...NEW_PERMS, write: ['samples', 'pads'] };
+        await ev((perms) => {
+          window.__pl.next = { ...window.__pl.list.find((p) => p.id === 'org.example.new'), version: '1.1.0',
+            permissions: perms };
+        }, more);
+        await show();
+        await page.click('[data-testid="pl-install"]');
+        await until(() => !document.querySelector('[data-testid="pl-overlay"]').hidden);
+        assert.equal(await page.textContent('[data-testid="pl-sheet-ask"]'),
+          'Version 1.1.0 asks for 1 new permission:');
+        assert.deepEqual(await page.$$eval('[data-testid="pl-perms"] li', (l) => l.map((x) => x.textContent)),
+          ['Add pads to My Pads (up to 40 GB a run, in all)']);
+        assert.equal(await rowState('org.example.new'), 'disabled', 'the upgrade landed disabled (S1)');
+        await page.click('[data-testid="pl-sheet-enable"]');
+        await until(() => document.querySelector('[data-testid="pl-row-org.example.new"]')?.dataset.state
+          === 'stopped');
+        assert.deepEqual((await calls('approve')).at(-1), ['org.example.new', '1.1.0']);
+        // 1.1.1, the same permissions, over a running copy: no sheet; enabled and started again
+        await page.click('[data-testid="pl-run-org.example.new"]');
+        await until(() => document.querySelector('[data-testid="pl-row-org.example.new"]')?.dataset.state
+          === 'running');
+        await ev((perms) => {
+          window.__pl.next = { ...window.__pl.list.find((p) => p.id === 'org.example.new'), version: '1.1.1',
+            permissions: perms };
+        }, more);
+        const approvals = (await calls('approve')).length;
+        await page.click('[data-testid="pl-install"]');
+        await until(() => /asks for nothing new/.test(document.querySelector('[data-testid="pl-status"]').textContent));
+        await until(() => document.querySelector('[data-testid="pl-row-org.example.new"]')?.dataset.state
+          === 'running');
+        assert.equal(await page.isHidden('[data-testid="pl-overlay"]'), true, 'no sheet');
+        assert.equal((await calls('approve')).length, approvals);
+        assert.deepEqual((await calls('setEnabled')).at(-1), ['org.example.new', true]);
+        // a refused folder says why; a cancelled panel says nothing
+        await ev(() => { window.__pl.next = { error: 'manifest.json: unknown field "network"' }; });
+        await page.click('[data-testid="pl-install"]');
+        await until(() => /Not installed/.test(document.querySelector('[data-testid="pl-status"]').textContent));
+        assert.equal(await status(), 'Not installed: manifest.json: unknown field "network".');
+        await closeSettings();
+      });
+
+    await T('Plugins: settings form from the manifest; a secret is write-only and never rendered back', async () => {
+      await ev(() => {
+        window.__pl.secrets['org.example.secret'] = { token: 'hunter22-STORED-SECRET' };
+        window.__pl.list.find((p) => p.id === 'org.example.secret').missing = [];
+        window.__pl.change();
+      });
+      await show();
+      await page.click('[data-testid="pl-settings-org.example.secret"]');
+      await until(() => !!document.querySelector('[data-testid="pl-field-token"]'));
+      const html = () => ev(() => document.documentElement.outerHTML);
+      const vals = () => ev(() => [...document.querySelectorAll('input, textarea, select')].map((x) => x.value));
+      assert.equal(await page.inputValue('[data-testid="pl-field-token"]'), '');
+      assert.equal(await page.getAttribute('[data-testid="pl-field-token"]', 'type'), 'password');
+      assert.equal(await page.getAttribute('[data-testid="pl-field-token"]', 'placeholder'), 'Saved (type to replace)');
+      assert.ok(!(await html()).includes(STORED_SECRET) && !(await vals()).includes(STORED_SECRET));
+      assert.equal(await page.inputValue('[data-testid="pl-field-n"]'), '3');
+      assert.equal(await page.inputValue('[data-testid="pl-field-mode"]'), 'a');
+      // a bad number: shown at the field, nothing saved
+      await page.fill('[data-testid="pl-field-n"]', '12');
+      await page.click('[data-testid="pl-form-save"]');
+      assert.equal(await page.textContent('[data-testid="pl-ferr-n"]'), 'At most 10.');
+      assert.deepEqual(await calls('saveSettings'), []);
+      // a new secret and values: saved; the secret goes once, and the box never shows it again
+      const typed = 'typed-NEW-secret-42';
+      await page.fill('[data-testid="pl-field-n"]', '7');
+      await page.selectOption('[data-testid="pl-field-mode"]', 'b');
+      await page.fill('[data-testid="pl-field-token"]', typed);
+      await page.click('[data-testid="pl-form-save"]');
+      await until(() => document.querySelector('[data-testid="pl-overlay"]').hidden);
+      assert.deepEqual(await calls('saveSettings'), [['org.example.secret', { n: 7, mode: 'b' },
+        { token: `<${typed.length} chars>` }]]);
+      await page.click('[data-testid="pl-settings-org.example.secret"]');
+      await until(() => !!document.querySelector('[data-testid="pl-field-token"]'));
+      assert.equal(await page.inputValue('[data-testid="pl-field-token"]'), '');
+      assert.equal(await page.inputValue('[data-testid="pl-field-n"]'), '7');
+      assert.ok(!(await html()).includes(typed) && !(await vals()).includes(typed), 'never rendered back');
+      assert.ok(!(await html()).includes(STORED_SECRET));
+      await ev(() => document.activeElement?.blur?.());
+      await page.locator('[data-testid="pl-overlay"] .st-pl-card').screenshot({
+        path: path.join(SHOTS, 'mac-plugins-settings.png') });
+      // left empty: the stored secret is kept (not sent); Clear sends null
+      await page.click('[data-testid="pl-form-save"]');
+      await until(() => document.querySelector('[data-testid="pl-overlay"]').hidden);
+      assert.deepEqual((await calls('saveSettings')).at(-1), ['org.example.secret', { n: 7, mode: 'b' }, {}]);
+      await page.click('[data-testid="pl-settings-org.example.secret"]');
+      await until(() => !!document.querySelector('[data-testid="pl-clear-token"]'));
+      await page.check('[data-testid="pl-clear-token"]');
+      await page.click('[data-testid="pl-form-save"]');
+      await until(() => document.querySelector('[data-testid="pl-overlay"]').hidden);
+      assert.deepEqual((await calls('saveSettings')).at(-1)[2], { token: null });
+      await closeSettings();
+    });
+
+    await T('Plugins: the log is cleaned; Permissions lists the grants read-only', async () => {
+      await show();
+      await page.click('[data-testid="pl-logs-org.example.running"]');
+      await until(() => !!document.querySelector('[data-testid="pl-log"]'));
+      const lines = await page.$$eval('[data-testid="pl-log"] li', (l) => l.map((x) => x.textContent));
+      assert.equal(lines.length, 2);
+      assert.match(lines[0], /info.*connected to evil line two$/);
+      assert.doesNotMatch(lines.join(''), /[‮‬\n]/);
+      await page.click('[data-testid="pl-logs-close"]');
+      await page.click('[data-testid="pl-logs-org.example.stopped"]');
+      await until(() => !!document.querySelector('[data-testid="pl-log-empty"]'));
+      await page.click('[data-testid="pl-logs-close"]');
+      await page.click('[data-testid="pl-perms-org.example.running"]');
+      await until(() => !!document.querySelector('[data-testid="pl-perms"]'));
+      assert.deepEqual(await page.$$eval('[data-testid="pl-perms"] li', (l) => l.map((x) => x.textContent)),
+        ['Show short messages in Rig (at most one every 10 seconds)']);
+      await page.click('[data-testid="pl-perm-close"]');
+      await closeSettings();
+    });
+
+    await T('Plugins: Remove asks first and keeps content; a folder that failed to load can be removed too',
+      async () => {
+      await show();
+      await page.click('[data-testid="pl-remove-org.example.disabled"]');
+      await until(() => !document.querySelector('[data-testid="pl-overlay"]').hidden);
+      assert.match(await page.textContent('[data-testid="pl-remove-keeps"]'),
+        /^Anything it added to My Samples, My Pads or your patch packs stays/);
+      await page.click('[data-testid="pl-remove-cancel"]');
+      assert.deepEqual(await calls('remove'), [], 'Cancel removes nothing');
+      await page.click('[data-testid="pl-remove-org.example.disabled"]');
+      await page.click('[data-testid="pl-remove-confirm"]');
+      await until(() => !document.querySelector('[data-testid="pl-row-org.example.disabled"]'));
+      assert.equal(await status(), 'Removed Disabled One.');
+      await page.click('[data-testid="pl-remove-org.example.broken"]');
+      await page.click('[data-testid="pl-remove-confirm"]');
+      await until(() => !document.querySelector('[data-testid="pl-row-org.example.broken"]'));
+      assert.deepEqual(await calls('remove'), [['org.example.disabled'], ['org.example.broken']]);
+      // Remove reaches the plugin host only: nothing of My Samples is listed or trashed from here
+      assert.equal(await ev(() => typeof window.rig.trashUserSamples), 'undefined');
+      await closeSettings();
+    });
+
+    await T('Plugins: live changes redraw; safe start says plugins were not started', async () => {
+      await show();
+      await ev(() => {
+        window.__pl.list.find((p) => p.id === 'org.example.running').state = 'suspended';
+        window.__pl.safeStart = true;
+        window.__pl.change();
+      });
+      await until(() => document.querySelector('[data-testid="pl-row-org.example.running"]')?.dataset.state
+        === 'suspended');
+      await until(() => !document.querySelector('[data-testid="pl-safe-start"]').hidden);
+      assert.match(await page.textContent('[data-testid="pl-safe-start"]'),
+        /^Safe start: plugins were not started automatically this time/);
+      await page.locator('[data-testid="settings-panel-plugins"]').screenshot({
+        path: path.join(SHOTS, 'mac-plugins-safe-start.png') });
+      await closeSettings();
+    });
+    await on.context.close();
+  } finally {
+    await T('Plugins: zero console.error', async () => {
+      assert.deepEqual(errors, []);
+    });
+    await server.close();
+  }
+}

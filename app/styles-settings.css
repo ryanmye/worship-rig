@@ -481,3 +481,58 @@
 .st-pair-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .st-pair-lbl { flex: 0 0 5.5em; color: var(--muted); }
 .st-pair-name { flex: 1 1 auto; min-width: 0; }
+
+/* ------------------------------------------------------------------ Plugins (lane PL4, settings-plugins.js) */
+/* Mac app with the plugin developer switch on only; the overlay (sheet, form, log, remove) has the import panel's
+   look */
+.st-pl-safe { margin: 0 0 8px; padding: 8px 10px; border-radius: var(--radius-sm, 7px); font-size: 13.5px;
+  border: 1px solid var(--warn, #ffb020); color: var(--text, #f1f4f8); }
+.st-pl-status:empty { display: none; }
+.st-pl-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.st-pl-row { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: var(--radius, 10px);
+  border: 1px solid var(--line, #2d333d); background: var(--panel-2, #1c2027); }
+.st-pl-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.st-pl-name { font-weight: 700; font-size: 15px; overflow-wrap: anywhere; }
+.st-pl-ver, .st-pl-kind, .st-pl-id { font-size: 12.5px; color: var(--muted, #a3acb8); }
+.st-pl-id { font: 12px/1.3 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+.st-pl-desc { font-size: 13px; color: var(--muted, #a3acb8); overflow-wrap: anywhere; }
+.st-pl-badge { font-size: 11.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px;
+  border: 1px solid var(--warn, #ffb020); color: var(--warn, #ffb020); }
+.st-pl-state { margin-left: auto; font-size: 12.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+  border: 1px solid var(--line-2, #3a414d); }
+.st-pl-state[data-tone="ok"] { border-color: var(--ok, #39d98a); color: var(--ok, #39d98a); }
+.st-pl-state[data-tone="busy"] { color: var(--muted, #a3acb8); }
+.st-pl-state[data-tone="bad"] { border-color: var(--warn, #ffb020); color: var(--warn, #ffb020); }
+.st-pl-light { font-size: 12px; color: var(--muted, #a3acb8); }
+.st-pl-light[data-light="error"], .st-pl-light[data-light="bad-config"],
+  .st-pl-light[data-light="warning"] { color: var(--warn, #ffb020); }
+.st-pl-error { font-size: 12.5px; color: var(--warn, #ffb020); overflow-wrap: anywhere; }
+.st-pl-buttons { flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.st-plugins .ed-btn.danger, .st-pl-overlay .ed-btn.danger { border-color: var(--danger, #ff5a5f);
+  color: var(--danger, #ff5a5f); }
+.st-pl-overlay { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center;
+  padding: 24px; background: #000a; border-radius: 14px; }
+.st-pl-overlay[hidden] { display: none; }
+.st-pl-card { width: min(640px, 100%); max-height: 100%; display: flex; flex-direction: column; gap: 10px;
+  padding: 14px 16px; background: var(--panel, #15181d); border: 1px solid var(--line-2, #3a414d);
+  border-radius: var(--radius, 10px); box-shadow: 0 16px 48px #000c; min-height: 0; }
+.st-pl-obody { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: auto; }
+.st-pl-who { margin: 0; font-size: 13px; color: var(--muted, #a3acb8); overflow-wrap: anywhere; }
+.st-pl-perms { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.st-pl-perms li { overflow-wrap: anywhere; }
+.st-pl-unsigned { margin: 0; font-weight: 700; color: var(--warn, #ffb020); }
+.st-pl-form { display: flex; flex-direction: column; gap: 4px; }
+.st-pl-form input[type=text], .st-pl-form input[type=password], .st-pl-form select, .st-pl-form textarea {
+  min-height: 32px; padding: 4px 8px; border-radius: var(--radius-sm, 7px); border: 1px solid var(--line-2, #3a414d);
+  background: var(--panel-2, #1c2027); color: var(--text, #f1f4f8); font: inherit; }
+.st-pl-form textarea { width: 100%; font: 12.5px/1.4 ui-monospace, Menlo, monospace; }
+.st-pl-clear { font-size: 13px; display: inline-flex; gap: 4px; align-items: center; }
+.st-pl-ferr, .st-pl-err { display: block; font-size: 12.5px; color: var(--warn, #ffb020); }
+.st-pl-err:empty, .st-pl-ferr:empty { display: none; }
+.st-pl-log { margin: 0; padding: 6px 8px; list-style: none; max-height: 50vh; overflow: auto;
+  font: 12px/1.45 ui-monospace, Menlo, monospace; border: 1px solid var(--line, #2d333d);
+  border-radius: var(--radius-sm, 7px); }
+.st-pl-log li { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
+.st-pl-time, .st-pl-lvl { color: var(--faint, #8a93a0); }
+.st-pl-log li[data-level="error"] .st-pl-lvl,
+  .st-pl-log li[data-level="warn"] .st-pl-lvl { color: var(--warn, #ffb020); }

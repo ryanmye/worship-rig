@@ -61,6 +61,11 @@
 //                     its page committed) every end of a plugin's process with WebKit's reason, the app's own WebKit
 //                     log lines about it (process terminations, invalid IPC messages) and a summary of each fresh
 //                     WebContent crash report in ~/Library/Logs/DiagnosticReports, so a CI log says why
+//   plugins-ui        (lane PL4) Settings › Plugins' host side through the main page's window.rig.plugins: a 48 MiB
+//                     install copied off the main thread (N7: the main thread's largest gap); disabled until the
+//                     sheet's approval (and only for the version it showed); a required secret blocks Run; the form's
+//                     view, the logs and UserDefaults never hold the secret; settings.changed reaches the plugin; the
+//                     page is told of changes; Remove keeps content elsewhere and fences storage (R2-N4)
 // The `plugins` section of the JSON has each row's milliseconds and the probe verdicts.
 #if os(macOS)
 import Foundation
@@ -148,7 +153,7 @@ final class RigSelfTestPlugins {
         rowOff { [self] in
             guard let p = host.enableSelfTestPlugins(root: root, limits: Self.limits) else {
                 for r in ["install", "escape", "bridge", "reload", "watchdog", "migrate", "crashloop", "flood",
-                          "fetch", "graph"] {
+                          "fetch", "graph", "ui"] {
                     check("plugins-\(r)", false, "not run: RigHost.enableSelfTestPlugins gave no host")
                 }
                 return finish(done)
@@ -165,7 +170,9 @@ final class RigSelfTestPlugins {
                                 rowMigrate { [self] in
                                     rowCrashLoop { [self] in
                                         rowFlood { [self] in
-                                            rowFetch { [self] in rowGraph { [self] in finish(done) } }
+                                            rowFetch { [self] in
+                                                rowGraph { [self] in rowUI { [self] in finish(done) } }
+                                            }
                                         }
                                     }
                                 }
@@ -554,18 +561,30 @@ final class RigSelfTestPlugins {
         if (!s) return JSON.stringify({ shell: false });
         let r = null;
         try { r = await s.postMessage({ m: 'pluginList' }); } catch (e) { r = { thrown: String(e) }; }
-        return JSON.stringify({ shell: true, r });
+        // lane PL4: no window.rig.plugins, no Plugins category, no change hook
+        const rp = typeof (window.rig && window.rig.plugins);
+        const hook = typeof (window.__rigShell && window.__rigShell.pluginChanged);
+        const tab = !!document.querySelector('[data-cat="plugins"], [data-testid="settings-plugins"]');
+        return JSON.stringify({ shell: true, r, rp, hook, tab });
         """) { [self] d, err in
             let r = d?["r"] as? [String: Any]
             if (r?["error"] as? String)?.hasPrefix("unknown method") != true {
                 bad.append("rigShell pluginList with the switch off: \(d.map { "\($0)" } ?? err ?? "?")")
             }
-            let req = appRequests().filter { $0.contains("plugin-actions") || $0.contains("native-plugin") }
+            let req = appRequests().filter {
+                $0.contains("plugin-actions") || $0.contains("native-plugin") || $0.contains("settings-plugins")
+                    || $0.contains("plugin-sheet") || $0.contains("plugin-text")
+            }
             if !req.isEmpty { bad.append("the main page requested \(req)") }
+            if d?["rp"] as? String != "undefined" || d?["hook"] as? String != "undefined"
+                || d?["tab"] as? Bool != false {
+                bad.append("PL4: with the switch off the page has rig.plugins \(d?["rp"] ?? "?"), pluginChanged "
+                           + "\(d?["hook"] ?? "?"), a Plugins category \(d?["tab"] ?? "?")")
+            }
             section["offMs"] = ms(since: t)
             check("plugins-off", bad.isEmpty, ms: ms(since: t), bad.isEmpty
-                ? "no host, no folder, no pluginList, no plugin script; ⌥ / RigPluginsOff start 0 of 1 enabled "
-                    + "(auto-start: 1)"
+                ? "no host, no folder, no pluginList, no plugin script, no rig.plugins or Plugins category; ⌥ / "
+                    + "RigPluginsOff start 0 of 1 enabled (auto-start: 1)"
                 : bad.joined(separator: "; "))
             next()
         }
@@ -586,17 +605,26 @@ final class RigSelfTestPlugins {
             return next()
         }
         var installed: [String: RigInstalledPlugin] = [:]
-        for name in ["escape", "other", "bridge", "silent", "spin", "crash", "flood", "fetch", "migrate", "graph"] {
+        // lane PL4 (PL2 review N7): an install copies on the install queue and answers on the main thread later, so
+        // the row goes on once all fifteen have answered
+        let good = ["escape", "other", "bridge", "silent", "spin", "crash", "flood", "fetch", "migrate", "graph"]
+        let refusals = ["bad-link": "symbolic link", "bad-key": "unknown field network", "bad-newline": "id",
+                        "bad-entry": "entry", "bad-action": "importJSON"]
+        var waiting = good.count + refusals.count
+        var refusedText: [String] = []
+        let answered = { [self] in
+            waiting -= 1
+            if waiting == 0 { installChecks(p, t, bad, installed, refusedText, next) }
+        }
+        for name in good {
             p.install(from: src.appendingPathComponent(name)) { r in
                 switch r {
                 case .success(let x): installed[x.id] = x
                 case .failure(let e): bad.append("\(name) was refused: \(e.message)")
                 }
+                answered()
             }
         }
-        let refusals = ["bad-link": "symbolic link", "bad-key": "unknown field network", "bad-newline": "id",
-                        "bad-entry": "entry", "bad-action": "importJSON"]
-        var refusedText: [String] = []
         for (name, why) in refusals.sorted(by: { $0.key < $1.key }) {
             p.install(from: src.appendingPathComponent(name)) { r in
                 switch r {
@@ -605,8 +633,14 @@ final class RigSelfTestPlugins {
                     if !e.message.contains(why) { bad.append("\(name): refused, but for \(e.message)") }
                     refusedText.append(name)
                 }
+                answered()
             }
         }
+    }
+
+    private func installChecks(_ p: RigPlugins, _ t: Date, _ bad0: [String], _ installed: [String: RigInstalledPlugin],
+                               _ refusedText: [String], _ next: @escaping () -> Void) {
+        var bad = bad0
         let fm = FileManager.default
         for bogus in ["org.selftest.badlink", "org.selftest.badkey", "org.selftest.badentry", "org.selftest.badaction"]
             where fm.fileExists(atPath: root.appendingPathComponent(bogus).path) {
@@ -1321,6 +1355,206 @@ extension RigSelfTestPlugins {
                     + "loaded; \(modules) modules served, 0 answered 503"
                 : bad.joined(separator: "; "))
             stop(Self.graphId, next)
+        }
+    }
+
+    // MARK: plugins-ui (lane PL4: Settings › Plugins' host side, through the main page's window.rig.plugins)
+
+    fileprivate func rowUI(_ next: @escaping () -> Void) {
+        time("plugins-ui", 8, { uiRun(next) }, next)
+    }
+
+    static let uiId = "org.selftest.ui", bigId = "org.selftest.big"
+    static let uiBody = #"""
+        const base = window.__rigPlugin.receive;
+        window.__rigPlugin.receive = (text) => {
+          const m = JSON.parse(text);
+          if (m.t === 'event' && m.name === 'settings.changed') {
+            log('changed n=' + m.data.n + ' token=' + m.data.token);
+          }
+          base(text);
+        };
+        onWelcome = (m) => log('welcomed n=' + m.settings.n + ' token=' + m.settings.token);
+        hello();
+
+        """#
+
+    /// What the page can do in Settings › Plugins, against the real host: an install lands disabled and is copied off
+    /// the main thread (PL2 review N7: a 48 MiB plugin, the main thread's largest gap measured); the page can't
+    /// enable it before the sheet's approval, nor approve another version; a required secret keeps it from starting;
+    /// the form's view never carries the secret, and no log line or UserDefaults record does either; a saved change
+    /// reaches the running plugin as `settings.changed`; the page is told of changes; Remove deletes the plugin and
+    /// fences its storage (R2-N4) and leaves what it added elsewhere.
+    private func uiRun(_ next: @escaping () -> Void) {
+        let t = Date()
+        guard let p = plugins, let api = RigPlugins.pageAPIScript() else {
+            check("plugins-ui", false, "no host or no app/js/native-plugin/rig-plugins.js")
+            return next()
+        }
+        var bad: [String] = []
+        let secretValue = "RIG-UI-\(UUID().uuidString.prefix(12))"
+        let base = tmp.appendingPathComponent("plugin-src-ui", isDirectory: true)
+        let uiSrc = base.appendingPathComponent("ui"), bigSrc = base.appendingPathComponent("big")
+        let settings: [[String: Any]] = [
+            ["key": "token", "type": "secret", "label": "Token", "required": true],
+            ["key": "n", "type": "number", "label": "N", "min": 0, "max": 10, "default": 1]]
+        var ok = write(uiSrc, ["manifest.json": manifest(Self.uiId, name: "Selftest UI",
+                                                        extra: ["settings": settings,
+                                                                "permissions": ["notify": true]]),
+                               "main.js": js(Self.uiBody, Self.uiId)])
+        var big: [String: Data] = ["manifest.json": manifest(Self.bigId, name: "Selftest Big"),
+                                   "main.js": js("hello();\n", Self.bigId)]
+        for i in 0..<12 { big["blob\(i).bin"] = Data(repeating: UInt8(i), count: 4 << 20) }
+        ok = write(bigSrc, big) && ok
+        // stands for what the plugin added to My Samples: Remove must leave it
+        let content = tmp.appendingPathComponent("plugin-ui-content/imported/manifest.json")
+        ok = write(content.deletingLastPathComponent(), ["manifest.json": Data("{}".utf8)]) && ok
+        guard ok else {
+            check("plugins-ui", false, "cannot write the sources under \(base.path)")
+            return next()
+        }
+        // N7 in the app: a 10 ms main-thread ticker while the 48 MiB plugin is copied and hashed
+        var gap = 0.0, last = Date(), ticking = true
+        func tick() {
+            gap = max(gap, Date().timeIntervalSince(last))
+            last = Date()
+            if ticking { DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { tick() } }
+        }
+        tick()
+        let t7 = Date()
+        p.install(from: bigSrc) { [self] r in
+            ticking = false
+            let took = ms(since: t7)
+            if case .failure(let e) = r { bad.append("the 48 MiB install: \(e.message)") }
+            if gap > 0.15 { bad.append("N7: the main thread stalled \(Int(gap * 1000)) ms during the install") }
+            section["uiInstall"] = ["mib": 48, "ms": took, "mainGapMs": (gap * 10000).rounded() / 10]
+            p.install(from: uiSrc) { [self] r in
+                if case .failure(let e) = r { bad.append("the UI plugin's install: \(e.message)") }
+                p.pageListens = true // count the page's change pushes (RigHost sets it when it injects the API)
+                host.webView.evaluateJavaScript(api) { [self] _, err in
+                    if let err { bad.append("rig-plugins.js: \(err.localizedDescription)") }
+                    uiPage(p, t, secretValue, content, bad, next)
+                }
+            }
+        }
+    }
+
+    private func uiPage(_ p: RigPlugins, _ t: Date, _ secretValue: String, _ content: URL, _ bad0: [String],
+                        _ next: @escaping () -> Void) {
+        var bad = bad0
+        page("""
+        const P = window.rig && window.rig.plugins;
+        if (!P) return JSON.stringify({ noApi: true });
+        let changes = 0;
+        const off = P.onChange(() => { changes += 1; });
+        const id = 'org.selftest.ui';
+        const find = async () => ((await P.list()).plugins || []).find((x) => x.id === id) || null;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const o = {};
+        o.list1 = await find();
+        o.enableEarly = await P.setEnabled(id, true);
+        o.startEarly = await P.start(id);
+        o.approveWrong = await P.approve(id, '9.9.9');
+        o.approve = await P.approve(id, '1.0.0');
+        o.list2 = await find();
+        o.startMissing = await P.start(id);
+        o.saveBad = await P.saveSettings(id, { n: 11 }, {});
+        o.save = await P.saveSettings(id, { n: 2 }, { token: secret });
+        o.view = JSON.stringify(await P.settings(id));
+        o.start = await P.start(id);
+        for (let i = 0; i < 100 && (await find())?.state !== 'running'; i++) await wait(30);
+        o.save2 = await P.saveSettings(id, { n: 5 }, {});
+        for (let i = 0; i < 50; i++) {
+          o.logs = await P.logs(id);
+          if ((o.logs.lines || []).some((l) => /^changed/.test(l.text))) break;
+          await wait(30);
+        }
+        o.list3 = await find();
+        await P.stop(id);
+        await wait(400);
+        o.changes = changes;
+        off();
+        return JSON.stringify(o);
+        """, ["secret": secretValue]) { [self] d, err in
+            guard let d, d["noApi"] == nil else {
+                bad.append("window.rig.plugins: \(d.map { "\($0)" } ?? err ?? "?")")
+                return uiDone(p, t, content, bad, next)
+            }
+            let obj = { (k: String) in d[k] as? [String: Any] ?? [:] }
+            let l1 = obj("list1")
+            if l1["enabled"] as? Bool != false || !(l1["approved"] is NSNull)
+                || (l1["missing"] as? [String]) != ["Token"] {
+                bad.append("listed after install: enabled \(l1["enabled"] ?? "?"), approved \(l1["approved"] ?? "?"), "
+                           + "missing \(l1["missing"] ?? "?")")
+            }
+            if obj("enableEarly")["error"] as? String != "needs approval" {
+                bad.append("enabled before the sheet: \(obj("enableEarly"))")
+            }
+            if obj("startEarly")["ok"] as? Bool != false { bad.append("started before the sheet") }
+            if obj("approveWrong")["ok"] as? Bool != false { bad.append("approved another version") }
+            if obj("approve")["ok"] as? Bool != true || obj("list2")["enabled"] as? Bool != true {
+                bad.append("approve: \(obj("approve")), enabled \(obj("list2")["enabled"] ?? "?")")
+            }
+            if (obj("startMissing")["error"] as? String)?.contains("fill in its settings first") != true {
+                bad.append("started with a required setting empty: \(obj("startMissing"))")
+            }
+            if obj("saveBad")["ok"] as? Bool != false || obj("saveBad")["key"] as? String != "n" {
+                bad.append("an out-of-range value was saved: \(obj("saveBad"))")
+            }
+            if obj("save")["ok"] as? Bool != true { bad.append("save: \(obj("save"))") }
+            let view = d["view"] as? String ?? ""
+            if view.contains(secretValue) || !view.contains(#""token":true"#) {
+                bad.append("the form's view: \(view.contains(secretValue) ? "holds the secret" : view)")
+            }
+            if obj("start")["ok"] as? Bool != true { bad.append("start: \(obj("start"))") }
+            let lines = (obj("logs")["lines"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }
+            if !lines.contains(where: { $0.hasPrefix("welcomed n=2 token=•••") }) {
+                bad.append("welcome log: \(lines.first ?? "none")")
+            }
+            if !lines.contains(where: { $0.hasPrefix("changed n=5") }) {
+                bad.append("settings.changed never reached the plugin: \(lines)")
+            }
+            if lines.contains(where: { $0.contains(secretValue) }) { bad.append("a log line holds the secret") }
+            if "\(p.store.rawState(Self.uiId) ?? [:])".contains(secretValue) {
+                bad.append("the secret is in the settings record")
+            }
+            if p.store.secret(Self.uiId, "token") != secretValue { bad.append("the secret was not stored") }
+            if obj("list3")["state"] as? String != "running" { bad.append("state \(obj("list3")["state"] ?? "?")") }
+            if (d["changes"] as? Int ?? 0) < 1 { bad.append("the page was never told of a change") }
+            section["ui"] = ["changes": d["changes"] ?? 0, "logLines": lines.count]
+            uiDone(p, t, content, bad, next)
+        }
+    }
+
+    /// Remove through the page: the plugin goes, its storage is fenced (R2-N4), what it added elsewhere stays.
+    private func uiDone(_ p: RigPlugins, _ t: Date, _ content: URL, _ bad0: [String], _ next: @escaping () -> Void) {
+        var bad = bad0
+        page("""
+        const P = window.rig && window.rig.plugins;
+        if (!P) return JSON.stringify({ noApi: true });
+        const r1 = await P.remove('org.selftest.ui');
+        const r2 = await P.remove('org.selftest.big');
+        const ids = ((await P.list()).plugins || []).map((x) => x.id);
+        return JSON.stringify({ r1, r2, ids });
+        """) { [self] d, err in
+            if (d?["r1"] as? [String: Any])?["ok"] as? Bool != true { bad.append("remove: \(d ?? [:]) \(err ?? "")") }
+            if (d?["ids"] as? [String] ?? []).contains(Self.uiId) { bad.append("still listed after Remove") }
+            if FileManager.default.fileExists(atPath: root.appendingPathComponent(Self.uiId).path) {
+                bad.append("the plugin's folder is still there")
+            }
+            if p.store.storageSet(Self.uiId, "ghost", 1, max: 1 << 16) != "stopped"
+                || !p.store.storage(Self.uiId).isEmpty {
+                bad.append("R2-N4: storage after Remove was kept")
+            }
+            if !FileManager.default.fileExists(atPath: content.path) { bad.append("Remove deleted content elsewhere") }
+            p.pageListens = false
+            let g = (section["uiInstall"] as? [String: Any])?["mainGapMs"] ?? "?"
+            check("plugins-ui", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+                ? "48 MiB installed off the main thread (largest main gap \(g) ms); disabled until approved; a "
+                    + "required secret blocks Run; the secret never reached the page, a log or UserDefaults; "
+                    + "settings.changed delivered; Remove kept content and fenced storage"
+                : bad.joined(separator: "; "))
+            next()
         }
     }
 

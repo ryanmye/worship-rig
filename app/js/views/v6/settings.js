@@ -34,6 +34,7 @@ export const V6_CATEGORIES = Object.freeze([
   { id: 'look', label: 'Look' },
   { id: 'library', label: 'Library & Backup' },
   { id: 'mac', label: 'Mac', mac: true },
+  { id: 'plugins', label: 'Plugins', mac: true }, // lane PL4: only when today's Settings has it (developer switch)
   { id: 'about', label: 'About' },
 ]);
 /** Where a v6-only category falls back to when the v6 Settings goes away while it is on show. */

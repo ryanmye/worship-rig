@@ -1,0 +1,189 @@
+// Lane PL4: Settings › Plugins' pure rules (app/js/shared/plugin-sheet.js: the permission sheet's words, the upgrade
+// diff that mirrors Swift's RigPluginGrants, the row states, the form's parsing) and window.rig.plugins
+// (app/js/native-plugin/rig-plugins.js) over a fake rigShell handler. The view itself is tested in the settings suite
+// (test/phase2/settings/plugins.mjs); the host side in the Swift unit tests and the self-test's plugins-ui row.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import { permissionLines, addedPermissions, covers, stateOf, lastErrorOf, parseField, fieldInput, UNSIGNED_LINE,
+  ACTION_WORDS, TOPIC_WORDS } from '../../../app/js/shared/plugin-sheet.js';
+import { PLUGIN_GRANTABLE } from '../../../app/js/shared/plugin-ops.js';
+import { loadShell, plain } from '../native-shell/fake-shell.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
+const texts = (perms, kind = 'importer', full) => permissionLines(perms, kind, full).map((l) => l.text);
+
+test('sheet: every permission kind in plain words; the spec\'s own wording where it gives one', () => {
+  const imp = {
+    read: [{ pick: 'file', label: 'Sunday Keys installer', types: ['.pkg'] },
+      { pick: 'folder', label: 'Or an extracted library', types: ['.exs', '.caf'] }],
+    write: ['samples'], convert: true, quotaGB: 40, notify: true,
+  };
+  assert.deepEqual(texts(imp), [
+    'Read a file you pick: “Sunday Keys installer” (.pkg)',
+    'Read a folder you pick: “Or an extracted library” (.exs, .caf files inside)',
+    'Add instruments to My Samples (up to 40 GB)', // permissions.md's own example
+    'Convert audio to AAC or WAV for what it adds',
+    'Show short messages in Rig (at most one every 10 seconds)',
+  ]);
+  assert.deepEqual(texts({ write: ['samples', 'pads'] }), ['Add instruments to My Samples (up to 2 GB a run, in all)',
+    'Add pads to My Pads (up to 2 GB a run, in all)']);
+  const integ = { read: ['song', 'library.index'], actions: ['panic', 'scenes.go'], exports: [{ name: 'n',
+    label: 'SetFlow: Next' }], net: [{ proto: 'ws', host: '$setting:host', port: 5280, scope: 'lan' },
+    { proto: 'https', host: 'api.example.com', port: 443, scope: 'internet' }] };
+  assert.deepEqual(texts(integ, 'integration'), [
+    'See the current song', 'See your library’s song names, keys and tempos',
+    'Control Rig: Panic: stop every note', 'Control Rig: Go to a snapshot',
+    'Connect to the address in its “host” setting, port 5280, on your local network',
+    'Connect to api.example.com, port 443, on the internet',
+    'Add “SetFlow: Next” to MIDI Learn and pedals',
+  ]);
+  assert.deepEqual(texts({}, 'integration'), ['Nothing: it asks for no permissions.']);
+  assert.equal(UNSIGNED_LINE, 'Not signed: nobody has reviewed this plugin.');
+  // every grantable action and topic has its own words
+  for (const a of PLUGIN_GRANTABLE) assert.ok(ACTION_WORDS[a], a);
+  assert.deepEqual(Object.keys(TOPIC_WORDS).sort(),
+    ['library.charts', 'library.index', 'lock', 'setlist', 'snapshot', 'song', 'transport']);
+});
+
+test('sheet: plugin text is cleaned (plainText rules) before it is worded', () => {
+  const evil = { read: [{ pick: 'folder', label: 'A‮GOOD‬\nline​ two', types: ['.w\u0000av'] }],
+    exports: [{ name: 'x', label: 'é́́́́́́' }] };
+  const t = texts(evil, 'integration');
+  assert.equal(t[0], 'Read a folder you pick: “AGOOD line two” (.w av files inside)');
+  assert.equal(t[1], 'Add “é́́́” to MIDI Learn and pedals');
+  for (const line of t) assert.doesNotMatch(line, /[\u0000-\u001f‪-‮​]/u);
+});
+
+test('sheet: an upgrade shows only the new permissions (mirrors RigPluginGrants.added)', () => {
+  const imp = { read: [{ pick: 'folder', label: 'L', types: ['.wav'] }], write: ['samples'], convert: true };
+  assert.equal(covers(null, {}), false, 'never approved: the sheet, even for {}');
+  assert.equal(covers({}, {}), true);
+  assert.deepEqual(addedPermissions(null, imp), imp);
+  const reordered = { convert: true, write: ['samples'], read: [{ types: ['.wav'], label: 'L', pick: 'folder' }] };
+  assert.equal(covers(imp, reordered),
+    true, 'key order doesn\'t matter');
+  assert.deepEqual(addedPermissions(imp, { ...imp, write: ['samples', 'pads'] }), { write: ['pads'] });
+  assert.equal(covers(imp, { write: ['samples'] }), true, 'fewer');
+  assert.deepEqual(addedPermissions(imp, { ...imp, quotaGB: 40 }), { quotaGB: 40 });
+  assert.equal(covers({ ...imp, quotaGB: 40 }, { ...imp, quotaGB: 10 }), true);
+  assert.deepEqual(addedPermissions({ actions: ['panic', 'nextSong'], notify: true },
+    { actions: ['panic', 'nextSong', 'go'], notify: true }), { actions: ['go'] });
+  assert.deepEqual(addedPermissions({ notify: false }, { notify: true }), { notify: true });
+  // the added part is worded with the whole request's quota
+  assert.deepEqual(texts(addedPermissions(imp, { ...imp, write: ['samples', 'pads'], quotaGB: 40 }), 'importer',
+    { ...imp, write: ['samples', 'pads'], quotaGB: 40 }),
+  ['Add pads to My Pads (up to 40 GB a run, in all)', 'Write up to 40 GB a run']);
+});
+
+test('rows: the states the list shows, and the last error', () => {
+  const st = (p) => stateOf(p).state;
+  assert.equal(st({ enabled: true, state: 'running' }), 'running');
+  assert.equal(st({ enabled: true, state: 'stopped' }), 'stopped');
+  assert.equal(st({ enabled: false, state: 'stopped' }), 'disabled');
+  assert.equal(st({ enabled: true, state: 'suspended', reason: 'over the rate' }), 'suspended');
+  assert.equal(st({ enabled: true, state: 'stopped', crashStopped: true, reason: 'x' }), 'crashed-stopped');
+  assert.equal(st({ enabled: true, state: 'failed' }), 'failed');
+  assert.equal(st({ enabled: true, state: 'restarting' }), 'restarting');
+  const crashed = { enabled: true, state: 'stopped', crashStopped: true, reason: 'stopped after 3\nfailures' };
+  assert.equal(lastErrorOf(crashed),
+    'stopped after 3 failures');
+  assert.equal(lastErrorOf({ enabled: true, state: 'running', reason: 'old' }), '');
+});
+
+test('form: typed text → values; the host checks again', () => {
+  const num = { key: 'n', type: 'number', min: 0, max: 10, default: 3 };
+  assert.deepEqual(parseField(num, '7'), { value: 7 });
+  assert.deepEqual(parseField(num, ''), { value: 3 });
+  assert.ok(parseField(num, '11').error);
+  assert.ok(parseField(num, 'x').error);
+  assert.ok(parseField({ type: 'lan-host' }, 'a b').error);
+  assert.deepEqual(parseField({ type: 'lan-host' }, 'pc.local'), { value: 'pc.local' });
+  const map = { type: 'map' };
+  assert.deepEqual(parseField(map, 'a = 1\n b = two \n\n'), { value: { a: 1, b: 'two' } });
+  assert.ok(parseField(map, 'no equals').error);
+  assert.equal(fieldInput(map, { a: 1, b: 'two' }), 'a = 1\nb = two');
+  assert.ok(parseField({ type: 'text' }, 'x'.repeat(1025)).error);
+  assert.equal(fieldInput({ type: 'secret' }, undefined), '');
+});
+
+test('shared/plugin-sheet.js and plugin-text.js stay pure (no DOM, no window, no rig)', () => {
+  for (const f of ['app/js/shared/plugin-sheet.js', 'app/js/shared/plugin-text.js']) {
+    const src = read(f).replace(/\/\/.*$/gm, '');
+    assert.doesNotMatch(src, /\b(document|window|globalThis|localStorage|fetch)\b/, f);
+  }
+});
+
+test('switch off: nothing of Settings › Plugins loads (no static import, not a native-shell file)', () => {
+  const settings = read('app/js/views/settings.js');
+  assert.doesNotMatch(settings, /^\s*(import|export)\b[^(\n]*['"]\.\/settings-plugins\.js['"]/m,
+    'only a dynamic import');
+  assert.match(settings, /import\('\.\/settings-plugins\.js'\)/);
+  // the gate: only with window.rig.plugins (which Swift injects only with the switch on)
+  assert.match(settings, /const hasPlugins = !!\(nativeShell && rig\.platform === 'macos' && rig\.plugins/);
+  assert.ok(!fs.readdirSync(path.join(root, 'app/js/native-shell')).some((n) => /plugin/.test(n)),
+    'rig-plugins.js is not in the always-injected native-shell folder');
+  for (const f of ['app/index.html', 'app/js/main.js']) assert.doesNotMatch(read(f), /settings-plugins|rig-plugins/, f);
+  // the remote never reaches it: no plugin op in remote-ops.js
+  assert.doesNotMatch(read('app/js/shared/remote-ops.js'), /plugin/i);
+});
+
+const API = read('app/js/native-plugin/rig-plugins.js');
+
+test('rig.plugins: defined on the Mac only, after the shell script; each member posts its method', async () => {
+  const calls = [];
+  const answer = (b) => {
+    calls.push(plain(b));
+    return { ok: true, m: b.m };
+  };
+  const methods = ['pluginList', 'pluginInstallFromFolder', 'pluginReload', 'pluginApprove', 'pluginSetEnabled',
+    'pluginStart', 'pluginStop', 'pluginRemove', 'pluginSettings', 'pluginSetSettings', 'pluginLogs'];
+  const { win } = loadShell({ handlers: Object.fromEntries(methods.map((m) => [m, answer])) });
+  assert.equal(win.rig.plugins, undefined, 'the shell alone has no rig.plugins');
+  vm.runInContext(API, win);
+  const P = win.rig.plugins;
+  await P.list();
+  await P.install();
+  await P.reload('a.b');
+  await P.approve('a.b', '1.0.0');
+  await P.setEnabled('a.b', 'yes');
+  await P.start('a.b');
+  await P.stop('a.b');
+  await P.remove('a.b');
+  await P.settings('a.b');
+  await P.saveSettings('a.b', { n: 1 }, { token: 's' });
+  await P.saveSettings('a.b', 'junk', null);
+  await P.logs(7);
+  assert.deepEqual(calls, [
+    { m: 'pluginList' }, { m: 'pluginInstallFromFolder' }, { id: 'a.b', m: 'pluginReload' },
+    { id: 'a.b', version: '1.0.0', m: 'pluginApprove' }, { id: 'a.b', on: false, m: 'pluginSetEnabled' },
+    { id: 'a.b', m: 'pluginStart' }, { id: 'a.b', m: 'pluginStop' }, { id: 'a.b', m: 'pluginRemove' },
+    { id: 'a.b', m: 'pluginSettings' },
+    { id: 'a.b', values: { n: 1 }, secrets: { token: 's' }, m: 'pluginSetSettings' },
+    { id: 'a.b', values: {}, secrets: {}, m: 'pluginSetSettings' }, { id: '', m: 'pluginLogs' },
+  ]);
+  let n = 0;
+  const off = P.onChange(() => { n += 1; });
+  win.__rigShell.pluginChanged();
+  off();
+  win.__rigShell.pluginChanged();
+  assert.equal(n, 1);
+  const before = win.rig.plugins;
+  vm.runInContext(API, win);
+  assert.equal(win.rig.plugins, before, 'injected once per document');
+});
+
+test('rig.plugins: none on the iPad, none without the native shell', () => {
+  const ipad = loadShell({ config: { platform: 'ipados' } });
+  vm.runInContext(API, ipad.win);
+  assert.equal(ipad.win.rig.plugins, undefined);
+  assert.equal(ipad.win.__rigShell.pluginChanged, undefined);
+  const bare = vm.createContext({ console });
+  bare.window = bare;
+  vm.runInContext(API, bare);
+  assert.equal(bare.rig, undefined);
+});

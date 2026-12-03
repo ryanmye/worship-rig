@@ -1,0 +1,244 @@
+// Settings › Plugins (lane PL4; PLUGINS-PROPOSAL §5, PL1 spec/permissions.md "The permission sheet", api.md §5):
+// the words and rules the view draws with. Pure: no DOM, no store, no window.rig, so
+// test/unit/plugins/plugin-sheet.test.mjs runs every rule here on its own.
+//
+//   permissionLines(perms, kind)    every requested permission as a plain-words line (the sheet; the Permissions list)
+//   addedPermissions(approved, req) what `req` asks for beyond `approved` (an upgrade's sheet: only the new ones). The
+//                                   same rule as Swift's RigPluginGrants.added, which is the authority: the page can't
+//                                   enable what the host doesn't find approved
+//   stateOf(plugin)                 the state a row shows: running / starting / stopping / restarting / stopped /
+//                                   suspended / crashed-stopped / failed / disabled, with its words
+//   fieldInput / parseField         the settings form's text for a value, and the value for a typed text
+//
+// Plugin text (labels, hosts, types, names) is cleaned with plugin-text.js (plainText rules) before it is worded.
+// The fixed words follow permissions.md where it gives them ("Add instruments to My Samples (up to 40 GB)", "Not
+// signed: nobody has reviewed this plugin."); the rest are this lane's (LANE.md "spec questions for PL1").
+import { cleanPluginText } from './plugin-text.js';
+
+const LABEL_MAX = 200;
+const clean = (s, max = LABEL_MAX) => cleanPluginText(s, max);
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+/** permissions.md: the line an unsigned plugin's sheet adds (verbatim). */
+export const UNSIGNED_LINE = 'Not signed: nobody has reviewed this plugin.';
+/** permissions.md `quotaGB`: the default for an importer that writes. */
+export const DEFAULT_QUOTA_GB = 2;
+
+/** `write` kinds → what the plugin adds (permissions.md: "Add instruments to My Samples (up to 40 GB)"). */
+export const WRITE_WORDS = Object.freeze({
+  samples: 'Add instruments to My Samples',
+  pads: 'Add pads to My Pads',
+  patches: 'Add song packs to My Samples (patch packs)',
+});
+
+/** Integration `read` topics → what the plugin can see. */
+export const TOPIC_WORDS = Object.freeze({
+  song: 'See the current song',
+  setlist: 'See the set list',
+  snapshot: 'See which snapshot is playing',
+  transport: 'See the click and the tempo',
+  lock: 'See whether Perform Lock is on',
+  'library.index': 'See your library’s song names, keys and tempos',
+  'library.charts': 'See your songs’ charts',
+});
+
+/** The 24 grantable actions (shared/plugin-ops.js PLUGIN_GRANTABLE) → what the plugin can do. */
+export const ACTION_WORDS = Object.freeze({
+  selectSong: 'Pick a song', nextSong: 'Go to the next song', prevSong: 'Go to the previous song',
+  cueSong: 'Cue a song', clearCue: 'Clear the cued song', go: 'Play the cued song (Go)',
+  cueNext: 'Cue the next song', cuePrev: 'Cue the previous song',
+  prevSnapshot: 'Go to the previous snapshot', nextSnapshot: 'Go to the next snapshot',
+  'scenes.go': 'Go to a snapshot', 'scenes.next': 'Go to the next scene', 'scenes.prev': 'Go to the previous scene',
+  panic: 'Panic: stop every note', droneOn: 'Turn the drone on', droneOff: 'Turn the drone off',
+  fadeOutAll: 'Fade everything out', swell: 'Swell',
+  transposeUp: 'Raise the key a semitone', transposeDown: 'Lower the key a semitone', transposeBy: 'Change the key',
+  toggleClick: 'Turn the click on or off', startClick: 'Start the click', stopClick: 'Stop the click',
+});
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const list = (v) => (Array.isArray(v) ? v : []);
+const quoted = (s) => `“${s}”`;
+
+/** The bytes a run may write, as `p` asks (0 when it writes nothing). Mirrors RigPluginGrants.quota. */
+export function quotaOf(p) {
+  if (!isObj(p) || !list(p.write).length) return 0;
+  return Number.isFinite(p.quotaGB) ? p.quotaGB : DEFAULT_QUOTA_GB;
+}
+
+/**
+ * Every permission in `perms` as plain words, in the manifest's order of kinds. Each line is {key, text}; `key` is
+ * the permission it words (read, write, …), for tests and styling.
+ * @param {object} perms a manifest's `permissions` (or the part an upgrade adds)
+ * @param {string} kind 'importer' | 'integration' | 'content'
+ * @param {object} [full] the whole `permissions` when `perms` is only the added part (the quota is the whole one's)
+ * @returns {{key:string, text:string}[]}
+ */
+export function permissionLines(perms, kind, full) {
+  const p = isObj(perms) ? perms : {};
+  const out = [];
+  const add = (key, text) => out.push({ key, text });
+  for (const r of list(p.read)) {
+    if (typeof r === 'string') {
+      add('read', TOPIC_WORDS[r] || `See ${clean(r, 64)}`);
+    } else if (isObj(r)) {
+      const types = list(r.types).map((t) => clean(t, 16)).filter(Boolean);
+      const what = r.pick === 'folder' ? 'a folder you pick' : 'a file you pick';
+      const inside = r.pick === 'folder' ? ' files inside' : '';
+      add('read', `Read ${what}: ${quoted(clean(r.label))}${types.length ? ` (${types.join(', ')}${inside})` : ''}`);
+    }
+  }
+  const writes = list(p.write).filter((w) => has(WRITE_WORDS, w));
+  const q = quotaOf(isObj(full) ? full : p);
+  // one quota for every kind the plugin writes (the whole request's, when this is an upgrade's added part)
+  const shared = list((isObj(full) ? full : p).write).length > 1;
+  for (const w of writes) add('write', `${WRITE_WORDS[w]} (up to ${q} GB${shared ? ' a run, in all' : ''})`);
+  // an upgrade that raises the quota (addedPermissions gives quotaGB): its own line, as the kinds it already had now
+  // write more too
+  const upgrade = isObj(full) && full !== p;
+  if (Number.isFinite(p.quotaGB) && (!writes.length || upgrade)) add('quotaGB', `Write up to ${p.quotaGB} GB a run`);
+  if (p.convert === true) add('convert', 'Convert audio to AAC or WAV for what it adds');
+  const actions = list(p.actions).filter((a) => typeof a === 'string');
+  for (const a of actions) add('actions', `Control Rig: ${ACTION_WORDS[a] || clean(a, 64)}`);
+  for (const n of list(p.net)) {
+    if (!isObj(n)) continue;
+    const host = String(n.host || '');
+    const where = host.startsWith('$setting:')
+      ? `the address in its ${quoted(clean(host.slice(9), 64))} setting`
+      : clean(host, 253);
+    const scope = n.scope === 'internet' ? 'the internet' : 'your local network';
+    add('net', `Connect to ${where}, port ${Number(n.port) || '?'}, on ${scope}`);
+  }
+  for (const e of list(p.exports)) {
+    if (isObj(e)) add('exports', `Add ${quoted(clean(e.label))} to MIDI Learn and pedals`);
+  }
+  if (p.notify === true) add('notify', 'Show short messages in Rig (at most one every 10 seconds)');
+  if (!out.length && kind !== undefined) add('none', 'Nothing: it asks for no permissions.');
+  return out;
+}
+
+/** Canonical JSON (sorted keys), so equal grants compare equal. */
+export function canonical(v) {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
+  if (isObj(v)) return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}`;
+  return JSON.stringify(v);
+}
+
+/**
+ * What `requested` asks for that `approved` doesn't grant (RigPluginGrants.added, mirrored): list items not
+ * approved, `true` switches not approved, a bigger quota, any other value that differs. `approved` null (never
+ * approved): all of `requested`.
+ * @param {object|null} approved
+ * @param {object} requested
+ * @returns {object}
+ */
+export function addedPermissions(approved, requested) {
+  const req = isObj(requested) ? requested : {};
+  if (!isObj(approved)) return { ...req };
+  const out = {};
+  for (const [k, v] of Object.entries(req)) {
+    if (k === 'quotaGB') continue;
+    if (Array.isArray(v)) {
+      const have = new Set(list(approved[k]).map(canonical));
+      const fresh = v.filter((x) => !have.has(canonical(x)));
+      if (fresh.length) out[k] = fresh;
+    } else if (typeof v === 'boolean') {
+      if (v && approved[k] !== true) out[k] = true;
+    } else if (canonical(approved[k]) !== canonical(v)) {
+      out[k] = v;
+    }
+  }
+  const q = quotaOf(req);
+  if (q > quotaOf(approved)) out.quotaGB = q;
+  return out;
+}
+
+/** Nothing new: `approved` grants everything `requested` asks for (never before a first approval). */
+export function covers(approved, requested) {
+  return isObj(approved) && Object.keys(addedPermissions(approved, requested)).length === 0;
+}
+
+/**
+ * The state a row shows (the task's list: running / stopped / suspended / crashed-stopped / disabled, plus the
+ * moments in between).
+ * @param {object} p a pluginList entry
+ * @returns {{state:string, text:string, tone:'ok'|'busy'|'off'|'bad'}}
+ */
+export function stateOf(p) {
+  const s = p && p.state;
+  if (s === 'running') return { state: 'running', text: 'Running', tone: 'ok' };
+  if (s === 'starting') return { state: 'starting', text: 'Starting…', tone: 'busy' };
+  if (s === 'stopping') return { state: 'stopping', text: 'Stopping…', tone: 'busy' };
+  if (s === 'restarting') return { state: 'restarting', text: 'Restarting after a crash…', tone: 'busy' };
+  if (s === 'suspended') return { state: 'suspended', text: 'Suspended until Rig restarts', tone: 'bad' };
+  if (p && p.crashStopped) return { state: 'crashed-stopped', text: 'Stopped after crashing', tone: 'bad' };
+  if (s === 'failed') return { state: 'failed', text: 'Stopped by an error', tone: 'bad' };
+  if (!p || !p.enabled) return { state: 'disabled', text: 'Disabled', tone: 'off' };
+  return { state: 'stopped', text: 'Stopped', tone: 'off' };
+}
+
+/** The "last error" a row shows (the host's reason for a failure, crash stop or suspension), cleaned; '' if none. */
+export function lastErrorOf(p) {
+  const st = stateOf(p).state;
+  if (!['suspended', 'crashed-stopped', 'failed', 'restarting'].includes(st)) return '';
+  return clean(p.reason, 300);
+}
+
+/**
+ * A settings value as the form's text box shows it (number, text, host; a map as `name = value` lines).
+ * @param {object} f the field
+ * @param {*} v
+ * @returns {string}
+ */
+export function fieldInput(f, v) {
+  if (v === undefined || v === null) return '';
+  if (f.type === 'map') {
+    return isObj(v) ? Object.entries(v).map(([k, x]) => `${k} = ${x}`).join('\n') : '';
+  }
+  return String(v);
+}
+
+/**
+ * The value for what was typed into field `f`, or {error}. Numbers within min / max; a map from `name = value` lines
+ * (a value that reads as a number is one); a text at most 1024 characters; a host the way api.md §5.1 allows it.
+ * The host checks every value again (RigPluginForm.merge).
+ * @param {object} f the field
+ * @param {string} text
+ * @returns {{value:*}|{error:string}}
+ */
+export function parseField(f, text) {
+  const t = String(text ?? '');
+  if (f.type === 'number') {
+    if (t.trim() === '') return f.default !== undefined ? { value: f.default } : { error: 'Type a number.' };
+    const n = Number(t.trim());
+    if (!Number.isFinite(n)) return { error: 'Type a number.' };
+    if (Number.isFinite(f.min) && n < f.min) return { error: `At least ${f.min}.` };
+    if (Number.isFinite(f.max) && n > f.max) return { error: `At most ${f.max}.` };
+    return { value: n };
+  }
+  if (f.type === 'lan-host') {
+    if (t && !/^[A-Za-z0-9.:-]{1,253}$/.test(t)) return { error: 'A host name or IP address.' };
+    return { value: t };
+  }
+  if (f.type === 'map') {
+    const out = {};
+    const lines = t.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (lines.length > 64) return { error: 'At most 64 lines.' };
+    for (const l of lines) {
+      const i = l.indexOf('=');
+      const k = (i < 0 ? '' : l.slice(0, i)).trim();
+      const x = (i < 0 ? '' : l.slice(i + 1)).trim();
+      if (!k || k.length > 64) return { error: 'Each line is name = value.' };
+      if (x.length > 256) return { error: 'A value is at most 256 characters.' };
+      out[k] = x !== '' && Number.isFinite(Number(x)) ? Number(x) : x;
+    }
+    return { value: out };
+  }
+  if ([...t].length > 1024) return { error: 'At most 1024 characters.' };
+  return { value: t };
+}
+
+/** "2 permissions" / "1 new permission". */
+export function countText(n, isNew = false) {
+  return plural(n, isNew ? 'new permission' : 'permission');
+}

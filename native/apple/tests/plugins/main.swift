@@ -1254,6 +1254,243 @@ func testDiag() {
     expect(RigCrashReport.summary("{\"a\":1}\n{broken").count == 2, "a broken body")
 }
 
+// MARK: lane PL4 (Settings › Plugins)
+
+func perms(_ s: String) -> [String: Any] { json(s) as! [String: Any] }
+
+/// The permission sheet's rule (RigPluginGrants; shared/plugin-sheet.js addedPermissions mirrors it): an upgrade shows
+/// only what is new, and the page can't enable what was never approved.
+func testGrants() {
+    let imp = perms(#"{"read":[{"pick":"folder","label":"L","types":[".wav"]}],"write":["samples"],"convert":true}"#)
+    expect(!RigPluginGrants.covers(approved: nil, requested: [:]), "never approved: not covered, even {}")
+    expect(RigPluginGrants.covers(approved: [:], requested: [:]), "{} approved covers {}")
+    expect(RigPluginGrants.added(approved: nil, requested: imp).count == 3, "never approved: all of it")
+    expect(RigPluginGrants.covers(approved: imp, requested: imp), "the same permissions")
+    // the same read entry with its keys in another order is the same grant
+    let reordered = perms(#"{"write":["samples"],"read":[{"types":[".wav"],"label":"L","pick":"folder"}],"#
+                          + #""convert":true}"#)
+    expect(RigPluginGrants.covers(approved: imp, requested: reordered), "key order doesn't matter")
+    var more = imp
+    more["write"] = ["samples", "pads"]
+    let a = RigPluginGrants.added(approved: imp, requested: more)
+    expect((a["write"] as? [String]) == ["pads"] && a.count == 1, "only the new write kind: \(a)")
+    let fewer = perms(#"{"write":["samples"]}"#)
+    expect(RigPluginGrants.covers(approved: imp, requested: fewer), "fewer is covered")
+    var bigger = imp
+    bigger["quotaGB"] = 40
+    expect((RigPluginGrants.added(approved: imp, requested: bigger)["quotaGB"] as? Double) == 40,
+           "a quota over the default 2 is new")
+    var smaller = bigger
+    smaller["quotaGB"] = 10
+    expect(RigPluginGrants.covers(approved: bigger, requested: smaller), "a smaller quota is covered")
+    let integ = perms(#"{"actions":["panic","nextSong"],"notify":true}"#)
+    let integ2 = perms(#"{"actions":["panic","nextSong","go"],"notify":true,"#
+                       + #""net":[{"proto":"ws","host":"h","port":1,"scope":"lan"}]}"#)
+    let b = RigPluginGrants.added(approved: integ, requested: integ2)
+    expect((b["actions"] as? [String]) == ["go"] && (b["net"] as? [Any])?.count == 1 && b["notify"] == nil,
+           "actions and net: only the new: \(b)")
+    expect(RigPluginGrants.added(approved: perms(#"{"notify":false}"#), requested: perms(#"{"notify":true}"#))["notify"]
+           as? Bool == true, "notify switched on is new")
+    let label2 = perms(#"{"read":[{"pick":"folder","label":"Other","types":[".wav"]}],"write":["samples"],"#
+                       + #""convert":true}"#)
+    expect(!RigPluginGrants.covers(approved: imp, requested: label2), "a changed read entry is a new one")
+}
+
+func formManifest() -> RigPluginManifest {
+    var o = manifestDict("integration")
+    o["settings"] = [["key": "token", "type": "secret", "label": "Token", "required": true],
+                     ["key": "host", "type": "lan-host", "label": "Host", "required": true],
+                     ["key": "n", "type": "number", "label": "N", "min": 0, "max": 10, "default": 3, "off": true],
+                     ["key": "on", "type": "bool", "label": "On", "default": false]]
+    let r = RigPluginManifest.parse(try! JSONSerialization.data(withJSONObject: o), rigVersion: "2.0.0")
+    if case .success(let m) = r { return m }
+    fatalError("form manifest: \(r)")
+}
+
+/// The settings form (RigPluginForm): a secret's value never reaches the page; Save is checked field by field.
+func testForm() {
+    let m = formManifest()
+    let v = RigPluginForm.view(stored: ["token": "hunter22", "host": "pc.local", "n": 5], m)
+    let text = "\(v)"
+    expect(!text.contains("hunter22"), "the form's view never holds a secret: \(text)")
+    expect((v["secrets"] as? [String: Bool])?["token"] == true && (v["values"] as? [String: Any])?["token"] == nil,
+           "the secret is reported set, without its value")
+    expect(((v["values"] as? [String: Any])?["n"] as? NSNumber)?.intValue == 5, "values")
+    let empty = RigPluginForm.view(stored: nil, m)
+    expect((empty["secrets"] as? [String: Bool])?["token"] == false
+           && ((empty["values"] as? [String: Any])?["n"] as? NSNumber)?.intValue == 3, "defaults, secret not set")
+    // Save: a new secret, a value, a secret left alone keeps its stored value, a clear removes it
+    let stored: [String: Any] = ["token": "hunter22", "host": "pc.local", "n": 5]
+    if case .success(let all) = RigPluginForm.merge(stored: stored, values: ["n": 7], secrets: [:], m) {
+        expect(all["token"] as? String == "hunter22" && (all["n"] as? NSNumber)?.intValue == 7, "kept + changed")
+    } else { failures.append("merge refused a good value") }
+    if case .success(let all) = RigPluginForm.merge(stored: stored, values: [:], secrets: ["token": NSNull()], m) {
+        expect(all["token"] == nil, "a cleared secret")
+    } else { failures.append("merge refused a clear") }
+    if case .success(let all) = RigPluginForm.merge(stored: stored, values: ["n": NSNull()],
+                                                    secrets: ["token": "new-one"], m) {
+        expect(all["token"] as? String == "new-one" && all["n"] is NSNull, "a new secret; a number switched off")
+    } else { failures.append("merge refused a new secret") }
+    for (values, secrets, key) in [(["n": 11], [:], "n"), (["host": "a b"], [:], "host"),
+                                   (["token": "x"], [:], "token"), (["nope": 1], [:], "nope"),
+                                   ([:], ["n": "1"], "n"), ([:], ["token": ""], "token"),
+                                   ([:], ["token": String(repeating: "x", count: 1025)], "token")]
+        as [([String: Any], [String: Any], String)] {
+        if case .failure(let e) = RigPluginForm.merge(stored: stored, values: values, secrets: secrets, m) {
+            expect(e.key == key, "refused for \(key): \(e)")
+        } else { failures.append("merge accepted bad \(values) \(secrets)") }
+    }
+    let huge = String(repeating: "y", count: 1000)
+    var many = manifestDict("integration")
+    many["settings"] = (0..<20).map { ["key": "t\($0)", "type": "text", "label": "T"] }
+    if case .success(let mm) = RigPluginManifest.parse(try! JSONSerialization.data(withJSONObject: many),
+                                                       rigVersion: "2.0.0") {
+        let vals = Dictionary(uniqueKeysWithValues: (0..<20).map { ("t\($0)", huge as Any) })
+        if case .failure(let e) = RigPluginForm.merge(stored: nil, values: vals, secrets: [:], mm) {
+            expect(e.message.contains("16 KiB"), "over 16 KiB: \(e.message)")
+        } else { failures.append("merge accepted 20 KB of settings") }
+    }
+    // api.md §5.2: required fields without a value
+    expect(RigPluginForm.missingRequired(RigPluginSettings.fit([:], m), m) == ["Token", "Host"], "both missing")
+    expect(RigPluginForm.missingRequired(["token": "t", "host": ""], m) == ["Host"], "an empty host is no value")
+    expect(RigPluginForm.missingRequired(["token": "t", "host": "h"], m).isEmpty, "all there")
+}
+
+/// api.md §10 settings.changed: a running plugin gets the whole new object; nothing before welcome or while stopping;
+/// the new secret is redacted from then on.
+func testSettingsChanged() {
+    let m = formManifest()
+    let s = RigPluginSession(manifest: m, limits: RigPluginLimits(), rigVersion: "2.0.0",
+                             stored: RigPluginSettingsRecord(version: 1, values: ["token": "hunter22", "host": "h"]))
+    expect(s.settingsChanged(["token": "early-one", "host": "h"]) == nil, "no event before welcome")
+    _ = s.receive(up, now: 0)
+    _ = s.receive(msg(#"{"v":1,"t":"hello","api":"1.0","id":"org.example.t","version":"1.0.0"}"#), now: 0)
+    let ev = s.settingsChanged(["token": "brand-new", "host": "h2", "n": 9])
+    expect(ev?["t"] as? String == "event" && ev?["name"] as? String == "settings.changed"
+           && ((ev?["data"] as? [String: Any])?["n"] as? NSNumber)?.intValue == 9, "the event: \(ev ?? [:])")
+    let got = value(s.receive(call(1, "settings.get"), now: 1)) as? [String: Any]
+    expect(got?["host"] as? String == "h2", "settings.get has the new values")
+    let o = s.receive(msg(#"{"v":1,"t":"log","level":"info","text":"tok brand-new"}"#), now: 1)
+    expect(!(logTexts(o).first ?? "").contains("brand-new"), "the new secret is redacted: \(logTexts(o))")
+    s.stopSent()
+    expect(s.settingsChanged(["host": "h3"]) == nil, "nothing while stopping")
+}
+
+/// Write a plugin folder (`n` filler files of `each` bytes besides manifest.json and main.js).
+func writePlugin(_ dir: URL, id: String, version: String = "1.0.0", perms: [String: Any] = [:], n: Int = 0,
+                 each: Int = 0) {
+    let fm = FileManager.default
+    try? fm.removeItem(at: dir)
+    try! fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    var man = manifestDict("integration")
+    man["id"] = id
+    man["version"] = version
+    man["permissions"] = perms
+    try! JSONSerialization.data(withJSONObject: man).write(to: dir.appendingPathComponent("manifest.json"))
+    try! Data("hello();".utf8).write(to: dir.appendingPathComponent("main.js"))
+    for i in 0..<n {
+        var d = Data(count: each)
+        d.withUnsafeMutableBytes { raw in
+            for j in stride(from: 0, to: raw.count, by: 4096) { raw[j] = UInt8(i & 0xff) }
+        }
+        try! d.write(to: dir.appendingPathComponent("blob\(i).bin"))
+    }
+}
+
+func spinMain(until cond: () -> Bool, timeout: TimeInterval = 20) {
+    let end = Date().addingTimeInterval(timeout)
+    while !cond() && Date() < end { _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.005)) }
+}
+
+/// PL2 review N7: Install from folder copies and hashes off the main thread (stageAsync), and installs on it (commit).
+/// R2-N4: after a Remove, storage is fenced until the next install, so a reinstall never inherits the old data.
+func testInstallAndFence(_ scratch: String) {
+    let fm = FileManager.default
+    let root = URL(fileURLWithPath: scratch).appendingPathComponent("pl4-\(getpid())")
+    try? fm.removeItem(at: root)
+    defer { try? fm.removeItem(at: root) }
+    let store = RigPluginStore(root: root.appendingPathComponent("Plugins"), persist: false)
+    let id = "org.example.big"
+    let src = root.appendingPathComponent("src-big")
+    writePlugin(src, id: id, n: 12, each: 4 << 20) // 48 MiB: the N7 case (up to 64 MiB)
+
+    // N7: the call returns at once; the copy runs on another thread; `done` comes on the main thread
+    var result: Result<RigPluginStore.Staged, RigPluginFilesError>?
+    var doneOnMain = false
+    var listedWhileStaging = -1
+    let t0 = Date()
+    store.stageAsync(from: src, rigVersion: "2.0.0") { r in
+        doneOnMain = Thread.isMainThread
+        result = r
+    }
+    let callMs = Date().timeIntervalSince(t0) * 1000
+    listedWhileStaging = store.list(rigVersion: "2.0.0").count
+    var gap = 0.0
+    var last = Date()
+    while result == nil && Date().timeIntervalSince(t0) < 30 {
+        _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.002))
+        gap = max(gap, Date().timeIntervalSince(last))
+        last = Date()
+    }
+    let stageMs = Date().timeIntervalSince(t0) * 1000
+    expect(callMs < 10, "N7: stageAsync returned after \(Int(callMs)) ms (the copy must not run on the caller)")
+    expect(doneOnMain, "N7: done on the main thread")
+    expect(listedWhileStaging == 0 && !store.isEnabled(id), "N7: nothing is installed while it stages")
+    print("note: N7 48 MiB staged in \(Int(stageMs)) ms; the call took \(String(format: "%.2f", callMs)) ms; "
+          + "the main run loop's largest gap \(Int(gap * 1000)) ms")
+    guard case .success(let staged)? = result else {
+        failures.append("N7: staging failed: \(String(describing: result))")
+        return
+    }
+    expect(staged.hashes.count == 14 && staged.staging.lastPathComponent.hasPrefix(".staging-"), "N7: staged")
+    expect(store.list(rigVersion: "2.0.0").isEmpty, "N7: a staged folder is not listed")
+    let p = try? store.commit(staged)
+    expect(p?.enabled == false && store.list(rigVersion: "2.0.0").map(\.id) == [id], "N7: committed, disabled (S1)")
+    expect(store.source(id)?.path == src.path, "the source folder is recorded for Reload")
+    expect(!fm.fileExists(atPath: staged.staging.path), "the staging folder became the version folder")
+    // a failed stage leaves no staging folder behind
+    let bad = root.appendingPathComponent("src-bad")
+    writePlugin(bad, id: "org.example.bad")
+    try! fm.createSymbolicLink(at: bad.appendingPathComponent("link.js"), withDestinationURL: src)
+    var badR: Result<RigPluginStore.Staged, RigPluginFilesError>?
+    store.stageAsync(from: bad, rigVersion: "2.0.0") { badR = $0 }
+    spinMain(until: { badR != nil })
+    if case .failure(let e)? = badR { expect(e.message.contains("symbolic link"), "a link refuses: \(e.message)") }
+    else { failures.append("a folder with a link staged") }
+
+    // approval: kept over an install, forgotten with the plugin
+    expect(store.approved(id) == nil, "not approved yet")
+    store.approve(id, ["notify": true])
+    expect(store.isEnabled(id) && store.approved(id)?["notify"] as? Bool == true, "approved and enabled")
+    _ = try? store.install(from: src, rigVersion: "2.0.0")
+    expect(!store.isEnabled(id) && store.approved(id)?["notify"] as? Bool == true,
+           "a reinstall lands disabled (S1) and keeps what was approved (the upgrade sheet's base)")
+
+    // R2-N4: the review's repro, then the reinstall
+    let small = root.appendingPathComponent("src-small")
+    let sid = "org.example.fence"
+    writePlugin(small, id: sid)
+    _ = try? store.install(from: small, rigVersion: "2.0.0")
+    expect(store.storageSet(sid, "k", "old", max: 1 << 18) == nil, "R2-N4: storage before")
+    try? store.remove(sid)
+    let late = store.storageSet(sid, "ghost", 1, max: 1 << 18)
+    expect(late == "stopped", "R2-N4: a storage.set after Remove is refused: \(late ?? "stored")")
+    expect(store.storage(sid).isEmpty, "R2-N4: nothing is kept for a removed id: \(store.storage(sid).keys.sorted())")
+    store.flushStorage()
+    expect(!fm.fileExists(atPath: root.appendingPathComponent("Plugins/\(sid)").path), "R2-N4: the folder stays gone")
+    _ = try? store.install(from: small, rigVersion: "2.0.0")
+    expect(store.storage(sid).isEmpty, "R2-N4: the reinstall inherits nothing: \(store.storage(sid).keys.sorted())")
+    expect(store.storageSet(sid, "k", "new", max: 1 << 18) == nil && store.storage(sid)["k"] as? String == "new",
+           "R2-N4: the fence is lifted by the install")
+    expect(store.approved(sid) == nil && store.source(sid)?.path == small.path, "Remove forgot the approval")
+    // Remove deletes the plugin's own folder only: content beside it (what it installed elsewhere) stays
+    let content = root.appendingPathComponent("My Samples/imported-by-plugin")
+    try! fm.createDirectory(at: content, withIntermediateDirectories: true)
+    try! Data("x".utf8).write(to: content.appendingPathComponent("manifest.json"))
+    try? store.remove(sid)
+    expect(fm.fileExists(atPath: content.appendingPathComponent("manifest.json").path), "Remove keeps content")
+}
+
 let args = CommandLine.arguments
 if args.count > 2 && args[1] == "--classify" { classify(args[2]) }
 runVectors(args.count > 1 ? args[1] : "manifest-vectors.json")
@@ -1283,6 +1520,10 @@ testFiles(args.count > 2 ? args[2] : NSTemporaryDirectory())
 testStore(args.count > 2 ? args[2] : NSTemporaryDirectory())
 testStoreSecrets(args.count > 2 ? args[2] : NSTemporaryDirectory())
 testReviewPL2(args.count > 2 ? args[2] : NSTemporaryDirectory())
+testGrants()
+testForm()
+testSettingsChanged()
+testInstallAndFence(args.count > 2 ? args[2] : NSTemporaryDirectory())
 if failures.isEmpty {
     print("ok \(passed)")
     exit(0)

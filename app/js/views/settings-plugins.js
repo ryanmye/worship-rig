@@ -1,0 +1,510 @@
+// Settings › Plugins (lane PL4; PLUGINS-PROPOSAL §5 "Distribution and UI", §4.3 the developer switch, §4.5; D58 /
+// D60 / D61, cut C). The Mac app only, and only with the developer switch on: settings.js imports this module only
+// when window.rig.plugins exists, which Swift injects only then (app/js/native-plugin/rig-plugins.js). With the switch
+// off there is no Plugins category, no DOM, no request for this file and no plugin call at all.
+//
+//   Installed     one row per plugin: name, version, id, kind, Unsigned, its state (running / stopped / suspended /
+//                 stopped after crashing / disabled, and the moments between), the last error, its own status light,
+//                 and Enable / Disable, Run / Stop, Reload, Settings, Permissions, Logs, Remove. Folders that failed
+//                 to load are listed with why, and Remove.
+//   Install from folder…   the native panel; the copy and its hashes run off the main thread (PL2 review N7); the
+//                 plugin lands disabled (S1) and the permission sheet opens: every permission in plain words, and
+//                 nothing is enabled until Enable. An upgrade's sheet lists only what is new (§5 flow 3); one that
+//                 asks for nothing new is enabled again quietly if it was enabled.
+//   Settings      a form drawn from the manifest's settings (api.md §5): secrets are write-only (a password box that
+//                 is always empty, "Saved" or "Not set", and Clear); the host keeps them in the Keychain.
+//   Remove        asks first; the plugin's files, data and settings go, what it added to My Samples / My Pads / patch
+//                 packs stays (§5 flow 4).
+//   Logs          the plugin's recent log lines, cleaned and redacted by the host, cleaned again here.
+//   Safe start    (⌥ at launch, or RigPluginsOff) a line saying plugins were not started automatically.
+// The overlay (sheet, form, logs, confirm) sets data-gb-import on <html> while open: the flag settings.js, main.js and
+// the v6 Settings read as "a panel over Settings owns Esc", so Esc closes the overlay only.
+import { cleanPluginName, cleanPluginText } from '../shared/plugin-text.js';
+import { permissionLines, addedPermissions, stateOf, lastErrorOf, fieldInput, parseField, UNSIGNED_LINE,
+  countText } from '../shared/plugin-sheet.js';
+
+const KIND_WORDS = { importer: 'Importer', integration: 'Integration', content: 'Content pack' };
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const two = (n) => String(n).padStart(2, '0');
+const clock = (ms) => {
+  const d = new Date(ms);
+  return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+};
+
+/**
+ * @param {{plugins: object, h: Function, btn: Function, host: HTMLElement, toast?: Function}} d  plugins:
+ *   window.rig.plugins; host: the Settings dialog (the overlay covers it)
+ * @returns {{el: HTMLElement, refresh: Function, shown: Function, destroy: Function}}
+ */
+export function mountPlugins(d) {
+  const { plugins: api, h, btn, host } = d;
+  const toast = typeof d.toast === 'function' ? d.toast : () => {};
+  let data = { plugins: [], problems: {}, safeStart: false };
+  let busy = false;
+  let destroyed = false;
+  let loadSeq = 0;
+
+  const status = h('p.st-hint.st-pl-status', { role: 'status', 'aria-live': 'polite', 'data-testid': 'pl-status' });
+  const say = (text) => {
+    status.textContent = text;
+  };
+  const installBtn = btn('Install from folder…', () => install(), { 'data-testid': 'pl-install',
+    title: 'Copy a plugin folder (it has a manifest.json) into Worship Rig' });
+  const safe = h('p.st-pl-safe', { 'data-testid': 'pl-safe-start', hidden: true,
+    text: 'Safe start: plugins were not started automatically this time (⌥ was held at launch, or RigPluginsOff is '
+      + 'set). Run starts one.' });
+  const listEl = h('div.st-pl-list', { role: 'list', 'aria-label': 'Installed plugins', 'data-testid': 'pl-list' });
+  const el = h('section.st-section.st-plugins', { 'aria-label': 'Plugins', 'data-section': 'plugins',
+    'data-testid': 'settings-plugins' },
+  h('h2.st-h2', { text: 'Plugins' }),
+  h('p.st-hint', { text: 'The developer switch is on. Each plugin runs in its own sandbox and can do only what you '
+    + 'allowed on its permission sheet. Audio never depends on a plugin.' }),
+  safe,
+  h('div.st-inline.st-pl-actions', {}, installBtn),
+  status,
+  listEl);
+
+  // ------------------------------------------------------------------------------------------------ the overlay
+  const titleId = 'st-pl-title';
+  const oTitle = h('h2.st-del-title', { id: titleId });
+  const oBody = h('div.st-pl-obody', { 'data-testid': 'pl-overlay-body' });
+  const oFoot = h('div.st-inline.st-pl-ofoot');
+  const card = h('div.st-pl-card', { tabindex: '-1' },
+    h('header.st-del-head', {}, oTitle, btn('Close', () => closeOverlay(), { 'aria-label': 'Close',
+      'data-testid': 'pl-overlay-close' })),
+    oBody, oFoot);
+  const overlay = h('div.st-pl-overlay', { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId,
+    'data-testid': 'pl-overlay', hidden: true }, card);
+  host.append(overlay);
+  let overlayKind = null; // sheet | settings | logs | remove | permissions
+  let overlayId = null;
+  let ownsFlag = false;
+  let prevFocus = null;
+
+  function openOverlay(kind, id, title) {
+    overlayKind = kind;
+    overlayId = id;
+    overlay.dataset.kind = kind;
+    oTitle.textContent = title;
+    if (overlay.hidden) {
+      prevFocus = document.activeElement;
+      overlay.hidden = false;
+      const html = document.documentElement;
+      ownsFlag = !html.hasAttribute('data-gb-import');
+      if (ownsFlag) html.setAttribute('data-gb-import', '');
+    }
+  }
+  function closeOverlay() {
+    if (overlay.hidden) return;
+    overlay.hidden = true;
+    overlayKind = null;
+    overlayId = null;
+    oBody.replaceChildren();
+    oFoot.replaceChildren();
+    if (ownsFlag) document.documentElement.removeAttribute('data-gb-import');
+    ownsFlag = false;
+    if (prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') prevFocus.focus();
+  }
+  const focusFirst = () => {
+    const f = card.querySelector('input:not([disabled]),select,textarea,button.st-pl-primary,button:not([disabled])');
+    (f || card).focus();
+  };
+  const onKey = (e) => {
+    if (overlay.hidden || e.key !== 'Escape') return;
+    e.preventDefault();
+    closeOverlay();
+  };
+  window.addEventListener('keydown', onKey);
+  card.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    e.stopPropagation(); // Settings' own Tab trap would send focus behind the overlay
+    const f = [...card.querySelectorAll('button:not([disabled]),input:not([disabled]),select,textarea')]
+      .filter((x) => x.offsetParent !== null);
+    if (!f.length) return e.preventDefault();
+    if (e.shiftKey && document.activeElement === f[0]) {
+      e.preventDefault();
+      f[f.length - 1].focus();
+    } else if (!e.shiftKey && document.activeElement === f[f.length - 1]) {
+      e.preventDefault();
+      f[0].focus();
+    }
+  });
+
+  // ------------------------------------------------------------------------------------------------ data
+  const byId = (id) => data.plugins.find((p) => p.id === id) || null;
+  const nameOf = (p) => cleanPluginName(p && p.name);
+  const errText = (r) => cleanPluginText((r && r.error) || 'no answer', 300);
+
+  async function refresh() {
+    const seq = ++loadSeq;
+    let r;
+    try {
+      r = await api.list();
+    } catch (err) {
+      r = { error: String((err && err.message) || err) };
+    }
+    if (destroyed || seq !== loadSeq) return;
+    if (!r || r.error || !Array.isArray(r.plugins)) {
+      say(`Plugins could not be listed: ${errText(r)}.`);
+      return;
+    }
+    data = { plugins: r.plugins, problems: isObj(r.problems) ? r.problems : {}, safeStart: r.safeStart === true };
+    render();
+    if (overlayKind === 'logs' && overlayId) showLogs(overlayId, true);
+  }
+  const unsub = api.onChange(() => {
+    if (el.isConnected && !el.closest('[hidden]')) refresh();
+  });
+
+  async function act(fn, done) {
+    if (busy) return null;
+    busy = true;
+    render();
+    let r;
+    try {
+      r = await fn();
+    } catch (err) {
+      r = { ok: false, error: String((err && err.message) || err) };
+    }
+    busy = false;
+    if (destroyed) return r;
+    if (done) done(r || { ok: false, error: 'no answer' });
+    await refresh();
+    return r;
+  }
+
+  // ------------------------------------------------------------------------------------------------ install
+  /** Install (or Reload: the same from the folder it came from), then the sheet: everything for a first install,
+   *  only the new for an upgrade; an upgrade asking for nothing new is enabled again if it was (§5 flow 3). */
+  async function install(reloadId = null) {
+    if (busy) return;
+    const before = new Map(data.plugins.map((p) => [p.id, p]));
+    say(reloadId ? `Reloading ${nameOf(byId(reloadId))}…` : 'Choose a plugin folder. Copying it can take a moment.');
+    busy = true;
+    render();
+    let r;
+    try {
+      r = reloadId ? await api.reload(reloadId) : await api.install();
+    } catch (err) {
+      r = { ok: false, error: String((err && err.message) || err) };
+    }
+    busy = false;
+    if (destroyed) return;
+    if (!r || r.cancelled) {
+      say('');
+      render();
+      return;
+    }
+    if (!r.ok) {
+      say(`Not installed: ${errText(r)}.`);
+      render();
+      return;
+    }
+    await refresh();
+    const p = byId(r.id);
+    if (!p) return;
+    const prev = before.get(p.id);
+    const added = addedPermissions(p.approved, p.permissions);
+    if (isObj(p.approved) && !Object.keys(added).length) {
+      if (prev && prev.enabled) {
+        const e = await api.setEnabled(p.id, true);
+        if (e && e.ok && prev.state === 'running') await api.start(p.id);
+      }
+      say(`${reloadId ? 'Reloaded' : 'Installed'} ${nameOf(p)} ${p.version}. It asks for nothing new.`);
+      await refresh();
+      return;
+    }
+    say(`${reloadId ? 'Reloaded' : 'Installed'} ${nameOf(p)} ${p.version}. It stays off until you allow it.`);
+    openSheet(p, { restart: !!(prev && prev.state === 'running') });
+  }
+
+  // ------------------------------------------------------------------------------------------------ the sheet
+  function permissionList(p, perms, full) {
+    const lines = permissionLines(perms, p.kind, full);
+    return h('ul.st-pl-perms', { 'data-testid': 'pl-perms' },
+      ...lines.map((l) => h('li', { 'data-perm': l.key, text: l.text })));
+  }
+
+  function openSheet(p, { restart = false } = {}) {
+    const upgrade = isObj(p.approved);
+    const added = addedPermissions(p.approved, p.permissions);
+    const n = permissionLines(added, p.kind, p.permissions).filter((l) => l.key !== 'none').length;
+    openOverlay('sheet', p.id, `Allow ${nameOf(p)}?`);
+    oBody.replaceChildren(
+      h('p.st-pl-who', { text: `${nameOf(p)} ${p.version} · ${cleanPluginText(p.author, 100)} · `
+        + `${KIND_WORDS[p.kind] || p.kind}` }),
+      h('p.st-del-summary', { 'data-testid': 'pl-sheet-ask', text: upgrade
+        ? `Version ${p.version} asks for ${countText(n, true)}:`
+        : 'If you allow it, it can:' }),
+      permissionList(p, upgrade ? added : p.permissions, p.permissions),
+      p.signed ? null : h('p.st-pl-unsigned', { 'data-testid': 'pl-sheet-unsigned', text: UNSIGNED_LINE }),
+      h('p.st-hint', { text: 'It can’t do anything else: no other files, no other network, nothing of your library '
+        + 'or settings. Disable or Remove it at any time.' }));
+    oFoot.replaceChildren(
+      btn('Allow and enable', async () => {
+        const v = p.version;
+        closeOverlay();
+        await act(() => api.approve(p.id, v), async (r) => {
+          if (!r.ok) return say(`Not enabled: ${errText(r)}.`);
+          say(`${nameOf(p)} is enabled.`);
+          if (restart) await api.start(p.id);
+        });
+      }, { class: 'st-pl-primary', 'data-testid': 'pl-sheet-enable' }),
+      btn('Not now', () => {
+        closeOverlay();
+        say(`${nameOf(p)} stays off.`);
+      }, { 'data-testid': 'pl-sheet-cancel' }));
+    focusFirst();
+  }
+
+  function showPermissions(p) {
+    openOverlay('permissions', p.id, `${nameOf(p)}: permissions`);
+    oBody.replaceChildren(permissionList(p, p.permissions, p.permissions),
+      p.signed ? null : h('p.st-pl-unsigned', { text: UNSIGNED_LINE }),
+      h('p.st-hint', { text: 'To take them back, disable or remove the plugin.' }));
+    oFoot.replaceChildren(btn('Close', () => closeOverlay(), { 'data-testid': 'pl-perm-close' }));
+    focusFirst();
+  }
+
+  // ------------------------------------------------------------------------------------------------ settings
+  async function showSettings(p) {
+    openOverlay('settings', p.id, `${nameOf(p)}: settings`);
+    oBody.replaceChildren(h('p.st-del-summary', { text: 'Loading…' }));
+    oFoot.replaceChildren();
+    let r;
+    try {
+      r = await api.settings(p.id);
+    } catch (err) {
+      r = { ok: false, error: String(err) };
+    }
+    if (overlayKind !== 'settings' || overlayId !== p.id) return;
+    if (!r || !r.ok || !Array.isArray(r.fields)) {
+      oBody.replaceChildren(h('p.st-del-summary', { text: `The settings could not be read: ${errText(r)}.` }));
+      oFoot.replaceChildren(btn('Close', () => closeOverlay()));
+      return;
+    }
+    const values = isObj(r.values) ? r.values : {};
+    const secretsSet = isObj(r.secrets) ? r.secrets : {};
+    const rows = r.fields.map((f) => fieldRow(f, values[f.key], secretsSet[f.key] === true));
+    const err = h('p.st-pl-err', { 'data-testid': 'pl-form-error', role: 'alert' });
+    oBody.replaceChildren(h('form.st-pl-form', { 'data-testid': 'pl-form', on: { submit: (e) => e.preventDefault() } },
+      ...rows.map((x) => x.el)), err);
+    oFoot.replaceChildren(
+      btn('Save', async () => {
+        const out = { values: {}, secrets: {} };
+        let bad = false;
+        for (const x of rows) {
+          const v = x.read();
+          x.setError(v.error || '');
+          if (v.error) bad = true;
+          else if (v.secret) out.secrets[x.key] = v.value;
+          else if (!v.skip) out.values[x.key] = v.value;
+        }
+        if (bad) return;
+        const s = await api.saveSettings(p.id, out.values, out.secrets);
+        if (!s || !s.ok) {
+          err.textContent = `Not saved: ${errText(s)}${s && s.key ? ` (${s.key})` : ''}.`;
+          return;
+        }
+        for (const x of rows) x.clearSecret(); // a secret is never put back into a box
+        closeOverlay();
+        toast(`${nameOf(p)}: settings saved`);
+        refresh();
+      }, { class: 'st-pl-primary', 'data-testid': 'pl-form-save' }),
+      btn('Cancel', () => closeOverlay(), { 'data-testid': 'pl-form-cancel' }));
+    focusFirst();
+  }
+
+  /** One field of the form: its control, and read() → {value} | {error} | {skip} | {secret, value}. */
+  function fieldRow(f, value, isSet) {
+    const key = String(f.key);
+    const id = `st-pl-f-${key}`;
+    const label = cleanPluginText(f.label, 200) + (f.required === true ? ' (required)' : '');
+    const errEl = h('span.st-pl-ferr', { 'data-testid': `pl-ferr-${key}` });
+    let control;
+    let read;
+    let clearSecret = () => {};
+    if (f.type === 'bool') {
+      control = h('input', { type: 'checkbox', id, 'data-testid': `pl-field-${key}` });
+      control.checked = value === true;
+      read = () => ({ value: control.checked });
+    } else if (f.type === 'choice') {
+      control = h('select', { id, 'data-testid': `pl-field-${key}` },
+        ...(Array.isArray(f.choices) ? f.choices : []).map((c) => h('option', { value: String(c.value),
+          text: cleanPluginText(c.label, 200) || String(c.value) })));
+      if (value !== undefined) control.value = String(value);
+      read = () => ({ value: control.value });
+    } else if (f.type === 'secret') {
+      // write-only (api.md §5.1, PL1 review N6): the box starts empty every time; the host never sends the value
+      // (the box keeps its own name: `control` becomes the row's wrapper below, and a read of the wrapper's
+      // `.value` would drop every typed secret)
+      const box = h('input', { type: 'password', id, autocomplete: 'new-password', spellcheck: 'false',
+        'data-testid': `pl-field-${key}`, placeholder: isSet ? 'Saved (type to replace)' : 'Not set' });
+      const clear = isSet ? h('input', { type: 'checkbox', 'data-testid': `pl-clear-${key}` }) : null;
+      read = () => {
+        if (clear && clear.checked) return { secret: true, value: null };
+        if (!box.value) return { skip: true };
+        const v = parseField(f, box.value);
+        return v.error ? v : { secret: true, value: v.value };
+      };
+      clearSecret = () => {
+        box.value = '';
+      };
+      control = h('span.st-inline', {}, box, clear ? h('label.st-pl-clear', {}, clear, ' Clear') : null);
+    } else if (f.type === 'map') {
+      control = h('textarea', { id, rows: 4, spellcheck: 'false', 'data-testid': `pl-field-${key}`,
+        placeholder: 'name = value, one a line' });
+      control.value = fieldInput(f, value);
+      read = () => parseField(f, control.value);
+    } else if (f.type === 'number' && f.off === true) {
+      const box = h('input', { type: 'text', inputmode: 'decimal', id, 'data-testid': `pl-field-${key}` });
+      const off = h('input', { type: 'checkbox', 'data-testid': `pl-off-${key}` });
+      off.checked = value === null;
+      box.value = value === null ? '' : fieldInput(f, value);
+      read = () => (off.checked ? { value: null } : parseField(f, box.value));
+      control = h('span.st-inline', {}, box, h('label.st-pl-clear', {}, off, ' Off'));
+    } else {
+      control = h('input', { type: 'text', id, spellcheck: 'false', 'data-testid': `pl-field-${key}`,
+        inputmode: f.type === 'number' ? 'decimal' : null });
+      control.value = fieldInput(f, value);
+      read = () => parseField(f, control.value);
+    }
+    const hint = f.type === 'secret' ? 'Kept in the Keychain; never shown again.' : null;
+    const el = h('div.st-row.st-pl-field', { 'data-key': key },
+      h('div.st-label', {}, h('label', { for: id, text: label }), hint ? h('span.st-hint', { text: hint }) : null),
+      h('div.st-control', {}, control, errEl));
+    return { key, el, read, clearSecret, setError: (t) => { errEl.textContent = t; } };
+  }
+
+  // ------------------------------------------------------------------------------------------------ logs
+  async function showLogs(id, again = false) {
+    const p = byId(id);
+    if (!again) {
+      openOverlay('logs', id, `${nameOf(p)}: log`);
+      oFoot.replaceChildren(btn('Refresh', () => showLogs(id, true), { 'data-testid': 'pl-logs-refresh' }),
+        btn('Close', () => closeOverlay(), { 'data-testid': 'pl-logs-close' }));
+    }
+    let r;
+    try {
+      r = await api.logs(id);
+    } catch (err) {
+      r = { error: String(err) };
+    }
+    if (overlayKind !== 'logs' || overlayId !== id) return;
+    const lines = r && Array.isArray(r.lines) ? r.lines : [];
+    oBody.replaceChildren(lines.length
+      ? h('ol.st-pl-log', { 'data-testid': 'pl-log' }, ...lines.map((l) => h('li', { 'data-level':
+        cleanPluginText(l.level, 8) }, h('span.st-pl-time', { text: Number.isFinite(l.at) ? clock(l.at) : '' }),
+      h('span.st-pl-lvl', { text: cleanPluginText(l.level, 8) }), h('span', { text: cleanPluginText(l.text, 2048) }))))
+      : h('p.st-del-summary', { 'data-testid': 'pl-log-empty', text: 'Nothing logged since Rig started.' }));
+    if (!again) focusFirst();
+  }
+
+  // ------------------------------------------------------------------------------------------------ remove
+  function confirmRemove(p, why = null) {
+    const name = p ? nameOf(p) : cleanPluginText(why && why.id, 64);
+    const id = p ? p.id : why.id;
+    openOverlay('remove', id, `Remove ${name}?`);
+    oBody.replaceChildren(
+      h('p.st-del-summary', { text: 'Its files, its stored data and its settings (secrets too) are deleted.' }),
+      h('p.st-hint', { 'data-testid': 'pl-remove-keeps', text: 'Anything it added to My Samples, My Pads or your patch '
+        + 'packs stays: that is yours. Delete sounds separately in Sounds & Samples if you want them gone.' }));
+    oFoot.replaceChildren(
+      btn('Remove', async () => {
+        closeOverlay();
+        await act(() => api.remove(id), (r) => say(r.ok ? `Removed ${name}.` : `Not removed: ${errText(r)}.`));
+      }, { class: 'danger st-pl-primary', 'data-testid': 'pl-remove-confirm' }),
+      btn('Cancel', () => closeOverlay(), { 'data-testid': 'pl-remove-cancel' }));
+    focusFirst();
+  }
+
+  // ------------------------------------------------------------------------------------------------ rows
+  function row(p) {
+    const st = stateOf(p);
+    const err = lastErrorOf(p);
+    const missing = Array.isArray(p.missing) ? p.missing.map((x) => cleanPluginText(x, 200)).filter(Boolean) : [];
+    const running = ['running', 'starting', 'restarting'].includes(p.state);
+    const light = isObj(p.status) && p.state === 'running'
+      ? h('span.st-pl-light', { 'data-light': cleanPluginText(p.status.state, 16), 'data-testid': `pl-light-${p.id}`,
+        text: cleanPluginText(p.status.text, 80) || cleanPluginText(p.status.state, 16) })
+      : null;
+    const b = (text, on, key, extra = {}) => btn(text, on, { 'data-testid': `pl-${key}-${p.id}`, disabled: busy,
+      ...extra });
+    const enable = p.enabled
+      ? b('Disable', () => act(() => api.setEnabled(p.id, false), (r) => say(r.ok ? `${nameOf(p)} is off.`
+        : `Not disabled: ${errText(r)}.`)), 'disable')
+      : b('Enable', async () => {
+        // only what the user approved: anything new goes through the sheet (the host refuses it otherwise)
+        if (Object.keys(addedPermissions(p.approved, p.permissions)).length || !isObj(p.approved)) return openSheet(p);
+        await act(() => api.setEnabled(p.id, true), (r) => say(r.ok ? `${nameOf(p)} is enabled.`
+          : `Not enabled: ${errText(r)}.`));
+      }, 'enable');
+    const codeKind = p.kind === 'importer' || p.kind === 'integration';
+    const run = !codeKind ? null : running
+      ? b('Stop', () => act(() => api.stop(p.id), (r) => say(r.ok ? `${nameOf(p)} stopped.`
+        : `Not stopped: ${errText(r)}.`)), 'stop')
+      : b('Run', () => act(() => api.start(p.id), (r) => say(r.ok ? `Starting ${nameOf(p)}…`
+        : `Not started: ${errText(r)}.`)), 'run', { disabled: busy || !p.enabled || missing.length > 0,
+        title: !p.enabled ? 'Enable it first' : missing.length ? 'Fill in its settings first' : null });
+    const hasFields = Array.isArray(p.settings) && p.settings.length > 0;
+    return h('div.st-pl-row', { role: 'listitem', 'data-id': p.id, 'data-state': st.state,
+      'data-testid': `pl-row-${p.id}` },
+    h('div.st-pl-top', {},
+      h('span.st-pl-name', { text: nameOf(p) }),
+      h('span.st-pl-ver', { text: String(p.version || '') }),
+      h('span.st-pl-kind', { text: KIND_WORDS[p.kind] || '' }),
+      p.signed ? null : h('span.st-pl-badge', { text: 'Unsigned', title: UNSIGNED_LINE }),
+      h('span.st-pl-state', { 'data-tone': st.tone, 'data-testid': `pl-state-${p.id}`, text: st.text }),
+      light),
+    h('div.st-pl-id', { text: p.id }),
+    p.description ? h('div.st-pl-desc', { text: cleanPluginText(p.description, 300) }) : null,
+    err ? h('div.st-pl-error', { 'data-testid': `pl-error-${p.id}`, text: `Last error: ${err}` }) : null,
+    missing.length ? h('div.st-pl-error', { 'data-testid': `pl-missing-${p.id}`,
+      text: `Needs settings before it can run: ${missing.join(', ')}.` }) : null,
+    h('div.st-inline.st-pl-buttons', {},
+      enable, run,
+      p.canReload ? b('Reload', () => install(p.id), 'reload', { title: 'Copy it again from its folder' }) : null,
+      hasFields ? b('Settings…', () => showSettings(p), 'settings') : null,
+      b('Permissions', () => showPermissions(p), 'perms'),
+      b('Log', () => showLogs(p.id), 'logs'),
+      b('Remove…', () => confirmRemove(p), 'remove', { class: 'danger' })));
+  }
+
+  function render() {
+    if (destroyed) return;
+    safe.hidden = !data.safeStart;
+    installBtn.disabled = busy;
+    const rows = data.plugins.map(row);
+    for (const [id, why] of Object.entries(data.problems)) {
+      rows.push(h('div.st-pl-row', { role: 'listitem', 'data-id': id, 'data-state': 'broken',
+        'data-testid': `pl-row-${id}` },
+      h('div.st-pl-top', {}, h('span.st-pl-name', { text: cleanPluginText(id, 64) }),
+        h('span.st-pl-state', { 'data-tone': 'bad', text: 'Can’t load' })),
+      h('div.st-pl-error', { text: cleanPluginText(why, 300) }),
+      h('div.st-inline.st-pl-buttons', {}, btn('Remove…', () => confirmRemove(null, { id }),
+        { class: 'danger', disabled: busy, 'data-testid': `pl-remove-${id}` }))));
+    }
+    if (!rows.length) {
+      rows.push(h('p.st-hint', { 'data-testid': 'pl-empty', text: 'No plugins yet. Install from folder… copies a '
+        + 'plugin’s folder (the one with its manifest.json) into Worship Rig.' }));
+    }
+    listEl.replaceChildren(...rows);
+  }
+
+  render();
+  refresh();
+  return {
+    el,
+    refresh,
+    /** settings.js: the Plugins category was shown (state may have changed while it was hidden). */
+    shown: () => refresh(),
+    close: () => closeOverlay(),
+    destroy() {
+      destroyed = true;
+      unsub();
+      window.removeEventListener('keydown', onKey);
+      if (ownsFlag) document.documentElement.removeAttribute('data-gb-import');
+      overlay.remove();
+    },
+  };
+}

@@ -200,11 +200,12 @@ The full remote stays off by default; none of these is reachable with it off.
       (recoverable, never overwritten; the new list is written by folder descriptor). On a volume without
       `RENAME_EXCL` or hard links (exFAT) the new list goes in with a plain rename after `fstatat` finds no
       manifest.json: a writer racing between those two calls is overwritten (round 2, R2-S1). SMB untested. **S**
-- [ ] **PL2 follow-ups (pl2-skeptic N2, N5, N7, R2-N4; seams):** N7 Install from folder copies and hashes up to
-      64 MiB on the main thread: move it off for PL4's Install button. N5 spec §15 "switching the developer switch off
+- [ ] **PL2 follow-ups (pl2-skeptic N2, N5, N7, R2-N4; seams):** ~~N7 Install from folder copies and hashes up to
+      64 MiB on the main thread~~ (done in PL4: `RigPluginStore.stageAsync` / `commit`). N5 spec §15 "switching the developer switch off
       disables unsigned plugins": in 2.0 the switch off means no host at all; persisting a disabled state across
       off→on is PL6 (signing, 2.1). R2-N4 a `storageSet` after `remove` rebuilds the memory cache entry, so a
-      reinstall of the same id would inherit it (unreachable in PL2; fence it when PL4 adds Remove). N2 DNS lookups
+      reinstall of the same id would inherit it (~~fence it when PL4 adds Remove~~: done in PL4, fenced until the next
+      install). N2 DNS lookups
       are invisible to the self-test's loopback listener, so a new kind of resolver leak would go unseen. The sandbox
       relies on private WebKit switches that fail closed when missing; re-run plugins-escape on every macOS/WebKit
       update. The scheme-gate numbers (20/s, burst 100, 2 reads, wait listed+100) and the flood thresholds are

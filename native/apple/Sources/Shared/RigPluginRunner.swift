@@ -77,6 +77,12 @@ final class RigPluginRunner: NSObject {
     private(set) var navRefused: [String] = []
     private(set) var served: [(String, Int)] = []
     private(set) var logs: [String] = []
+    /// PL4's Logs view: the latest `logKeep` lines with their level and time (already cleaned and redacted by the
+    /// session), across this runner's views; `logs` above keeps the first 500 for the self-test.
+    private(set) var recentLogs: [(at: Date, level: String, text: String)] = []
+    static let logKeep = 200
+    /// Stopped by the crash rule (§4.5: 3 failures in 10 minutes), until the user starts it again (PL4's state).
+    private(set) var crashStopped = false
     private(set) var refusals: [String: Int] = [:]
     private(set) var pids: [pid_t] = []
     /// Channel frames that reached the host (every view; the self-test's `plugins-flood` bounds it) and the last
@@ -128,6 +134,7 @@ final class RigPluginRunner: NSObject {
         }
         if user { crash.reset() }
         guard view == nil, state != .starting else { return }
+        crashStopped = false
         state = .starting
         reason = nil
         gen += 1
@@ -276,6 +283,8 @@ final class RigPluginRunner: NSObject {
                 owner?.progress?(self, p)
             case .log(let level, let text):
                 if logs.count < 500 { logs.append(text) }
+                recentLogs.append((Date(), level, text))
+                if recentLogs.count > Self.logKeep { recentLogs.removeFirst(recentLogs.count - Self.logKeep) }
                 NSLog("rig plugin %@ [%@]: %@", plugin.id, level, text)
                 event("log", ["level": level, "text": text])
             case .notify(let text):
@@ -301,6 +310,12 @@ final class RigPluginRunner: NSObject {
                 }
             }
         }
+    }
+
+    /// PL4: the user saved new settings; a running plugin gets `settings.changed` (api.md §10).
+    func settingsChanged(_ values: [String: Any]) {
+        guard let s = session, let ev = s.settingsChanged(values) else { return }
+        deliver(ev)
     }
 
     /// One message to the plugin, through the channel's port (arguments, never code).
@@ -484,6 +499,7 @@ final class RigPluginRunner: NSObject {
             }
         case .stop:
             state = .stopped
+            crashStopped = true
             reason = "stopped after \(limits.crashMax) failures in \(Int(limits.crashWindow / 60)) minutes: \(why)"
             NSLog("rig plugin %@: %@", plugin.id, reason!)
             event("stopped", ["reason": reason!, "crashLoop": true])

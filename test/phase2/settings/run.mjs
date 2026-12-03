@@ -8,7 +8,8 @@
 //   fixture — test/phase2/settings/fixture.html: a minimal bootstrap that mounts ONLY Settings with the FALLBACK
 //             component set (exercises views/_fallback-components.js).
 //   mac     — the fixture with a fake window.rig (v11-electron, mac.mjs): global shortcuts and the update line, which
-//             only exist in the Mac app. Its own tests only.
+//             only exist in the Mac app. Its own tests only. Then Settings › Plugins (lane PL4, plugins.mjs) with a
+//             fake native window.rig, the developer switch off and on.
 //   bridge  — the fixture on the 2.0 BridgeEngine over MockNative (sound2.mjs): Settings › Sound's voices, buffer
 //             size and voice limit reaching the engine as config / audio messages. Its own tests only.
 //   v6      — the app with settings.uiV6 (v6.mjs, UI v6 U6): the v6 Settings over today's (control-count proof,
@@ -24,6 +25,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
 import { runMac } from './mac.mjs';
+import { runPlugins } from './plugins.mjs';
 import { runBridge } from './sound2.mjs';
 import { runV6 } from './v6.mjs';
 import { touch2SettingsTests } from './touch2.mjs';
@@ -1700,7 +1702,10 @@ async function runMode(mode, browser) {
 const browser = await chromium.launch({ headless: true, args: ['--autoplay-policy=no-user-gesture-required'] });
 try {
   for (const m of MODES) {
-    if (m === 'mac') await runMac({ browser, createServer, ROOT, SHOTS, results });
+    if (m === 'mac') {
+      await runMac({ browser, createServer, ROOT, SHOTS, results });
+      await runPlugins({ browser, createServer, ROOT, SHOTS, results }); // lane PL4: Settings › Plugins
+    }
     else if (m === 'bridge') await runBridge({ browser, createServer, ROOT, SHOTS, results });
     else if (m === 'v6') await runV6({ browser, createServer, ROOT, SHOTS, results });
     else await runMode(m, browser);
