@@ -195,7 +195,24 @@ Mutations applied to the working tree one at a time, run against remote-host.tes
 
 ## Gates
 
-GATES_PLACEHOLDER
+1. **Unit:** `node --test test/unit/remote/*.test.mjs test/unit/engine-bridge/meters.test.mjs
+   test/unit/engine-bridge/surface.test.mjs`
+   - At b4af1e82: 220 tests; 215 pass, 0 fail, 5 skipped (they need rig-remote-dev and python 3.13).
+   - With this branch's test: 221 tests; 216 pass, 0 fail, 5 skipped.
+   - node_modules is a symlink to the main checkout's (untracked).
+2. **Suites:**
+   - Setup: ports 8437/8438 were free. `RIG_REMOTE_DEV` = Release `rig-remote-dev` built here from this worktree's
+     native/core (ccache, `-j4`).
+   - `node test/run-all.mjs --only remote,remote-full`:
+     - **remote-full 49/49**, with no S6-1 hang this time.
+     - **remote 29/30**: "zero console errors" (`ERR_EMPTY_RESPONSE` on `/api/cmd` in "N1: PANIC right after a burst
+       of taps"). That is the failure meter-skeptic-2 saw at both 7800d526 and 4c5acfc1.
+     - The remote suite (the basic remote) doesn't load remote-host.js.
+   - A second `--only remote` run: **30/30**. So it's the known flake, not this lane.
+   - Caveat: during the first run, one mutation of remote-host.js was in the working tree for about a second (the
+     N-R1 check). That was while the `remote` suite ran, which doesn't load that file. remote-full ran after it
+     was restored.
+GATE3_PLACEHOLDER
 
 ## Unverified
 
