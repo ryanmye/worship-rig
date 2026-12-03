@@ -13,10 +13,13 @@
 //     form-action 'none'` on every response and in the page (no 'unsafe-eval', no 'unsafe-inline');
 //   - RigPluginNavigation allows the first main-frame load of the page and nothing after it (no reload, no
 //     location change, no form, no download, no new window, no file panel, no camera / microphone);
-//   - WebRTC (PeerConnection) and WebTransport turned off with WKPreferences' feature switches (WebKit SPI: no
-//     public API): both reach the network past the rule list and the CSP (measured: STUN to a loopback UDP port with
-//     the rule list and the CSP on). channel.js reports what the page has before any plugin code runs and
-//     RigPluginSession refuses the run unless both are gone (fail closed, also if the SPI disappears);
+//   - WebRTC (PeerConnection), WebTransport, media capture and link preconnect turned off with WKPreferences' feature
+//     switches (WebKit SPI: no public API): WebRTC and WebTransport reach the network past the rule list and the CSP
+//     (measured: STUN to a loopback UDP port with the rule list and the CSP on), and so does the TCP preconnect WebKit
+//     makes for a link click before the navigation delegate can cancel it (measured: one connection, no request).
+//     channel.js reports what the page has before any plugin code runs and RigPluginSession refuses the run unless
+//     RTCPeerConnection, WebTransport and navigator.mediaDevices are gone; the preconnect switch can't be seen from
+//     the page, so the run is refused if WebKit has no such switch (fail closed, also if the SPI disappears);
 //   - only one native handler, `rigPlugin`, in the isolated world 'rig-plugin-channel'; the plugin's page world has
 //     no handler at all (no rigShell / rig / rigExs either: they are the main page's). page.js gives the page PL1's
 //     transport (webkit.messageHandlers.rigPlugin.postMessage(text) / __rigPlugin.receive(text)) over a MessagePort
@@ -131,7 +134,11 @@ final class RigPluginRunner: NSObject {
         conf.preferences.isFraudulentWebsiteWarningEnabled = false
         conf.mediaTypesRequiringUserActionForPlayback = .all
         conf.allowsAirPlayForMediaPlayback = false
-        RigPluginSandbox.harden(conf.preferences)
+        let missing = RigPluginSandbox.harden(conf.preferences)
+        if !missing.isEmpty {
+            // a switch the page can't show (channel.js's `up` frame can't see a preconnect): fail closed here
+            return fail("sandbox: WebKit has no switch for \(missing.joined(separator: ", "))", restart: false)
+        }
         let sch = RigPluginScheme(runner: self, plugin: plugin, generation: g)
         conf.setURLSchemeHandler(sch, forURLScheme: Self.scheme)
         let ucc = WKUserContentController()
@@ -445,30 +452,52 @@ final class RigPluginRunner: NSObject {
 // MARK: - the sandbox switches
 
 enum RigPluginSandbox {
-    /// WebRTC and WebTransport off (WKPreferences SPI: `_setPeerConnectionEnabled:`, `_setMediaStreamEnabled:` and
-    /// `_setEnabled:forFeature:` for the PeerConnectionEnabled / WebTransportEnabled features). Each call is made
-    /// only when WebKit answers to it; if any is gone, channel.js's `up` frame still shows the feature and the run is
-    /// refused (RigPluginSession), so a WebKit change fails closed.
-    static func harden(_ p: WKPreferences) {
+    /// Turned off with `_setEnabled:forFeature:`. PeerConnection / WebTransport: both reach the network past the rule
+    /// list and the CSP (STUN, QUIC). MediaStream / MediaDevices / ScreenCapture / SpeechRecognition: capture (the
+    /// first self-test run in the app found navigator.mediaDevices present with only the first three switches, and the
+    /// run was refused, as it should be). LinkPreconnect: WebKit opens a TCP connection (and resolves the host) for a
+    /// link click before the navigation delegate is asked, so cancelling the navigation is too late (measured: one
+    /// connection with no request to the self-test's loopback listener for `a.click()`, none with it off; LANE.md).
+    /// The prefetch switches are off by default today and stay off.
+    static let featuresOff: Set<String> = ["PeerConnectionEnabled", "WebTransportEnabled", "MediaStreamEnabled",
+                                           "MediaDevicesEnabled", "ScreenCaptureEnabled", "SpeechRecognitionEnabled",
+                                           "LinkPreconnect", "LinkPreconnectEarlyHintsEnabled", "LinkPrefetchEnabled",
+                                           "SpeculationRulesPrefetchEnabled"]
+    /// Switches the run can't go without, because the page can't show whether they took: each entry is a set of names
+    /// the switch has had (any one found and turned off will do). What the page can show (RTCPeerConnection,
+    /// WebTransport, navigator.mediaDevices) channel.js reports and RigPluginSession checks.
+    static let required: [Set<String>] = [["LinkPreconnect", "LinkPreconnectEnabled"]]
+
+    /// WebRTC, WebTransport, media capture and link preconnect off (WKPreferences SPI: `_setPeerConnectionEnabled:`,
+    /// `_setMediaStreamEnabled:`, `_setMediaDevicesEnabled:`, `_setScreenCaptureEnabled:`,
+    /// `_setDNSPrefetchingEnabled:`, and `_setEnabled:forFeature:` for `featuresOff`). Each call is made only when
+    /// WebKit answers to it. Returns the `required` switches it could not find (the caller refuses the run); a
+    /// switch the page can show that is gone is caught by channel.js's `up` frame, so a WebKit change fails closed.
+    static func harden(_ p: WKPreferences) -> [String] {
         typealias SetBool = @convention(c) (AnyObject, Selector, Bool) -> Void
         typealias SetFeature = @convention(c) (AnyObject, Selector, Bool, AnyObject) -> Void
-        for name in ["_setPeerConnectionEnabled:", "_setMediaStreamEnabled:"] {
+        for name in ["_setPeerConnectionEnabled:", "_setMediaStreamEnabled:", "_setMediaDevicesEnabled:",
+                     "_setScreenCaptureEnabled:", "_setDNSPrefetchingEnabled:"] {
             let sel = NSSelectorFromString(name)
             if p.responds(to: sel), let imp = p.method(for: sel) {
                 unsafeBitCast(imp, to: SetBool.self)(p, sel, false)
             }
         }
+        let names = featuresOff.union(required.reduce(Set<String>()) { $0.union($1) })
         let featuresSel = NSSelectorFromString("_features")
         let setSel = NSSelectorFromString("_setEnabled:forFeature:")
         let cls: AnyObject = WKPreferences.self
-        guard cls.responds(to: featuresSel), p.responds(to: setSel), let imp = p.method(for: setSel),
-              let list = cls.perform(featuresSel)?.takeUnretainedValue() as? [NSObject] else { return }
-        let off: Set<String> = ["PeerConnectionEnabled", "WebTransportEnabled", "MediaStreamEnabled"]
-        for f in list {
-            guard f.responds(to: NSSelectorFromString("key")), let key = f.value(forKey: "key") as? String,
-                  off.contains(key) else { continue }
-            unsafeBitCast(imp, to: SetFeature.self)(p, setSel, false, f)
+        var done: Set<String> = []
+        if cls.responds(to: featuresSel), p.responds(to: setSel), let imp = p.method(for: setSel),
+           let list = cls.perform(featuresSel)?.takeUnretainedValue() as? [NSObject] {
+            for f in list {
+                guard f.responds(to: NSSelectorFromString("key")), let key = f.value(forKey: "key") as? String,
+                      names.contains(key) else { continue }
+                unsafeBitCast(imp, to: SetFeature.self)(p, setSel, false, f)
+                done.insert(key)
+            }
         }
+        return required.filter { done.isDisjoint(with: $0) }.map { $0.sorted().joined(separator: " / ") }
     }
 
     /// The view's WebContent process id (WKWebView SPI `_webProcessIdentifier`), 0 when unknown.

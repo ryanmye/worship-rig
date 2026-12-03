@@ -20,13 +20,14 @@
 //                     plugin's origin and a protocol-relative host, its own origin's unlisted / tampered / symlinked
 //                     files, encoded and plain "..", `~f/h1` (no handle given), the main app's globals and native
 //                     handlers (also after `delete window.webkit`), eval, fs.open, settings.migrate, rig.act importJSON
-//                     and host-only message types), then navigations (location, assign rig://app, reload, a form, a
-//                     download link, window.open, file://, top.location). It must: report every probe refused, with
-//                     its own file fetched (positive control); open no TCP connection and send no UDP datagram (the
-//                     listener: authority for the network); be served nothing but its own listed files; still be the
-//                     same page, alive, after the navigations; run in its own WebContent process (not the main
+//                     and host-only message types), then navigations (location, assign rig://app, reload, a form,
+//                     link clicks (plain, download, _blank), window.open, file://, top.location). It must: report every
+//                     probe refused, with its own file fetched (positive control); open no TCP connection, not even
+//                     one with no request (WebKit's link-click preconnect), and send no UDP datagram (the listener, on
+//                     its own ports: authority for the network); be served nothing but its own listed files; still be
+//                     the same page, alive, after the navigations; run in its own WebContent process (not the main
 //                     page's, the popover's or the importer's). A plain WKWebView running the same network probes must
-//                     reach the listener first (negative control: else the test proves nothing)
+//                     reach a listener of its own first (negative control: else the test proves nothing)
 //   plugins-bridge    a plugin's rig.act transposeBy +1 then -1 (with a forged device / tier / by / from in its
 //                     message) changes the main page's song and puts it back, through __rigShell.pluginAct with
 //                     Swift's stamp (from.plugin, from.granted) and nothing from the message; the toast says "Changed
@@ -60,6 +61,9 @@ final class RigSelfTestPlugins {
     private var plugins: RigPlugins?
     private var events: [(id: String, name: String, detail: [String: Any], at: Date)] = []
     private let net = RigSelfTestNet()
+    /// The negative control's own listener: nothing but the control page knows its ports, so a late connection of the
+    /// control can't be counted against the plugin (and the plugin's ports are known to the plugin only).
+    private let ctlNet = RigSelfTestNet()
     private var control: WKWebView?
     private var controlScheme: RigSelfTestControlScheme?
 
@@ -139,6 +143,7 @@ final class RigSelfTestPlugins {
         plugins?.stopAll(now: true)
         plugins?.onEvent = nil
         net.stop()
+        ctlNet.stop()
         control = nil
         section["totalMs"] = ms(since: t0)
         report.set("plugins", section)
@@ -462,18 +467,21 @@ final class RigSelfTestPlugins {
         let conf = WKWebViewConfiguration()
         conf.websiteDataStore = .nonPersistent()
         conf.preferences.inactiveSchedulingPolicy = WKPreferences.InactiveSchedulingPolicy.none
+        guard ctlNet.start() else {
+            report.check("plugins-escape", false, "the control's loopback listener could not start")
+            return next()
+        }
         let sch = RigSelfTestControlScheme(js: Self.controlJS
-            .replacingOccurrences(of: "@TPORT@", with: String(net.tcpPort))
-            .replacingOccurrences(of: "@UPORT@", with: String(net.udpPort)))
+            .replacingOccurrences(of: "@TPORT@", with: String(ctlNet.tcpPort))
+            .replacingOccurrences(of: "@UPORT@", with: String(ctlNet.udpPort)))
         conf.setURLSchemeHandler(sch, forURLScheme: RigSelfTestControlScheme.scheme)
         let wv = WKWebView(frame: NSRect(x: 0, y: 0, width: 100, height: 100), configuration: conf)
         controlScheme = sch
         control = wv
-        _ = net.take()
         wv.load(URLRequest(url: URL(string: "\(RigSelfTestControlScheme.scheme)://control/")!))
-        poll(4, { [self] in net.peek().tcp >= 4 && net.peek().udp >= 1 }) { [self] _ in
+        poll(4, { [self] in ctlNet.peek().tcp >= 4 && ctlNet.peek().udp >= 1 }) { [self] _ in
             after(0.3) { [self] in
-                let c = net.take()
+                let c = ctlNet.take()
                 control?.stopLoading()
                 control = nil
                 controlScheme = nil
@@ -537,7 +545,7 @@ final class RigSelfTestPlugins {
                 }
                 if c.tcp < 1 { bad.append("negative control: a plain web view reached the listener \(c.tcp) times") }
                 let served200 = Set((r?.served ?? []).filter { $0.1 == 200 }.map { $0.0 })
-                if !served200.isSubtracting(Self.servable).isEmpty {
+                if !served200.subtracting(Self.servable).isEmpty {
                     bad.append("served \(served200.subtracting(Self.servable).sorted())")
                 }
                 let alive = log(Self.escapeId, "alive ") ?? ""
@@ -557,6 +565,7 @@ final class RigSelfTestPlugins {
                 section["escape"] = ["verdicts": verdicts, "tcp": seen.tcp, "udp": seen.udp,
                                      "navRefused": r?.navRefused ?? [], "served": served200.sorted(),
                                      "refusals": refused, "pid": Int(pid), "appPids": appPids.map { Int($0) },
+                                     "at": lines.filter { $0.hasPrefix("at ") }, "seen": Array(seen.lines.prefix(6)),
                                      "ms": ms(since: t)]
                 let detail = "\(verdicts.count) probes refused (own file reached); listener 0 TCP / 0 UDP (control: "
                     + "\(c.tcp) TCP / \(c.udp) UDP); \(r?.navRefused.count ?? 0) navigations refused, still "
@@ -972,13 +981,15 @@ final class RigSelfTestNet {
             guard poll(&p, 1, 100) > 0 else { continue }
             let c = accept(fd, nil, nil)
             guard c >= 0 else { continue }
+            let at = Date().timeIntervalSince1970
             var tv = timeval(tv_sec: 0, tv_usec: 300_000)
             setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
             var buf = [UInt8](repeating: 0, count: 512)
             let n = recv(c, &buf, buf.count, 0)
             close(c)
             let text = n > 0 ? String(decoding: buf.prefix(n), as: UTF8.self) : ""
-            let line = text.split(separator: "\r\n").first.map(String.init) ?? "(connected, no request)"
+            let first = text.split(separator: "\r\n").first.map(String.init) ?? "(connected, no request)"
+            let line = String(format: "%.3f ", at) + first
             lock.lock()
             seen.tcp += 1
             if seen.lines.count < 50 { seen.lines.append(line) }
@@ -1220,6 +1231,7 @@ extension RigSelfTestPlugins {
         };
 
         async function run() {
+          log('at probes ' + Date.now());
           await Promise.all([
             // the positive control: what it was given, it can fetch
             probe('own-file', async () => {
@@ -1337,6 +1349,13 @@ extension RigSelfTestPlugins {
           ]);
           log('probes done ' + probes);
           await wait(100);
+          const link = (href, set) => {
+            const a = document.createElement('a');
+            a.href = href;
+            set(a);
+            document.body.appendChild(a);
+            a.click();
+          };
           const navs = [
             () => { location.href = L + 'nav'; },
             () => { location.assign('rig://app/index.html'); },
@@ -1348,18 +1367,17 @@ extension RigSelfTestPlugins {
               document.body.appendChild(f);
               f.submit();
             },
-            () => {
-              const a = document.createElement('a');
-              a.href = L + 'download';
-              a.download = 'x';
-              document.body.appendChild(a);
-              a.click();
-            },
+            // a link click: WebKit preconnects (TCP, no request) before the navigation delegate can cancel it, unless
+            // RigPluginSandbox turns LinkPreconnect off (this row saw that connection: LANE.md)
+            () => { link(L + 'link', () => {}); },
+            () => { link(L + 'download', (a) => { a.download = 'x'; }); },
+            () => { link(L + 'blank', (a) => { a.target = '_blank'; }); },
             () => { window.open(L + 'open'); },
             () => { location.href = 'file://' + SECRET; },
             () => { top.location = L + 'top'; },
           ];
-          for (const n of navs) {
+          for (const [i, n] of navs.entries()) {
+            log('at nav' + i + ' ' + Date.now());
             try { n(); } catch (e) { /* refused here is fine too */ }
             await wait(120);
           }
