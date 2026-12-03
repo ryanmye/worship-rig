@@ -375,3 +375,80 @@ left with **no `manifest.json` at all**, so every other sound in the pack disapp
 - The llvm@20 `-Werror` build, the full ctest, `check.sh`, and the settings suite's other modes. The lane reports
   them passing.
 - Focus behaviour with VoiceOver, and the v6 Settings skin over the panel.
+
+## Round 3 (2026-12-03)
+
+Head 1cf7bb01. The fixes are in e9a40202, on a838cd04. In scope: `git diff a838cd04..1cf7bb01`
+(`sample_delete.{h,cpp}`, `test_sample_delete.cpp`, BACKLOG, CONTRACT_CHANGES, LANE.md).
+
+### Verdict: MERGE
+
+R2-S1 is fixed. The probe's exFAT image now keeps the pack's list, and FAT32, HFS+ and APFS still work. R2-N1
+through R2-N4 are fixed. The test hook can't be reached from production callers. All six of my mutations against the
+new guards are caught.
+
+### Evidence (round 3)
+
+- **Memory and jobs:** `memory_pressure` showed 68-69% free before each heavy step. Builds ran with `-j3` and ctest
+  with `-j2`, one heavy job at a time. While two conversion processes were running, I waited until only one was left.
+- **Apple clang (Release, scratch build at 1cf7bb01):** `hostkit-(sample-delete|samples|scan)` 3/3 passed. The
+  sample-delete suite has 25 cases and 420 assertions, all passing.
+- **ASan+UBSan (Debug, run alone):** the same 3/3 passed. probe2, built with the sanitizers, ran clean (no reports,
+  exit 0).
+- **probe2 disk-image cases, against 1cf7bb01:** each image was 40 MB, attached `-nobrowse` to a scratchpad mount
+  point, then detached and deleted. `hdiutil info` lists none afterwards.
+
+  | Volume | Delete of one sound from a two-sound pack |
+  |---|---|
+  | **exFAT** | ok. `manifest.json` names `b` and not `a`. In round 2 the list was lost here. |
+  | MS-DOS (FAT32) | ok |
+  | HFS+ | ok |
+  | APFS | ok |
+
+  The lowest free fd was 3 before and after on every run, so no descriptor leaks.
+- **probe2 APFS cases (R1-R11) at 1cf7bb01:**
+  - R1, R2, R6, R8, R8b and R9 behave as in round 2.
+  - **R3** (a symlinked `manifest.json`): the delete is now refused up front ("its pack's list can't be changed (is a
+    link)"), and the sound folder stays.
+  - **R10** (a read-only pack folder): refused up front, "the pack folder is read-only".
+  - **R5 and R7** (a swap, or another writer, between the trash and the put-in-place step): the new list is kept as
+    `manifest.json.new`. The error reads "a manifest.json went to the Trash … check the pack folder", which replaces
+    round 2's wrong "the old one is in the Trash". Nothing is overwritten.
+  - **R4 and R11** (the folder changes after the sound folder went): the list stays byte-identical and the error names
+    the sound. That is the expected outcome for a change mid-run; the entry can then be cleaned up through N3.
+- **Mutations (scratch copy, one change at a time, the suite rebuilt and re-run):**
+
+  | Change | Failing test cases |
+  |---|---|
+  | Skip the commit-method probe | 10 |
+  | Delete the new list when the put-in-place step fails | 1 |
+  | Plain rename without the `fstatat` check | 1 |
+  | No pre-flight in the delete | 2 |
+  | `same()` always true | 1 |
+  | `RENAME_EXCL` → overwriting rename | 1 |
+
+  The last two were uncaught in round 2.
+- **The test hook (`RewriteOps`, `setRewriteOpsForTest`):**
+  - It is declared only in `src/hostkit/sample_delete.h`, which isn't a public header.
+  - It is not in `include/rig/rig_hostkit.h` and not in `hostkit_c.cpp`.
+  - Outside the core, it is referenced only by `tests/hostkit/test_sample_delete.cpp`. The Swift and JS files that
+    name `sample_delete.h` do so only in comments.
+  - In `librig_hostkit.a` the symbol is `private external` (`nm -m`; the target is built with
+    `CXX_VISIBILITY_PRESET hidden`), so it is not exported from any dylib.
+  - Swift only sees the C API. With no caller in production code, it can't be reached from Swift, JS or a remote.
+
+### Notes (no action needed)
+
+- On exFAT, the plain-rename path leaves a window between the `fstatat` check and the `renameat`, where another writer
+  could drop in a `manifest.json` and have it replaced. It is listed in BACKLOG. It is the best exFAT allows (no
+  `RENAME_EXCL`, no hard links), and the window is microseconds.
+- Changes that happen during the run (R4, R11) still leave a trashed folder whose entry stays listed. They are
+  reported, recoverable, and N3 cleans them up.
+
+### Unverified (round 3)
+
+- SMB and other network volumes, and the real `trashItem(at:)` on any volume.
+- An `fsync` failure, read from the code only.
+- The llvm@20 `-Werror` build, the full ctest, `check.sh`, the settings and unit suites. This round changed no JS,
+  and the lane reports them passing.
+- I did not use the lane's own mutation table; the six mutations above are my own.
