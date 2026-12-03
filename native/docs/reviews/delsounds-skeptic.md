@@ -1,0 +1,247 @@
+# DELSOUNDS: skeptic review
+
+Lane `lane-delsounds` (worktree `../wt-delsounds`), commits aa0e1675 (code), 06d3293a (docs) and dba8b4e3 (LANE.md),
+on origin/v2-native 16a6de23. Reviewed 2026-12-02 on the mini. I read CLAUDE.md, LANE.md, CONTRACT_CHANGES
+`## DELSOUNDS`, MAC_CHECK item 32 and the full diff. I also read the code the diff relies on but does not touch:
+`scanUserSamples` / `safeRel` / `rewriteUserInstrument` (`samples.cpp`), `within` / `fsRealpath` (`fs_node.cpp`),
+`RigPaths.userSampleRoots`, `RigPads.root`, `RigShellRouter` (frame check), `remote-host.js` `runHelper` /
+`prepareAction`, the engine's `normalizeManifest` (read only), `SampleRegistry::reloadUser` and the converter's
+`assemble` (`worship-rig-conversion/scripts/lib/batch.mjs`, read only).
+
+## Verdict: MERGE AFTER FIXES
+
+The design holds up. The page sends ids only, every call scans again, and every path that is trashed goes through
+`unsafeTarget`. That check refuses a path if it is a link, if its realpath is not the path itself, if it is not
+strictly inside a root, if it holds a root, or if it touches a protected folder. Nothing is ever `rm`'d on the
+success path. I fed in hostile ids (`..`, slashes, `/`, NUL, a doubled prefix, case variants) and none of them reach
+the file system. Links on the pack folder or the sound folder are refused. A linked root, nested roots, a `..` or
+absolute layer `dir`, and case or NFC/NFD tricks against the realpath check were all handled. The remote cannot reach
+`window.rig` at any tier.
+
+There are three must-fixes, all small:
+
+- **S1:** a manifest in the object-map form can make the delete trash a *different* sound from the one ticked.
+- **S2:** the manifest rewrite goes ahead when the old manifest can't be trashed, or when the pack folder is no longer
+  safe. That destroys a file without a Trash copy and, in a race, writes outside My Samples.
+- **S3:** the panel loses keyboard focus on open and after every tick.
+
+All three come with probes or code references below.
+
+## Evidence (what I ran)
+
+- **Apple clang (Release, scratch build, target `rig_hostkit_tests`):**
+  - `ctest -R sample-delete`: 1/1 Passed.
+  - `hostkit-(samples|scan|core|json|pads)`: 5/5 Passed. `samples.cpp` gained `safeRelPath`.
+- **ASan+UBSan (Debug, `RIG_SANITIZE=address;undefined`):**
+  - `hostkit-(sample-delete|samples|scan)`: 3/3 Passed.
+  - My probe program built with `-fsanitize=address,undefined` against the ASan libraries ran clean.
+- **Not re-run:** llvm@20 `-Werror` (the lane reports it passing).
+- **Fixtures:** `git status --porcelain native/golden native/core/tests/fixtures test/fixtures` is empty.
+  `git diff --stat origin/v2-native..lane-delsounds -- app/js/engine` is empty, so the engine is untouched.
+- **Mutations (scratch copy of `native/core`, one guard removed at a time, the suite rebuilt and re-run):**
+
+  | Guard removed | Test cases failing |
+  |---|---|
+  | `real != path` | 1 |
+  | the inside-root check | 1 |
+  | the shared-folder check | 1 (7 assertions) |
+  | the `S_ISLNK` check | 2 |
+  | the protect check | 2 (9 assertions) |
+  | the holds-a-root check | 1 |
+  | the `songs/` whole-pack check | 1 |
+  | trashing the old manifest | 2 |
+
+  Every guard is pinned. The realpath and inside-root guards are pinned only by the direct `unsafeTarget` case, which
+  is expected: end to end, every path comes from the scan.
+- **Probe program:** `<scratchpad>/probe/probe.cpp`, C API only, temp trees, a fake trash that moves into a temp
+  folder. It covers P1–P10, cited below.
+- **JS unit tests:** `node --test` on the lane's five files (remote/delete-sounds, shared/sample-usage,
+  native-shell/samples, polyfill, selftest-scripts): 50/50 pass.
+  - I put the base `app/js/remote-host.js` back with `git checkout origin/v2-native --`: the every-tier test fails
+    (1 of 3). I restored the file with `git checkout lane-delsounds --` and the tree was clean afterwards.
+  - The base already refused these names, with `invalid` instead of `mac-only`. The remote change only improves the
+    error text; it was never the safety boundary.
+- **Settings suite:** `SETTINGS_MODES=mac node test/phase2/settings/run.mjs`: 25/25. That covers the 5 Delete sounds
+  tests and zero console.error. Ports 8437/8438 were free before and after.
+- **Not re-run:** `check.sh` / the self-test step `samples-delete`.
+- **Machine rules:** at most one heavy job of mine at a time, next to the Sunday Keys conversion. Disk had 49 GB free.
+  Scratch builds were deleted afterwards. Ryan's library and the Trash were never touched.
+
+## S: must fix
+
+### S1. Object-map manifests: the delete resolves an id by the map key, while the scan uses the entry's own `id`
+
+- The engine (`normalizeManifest`: `({ id, ...v })`) and the scan (`samples.cpp:334-341`, `jsObjSet(o, k, *x)`) both
+  let an inner `"id"` override the key.
+- `readPack` takes `e.id = m.first`, the key (`sample_delete.cpp:137-142`). `readSegs`' default `dir` uses the key
+  too (`:56-58`).
+- **Probe P1:** `{"instruments":{"a":{"id":"b","name":"Bee",dir X},"b":{"id":"zzz","name":"Zed",dir Y},"c":{dir Z}}}`.
+  - The list shows "Bee" (`user:b`) as alone and deletable.
+  - `trash(["user:b"])` trashed **Y, Zed's folder**, removed key `b` (Zed's entry) from the manifest, and answered
+    `ok:true`.
+  - Bee stays. Zed is gone.
+- **Impact:** wrong-sound deletion. It is recoverable from the Trash, but the user is never told. The form is rare:
+  the GarageBand importer and the converter write the array form. Still, the shapes the engine accepts are the lane's
+  stated contract ("array, `{instruments:[…]}` and `{instruments:{id:{…}}}` forms").
+- **Fix:**
+  - In the map branch, set `e.id` the way the scan does: if `v` is an object with an own `id`, use it when it is a
+    non-empty string, else `""` (unusable, so never alone and the pack never whole). Otherwise use the key. Pass that
+    id to `readSegs`.
+  - In `without()`, drop map members by that same effective id, not by key.
+  - Add P1 as a test case.
+
+### S2. The manifest rewrite runs even when the old manifest can't be trashed, or the pack folder turned unsafe
+
+`rewrite()` (`sample_delete.cpp:301-338`) computes `canTrash = unsafeTarget(mf, …) == nullptr` and then writes the
+temp file and renames it over `manifest.json` whatever `canTrash` was. It also goes ahead when the trash call fails.
+
+- **Probe P5 (the Trash refuses the old manifest only):**
+  - The answer was `"cat/manifest.json: the old list could not be moved to the Trash (simulated failure); replaced"`.
+  - The old list is overwritten for good: only the sound folder is in the Trash.
+  - The header promises "Nothing here removes a file itself… everything stays recoverable".
+- **A `manifest.json` that is a symlink:** the scan follows it. `canTrash` is false ("is a link"), and the rename
+  replaces the link, with no Trash copy. The target is untouched.
+- **Probe P4 (a race):**
+  - Setup: right after the sound folder is trashed, the pack folder `cat` is swapped for a link to `OUTSIDE/`.
+  - `canTrash` came out false ("a link above it leads elsewhere"), but `writeFileAtomic(tmp)` and `rename` followed
+    the link.
+  - Result: `OUTSIDE/manifest.json` ("PRECIOUS OUTSIDE FILE") was overwritten outside My Samples, with no Trash copy.
+  - This needs a same-user process racing within milliseconds, so it is not a practical attack. It does show that
+    the invariant "never write outside a root" depends on `canTrash` being ignored.
+- **Fix:**
+  - Re-check `unsafeTarget(p.scan->dir, true, …)` and `unsafeTarget(mf, false, …)` right before writing.
+  - When either fails, or `trash(mf)` fails: don't rename over `manifest.json`. Unlink the temp file and report
+    "`<pack>`: the list still names `<sound>`". The sound folder is already in the Trash, so a later run can drop the
+    entry (see N3).
+  - Today a Trash failure on the folder already leaves the list alone. The manifest case should match.
+- This can't close the window between a path-based check and `trashItem(at:)` (see "Checked", TOCTOU). It does stop
+  the code from writing when its own check said no.
+
+### S3. Keyboard focus: the panel never takes focus, and every re-render drops it to `<body>`
+
+- **On open:** `open()` (`settings-delete-samples.js:119-131`) doesn't move focus into the dialog. Focus stays on
+  "Delete sounds…" behind an `aria-modal` panel.
+  - The card's Tab trap (`:76-89`) only acts on keydowns inside the card. From the button, Tab walks the Settings
+    controls behind the panel.
+  - The GarageBand panel does this right: `settings-import.js:173` focuses the filter or Close on open, and `:209`
+    focuses it after a render.
+- **On re-render:** `toggle()` → `render()` → `body.replaceChildren(...)` (`:201`) removes the focused checkbox on
+  every tick. Delete… → confirm, Back and the post-delete reload do the same. Focus falls to `<body>`. Only the search
+  box restores itself.
+  - With the keyboard you can tick one sound, then Tab lands behind the modal.
+- **Evidence:** from the code and DOM semantics. I did not drive it with Playwright. The suite's tests click, so they
+  can't see it.
+- **Fix:**
+  - On open, focus the filter, or Close while loading.
+  - After each render, re-focus the element with the same `data-testid` / `data-id` when it still exists, else the
+    first control.
+  - On the confirm step, focus Back, not "Move to Trash".
+
+## N: nits / follow-ups
+
+- **N1. Case-insensitive APFS gets around the `songs` guard and the shared-folder check.**
+  - `ownFolder` compares `f == "songs"` and `others.count(f)` byte for byte (`:188-189`). `exists(".../songs")` and
+    the patch scanner's `readdir("songs")` are case-insensitive on APFS.
+  - **P2:** a patch pack whose folder is `Songs/` plus an entry with `"dir":"Songs"`. Deleting that sound **trashed
+    `Songs/` with the patch songs in it.**
+  - **P3:** entries with `dir` `Piano` and `piano` (one folder on disk). Deleting the first trashed `Piano/`, and the
+    second sound stays listed with no files.
+  - Both need odd hand-written manifests, and both are recoverable.
+  - The opposite case (manifest `piano`, disk `Piano`) is refused by the realpath check, which is safe. The reason
+    shown is misleading, though: "a link above it leads elsewhere".
+  - **Fix:** compare `songs` and the `others` set by ASCII case fold (or by `st_dev`/`st_ino` of each entry's folder),
+    and give that refusal its own reason.
+- **N2. The list and the action disagree for the last sound of a pack that can't go whole.**
+  - `deletableSamplesJson` marks an only-entry sound `blocked` with the pack's reason (`:420-424`). `trashUserSamples`
+    deletes it by its folder plus the manifest when it has its own folder.
+  - **P10:** `solo` is listed as blocked, but the API trashed `solo/s`.
+  - The test case "a pack that also holds songs/ … its last sound takes only its folder and list" only works through
+    the API. In the UI, the second-to-last sound of a patch pack can be deleted, and then the last one can't.
+  - No safety issue. Either list such a sound as alone or make the action refuse it, and fix the doc to match.
+- **N3. A sound whose folder is already gone can only go with its whole pack.**
+  - Its folder can be gone because Finder deleted it, a crash came between the folder trash and the rewrite, or the S2
+    failure path left it.
+  - **P6:** it is listed `alone:false, blocked:null`, so the UI ticks every pack mate. In `sunday-keys-pad` that is
+    every pad, and the confirm step offers to remove the pack folder. The API refuses it alone with "not found: delete
+    the whole pack (cat) instead".
+  - **Fix:** when `ownFolder` finds the entry but its folder is missing, offer "remove from the list" (manifest rewrite
+    only, old list to the Trash).
+- **N4. Undo after more than one delete is a puzzle.**
+  - Every rewrite sends a file named `manifest.json` to the Trash. Finder renames clashes, and nothing records which
+    pack each copy came from.
+  - After deleting A and then B from one pack, putting back either list brings back an entry whose folder is still in
+    the Trash.
+  - **Guess:** I am not sure `FileManager.trashItem(at:)` records the information Finder's Put Back needs on every
+    macOS version. I remember reports that it doesn't, but I have not checked. MAC_CHECK item 32 tests this; keep it
+    required.
+  - **Cheaper and sturdier:** write the removed entry (and the pack slug) into the sound folder before trashing it,
+    e.g. `<F>/.delsounds-entry.json`, so a later "Restore" or a hand fix knows where it belongs. For Sunday Keys the
+    instrument's own `manifest.json` plus the converter's `assemble` already rebuilds the list.
+- **N5. "Used in" counts only library songs.** Patch-pack songs (`songs/` in My Samples packs, bank packs included)
+  and the current trial song are not counted, and they break silently. Pack-mate groups (each id is listed) and scenes
+  (no instruments) are counted correctly. The page already has the patch packs (`shared/patch-packs.js`), so adding
+  "and N pack songs" is cheap.
+- **N6. Untick inside a group.** Ticking a sound that is not alone ticks its pack mates. Unticking one mate that is
+  alone leaves the non-alone sound ticked on its own, and the confirm step then ends in a guaranteed refusal ("delete
+  the whole pack instead"). This is rare: it needs a pack that mixes alone and shared-folder sounds.
+- **N7. The header comment is wrong about home.** The `sample_delete.h` header says "the shell passes the app bundle,
+  the pad folder, the home folder". `RigSamples.protectedJSON` passes the bundle, `RigPaths.appDir` and the pad folder.
+  Protecting home would block everything, since the default root is inside home, so fix the comment, not the code.
+- **N8. A delete during a converter run.** `assemble` rebuilds every `sunday-keys-*/manifest.json` from the `.done.json`
+  folders it read earlier. A delete in between can be undone by its rewrite, which lists the trashed sound again with
+  no folder; N3 then applies. Running the converter again reintroduces the deleted sound anyway (already known).
+  Worth one line in MAC_CHECK: don't delete while a conversion runs.
+
+## Checked and OK
+
+- **Hostile ids (P7):** `user:../gb`, `user:gb/..`, `user:/`, `user:`, `user:user:gb`, `gb/s`, `..`, `user:GB` (case)
+  and `user:gb\u0000x` are all refused with "not found in My Samples", and nothing is trashed. Ids are only map keys
+  into a fresh scan; no id is ever joined into a path.
+- **Links:**
+  - A sound folder that links out, and a pack folder linked from outside or from inside, are covered by the lane's
+    tests.
+  - A linked root (P9) is resolved to its realpath and works normally.
+  - A hard link inside a trashed folder only moves the link; directories can't be hard-linked on APFS.
+- **Nested roots (P10):** an inner root inside a sound's folder makes that sound and its pack refuse ("it holds a My
+  Samples folder"), and the root folder itself is never trashed.
+- **Layer paths:** `..`, absolute, URL and `.` layer `dir`s give no folder (`safeRel`, then the single-segment rule).
+  `.`-prefixed folders, `songs` and `manifest.json` are refused as folders.
+- **NFC/NFD and case:** macOS `realpath(3)` returns the on-disk case and normalisation (checked with a scratch C
+  program), so a manifest whose spelling differs from the disk fails `real != path`. That is safe, but see N1.
+- **Factory sounds, the app, the pads and the songs library:**
+  - Factory sounds have no `user:` id from the scan and live in the bundle, which is protected.
+  - The pad folder is protected even inside a root (test, and mutation M5).
+  - Library songs live in the store, not on disk.
+  - Patch-pack `songs/` blocks a whole-pack delete (except N1).
+- **Remote:** `RigShellRouter` checks the frame (`allowed(frameInfo)`), and the mini popover has its own router
+  without these methods. `remote-host.js` never references `window.rig` (a test greps for it). op / act / cmd / get /
+  set are refused at every tier.
+- **Rewrite fidelity (P8):** unknown keys are kept and the key order is preserved. `1.50` → `1.5`, `1e21` → `1e+21`,
+  `-0` → `0`, a duplicate key keeps the last value, and U+2028 is written raw. All of that matches `JSON.stringify`.
+  The temp file is dot-prefixed, so a scan skips it.
+- **Size:** a pretty-printed Sunday Keys category list grows by about 1.7x (measured on
+  `worship-rig-conversion/scratch/audition/.../sunday-keys-pad/manifest.json`, about 900 B per entry). That is far
+  under the 4 MB `kUserManifestMaxBytes`.
+- **The scan never sees half a list:** a temp file plus `rename`, and the delete runs on the shell's scan `queue`, so
+  it never overlaps a Rescan.
+- **TOCTOU between `unsafeTarget` and `trashItem(at:)`:** this is inherent to path-based APIs. Only a same-user process
+  racing within milliseconds could exploit it, and that process could delete the files itself. Accepted. S2 covers the
+  part the code can control.
+- **A playing or loaded instrument:** samples are decoded into memory (BufferCache). The Trash is a rename on the same
+  volume, so open file descriptors keep working. The core looks definitions up by id at use time
+  (`registry_.find`), and the delete ends in the existing Rescan path (`reloadManifests`, `invalidate(dropped)` keeps
+  referenced buffers). I expect no crash. At worst, samples not yet decoded fail to load for that instrument. This is
+  from reading the code, not from a run (see Unverified).
+
+## Unverified
+
+- The real Finder Trash: `trashItem(at:)`, Put Back (see the guess in N4), a `manifest.json` name clash, and a root on
+  a volume without a Trash. I ran no Mac app and no `check.sh` self-test.
+- Deleting the instrument that is playing in Perform: audio was not run. The no-crash expectation above comes from
+  reading the code.
+- S3 from code only. I did not test with VoiceOver or Playwright keyboard. The v6 Settings skin (`settings.uiV6`) over
+  the new panel was not looked at.
+- llvm@20 `-Werror` and the full ctest (125) were not re-run. Only the hostkit targets above were.
+- The full settings suite in all modes was not run, only `mac`. The lane reports 4 failures that also fail on the
+  base.
+- The known items (`.done.json`, MENU900 labels, the real Trash) were taken as stated.
