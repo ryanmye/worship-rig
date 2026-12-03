@@ -82,6 +82,9 @@ measured, no memory growth, on the Mac, iPad and phone widths and the phone remo
   scrolled near), search over library / category too, type-to-search, Enter chooses the best match, Esc clears the
   search first; phone width: kinds in one sideways row, footer words above the buttons, tiles ellipsize.
 - **Full remote phone layout (`app/remote/full/remote.css`):** the chooser is a sheet between header and tab bar.
+- **Settings › My Samples** names the libraries ("900 sample instruments in the instrument picker under “Sunday
+  Keys” and “My Samples”"), the GarageBand import's finish line too (separate commit).
+- **rig-devhost builds again on this SDK** (`<unistd.h>` for `::getpid`, devhost.cpp; separate commit).
 - The Edit menu's search row goes in on the first open (an unopened Edit keeps its DOM: ui-v6-edit purity).
   Test edits: the ui-v6 / ui-v6-edit purity request lists allow `instrument-catalog.js`; u5b's "pad" search accepts
   "Strings" (Pads kind) after the sounds named "pad".
@@ -109,37 +112,37 @@ shared name suffix) but in its "Other" category. Note `verify-output.mjs` alread
 
 ## Gates
 
-All on this Mac mini (52 GB free), one at a time, ports 8437 / 8438 free before each UI suite, nothing left running.
+After the rebase onto 4d629c5e (CONVFIX), on all three commits; all on this Mac mini (52 GB free), one at a time,
+fixtures checked and ports 8437 / 8438 free first, nothing left running.
 
-- **Unit** (`node --test` over test/unit): all pass but 2 environmental failures that fail the same on the base
-  (ffmpeg missing; exs core-parity expects ×2 CPUs, this Mac has ×8). Touched files rerun after the last change:
-  instrument-catalog, samples-many, samples-parity (with `RIG_HOSTKIT_CLI`, 0 skipped), remote-host: 67 + 8 pass.
-- **edit-v2**: 15/15 files PASS (incl. the new integration-menu900).
-- **ui-v6-edit**: 51/51.
-- **ui-v6**: 97/98; the failure (U7c song menu Delete-hold toast, dialogs.tests.mjs:572) fails the same on the base
-  d3064b82 (checked in a scratch worktree, removed).
-- **ui-v6-ipad**: 27/29; both failures (latency-hint ✕ 28 × 28, About's Privacy link 84 × 15 "small") fail the same
-  on the base.
-- **remote-full**: 49/49 (WebKit not installed: skipped, as always here).
-- **Core**: Apple clang Release build + ctest 124/124 (golden.* skipped: no native/golden/out); llvm@20 clang++
-  Release with `-Werror` and the MacOSX26.5 SDK sysroot: builds with 0 warnings; Apple clang ASan + UBSan
-  (RelWithDebInfo, `RIG_SANITIZE=address;undefined`) ctest 124/124.
 - **Fixtures**: `git status --porcelain native/golden native/core/tests/fixtures test/fixtures` empty.
-- Failing first: test_samples "1500 packs…" (500 ≠ 1500), samples-many (server.js at HEAD), remote-host "snapshot
-  inst: 900…" (0 entries), integration-menu900 (with HEAD's slot.js / chooser.js / instrument.js),
-  instrument-catalog (new module).
+- **Core**: Apple clang Release build + ctest 124/124 (golden.* skipped: no native/golden/out); llvm@20 clang++
+  Release, `-Werror`, MacOSX26.5 SDK sysroot: 0 warnings, hostkit ctest 34/34; rig-devhost with the same llvm@20 /
+  SDK: builds, 0 warnings (it did not build before eb93aa0f: "no member named 'getpid'"); Apple clang ASan + UBSan
+  (RelWithDebInfo, `RIG_SANITIZE=address;undefined`) ctest 124/124.
+- **Unit** (`test/unit/**/*.test.mjs`, with `RIG_HOSTKIT_CLI` and `RIG_DEVHOST`): 1207 pass, 16 skipped, 2 fail
+  that fail the same on the base (ffmpeg missing; the exs importer parity's 1.x run). CONVFIX's packs-cap and the
+  parity corpora (caps: 2000 instruments, identical), samples-devhost (Settings count texts), remote-host "snapshot
+  inst: 900…", instrument-catalog: pass.
+- **edit-v2**: 15/15 files (integration-menu900 with the Settings test).
+- **ui-v6-edit**: 51/51. **remote-full**: 49/49 (WebKit not installed: skipped, as always here).
+- **settings** (settings.js / settings-import.js changed): 130/134; the 4 failures (Bluetooth latency hint ×2,
+  TOUCH3 [v6] ×2) fail the same on 4d629c5e (scratch worktree, removed).
+- **ui-v6**: 97/98; U7c song-menu Delete-hold toast fails the same on the base (checked on d3064b82 before the rebase).
+- Before the rebase, also: ui-v6-ipad 27/29 (latency-hint ✕ and About's Privacy link "small", the same on the base).
+- Failing first: remote-host "snapshot inst: 900…" (0 entries), integration-menu900 (HEAD's slot.js / chooser.js /
+  instrument.js; the Settings test with HEAD's settings.js: "under “My Samples”"), instrument-catalog (new module),
+  devhost build (above). The cap's failing-first tests are CONVFIX's.
 - Not run: build-lint (Electron packaging), the Swift app / selftest, the soak.
 
 ## Open points
 
-- Settings › My Samples still says "… in the instrument picker under “My Samples”." Sunday Keys sounds are under
-  "Sunday Keys" now. The text is asserted by samples-devhost.test.mjs; a one-line wording change for later.
 - `snapshotMax` (4 MB, native server) counts the library and `inst` together; at 1500 packs `inst` is ~650 KB. A very
   large library plus thousands of packs could pass it (BACKLOG "Snapshot size, S-A" is the same question).
 - The legacy Perform has no picker (its Change goes to Edit); not touched.
-- `native/devhost/src/devhost.cpp` does not build on this Mac's SDK (`::getpid` without `<unistd.h>`, line 69). I
-  added the include locally to build rig-devhost for the measurements and did **not** commit it; another lane may
-  own it.
+- GarageBand / Logic imports are named "<Name> (GarageBand)": two or more now make a "GarageBand" library in the
+  pickers (the shared-suffix rule that files Sunday Keys without a group). Intended, and the Settings texts and the
+  2.0 release note say so, but it was not asked for: Ryan may prefer them under My Samples.
 
 ## Unverified
 

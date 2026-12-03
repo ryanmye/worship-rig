@@ -20,6 +20,7 @@ import { pairLabel } from './edit/output-pick.js'; // OUT (D42)
 import { mountGarageBandImport } from './settings-import.js';
 import { POLYPHONY_CHOICES, BUFFER_FRAMES_CHOICES, VOICE_LIMIT_CHOICES, sound2Of, programChangeOf } from '../store.js';
 import { searchBank } from '../shared/patch-packs.js';
+import { userLibraries, USER_LIBRARY } from './components/instrument-catalog.js'; // MENU900
 
 const C = await loadComponents();
 
@@ -1430,13 +1431,25 @@ export function mountSettings(el, ctx) {
       window.open(new URL(GARAGEBAND_DOC, location.href).href, '_blank', 'noopener');
     }
   });
-  const userSampleCount = () => {
+  const userSampleList = () => {
     try {
       const l = engine && typeof engine.listInstruments === 'function' ? engine.listInstruments() : [];
-      return (Array.isArray(l) ? l : []).filter((x) => x && (x.group === 'My Samples' || String(x.ref && x.ref.id).startsWith('user:'))).length;
+      return (Array.isArray(l) ? l : [])
+        .filter((x) => x && (x.group === 'My Samples' || String(x.ref && x.ref.id).startsWith('user:')));
     } catch {
-      return 0;
+      return [];
     }
+  };
+  const userSampleCount = () => userSampleList().length;
+  /**
+   * MENU900: where the pickers show My Samples instruments, in words: “My Samples”, or the libraries they sit under
+   * (“Sunday Keys” and “My Samples”; components/instrument-catalog.js), A–Z with “My Samples” last.
+   */
+  const userSamplesWhere = () => {
+    const libs = userLibraries(userSampleList()).map((l) => `“${l.name}”`);
+    if (!libs.length) return `“${USER_LIBRARY}”`;
+    if (libs.length > 3) return `${libs.slice(0, 2).join(', ')} and ${libs.length - 2} more libraries`;
+    return libs.length === 1 ? libs[0] : `${libs.slice(0, -1).join(', ')} and ${libs.at(-1)}`;
   };
   async function userSamplesInfo() {
     const r = globalThis.rig;
@@ -1477,7 +1490,7 @@ export function mountSettings(el, ctx) {
       samplesNeedReload
         ? 'New samples are picked up when Worship Rig restarts — press Reload now (sound stops for a moment).'
         : n
-          ? `${n} sample instrument${n === 1 ? '' : 's'} in the instrument picker under “My Samples”.`
+          ? `${n} sample instrument${n === 1 ? '' : 's'} in the instrument picker under ${userSamplesWhere()}.`
           : 'No sample instruments yet.',
     );
     const kids = [];
@@ -1615,7 +1628,7 @@ export function mountSettings(el, ctx) {
 
   // v11-importer (Mac app only): "Import from GarageBand / Logic…" converts instruments in a worker, then Rescans
   const gbImport = rig && typeof rig.garageBandScan === 'function' && typeof rig.garageBandImport === 'function'
-    ? mountGarageBandImport({ rig, h, btn, rescan: () => rescanSamples(), host: dialog })
+    ? mountGarageBandImport({ rig, h, btn, rescan: () => rescanSamples(), host: dialog, where: userSamplesWhere })
     : null;
   if (gbImport) cleanups.push(() => gbImport.destroy());
   async function renderAbout() {
@@ -1699,7 +1712,9 @@ export function mountSettings(el, ctx) {
           : h('ol.st-howto-steps', {},
             h('li', {}, 'On the Mac, open Terminal in the Worship Rig folder and run ', h('code', { text: 'node tools/import-garageband.mjs --list' }), ' to see what GarageBand has installed.'),
             h('li', {}, 'Import one, e.g. ', h('code', { text: 'node tools/import-garageband.mjs --import "Steinway"' }), '. It is copied into the My Samples folder.'),
-            h('li', { text: 'Press Rescan (or restart Worship Rig). It shows up under “My Samples” in the instrument picker.' }),
+            // MENU900: two or more "(GarageBand)" names make a library of their own in the pickers
+            h('li', { text: 'Press Rescan (or restart Worship Rig). It shows up in the instrument picker under '
+              + '“My Samples”, or under “GarageBand” once there are two or more.' }),
           ),
         h('p.st-hint', { text: 'For your own playing only — Apple’s sounds must not be shared or copied to other people.' }),
         docLink,

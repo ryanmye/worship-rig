@@ -15256,6 +15256,14 @@ the real UI in Chromium 141, null audio; Mac mini M-series). Lane notes: `LANE.m
     DOM it was (ui-v6-edit flag-off purity). The purity request lists in ui-v6 / ui-v6-edit allow
     `views/components/instrument-catalog.js`; u5b's chooser search for "pad" now also finds "Strings" (a Pads kind
     member), after every sound named "pad".
+- **Settings › My Samples says where the sounds are.** The status line read "<n> sample instruments in the instrument
+  picker under “My Samples”" whatever the library; it now names the pickers' libraries (`userLibraries`): "900 sample
+  instruments in the instrument picker under “Sunday Keys” and “My Samples”" (more than three: the first two and
+  "n more libraries"). The GarageBand import's finish line ("They’re in the instrument picker under …") takes the
+  same words (`mountGarageBandImport({ where })`, default “My Samples”), and the Terminal how-to says two or more
+  imports get a “GarageBand” heading: GarageBand / Logic imports are named "<Name> (GarageBand)", so two of them share
+  a suffix and make a library like Sunday Keys does. Test: integration-menu900 "Settings › My Samples names the
+  libraries…" (fails before: "under “My Samples”"); samples-devhost's one-library texts are unchanged.
 - **Not changed:** nothing decodes My Samples at start: `decodedMB` after launch was 448.6 at 3, 900 and 1500 packs
   (the current song's built-ins); core RSS after the scan 11 / 20 / 39 / 57 MB at 3 / 300 / 900 / 1500.
   `app/js/engine` untouched.

@@ -305,3 +305,19 @@ test(`UI v6 chooser at ${N} packs: folded libraries, lazy tiles, type-to-search,
       await context.close();
     }
   });
+
+test('Settings › My Samples names the libraries the pickers show them under (not “My Samples” for all 900)',
+  { timeout: 120000 }, async () => {
+    const { context, page, until, ev } = await openApp(false);
+    try {
+      await ev(() => window.__rig.ctx.openSettings({ section: 'samples' }));
+      const want = `${N} sample instruments in the instrument picker under “Sunday Keys” and “My Samples”.`;
+      await until(() => !!document.querySelector('.st-samples-status')?.textContent);
+      await until((w) => document.querySelector('.st-samples-status').textContent === w, want, 10000)
+        .catch(async () => assert.equal(await page.textContent('.st-samples-status'), want));
+      await ev(() => window.__rig.ctx.closeSettings());
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  });
