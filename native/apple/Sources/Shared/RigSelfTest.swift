@@ -131,7 +131,7 @@
 //   webcontent the WebContent process did not terminate
 //   console    zero console.error / uncaught errors / unhandled rejections / resource or CSP errors on the page
 //   http       zero rig:// responses with status >= 400
-// Hard limit: RigSelfTest.budget seconds (60), then a `timedOut` result and exit 1.
+// Hard limit: RigSelfTest.budget seconds (90; 60 until MAC26FIX), then a `timedOut` result and exit 1.
 //
 // Isolation (it may also run on Ryan's Mac from check.sh): the web view uses a non-persistent data store (no
 // localStorage left behind), the shell's folders (backups, recordings, My Samples) move to a temporary directory, the migration
@@ -923,8 +923,12 @@ enum RigSelfTestScripts {
 
 #if os(macOS)
 enum RigSelfTest {
-    /// Hard limit for the whole run (AWAY_WEEK_PLAN Lane E 4: 60 s).
-    static let budget: TimeInterval = 60
+    /// Hard limit for the whole run. AWAY_WEEK_PLAN Lane E 4 set 60 s; MAC26FIX: 90 s. Measured on GitHub's 3-core
+    /// virtual M1 (mac-check): 55.46 s on macOS 15 (run 47005573897), and on macOS 26 (run 47007279280) the watchdog
+    /// fired at 60.15 s with importer-cuts and the end checks left (about 3.3 s on 15, a little more on 26), so
+    /// about 64 s there. 90 s is that worst case plus 40 % for a slower runner; Ryan's M4 runs it in about 37 s.
+    /// check.sh's outer 120 s timeout stays above it.
+    static let budget: TimeInterval = 90
     /// The bridge minor the UI in app/js is written against (ENGINE_CONTRACT 6.2: 5 = CORE2B `get param`).
     static let requiredMinor = 5
     /// The fixture's marker song (native/apple/selftest/electron-backups); RIG_SELFTEST_IMPORT_MARKER overrides.
@@ -971,6 +975,9 @@ final class RigSelfTestReport {
     func check(_ name: String, _ ok: Bool, required: Bool = true, ms: Double? = nil, _ detail: String) {
         var c: [String: Any] = ["name": name, "ok": ok, "required": required, "detail": detail]
         if let ms { c["ms"] = (ms * 10).rounded() / 10 }
+        // MAC26FIX: when it was reported (s since start): a timed-out run shows where its budget went (most phases
+        // report no `ms`, and run 47007279280's 60 s had to be pieced together from NSLog timestamps)
+        c["at"] = (elapsed * 100).rounded() / 100
         lock.lock(); checks.append(c); lock.unlock()
         let tag = ok ? "ok  " : (required ? "FAIL" : "warn")
         FileHandle.standardError.write(Data("selftest: \(tag) \(name): \(detail)\n".utf8))
@@ -1795,7 +1802,7 @@ final class RigSelfTestRunner {
         }
         func attempt(_ n: Int) {
             let published = host.bus.publishLockedForTest()
-            call("/api/cmd", "{\"cmd\":\"droneOff\",\"id\":\"selftest-lock\(n)\"}", tok) { [self] st, body in
+            call("/api/cmd", "{\"cmd\":\"droneOff\",\"id\":\"selftest-lock\(n)\"}", tok) { st, body in
                 let locked: Bool = published && st == 200 && body.contains("\"error\":\"locked\"")
                 if !locked && n < 3 { return attempt(n + 1) }
                 lockDone(locked, "\(st) \(body), try \(n)")
@@ -2016,14 +2023,17 @@ final class RigSelfTestRunner {
             let text = "[C]Self-test [G]chart"
             let args: String = "[\"" + songId + "\",{\"text\":\"" + text + "\"}]"
             wsB.send("{\"t\":\"op\",\"id\":\"st-ch1\",\"op\":\"setChart\",\"args\":" + args + "}")
-            waitFrame(wsB, ["\"st-ch1\""], from: mark, done: { [self] ack in
+            waitFrame(wsB, ["\"t\":\"ack\"", "\"st-ch1\""], from: mark, done: { [self] ack in
                 let asked: Bool = ack?.contains("\"need-confirm\"") == true
                 v2js("chart", done: { [self] h in
                     let kept: Bool = (h["text"] as? String) != text
                     let mark2 = wsB.texts.count
                     wsB.send("{\"t\":\"op\",\"id\":\"st-ch2\",\"op\":\"setChart\",\"args\":" + args
                         + ",\"live\":true}")
-                    waitFrame(wsB, ["\"st-ch2\""], from: mark2, done: { [self] ack2 in
+                    // MAC26FIX: the ack frame, not the first one naming st-ch2: a written chart's patch goes out
+                    // first, tagged `cause: "st-ch2"` (remote-host.js receive: "the changes they make go out tagged
+                    // with this device, before the ack"), so matching the id alone read the patch as the ack
+                    waitFrame(wsB, ["\"t\":\"ack\"", "\"st-ch2\""], from: mark2, done: { [self] ack2 in
                         let acked: Bool = ack2?.contains("\"ok\":true") == true
                         v2js("chart", done: { [self] a in
                             let written: Bool = (a["text"] as? String) == text

@@ -42,11 +42,6 @@ static OSStatus rig_render_cb(void *ref, AudioUnitRenderActionFlags *flags, cons
 
 /* ---------------------------------------------------------------------------------------------- helpers */
 
-static void cfstr_to_c(CFStringRef s, char *dst, size_t cap) {
-  if (!cap) return;
-  dst[0] = 0;
-  if (s) CFStringGetCString(s, dst, (CFIndex)cap, kCFStringEncodingUTF8);
-}
 
 static OSStatus set_stream_format(AudioUnit unit, double sr, uint32_t channels) {
   AudioStreamBasicDescription f;
@@ -68,6 +63,13 @@ static OSStatus install_callback(rig_apple_audio *a) {
 }
 
 #if TARGET_OS_OSX
+
+/* macOS only (device_string): outside this block the iPad build warned -Wunused-function (MAC26FIX) */
+static void cfstr_to_c(CFStringRef s, char *dst, size_t cap) {
+  if (!cap) return;
+  dst[0] = 0;
+  if (s) CFStringGetCString(s, dst, (CFIndex)cap, kCFStringEncodingUTF8);
+}
 
 static const AudioObjectPropertyAddress ADDR_DEVICES = {kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal,
                                                         kAudioObjectPropertyElementMain};

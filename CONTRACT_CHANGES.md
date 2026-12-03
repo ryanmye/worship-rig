@@ -14940,3 +14940,43 @@ remote-mac.js and the engine are unchanged; the full remote stays off by default
 - **Run it (from the Mac):** `gh workflow run native-core.yml --ref v2-native -f mac_runner=macos-26`. The file is not on main; GitHub
   dispatches it on another branch through the API / gh because native-core has already run (the web UI's Run button
   needs the file on main). `macos-26` is a hosted label (arm64) in GitHub's runner table as of 2026-12-02.
+
+## MAC26FIX (D59 follow-up: the one macOS 26 mac-check run)
+Self-test and compile fixes from mac-check on macOS 26 (run 47007279280, b759972, macOS 26.7.2, Xcode 26.6, 3-core
+virtual M1). `RigSelfTest.swift`, `RigSelfTestImporter.swift` (comment), `RigAudioConvert.swift`, `rig_apple_audio.c`,
+`tools/mac/check.sh` (messages), `native/docs/MAC_CHECK.md`. No app behaviour, engine or bridge change.
+- **Self-test budget 60 s → 90 s** (`RigSelfTest.budget`; the importer deadline stays budget − 5 s; check.sh's outer
+  120 s stays). Why: the macOS 26 run failed `timeout: no result within 60 s` with 50 of 55 checks reported, every required one ok;
+  it ran out during importer-cuts. The same job on macOS 15 (run 47005573897, f6fdb19) passed in 55.46 s, so 60 s left
+  under 5 s. Per-check `ms`, 15 → 26: remote-v2 15.0 → 17.1 s, boot 3.0 → 4.1, load 4.5 → 4.4, menubar 2.9 → 2.9,
+  files 2.5 → 2.5, engine 1.2 → 2.0, importer-vectors 1.2 → 1.4, importer 0.9 → 1.3, remote 0.6 → 1.1; summed `ms`
+  40.9 → 44.1 s (+3.2 s) with importer-cuts (2.3 s on 15), midi, webcontent, console, http never run on 26. Nothing
+  stalled: most checks ran 5–75 % slower (packs 23 → 241 ms). Projected 26 total about 64 s; 90 s is that plus 40 %. Ryan's M4 (macOS
+  27.0.1): 37 s. The checks that were not run on 26 are unverified there.
+- **Each check carries `at`** (s since start, when it was reported): most phases report no `ms`, and the 26 run's
+  timeline had to be pieced together from NSLog stamps. Locally the gaps are remote-v2 13.6 s, menubar-hidden 7.9 s,
+  window 2.7 s, pads-note 2.2 s, files 2.1 s.
+- **remote-v2-live (not required) was a self-test bug, not an app bug.** It warned `live acked false` on macOS 15,
+  26 and 27 alike, while `written live true`. The probe waited for the first frame naming `st-ch2`, and a written
+  chart's patch goes out before its ack, tagged `cause: "st-ch2"` (remote-host.js `receive`), so it read the patch as
+  the ack. It now waits for `"t":"ack"` with the id (as remote-v2's `st-op1` already did), for st-ch1 too.
+  Failing first, same Mac and build flow: b759972 warn `live acked false` → this change ok `live acked true`.
+- **`receive failed: A JavaScript exception occurred` (stderr, once at launch, macOS 15, 26 and 27): harmless, left.**
+  Instrumented locally: `TypeError: undefined is not an object` for `window.__rigNative.receive([{"v":1,"ev":"midi",
+  "type":"ports","ports":[]}])`, `webView.url` already `rig://app/index.html` but the document still the empty one
+  before the commit, so the document-start script (00-core.js, which parks early batches) has not run. That first
+  `ports` event is dropped by design: native-midi.js's first `midi listen` reply carries the port snapshot ("the shell
+  publishes its ports before the page exists"). Not changed.
+- **window-timers (not required)** warns the same on 15, 26 and 27 (6–7 of 20 ticks): WebKit throttles the
+  ordered-out page's timers; remote-v2-meters passes on the native pulse. Unchanged (known, MAC_CHECK).
+- **Compiler warnings (all three in the 26 logs, the first two on 15 too):** `RigSelfTest.swift` unused `[self]`
+  capture removed; `RigAudioConvert.swift` the NULL `kExtAudioFileProperty_ConverterConfig` is passed as
+  `UnsafeRawPointer?` instead of `&CFArray?`. The old form was not a live memory bug (nil `CFArray?` is one zero
+  pointer word, read only during the call); the bytes passed are the same. `rig_apple_audio.c` `cfstr_to_c` moved
+  inside `#if TARGET_OS_OSX` (its only caller is there; the iPad build warned unused). Local (Xcode 27.2): none of
+  the three is left; apple-sim 0 warnings, apple-mac 1 (RigApp.swift:423 `weak` capture, Xcode 27 only, not in the
+  15 or 26 logs, not touched).
+- **Unverified:** nothing here has run on macOS 26 again (D59: once only). Locally (Mac mini M4, macOS 27.0.1, Xcode
+  27.2) `check.sh --src . --stage apple-mac,selftest,apple-sim`: PASS, PASS (55 checks, 37.9 s, remote-v2-live ok),
+  PASS; the commit itself (`--rev`, clean cache): apple-mac PASS, selftest PASS (55 checks, 36.7 s). A slowed local run (`taskpolicy -b`) is too noisy to stand in for the CI VM (60+ s once, 51.5 s once) and it
+  fails menubar-hidden's 200 ms trailing deadline, which macOS 26 CI passed at 177 ms: close to its limit there too.

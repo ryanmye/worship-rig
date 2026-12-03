@@ -78,7 +78,7 @@ final class RigSelfTestImporter {
     static let priming = 2112
 
     /// When the import probe must have answered (n6b-skeptic T1: an importer that hangs fails its own checks
-    /// instead of running the whole self-test into its 60 s budget, which would hide every other result).
+    /// instead of running the whole self-test into its budget (RigSelfTest.budget), which would hide every other result).
     private let deadline: Date
 
     init(host: RigHost, report: RigSelfTestReport, tempRoot: URL, deadline: Date = .distantFuture) {

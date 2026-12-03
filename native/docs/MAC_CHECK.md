@@ -1278,8 +1278,12 @@ What the run is like:
   the migration answer not written to UserDefaults, Application Support never scanned (only
   `RIG_ELECTRON_BACKUPS`), every RigLibrary dialog answered Yes without being shown. CoreMIDI is created as in the
   app (a client and two ports; no source is connected).
-- Budget: 60 s inside the app (a watchdog thread prints a `timedOut` result and `_exit(1)`); `check.sh` adds 120 s
-  outside it. A normal run should take about 5-15 s (a guess).
+- Budget: 90 s inside the app (a watchdog thread prints a `timedOut` result and `_exit(1)`); `check.sh` adds 120 s
+  outside it. Measured (MAC26FIX): 55.46 s on GitHub's 3-core virtual M1 with macOS 15 (run 47005573897); on the
+  same runner with macOS 26 (run 47007279280) the old 60 s budget ran out at importer-cuts, with about 4 s of checks
+  left (about 64 s in all); about 37 s on Ryan's M4. It was 60 s until then; 90 s is the 26 worst case plus 40 %.
+  At least 16 s of a run is fixed waiting, the same on any Mac (remote-v2: B's 5.3 s trust-bucket wait, the 1.1 s
+  decision gap, two 2.1 s meter spans; the 2 s hidden-timer span, pads-note 2.1 s, samples-note 1 s, note 0.6 s). Each check's `at` is when it was reported, in seconds since start.
 
 Checks, in order (`required: false` ones are reported, not gated):
 
@@ -1351,7 +1355,7 @@ The result (one line on stdout, keys sorted; check.sh copies it to `selftest.jso
          "store":true,"userAgent":"...","visibility":"visible"},
  "shell":{"infoError":null,"isElectron":false,"menu":true,"menuOwnsShortcuts":false,"menuReady":true,"merged":true,
           "platform":"macos","shell":"native","version":"2.0.0"},
- "checks":[{"detail":"...","ms":0,"name":"engine","ok":true,"required":true}],
+ "checks":[{"at":0.1,"detail":"...","ms":0,"name":"engine","ok":true,"required":true}],
  "failed":[],"hello":{"caps":[],"engine":"worship-rig-core ...","minor":5,"protocol":1,"sampleRate":48000,"seed":0},
  "host":{"apiVersion":65537,"app":"2.0.0 (1)","core":"...","os":"macOS 15.x","tempRoot":"...","webkit":"..."},
  "migration":{"dir":"...","outcome":"staged","probe":{"hit":true,"schema":2,"songs":2}},

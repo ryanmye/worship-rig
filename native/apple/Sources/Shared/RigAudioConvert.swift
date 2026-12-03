@@ -462,9 +462,12 @@ final class RigAudioConvert {
             var br = UInt32(bitrate)
             let s = AudioConverterSetProperty(c, kAudioConverterEncodeBitRate, UInt32(MemoryLayout<UInt32>.size), &br)
             if s == noErr {
-                var config: CFArray?
+                // a NULL CFArrayRef (the documented "re-read the converter" value). MAC26FIX: as a raw pointer,
+                // not `CFArray?`: Swift 6.2 warned about taking the address of an Optional object reference; same
+                // bytes (one pointer-sized zero), and nothing for ExtAudioFile to retain or release
+                var config: UnsafeRawPointer? = nil
                 _ = ExtAudioFileSetProperty(file, kExtAudioFileProperty_ConverterConfig,
-                                            UInt32(MemoryLayout<CFArray?>.size), &config)
+                                            UInt32(MemoryLayout<UnsafeRawPointer?>.size), &config)
             } else {
                 let why = "AAC bitrate \(bitrate) refused (OSStatus \(s)); the encoder's default is used"
                 NSLog("rig importer: %@", why)

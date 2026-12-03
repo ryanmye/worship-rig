@@ -753,7 +753,7 @@ fi
 # ---- selftest (E4): the app's first launch, UI-less --------------------------------------------------------------
 # Runs the app apple-mac built (this run or an earlier one on the same revision: the build stays in the cache) as
 # `Worship Rig --self-test`. The app prints one JSON line (`"tool":"worship-rig-selftest"`) and exits 0/1 within its
-# own 60 s budget; the stage adds an outer 120 s timeout for a launch that never reaches its watchdog.
+# own budget (RigSelfTest.budget, 90 s); the stage adds an outer 120 s timeout for a launch that never reaches its watchdog.
 # RIG_ELECTRON_BACKUPS points at the exported fixture, so the RigLibrary first-launch import runs too (answered Yes
 # without a dialog, into the self-test's non-persistent store).
 if want selftest; then
@@ -819,7 +819,7 @@ if want selftest; then
       [ -z "$warns" ] || det="$det; not required, did not pass: $warns"
       record selftest PASS $((SECONDS - t0)) "$det" "$errs" "$extra"
     else
-      if [ "$rc" -eq 124 ]; then det="no exit within 120 s (the app's own 60 s watchdog never fired)"
+      if [ "$rc" -eq 124 ]; then det="no exit within 120 s (the app's own 90 s watchdog never fired)"
       elif [ -z "$line" ] && [ "$rc" -gt 128 ]; then det="crashed (signal $((rc - 128))) before printing a result"
       elif [ -z "$line" ]; then det="exit $rc and no result line (stderr in selftest.log)"
       elif [ "$passed" -eq 1 ]; then det="every check passed, but the app exited $rc on the way out (a crash at quit?)"
