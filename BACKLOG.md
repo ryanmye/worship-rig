@@ -210,6 +210,16 @@ The full remote stays off by default; none of these is reachable with it off.
       every macOS/WebKit update. The scheme-gate numbers (20/s, burst 100, 2 reads, wait listed+100) and the flood
       thresholds are measured on the mini, not derived. PL3 owns the `/~f/` stream caps and abort handling (outside the
       2-read gate) and the importer paging rules. **S–M**
+- [ ] **PL5 host follow-ups (found by plugin #1, worship-rig-conversion 553c78b plugin/NOTES.md; unverified causes):**
+      (1) `Blob.stream()`/`arrayBuffer()`/`Response(blob)` reject with NotReadableError in plugin pages (measured; cause
+      guessed: the content rule list blocks WebKit's `blob:` loads). Ruling: keep the fail-closed rule list and document
+      it in spec §2. (2) out.write's 8 MiB/s byte limit (`bigBytesRate`) is in neither api.md §12 nor the welcome's
+      limits, the SDK doesn't pace bytes, and the refusal says "over 100 messages a second". (3) A refused commit's
+      message is `out.commit: exists: …` but api.md says it "starts `exists`". (4) The commit allowlist has no
+      `storage`, so half-memory is a no-op for imported instruments. (5) `convert` takes no quality options (AAC at the
+      encoder default, ~-60 dB from the CLI). (6) Staged files can't be read back. (7) 2000 files per run means about 10
+      plugin restarts and rescans for the full Sunday Keys library. (8) A commit never replaces an item, and importers
+      can't see My Samples ids before committing. **S–M**
 - [ ] **PL4 follow-ups (pl4-skeptic R2-N1, nit; unverified):** R2-N1 the launch init-disable of a plugin enabled
       without an approval (PL2-era state) is only an NSLog line: return the disabled ids from `pluginList` and show one
       line in the category (like safe start) or a launch toast. Nit: after View › Reload Window the host keeps pushing
