@@ -177,7 +177,7 @@ What it guarantees:
 | `core` | `cmake -G Ninja -DCMAKE_BUILD_TYPE=Release` of `native/devhost` with `-DDEVHOST_CORE_TESTS=ON` (the core and its tests in the same tree the probe uses: the core compiles once), build `core/all` (every native/core target, so every test ctest lists has its binary: lane CHECKSH), `ctest -LE devhost -j<ncpu>`; failures are re-run once serially (timing tests) and reported as `flaky` if they pass. Golden tests are excluded when `native/golden/out` is absent (it is git-ignored, so always in an export): CI's `goldens` + `build-test` cover them on macos-15. `unit.samples_decode`, `unit.samples_process` and `unit.samples_service` read `tools/golden/decode-dump/data/raw*`, which is git-ignored too: without it their failures are listed as `NoData` and not counted (see "Known gaps"). Per-test results in `stages.core.tests`. | 1.5-3 min / 30-60 s |
 | `probe` | build `rig-probe` + the dev host tests in the same tree, `ctest -L devhost` (null backend), then `rig-probe` on the default output (below), killed after 300 s | 2-3 min / 2 min |
 | `apple-mac` | `scripts/build-core.sh --mac-only` (Ninja), `xcodegen generate`, `xcodebuild -scheme WorshipRig-macOS -configuration Debug -destination 'platform=macOS' CODE_SIGN_IDENTITY=- ARCHS=arm64 build` (compile and link only; arm64 because the xcframework slices are arm64 only) | 2-4 min / 1 min |
-| `selftest` | runs the app `apple-mac` built (this run or an earlier one on the same sha: it stays in `<cache>/<sha7>/dd-apple-mac`) as `Worship Rig --self-test` with `RIG_ELECTRON_BACKUPS` = the exported fixture, killed after 120 s; `selftest.json` + `stages.selftest.result` in `summary.json`; crash reports copied. SKIPPED without a built app ("Self-test" below) | 10-20 s (guess) |
+| `selftest` | runs the app `apple-mac` built (this run or an earlier one on the same sha: it stays in `<cache>/<sha7>/dd-apple-mac`) as `Worship Rig --self-test` with `RIG_ELECTRON_BACKUPS` = the exported fixture, killed after 200 s; `selftest.json` + `stages.selftest.result` in `summary.json`; crash reports copied. SKIPPED without a built app ("Self-test" below) | 10-20 s (guess) |
 | `apple-sim` | `scripts/build-core.sh --sim --no-device`, `xcodegen`, `xcodebuild -scheme WorshipRig-iPad -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build` (a generic destination otherwise also builds x86_64, which the arm64-only simulator slice cannot link); SKIPPED with a note if this Xcode has no iOS Simulator SDK | 2-4 min / 1 min |
 
 Estimated total: 8-12 min for a new revision, about 3 min for a rerun of the same one, 1-3 min for `--quick` after a
@@ -1304,8 +1304,10 @@ What the run is like:
   the migration answer not written to UserDefaults, Application Support never scanned (only
   `RIG_ELECTRON_BACKUPS`), every RigLibrary dialog answered Yes without being shown. CoreMIDI is created as in the
   app (a client and two ports; no source is connected).
-- Budget: 90 s inside the app (a watchdog thread prints a `timedOut` result and `_exit(1)`); `check.sh` adds 120 s
-  outside it. Measured (MAC26FIX): 55.46 s on GitHub's 3-core virtual M1 with macOS 15 (run 47005573897); on the
+- Budget: 90 s inside the app for every check before the plugin rows, then 75 s of the plugin rows' own (lane PLCI:
+  a `budget` failure when the first part runs over; a watchdog thread prints a `timedOut` result and `_exit(1)` at
+  165 s); `check.sh` adds 200 s outside it. PLCI: the plugin rows used what was left of one 90 s budget, and on
+  macos-26 (run 47082754809) they began at 67.2 s and five were "not run"; on the mini they take about 30 s. Measured (MAC26FIX): 55.46 s on GitHub's 3-core virtual M1 with macOS 15 (run 47005573897); on the
   same runner with macOS 26 (run 47007279280) the old 60 s budget ran out at importer-cuts, with about 4 s of checks
   left (about 64 s in all); about 37 s on Ryan's M4. It was 60 s until then; 90 s is the 26 worst case plus 40 %.
   At least 16 s of a run is fixed waiting, the same on any Mac (remote-v2: B's 5.3 s trust-bucket wait, the 1.1 s

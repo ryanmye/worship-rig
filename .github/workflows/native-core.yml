@@ -201,7 +201,9 @@ jobs:
       - name: tools/mac/check.sh --stage selftest (app first launch)
         id: selftest
         if: ${{ !cancelled() }}
-        timeout-minutes: 5
+        # PLCI: 8, was 5: the app's watchdog is 165 s (90 + 75 for the plugin rows), check.sh's outer timeout 200 s,
+        # and a failed run adds up to 90 s of `log show` (webkit.log)
+        timeout-minutes: 8
         run: bash tools/mac/check.sh --rev HEAD --stage selftest --out check-out/selftest
       - name: Self-test result
         if: ${{ !cancelled() }}

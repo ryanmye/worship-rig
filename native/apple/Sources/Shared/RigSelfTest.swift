@@ -146,7 +146,8 @@
 //   webcontent the WebContent process did not terminate
 //   console    zero console.error / uncaught errors / unhandled rejections / resource or CSP errors on the page
 //   http       zero rig:// responses with status >= 400
-// Hard limit: RigSelfTest.budget seconds (90; 60 until MAC26FIX), then a `timedOut` result and exit 1.
+// Hard limit: RigSelfTest.hardLimit seconds (lane PLCI: 90 for everything before the plugin rows, then 75 of their
+// own; 60 in all until MAC26FIX, 90 until PLCI), then a `timedOut` result and exit 1.
 //
 // Isolation (it may also run on Ryan's Mac from check.sh): the web view uses a non-persistent data store (no
 // localStorage left behind), the shell's folders (backups, recordings, My Samples) move to a temporary directory, the migration
@@ -961,8 +962,18 @@ enum RigSelfTest {
     /// virtual M1 (mac-check): 55.46 s on macOS 15 (run 47005573897), and on macOS 26 (run 47007279280) the watchdog
     /// fired at 60.15 s with importer-cuts and the end checks left (about 3.3 s on 15, a little more on 26), so
     /// about 64 s there. 90 s is that worst case plus 40 % for a slower runner; Ryan's M4 runs it in about 37 s.
-    /// check.sh's outer 120 s timeout stays above it.
+    /// Lane PLCI: this is now the budget of every check before the plugin rows (a `budget` failure when they use it
+    /// up); the plugin rows have their own, `pluginBudget`, and the watchdog fires at `hardLimit`.
     static let budget: TimeInterval = 90
+    /// Lane PLCI: the plugin rows' own budget. They were given what was left of the 90 s, which was enough on the
+    /// mini (about 25 s of rows after about 37 s) but not on GitHub's 3-core VM: on macos-26 (run 47082754809) the
+    /// rows began at 67.2 s and five of them were "not run" for lack of budget; on macos-15 (run 47080291330) they
+    /// began at 55.7 s. Measured on the mini (lane-plci, forced diagnostics): plugin rows 30.1 s in all (escape
+    /// 5.8, reload 5.2, watchdog 4.0); the 26 run's escape took 7.8 s against 6.2 here. 75 s is about twice the
+    /// mini's rows plus the diagnostics' worst case (layer probe and crash reports, about 20 s).
+    static let pluginBudget: TimeInterval = 75
+    /// The watchdog: no result by then is `timedOut`. check.sh's outer timeout (200 s) stays above it.
+    static var hardLimit: TimeInterval { budget + pluginBudget }
     /// The bridge minor the UI in app/js is written against (ENGINE_CONTRACT 6.2: 5 = CORE2B `get param`).
     static let requiredMinor = 5
     /// The fixture's marker song (native/apple/selftest/electron-backups); RIG_SELFTEST_IMPORT_MARKER overrides.
@@ -1040,7 +1051,7 @@ final class RigSelfTestReport {
         out["timedOut"] = timedOut
         out["seconds"] = (elapsed * 100).rounded() / 100
         out["checks"] = checks
-        out["failed"] = timedOut ? failed + ["timeout: no result within \(Int(RigSelfTest.budget)) s"] : failed
+        out["failed"] = timedOut ? failed + ["timeout: no result within \(Int(RigSelfTest.hardLimit)) s"] : failed
         let opts: JSONSerialization.WritingOptions = [.sortedKeys]
         let data = (try? JSONSerialization.data(withJSONObject: out, options: opts))
             ?? Data(#"{"pass":false,"tool":"worship-rig-selftest","failed":["report: not serialisable"]}"#.utf8)
@@ -1231,11 +1242,12 @@ final class RigSelfTestRunner {
 
     func start() {
         startedAt = Date()
-        let budget = Int(RigSelfTest.budget)
-        FileHandle.standardError.write(Data("selftest: start (pid \(getpid()), budget \(budget) s)\n".utf8))
+        let budget = Int(RigSelfTest.budget), plugins = Int(RigSelfTest.pluginBudget)
+        FileHandle.standardError.write(Data(
+            "selftest: start (pid \(getpid()), budget \(budget) s, then \(plugins) s for the plugin rows)\n".utf8))
         let report = self.report
         Thread.detachNewThread {
-            Thread.sleep(forTimeInterval: RigSelfTest.budget)
+            Thread.sleep(forTimeInterval: RigSelfTest.hardLimit)
             let code = report.finish(timedOut: true)
             _exit(code == 0 ? 1 : code) // a hung main thread must not keep the process alive
         }
@@ -3386,11 +3398,20 @@ final class RigSelfTestRunner {
         }
     }
 
-    /// Lane PL2: the plugin host rows (RigSelfTestPlugins.swift), then the end.
+    /// Lane PL2: the plugin host rows (RigSelfTestPlugins.swift), then the end. Lane PLCI: the rows have their own
+    /// budget (RigSelfTest.pluginBudget, less 5 s for the end checks); the checks before them must have kept to
+    /// theirs, or `budget` fails (the 90 s guard the watchdog used to be for them).
     private func stepPlugins() {
+        let core = Date().timeIntervalSince(startedAt)
+        if core > RigSelfTest.budget {
+            report.check("budget", false, "the checks before the plugin rows took \(Int(core)) s, over their "
+                         + "\(Int(RigSelfTest.budget)) s budget")
+        }
         guard let tmp = tempRoot else { return stepEnd() }
+        let end = min(Date().addingTimeInterval(RigSelfTest.pluginBudget),
+                      startedAt.addingTimeInterval(RigSelfTest.hardLimit))
         let step = RigSelfTestPlugins(host: host, report: report, tempRoot: tmp,
-                                      deadline: startedAt.addingTimeInterval(RigSelfTest.budget - 5),
+                                      deadline: end.addingTimeInterval(-5),
                                       appRequests: { [weak self] in self?.pluginRequests ?? [] })
         pluginsStep = step
         step.run { [self] in
