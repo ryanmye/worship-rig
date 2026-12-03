@@ -39,3 +39,7 @@ Branch `lane-mac26fix` from `origin/v2-native` (b759972). D59 follow-up: fix wha
   checks never reached on 26 pass there, is projected, not measured.
 - menubar-hidden's 200 ms trailing deadline passed at 177 ms on 26: close to its limit, not changed here.
 - Xcode 27.2 here also warns at RigApp.swift:423 (`weak` capture); not in the CI logs, so not touched.
+
+## Review (mac26fix-skeptic: MERGE)
+N1 and N5 applied at merge. N2 (a timed-out run is reported as "N required checks failed"), N3 (warn past ~75 % of
+the budget) and N4 (long floats) go to BACKLOG 2.0.x.

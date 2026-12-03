@@ -42,7 +42,6 @@ static OSStatus rig_render_cb(void *ref, AudioUnitRenderActionFlags *flags, cons
 
 /* ---------------------------------------------------------------------------------------------- helpers */
 
-
 static OSStatus set_stream_format(AudioUnit unit, double sr, uint32_t channels) {
   AudioStreamBasicDescription f;
   memset(&f, 0, sizeof f);

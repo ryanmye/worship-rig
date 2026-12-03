@@ -153,6 +153,9 @@ The full remote stays off by default; none of these is reachable with it off.
 - [ ] **Pack validator `maxSec`** (sk-mainstage trial, 2026-12-02): the My Samples pack validator's schema list lacks
       `maxSec`, which the engine and server honour; a pack with `maxSec` is flagged. Add it, with a failing-first test.
       **S**
+- [ ] **Self-test reporting (mac26fix-skeptic N2–N4):** a timed-out self-test is reported as "N required check(s)
+      failed" (check.sh:810/822, native-core.yml:216) instead of the timeout; warn when a passing run uses more than
+      ~75 % of the 90 s budget; round `at`/`ms`/`seconds` in selftest.json. **S**
 - [ ] **Snapshot size, S-A:** `snapshotMax` (4 MB UTF-8) against library caps in UTF-16 characters: a library with
       more than ~1.3 M CJK characters (charts and chart history together) can't be mirrored, and the phones then
       never load, silently. Unlikely (~270–400 all-Chinese charts with a full history budget), not impossible.

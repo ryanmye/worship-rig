@@ -26,7 +26,7 @@
 //   importer-escape   RigImporterFS with a link planted in the home: a write, mkdir and read through it are ESCOPE,
 //                     reads outside the scope are ESCOPE, remove deletes a link and a tree holding one without
 //                     touching their target
-// The `importer` section of the JSON has each part's milliseconds (the whole self-test must stay under 60 s).
+// The `importer` section of the JSON has each part's milliseconds (the whole self-test must stay under its 90 s budget, MAC26FIX).
 #if os(macOS)
 import Foundation
 import AVFoundation
