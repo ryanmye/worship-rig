@@ -88,7 +88,8 @@ measured, no memory growth, on the Mac, iPad and phone widths and the phone remo
 - **Settings › My Samples** names the libraries ("900 sample instruments in the instrument picker under “Sunday
   Keys” and “My Samples”"). The GarageBand import's finish line, the Terminal how-to and the release note say “My
   Samples” again (Ryan, below).
-- **rig-devhost builds again on this SDK** (`<unistd.h>` for `::getpid`, devhost.cpp; separate commit).
+- **rig-devhost builds again on this SDK** (`<unistd.h>` for `::getpid`, devhost.cpp): the lane's separate commit was
+  dropped on the rebase onto 01f962f0, which carries the same line (HALFMEM).
 - **Skeptic round (native/docs/reviews/menu900-skeptic.md, MERGE AFTER FIXES), fixed in its own commit:**
   - S1: with a missing current instrument, the search's ↓ / Enter go to the results (`.ev2-slot-mresults`), not the
     "(not available)" row above them; that row is never Recent.
@@ -167,6 +168,19 @@ Keep `category` as today (the engine's own use: piano undamped range, maxSec def
 Note `verify-output.mjs` already allows `group`.
 
 ## Gates
+
+**Skeptic round 2** (on 01f962f0 after the rebase; ports free and fixtures clean first; rel rig-hostkit / rig-devhost
+rebuilt on the new base; nothing left running):
+
+- Unit 1219 pass, 16 skipped, 2 fail as on the base (ffmpeg missing; the exs importer's 1.x parity). Remote unit
+  202/202. edit-v2 17/17 files (integration-menu900-skeptic2 3/3, integration-menu900, -skeptic). ui-v6-edit 51/51.
+  remote-full 50/50. ui-v6 97/98 (U7c, as on the base). settings 130/134 (Bluetooth hint ×2 and TOUCH3 [v6] ×2, as
+  on the base).
+- Failing first: integration-menu900-skeptic2 3/3 fail at 46484608 (R2-S1 scroll 7776 → 2332 and focus `<body>`,
+  R2-S2 scroll 6424 → 0, R2-N5 Cancel 201–245 under "Pick a sound" 211–335); its re-sort check also fails with
+  rebuild()'s drawn-count fix taken out; favorite-instruments "R2-N1 / R2-N2" fails on the old store.
+- Core: no native file of this lane's changed or conflicted on the rebase (the devhost line is upstream's now), so
+  the core gates were not rerun.
 
 **Round 2** (Ryan's answers: imports under My Samples, source tags, favorites; on ab376e60 after the skeptic fixes),
 ports free and fixtures clean first, nothing left running:
