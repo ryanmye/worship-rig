@@ -407,7 +407,9 @@ final class RigPluginRunner: NSObject {
         NSLog("rig plugin %@: its web content process ended: %@", plugin.id, x.text)
         pid = 0 // gone: nothing to kill
         let when: String = viewCommitted ? "after" : "before"
-        failed("its process ended (\(RigPluginExit.reasonName(reason)), \(when) its page committed)")
+        // PLCI review P2: where the speech gate holds, reading speechSynthesis is one way to get here
+        let hint = session?.speechGated == true ? "; \(RigSpeechGate.gatedHint)" : ""
+        failed("its process ended (\(RigPluginExit.reasonName(reason)), \(when) its page committed\(hint))")
     }
 
     // MARK: stop and failure

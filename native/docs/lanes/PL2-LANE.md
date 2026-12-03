@@ -136,6 +136,15 @@ layers are:
      - So before the first start, `RigSpeechProbe` touches the property once in a hidden page with the same switches
        off. The verdict `absent` or `gated` lets runs go ahead. `open` (the page went on) refuses every start with
        "sandbox: this macOS can't sandbox plugins: its WebKit keeps speech synthesis on in a plugin page".
+     - The PLCI review of the gate (`native/docs/reviews/pl2-skeptic.md`, "PLCI speech gate") asked for four changes:
+       - P1: `gated` needs WebKit branch 620 or 621, taken from WebKit.framework's CFBundleVersion (first component
+         mod 1000), and an end reported as a crash or with no reason. Any other end is no verdict, so an unrelated
+         jetsam on 7618 / 7619 can't turn an open WebKit into `gated`.
+       - P3: 'open' followed by an end within 1 s is no verdict, not a cached `open`. The next start probes again.
+       - P4: the host touches the property only after `RigPlugins.pidInUse` says the probe's process is its own.
+       - P2: where the gate is `gated`, a plugin that reads `speechSynthesis` has its process ended by WebKit, and the
+         runner counts that as a crash (backoff, then stopped). Its exit text then adds "this WebKit also ends a
+         plugin page that reads speechSynthesis", so a plugin author knows where to look.
    - The page can't observe LinkPreconnect or DNS prefetching, so `harden` returns the required switches it could not
      find, and the runner refuses to start if any are missing. A missing `_setDNSPrefetchingEnabled:` now refuses too
      (review N2).
