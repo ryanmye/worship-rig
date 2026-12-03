@@ -274,7 +274,7 @@ func testSessionChunk() {
     let io = integ.receive(msg(write("w4", chunk, "")), now: 1)
     expect(io.contains { if case .refused(_, "too-large") = $0 { return true } else { return false } },
            "an integration never passes 64 KiB")
-    // the bytes bucket: 32 MiB/s with an 8 MiB burst, so ~6 chunks at once, then rate-limited
+    // the bytes bucket: 8 MiB/s (review N5) with an 8 MiB burst, so ~6 chunks at once, then rate-limited
     let b = session("importer", #"{"write":["samples"]}"#, extra: ["out.write"])
     var limited = 0
     for i in 0..<12 where errCode(b.receive(msg(write("b\(i)", chunk, "")), now: 5)) == "rate-limited" { limited += 1 }
@@ -476,13 +476,13 @@ func addScopeVectors(_ scratch: String) {
     }
     vector("over the quota") {
         let bud = RigRunBudget(quotaGB: 1e-6, filesMax: 10, floor: 0)
-        return bud.check("o/s/a.wav", size: 2000, free: nil) == nil ? "allowed" : nil
+        return bud.check("o/s/a.wav", size: 2000, free: 1 << 50) == nil ? "allowed" : nil
     }
     vector("over 2000 files") {
         var bud = RigRunBudget(quotaGB: 1, filesMax: 2, floor: 0)
         bud.set("o/s/a", size: 1)
         bud.set("o/s/b", size: 1)
-        return bud.check("o/s/c", size: 1, free: nil) == nil ? "allowed" : nil
+        return bud.check("o/s/c", size: 1, free: 1 << 50) == nil ? "allowed" : nil
     }
     vector("under the free-disk floor") {
         let bud = RigRunBudget(quotaGB: 60, filesMax: 10, floor: 25 << 30)
@@ -662,6 +662,268 @@ func addScopeVectors(_ scratch: String) {
     for tree in [t, outside, wide, st, inst] { tree.remove() }
 }
 
+// MARK: the mid-way security review's fixes (native/docs/reviews/pl3-security-midway.md)
+
+func addReviewVectors(_ scratch: String) {
+    // ---- S1: staging paths at most 16 deep; a tree of any depth is removed
+    let deep16 = (1...15).map { "d\($0)" }.joined(separator: "/") + "/f.wav"
+    let deep17 = (1...16).map { "d\($0)" }.joined(separator: "/") + "/f.wav"
+    expect(RigStagingRules.validPath(deep16), "S1: a 16-component staging path")
+    vector("S1: a 17-component staging path") { RigStagingRules.validPath(deep17) ? "valid" : nil }
+    vector("S1: a 17-component convert dst") { RigStagingRules.staged("o1:" + deep17) == nil ? nil : "valid" }
+    let s1 = Tree(scratch, "s1")
+    s1.dir("item")
+    let item = s1.fd("item")
+    vector("S1: out.write 17 deep") {
+        if case .success = RigImportFS.write(item, deep17, Data("x".utf8), append: false) { return "written" }
+        return nil
+    }
+    close(item)
+    // a tree deeper than any recursion limit the old removeTree had (64), links inside it left alone
+    let outside = Tree(scratch, "s1-outside")
+    outside.file("keep.wav", Data("KEEP".utf8))
+    var rel = "big"
+    for i in 0..<300 {
+        rel += "/n"
+        if i % 50 == 0 { s1.file(rel + "/x.wav") }
+    }
+    s1.file(rel + "/leaf.wav")
+    s1.link("big/n/n/out", to: outside.root.path)
+    let parent = s1.fd()
+    let gone = RigImportFS.removeTree(parent, "big")
+    close(parent)
+    vector("S1: a 301-deep tree is removed") {
+        gone && !FileManager.default.fileExists(atPath: s1.path("big")) ? nil : "left on the disk"
+    }
+    vector("S1: removing a deep tree never follows its links") {
+        (try? String(contentsOfFile: outside.path("keep.wav"), encoding: .utf8)) == "KEEP" ? nil : "followed"
+    }
+
+    // ---- N3: out.write replacing a file checks for a hard link before it empties anything
+    let n3 = Tree(scratch, "n3")
+    n3.dir("item")
+    let victim = Tree(scratch, "n3-victim")
+    victim.file("v.wav", Data("VICTIM".utf8))
+    _ = Darwin.link(victim.path("v.wav"), n3.path("item/hard.wav"))
+    let item3 = n3.fd("item")
+    vector("N3: out.write (replace) through a hard link") {
+        if case .success = RigImportFS.write(item3, "hard.wav", Data("x".utf8), append: false) { return "written" }
+        return (try? String(contentsOfFile: victim.path("v.wav"), encoding: .utf8)) == "VICTIM" ? nil : "truncated"
+    }
+    if case .success(let n) = RigImportFS.write(item3, "plain.wav", Data("long text".utf8), append: false),
+       case .success(let m) = RigImportFS.write(item3, "plain.wav", Data("ab".utf8), append: false) {
+        expect(n == 9 && m == 2, "N3: a plain file is still replaced (\(n) then \(m) bytes)")
+    } else { expect(false, "N3: a plain write") }
+    close(item3)
+
+    // ---- N4: hidden items (a dot name or UF_HIDDEN) are neither listed nor opened, through a link or not
+    let n4 = Tree(scratch, "n4")
+    n4.file("lib/a.wav")
+    n4.file("lib/.hid/secret.wav", Data("SECRET".utf8))
+    n4.link("lib/tohidden.wav", to: n4.path("lib/.hid/secret.wav"))
+    n4.link("lib/tohiddendir", to: n4.path("lib/.hid"))
+    n4.file("lib/flagged.wav")
+    n4.file("lib/Library/inner.wav")
+    n4.link("lib/toflagged.wav", to: n4.path("lib/Library/inner.wav"))
+    _ = chflags(n4.path("lib/flagged.wav"), UInt32(UF_HIDDEN))
+    _ = chflags(n4.path("lib/Library"), UInt32(UF_HIDDEN))
+    guard let root = RigImportFS.openRoot(n4.path("lib"), folder: true, label: "lib", types: [".wav"]) else {
+        return expect(false, "N4: open the grant")
+    }
+    let names = ((try? RigImportFS.list(root, [], max: 100).get()) ?? []).map { $0.name }
+    expect(names == ["a.wav"], "N4: only the visible file is listed: \(names)")
+    vector("N4: a link to a file in a dot folder is not listed") { names.contains("tohidden.wav") ? "listed" : nil }
+    vector("N4: a link to a dot folder is not listed") { names.contains("tohiddendir") ? "listed" : nil }
+    vector("N4: a UF_HIDDEN file is not listed") { names.contains("flagged.wav") ? "listed" : nil }
+    vector("N4: a UF_HIDDEN folder is not listed") { names.contains("Library") ? "listed" : nil }
+    vector("N4: a link into a UF_HIDDEN folder is not listed") { names.contains("toflagged.wav") ? "listed" : nil }
+    vector("N4: open a file in a dot folder") {
+        RigImportFS.open(root, [".hid", "secret.wav"], dir: false) >= 0 ? "opened" : nil
+    }
+    vector("N4: open a UF_HIDDEN file") { RigImportFS.open(root, ["flagged.wav"], dir: false) >= 0 ? "opened" : nil }
+    vector("N4: open a file in a UF_HIDDEN folder") {
+        RigImportFS.open(root, ["Library", "inner.wav"], dir: false) >= 0 ? "opened" : nil
+    }
+    vector("N4: inside() through a dot component") {
+        let real = RigPluginFiles.realpath(n4.path("lib")) ?? n4.path("lib")
+        return RigImportFS.inside(real, n4.path("lib/.hid/secret.wav")).map { "\($0)" }
+    }
+    expect(fdKind(RigImportFS.open(root, ["a.wav"], dir: false)) == "opened", "N4: a visible file still opens")
+
+    // ---- N13: a closed root is never dup'd again (its number may be another file's by then)
+    root.close()
+    // its number is taken by the next file opened: a dup by number would now reach that file
+    let reuse = open(n4.path("lib/a.wav"), O_RDONLY)
+    vector("N13: a closed root's fd") { root.dupFd() >= 0 ? "dup'd" : nil }
+    vector("N13: open in a closed root") { RigImportFS.open(root, ["a.wav"], dir: false) >= 0 ? "opened" : nil }
+    if reuse >= 0 { close(reuse) }
+    _ = chflags(n4.path("lib/flagged.wav"), 0)
+    _ = chflags(n4.path("lib/Library"), 0)
+
+    for t in [s1, outside, n3, victim, n4] { t.remove() }
+
+    // ---- S3: a progress item carries only key, name, state, done and total (bounded)
+    let ps = session("importer", #"{"read":[{"pick":"folder","label":"L","types":[".x"]}],"write":["samples"]}"#)
+    let progressed = { (o: [RigPluginSession.Output]) in
+        o.contains { if case .progress = $0 { return true }; return false }
+    }
+    let junk = String(repeating: "x", count: 60_000)
+    let pj = ps.receive(msg(#"{"v":1,"t":"progress","state":"importing","items":[{"key":"k1","state":"done","#
+                            + #""junk":"\#(junk)"}]}"#), now: 1)
+    vector("S3: a progress item with an unknown field") { progressed(pj) ? "accepted" : nil }
+    let pbig = ps.receive(msg(#"{"v":1,"t":"progress","state":"importing","items":[{"key":"k1","state":"done","#
+                              + #""done":1099511627777}]}"#), now: 2)
+    vector("S3: a progress count past 2^40") { progressed(pbig) ? "accepted" : nil }
+    let pok = ps.receive(msg(#"{"v":1,"t":"progress","state":"importing","done":1,"total":2,"items":[{"key":"k1","#
+                             + #""state":"done","name":"Felt","done":1,"total":2}]}"#), now: 3)
+    expect(progressed(pok), "S3: a progress item with every known field")
+
+    // ---- N6: the floor with no free-space figure yet, out.mkdir counted, the destination's volume
+    let bud = RigRunBudget(quotaGB: 1, filesMax: 10, floor: 1 << 30)
+    vector("N6: a write before the free space is known") {
+        bud.check("o/s/a", size: 1, free: nil).map { _ in nil } ?? "allowed"
+    }
+    var fb = RigRunBudget(quotaGB: 1, filesMax: 10, floor: 0)
+    expect(fb.claimFolders("o/s", "a/b") == nil && fb.files == 2, "N6: out.mkdir a/b counts 2 (\(fb.files))")
+    expect(fb.claimFolders("o/s", "a/b") == nil && fb.files == 2, "N6: the same folders again count nothing")
+    vector("N6: out.mkdir past the files cap") {
+        fb.claimFolders("o/s", (1...9).map { "m\($0)" }.joined(separator: "/")) == nil ? "allowed" : nil
+    }
+    vector("N6: a copy to another volume under the floor") {
+        let r = RigRunBudget.destinationRoom(sameVolume: false, free: (1 << 30) + 10, need: 100, floor: 1 << 30)
+        return r == nil ? "allowed" : nil
+    }
+    vector("N6: a copy to another volume of unknown free space") {
+        RigRunBudget.destinationRoom(sameVolume: false, free: nil, need: 1, floor: 0) == nil ? "allowed" : nil
+    }
+    expect(RigRunBudget.destinationRoom(sameVolume: true, free: 0, need: 100, floor: 1 << 30) == nil,
+           "N6: a rename on the same volume needs no room")
+
+    // ---- N5: the decoded size is known on main without decoding
+    for n in [0, 1, 2, 3, 4, 1000, 1 << 20] {
+        let b = Data(count: n).base64EncodedString()
+        expect(RigStagingRules.decodedCount(b) == n, "N5: decodedCount of \(n) bytes")
+    }
+    expect(RigStagingRules.decodedCount("abc") == nil, "N5: a length that is not base64's")
+
+    // ---- N9: a samples manifest passes only the keys the engine reads, each of its type
+    let w = wav()
+    let files = [staged("s/C4.wav", w)]
+    let layer: [String: Any] = ["dir": "s", "notes": ["C4"]]
+    let good = samplesManifest([layer], extra: ["group": "Keys", "release": 0.3, "gainTrim": -2, "maxSec": false,
+                                                "undampedFrom": NSNull(), "license": "CC0", "widthDefault": 1])
+    expect(refusal(plan("samples", files, good)) == nil, "N9: every known key: \(plan("samples", files, good))")
+    let bad9: [(String, [String: Any])] = [
+        ("an unknown instrument key", samplesManifest([layer], extra: ["onload": "x"])),
+        ("an unknown layer key", samplesManifest([["dir": "s", "notes": ["C4"], "url": "http://x"]])),
+        ("top-level junk", ["instruments": samplesManifest([layer])["instruments"]!,
+                            "junk": String(repeating: "x", count: 100)]),
+        ("license not text", samplesManifest([layer], extra: ["license": ["a": 1]])),
+        ("license with a bidi control", samplesManifest([layer], extra: ["license": "a\u{202E}b"])),
+        ("attribution over 1000",
+         samplesManifest([layer], extra: ["attribution": String(repeating: "a", count: 1001)])),
+        ("group not text", samplesManifest([layer], extra: ["group": 3])),
+        ("release a string", samplesManifest([layer], extra: ["release": "9e9"])),
+        ("gainTrim a bool", samplesManifest([layer], extra: ["gainTrim": true])),
+        ("maxSec true", samplesManifest([layer], extra: ["maxSec": true])),
+        ("vel out of range", samplesManifest([["dir": "s", "notes": ["C4"], "vel": [0, 300]]])),
+        ("instrument notes not notes",
+         samplesManifest([["files": ["C4": "s/C4.wav"]]], extra: ["notes": ["x/../y"]])),
+    ]
+    for (name, m) in bad9 {
+        vector("N9: \(name)") { refusal(plan("samples", files, m)) == nil ? "planned" : nil }
+    }
+    expect(RigImportLimits().manifestMaxBytes == 1 << 20, "N9: the manifest cap is 1 MiB")
+
+    // ---- N10: AudioToolbox opens each audio file as its type
+    let n10 = Tree(scratch, "n10")
+    n10.file("item/s/C4.wav", w)
+    n10.file("item/x.mp3", Data("ID3".utf8) + Data(count: 7) + Data("#!/bin/sh\necho pwned\n".utf8))
+    n10.file("item/y.wav", Data("RIFF".utf8) + Data([36, 0, 0, 0]) + Data("WAVEfmt ".utf8)
+             + Data([16, 0, 0, 0, 1, 0, 1, 0, 0x80, 0xBB, 0, 0, 0, 0x77, 1, 0, 2, 0, 16, 0]) + Data("<html>".utf8))
+    n10.file("item/z.flac", Data("fLaC".utf8) + Data("not really flac at all, just text".utf8))
+    let nitem = n10.fd("item")
+    expect(RigAudioProbe.opens(nitem, "s/C4.wav"), "N10: a real WAV opens")
+    vector("N10: ID3 and shell text named .mp3") { RigAudioProbe.opens(nitem, "x.mp3") ? "opened" : nil }
+    vector("N10: a WAV header with no data chunk") { RigAudioProbe.opens(nitem, "y.wav") ? "opened" : nil }
+    vector("N10: fLaC and text") { RigAudioProbe.opens(nitem, "z.flac") ? "opened" : nil }
+    let wfd = openat(nitem, "s", O_RDONLY | O_DIRECTORY)
+    let cfd = openat(wfd, "C4.wav", O_RDONLY)
+    let info = RigAudioProbe.info(fd: cfd, size: Int64(w.count), ext: "wav")
+    expect(info?.channels == 1 && info?.rate == 48000 && abs((info?.seconds ?? 0) - 0.01) < 0.001,
+           "S2: the source's length: \(String(describing: info))")
+    close(cfd); close(wfd); close(nitem)
+
+    // ---- S2: the output bound, and the child's own file-size limit
+    let cap = RigAudioProbe.outputCap(format: "wav", seconds: 1200, channels: 2, rate: 48000)
+    expect(cap >= 1200 * 48000 * 4 && cap < 1200 * 48000 * 4 * 2, "S2: 20 min of stereo WAV is bounded (\(cap))")
+    expect(RigAudioProbe.outputCap(format: "aac", seconds: 60, channels: 2, rate: 48000) < 4 << 20,
+           "S2: a minute of AAC")
+    let s2 = Tree(scratch, "s2")
+    let out = s2.path("big.out")
+    let pid = RigImportFS.spawnLimited("/bin/dd", ["if=/dev/zero", "of=" + out, "bs=1024", "count=200"], fd3: -1,
+                                       maxFileBytes: 10 << 10, cpuSeconds: 10)
+    var status: Int32 = 0
+    expect(pid > 0 && getpgid(pid) == pid, "N8: the child leads its own process group")
+    if pid > 0 { while waitpid(pid, &status, 0) < 0 && errno == EINTR {} }
+    let wrote = ((try? FileManager.default.attributesOfItem(atPath: out))?[.size] as? Int) ?? -1
+    vector("S2: a child writing past its RLIMIT_FSIZE") {
+        (status & 0x7F) == SIGXFSZ && wrote <= 10 << 10 ? nil : "status \(status), wrote \(wrote)"
+    }
+    expect(RigImportFS.startTime(getpid()) != nil && RigImportFS.executable(getpid()) != nil,
+           "N8: a process's start time and executable")
+    // N8: a child a crashed run left is killed at the next launch; an entry whose pid now names another process
+    // (another start time) is left alone
+    let left = RigImportFS.spawnLimited("/bin/sleep", ["30"], fd3: -1, maxFileBytes: 1 << 20, cpuSeconds: 30)
+    let other = RigImportFS.spawnLimited("/bin/sleep", ["30"], fd3: -1, maxFileBytes: 1 << 20, cpuSeconds: 30)
+    usleep(200_000) // bash has exec'd sleep
+    if left > 0, other > 0, let a = RigImportFS.startTime(left), let b = RigImportFS.startTime(other) {
+        let list: [[String: Int64]] = [["pid": Int64(left), "sec": a.0, "usec": a.1],
+                                       ["pid": Int64(other), "sec": b.0 - 5, "usec": b.1]]
+        let url = s2.root.appendingPathComponent("children.json")
+        try? JSONSerialization.data(withJSONObject: list).write(to: url)
+        let n = RigImportFS.killLeftoverChildren(url, tools: ["/bin/sleep"])
+        var st1: Int32 = 0
+        while waitpid(left, &st1, 0) < 0 && errno == EINTR {}
+        vector("N8: a leftover conversion still running at launch") {
+            n == 1 && (st1 & 0x7F) == SIGKILL ? nil : "killed \(n), status \(st1)"
+        }
+        vector("N8: a reused pid (another start time) is killed") {
+            Darwin.kill(other, 0) == 0 ? nil : "killed"
+        }
+        expect(!FileManager.default.fileExists(atPath: url.path), "N8: the list goes")
+    } else { expect(false, "N8: spawn two sleeps") }
+    if other > 0 {
+        Darwin.kill(other, SIGKILL)
+        var st2: Int32 = 0
+        while waitpid(other, &st2, 0) < 0 && errno == EINTR {}
+    }
+    for t in [n10, s2] { t.remove() }
+
+    // ---- grants bound to their read entry (PL4 review N3 ruling; review N1): any change at the index voids it
+    let r0: [String: Any] = ["pick": "folder", "label": "Your GarageBand library", "types": [".exs", ".wav"]]
+    let r1: [String: Any] = ["pick": "file", "label": "A preset", "types": [".plist"]]
+    var g0 = RigGrantRules.recorded(r0)
+    g0["index"] = 0
+    var g1 = RigGrantRules.recorded(r1)
+    g1["index"] = 1
+    expect(RigGrantRules.valid([g0, g1], [r0, r1]).count == 2, "grants: the same read list keeps both")
+    var wider = r0
+    wider["types"] = [".exs", ".wav", ".sqlite"]
+    var relabel = r0
+    relabel["label"] = "Everything"
+    var refile = r0
+    refile["pick"] = "file"
+    vector("grants: types widened at the index") { RigGrantRules.valid([g0], [wider]).isEmpty ? nil : "kept" }
+    vector("grants: label changed at the index") { RigGrantRules.valid([g0], [relabel]).isEmpty ? nil : "kept" }
+    vector("grants: pick changed at the index") { RigGrantRules.valid([g0], [refile]).isEmpty ? nil : "kept" }
+    vector("grants: read entries reordered") { RigGrantRules.valid([g0, g1], [r1, r0]).isEmpty ? nil : "kept" }
+    vector("grants: the entry removed") { RigGrantRules.valid([g1], [r0]).isEmpty ? nil : "kept" }
+    vector("grants: a grant that recorded only its pick") {
+        RigGrantRules.valid([["index": 0, "pick": "folder"]], [r0]).isEmpty ? nil : "kept"
+    }
+}
+
 func testImport(_ scratch: String) {
     testHandles()
     testCursors()
@@ -673,6 +935,7 @@ func testImport(_ scratch: String) {
     testSessionChunk()
     testCommitRules()
     addScopeVectors(scratch)
+    addReviewVectors(scratch)
     let leaked = scopeTable.compactMap { v in v.leaked.map { "\(v.name): \($0)" } }
     expect(leaked.isEmpty, "scope vectors not refused: \(leaked.joined(separator: "; "))")
     passed += scopeTable.count - leaked.count

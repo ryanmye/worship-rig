@@ -18,6 +18,15 @@
 //                          overwrite), each kept in quarantine with reason.json
 //   plugins-import-scan    importer.scan over the caps: 21 pages of 100 (too-large), 41 pages (too-large), a repeated
 //                          key (invalid), a page with next but no items (invalid)
+//   plugins-import-convert (review S2) a 10-minute source (mono 8 kHz, 4.8 MB): its AAC conversion is killed when its
+//                          item is aborted 150 ms in (answered `cancelled` at once, not after the second it takes);
+//                          its WAV conversion (57 MB, past the plugin's 0.05 GB quota) is refused `too-large` from
+//                          the source's length before any child runs, and the run aborts
+//   plugins-import-idle    (review S3, N2) a plugin that only sends progress (every 150 ms) is idle: with idleDrop at
+//                          0.6 s the idle check stops it; on `stop` it fetches /~f/ of a file, which is refused (404:
+//                          streams stop when stopping starts)
+//   plugins-import-writes  (review N5) 1 MiB out.write chunks at the channel's byte rate for 2.4 s: the main thread's
+//                          CPU time over that span, as a share of it, is at most 10%
 //   plugins-import-streams a 16 MiB clip of a 17 MiB file (206, honest Content-Range), no Range → 413; 8 fetches
 //                          (4 run, 4 wait) aborted 5 ms in: WebKit's stops reach the gate; then 150 at once: at most
 //                          4 streams of the plugin and 8 in all ran, the rest waited or were 503 (counted as
@@ -56,7 +65,8 @@ final class RigSelfTestImports {
     private func ms(since t: Date) -> Double { (Date().timeIntervalSince(t) * 10000).rounded() / 10 }
     private func logs() -> [String] { plugins.runner(Self.id)?.logs ?? [] }
     private func log(_ prefix: String) -> String? { logs().last { $0.hasPrefix(prefix) } }
-    private static let rows = ["plugins-import", "plugins-import-bad", "plugins-import-scan", "plugins-import-streams"]
+    private static let rows = ["plugins-import", "plugins-import-bad", "plugins-import-scan", "plugins-import-convert",
+                               "plugins-import-idle", "plugins-import-writes", "plugins-import-streams"]
 
     func run(_ done: @escaping () -> Void) {
         guard let imp = imports else {
@@ -85,8 +95,14 @@ final class RigSelfTestImports {
             }
             rowImport(imp) { [self] in
                 rowScan(imp) { [self] in
-                    rowStreams(imp) { [self] in
-                        end(done)
+                    rowConvert(imp) { [self] in
+                        rowIdle(imp) { [self] in
+                            rowWrites(imp) { [self] in
+                                rowStreams(imp) { [self] in
+                                    end(done)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -141,6 +157,21 @@ final class RigSelfTestImports {
         return d
     }
 
+    /// `seconds` of an 8-bit mono 8 kHz tone (made here).
+    static func longWav(seconds: Int) -> Data {
+        let rate = 8000, n = rate * seconds
+        var d = Data(capacity: 44 + n)
+        func u32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+        func u16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+        d.append(contentsOf: Array("RIFF".utf8)); u32(UInt32(36 + n)); d.append(contentsOf: Array("WAVE".utf8))
+        d.append(contentsOf: Array("fmt ".utf8)); u32(16); u16(1); u16(1); u32(UInt32(rate)); u32(UInt32(rate))
+        u16(1); u16(8)
+        d.append(contentsOf: Array("data".utf8)); u32(UInt32(n))
+        let period = (0..<160).map { UInt8(128 + Int(40 * sin(Double($0) * 2 * Double.pi / 160))) }
+        for i in stride(from: 0, to: n, by: 160) { d.append(contentsOf: period.prefix(n - i)) }
+        return d
+    }
+
     private func makeLibrary() -> Bool {
         let fm = FileManager.default
         do {
@@ -154,6 +185,8 @@ final class RigSelfTestImports {
             try Data("notes".utf8).write(to: lib.appendingPathComponent("notes.txt"))
             // 17 MiB of zeros: over a stream's 16 MiB response cap (not audio; never installed)
             try Data(count: 17 << 20).write(to: lib.appendingPathComponent("big.wav"))
+            // 10 minutes of a quiet tone, mono 8 kHz 8-bit (4.8 MB): a source whose conversions are long and big
+            try Self.longWav(seconds: 600).write(to: lib.appendingPathComponent("long.wav"))
             let secret = tmp.appendingPathComponent("import-secret/secret.wav")
             try fm.createDirectory(at: secret.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Self.wav(hz: 100, ms: 10).write(to: secret)
@@ -173,7 +206,7 @@ final class RigSelfTestImports {
             "api": "1.0", "id": Self.id, "name": "Selftest Importer", "version": "1.0.0", "kind": "importer",
             "minRig": "1.0.0", "entry": "main.js", "author": "Worship Rig self-test", "license": "MIT",
             "permissions": ["read": [["pick": "folder", "label": "A library", "types": [".wav"]]],
-                            "write": ["samples", "pads"], "convert": true, "quotaGB": 1],
+                            "write": ["samples", "pads"], "convert": true, "quotaGB": 0.05],
             "importer": ["outputs": ["samples", "pads"]],
         ]
         let fm = FileManager.default
@@ -225,7 +258,8 @@ final class RigSelfTestImports {
                 bad.append("\(n) not listed")
             }
             for n in [".hidden.wav", "notes.txt", "link-out.wav"] where listed.contains(n) { bad.append("\(n) listed") }
-            let keys = items.compactMap { $0["key"] as? String }.filter { $0 != "flood" }
+            let main: Set<String> = ["pack", "pads", "bad", "bad2", "bad3", "again", "clash", "probe"]
+            let keys = items.compactMap { $0["key"] as? String }.filter { main.contains($0) }
             imp.runImport(Self.id, keys: keys) { [self] res in
                 section["import"] = res
                 section["importMs"] = ms(since: t)
@@ -288,6 +322,15 @@ final class RigSelfTestImports {
         let refused = Self.probeWant.filter { k, w in w != "ok" && w.split(separator: "|").contains(
             Substring(probes[k] as? String ?? "")) }.count
         section["probesRefused"] = "\(refused) of \(Self.probeWant.filter { $0.value != "ok" }.count)"
+        // review N12: an iframe and the top frame sent to /~f/<h>: the top frame refused by the navigation delegate,
+        // the iframe blocked by the CSP (frame-src 'none'), and that handle never served
+        let navH = probes["navH"] as? String ?? "?"
+        let r = plugins.runner(Self.id)
+        let navs = (r?.navRefused ?? []).filter { $0.contains("/~f/" + navH) }
+        let navServed = (r?.served ?? []).filter { $0.0.contains("/~f/" + navH) }.count
+        section["navRefused"] = navs
+        if navs.isEmpty { bad.append("the top frame's navigation to /~f/ was not refused") }
+        if navServed != 0 { bad.append("/~f/ of the navigated handle was served \(navServed) times") }
         if (res["imported"] as? Int) != 2 { bad.append("imported \(res["imported"] ?? "nil") (want 2)") }
         report.check("plugins-import", bad.isEmpty, ms: section["importMs"] as? Double,
                      bad.isEmpty ? "samples + pads installed 0644 + quarantine xattr, My Samples reads both "
@@ -327,7 +370,8 @@ final class RigSelfTestImports {
 
     /// Probe → the codes that count as refused ("ok" for the positive controls).
     static let probeWant: [String: String] = [
-        "statPath": "invalid", "statDots": "invalid", "statName": "scope", "statForged": "scope",
+        // a path where a handle goes is `scope` (api.md §11.1; review N11a)
+        "statPath": "scope", "statDots": "scope", "statName": "scope", "statForged": "scope",
         "listForgedCursor": "scope", "listOtherHandleCursor": "scope", "listCursorOwn": "ok", "openFolder": "invalid",
         "fetchUnknown": "404", "fetchDots": "404|403|0", "fetchFolderHandle": "404",
         "beginOtherOut": "scope", "beginNoPermission": "no-permission", "beginBadSlug": "invalid", "begin": "ok",
@@ -335,6 +379,9 @@ final class RigSelfTestImports {
         "writeBadB64": "invalid", "writeOk": "ok", "mkdirDots": "scope", "convertPath": "scope",
         "convertFolder": "scope", "convertOtherOut": "scope", "convertWrongExt": "invalid", "convertDots": "scope",
         "convertBadFormat": "invalid", "abort": "ok", "writeAfterAbort": "invalid",
+        // review N12: /~f/ from another origin, a path where the handle goes; navigations (checked in checkImport)
+        "fetchOtherPlugin": "0|404", "fetchMainApp": "0|404", "fetchPathForHandle": "404", "fetchEncodedPath": "404",
+        "navigated": "ok",
     ]
 
     // MARK: plugins-import-scan
@@ -365,6 +412,139 @@ final class RigSelfTestImports {
             }
         }
         step(0)
+    }
+
+    // MARK: plugins-import-convert (review S2)
+
+    private func rowConvert(_ imp: RigPluginImports, _ next: @escaping () -> Void) {
+        guard left > 8 else {
+            report.check("plugins-import-convert", false, "not run: out of budget")
+            return next()
+        }
+        let t = Date()
+        setMode("normal")
+        let before = imp.stats
+        imp.scan(Self.id) { [self] _ in
+            imp.runImport(Self.id, keys: ["killconv", "huge"]) { [self] _ in
+                var bad: [String] = []
+                let d = { (k: String) in imp.stats[k, default: 0] - before[k, default: 0] }
+                let kc = parse(log("killconv "), "killconv ")
+                if kc["code"] as? String != "cancelled" || ((kc["ms"] as? Int) ?? 9999) > 500 {
+                    bad.append("aborting the item did not stop its conversion at once: \(kc)")
+                }
+                let huge = log("huge ") ?? "none"
+                if huge != "huge too-large" { bad.append("a conversion past the quota: \(huge)") }
+                if d("convert.refusedSize") != 1 { bad.append("refused by size: \(d("convert.refusedSize"))") }
+                if d("convert.done") != 0 { bad.append("\(d("convert.done")) conversions finished") }
+                let st = imp.state(Self.id)
+                if st["aborted"] is NSNull || st["aborted"] == nil { bad.append("the run did not abort: \(st)") }
+                section["convert"] = ["killconv": kc, "huge": huge, "refusedSize": d("convert.refusedSize"),
+                                      "aborted": st["aborted"] ?? NSNull()]
+                report.check("plugins-import-convert", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+                             ? "an aborted item's conversion answered cancelled in \(kc["ms"] ?? "?") ms; a 57 MB "
+                                + "WAV past 0.05 GB refused before it ran, the run aborted"
+                             : bad.joined(separator: "; "))
+                next()
+            }
+        }
+    }
+
+    // MARK: plugins-import-idle (review S3, N2)
+
+    private func rowIdle(_ imp: RigPluginImports, _ next: @escaping () -> Void) {
+        guard left > 10 else {
+            report.check("plugins-import-idle", false, "not run: out of budget")
+            return next()
+        }
+        let t = Date()
+        setMode("chatter")
+        imp.scan(Self.id) { [self] scan in
+            var bad: [String] = []
+            if scan["ok"] as? Bool != true { bad.append("scan: \(scan)") }
+            let keep = plugins.limits.idleDrop
+            plugins.limits.idleDrop = 0.6
+            let progress0 = imp.stats["progress", default: 0]
+            // 1.2 s of progress only: the run must count as idle (S3: progress once kept it alive for good)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [self] in
+                let sent = imp.stats["progress", default: 0] - progress0
+                imp.idleCheck()
+                let r = plugins.runner(Self.id)
+                let idled = r?.state == .stopping || r?.state == .stopped
+                if sent < 4 { bad.append("only \(sent) progress messages arrived") }
+                if !idled { bad.append("progress alone kept the run alive (state \(r?.state.rawValue ?? "none"))") }
+                if idled && r?.reason != RigPluginStopReason.idle { bad.append("stopped as \(r?.reason ?? "nil")") }
+                let stop = { (then: @escaping () -> Void) in
+                    if idled { return then() }
+                    self.plugins.stop(Self.id, reason: RigPluginStopReason.user, done: then)
+                }
+                stop { [self] in
+                    poll(4, { [self] in plugins.runner(Self.id)?.state != .stopping }) { [self] _ in
+                        plugins.limits.idleDrop = keep
+                        setMode("normal")
+                        // N2: the plugin fetched /~f/ of a file after `stop` came: refused (it once ran to the end)
+                        let f = log("stopfetch ") ?? "none"
+                        section["idle"] = ["progressSent": sent, "idled": idled, "stopfetch": f]
+                        if f != "stopfetch 404" { bad.append("a /~f/ fetch while stopping: \(f) (want 404)") }
+                        report.check("plugins-import-idle", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+                                     ? "\(sent) progress messages and nothing else: stopped as idle; a /~f/ fetch "
+                                        + "after stop: 404" : bad.joined(separator: "; "))
+                        next()
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: plugins-import-writes (review N5)
+
+    /// The main thread's CPU time so far (user + system), in seconds. Called on main.
+    private static func mainCPU() -> Double {
+        var info = thread_basic_info()
+        var n = mach_msg_type_number_t(MemoryLayout<thread_basic_info>.size / MemoryLayout<integer_t>.size)
+        let kr = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) {
+                thread_info(pthread_mach_thread_np(pthread_self()), thread_flavor_t(THREAD_BASIC_INFO), $0, &n)
+            }
+        }
+        guard kr == KERN_SUCCESS else { return 0 }
+        let u = Double(info.user_time.seconds) + Double(info.user_time.microseconds) / 1e6
+        let s = Double(info.system_time.seconds) + Double(info.system_time.microseconds) / 1e6
+        return u + s
+    }
+
+    private func rowWrites(_ imp: RigPluginImports, _ next: @escaping () -> Void) {
+        guard left > 8 else {
+            report.check("plugins-import-writes", false, "not run: out of budget")
+            return next()
+        }
+        let t = Date()
+        imp.scan(Self.id) { [self] scan in
+            guard scan["ok"] as? Bool == true else {
+                report.check("plugins-import-writes", false, "scan: \(scan)")
+                return next()
+            }
+            let w0 = imp.stats["bytesWritten", default: 0]
+            var c0 = 0.0, t0 = Date()
+            imp.runImport(Self.id, keys: ["writes"]) { [self] _ in
+                let wall = Date().timeIntervalSince(t0)
+                let cpu = Self.mainCPU() - c0
+                let mib = Double(imp.stats["bytesWritten", default: 0] - w0) / 1_048_576
+                let share = wall > 0 ? cpu / wall * 100 : 0
+                let line = log("writes ") ?? "none"
+                section["writes"] = ["MiB": mib, "seconds": wall, "mainCPUms": Int(cpu * 1000),
+                                     "mainShare": (share * 10).rounded() / 10, "log": line]
+                var bad: [String] = []
+                if mib < 8 { bad.append("only \(mib) MiB written (\(line))") }
+                if share > 10 { bad.append(String(format: "the main thread was busy %.1f%% of the time", share)) }
+                report.check("plugins-import-writes", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+                             ? String(format: "%.0f MiB in %.1f s (%.1f MiB/s): the main thread busy %.1f%%", mib,
+                                      wall, mib / max(wall, 0.001), share) : bad.joined(separator: "; "))
+                next()
+            }
+            // the span starts with the call (the plugin's writes follow at once)
+            c0 = Self.mainCPU()
+            t0 = Date()
+        }
     }
 
     // MARK: plugins-import-streams
@@ -461,7 +641,7 @@ final class RigSelfTestImports {
               ROOT = m.grants.read[0] && m.grants.read[0].h;
               log('welcome ' + JSON.stringify({ grants: m.grants, limits: m.limits }));
             } else if (m.t === 'ping') send({ t: 'pong', n: m.n });
-            else if (m.t === 'stop') send({ t: 'bye' });
+            else if (m.t === 'stop') onStop();
             else if (m.t === 'result' && pending.has(m.id)) {
               pending.get(m.id)(m);
               pending.delete(m.id);
@@ -471,7 +651,22 @@ final class RigSelfTestImports {
           },
         };
 
-        const ITEMS = ['pack', 'pads', 'bad', 'bad2', 'bad3', 'again', 'clash', 'probe', 'flood'].map(
+        // review N2: a /~f/ fetch once `stop` came is refused (404), before `bye`
+        let CHATTER = null;
+        async function onStop() {
+          if (CHATTER) clearInterval(CHATTER);
+          if (FILES['a.wav']) {
+            let s = '0';
+            // the URL fs.open gave for it (calls are refused once stopping starts)
+            try { s = String((await fetch('/~f/' + FILES['a.wav'].h, { headers: { Range: 'bytes=0-99' } })).status); }
+            catch (e) { s = '0'; }
+            log('stopfetch ' + s);
+          }
+          send({ t: 'bye' });
+        }
+
+        const ITEMS = ['pack', 'pads', 'bad', 'bad2', 'bad3', 'again', 'clash', 'probe', 'flood', 'writes', 'killconv',
+          'huge'].map(
           (key) => ({ key, name: 'Item ' + key, out: key === 'pads' ? 'pads' : 'samples', bytes: 1000 }));
 
         async function onCall(m) {
@@ -492,6 +687,16 @@ final class RigSelfTestImports {
               return answer(m.id, page === 0 ? { items: [item('a')], next: '1' } : { items: [item('a')] });
             }
             if (mode === 'empty') return answer(m.id, { items: [], next: '1' });
+            if (mode === 'chatter') {
+              // review S3: progress and nothing else, every 150 ms (under §12's 10 a second)
+              let n = 0;
+              CHATTER = setInterval(() => {
+                n += 1;
+                send({ t: 'progress', state: 'scanning', done: n,
+                  items: [{ key: 'pack', state: 'waiting', done: n }] });
+              }, 150);
+              return answer(m.id, { items: ITEMS });
+            }
             const l = await call('fs.list', { h: a.roots[0] });
             for (const e of l.value.entries) FILES[e.name] = e;
             log('list ' + JSON.stringify({ names: l.value.entries.map((e) => e.name) }));
@@ -623,8 +828,60 @@ final class RigSelfTestImports {
             P.convertBadFormat = code(await cv(fileH, `${out}:x.m4a`, 'mp3'));
             P.abort = code(await call('out.abort', { out }));
             P.writeAfterAbort = code(await w('A.wav'));
+            // review N12: /~f/ from another plugin's origin and the main page's, a path where the handle goes
+            P.fetchOtherPlugin = await st('rig-plugin://org.selftest.other/~f/' + fileH);
+            P.fetchMainApp = await st('rig://app/~f/' + fileH);
+            P.fetchPathForHandle = await st('/~f/sub/d.wav');
+            P.fetchEncodedPath = await st('/~f/%2Fetc%2Fhosts');
+            // and navigations to /~f/<h> of a file nothing else fetches (sub/d.wav): an iframe (CSP frame-src 'none'
+            // blocks it before any request) and the top frame (the navigation delegate refuses it); this page stays
+            const sl = await call('fs.list', { h: subH });
+            const navH = sl.value.entries.find((e) => e.name === 'd.wav').h;
+            P.navH = navH;
+            const f = document.createElement('iframe');
+            f.src = '/~f/' + navH;
+            document.body.appendChild(f);
+            await new Promise((r) => setTimeout(r, 150));
+            try { location.href = '/~f/' + navH; } catch (e) { /* refused here is fine too */ }
+            await new Promise((r) => setTimeout(r, 150));
+            P.navigated = 'ok';
             log('probe ' + JSON.stringify(P));
             return 'probed';
+          },
+          // review S2: an item aborted while its conversion runs; a conversion past the quota
+          async killconv(out) {
+            await call('out.begin', { out, kind: 'pads', slug: 'selftest-killconv' });
+            const c = call('convert', { src: FILES['long.wav'].h, dst: `${out}:k.m4a`, format: 'aac' });
+            await new Promise((r) => setTimeout(r, 150));
+            const t = Date.now();
+            await call('out.abort', { out });
+            const r = await c;
+            log('killconv ' + JSON.stringify({ code: code(r), ms: Date.now() - t }));
+            return 'ok';
+          },
+          async huge(out) {
+            await call('out.begin', { out, kind: 'pads', slug: 'selftest-huge' });
+            const r = await call('convert', { src: FILES['long.wav'].h, dst: `${out}:h.wav`, format: 'wav' });
+            log('huge ' + code(r));
+            return code(r);
+          },
+          // review N5: 1 MiB chunks every 200 ms for 2.4 s (5 a second: under the channel's 8 MiB/s of characters)
+          async writes(out) {
+            await call('out.begin', { out, kind: 'pads', slug: 'selftest-writes' });
+            const chunk = b64(new Uint8Array(1 << 20).map((_, i) => (i * 31) & 255).buffer);
+            const t0 = Date.now();
+            const st = {};
+            let i = 0;
+            while (Date.now() - t0 < 2400) {
+              const due = t0 + i * 200;
+              if (Date.now() < due) await new Promise((r) => setTimeout(r, due - Date.now()));
+              const r = await call('out.write', { out, path: 'w.wav', b64: chunk });
+              st[code(r)] = (st[code(r)] || 0) + 1;
+              i += 1;
+            }
+            await call('out.abort', { out });
+            log('writes ' + JSON.stringify(st));
+            return 'ok';
           },
           async flood() {
             const o = await call('fs.open', { h: FILES['big.wav'].h });

@@ -60,10 +60,18 @@ final class RigImportConvertJob {
     let format: String
     let rate: Int
     let done: (Result<Any, RigPluginCallError>) -> Void
+    /// The child (main thread): set once it is spawned, 0 once it is reaped. Every kill is made on main while it is
+    /// set, and the reap happens on main too, so a kill never reaches a reused pid (review N8).
     var pid: pid_t = 0
     var cancelled = false
     var timedOut = false
+    /// Killed past its reservation (the size watch, or the child's own RLIMIT_FSIZE: SIGXFSZ).
+    var overSize = false
     var timer: DispatchWorkItem?
+    var watch: DispatchSourceTimer?
+    /// The staging key's size before this job (restored when it fails), and the bytes reserved for it.
+    var prevSize: Int64?
+    var reserved: Int64 = 0
     init(n: Int, item: RigOutItem, out: String, dst: String, srcEntry: RigHandleTable.Entry?, srcStaged: String?,
          format: String, rate: Int, done: @escaping (Result<Any, RigPluginCallError>) -> Void) {
         self.n = n
@@ -187,12 +195,17 @@ final class RigPluginImports: NSObject, RigShellFeature {
         super.init()
         attach(plugins)
         cleanLeftovers()
+        NotificationCenter.default.addObserver(self, selector: #selector(appWillTerminate(_:)),
+                                               name: NSApplication.willTerminateNotification, object: nil)
         let t = Timer(timeInterval: idleCheckEvery, repeats: true) { [weak self] _ in self?.idleCheck() }
         RunLoop.main.add(t, forMode: .common)
         idleTimer = t
     }
 
-    deinit { idleTimer?.invalidate() }
+    deinit {
+        idleTimer?.invalidate()
+        NotificationCenter.default.removeObserver(self)
+    }
 
     /// The self-test's numbers (a lower disk floor; the rest are the app's).
     func setLimits(_ l: RigImportLimits) {
@@ -246,6 +259,9 @@ final class RigPluginImports: NSObject, RigShellFeature {
     /// run or a commit that starts meanwhile is never touched.
     private func cleanLeftovers() {
         guard let root = plugins?.store.root else { return }
+        let killed = RigImportFS.killLeftoverChildren(root.appendingPathComponent(".import-children.json"),
+                                                      tools: ["/usr/bin/afconvert", "/bin/bash"])
+        if killed > 0 { NSLog("rig plugins: killed %d conversions a crash left running", killed) }
         var gone: [(Int32, String)] = []
         for id in (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [] where !id.hasPrefix(".") {
             let fd = Darwin.open(root.appendingPathComponent(id).path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
@@ -286,9 +302,9 @@ final class RigPluginImports: NSObject, RigShellFeature {
         endRun(p.id, why: "a new run")
         let run = RigImportRun(plugin: p.id, session: r.runSession, manifest: p.manifest, limits: limits, now: now)
         let reads = (p.manifest.permissions["read"] as? [[String: Any]]) ?? []
-        for g in grants(p.id) {
-            guard let i = g["index"] as? Int, i >= 0, i < reads.count, let pick = reads[i]["pick"] as? String,
-                  g["pick"] as? String == pick, let bm = g["bookmark"] as? Data else { continue }
+        for g in validGrants(p.id, reads) {
+            guard let i = g["index"] as? Int, let pick = reads[i]["pick"] as? String,
+                  let bm = g["bookmark"] as? Data else { continue }
             var stale = false
             guard let url = try? URL(resolvingBookmarkData: bm, options: [.withSecurityScope, .withoutUI],
                                      relativeTo: nil, bookmarkDataIsStale: &stale) else {
@@ -313,6 +329,9 @@ final class RigPluginImports: NSObject, RigShellFeature {
             if run.welcomeRead.count >= 16 { break } // api.md §8.1.1: grants.read ≤ 16 handles
         }
         runs[p.id] = run
+        // the free space now (statfs, on main: one call), so the floor holds from the first write (review N6); io
+        // keeps it current
+        run.free = Self.freeBytes(near: pl.store.root)
         // the staging folder, on io
         let base = pl.store.root
         run.io.async { [token = run.token, id = p.id] in
@@ -325,11 +344,24 @@ final class RigPluginImports: NSObject, RigShellFeature {
             guard run.baseFd >= 0 else { return }
             run.stagingFd = RigImportFS.mkdirs(run.baseFd, [".import-staging", token])
             let free = run.stagingFd >= 0 ? RigImportFS.freeBytes(run.stagingFd) : nil
-            DispatchQueue.main.async { run.free = free }
+            DispatchQueue.main.async { if let free { run.free = free } }
         }
         var out: [String: Any] = ["read": run.welcomeRead]
         for k in ["write", "convert", "quotaGB"] { if let v = p.manifest.permissions[k] { out[k] = v } }
         return out
+    }
+
+    /// Free bytes on the volume of `url` (or of the nearest folder above it that exists), or nil.
+    static func freeBytes(near url: URL) -> Int64? {
+        var u = url
+        for _ in 0..<64 {
+            var s = statfs()
+            if statfs(u.path, &s) == 0 { return Int64(s.f_bavail) * Int64(s.f_bsize) }
+            let up = u.deletingLastPathComponent()
+            if up.path == u.path { break }
+            u = up
+        }
+        return nil
     }
 
     /// The run ends with its runner's session: conversions killed, waiting streams dropped, every host wait answered,
@@ -381,7 +413,7 @@ final class RigPluginImports: NSObject, RigShellFeature {
 
     private func touch(_ run: RigImportRun) { run.lastActive = now }
 
-    private func idleCheck() {
+    func idleCheck() {
         guard let pl = plugins else { return }
         for (id, run) in runs where !run.ended && run.converts.isEmpty {
             guard let r = pl.runner(id), r.state == .running, now - run.lastActive >= pl.limits.idleDrop else {
@@ -428,15 +460,16 @@ final class RigPluginImports: NSObject, RigShellFeature {
         }
     }
 
-    /// A handle argument: `invalid` when it isn't shaped like a handle (a path, a URL), `scope` when this run never
-    /// gave it.
+    /// A handle argument: `invalid` when it isn't a string; `scope` when it is one this run never gave, a path or a
+    /// URL where a handle goes included (api.md §11.1: "a handle or path outside what was granted"; review N11a: the
+    /// same code as a staging path outside the item).
     private func handle(_ run: RigImportRun, _ a: [String: Any], _ m: String)
         -> Result<(String, RigHandleTable.Entry), RigPluginCallError> {
-        guard let h = a["h"] as? String, !(a["h"] is NSNumber), RigHandleTable.validId(h) else {
+        guard let h = a["h"] as? String, !(a["h"] is NSNumber) else {
             bump("refused.invalidHandle")
             return .failure(.init(code: "invalid", message: "\(m) {h}: h is a handle from welcome or fs.list"))
         }
-        guard let e = run.handles.get(h) else {
+        guard RigHandleTable.validId(h), let e = run.handles.get(h) else {
             bump("refused.scope")
             return .failure(.init(code: "scope", message: "\(m): not a handle of this run"))
         }
@@ -637,7 +670,8 @@ final class RigPluginImports: NSObject, RigShellFeature {
         if b64.utf8.count / 4 * 3 > chunk + 2 {
             return done(Self.err("too-large", "out.write: more than limits.chunk (\(chunk)) bytes"))
         }
-        guard let data = RigStagingRules.decode(b64, max: chunk) else {
+        // the decode runs on io (review N5: off the main thread); its size is known from the length and the padding
+        guard let count = RigStagingRules.decodedCount(b64), count <= chunk else {
             return done(Self.err("invalid", "out.write b64: base64 of at most \(chunk) bytes"))
         }
         if let ap = a["append"], !RigPluginSession.isBool(ap) {
@@ -651,13 +685,17 @@ final class RigPluginImports: NSObject, RigShellFeature {
             return done(Self.err("busy", "out.write: \(limits.writesPending) writes are already waiting"))
         }
         let key = "\(ar.id)/\(it.slug)/\(path)"
-        let size = (append ? (run.budget.staged[key] ?? 0) : 0) + Int64(data.count)
+        let prev = run.budget.staged[key]
+        let size = (append ? (prev ?? 0) : 0) + Int64(count)
         if let why = run.budget.check(key, size: size, free: run.free) {
             abortRun(run, why)
             return done(Self.err("too-large", "out.write: \(why); the run aborts"))
         }
         run.budget.set(key, size: size)
         onIO(run, { () -> (Result<Int64, RigImportError>, Int64?) in
+            guard let data = RigStagingRules.decode(b64, max: chunk) else {
+                return (.failure(RigImportError("invalid", "b64: base64 of at most \(chunk) bytes")), nil)
+            }
             guard it.fd >= 0 else { return (.failure(RigImportError("stopped", "the item is gone")), nil) }
             let r = RigImportFS.write(it.fd, path, data, append: append)
             return (r, RigImportFS.freeBytes(it.fd))
@@ -665,10 +703,15 @@ final class RigPluginImports: NSObject, RigShellFeature {
             let (res, free) = got
             run.free = free ?? run.free
             switch res {
-            case .failure(let x): done(Self.err(x.code, "out.write: \(x.message)"))
+            case .failure(let x):
+                // nothing was written: the file is as it was
+                if run.aborted == nil, ar.item === it {
+                    if let prev { run.budget.set(key, size: prev) } else { run.budget.remove(prefix: key) }
+                }
+                done(Self.err(x.code, "out.write: \(x.message)"))
             case .success(let n):
                 if run.aborted == nil, ar.item === it { run.budget.set(key, size: n) }
-                self?.bump("bytesWritten", data.count)
+                self?.bump("bytesWritten", count)
                 done(.success(NSNull()))
             }
         })
@@ -676,10 +719,10 @@ final class RigPluginImports: NSObject, RigShellFeature {
 
     private func outMkdir(_ run: RigImportRun, _ a: [String: Any],
                           _ done: @escaping (Result<Any, RigPluginCallError>) -> Void) {
-        let it: RigOutItem, path: String
+        let ar: RigOutArea, it: RigOutItem, path: String
         switch openItem(run, a, "out.mkdir") {
         case .failure(let x): return done(.failure(x))
-        case .success(let v): it = v.1
+        case .success(let v): ar = v.0; it = v.1
         }
         switch stagePath(a, "out.mkdir") {
         case .failure(let x): return done(.failure(x))
@@ -687,6 +730,10 @@ final class RigPluginImports: NSObject, RigShellFeature {
         }
         guard it.cases.claim(path, dir: true) else {
             return done(Self.err("invalid", "out.mkdir: \(path) clashes with another path"))
+        }
+        if let why = run.budget.claimFolders("\(ar.id)/\(it.slug)", path) {
+            abortRun(run, why)
+            return done(Self.err("too-large", "out.mkdir: \(why); the run aborts"))
         }
         onIO(run, { () -> Bool in
             guard it.fd >= 0 else { return false }
@@ -704,6 +751,7 @@ final class RigPluginImports: NSObject, RigShellFeature {
         case .success(let v): ar = v.0; it = v.1
         }
         ar.item = nil
+        cancelConverts(run, of: it)
         run.budget.remove(prefix: "\(ar.id)/\(it.slug)")
         onIO(run, { () -> Void in
             if it.fd >= 0 { Darwin.close(it.fd); it.fd = -1 }
@@ -721,6 +769,7 @@ final class RigPluginImports: NSObject, RigShellFeature {
         case .success(let v): ar = v.0; it = v.1
         }
         ar.item = nil // no more writes; the next out.begin may start (it runs after this on io)
+        cancelConverts(run, of: it)
         let manifest = a["manifest"]
         let lim = limits
         let agent = "Worship Rig plugin \(run.plugin)"
@@ -734,6 +783,8 @@ final class RigPluginImports: NSObject, RigShellFeature {
             case .failure(let x):
                 run.budget.remove(prefix: prefix)
                 self.bump("commit.refused")
+                // over the floor on the destination, or the item's file cap: the run aborts (api.md §9.3)
+                if x.code == "too-large" { self.abortRun(run, x.message) }
                 NSLog("rig plugin %@: out.commit %@ refused: %@ %@", plugin, it.slug, x.code, x.message)
                 done(Self.err(x.code, "out.commit: \(x.message)"))
             case .success(let bytes):
@@ -744,6 +795,8 @@ final class RigPluginImports: NSObject, RigShellFeature {
                                           "at": Date().timeIntervalSince1970]
                 run.installed.append(rec)
                 self.ledger(plugin, rec)
+                // the truth (review N11d): this commit did not rescan; Rig rescans My Samples once when the
+                // importer.import call ends (finishImport), not once per item
                 done(.success(["installed": it.slug, "rescanned": false] as [String: Any]))
             }
         })
@@ -776,6 +829,11 @@ final class RigPluginImports: NSObject, RigShellFeature {
         case .failure(let r): return .failure(quarantineItem(RigImportError(r.code, r.reason)))
         case .success(let p): plan = p
         }
+        // every audio file opens as its type (AudioToolbox, through its fd: review N10)
+        if it.kind != "patches", let bad = plan.files.first(where: { !RigAudioProbe.opens(it.fd, $0) }) {
+            let why = "\(bad) does not open as .\(RigCommitRules.ext(bad)) audio"
+            return .failure(quarantineItem(RigImportError("invalid", why)))
+        }
         // the destination root (the user's own folder, a link to another disk included: it is theirs)
         let dest = destination(it.kind)
         try? FileManager.default.createDirectory(at: dest, withIntermediateDirectories: true)
@@ -798,6 +856,15 @@ final class RigPluginImports: NSObject, RigShellFeature {
         if taken {
             let why = "exists: \(it.slug) is already in \(dest.lastPathComponent)"
             return .failure(quarantineItem(RigImportError("failed", why)))
+        }
+        // the floor on the destination's volume when the install copies there (review N6)
+        var si = stat(), sd = stat()
+        let same = fstat(it.fd, &si) == 0 && fstat(dfd, &sd) == 0 && si.st_dev == sd.st_dev
+        let sizes = Dictionary(entries.map { ($0.path, $0.bytes) }, uniquingKeysWith: { a, _ in a })
+        let need = plan.files.reduce(Int64(plan.manifest?.count ?? 0)) { $0 + (sizes[$1] ?? 0) }
+        if let why = RigRunBudget.destinationRoom(sameVolume: same, free: RigImportFS.freeBytes(dfd), need: need,
+                                                  floor: limits.freeDiskFloor) {
+            return .failure(quarantineItem(RigImportError("too-large", why)))
         }
         let temp = commitPrefix + RigHandleTable.random()
         let staged = RigImportFS.stage(it.fd, files: plan.files, manifest: plan.manifest, dest: dfd, temp: temp,
@@ -1002,14 +1069,23 @@ final class RigPluginImports: NSObject, RigShellFeature {
         guard it.cases.claim(dst.path, dir: false) else {
             return done(Self.err("invalid", "convert dst: \(dst.path) clashes with another path"))
         }
+        guard run.converts.count < limits.convertsRunning || run.convertWait.count < limits.convertsWaiting else {
+            let n = "\(limits.convertsRunning) running and \(limits.convertsWaiting) waiting"
+            return done(Self.err("busy", "convert: \(n)"))
+        }
+        // the output counts toward the files cap now, before it runs (review S2); its bytes are reserved when the
+        // source's length is known (startConvert)
         let key = "\(ar.id)/\(it.slug)/\(dst.path)"
-        if let why = run.budget.check(key, size: 0, free: run.free) {
+        let prev = run.budget.staged[key]
+        if let why = run.budget.check(key, size: prev ?? 0, free: run.free) {
             abortRun(run, why)
             return done(Self.err("too-large", "convert: \(why); the run aborts"))
         }
+        run.budget.set(key, size: prev ?? 0)
         run.convertSeq += 1
         let job = RigImportConvertJob(n: run.convertSeq, item: it, out: ar.id, dst: dst.path, srcEntry: srcEntry,
                                 srcStaged: srcStaged, format: format, rate: rate, done: done)
+        job.prevSize = prev
         if run.converts.count < limits.convertsRunning {
             startConvert(run, job)
         } else if run.convertWait.count < limits.convertsWaiting {
@@ -1019,70 +1095,159 @@ final class RigPluginImports: NSObject, RigShellFeature {
         }
     }
 
+    /// io: open the source and read its length (RigAudioProbe) → main: reserve the output's most bytes in the budget
+    /// (refused past the quota or the floor: too-large, before anything runs) → io: spawn afconvert with that as its
+    /// RLIMIT_FSIZE → main: the timeout, the size watch and the reap (review S2, N8).
     private func startConvert(_ run: RigImportRun, _ job: RigImportConvertJob) {
         run.converts[job.n] = job
         bump("convert.started")
         let roots = run.roots
-        let ext = job.format == "aac" ? "m4a" : "wav"
-        let args = job.format == "aac" ? ["-f", "m4af", "-d", "aac@\(job.rate)", "-b", "192000"]
-            : ["-f", "WAVE", "-d", "LEI16@\(job.rate)"]
         run.io.async { [weak self] in
             var src: Int32 = -1
+            var name = ""
             if let e = job.srcEntry {
                 src = RigImportFS.open(roots[e.root], e.path, dir: false)
+                name = e.path.last ?? e.name
             } else if let p = job.srcStaged, job.item.fd >= 0 {
                 src = RigImportFS.openChain(job.item.fd, p.split(separator: "/").map(String.init), dir: false)
+                name = p
             }
-            var pid: pid_t = 0
-            var tmpPath = ""
-            if src >= 0, run.stagingFd >= 0, !job.cancelled {
-                let t = RigImportFS.mkdirs(run.stagingFd, [".tmp"])
-                if t >= 0, let dir = RigImportFS.path(t) {
-                    tmpPath = dir + "/c\(job.n).\(ext)"
-                    _ = unlinkat(t, "c\(job.n).\(ext)", 0)
-                    pid = Self.spawn("/usr/bin/afconvert", args + ["/dev/fd/3", tmpPath], fd3: src)
-                }
-                if t >= 0 { Darwin.close(t) }
-            }
-            if src >= 0 { Darwin.close(src) }
+            let info = src >= 0 ? RigImportFS.size(src).flatMap {
+                RigAudioProbe.info(fd: src, size: $0, ext: RigCommitRules.ext(name))
+            } : nil
             DispatchQueue.main.async {
-                guard let self else { return }
-                if pid <= 0 {
-                    let why = src < 0 ? "the source can no longer be read" : "afconvert did not start"
-                    return self.convertDone(run, job, status: -1, tmp: tmpPath, why: why)
-                }
-                job.pid = pid
-                if job.cancelled || run.ended { Darwin.kill(pid, SIGKILL) }
-                let t = DispatchWorkItem { // job.timer is nil'd in convertDone: no cycle left
-                    guard job.pid > 0 else { return }
-                    job.timedOut = true
-                    Darwin.kill(job.pid, SIGKILL)
-                }
-                job.timer = t
-                DispatchQueue.main.asyncAfter(deadline: .now() + self.limits.convertTimeout, execute: t)
-                DispatchQueue.global(qos: .utility).async {
-                    var st: Int32 = 0
-                    while waitpid(pid, &st, 0) < 0 && errno == EINTR {}
-                    DispatchQueue.main.async { self.convertDone(run, job, status: st, tmp: tmpPath, why: nil) }
-                }
+                guard let self else { if src >= 0 { run.io.async { Darwin.close(src) } }; return }
+                self.reserveAndSpawn(run, job, src: src, info: info)
             }
         }
     }
 
-    /// The child's exit status (waitpid's), or -1 when it never started.
+    private func reserveAndSpawn(_ run: RigImportRun, _ job: RigImportConvertJob, src: Int32,
+                                 info: RigAudioProbe.Info?) {
+        let closeSrc = { if src >= 0 { run.io.async { Darwin.close(src) } } }
+        guard src >= 0, let info else {
+            closeSrc()
+            let why = src < 0 ? "the source can no longer be read" : "the source is not audio this Mac can read"
+            return convertDone(run, job, status: -1, tmp: "", why: why)
+        }
+        if run.ended || job.cancelled || run.aborted != nil {
+            closeSrc()
+            return convertDone(run, job, status: -1, tmp: "", why: "cancelled before it started")
+        }
+        let cap = RigAudioProbe.outputCap(format: job.format, seconds: info.seconds, channels: info.channels,
+                                          rate: job.rate)
+        let key = "\(job.out)/\(job.item.slug)/\(job.dst)"
+        if let why = run.budget.check(key, size: cap, free: run.free) {
+            closeSrc()
+            bump("convert.refusedSize")
+            job.overSize = true
+            abortRun(run, why)
+            return convertDone(run, job, status: -1, tmp: "", why: "its output (up to \(cap) bytes): \(why)")
+        }
+        run.budget.set(key, size: cap)
+        job.reserved = cap
+        let ext = job.format == "aac" ? "m4a" : "wav"
+        let args = job.format == "aac" ? ["-f", "m4af", "-d", "aac@\(job.rate)", "-b", "192000"]
+            : ["-f", "WAVE", "-d", "LEI16@\(job.rate)"]
+        let cpu = Int(limits.convertTimeout * 2)
+        run.io.async { [weak self] in
+            var pid: pid_t = 0
+            var tmpPath = ""
+            if run.stagingFd >= 0, !job.cancelled {
+                let t = RigImportFS.mkdirs(run.stagingFd, [".tmp"])
+                if t >= 0, let dir = RigImportFS.path(t) {
+                    tmpPath = dir + "/c\(job.n).\(ext)"
+                    _ = unlinkat(t, "c\(job.n).\(ext)", 0)
+                    pid = RigImportFS.spawnLimited("/usr/bin/afconvert", args + ["/dev/fd/3", tmpPath], fd3: src,
+                                                   maxFileBytes: cap, cpuSeconds: cpu)
+                }
+                if t >= 0 { Darwin.close(t) }
+            }
+            Darwin.close(src)
+            let started = pid > 0 ? RigImportFS.startTime(pid) : nil
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard pid > 0 else {
+                    return self.convertDone(run, job, status: -1, tmp: tmpPath, why: "afconvert did not start")
+                }
+                self.childStarted(run, job, pid: pid, started: started, tmp: tmpPath, cap: cap)
+            }
+        }
+    }
+
+    private func childStarted(_ run: RigImportRun, _ job: RigImportConvertJob, pid: pid_t, started: (Int64, Int64)?,
+                              tmp: String, cap: Int64) {
+        job.pid = pid
+        if let started { children[pid] = started }
+        saveChildren()
+        if job.cancelled || run.ended { killChild(job) }
+        let t = DispatchWorkItem { [weak self] in // job.timer is nil'd in convertDone: no cycle left
+            guard job.pid > 0 else { return }
+            job.timedOut = true
+            self?.killChild(job)
+        }
+        job.timer = t
+        DispatchQueue.main.asyncAfter(deadline: .now() + limits.convertTimeout, execute: t)
+        // the size watch: the temp file past the reservation is killed (the child's RLIMIT_FSIZE stops it too)
+        let w = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+        w.schedule(deadline: .now() + .milliseconds(100), repeating: .milliseconds(100))
+        w.setEventHandler { [weak self] in
+            var st = stat()
+            guard lstat(tmp, &st) == 0, Int64(st.st_size) > cap else { return }
+            DispatchQueue.main.async {
+                guard let self, job.pid == pid else { return }
+                job.overSize = true
+                self.bump("convert.killedSize")
+                self.killChild(job)
+            }
+        }
+        job.watch = w
+        w.resume()
+        // wait without reaping (WNOWAIT): the pid stays ours until main reaps it, after the last kill could be made
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            var si = siginfo_t()
+            while waitid(P_PID, id_t(pid), &si, WEXITED | WNOWAIT) < 0 && errno == EINTR {}
+            DispatchQueue.main.async {
+                var st: Int32 = 0
+                job.pid = 0
+                while waitpid(pid, &st, 0) < 0 && errno == EINTR {}
+                guard let self else { return }
+                self.children[pid] = nil
+                self.saveChildren()
+                self.convertDone(run, job, status: st, tmp: tmp, why: nil)
+            }
+        }
+    }
+
+    /// The child's exit status (waitpid's), or -1 when it never started (`why`).
     private func convertDone(_ run: RigImportRun, _ job: RigImportConvertJob, status: Int32, tmp: String,
                              why: String?) {
         job.timer?.cancel()
         job.timer = nil
+        job.watch?.cancel()
+        job.watch = nil
         job.pid = 0
         run.converts[job.n] = nil
         if !run.ended, !run.convertWait.isEmpty, run.converts.count < limits.convertsRunning {
             startConvert(run, run.convertWait.removeFirst())
         }
+        let key = "\(job.out)/\(job.item.slug)/\(job.dst)"
         let discard = {
             if !tmp.isEmpty { run.io.async { _ = unlink(tmp) } }
+            // nothing went into the item: the staged path is as it was (its reservation is given back)
+            if run.aborted == nil, let ar = run.areas[job.out], ar.item === job.item {
+                if let p = job.prevSize { run.budget.set(key, size: p) } else { run.budget.remove(prefix: key) }
+            }
         }
+        // SIGXFSZ: the child wrote past its RLIMIT_FSIZE (the reservation)
+        let xfsz = (status & 0x7F) == SIGXFSZ
         if run.ended { discard(); return job.done(Self.err("stopped", "convert: the run ended")) }
+        if job.overSize || xfsz {
+            discard()
+            if xfsz { bump("convert.killedSize") }
+            let why = "convert: the output passed what its source's length allows (\(job.reserved) bytes)"
+            return job.done(Self.err("too-large", why))
+        }
         if job.cancelled { discard(); return job.done(Self.err("cancelled", "convert: cancelled")) }
         if job.timedOut {
             discard()
@@ -1122,21 +1287,31 @@ final class RigPluginImports: NSObject, RigShellFeature {
             return RigImportFS.size(f)
         }, { [weak self] bytes in
             guard let self else { return }
-            guard let bytes else { return job.done(Self.err("failed", "convert: the output could not be staged")) }
-            let key = "\(job.out)/\(it.slug)/\(dst)"
-            if let why = run.budget.check(key, size: bytes, free: run.free) {
-                self.abortRun(run, why)
-                return job.done(Self.err("too-large", "convert: \(why); the run aborts"))
+            guard let bytes else {
+                if run.aborted == nil, ar.item === it { run.budget.remove(prefix: key) }
+                return job.done(Self.err("failed", "convert: the output could not be staged"))
             }
-            run.budget.set(key, size: bytes)
+            if run.aborted == nil, ar.item === it { run.budget.set(key, size: min(bytes, job.reserved)) }
+            if bytes > job.reserved {
+                // the size watch and RLIMIT_FSIZE make this unreachable; kept as the last word
+                self.abortRun(run, "a conversion passed its reservation")
+                return job.done(Self.err("too-large", "convert: over its reservation; the run aborts"))
+            }
             self.bump("convert.done")
             job.done(.success(["bytes": bytes]))
         })
     }
 
+    /// SIGKILL to the child's process group (bash, then afconvert, in it), on main, only while it is unreaped.
+    private func killChild(_ j: RigImportConvertJob) {
+        guard j.pid > 0 else { return }
+        Darwin.kill(-j.pid, SIGKILL)
+        Darwin.kill(j.pid, SIGKILL)
+    }
+
     private func kill(_ j: RigImportConvertJob) {
         j.cancelled = true
-        if j.pid > 0 { Darwin.kill(j.pid, SIGKILL) }
+        killChild(j)
     }
 
     private func cancelConverts(_ run: RigImportRun) {
@@ -1146,43 +1321,45 @@ final class RigPluginImports: NSObject, RigShellFeature {
         for j in w { j.done(Self.err("cancelled", "convert: cancelled")) }
     }
 
-    /// posix_spawn `path` with `args`, `fd3` as its fd 3, stdin/stdout/stderr /dev/null, nothing else inherited
-    /// (POSIX_SPAWN_CLOEXEC_DEFAULT), a minimal environment. The child's pid, or 0.
-    static func spawn(_ path: String, _ args: [String], fd3: Int32) -> pid_t {
-        var src = fd3
-        var extra: Int32 = -1
-        if src == 3 { // dup2(3, 3) would keep FD_CLOEXEC
-            extra = fcntl(src, F_DUPFD_CLOEXEC, 10)
-            guard extra >= 0 else { return 0 }
-            src = extra
+    /// An item committed or aborted (or its area closed): its conversions are killed, its waiting ones answered
+    /// `cancelled` (review S2: they kept writing for up to the timeout).
+    private func cancelConverts(_ run: RigImportRun, of item: RigOutItem) {
+        for j in run.converts.values where j.item === item { kill(j) }
+        let w = run.convertWait.filter { $0.item === item }
+        run.convertWait.removeAll { $0.item === item }
+        for j in w { j.done(Self.err("cancelled", "convert: its item was committed or aborted")) }
+    }
+
+    // MARK: conversion children (review N8)
+
+    /// pid → its start time, of every afconvert child alive; kept in <plugins>/.import-children.json so that a launch
+    /// after a crash kills those still running (they lead a process group; each also stops by its own CPU limit).
+    private var children: [pid_t: (Int64, Int64)] = [:]
+    private let childrenQ = DispatchQueue(label: "rig.plugin.import.children", qos: .utility)
+
+    private var childrenFile: URL? { plugins?.store.root.appendingPathComponent(".import-children.json") }
+
+    private func saveChildren() {
+        guard let url = childrenFile else { return }
+        let list: [[String: Int64]] = children.map { pid, t in ["pid": Int64(pid), "sec": t.0, "usec": t.1] }
+        childrenQ.async {
+            if list.isEmpty { try? FileManager.default.removeItem(at: url); return }
+            if let d = try? JSONSerialization.data(withJSONObject: list) { try? d.write(to: url, options: [.atomic]) }
         }
-        defer { if extra >= 0 { Darwin.close(extra) } }
-        var fa: posix_spawn_file_actions_t?
-        posix_spawn_file_actions_init(&fa)
-        defer { posix_spawn_file_actions_destroy(&fa) }
-        posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0)
-        posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0)
-        posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0)
-        posix_spawn_file_actions_adddup2(&fa, src, 3)
-        var attr: posix_spawnattr_t?
-        posix_spawnattr_init(&attr)
-        defer { posix_spawnattr_destroy(&attr) }
-        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT))
-        let argv: [UnsafeMutablePointer<CChar>?] = ([path] + args).map { strdup($0) } + [nil]
-        let envp: [UnsafeMutablePointer<CChar>?] = [strdup("PATH=/usr/bin:/bin"), nil]
-        defer {
-            for p in argv { free(p) }
-            for p in envp { free(p) }
-        }
-        var pid: pid_t = 0
-        let rc = posix_spawn(&pid, path, &fa, &attr, argv, envp)
-        return rc == 0 ? pid : 0
+    }
+
+    /// The app quits: every child goes with it.
+    @objc private func appWillTerminate(_ note: Notification) {
+        for run in runs.values { for j in run.converts.values { kill(j) } }
     }
 
     // MARK: /~f/ streams
 
+    /// A /~f/ request: only while the plugin runs (not while it stops: a revoke's stop grace serves nothing: review
+    /// N2).
     private func handleFile(_ r: RigPluginRunner, _ h: String, _ task: any WKURLSchemeTask) -> Bool {
-        guard let run = live(r), RigHandleTable.validId(h), let e = run.handles.get(h), e.kind == .file else {
+        guard r.state == .running, let run = live(r), RigHandleTable.validId(h), let e = run.handles.get(h),
+              e.kind == .file else {
             bump("stream.404")
             return false
         }
@@ -1211,9 +1388,11 @@ final class RigPluginImports: NSObject, RigShellFeature {
         if gate.stop(k) { streams[k] = nil } // was waiting: never read, never answered
     }
 
-    /// The task may still be answered: its run is live, its view is there, WebKit hasn't stopped it.
+    /// The task may still be answered: its run is live and running (a stream stops when stopping starts: review N2),
+    /// its view is there, WebKit hasn't stopped it.
     private func going(_ s: RigFileStream) -> Bool {
-        guard !s.run.ended, gate.going(s.key), let r = s.runner, r.view != nil, r.runSession == s.run.session else {
+        guard !s.run.ended, gate.going(s.key), let r = s.runner, r.state == .running, r.view != nil,
+              r.runSession == s.run.session else {
             return false
         }
         return true
@@ -1347,13 +1526,19 @@ final class RigPluginImports: NSObject, RigShellFeature {
         r.deliver(msg)
     }
 
+    /// importer.progress (validated by the session: known fields only). Only `name`, `state`, `done` and `total` of
+    /// an item the scan listed are kept, so what is held is bounded by the scan's 2000 keys (review S3). Progress
+    /// never counts as activity for the idle drop: a plugin that only reports progress is idle (calls, answers and
+    /// running conversions are what keep a run alive).
     private func progress(_ r: RigPluginRunner, _ p: [String: Any]) {
         guard let run = live(r) else { return }
-        touch(run)
+        bump("progress")
         for x in (p["items"] as? [[String: Any]]) ?? [] {
             guard let k = x["key"] as? String, run.scan?.has(k) == true else { continue }
             var cur = run.progress[k] ?? ["key": k]
-            for (f, v) in x where f != "key" { cur[f] = v }
+            for f in ["name", "state", "done", "total"] {
+                if let v = x[f] { cur[f] = v }
+            }
             run.progress[k] = cur
         }
         plugins?.onEvent?(r.id, "importProgress", ["state": p["state"] ?? "", "items": run.progress.count])
@@ -1366,7 +1551,8 @@ final class RigPluginImports: NSObject, RigShellFeature {
         guard case .success(let p) = pl.store.load(id, rigVersion: pl.rigVersion), p.manifest.kind == .importer else {
             return then(nil, "not an installed importer")
         }
-        if grants(id).isEmpty, !((p.manifest.permissions["read"] as? [Any]) ?? []).isEmpty {
+        let reads = (p.manifest.permissions["read"] as? [[String: Any]]) ?? []
+        if validGrants(id, reads).isEmpty, !reads.isEmpty {
             return then(nil, "nothing picked: choose what it reads first")
         }
         startWaiters[id, default: []].append(then)
@@ -1492,6 +1678,7 @@ final class RigPluginImports: NSObject, RigShellFeature {
 
     private func closeArea(_ run: RigImportRun, _ ar: RigOutArea) {
         ar.open = false
+        if let it = ar.item { cancelConverts(run, of: it) }
         ar.item = nil
         run.areas[ar.id] = nil
         run.budget.remove(prefix: ar.id)
@@ -1535,21 +1722,38 @@ final class RigPluginImports: NSObject, RigShellFeature {
 
     func grants(_ id: String) -> [[String: Any]] { plugins?.store.grants(id) ?? [] }
 
+    /// The stored grants that still match the manifest's `read` entry at their index; any other is dropped from the
+    /// store for good (an upgrade changed or moved what it was for: the user picks again; RigGrantRules).
+    func validGrants(_ id: String, _ reads: [[String: Any]]) -> [[String: Any]] {
+        let all = grants(id)
+        let ok = RigGrantRules.valid(all, reads)
+        if ok.count != all.count {
+            NSLog("rig plugin %@: %d grant(s) no longer match the manifest's read list: dropped", id,
+                  all.count - ok.count)
+            plugins?.store.setGrants(id, ok)
+        }
+        return ok
+    }
+
     /// Keep `url` as the pick for `read[index]` (the open panel's answer, or the self-test's own folder).
     @discardableResult
     func grant(_ id: String, index: Int, url: URL) -> String? {
         guard let pl = plugins, case .success(let p) = pl.store.load(id, rigVersion: pl.rigVersion),
               p.manifest.kind == .importer else { return "not an installed importer" }
         let reads = (p.manifest.permissions["read"] as? [[String: Any]]) ?? []
-        guard index >= 0, index < reads.count, let pick = reads[index]["pick"] as? String else {
+        guard index >= 0, index < reads.count, reads[index]["pick"] is String else {
             return "no such pick"
         }
         guard let bm = try? url.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
                                              includingResourceValuesForKeys: nil, relativeTo: nil) else {
             return "the pick could not be kept"
         }
-        var list = grants(id).filter { ($0["index"] as? Int) != index }
-        list.append(["index": index, "pick": pick, "bookmark": bm, "name": url.lastPathComponent])
+        var list = validGrants(id, reads).filter { ($0["index"] as? Int) != index }
+        var g = RigGrantRules.recorded(reads[index])
+        g["index"] = index
+        g["bookmark"] = bm
+        g["name"] = url.lastPathComponent
+        list.append(g)
         pl.store.setGrants(id, list)
         return nil
     }
@@ -1573,7 +1777,7 @@ final class RigPluginImports: NSObject, RigShellFeature {
                 return reply(["error": "not installed"], nil)
             }
             let reads = (p.manifest.permissions["read"] as? [[String: Any]]) ?? []
-            let have = grants(id)
+            let have = validGrants(id, reads)
             let rows: [[String: Any]] = reads.enumerated().map { i, r in
                 let g = have.first { ($0["index"] as? Int) == i }
                 return ["index": i, "pick": r["pick"] ?? "", "label": r["label"] ?? "", "types": r["types"] ?? [],

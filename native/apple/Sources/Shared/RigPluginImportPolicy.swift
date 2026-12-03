@@ -63,11 +63,12 @@ struct RigImportLimits {
     /// out.write calls in flight per run (each holds up to one decoded chunk).
     var writesPending = 8
     /// What quarantine keeps per plugin: the newest `quarantineKeep` rejected items, at most `quarantineBytes` of
-    /// content in all (past it only the item's file list and the reason are kept).
+    /// content in all; an older item past either is removed whole, reason.json included (review N11e).
     var quarantineKeep = 8
     var quarantineBytes: Int64 = 256 << 20
-    /// A samples manifest: at most 4 MiB of JSON (server.js USER_MANIFEST_MAX_BYTES), 256 instruments, 2000 files.
-    var manifestMaxBytes = 4 << 20
+    /// A samples manifest: at most 1 MiB of JSON (review N9; server.js USER_MANIFEST_MAX_BYTES allows 4), 256
+    /// instruments, 2000 files.
+    var manifestMaxBytes = 1 << 20
     var manifestInstrumentsMax = 256
     var itemFilesMax = 2000
 }
@@ -511,6 +512,34 @@ struct RigScanTracker {
 // MARK: - staging
 
 /// Staging names and the run's budget (api.md §9.3 out.*, permissions.md `write` / `quotaGB`).
+/// A grant is bound to its manifest `read` entry by index, and holds that entry's `pick`, `label` and `types` as they
+/// were when the user picked (PL4 review N3, the coordinator's ruling; review N1): an upgrade that changes any of them
+/// at that index, a reorder included, voids the grant, and the user picks again.
+enum RigGrantRules {
+    /// What a grant for `read` records of it.
+    static func recorded(_ read: [String: Any]) -> [String: Any] {
+        ["pick": read["pick"] as? String ?? "", "label": read["label"] as? String ?? "",
+         "types": read["types"] as? [String] ?? []]
+    }
+
+    /// The grant was made for exactly this `read` entry.
+    static func matches(_ grant: [String: Any], _ read: [String: Any]) -> Bool {
+        let want = recorded(read)
+        guard let pick = grant["pick"] as? String, let label = grant["label"] as? String,
+              let types = grant["types"] as? [String] else { return false }
+        return pick == want["pick"] as? String && label == want["label"] as? String
+            && types == want["types"] as? [String]
+    }
+
+    /// The grants still valid against the manifest's `read` list (by index), in order.
+    static func valid(_ grants: [[String: Any]], _ reads: [[String: Any]]) -> [[String: Any]] {
+        grants.filter { g in
+            guard let i = g["index"] as? Int, i >= 0, i < reads.count else { return false }
+            return matches(g, reads[i])
+        }
+    }
+}
+
 enum RigStagingRules {
     /// outId: `^[A-Za-z0-9_-]{1,64}$` (the host names it in importer.import).
     static func validOut(_ s: String) -> Bool { RigHandleTable.validId(s) }
@@ -524,8 +553,15 @@ enum RigStagingRules {
         return u.allSatisfy { ok($0) || $0 == 0x2D }
     }
 
-    /// relPath (api.md §4.3): `..`, `/x`, `.x`, `~x`, `a//b`, `C:x` and backslashes are all refused.
-    static func validPath(_ p: String) -> Bool { RigPluginManifest.validRelativePath(p) }
+    /// At most this many components in a staging path (review S1: out.write, out.mkdir and convert's dst; the commit
+    /// walk stops at the same depth).
+    static let maxDepth = 16
+
+    /// relPath (api.md §4.3): `..`, `/x`, `.x`, `~x`, `a//b`, `C:x` and backslashes are all refused; and at most
+    /// `maxDepth` components.
+    static func validPath(_ p: String) -> Bool {
+        RigPluginManifest.validRelativePath(p) && p.utf8.lazy.filter({ $0 == 0x2F }).count < maxDepth
+    }
 
     /// "<out>:<path>" (stagedPath): the out and the path, or nil.
     static func staged(_ s: String) -> (out: String, path: String)? {
@@ -533,6 +569,22 @@ enum RigStagingRules {
         let out = String(s[..<i]), path = String(s[s.index(after: i)...])
         guard validOut(out), validPath(path) else { return nil }
         return (out, path)
+    }
+
+    /// The decoded size of strict base64 from its length and padding alone (O(1): the main thread checks the budget
+    /// with it; `decode` runs on io). nil when the length or the padding can't be base64's.
+    static func decodedCount(_ b64: String) -> Int? {
+        let u = b64.utf8
+        let n = u.count
+        guard n % 4 == 0 else { return nil }
+        if n == 0 { return 0 }
+        var pad = 0
+        var i = u.index(before: u.endIndex)
+        while pad < 2 && u[i] == 0x3D {
+            pad += 1
+            i = u.index(before: i)
+        }
+        return n / 4 * 3 - pad
     }
 
     /// Decoded base64 of out.write: nil when it isn't strict base64 (the schema's pattern: padding only at the end,
@@ -610,12 +662,38 @@ struct RigRunBudget {
 
     /// May `key` (an "<out>/<slug>/<path>" staging key) grow to `size` bytes, with `free` bytes free on the disk?
     /// nil = yes; else the `too-large` reason.
+    /// `free` nil (not known yet) refuses any growth (review N6: the floor was skipped until the first figure came).
     func check(_ key: String, size: Int64, free: Int64?) -> String? {
         if !created.contains(key) && files + 1 > filesMax { return "more than \(filesMax) files in one run" }
         let grow = size - (staged[key] ?? 0)
         if bytes + grow > quotaBytes { return "over this importer's quota of \(quotaBytes / 1_073_741_824) GB" }
-        if let free, grow > 0, free - grow < floor { return "less than \(floor >> 30) GB would be left on the disk" }
+        if grow > 0 {
+            guard let free else { return "the free disk space is not known" }
+            if free - grow < floor { return "less than \(floor >> 30) GB would be left on the disk" }
+        }
         return nil
+    }
+
+    /// out.mkdir counts toward the files cap (review N6): each folder of `path` under the item `prefix` that is new
+    /// is one entry. nil, or the `too-large` reason (and then nothing more is claimed).
+    mutating func claimFolders(_ prefix: String, _ path: String) -> String? {
+        var acc = prefix
+        for c in path.split(separator: "/") {
+            acc += "/" + c
+            let key = acc + "/"
+            if created.contains(key) { continue }
+            if let why = check(key, size: 0, free: nil) { return why }
+            set(key, size: 0)
+        }
+        return nil
+    }
+
+    /// An install onto another volume copies its bytes there: the floor holds on that volume too (review N6). nil, or
+    /// the `too-large` reason.
+    static func destinationRoom(sameVolume: Bool, free: Int64?, need: Int64, floor: Int64) -> String? {
+        if sameVolume { return nil }
+        guard let free else { return "the free space on the destination disk is not known" }
+        return free - need < floor ? "less than \(floor >> 30) GB would be left on the destination disk" : nil
     }
 
     mutating func set(_ key: String, size: Int64) {
@@ -744,10 +822,63 @@ enum RigCommitRules {
     /// names (an instrument's or a layer's folder, each `files` value, each `<dir>/<note>.<ext>` the engine builds from
     /// `notes`; rig_core samples/manifest.cpp normalizeManifest) a staging path inside the item. Returns the files it
     /// names and the JSON Rig writes.
+    /// The keys the engine (sampler.js normalizeManifest) and rig_hostkit read; nothing else is passed on (review N9).
+    static let instrumentKeys: Set<String> = ["id", "name", "category", "group", "ext", "format", "dir", "notes",
+                                              "layers", "release", "gainTrim", "undampedFrom", "maxSec",
+                                              "maxMonoLossDb", "widthDefault", "license", "attribution"]
+    static let layerKeys: Set<String> = ["vel", "velocity", "dir", "files", "notes", "ext"]
+
+    /// The other keys' values: display text, a finite number (or null), a number / null / false, a velocity pair.
+    private static func checkExtras(_ o: [String: Any], _ w: String) -> Refusal? {
+        let plain = { (v: Any, max: Int) -> Bool in
+            !(v is NSNumber) && (v as? String).map { RigPluginText.isPlain($0, min: 1, max: max) } == true
+        }
+        let number = { (v: Any) -> Bool in
+            v is NSNull || ((v as? NSNumber).map { !RigPluginSession.isBool($0) && $0.doubleValue.isFinite } == true)
+        }
+        for (k, v) in o {
+            switch k {
+            case "group":
+                if !plain(v, 200) { return .invalid("\(w): group is display text of 1-200 characters") }
+            case "license", "attribution":
+                if !plain(v, 1000) { return .invalid("\(w): \(k) is display text of 1-1000 characters") }
+            case "release", "gainTrim", "maxMonoLossDb", "widthDefault":
+                if !number(v) { return .invalid("\(w): \(k) is a number") }
+            case "undampedFrom", "maxSec":
+                if !number(v) && !((v as? NSNumber).map { RigPluginSession.isBool($0) && !$0.boolValue } == true) {
+                    return .invalid("\(w): \(k) is a number, null or false")
+                }
+            case "vel", "velocity":
+                guard let a = v as? [Any], a.count == 2, a.allSatisfy({ x in
+                    RigPluginSession.isInt(x) && (0...127).contains((x as? NSNumber)?.intValue ?? -1)
+                }) else { return .invalid("\(w): \(k) is [low, high], 0-127") }
+            default:
+                break
+            }
+        }
+        return nil
+    }
+
+    private static func noteList(_ v: Any?) -> [String]? {
+        guard let notes = v as? [Any], (1...128).contains(notes.count) else { return nil }
+        var out: [String] = []
+        for n in notes {
+            if !(n is NSNumber), let s = n as? String, RigPluginManifest.matches(s, noteName) {
+                out.append(s)
+            } else if RigPluginSession.isInt(n), let v = (n as? NSNumber)?.intValue, (0...127).contains(v) {
+                out.append(String(v))
+            } else {
+                return nil
+            }
+        }
+        return out
+    }
+
     static func samplesManifest(_ m: Any, _ limits: RigImportLimits) -> Result<([String], Data), Refusal> {
         guard let top = m as? [String: Any], let list = top["instruments"] as? [Any] else {
             return .failure(.invalid("the manifest is {instruments: [...]}"))
         }
+        guard top.count == 1 else { return .failure(.invalid("the manifest has instruments and nothing else")) }
         guard (1...limits.manifestInstrumentsMax).contains(list.count) else {
             return .failure(.invalid("the manifest has 1 to \(limits.manifestInstrumentsMax) instruments"))
         }
@@ -762,6 +893,13 @@ enum RigCommitRules {
         for (i, x) in list.enumerated() {
             let w = "instrument \(i + 1)"
             guard let inst = x as? [String: Any] else { return .failure(.invalid("\(w) is not an object")) }
+            if let k = inst.keys.sorted().first(where: { !instrumentKeys.contains($0) }) {
+                return .failure(.invalid("\(w): \(k.debugDescription) is not a My Samples instrument key"))
+            }
+            if let r = checkExtras(inst, w) { return .failure(r) }
+            if let n = inst["notes"], noteList(n) == nil {
+                return .failure(.invalid("\(w): notes is a list of 1 to 128 notes"))
+            }
             guard let id = str(inst["id"]), RigPluginManifest.matches(id, instrumentId) else {
                 return .failure(.invalid("\(w): id is 1-128 of A-Z a-z 0-9 . _ - (starting with a letter or digit)"))
             }
@@ -792,6 +930,13 @@ enum RigCommitRules {
             for (j, y) in layers.enumerated() {
                 let lw = "\(w) layer \(j + 1)"
                 guard let L = y as? [String: Any] else { return .failure(.invalid("\(lw) is not an object")) }
+                if let k = L.keys.sorted().first(where: { !layerKeys.contains($0) }) {
+                    return .failure(.invalid("\(lw): \(k.debugDescription) is not a My Samples layer key"))
+                }
+                if let r = checkExtras(L, lw) { return .failure(r) }
+                if let n = L["notes"], noteList(n) == nil {
+                    return .failure(.invalid("\(lw): notes is a list of 1 to 128 notes"))
+                }
                 if let fm = L["files"], !(fm is NSNull) {
                     guard let map = fm as? [String: Any], (1...128).contains(map.count) else {
                         return .failure(.invalid("\(lw): files maps 1 to 128 note names to files"))
@@ -826,18 +971,11 @@ enum RigCommitRules {
                     else { return .failure(.invalid("\(lw): ext is a My Samples audio extension")) }
                     if !s.isEmpty { lext = s }
                 }
-                guard let notes = (L["notes"] ?? instNotes) as? [Any], (1...128).contains(notes.count) else {
-                    return .failure(.invalid("\(lw): notes is a list of 1 to 128 notes (or files is given)"))
+                guard let notes = noteList(L["notes"] ?? instNotes) else {
+                    return .failure(.invalid("\(lw): notes is a list of 1 to 128 notes (C4, Db4 or 0-127), or "
+                                             + "files is given"))
                 }
-                for n in notes {
-                    let name: String
-                    if let s = str(n), RigPluginManifest.matches(s, noteName) {
-                        name = s
-                    } else if RigPluginSession.isInt(n), let v = (n as? NSNumber)?.intValue, (0...127).contains(v) {
-                        name = String(v)
-                    } else {
-                        return .failure(.invalid("\(lw): a note is a name (C4, Db4) or a MIDI number 0-127"))
-                    }
+                for name in notes {
                     let p = "\(dir)/\(name).\(lext)"
                     guard RigStagingRules.validPath(p) else {
                         return .failure(.invalid("\(lw): \(p.debugDescription) is not a staging path"))

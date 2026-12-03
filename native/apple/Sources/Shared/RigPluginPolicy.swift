@@ -65,7 +65,9 @@ struct RigPluginLimits {
     /// for every kind but importers). Such big messages also take their size from a bytes bucket of their own, in the
     /// channel and here, so a plugin can't push more than `bigBytesRate` bytes a second through the main thread.
     var chunkBytes = 1 << 20
-    var bigBytesRate = Double(32 << 20)
+    /// 8 MiB/s (review N5, was 32): measured 1.8 ms of main-thread work per 1 MiB chunk (parse and checks; the decode
+    /// runs off it), about 1% of the main thread at this rate; LANE.md has the self-test's end-to-end figure.
+    var bigBytesRate = Double(8 << 20)
     var bigBytesBurst = Double(8 << 20)
     /// The largest message: 64 KiB plus the base64 of one chunk.
     var bigMessageBytes: Int { chunkBytes > 0 ? maxMessageBytes + (chunkBytes + 2) / 3 * 4 : maxMessageBytes }
@@ -1200,13 +1202,21 @@ final class RigPluginSession {
 
     /// fromPlugin's progress (PL1 review round 1 S4): at most 100 items of {key (printable ASCII 1-64), name?
     /// (plainText, at most 128), state, done?, total?}; done / failed / total whole numbers >= 0.
+    /// A progress item's fields (messages.schema.json progressItem): nothing else is accepted (PL3 review S3: unknown
+    /// fields were kept by the host and grew without bound).
+    static let progressItemFields: Set<String> = ["key", "name", "state", "done", "total"]
+
     static func validProgress(_ m: [String: Any]) -> Bool {
-        let count = { (v: Any?) in v == nil || (isInt(v) && ((v as? NSNumber)?.doubleValue ?? -1) >= 0) }
+        // counts are JSON integers from 0 to 2^40 (bounded: they are kept and shown)
+        let count = { (v: Any?) in
+            v == nil || (isInt(v) && (0...Double(1 << 40)).contains((v as? NSNumber)?.doubleValue ?? -1))
+        }
         guard count(m["done"]), count(m["failed"]), count(m["total"]) else { return false }
         guard let raw = m["items"] else { return true }
         guard let items = raw as? [Any], items.count <= 100 else { return false }
         return items.allSatisfy { x in
-            guard let d = x as? [String: Any], let k = d["key"] as? String, !(d["key"] is NSNumber),
+            guard let d = x as? [String: Any], d.keys.allSatisfy(progressItemFields.contains),
+                  let k = d["key"] as? String, !(d["key"] is NSNumber),
                   (1...64).contains(k.unicodeScalars.count),
                   k.unicodeScalars.allSatisfy({ (0x21...0x7E).contains($0.value) }),
                   let st = d["state"] as? String, itemStates.contains(st), plainOrAbsent(d["name"], 128) else {
