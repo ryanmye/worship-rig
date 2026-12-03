@@ -13,17 +13,21 @@ negative-age-is-due behaviour still tested. Engine frozen; full remote off by de
 - [x] N2 pulse subscription tracked separately + test
 - [x] N5 monotonic meter clock + test
 - [x] N1 slack test (uneven ticks) + centre the slack
-- [ ] N3 self-test evidence of hidden + window == nil fails
-- [ ] CONTRACT_CHANGES `## METER-NITS`
-- [ ] Gate 1: node unit tests
+- [x] N3 self-test evidence of hidden + window == nil fails
+- [x] CONTRACT_CHANGES (numbers to add) `## METER-NITS`
+- [x] Gate 1: node unit tests (220: 215 pass, 0 fail, 5 skipped)
 - [ ] Gate 2: run-all remote,remote-full (ports free first)
-- [ ] Gate 3: check.sh apple-mac,selftest + N3 negative control
+- [x] Gate 3: check.sh apple-mac,selftest (7b76f9b, 3 runs PASS) + negative controls A (pulse off) and B (page says visible): both FAIL remote-v2-meters only
 - [ ] Final report here
 
 ## Next
 
-N3 build + self-test (check.sh running), then the N3 negative control, then gates 1-2.
+Gate 2 (run-all remote,remote-full), then the final report.
 
 ## Findings
+
+- This Mac's session is locked (self-test remote-session-lock: "locked at launch"), so the "shown" span is hidden
+  too: page hidden/hidden, timer throttled. Pulse disabled gives shown 1.0/s here (the review saw 14.3/s shown, so
+  its session was presumably unlocked). The detail now reports each span's page state.
 
 ## Open questions
