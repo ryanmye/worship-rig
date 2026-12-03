@@ -172,7 +172,7 @@ func manifest(_ kind: String, _ perms: String = "{}") -> RigPluginManifest {
 }
 
 func msg(_ s: String) -> [String: Any] { ["k": "msg", "s": s] }
-let up: [String: Any] = ["k": "up", "rtc": "undefined", "wt": "undefined", "md": "undefined"]
+let up: [String: Any] = ["k": "up", "rtc": "undefined", "wt": "undefined", "md": "undefined", "sp": "undefined"]
 let hello = #"{"v":1,"t":"hello","api":"1.0","id":"org.example.t","version":"1.0.0"}"#
 
 func sends(_ out: [RigPluginSession.Output]) -> [[String: Any]] {
@@ -207,8 +207,16 @@ func testSessionSandbox() {
     let s = RigPluginSession(manifest: manifest("integration"), limits: RigPluginLimits(), rigVersion: "2.0.0")
     expect(ended(s.receive(msg(hello), now: 0)) != nil, "a message before the channel check ends the run")
     let t = RigPluginSession(manifest: manifest("integration"), limits: RigPluginLimits(), rigVersion: "2.0.0")
-    let r = t.receive(["k": "up", "rtc": "function", "wt": "undefined", "md": "undefined"], now: 0)
+    let r = t.receive(["k": "up", "rtc": "function", "wt": "undefined", "md": "undefined", "sp": "undefined"], now: 0)
     expect(ended(r)?.0.contains("rtc") == true, "WebRTC in the page ends the run: \(String(describing: ended(r)))")
+    // PL2 review N3 / S4: each of the four alone ends the run (a check that forgot one passed every test before)
+    for (k, v) in [("wt", "function"), ("md", "object"), ("sp", "object")] {
+        var f = up
+        f[k] = v
+        let x = RigPluginSession(manifest: manifest("integration"), limits: RigPluginLimits(), rigVersion: "2.0.0")
+        let e = ended(x.receive(f, now: 0))
+        expect(e?.0.contains(k) == true && e?.1 == false, "\(k) in the page ends the run: \(String(describing: e))")
+    }
     let u = RigPluginSession(manifest: manifest("integration"), limits: RigPluginLimits(), rigVersion: "2.0.0")
     expect(ended(u.receive(["k": "up"], now: 0)) != nil, "an up frame without the probe fails closed")
 }
@@ -718,6 +726,93 @@ func testStore(_ scratch: String) {
     try? fm.removeItem(at: root)
 }
 
+/// The PL2 skeptic review (native/docs/reviews/pl2-skeptic.md): S1 (a reinstall lands disabled), S2 (storage: its
+/// own bucket; parsed once, written behind), N1 (a secret split by invisible characters is still redacted).
+func testReviewPL2(_ scratch: String) {
+    let fm = FileManager.default
+    let root = URL(fileURLWithPath: scratch).appendingPathComponent("review-\(getpid())")
+    try? fm.removeItem(at: root)
+    defer { try? fm.removeItem(at: root) }
+    let src = root.appendingPathComponent("src")
+    try! fm.createDirectory(at: src, withIntermediateDirectories: true)
+    var man: [String: Any] = ["api": "1.0", "id": "org.example.r", "name": "R", "version": "1.0.0",
+                              "kind": "integration", "minRig": "2.0.0", "entry": "main.js", "author": "a",
+                              "license": "MIT", "permissions": [String: Any](), "integration": [String: Any]()]
+    try! JSONSerialization.data(withJSONObject: man).write(to: src.appendingPathComponent("manifest.json"))
+    try! Data("x".utf8).write(to: src.appendingPathComponent("main.js"))
+    let pluginsDir = root.appendingPathComponent("Plugins")
+    let store = RigPluginStore(root: pluginsDir, persist: false)
+    _ = try? store.install(from: src, rigVersion: "2.0.0")
+    store.setEnabled("org.example.r", true)
+    // S1: the same id again, asking for more: installed disabled; the user's sheet (PL4) enables it
+    man["version"] = "1.0.1"
+    man["permissions"] = ["actions": ["panic", "selectSong", "transposeBy"]]
+    try! JSONSerialization.data(withJSONObject: man).write(to: src.appendingPathComponent("manifest.json"))
+    let up2 = try? store.install(from: src, rigVersion: "2.0.0")
+    let loaded = try? store.load("org.example.r", rigVersion: "2.0.0").get()
+    expect(up2?.enabled == false && !store.isEnabled("org.example.r") && loaded?.enabled == false
+           && loaded?.manifest.actions.count == 3, "S1: an upgrade over an enabled copy lands disabled")
+    store.setEnabled("org.example.r", true)
+    _ = try? store.install(from: src, rigVersion: "2.0.0")
+    expect(!store.isEnabled("org.example.r"), "S1: a reinstall of the same version lands disabled")
+
+    // S2: the session's storage bucket: 20 at once, then rate-limited (10/s after)
+    let s = session("integration")
+    var limited = 0
+    for i in 0..<25 {
+        let o = s.receive(call(100 + i, "storage.set", #"{"key":"k","value":1}"#), now: 5)
+        if errCode(o) == "rate-limited" { limited += 1 }
+    }
+    expect(limited == 5, "S2: storage.* over 20 at once is rate-limited: \(limited) of 25")
+    let later = s.receive(call(200, "storage.get", #"{"key":"k"}"#), now: 6)
+    expect(errCode(later) == nil, "S2: a second later, storage again: \(later)")
+    // S2: a 250 KB data.json is parsed once; 100 sets cost little (they used to re-read and rewrite it each time:
+    // ~1.6 s with -O on the review's Mac mini)
+    let id = "org.example.r"
+    let big = (0..<25_000).map { $0 % 10 }
+    for k in ["a", "b", "c", "d", "e"] {
+        expect(store.storageSet(id, k, big, max: 256 * 1024) == nil, "S2: fill \(k)")
+    }
+    store.flushStorage()
+    let fresh = RigPluginStore(root: pluginsDir, persist: false)
+    let t0 = Date()
+    for i in 0..<100 { _ = fresh.storageSet(id, "n", i, max: 256 * 1024) }
+    for _ in 0..<100 { _ = fresh.storage(id)["n"] }
+    let took = Date().timeIntervalSince(t0)
+    expect(took < 0.15, "S2: 100 sets and 100 gets over a ~250 KB store: \(Int(took * 1000)) ms")
+    expect(fresh.storage(id)["n"] as? Int == 99 && (fresh.storage(id)["a"] as? [Any])?.count == 25_000,
+           "S2: the values")
+    // what was answered is what data.json holds once written, and the size rule is data.json's size
+    fresh.flushStorage()
+    let onDisk = (try? Data(contentsOf: pluginsDir.appendingPathComponent(id).appendingPathComponent("data.json")))
+    let parsed = onDisk.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+    expect(parsed?["n"] as? Int == 99 && parsed?.count == 6, "S2: written behind: \(parsed?.keys.sorted() ?? [])")
+    let size = onDisk?.count ?? 0
+    expect(fresh.storageSet(id, "pad", String(repeating: "x", count: 256 * 1024 - size - 9), max: 256 * 1024) == nil,
+           "S2: up to exactly the cap (\(size) bytes before)")
+    expect(fresh.storageSet(id, "pad2", 1, max: 256 * 1024) == "too-large", "S2: one more byte is too large")
+    fresh.flushStorage()
+    let full = (try? Data(contentsOf: pluginsDir.appendingPathComponent(id).appendingPathComponent("data.json")))?.count
+    expect(full == 256 * 1024, "S2: the counted size is data.json's: \(full ?? -1)")
+    // a write behind never brings a removed plugin's data back
+    _ = fresh.storageSet(id, "late", 1, max: 256 * 1024)
+    try? fresh.remove(id)
+    Thread.sleep(forTimeInterval: fresh.writeDelay + 0.2)
+    expect(!fm.fileExists(atPath: pluginsDir.appendingPathComponent(id).path), "S2: removed stays removed")
+
+    // N1: a secret split by an invisible character or a combining mark is still not logged
+    let sec = RigPluginSession(manifest: secretManifest(), limits: RigPluginLimits(), rigVersion: "2.0.0",
+                               stored: RigPluginSettingsRecord(version: 1, values: ["token": "hunter22"]))
+    _ = sec.receive(up, now: 0)
+    _ = sec.receive(msg(#"{"v":1,"t":"hello","api":"1.0","id":"org.example.t","version":"1.0.0"}"#), now: 0)
+    for split in [#"hunter​22"#, #"hunt́er22"#, #"hun‍ter22"#, #"hunter﻿22"#] {
+        let o = sec.receive(msg(#"{"v":1,"t":"log","level":"info","text":"token "# + split + #""}"#), now: 1)
+        let shown = logTexts(o).first ?? ""
+        expect(!RigPluginText.skeleton(shown).contains("hunter22") && !shown.isEmpty,
+               "N1: \(split) logged as \(shown.debugDescription)")
+    }
+}
+
 /// PL1 review round 2 (worship-rig-plugins 44cbddd, R2-N2): plainText also refuses invisible characters, interlinear
 /// annotation, tag characters and more than 4 combining marks in a row; ZWJ / ZWNJ, accents and emoji stay fine. The
 /// same vectors as PL1's test/review-round1.test.mjs "R2-N2", through the manifest and a status message.
@@ -725,9 +820,8 @@ func testRound2() {
     let nameOK = { (name: String) -> Bool in
         var o = manifestDict("integration")
         o["name"] = name
-        if case .success = RigPluginManifest.parse(try! JSONSerialization.data(withJSONObject: o), rigVersion: "2.0.0") {
-            return true
-        }
+        let r = RigPluginManifest.parse(try! JSONSerialization.data(withJSONObject: o), rigVersion: "2.0.0")
+        if case .success = r { return true }
         return false
     }
     let s = session("integration")
@@ -993,6 +1087,7 @@ testRound2()
 testFiles(args.count > 2 ? args[2] : NSTemporaryDirectory())
 testStore(args.count > 2 ? args[2] : NSTemporaryDirectory())
 testStoreSecrets(args.count > 2 ? args[2] : NSTemporaryDirectory())
+testReviewPL2(args.count > 2 ? args[2] : NSTemporaryDirectory())
 if failures.isEmpty {
     print("ok \(passed)")
     exit(0)

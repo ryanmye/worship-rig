@@ -210,9 +210,10 @@ final class RigPluginStore {
 
     // MARK: install / remove
 
-    /// Install from folder (§5 flow 2): validate, copy in, record; the plugin is left disabled. Replaces an
-    /// installed copy of the same id (any version: a developer's Reload) once the new one is complete. The caller
-    /// stops a running copy first.
+    /// Install from folder (§5 flow 2): validate, copy in, record; the plugin is left disabled, ALWAYS: a reinstall or
+    /// an upgrade over an enabled copy is disabled too (PL2 review S1: the new copy may ask for more, and only PL4's
+    /// permission sheet enables, §5 flows 2 and 3). Replaces an installed copy of the same id (any version: a
+    /// developer's Reload) once the new one is complete. The caller stops a running copy first.
     func install(from src: URL, rigVersion: String) throws -> RigInstalledPlugin {
         let listing = try RigPluginFiles.list(src)
         guard listing.files.contains("manifest.json"),
@@ -270,8 +271,9 @@ final class RigPluginStore {
             try data.write(to: base.appendingPathComponent("installed.json"), options: [.atomic])
             if let aside { try? fm.removeItem(at: aside) }
             for v in old where v != m.version { try? fm.removeItem(at: base.appendingPathComponent(v)) }
+            setEnabled(m.id, false)
             return RigInstalledPlugin(manifest: m, dir: dir, files: hashes, signed: false,
-                                      installedAt: rec["installedAt"] as? Double ?? 0, enabled: isEnabled(m.id))
+                                      installedAt: rec["installedAt"] as? Double ?? 0, enabled: false)
         } catch {
             try? fm.removeItem(at: staging)
             if let e = error as? RigPluginFilesError { throw e }
@@ -283,6 +285,7 @@ final class RigPluginStore {
     func remove(_ id: String) throws {
         guard RigPluginManifest.validId(id) else { throw RigPluginFilesError(code: "invalid", message: "bad id") }
         let base = root.appendingPathComponent(id, isDirectory: true)
+        dropStorage(id) // a write behind must not bring data.json back
         if FileManager.default.fileExists(atPath: base.path) { try FileManager.default.removeItem(at: base) }
         forget(id)
         forgetSecrets(id)
@@ -290,25 +293,103 @@ final class RigPluginStore {
 
     // MARK: storage (storage.get / storage.set)
 
-    private func dataURL(_ id: String) -> URL { root.appendingPathComponent(id).appendingPathComponent("data.json") }
-
-    func storage(_ id: String) -> [String: Any] {
-        guard let d = RigPluginFiles.readSmall(root.appendingPathComponent(id), "data.json", max: 1 << 20),
-              let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return [:] }
-        return o
+    /// One plugin's data.json, parsed once and kept (PL2 review S2: every call used to read, parse, re-serialise and
+    /// rewrite the whole file on the main thread, ~15.7 ms a set at 256 KB). `bytes[k]` is the JSON size of `"k":v`,
+    /// so the total is known without serialising the store.
+    private struct Storage {
+        var values: [String: Any] = [:]
+        var bytes: [String: Int] = [:]
+        var total: Int { 2 + bytes.values.reduce(0, +) + max(0, bytes.count - 1) }
     }
 
-    /// Set one key (nil / NSNull removes it). Refused with `too-large` past `max` bytes in all.
-    func storageSet(_ id: String, _ key: String, _ value: Any?, max: Int) -> String? {
-        var o = storage(id)
-        if value == nil || value is NSNull { o.removeValue(forKey: key) } else { o[key] = value }
-        guard JSONSerialization.isValidJSONObject(o),
-              let data = try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]) else {
-            return "invalid"
+    private var stores: [String: Storage] = [:]
+    /// Writes behind, one at a time, off the main thread; `pending` is the debounced one per id.
+    private let writer = DispatchQueue(label: "rig.plugins.storage", qos: .utility)
+    private var pending: [String: (item: DispatchWorkItem, values: [String: Any])] = [:]
+    /// How long a set waits for more before data.json is written.
+    var writeDelay: TimeInterval = 0.25
+
+    private func dataURL(_ id: String) -> URL { root.appendingPathComponent(id).appendingPathComponent("data.json") }
+
+    private static func entryBytes(_ key: String, _ value: Any) -> Int? {
+        let one: [String: Any] = [key: value]
+        guard JSONSerialization.isValidJSONObject(one),
+              let d = try? JSONSerialization.data(withJSONObject: one) else { return nil }
+        return d.count - 2
+    }
+
+    private func loaded(_ id: String) -> Storage {
+        if let st = stores[id] { return st }
+        var st = Storage()
+        if let d = RigPluginFiles.readSmall(root.appendingPathComponent(id), "data.json", max: 1 << 20),
+           let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] {
+            for (k, v) in o {
+                guard let b = Self.entryBytes(k, v) else { continue }
+                st.values[k] = v
+                st.bytes[k] = b
+            }
         }
-        if data.count > max { return "too-large" }
-        do { try data.write(to: dataURL(id), options: [.atomic]) } catch { return "failed" }
+        stores[id] = st
+        return st
+    }
+
+    /// The plugin's stored keys (from memory after the first read).
+    func storage(_ id: String) -> [String: Any] { loaded(id).values }
+
+    /// Set one key (nil / NSNull removes it). Refused with `too-large` past `max` bytes in all (data.json's size,
+    /// counted without writing it). The answer is the memory's; data.json follows within `writeDelay`, off the
+    /// main thread.
+    func storageSet(_ id: String, _ key: String, _ value: Any?, max: Int) -> String? {
+        var st = loaded(id)
+        if value == nil || value is NSNull {
+            st.values.removeValue(forKey: key)
+            st.bytes.removeValue(forKey: key)
+        } else {
+            guard let v = value, let b = Self.entryBytes(key, v) else { return "invalid" }
+            let old = st.bytes[key]
+            st.bytes[key] = b
+            if st.total > max {
+                st.bytes[key] = old
+                return "too-large"
+            }
+            st.values[key] = v
+        }
+        stores[id] = st
+        scheduleWrite(id, st.values)
         return nil
+    }
+
+    private static func write(_ id: String, _ values: [String: Any], to url: URL) {
+        guard let data = try? JSONSerialization.data(withJSONObject: values, options: [.sortedKeys]) else { return }
+        do { try data.write(to: url, options: [.atomic]) } catch {
+            NSLog("rig plugins: %@: data.json could not be written: %@", id, error.localizedDescription)
+        }
+    }
+
+    private func scheduleWrite(_ id: String, _ values: [String: Any]) {
+        pending[id]?.item.cancel()
+        let url = dataURL(id)
+        let item = DispatchWorkItem { Self.write(id, values, to: url) }
+        pending[id] = (item, values)
+        writer.asyncAfter(deadline: .now() + writeDelay, execute: item)
+    }
+
+    /// Write every pending data.json now and wait for it (quit; the unit tests).
+    func flushStorage() {
+        let all = pending
+        pending = [:]
+        for (id, p) in all {
+            p.item.cancel()
+            let url = dataURL(id)
+            writer.async { Self.write(id, p.values, to: url) }
+        }
+        writer.sync {}
+    }
+
+    private func dropStorage(_ id: String) {
+        pending.removeValue(forKey: id)?.item.cancel()
+        writer.sync {} // one already running finishes before the folder goes
+        stores.removeValue(forKey: id)
     }
 }
 #endif

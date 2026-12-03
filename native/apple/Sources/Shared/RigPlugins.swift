@@ -92,6 +92,7 @@ final class RigPlugins: NSObject, RigShellFeature {
         quitObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
                                                               object: nil, queue: .main) { [weak self] _ in
             self?.stopAll(now: true)
+            self?.store.flushStorage() // storage.set writes behind (PL2 review S2)
         }
     }
 
@@ -115,7 +116,9 @@ final class RigPlugins: NSObject, RigShellFeature {
     /// Start an installed, enabled plugin. nil = started (or starting); else why not.
     @discardableResult
     func start(_ id: String, user: Bool) -> String? {
+        // PL2 review S6: a plugin that was disabled after it ran keeps its runner; the store decides, every time
         if let r = runners[id] {
+            guard store.isEnabled(id) else { return "not enabled" }
             r.start(user: user)
             return r.state == .suspended ? "suspended for this session" : nil
         }
@@ -349,6 +352,16 @@ final class RigPlugins: NSObject, RigShellFeature {
 
     /// One granted action on the main page (plugin-actions.js over remote-host). `from` is made here: the plugin's
     /// message never names a device, a tier or a source (§4.1).
+    /// remote-host dedupes by device + session + id for 30 s (DEDUPE_MS), and each runner numbers its acts from 1:
+    /// a session must never repeat, or a new runner's `p1` is answered with the last one's ack and never runs (PL2
+    /// review S5: after a Reload). Random start (another RigPlugins, a reloaded page), then +1 for every view.
+    private var sessionSeq = Int.random(in: 1...(1 << 40))
+
+    func nextSession() -> Int {
+        sessionSeq += 1
+        return sessionSeq
+    }
+
     func act(_ r: RigPluginRunner, seq: Int, session: Int, name: String, args: [Any],
              done: @escaping ([String: Any]?) -> Void) {
         guard let wv = host?.webView else { return done(["ok": false, "error": "failed"]) }

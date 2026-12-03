@@ -14,7 +14,7 @@ const PAGE = fs.readFileSync(path.join(root, 'app/js/native-plugin/page.js'), 'u
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Two worlds over one fake window: `iso` (channel.js, with the native handler) and `page` (page.js, the plugin). */
-function worlds(cfg = { rate: 100, burst: 200, maxChars: 65536 }) {
+function worlds(cfg = { rate: 100, burst: 200, maxChars: 65536 }, has = {}) {
   const frames = [];
   const listeners = new Set();
   const ports = [];
@@ -29,7 +29,7 @@ function worlds(cfg = { rate: 100, burst: 200, maxChars: 65536 }) {
   const iso = {
     webkit: { messageHandlers: { rigPlugin: { postMessage: (o) => frames.push(JSON.parse(JSON.stringify(o))) } } },
     postMessage: post, document: doc, MessageChannel, setTimeout, performance: { now: () => clock * 1000 },
-    __rigPluginChannelConfig: cfg,
+    __rigPluginChannelConfig: cfg, ...has,
   };
   iso.window = iso;
   const page = {
@@ -49,8 +49,13 @@ function worlds(cfg = { rate: 100, burst: 200, maxChars: 65536 }) {
 
 test('channel.js: the up frame first, with what the page has', () => {
   const w = worlds();
-  assert.deepEqual(w.frames[0], { k: 'up', rtc: 'undefined', wt: 'undefined', md: 'undefined' });
+  assert.deepEqual(w.frames[0], { k: 'up', rtc: 'undefined', wt: 'undefined', md: 'undefined', sp: 'undefined' });
   w.close();
+  // what a page that still has them reports (the host then refuses the run: RigPluginSession)
+  const v = worlds(undefined, { RTCPeerConnection: function RTC() {}, WebTransport: function WT() {},
+    navigator: { mediaDevices: {} }, speechSynthesis: { speak() {} } });
+  assert.deepEqual(v.frames[0], { k: 'up', rtc: 'function', wt: 'function', md: 'object', sp: 'object' });
+  v.close();
 });
 
 test('page.js: webkit.messageHandlers.rigPlugin.postMessage(text) reaches the host, early ones too', async () => {

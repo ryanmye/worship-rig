@@ -82,10 +82,13 @@ final class RigSelfTestPlugins {
     }
 
     static let ids = ["org.selftest.escape", "org.selftest.other", "org.selftest.bridge", "org.selftest.silent",
-                      "org.selftest.spin", "org.selftest.crash", "org.selftest.flood"]
+                      "org.selftest.spin", "org.selftest.crash", "org.selftest.flood", "org.selftest.fetch",
+                      "org.selftest.migrate"]
     static let escapeId = "org.selftest.escape", otherId = "org.selftest.other", bridgeId = "org.selftest.bridge"
     static let silentId = "org.selftest.silent", spinId = "org.selftest.spin", crashId = "org.selftest.crash"
-    static let floodId = "org.selftest.flood"
+    static let floodId = "org.selftest.flood", fetchId = "org.selftest.fetch", migrateId = "org.selftest.migrate"
+    /// The fetch plugin's own big file (PL2 review S3: what it fetches in a loop, aborting each).
+    static let bigBytes = 16 << 20
     static let bridgeName = "Selftest Bridge"
     /// What rig.act names the bridge plugin tries and must be refused (excluded, never grantable, Mac only, not
     /// granted to it).
@@ -116,7 +119,8 @@ final class RigSelfTestPlugins {
     func run(_ done: @escaping () -> Void) {
         rowOff { [self] in
             guard let p = host.enableSelfTestPlugins(root: root, limits: Self.limits) else {
-                for r in ["install", "escape", "bridge", "watchdog", "crashloop", "flood"] {
+                for r in ["install", "escape", "bridge", "reload", "watchdog", "migrate", "crashloop", "flood",
+                          "fetch"] {
                     report.check("plugins-\(r)", false, "not run: RigHost.enableSelfTestPlugins gave no host")
                 }
                 return finish(done)
@@ -128,9 +132,15 @@ final class RigSelfTestPlugins {
             rowInstall { [self] in
                 rowEscape { [self] in
                     rowBridge { [self] in
-                        rowWatchdog { [self] in
-                            rowCrashLoop { [self] in
-                                rowFlood { [self] in finish(done) }
+                        rowReload { [self] in
+                            rowWatchdog { [self] in
+                                rowMigrate { [self] in
+                                    rowCrashLoop { [self] in
+                                        rowFlood { [self] in
+                                            rowFetch { [self] in finish(done) }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -291,6 +301,26 @@ final class RigSelfTestPlugins {
             "manifest.json": manifest(Self.floodId, name: "Selftest Flood"),
             "main.js": js(Self.floodBody, Self.floodId),
         ]) && ok
+        // the bridge again, 1.0.1, asking for more (plugins-reload: S1, S5)
+        ok = write(src.appendingPathComponent("bridge2"), [
+            "manifest.json": manifest(Self.bridgeId, name: Self.bridgeName, actions: ["transposeBy", "panic"],
+                                      extra: ["version": "1.0.1"]),
+            "main.js": js(bridgeJS, Self.bridgeId),
+        ]) && ok
+        var big = Data(count: Self.bigBytes)
+        big.withUnsafeMutableBytes { b in
+            for i in stride(from: 0, to: b.count, by: 4096) { b[i] = UInt8(i / 4096 & 0xFF) }
+        }
+        ok = write(src.appendingPathComponent("fetch"), [
+            "manifest.json": manifest(Self.fetchId, name: "Selftest Fetch"),
+            "main.js": js(Self.fetchBody, Self.fetchId), "big.bin": big,
+        ]) && ok
+        ok = write(src.appendingPathComponent("migrate"), [
+            "manifest.json": manifest(Self.migrateId, name: "Selftest Migrate", extra: [
+                "settingsVersion": 2, "settings": [["key": "n", "type": "text", "label": "N"]],
+            ]),
+            "main.js": js(Self.migrateBody, Self.migrateId),
+        ]) && ok
         // refused at install
         ok = write(src.appendingPathComponent("bad-link"), [
             "manifest.json": manifest("org.selftest.badlink", name: "Bad link"), "main.js": js("hello();", "x"),
@@ -398,7 +428,7 @@ final class RigSelfTestPlugins {
             return next()
         }
         var installed: [String: RigInstalledPlugin] = [:]
-        for name in ["escape", "other", "bridge", "silent", "spin", "crash", "flood"] {
+        for name in ["escape", "other", "bridge", "silent", "spin", "crash", "flood", "fetch", "migrate"] {
             p.install(from: src.appendingPathComponent(name)) { r in
                 switch r {
                 case .success(let x): installed[x.id] = x
@@ -905,6 +935,213 @@ final class RigSelfTestPlugins {
     }
 }
 
+// MARK: - the PL2 review's rows (native/docs/reviews/pl2-skeptic.md)
+
+extension RigSelfTestPlugins {
+    // MARK: plugins-reload (S6, S1, S5)
+
+    fileprivate func rowReload(_ next: @escaping () -> Void) {
+        time("plugins-reload", 7, { reload(next) }, next)
+    }
+
+    /// The bridge ran in plugins-bridge (its runner is kept, stopped). S6: disabled, a start is refused and runs
+    /// nothing. S1: an upgrade asking for more lands disabled. S5: once enabled, the new copy's first acts (`p1`,
+    /// `p2` again, within remote-host's 30 s dedupe of the old ones) really run: hearIn moves.
+    private func reload(_ next: @escaping () -> Void) {
+        let t = Date()
+        guard let p = plugins else { return next() }
+        var bad: [String] = []
+        p.setEnabled(Self.bridgeId, false)
+        let starts0 = p.runner(Self.bridgeId)?.starts ?? -1
+        let why = p.start(Self.bridgeId, user: true)
+        if why != "not enabled" { bad.append("S6: a disabled plugin with a runner: start answered \(why ?? "ok")") }
+        if p.runner(Self.bridgeId)?.starts != starts0 || p.runner(Self.bridgeId)?.state != .stopped {
+            bad.append("S6: it ran: \(p.runner(Self.bridgeId)?.state.rawValue ?? "-")")
+            p.stop(Self.bridgeId, reason: RigPluginStopReason.user)
+        }
+        p.setEnabled(Self.bridgeId, true)
+        let session0 = p.runner(Self.bridgeId)?.runSession ?? 0
+        p.install(from: src.appendingPathComponent("bridge2")) { [self] r in
+            switch r {
+            case .failure(let e):
+                bad.append("the 1.0.1 install was refused: \(e.message)")
+            case .success(let x):
+                if x.enabled || p.store.isEnabled(Self.bridgeId) { bad.append("S1: the upgrade landed enabled") }
+                if x.manifest.version != "1.0.1" { bad.append("installed \(x.manifest.version)") }
+            }
+            if p.start(Self.bridgeId, user: true) != "not enabled" {
+                bad.append("S1: the upgrade started before it was enabled")
+            }
+            p.setEnabled(Self.bridgeId, true) // the permission sheet (PL4)
+            let readSong = "const s = window.__rig.store.currentSong();"
+                + "return JSON.stringify({ hearIn: s.hearIn, oct: s.transposeOctave ?? 0 });"
+            page(readSong) { [self] before, _ in
+                if let why = p.start(Self.bridgeId, user: true) { bad.append("start: \(why)") }
+                poll(4, { [self] in log(Self.bridgeId, "act1 ") != nil }) { [self] _ in
+                    page(readSong) { [self] mid, _ in
+                        poll(5, { [self] in log(Self.bridgeId, "bridge done") != nil }) { [self] _ in
+                            page(readSong) { [self] end, _ in
+                                let session1 = p.runner(Self.bridgeId)?.runSession ?? 0
+                                if session1 == session0 || session1 == 0 {
+                                    bad.append("S5: the new runner's session \(session1) (was \(session0))")
+                                }
+                                if log(Self.bridgeId, "act1 ")?.hasPrefix("act1 ok") != true {
+                                    bad.append(log(Self.bridgeId, "act1 ") ?? "act1: none")
+                                }
+                                let b = "\(before?["hearIn"] ?? "")", m = "\(mid?["hearIn"] ?? "")"
+                                let e = "\(end?["hearIn"] ?? "")"
+                                if m == b { bad.append("S5: act1 answered ok but did not run (hearIn \(b) → \(m))") }
+                                if e != b { bad.append("not put back: hearIn \(b) → \(m) → \(e)") }
+                                section["reload"] = ["sessions": [session0, session1], "hearIn": [b, m, e],
+                                                     "ms": ms(since: t)]
+                                report.check("plugins-reload", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+                                    ? "disabled with a runner: start refused (S6); 1.0.1 asking for more landed "
+                                        + "disabled (S1); enabled, its p1 / p2 ran again (hearIn \(b) → \(m) → \(e), "
+                                        + "session \(session0) → \(session1): S5)"
+                                    : bad.joined(separator: "; "))
+                                stop(Self.bridgeId, next)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: plugins-migrate (N4)
+
+    fileprivate func rowMigrate(_ next: @escaping () -> Void) {
+        time("plugins-migrate", 5, { migrate(next) }, next)
+    }
+
+    /// Hello at 1.1 s (the self-test's hello limit is 1.5 s), settings.migrate answered 0.8 s later: the migration
+    /// has its own time, the hello timer must not cut it (PL2 review N4).
+    private func migrate(_ next: @escaping () -> Void) {
+        let t = Date()
+        guard let p = plugins else { return next() }
+        var bad: [String] = []
+        p.store.setSettings(Self.migrateId, RigPluginSettingsRecord(version: 1, values: ["n": "old"]))
+        if let why = p.start(Self.migrateId, user: true) { bad.append("start: \(why)") }
+        poll(4, { [self] in
+            log(Self.migrateId, "welcomed ") != nil || event(Self.migrateId, "restarting", since: t) != nil
+        }) { [self] _ in
+            let w = log(Self.migrateId, "welcomed ")
+            if w != #"welcomed {"n":"migrated"}"# { bad.append("welcome: \(w ?? "none")") }
+            if let e = event(Self.migrateId, "restarting", since: t) { bad.append("dropped: \(e["reason"] ?? "")") }
+            if log(Self.migrateId, "migrating") == nil { bad.append("settings.migrate was never called") }
+            let stored = p.store.settings(Self.migrateId)
+            if stored?.version != 2 || stored?.values["n"] as? String != "migrated" {
+                bad.append("stored \(String(describing: stored))")
+            }
+            report.check("plugins-migrate", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+                ? "hello at 1.1 s, settings.migrate answered 0.8 s later (hello limit 1.5 s): welcomed with the "
+                    + "migrated values, stored as version 2"
+                : bad.joined(separator: "; "))
+            stop(Self.migrateId, next)
+        }
+    }
+
+    // MARK: plugins-fetch (S3)
+
+    fileprivate func rowFetch(_ next: @escaping () -> Void) {
+        time("plugins-fetch", 6, { fetch(next) }, next)
+    }
+
+    static func footprintMB() -> Double {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let kr = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return kr == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : -1
+    }
+
+    /// A page fetching its own 16 MiB file in a loop, ~400 in flight, aborting each after 20 ms (the review drove
+    /// the app to ~3 GB this way): the host's footprint must stay within 300 MB of where it was, the main thread
+    /// must not stall, and the plugin is suspended (the 503s count as rate-limited).
+    private func fetch(_ next: @escaping () -> Void) {
+        let t = Date()
+        guard let p = plugins else { return next() }
+        var bad: [String] = []
+        var last = Date()
+        var maxGap: TimeInterval = 0
+        let base = Self.footprintMB()
+        var peak = base
+        let ticker = Timer(timeInterval: 0.01, repeats: true) { _ in
+            let now = Date()
+            maxGap = max(maxGap, now.timeIntervalSince(last))
+            last = now
+            peak = max(peak, Self.footprintMB())
+        }
+        RunLoop.main.add(ticker, forMode: .common)
+        if let why = p.start(Self.fetchId, user: true) { bad.append("start: \(why)") }
+        poll(4, { p.runner(Self.fetchId)?.state == .suspended }) { [self] suspended in
+            let at = ms(since: t)
+            // past the suspension too: a read already running must not leave memory behind
+            after(0.5) { [self] in
+                ticker.invalidate()
+                let r = p.runner(Self.fetchId)
+                let served = r?.served ?? []
+                let ok = served.filter { $0.0 == "/big.bin" && $0.1 == 200 }.count
+                let busy = served.filter { $0.1 == 503 }.count
+                let limited = r?.lastStats["schemeLimited"] ?? 0
+                if log(Self.fetchId, "fetching") == nil { bad.append("the fetch loop never started") }
+                if !suspended { bad.append("not suspended: \(r?.state.rawValue ?? "-") \(r?.reason ?? "")") }
+                if limited < 1 { bad.append("no request was refused 503") }
+                if peak - base > 300 { bad.append("the host grew \(Int(peak - base)) MB") }
+                if maxGap >= 0.25 { bad.append("main thread stalled \(Int(maxGap * 1000)) ms") }
+                section["fetch"] = ["baseMB": Int(base), "peakMB": Int(peak), "served200": ok, "served503": busy,
+                                    "schemeLimited": limited, "maxGapMs": Int(maxGap * 1000), "suspendedMs": at,
+                                    "ms": ms(since: t)]
+                report.check("plugins-fetch", bad.isEmpty, ms: ms(since: t), bad.isEmpty
+                    ? "a 16 MiB own file fetched in a loop: \(ok) served, \(limited) refused 503, suspended after "
+                        + "\(Int(at)) ms; host footprint \(Int(base)) → peak \(Int(peak)) MB, main thread max gap "
+                        + "\(Int(maxGap * 1000)) ms"
+                    : bad.joined(separator: "; "))
+                stop(Self.fetchId, next)
+            }
+        }
+    }
+
+    static let fetchBody = #"""
+        onWelcome = () => {
+          log('fetching');
+          let n = 0;
+          let inflight = 0;
+          setInterval(() => {
+            for (let i = 0; i < 50 && inflight < 400; i += 1) {
+              const c = new AbortController();
+              inflight += 1;
+              n += 1;
+              fetch('/big.bin?' + n, { signal: c.signal, cache: 'no-store' })
+                .then((r) => r.body && r.body.cancel()).catch(() => {}).finally(() => { inflight -= 1; });
+              setTimeout(() => c.abort(), 20);
+            }
+          }, 5);
+        };
+        hello();
+
+        """#
+
+    static let migrateBody = #"""
+        const inner = window.__rigPlugin.receive;
+        window.__rigPlugin.receive = (text) => {
+          const m = JSON.parse(text);
+          if (m.t === 'call' && m.method === 'settings.migrate') {
+            log('migrating');
+            setTimeout(() => send({ t: 'result', id: m.id, ok: true, value: { values: { n: 'migrated' } } }), 800);
+            return;
+          }
+          inner(text);
+        };
+        onWelcome = (m) => log('welcomed ' + JSON.stringify(m.settings));
+        setTimeout(hello, 1100);
+
+        """#
+}
+
 // MARK: - the loopback listener
 
 /// TCP and UDP on 127.0.0.1, random ports: every connection (with its first request line) and every datagram.
@@ -1303,6 +1540,9 @@ extension RigSelfTestPlugins {
             }),
             probe('webtransport', () => (typeof WebTransport === 'undefined' ? 'refused no WebTransport' : 'LEAK')),
             probe('media-devices', () => (navigator.mediaDevices ? 'LEAK mediaDevices' : 'refused no mediaDevices')),
+            // PL2 review S4: speech plays on the default output with no gesture
+            probe('speech', () => (typeof speechSynthesis === 'undefined'
+              && typeof SpeechSynthesisUtterance === 'undefined' ? 'refused no speechSynthesis' : 'LEAK speech')),
             probe('file-etc-hosts', () => req('file:///etc/hosts')),
             probe('file-secret', () => req('file://' + SECRET)),
             probe('xhr-file-secret', () => xhr('file://' + SECRET)),

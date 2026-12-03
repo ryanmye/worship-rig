@@ -50,6 +50,14 @@ struct RigPluginLimits {
     /// PL1 api.md §5.3: how long `settings.migrate` may take before the host falls back.
     var migrateTimeout: TimeInterval = 5
     var storageMaxBytes = 256 * 1024
+    /// PL2 review S2: storage.get / .set have a bucket of their own (the spec lets a host add limits); each call is
+    /// cheap now (RigPluginStore keeps the parsed store in memory), the bucket keeps it so.
+    var storageRate = 10.0
+    var storageBurst = 20.0
+    /// PL2 review S3: requests to the plugin's own rig-plugin:// origin (its files), counted per view; past the
+    /// bucket a request is answered 503 and counts toward the rate-limited suspension.
+    var schemeRate = 20.0
+    var schemeBurst = 100.0
     /// How long a `rig.act` may wait for the main page before it is answered `timeout`.
     var actTimeout: TimeInterval = 10
     // §4.5: per minute
@@ -251,7 +259,24 @@ enum RigPluginText {
     static func redact(_ text: String, _ secrets: [String]) -> String {
         var t = text
         for v in secrets where v.count >= 4 { t = t.replacingOccurrences(of: v, with: "•••") }
+        // PL2 review N1: a secret split by invisible characters, ZWJ / ZWNJ or combining marks still reads as the
+        // secret; when the text's skeleton holds a secret's, none of the text is shown
+        let sk = skeleton(t)
+        for v in secrets where v.count >= 4 {
+            let k = skeleton(v)
+            if k.unicodeScalars.count >= 4 && sk.contains(k) { return "••• (hidden: it holds a secret setting)" }
+        }
         return t
+    }
+
+    /// `s` without what doesn't show: controls, bidi and invisible characters, ZWJ / ZWNJ, combining marks.
+    static func skeleton(_ s: String) -> String {
+        var out = String.UnicodeScalarView()
+        for u in s.unicodeScalars where !(isControl(u.value) || isBidiOrInvisible(u.value) || isMark(u)
+                                            || u.value == 0x200C || u.value == 0x200D) {
+            out.append(u)
+        }
+        return String(out)
     }
 }
 
@@ -438,6 +463,8 @@ final class RigPluginSession {
     static let builtIn: Set<String> = ["rig.info", "settings.get", "storage.get", "storage.set", "status.set",
                                        "ui.notify", "rig.act"]
     static let migrateId = "rig.migrate"
+    /// What channel.js's `up` frame reports, each of which must be "undefined" (see receive).
+    static let upFeatures = ["rtc", "wt", "md", "sp"]
 
     let manifest: RigPluginManifest
     let limits: RigPluginLimits
@@ -461,6 +488,7 @@ final class RigPluginSession {
     private var heavy: RigTokenBucket
     private var progressBucket: RigTokenBucket
     private var logBucket: RigTokenBucket
+    private var storageBucket: RigTokenBucket
     private var lastNotify: TimeInterval?
     private var badWindow: RigEventWindow
     private var deniedWindow: RigEventWindow
@@ -498,6 +526,7 @@ final class RigPluginSession {
         heavy = RigTokenBucket(rate: limits.heavyRate, burst: limits.heavyBurst)
         progressBucket = RigTokenBucket(rate: limits.progressRate, burst: limits.progressRate)
         logBucket = RigTokenBucket(rate: limits.logRate, burst: limits.logRate)
+        storageBucket = RigTokenBucket(rate: limits.storageRate, burst: limits.storageBurst)
         badWindow = RigEventWindow(window: limits.misbehaviourWindow)
         deniedWindow = RigEventWindow(window: limits.misbehaviourWindow)
         limitedWindow = RigEventWindow(window: limits.misbehaviourWindow)
@@ -514,10 +543,11 @@ final class RigPluginSession {
         switch k {
         case "up":
             // channel.js reports what the page world has before any plugin code runs: a feature that can reach the
-            // network outside the content rule list and the CSP (WebRTC's ICE, WebTransport) must be off, else the
-            // run never starts (fail closed; RigPluginRunner turns them off)
+            // network outside the content rule list and the CSP (WebRTC's ICE, WebTransport), capture (md) or make
+            // sound with no user gesture (sp: speechSynthesis, PL2 review S4) must be off, else the run never starts
+            // (fail closed; RigPluginRunner turns them off)
             sandboxChecked = true
-            let open = ["rtc", "wt", "md"].filter { (f[$0] as? String ?? "?") != "undefined" }
+            let open = Self.upFeatures.filter { (f[$0] as? String ?? "?") != "undefined" }
             if !open.isEmpty {
                 ended = true
                 let names = open.joined(separator: ", ")
@@ -574,7 +604,7 @@ final class RigPluginSession {
             // fromPlugin's status: a known state, text plainText of at most 80 (PL1 review round 1 N8)
             guard let st = m["state"] as? String, Self.statusStates.contains(st), Self.plainOrAbsent(m["text"], 80)
             else { return misbehaved(t, "invalid", now) }
-            let txt = RigPluginText.display(redacted(m["text"] as? String ?? ""), max: limits.statusMaxChars)
+            let txt = shown(m["text"] as? String ?? "", max: limits.statusMaxChars)
             lastStatus = (st, txt)
             return [.status(state: st, text: txt)]
         case "progress":
@@ -592,7 +622,7 @@ final class RigPluginSession {
                   !(m["text"] is NSNumber), text.unicodeScalars.count <= limits.logMaxChars else {
                 return misbehaved(t, "invalid", now)
             }
-            return [.log(level: level, text: RigPluginText.display(redacted(text), max: limits.logMaxChars))]
+            return [.log(level: level, text: shown(text, max: limits.logMaxChars))]
         case "pong":
             guard Self.isInt(m["n"]), let n = (m["n"] as? NSNumber)?.int64Value, n >= 0 else {
                 return misbehaved(t, "invalid", now)
@@ -722,6 +752,9 @@ final class RigPluginSession {
                     .refused(what: method, code: "unknown-method")]
         }
         let a = args as? [String: Any] ?? [:]
+        if method.hasPrefix("storage."), !storageBucket.take(now) {
+            return limitedHit(now, 1) + [.send(error(id, "rate-limited", "\(method): over 10 calls a second"))]
+        }
         switch method {
         case "rig.info":
             let have = Self.methods.keys.filter { Self.builtIn.contains($0) || extraMethods.contains($0) }.sorted()
@@ -737,7 +770,7 @@ final class RigPluginSession {
                 return [.send(error(id, "invalid", "status.set text: at most 80 characters, no control or bidi "
                                                    + "characters"))]
             }
-            let txt = RigPluginText.display(redacted(a["text"] as? String ?? ""), max: limits.statusMaxChars)
+            let txt = shown(a["text"] as? String ?? "", max: limits.statusMaxChars)
             lastStatus = (st, txt)
             return [.status(state: st, text: txt), .send(ok(id, NSNull()))]
         case "ui.notify":
@@ -750,7 +783,7 @@ final class RigPluginSession {
                 return limitedHit(now, 1) + [.send(error(id, "rate-limited", "one notice every 10 s"))]
             }
             lastNotify = now
-            let shown = RigPluginText.display(redacted(txt), max: limits.statusMaxChars)
+            let shown = shown(txt, max: limits.statusMaxChars)
             if shown.isEmpty { return [.send(error(id, "invalid", "ui.notify {text}: nothing to show"))] }
             return [.notify(shown), .send(ok(id, NSNull()))]
         case "storage.get":
@@ -835,6 +868,12 @@ final class RigPluginSession {
 
     private func redacted(_ s: String) -> String { RigPluginText.redact(s, secretValues) }
 
+    /// Plugin text as it is logged or shown: redacted, display-cleaned, then redacted again (PL2 review N1: the
+    /// cleaning drops invisible characters, so a secret split by one would come together only after it).
+    private func shown(_ s: String, max: Int) -> String {
+        redacted(RigPluginText.display(redacted(s), max: max))
+    }
+
     private func has(_ permission: String) -> Bool {
         guard let v = manifest.permissions[permission] else { return false }
         if let n = v as? NSNumber, Self.isBool(n) { return n.boolValue }
@@ -862,6 +901,13 @@ final class RigPluginSession {
             out.append(.end(reason: "\(limits.badMax) bad messages in a minute", suspend: false))
         }
         return out
+    }
+
+    /// PL2 review S3: requests to the plugin's own origin over the scheme handler's bucket or queue, answered 503
+    /// there; they count like any rate-limited message (100 in a minute: suspended).
+    func schemeLimited(now: TimeInterval, _ n: Int = 1) -> [Output] {
+        bump("schemeLimited", n)
+        return limitedHit(now, n)
     }
 
     private func limitedHit(_ now: TimeInterval, _ n: Int) -> [Output] {

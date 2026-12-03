@@ -56,6 +56,8 @@ final class RigPluginRunner: NSObject {
     /// Bumped for every view: a callback for an older one is ignored.
     private var gen = 0
     private(set) var pid: pid_t = 0
+    /// The stamp of this view's acts (RigPlugins.nextSession: never the same twice, PL2 review S5).
+    private(set) var runSession = 0
     /// The pending timers of this run, each removed when it fires (the 5 s ping alone would otherwise add 17 000 a
     /// day to a plugin that runs all day).
     private var timers: [Int: DispatchWorkItem] = [:]
@@ -148,7 +150,7 @@ final class RigPluginRunner: NSObject {
             // a switch the page can't show (channel.js's `up` frame can't see a preconnect): fail closed here
             return fail("sandbox: WebKit has no switch for \(missing.joined(separator: ", "))", restart: false)
         }
-        let sch = RigPluginScheme(runner: self, plugin: plugin, generation: g)
+        let sch = RigPluginScheme(runner: self, plugin: plugin, generation: g, limits: limits)
         conf.setURLSchemeHandler(sch, forURLScheme: Self.scheme)
         let ucc = WKUserContentController()
         ucc.add(rules)
@@ -171,11 +173,13 @@ final class RigPluginRunner: NSObject {
         nav = n
         view = wv
         pid = 0
+        runSession = owner.nextSession()
         session = RigPluginSession(manifest: plugin.manifest, limits: limits, rigVersion: owner.rigVersion,
                                    extraMethods: Set(owner.extraMethods.keys),
                                    stored: owner.settingsRecord(for: plugin), grants: owner.grants(for: plugin))
         after(limits.helloTimeout, g) { [weak self] in
-            guard let self, self.state == .starting else { return }
+            // the hello only: once it came, a migration has its own 5 s (migrateTimeout; PL2 review N4)
+            guard let self, self.state == .starting, self.session?.helloed != true else { return }
             self.dropped("no hello within \(Int(self.limits.helloTimeout)) s")
         }
         wv.load(URLRequest(url: Self.pageURL(plugin.id)))
@@ -290,7 +294,7 @@ final class RigPluginRunner: NSObject {
         }
         acts[n] = timeout
         DispatchQueue.main.asyncAfter(deadline: .now() + limits.actTimeout, execute: timeout)
-        owner.act(self, seq: n, session: g, name: name, args: args) { [weak self] ack in
+        owner.act(self, seq: n, session: runSession, name: name, args: args) { [weak self] ack in
             guard let self, self.gen == g, let t = self.acts.removeValue(forKey: n), let s = self.session else {
                 return
             }
@@ -316,9 +320,11 @@ final class RigPluginRunner: NSObject {
         guard g == gen, let wv = view else { return }
         let p = RigPluginSandbox.pid(of: wv)
         pid = p
-        if p > 0 { pids.append(p) }
+        // fail closed (PL2 review N6): with no pid the process can be neither checked nor reaped
+        guard p > 0 else { return fail("sandbox: the plugin's process is unknown", restart: false) }
+        pids.append(p)
         // fail closed: a plugin must never share the main page's (or another plugin's) WebContent process
-        if p > 0, let owner, owner.pidInUse(p, except: self) {
+        if let owner, owner.pidInUse(p, except: self) {
             fail("sandbox: the plugin's page shares a process with another page", restart: false)
         }
     }
@@ -326,6 +332,12 @@ final class RigPluginRunner: NSObject {
     fileprivate func refusedNavigation(_ url: String) {
         if navRefused.count < 100 { navRefused.append(url) }
         NSLog("rig plugin %@: navigation refused: %@", plugin.id, url)
+    }
+
+    /// A request over the scheme handler's bucket or queue (answered 503 there): counted like a rate-limited message.
+    fileprivate func schemeLimited(_ g: Int) {
+        guard g == gen, let s = session else { return }
+        apply(s.schemeLimited(now: now), g)
     }
 
     fileprivate func servedFile(_ path: String, _ status: Int) {
@@ -467,9 +479,13 @@ enum RigPluginSandbox {
     /// run was refused, as it should be). LinkPreconnect: WebKit opens a TCP connection (and resolves the host) for a
     /// link click before the navigation delegate is asked, so cancelling the navigation is too late (measured: one
     /// connection with no request to the self-test's loopback listener for `a.click()`, none with it off; LANE.md).
-    /// The prefetch switches are off by default today and stay off.
+    /// SpeechSynthesisAPI: speechSynthesis.speak plays on the default output with no user gesture (PL2 review S4;
+    /// mediaTypesRequiringUserActionForPlayback doesn't cover it). Notifications, Push, BackgroundFetch: nothing a
+    /// hidden plugin page may have. The prefetch switches are off by default today and stay off.
     static let featuresOff: Set<String> = ["PeerConnectionEnabled", "WebTransportEnabled", "MediaStreamEnabled",
                                            "MediaDevicesEnabled", "ScreenCaptureEnabled", "SpeechRecognitionEnabled",
+                                           "SpeechSynthesisAPIEnabled", "NotificationsEnabled",
+                                           "NotificationEventEnabled", "PushAPIEnabled", "BackgroundFetchAPIEnabled",
                                            "LinkPreconnect", "LinkPreconnectEarlyHintsEnabled", "LinkPrefetchEnabled",
                                            "SpeculationRulesPrefetchEnabled"]
     /// Switches the run can't go without, because the page can't show whether they took: each entry is a set of names
@@ -485,11 +501,15 @@ enum RigPluginSandbox {
     static func harden(_ p: WKPreferences) -> [String] {
         typealias SetBool = @convention(c) (AnyObject, Selector, Bool) -> Void
         typealias SetFeature = @convention(c) (AnyObject, Selector, Bool, AnyObject) -> Void
+        var missing: [String] = []
         for name in ["_setPeerConnectionEnabled:", "_setMediaStreamEnabled:", "_setMediaDevicesEnabled:",
                      "_setScreenCaptureEnabled:", "_setDNSPrefetchingEnabled:"] {
             let sel = NSSelectorFromString(name)
             if p.responds(to: sel), let imp = p.method(for: sel) {
                 unsafeBitCast(imp, to: SetBool.self)(p, sel, false)
+            } else if name == "_setDNSPrefetchingEnabled:" {
+                // PL2 review N2: DNS can't be seen by the self-test's listener, so a missing switch refuses the run
+                missing.append("DNS prefetching")
             }
         }
         let names = featuresOff.union(required.reduce(Set<String>()) { $0.union($1) })
@@ -506,7 +526,7 @@ enum RigPluginSandbox {
                 done.insert(key)
             }
         }
-        return required.filter { done.isDisjoint(with: $0) }.map { $0.sorted().joined(separator: " / ") }
+        return missing + required.filter { done.isDisjoint(with: $0) }.map { $0.sorted().joined(separator: " / ") }
     }
 
     /// The view's WebContent process id (WKWebView SPI `_webProcessIdentifier`), 0 when unknown.
@@ -531,16 +551,41 @@ enum RigPluginSandbox {
 /// still the recorded one; `/~f/<handle>` is PL3's (fs.open's stream URL: `RigPlugins.handleFile`); anything else
 /// 404. Only this view's own id; only GET.
 final class RigPluginScheme: NSObject, WKURLSchemeHandler {
+    /// PL2 review S3: a page fetching a big file of its own in a loop (aborting each) drove the app to ~3 GB, as every
+    /// request read and hashed the whole file with no limit. Now: at most `maxRunning` reads at a time per view and
+    /// `maxWaiting` queued, a bucket of `limits.schemeRate` requests a second; past either the answer is 503 and the
+    /// runner counts it toward the rate-limited suspension. A request aborted while it waits is never read.
+    static let maxRunning = 2, maxWaiting = 32
+    /// Verified files of at most `cacheFileMax` bytes are kept for the run (bytes that matched their SHA-256), up to
+    /// `cacheMax` in all: a plugin's own modules are read and hashed once.
+    static let cacheFileMax = 1 << 20, cacheMax = 8 << 20
+
+    private struct Job {
+        let task: any WKURLSchemeTask
+        let rel: String
+        let sha: String
+        let path: String
+    }
+
     private weak var runner: RigPluginRunner?
     private let plugin: RigInstalledPlugin
     private let generation: Int
     private let lock = NSLock()
+    // under `lock`
     private var stopped = Set<ObjectIdentifier>()
+    private var running = 0
+    private var waiting: [Job] = []
+    private var bucket: RigTokenBucket
+    private var cache: [String: Data] = [:]
+    private var cacheBytes = 0
+    private let clock0 = Date()
+    private let work = DispatchQueue(label: "rig.plugin.scheme", qos: .utility, attributes: .concurrent)
 
-    init(runner: RigPluginRunner, plugin: RigInstalledPlugin, generation: Int) {
+    init(runner: RigPluginRunner, plugin: RigInstalledPlugin, generation: Int, limits: RigPluginLimits) {
         self.runner = runner
         self.plugin = plugin
         self.generation = generation
+        bucket = RigTokenBucket(rate: limits.schemeRate, burst: limits.schemeBurst)
     }
 
     static let mime: [String: String] = [
@@ -561,8 +606,11 @@ final class RigPluginScheme: NSObject, WKURLSchemeHandler {
     }
 
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
-        lock.lock(); stopped.remove(ObjectIdentifier(task)); lock.unlock()
         let req = task.request
+        lock.lock()
+        let allowed = bucket.take(Date().timeIntervalSince(clock0))
+        lock.unlock()
+        if !allowed { return busy(task, path: req.url?.path ?? "?") }
         guard let url = req.url, url.scheme?.lowercased() == RigPluginRunner.scheme,
               url.host?.lowercased() == plugin.id, url.port == nil, url.user == nil else {
             return respond(task, 404, "text/plain", Data("not found".utf8), path: req.url?.absoluteString ?? "?")
@@ -587,26 +635,87 @@ final class RigPluginScheme: NSObject, WKURLSchemeHandler {
         guard RigPluginManifest.validRelativePath(rel), let sha = plugin.files[rel] else {
             return respond(task, 404, "text/plain", Data("not found".utf8), path: path)
         }
-        let dir = plugin.dir
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let self else { return }
-            guard let data = RigPluginFiles.readVerified(dir, rel, sha: sha) else {
-                NSLog("rig plugin %@: %@ is missing or changed since install: not served", self.plugin.id, rel)
-                return self.respond(task, 404, "text/plain", Data("not found".utf8), path: path)
-            }
-            let ext = (rel as NSString).pathExtension.lowercased()
-            self.respond(task, 200, Self.mime[ext] ?? "application/octet-stream", data, path: path)
+        lock.lock()
+        if let d = cache[rel] {
+            lock.unlock()
+            return respond(task, 200, Self.type(rel), d, path: path)
+        }
+        let job = Job(task: task, rel: rel, sha: sha, path: path)
+        if running < Self.maxRunning {
+            running += 1
+            lock.unlock()
+            run(job)
+        } else if waiting.count < Self.maxWaiting {
+            waiting.append(job)
+            lock.unlock()
+        } else {
+            lock.unlock()
+            busy(task, path: path)
         }
     }
 
     func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {
-        lock.lock(); stopped.insert(ObjectIdentifier(task)); lock.unlock()
+        let k = ObjectIdentifier(task)
+        lock.lock()
+        if let i = waiting.firstIndex(where: { ObjectIdentifier($0.task) == k }) {
+            waiting.remove(at: i) // never read
+        } else {
+            stopped.insert(k)
+        }
+        lock.unlock()
+    }
+
+    private static func type(_ rel: String) -> String {
+        mime[(rel as NSString).pathExtension.lowercased()] ?? "application/octet-stream"
+    }
+
+    /// One read, off the main thread; then the next waiting one.
+    private func run(_ job: Job) {
+        work.async { [weak self] in
+            guard let self else { return }
+            let k = ObjectIdentifier(job.task)
+            self.lock.lock()
+            let gone = self.stopped.remove(k) != nil
+            self.lock.unlock()
+            if !gone {
+                if let data = RigPluginFiles.readVerified(self.plugin.dir, job.rel, sha: job.sha) {
+                    if data.count <= Self.cacheFileMax {
+                        self.lock.lock()
+                        if self.cacheBytes + data.count <= Self.cacheMax, self.cache[job.rel] == nil {
+                            self.cache[job.rel] = data
+                            self.cacheBytes += data.count
+                        }
+                        self.lock.unlock()
+                    }
+                    self.respond(job.task, 200, Self.type(job.rel), data, path: job.path)
+                } else {
+                    NSLog("rig plugin %@: %@ is missing or changed since install: not served", self.plugin.id, job.rel)
+                    self.respond(job.task, 404, "text/plain", Data("not found".utf8), path: job.path)
+                }
+            }
+            self.lock.lock()
+            if self.waiting.isEmpty {
+                self.running -= 1
+                self.lock.unlock()
+            } else {
+                let next = self.waiting.removeFirst()
+                self.lock.unlock()
+                self.run(next)
+            }
+        }
+    }
+
+    /// 503: over the bucket or the queue. The runner counts it (100 in a minute: suspended).
+    private func busy(_ task: any WKURLSchemeTask, path: String) {
+        respond(task, 503, "text/plain", Data("busy".utf8), path: path)
+        let g = generation
+        DispatchQueue.main.async { [weak self] in self?.runner?.schemeLimited(g) }
     }
 
     private func respond(_ task: any WKURLSchemeTask, _ status: Int, _ type: String, _ body: Data, path: String) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.lock.lock(); let gone = self.stopped.contains(ObjectIdentifier(task)); self.lock.unlock()
+            self.lock.lock(); let gone = self.stopped.remove(ObjectIdentifier(task)) != nil; self.lock.unlock()
             if gone { return }
             let headers = ["Content-Type": type, "Content-Length": String(body.count), "Cache-Control": "no-store",
                            "X-Content-Type-Options": "nosniff", "Content-Security-Policy": RigPluginRunner.csp,

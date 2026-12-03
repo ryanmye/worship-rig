@@ -15,9 +15,10 @@
 // are this script's port. The port is posted to the window at once, as {rigPluginPort: 1}; page.js takes the first.
 //
 // Frames to the host (webkit.messageHandlers.rigPlugin, this world only):
-//   {k:'up', rtc, wt, md}   first, before any plugin code: typeof RTCPeerConnection / WebTransport /
-//                           navigator.mediaDevices. They reach the network past the content rule list and the CSP, so
-//                           the host refuses to run the plugin unless all three are 'undefined' (fail closed)
+//   {k:'up', rtc, wt, md, sp}  first, before any plugin code: typeof RTCPeerConnection / WebTransport /
+//                           navigator.mediaDevices / speechSynthesis. They reach the network past the content rule
+//                           list and the CSP, capture, or make sound with no gesture (PL2 review S4), so the host
+//                           refuses to run the plugin unless all four are 'undefined' (fail closed)
 //   {k:'msg', s}            one plugin message, as the plugin sent it (a string of at most maxChars)
 //   {k:'drop', n, bad}      at most once a second: messages dropped here (over the bucket) and refused (not a string,
 //                           over maxChars) since the last report; the host counts them toward §4.5's limits
@@ -43,6 +44,7 @@
     rtc: typeof w.RTCPeerConnection,
     wt: typeof w.WebTransport,
     md: typeof (w.navigator && w.navigator.mediaDevices),
+    sp: typeof w.speechSynthesis,
   });
 
   var tokens = burst;
