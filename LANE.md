@@ -1,7 +1,8 @@
 # Lane DELSOUNDS: delete My Samples sounds from Settings (Mac app)
 
-Branch `lane-delsounds` (from `origin/v2-native` 01f962f0, rebased onto 16a6de23 after MENU900 merged). Not pushed:
-the orchestrator merges after a skeptic review. Interface notes: CONTRACT_CHANGES `## DELSOUNDS`. Ryan's check:
+Branch `lane-delsounds` (from `origin/v2-native` 01f962f0, rebased onto 16a6de23 after MENU900 merged, then onto
+ee7a5720 after TOUCH3B). Not pushed: the orchestrator merges after a skeptic review
+(`native/docs/reviews/delsounds-skeptic.md`: MERGE AFTER FIXES; fixed in a6b57d52, see "Skeptic fixes"). Interface notes: CONTRACT_CHANGES `## DELSOUNDS`. Ryan's check:
 MAC_CHECK.md step 4 item 32.
 
 ## Goal
@@ -33,6 +34,27 @@ Mac only (the remote can never delete); rescan afterwards; only paths inside the
 - **Chrome / Electron:** no button (no members). Electron has `shell.trashItem` but retires at 2.0 (D59); the Chrome
   server has no safe Trash path.
 
+## Skeptic fixes (delsounds-skeptic)
+
+- **S1** the object-map form takes the scan's id rule (an own `id` overrides the key) in `entryId`, used by the list,
+  the match and the rewrite.
+- **S2** `rewrite()` re-checks the pack folder and manifest.json with `unsafeTarget`, opens the folder
+  (`O_DIRECTORY|O_NOFOLLOW`) and checks it is still the same inode, writes the temp list with `openat`
+  (`O_EXCL|O_NOFOLLOW`, fsync), checks again, trashes the old list, then `renameatx_np(RENAME_EXCL)` (else `linkat`)
+  in that folder. Any failure before the Trash: temp removed, list untouched, error "the list still names <ids>".
+  The last sound of a songs/ pack no longer writes an empty list when its manifest can't go. What remains: `trash()`
+  takes a path, so a link swapped in between the last check and that call sends the swapped-in file to the Trash
+  (recoverable; BACKLOG).
+- **S3** focus: into the panel on open (Close while loading, then the search box), restored by `data-testid` after
+  every redraw, Back on the confirm step, Delete… after Back / Esc; Tab wraps (and stays put while "Moving…").
+- **N1** songs/ and shared folders compared by `st_dev`/`st_ino`; a different spelling (case, NFC/NFD) gets its own
+  reason. **N2** the list computes `blocked` / `alone` from the same `ownFolder` decision as the delete. **N3** a
+  folder already gone: `missing`, deletable alone, only the entry leaves the list (`what: "list"`). **N5** Song bank
+  songs not in the library count in "Used in" (`controller.bankSongs`, `bankSongsUsing`); trial songs left out.
+  **N7** header comment. **N8** MAC_CHECK item 32 (no delete during a conversion; Put Back; keyboard).
+- Deferred to BACKLOG "DELSOUNDS follow-ups": N4 (a pack-named old manifest would break Put Back + Replace; a
+  `.delsounds-entry.json` is the better fix), N6, the S2 remainder.
+
 ## Tests (failing first)
 
 - ctest `unit.hostkit-sample-delete` (14 cases): 14/14 fail against a stub with empty answers; pass now.
@@ -43,21 +65,25 @@ Mac only (the remote can never delete); rescan afterwards; only paths inside the
   `test/phase2/settings/delete-sounds.mjs` (settings suite, mac mode, 5 tests + Chrome has no button),
   `selftest-scripts` `samplesDeleteProbe`, self-test step `samples-delete`.
 
+- Skeptic round: 7 new core cases fail on the pre-fix code (32 assertions; N3 crashes); sample-usage +3 (fail on the
+  old module), bank-trial +1 (`controller.bankSongs`), settings mac mode +2 / 2 updated (with the old panel, usage,
+  settings.js and controller, 4 of the Delete sounds tests fail; 27/27 with the fixes).
+
 ## Gates
 
-All on 06d3293a (rebased onto 16a6de23), one heavy job at a time:
+Round 2, on a6b57d52 (rebased onto ee7a5720), one heavy job at a time:
 
 - Fixtures byte-identical (`git status --porcelain native/golden native/core/tests/fixtures test/fixtures` empty).
-- ctest 125/125 with Apple clang (Release), llvm@20 `-Werror` (MacOSX26.5 SDK) and ASan+UBSan; each run includes
-  `unit.hostkit-sample-delete`.
+- ctest 125/125 with Apple clang (Release), llvm@20 `-Werror` (MacOSX26.5 SDK; 0 warnings) and ASan+UBSan; each
+  includes `unit.hostkit-sample-delete` (21 cases, 364 assertions).
 - `tools/mac/check.sh --rev lane-delsounds --stage apple-mac,selftest`: apple-mac PASS (1 warning, RigApp.swift:423,
-  which this lane doesn't touch), selftest PASS, 56 checks, every required check passed, `samples-delete` ok. Not
-  required and not passed: window-visible, window-timers (they also fail on the base). WebKit UA
-  `AppleWebKit/605.1.15`.
-- Unit tests (native-shell, remote, selftest, shared, shell): 743 pass, 0 fail.
-- `test/phase2/settings/run.mjs`: 135 pass, 4 fail. The 4 failures also fail on the base 16a6de23 (130 pass, the same
-  4 fail): Bluetooth hint ×2 (`device:default` instead of the fake device name) and TOUCH3 [v6] ×2 (click timeouts).
-  The mac mode's 5 Delete sounds tests and zero console.error pass.
+  not this lane's), selftest PASS, 56 checks, every required check passed, `samples-delete` ok. Not required and not
+  passed: window-visible, window-timers (as on the base). WebKit UA `AppleWebKit/605.1.15`.
+- Unit (native-shell, remote, selftest, shared, shell): 751 tests, 746 pass, 0 fail; `bank-trial.test.mjs` 12/12.
+- `test/phase2/settings/run.mjs`, all modes: 144 pass, 3 fail. The base ee7a5720 has 137 pass and the same 3 failures
+  (Bluetooth hint in app and fixture: `device:default`; TOUCH3 [v6] first-connection offer: click timeout).
+
+Round 1 (06d3293a on 16a6de23): the same gates passed; settings 135 pass / 4 fail, all 4 also failing on that base.
 
 ## Unverified / for Ryan
 
