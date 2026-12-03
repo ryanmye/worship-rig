@@ -1,11 +1,13 @@
 // Delete My Samples sounds (sample_delete.h, lane DELSOUNDS). POSIX file calls; JSON through js_json.h.
 #include "sample_delete.h"
 
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <atomic>
 #include <cerrno>
+#include <cstdio>  // renameatx_np (macOS)
 #include <cstring>
 #include <set>
 #include <unordered_map>
@@ -49,7 +51,18 @@ struct Entry {
   bool unsafe = false;         // a sample path that leaves the pack: the entry never goes alone
 };
 
-/** The sample paths of `inst` (scanUserSamples' rules: files values, else L.dir ?? inst.dir ?? inst.id). */
+/** The id the scan gives an entry, or "" (unusable: not listed, never matched). scanUserSamples /
+ *  rewriteUserInstrument: an object's own non-empty string `id`; the object-map form builds `{id: key, ...v}`, so an
+ *  own `id` member (of any type) overrides the key (skeptic S1: the key alone named a different sound). */
+std::string entryId(const JVal &v, const std::string *key) {
+  if (!objLike(&v)) return "";
+  const JVal *id = v.type == JVal::Obj ? v.get("id") : nullptr;
+  if (!id) return key ? *key : "";
+  return id->type == JVal::Str ? id->str : "";
+}
+
+/** The sample paths of `inst` (scanUserSamples' rules: files values, else L.dir ?? inst.dir ?? inst.id; `id` is the
+ *  entry's id as entryId gives it). */
 void readSegs(const JVal &inst, const std::string &id, Entry &e) {
   const JVal *layers = field(inst, "layers");
   if (!layers || layers->type != JVal::Arr) return;
@@ -125,21 +138,16 @@ Pack readPack(const SamplePack &sp, const std::vector<std::string> &listed, cons
       p.json = std::move(r.value);
       if (JVal *list = listOf(p.json)) {
         p.readOk = true;
+        auto add = [&](const JVal &v, const std::string *key) {
+          Entry e;
+          e.id = entryId(v, key);
+          readSegs(v, e.id, e);
+          p.entries.push_back(std::move(e));
+        };
         if (list->type == JVal::Arr) {
-          for (const JVal &v : list->arr) {
-            Entry e;
-            const JVal *id = field(v, "id");
-            if (id && id->type == JVal::Str && !id->str.empty()) e.id = id->str;
-            readSegs(v, e.id, e);
-            p.entries.push_back(std::move(e));
-          }
+          for (const JVal &v : list->arr) add(v, nullptr);
         } else {
-          for (const JMember &m : list->obj) {
-            Entry e;
-            e.id = m.first;
-            if (objLike(&m.second)) readSegs(m.second, e.id, e);
-            p.entries.push_back(std::move(e));
-          }
+          for (const JMember &m : list->obj) add(m.second, &m.first);
         }
       }
     }
@@ -165,8 +173,18 @@ Pack readPack(const SamplePack &sp, const std::vector<std::string> &listed, cons
   return p;
 }
 
-/** The folder `id` can go with alone ("" = none), and why not. */
-std::string ownFolder(const Pack &p, const std::string &id, const Context &cx, std::string *why) {
+bool sameFile(const struct stat &a, const struct stat &b) {
+  return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+}
+
+/** The folder a sound can go with alone. `path` "" = none (see `why`); `missing`: its folder is already gone (deleted
+ *  in Finder, or an earlier delete that could not rewrite the list), so only its entry leaves the list (skeptic N3). */
+struct Own {
+  std::string path;
+  bool missing = false;
+};
+
+Own ownFolder(const Pack &p, const std::string &id, const Context &cx, std::string *why) {
   std::set<std::string> mine, others;
   bool unsafe = false, found = false;
   for (const Entry &e : p.entries) {
@@ -180,7 +198,7 @@ std::string ownFolder(const Pack &p, const std::string &id, const Context &cx, s
   }
   auto no = [&](const char *w) {
     if (why) *why = w;
-    return std::string();
+    return Own{};
   };
   if (!found) return no("it is no longer in its pack's manifest.json");
   if (unsafe || mine.size() != 1 || mine.begin()->empty()) return no("its files are not in a folder of their own");
@@ -188,16 +206,32 @@ std::string ownFolder(const Pack &p, const std::string &id, const Context &cx, s
   if (f[0] == '.' || f == "songs" || f == "manifest.json") return no("its files are not in a folder of their own");
   if (others.count(f)) return no("its folder is shared with other sounds of the pack");
   const std::string path = jsPathJoin(p.scan->dir, f);
+  struct stat st;
+  if (::lstat(path.c_str(), &st) != 0) {
+    if (errno != ENOENT) return no("its folder can't be read");
+    return Own{path, true};
+  }
+  // skeptic N1: names compare as the volume does (APFS: case- and normalisation-insensitive by default), so the
+  // folder is compared with songs/ and the other sounds' folders by what the names open, not by their bytes
+  struct stat o;
+  if (::lstat(jsPathJoin(p.scan->dir, "songs").c_str(), &o) == 0 && sameFile(st, o)) {
+    return no("its files are in the pack's songs folder");
+  }
+  for (const std::string &g : others) {
+    if (!g.empty() && ::lstat(jsPathJoin(p.scan->dir, g).c_str(), &o) == 0 && sameFile(st, o)) {
+      return no("its folder is shared with other sounds of the pack");
+    }
+  }
   if (const char *w = unsafeTarget(path, true, cx.rootsReal, cx.protectReal)) return no(w);
-  return path;
+  return Own{path, false};
 }
 
 /** Can `id` go without the rest of its pack (its own folder, or the pack's only entry)? */
 bool alone(const Pack &p, const std::string &id, const Context &cx) {
   bool onlyEntry = !p.entries.empty();
   for (const Entry &e : p.entries) onlyEntry = onlyEntry && e.id == id;
-  if (onlyEntry) return true;
-  return !ownFolder(p, id, cx, nullptr).empty();
+  if (onlyEntry && p.wholeBlocked.empty()) return true;
+  return !ownFolder(p, id, cx, nullptr).path.empty();
 }
 
 Context contextOf(const std::vector<std::string> &roots, const std::vector<std::string> &protect) {
@@ -263,11 +297,12 @@ JVal without(const Pack &p, const std::unordered_set<std::string> &gone, std::si
   JVal *list = listOf(j);
   *left = 0;
   if (!list) return j;
+  // by the id readPack gave each entry (entryId), never by an object-map key alone (skeptic S1)
   if (list->type == JVal::Arr) {
     std::vector<JVal> keep;
     for (JVal &v : list->arr) {
-      const JVal *id = field(v, "id");
-      if (id && id->type == JVal::Str && gone.count(id->str)) continue;
+      const std::string id = entryId(v, nullptr);
+      if (!id.empty() && gone.count(id)) continue;
       keep.push_back(std::move(v));
     }
     list->arr = std::move(keep);
@@ -275,7 +310,8 @@ JVal without(const Pack &p, const std::unordered_set<std::string> &gone, std::si
   } else {
     std::vector<JMember> keep;
     for (JMember &m : list->obj) {
-      if (!gone.count(m.first)) keep.push_back(std::move(m));
+      const std::string id = entryId(m.second, &m.first);
+      if (id.empty() || !gone.count(id)) keep.push_back(std::move(m));
     }
     list->obj = std::move(keep);
     *left = list->obj.size();
@@ -297,44 +333,112 @@ struct Result {
   void error(const std::string &e) { errors += (errors.empty() ? "" : ",") + quote(e); }
 };
 
-/** Rewrite the pack's manifest.json without `gone` (the old one to the Trash first; see sample_delete.h). */
-void rewrite(const Pack &p, const std::unordered_set<std::string> &gone, const Context &cx, TrashFn trash, void *user,
-             Result &res) {
-  const std::string mf = jsPathJoin(p.scan->dir, "manifest.json");
-  const std::string label = p.scan->slug + "/manifest.json";
+/** Write `text` to the new file `name` in the folder `dfd` (never through a link, never over a file). */
+bool writeAt(int dfd, const std::string &name, const std::string &text, std::string *err) {
+  const int fd = ::openat(dfd, name.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
+  if (fd < 0) {
+    *err = std::strerror(errno);
+    return false;
+  }
+  std::size_t at = 0;
+  while (at < text.size()) {
+    const ssize_t n = ::write(fd, text.data() + at, text.size() - at);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) break;
+    at += static_cast<std::size_t>(n);
+  }
+  const bool ok = at == text.size() && ::fsync(fd) == 0;
+  if (!ok) *err = std::strerror(errno ? errno : EIO);
+  if (::close(fd) != 0 && ok) {
+    *err = std::strerror(errno);
+    return false;
+  }
+  return ok;
+}
+
+/** Rename `tmp` to manifest.json inside `dfd`, never replacing a file that is there (one that did not reach the
+ *  Trash, or one written meanwhile). */
+bool placeAt(int dfd, const std::string &tmp, std::string *err) {
+#ifdef __APPLE__
+  if (::renameatx_np(dfd, tmp.c_str(), dfd, "manifest.json", RENAME_EXCL) == 0) return true;
+  if (errno != ENOTSUP && errno != EINVAL) {
+    *err = std::strerror(errno);
+    return false;
+  }
+#endif
+  if (::linkat(dfd, tmp.c_str(), dfd, "manifest.json", 0) == 0) {  // a hard link fails when the name is taken
+    ::unlinkat(dfd, tmp.c_str(), 0);
+    return true;
+  }
+  *err = std::strerror(errno);
+  return false;
+}
+
+/** Rewrite the pack's manifest.json without `gone` (`names`: theirs, for the messages). The old list goes to the
+ *  Trash first and the new one takes its place; when anything fails the list is left exactly as it was, and when the
+ *  old list did not reach the Trash nothing is ever written over it (skeptic S2). Returns whether the list changed. */
+bool rewrite(const Pack &p, const std::unordered_set<std::string> &gone, const std::string &names, const Context &cx,
+             TrashFn trash, void *user, Result &res) {
+  const std::string &dir = p.scan->dir;
+  const std::string mf = jsPathJoin(dir, "manifest.json");
+  const std::string kept = p.scan->slug + "/manifest.json: the list still names " + names;
+  auto fail = [&](const std::string &why) {
+    res.error(kept + " (" + why + ")");
+    return false;
+  };
+  // the folder and the list as unsafeTarget wants them (not a link, the real path is itself, inside a root, nothing
+  // protected), checked again right before each step: the scan was a moment ago
+  auto check = [&]() -> const char * {
+    if (const char *w = unsafeTarget(dir, true, cx.rootsReal, cx.protectReal)) return w;
+    return unsafeTarget(mf, false, cx.rootsReal, cx.protectReal);
+  };
+  if (const char *w = check()) return fail(w);
   std::size_t left = 0;
   const JVal next = without(p, gone, &left);
+  std::string err;
+  if (left == 0) {
+    // the last sound of a pack that can't go whole (songs/ beside it): no list left, no manifest (a scan then skips
+    // the folder without an error line)
+    if (trash(mf, &err, user)) return true;
+    return fail("it could not be moved to the Trash: " + err);
+  }
   std::string text;
   pretty(next, text, 0);
   text.push_back('\n');
-  std::string err;
-  const bool canTrash = unsafeTarget(mf, false, cx.rootsReal, cx.protectReal) == nullptr;
-  if (left == 0 && canTrash) {
-    // the last sound of a pack that can't go whole (songs/ beside it): no list left, no manifest (a scan then skips
-    // the folder without an error line)
-    if (trash(mf, &err, user)) return;
-    res.error(label + ": could not be moved to the Trash (" + err + "); written with an empty list instead");
-    err.clear();
-  }
+  // the folder by descriptor: the new list is written and renamed inside the folder that was checked, never through
+  // a link swapped in for it later. What stays open: trash() takes a path (NSFileManager trashItemAtURL), so a swap
+  // between the last check and that call moves the swapped-in file to the Trash (recoverable, never overwritten).
+  const int dfd = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  struct stat ds, ps;
+  if (dfd < 0) return fail(std::string("the pack folder can't be opened: ") + std::strerror(errno));
+  auto same = [&]() { return ::fstat(dfd, &ds) == 0 && ::lstat(dir.c_str(), &ps) == 0 && sameFile(ds, ps); };
   static std::atomic<unsigned> seq{0};
-  const std::string tmp = jsPathJoin(p.scan->dir, ".manifest.json.delsounds-" + std::to_string(::getpid()) + "-" +
-                                                      std::to_string(seq++));
-  if (!writeFileAtomic(tmp, text, &err)) {
-    res.error(label + ": the new list could not be written (" + err + "); it still names the deleted sounds");
-    return;
+  const std::string tmp = ".manifest.json.delsounds-" + std::to_string(::getpid()) + "-" + std::to_string(seq++);
+  bool ok = false;
+  if (!same()) {
+    fail("the pack folder changed meanwhile");
+  } else if (!writeAt(dfd, tmp, text, &err)) {
+    ::unlinkat(dfd, tmp.c_str(), 0);
+    fail("the new list could not be written: " + err);
+  } else if (const char *w = check()) {
+    ::unlinkat(dfd, tmp.c_str(), 0);
+    fail(w);
+  } else if (!same()) {
+    ::unlinkat(dfd, tmp.c_str(), 0);
+    fail("the pack folder changed meanwhile");
+  } else if (!trash(mf, &err, user)) {
+    ::unlinkat(dfd, tmp.c_str(), 0);
+    fail("it could not be moved to the Trash: " + err);
+  } else if (!placeAt(dfd, tmp, &err)) {
+    ::unlinkat(dfd, tmp.c_str(), 0);
+    res.error(p.scan->slug + "/manifest.json: the new list could not be saved (" + err +
+              "); the old one is in the Trash");
+    ok = true;  // the list did change: the old one is in the Trash
+  } else {
+    ok = true;
   }
-  if (canTrash) {
-    if (!trash(mf, &err, user)) {
-      res.error(label + ": the old list could not be moved to the Trash (" + err + "); replaced");
-    }
-  }
-  if (::rename(tmp.c_str(), mf.c_str()) != 0) {
-    const std::string why = std::strerror(errno);
-    ::unlink(tmp.c_str());
-    if (!writeFileAtomic(mf, text, &err)) {
-      res.error(label + ": the new list could not be saved (" + why + "); the old one is in the Trash");
-    }
-  }
+  ::close(dfd);
+  return ok;
 }
 
 }  // namespace
@@ -354,7 +458,15 @@ const char *unsafeTarget(const std::string &path, bool dir, const std::vector<st
   if (S_ISLNK(st.st_mode)) return "is a link";
   if (dir ? !S_ISDIR(st.st_mode) : !S_ISREG(st.st_mode)) return dir ? "not a folder" : "not a file";
   std::string real;
-  if (!fsRealpath(path, &real, nullptr) || real != path) return "a link above it leads elsewhere";
+  if (!fsRealpath(path, &real, nullptr)) return "a link above it leads elsewhere";
+  if (real != path) {
+    // a link on the way, or the same folder spelled differently (case-insensitive and normalisation-insensitive
+    // APFS finds "felt" for "Felt", NFC for NFD; skeptic N1: say which)
+    for (std::size_t j = path.find('/', 1); j != std::string::npos; j = path.find('/', j + 1)) {
+      if (::lstat(path.substr(0, j).c_str(), &st) == 0 && S_ISLNK(st.st_mode)) return "a link above it leads elsewhere";
+    }
+    return "its folder's name is spelled differently on disk (case or accents)";
+  }
   bool inside = false;
   for (const std::string &r : rootsReal) {
     if (path != r && within(r, path)) inside = true;
@@ -415,22 +527,19 @@ std::string deletableSamplesJson(const std::vector<std::string> &roots, const st
   }
   for (const std::string &id : s.order) {
     const Pack &p = packs.at(s.packOf[id]);
+    // the same decisions trashUserSamplesJson takes (skeptic N2): the whole pack when it can go and this is its only
+    // entry, else the sound's own folder (or, when that is already gone, its entry only), else blocked
+    std::string why, blocked;
+    const Own own = ownFolder(p, id, cx, &why);
     const bool one = alone(p, id, cx);
-    std::string blocked;
-    if (!p.wholeBlocked.empty()) {
+    if (!p.wholeBlocked.empty() && own.path.empty()) {
       bool onlyEntry = !p.entries.empty();
       for (const Entry &e : p.entries) onlyEntry = onlyEntry && e.id == id;
-      if (onlyEntry) {
-        blocked = p.wholeBlocked;
-      } else if (!one) {
-        std::string why;
-        ownFolder(p, id, cx, &why);
-        blocked = why + ", and the pack can't be removed whole: " + p.wholeBlocked;
-      }
+      blocked = onlyEntry ? p.wholeBlocked : why + ", and the pack can't be removed whole: " + p.wholeBlocked;
     }
     insts += (insts.empty() ? "" : ",") + std::string("{\"id\":") + quote(kUserPrefix + id) + ",\"name\":" +
              quote(s.nameOf[id]) + ",\"pack\":" + quote(s.packOf[id]) + ",\"alone\":" + (one ? "true" : "false") +
-             ",\"blocked\":" + nullOr(blocked) + "}";
+             ",\"missing\":" + (one && own.missing ? "true" : "false") + ",\"blocked\":" + nullOr(blocked) + "}";
   }
   return coreSafeJson("{\"instruments\":[" + insts + "],\"packs\":[" + packList + "]}");
 }
@@ -480,25 +589,42 @@ std::string trashUserSamplesJson(const std::vector<std::string> &roots, const st
       continue;
     }
     std::unordered_set<std::string> gone;
+    std::vector<std::string> goneOrder, listOnly;
     for (const std::string &id : want) {
       std::string why;
-      const std::string folder = ownFolder(p, id, cx, &why);
-      if (folder.empty()) {
+      const Own own = ownFolder(p, id, cx, &why);
+      if (own.path.empty()) {
         bool onlyEntry = !p.entries.empty();
         for (const Entry &e : p.entries) onlyEntry = onlyEntry && e.id == id;
-        res.refuse(id, onlyEntry || all ? p.wholeBlocked : why + ": delete the whole pack (" + slug + ") instead");
+        res.refuse(id, (onlyEntry || all) && !p.wholeBlocked.empty()
+                           ? p.wholeBlocked
+                           : why + ": delete the whole pack (" + slug + ") instead");
+        continue;
+      }
+      if (own.missing) {  // nothing to trash: only its entry leaves the list (reported once the list is rewritten)
+        gone.insert(id);
+        goneOrder.push_back(id);
+        listOnly.push_back(id);
         continue;
       }
       err.clear();
-      if (trash(folder, &err, user)) {
+      if (trash(own.path, &err, user)) {
         gone.insert(id);
-        res.trash(id, slug, "folder", folder);
+        goneOrder.push_back(id);
+        res.trash(id, slug, "folder", own.path);
       } else {
-        res.error(folder + ": could not be moved to the Trash (" + err + ")");
+        res.error(own.path + ": could not be moved to the Trash (" + err + ")");
         res.refuse(id, "could not be moved to the Trash");
       }
     }
-    if (!gone.empty()) rewrite(p, gone, cx, trash, user, res);
+    if (gone.empty()) continue;
+    std::string names;
+    for (const std::string &id : goneOrder) names += (names.empty() ? "" : ", ") + id;
+    const bool changed = rewrite(p, gone, names, cx, trash, user, res);
+    for (const std::string &id : listOnly) {
+      if (changed) res.trash(id, slug, "list", jsPathJoin(p.scan->dir, "manifest.json"));
+      else res.refuse(id, "its pack's list could not be rewritten");
+    }
   }
   const bool ok = res.asked && res.refused.empty() && res.errors.empty();
   return coreSafeJson(std::string("{\"ok\":") + (ok ? "true" : "false") + ",\"trashed\":[" + res.trashed +

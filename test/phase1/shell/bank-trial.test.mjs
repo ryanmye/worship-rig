@@ -610,3 +610,16 @@ test('UI6-er O1: Back from a trial begun in an empty library silences it (drone 
     ctl.dispose();
   }
 });
+
+test('DELSOUNDS N5: bankSongs lists the Song bank songs not in the library, with their song (for "Used in")',
+  async () => {
+    const { ctl } = await boot();
+    const names = (l) => l.map((e) => [e.packId, e.pack, e.name]).sort();
+    assert.deepEqual(names(ctl.bankSongs()), [[HARBOUR, 'Desk Bank', 'Harbour Light'],
+      [LANTERN, 'Desk Bank', 'Lantern Hymn']]);
+    assert.ok(Array.isArray(ctl.bankSongs()[0].song.patch.slots), 'the song, slots and all');
+    // added to the library: it counts there (store.songs), no longer here
+    assert.equal(ctl.addFromBank(LANTERN).ok, true);
+    assert.deepEqual(names(ctl.bankSongs()), [[HARBOUR, 'Desk Bank', 'Harbour Light']]);
+    ctl.dispose();
+  });

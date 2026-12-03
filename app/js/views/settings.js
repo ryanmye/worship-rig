@@ -1634,7 +1634,8 @@ export function mountSettings(el, ctx) {
   if (gbImport) cleanups.push(() => gbImport.destroy());
   // DELSOUNDS (Mac app only, R9): "Delete sounds…" moves sounds the user added to the Trash, then Rescans
   const delSounds = rig && typeof rig.deletableSamples === 'function' && typeof rig.trashUserSamples === 'function'
-    ? mountDeleteSamples({ rig, h, btn, store, toast, rescan: () => rescanSamples(), host: dialog })
+    ? mountDeleteSamples({ rig, h, btn, store, toast, rescan: () => rescanSamples(), host: dialog,
+      bankSongs: () => (controller && typeof controller.bankSongs === 'function' ? controller.bankSongs() : []) })
     : null;
   if (delSounds) cleanups.push(() => delSounds.destroy());
   async function renderAbout() {

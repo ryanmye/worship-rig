@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <string>
 #include <vector>
@@ -79,11 +80,13 @@ std::string q(const std::string &s) {
   return o;
 }
 
-/** A stand-in Trash: moves into <trash>/<n> <name>, records every call; `failOn` makes one path fail. */
+/** A stand-in Trash: moves into <trash>/<n> <name>, records every call; `failOn` makes one path fail; `after` runs
+ *  after each move (a race: another process changing the folder between two steps). */
 struct FakeTrash {
   std::string dir;
   std::vector<std::string> calls;
   std::string failOn;
+  std::function<void(const std::string &)> after;
   int n = 0;
   static int fn(const char *path, char *err, size_t cap, void *user) {
     auto *t = static_cast<FakeTrash *>(user);
@@ -98,6 +101,7 @@ struct FakeTrash {
       std::snprintf(err, cap, "%s", std::strerror(errno));
       return 1;
     }
+    if (t->after) t->after(p);
     return 0;
   }
 };
@@ -171,6 +175,40 @@ const JVal &nth(const JVal *arr, std::size_t i) {
   REQUIRE(arr != nullptr);
   REQUIRE(arr->arr.size() > i);
   return arr->arr[i];
+}
+
+/** `ls -A`, one name per entry */
+std::vector<std::string> ls(const std::string &dir) {
+  std::vector<std::string> out;
+  const std::string cmd = "ls -A '" + dir + "'";
+  FILE *p = ::popen(cmd.c_str(), "r");
+  char line[256];
+  while (p && std::fgets(line, sizeof line, p)) out.emplace_back(std::string(line, std::strlen(line) - 1));
+  if (p) ::pclose(p);
+  return out;
+}
+
+bool isLink(const std::string &p) {
+  struct stat st;
+  return ::lstat(p.c_str(), &st) == 0 && S_ISLNK(st.st_mode);
+}
+
+/** Whether names under `dir` match case-insensitively (APFS' default; a case-sensitive volume skips those checks). */
+bool caseInsensitive(const Tmp &t) {
+  t.dir("CaseProbe");
+  return isThere(t.path + "/caseprobe");
+}
+
+/** A pack `slug` whose sounds `ids` each sit in the folder `dirs[i]` (array form). */
+void dirPack(const Tmp &t, const std::string &slug, const std::vector<std::string> &ids,
+             const std::vector<std::string> &dirs, bool mkdirs = true) {
+  std::string list;
+  for (std::size_t i = 0; i < ids.size(); ++i) {
+    list += (list.empty() ? "" : ",") + std::string(R"({"id":)") + q(ids[i]) +
+            R"(,"ext":"wav","layers":[{"dir":)" + q(dirs[i]) + R"(,"notes":["C4"]}]})";
+    if (mkdirs) t.file("Samples/" + slug + "/" + dirs[i] + "/C4.wav", "a");
+  }
+  t.file("Samples/" + slug + "/manifest.json", R"({"instruments":[)" + list + "]}");
 }
 
 std::vector<std::string> strs(const JVal &arr, const char *key) {
@@ -466,12 +504,209 @@ TEST_SUITE("hostkit-sample-delete") {
                                                            nullptr)));
     CHECK_FALSE(none.get("ok")->b);
     CHECK(isThere(L.root + "/sunday-keys-piano/sk-b"));
-    // the old list could not go to the Trash: replaced anyway (the sound's folder is gone), and said so
-    L.trash.failOn = L.root + "/sunday-keys-piano/manifest.json";
-    const JVal r2 = L.del(R"(["sk-b"])");
-    CHECK(r2.get("trashed")->arr.size() == 1);
-    CHECK(nth(r2.get("errors"), 0).str.find("the old list could not be moved to the Trash") != std::string::npos);
-    CHECK(L.ids() == std::vector<std::string>{"sk-a"});
+  }
+
+  TEST_CASE("S2: the old list can't go to the Trash: nothing is written over it, no temp file is left") {
+    Lib L;
+    skPack(L.t, "Samples", "sunday-keys-piano", {"sk-a", "sk-b"});
+    const std::string pack = L.root + "/sunday-keys-piano";
+    const std::string before = slurp(pack + "/manifest.json");
+    L.trash.failOn = pack + "/manifest.json";
+    const JVal r = L.del(R"(["sk-b"])");
+    CHECK_FALSE(r.get("ok")->b);
+    CHECK(strs(*r.get("trashed"), "what") == std::vector<std::string>{"folder"});  // the folder did go
+    REQUIRE(r.get("errors")->arr.size() == 1);
+    CHECK(nth(r.get("errors"), 0).str ==
+          "sunday-keys-piano/manifest.json: the list still names sk-b (it could not be moved to the Trash: the disk "
+          "said no)");
+    CHECK(slurp(pack + "/manifest.json") == before);
+    CHECK(ls(pack) == std::vector<std::string>{"manifest.json", "sk-a"});
+    // the last sound of a pack that can't go whole (songs/ beside it): its list is kept too, never emptied
+    skPack(L.t, "Samples", "mine", {"solo"});
+    L.t.file("Samples/mine/songs/set.json", "[]");
+    const std::string mine = slurp(L.root + "/mine/manifest.json");
+    L.trash.failOn = L.root + "/mine/manifest.json";
+    const JVal r2 = L.del(R"(["solo"])");
+    CHECK(strs(*r2.get("trashed"), "what") == std::vector<std::string>{"folder"});
+    CHECK(nth(r2.get("errors"), 0).str.find("mine/manifest.json: the list still names solo") == 0);
+    CHECK(slurp(L.root + "/mine/manifest.json") == mine);
+  }
+
+  TEST_CASE("S2: a manifest.json that is a link is never replaced; its target is untouched") {
+    Lib L;
+    L.t.file("elsewhere/p.json",
+             R"({"instruments":[{"id":"a","ext":"wav","layers":[{"dir":"a","notes":["C4"]}]},)"
+             R"({"id":"b","ext":"wav","layers":[{"dir":"b","notes":["C4"]}]}]})");
+    const std::string target = slurp(L.t.path + "/elsewhere/p.json");
+    L.t.file("Samples/p/a/C4.wav", "a");
+    L.t.file("Samples/p/b/C4.wav", "b");
+    REQUIRE(::symlink((L.t.path + "/elsewhere/p.json").c_str(), (L.root + "/p/manifest.json").c_str()) == 0);
+    REQUIRE(L.ids() == std::vector<std::string>{"a", "b"});  // the scan follows the link
+    const JVal r = L.del(R"(["a"])");
+    CHECK_FALSE(r.get("ok")->b);
+    CHECK(nth(r.get("errors"), 0).str == "p/manifest.json: the list still names a (is a link)");
+    CHECK(isLink(L.root + "/p/manifest.json"));
+    CHECK(slurp(L.t.path + "/elsewhere/p.json") == target);
+    CHECK(ls(L.root + "/p") == std::vector<std::string>{"b", "manifest.json"});
+    CHECK(L.trash.calls == std::vector<std::string>{L.root + "/p/a"});  // the link itself never goes either
+  }
+
+  TEST_CASE("S2: the pack folder swapped for a link mid-delete: nothing is written outside My Samples") {
+    // before the rewrite (after the sound's folder went): the re-check refuses
+    {
+      Lib L;
+      dirPack(L.t, "p", {"a", "b"}, {"a", "b"});
+      const std::string outside = L.t.file("OUTSIDE/manifest.json", "PRECIOUS OUTSIDE FILE");
+      L.trash.after = [&](const std::string &p) {
+        if (p != L.root + "/p/a") return;
+        REQUIRE(::rename((L.root + "/p").c_str(), (L.t.path + "/moved").c_str()) == 0);
+        REQUIRE(::symlink((L.t.path + "/OUTSIDE").c_str(), (L.root + "/p").c_str()) == 0);
+      };
+      const JVal r = L.del(R"(["a"])");
+      CHECK_FALSE(r.get("ok")->b);
+      CHECK(nth(r.get("errors"), 0).str == "p/manifest.json: the list still names a (is a link)");
+      CHECK(slurp(outside) == "PRECIOUS OUTSIDE FILE");
+      CHECK(ls(L.t.path + "/OUTSIDE") == std::vector<std::string>{"manifest.json"});
+      CHECK(L.trash.calls.size() == 1);
+    }
+    // after the old list went to the Trash: the new one goes into the folder that was checked (by descriptor), not
+    // through the link
+    {
+      Lib L;
+      dirPack(L.t, "p", {"a", "b"}, {"a", "b"});
+      const std::string outside = L.t.file("OUTSIDE/manifest.json", "PRECIOUS OUTSIDE FILE");
+      L.trash.after = [&](const std::string &p) {
+        if (p != L.root + "/p/manifest.json") return;
+        REQUIRE(::rename((L.root + "/p").c_str(), (L.t.path + "/moved").c_str()) == 0);
+        REQUIRE(::symlink((L.t.path + "/OUTSIDE").c_str(), (L.root + "/p").c_str()) == 0);
+      };
+      const JVal r = L.del(R"(["a"])");
+      CHECK(slurp(outside) == "PRECIOUS OUTSIDE FILE");
+      CHECK(ls(L.t.path + "/OUTSIDE") == std::vector<std::string>{"manifest.json"});
+      const JVal moved = parse(slurp(L.t.path + "/moved/manifest.json"));
+      CHECK(strs(*moved.get("instruments"), "id") == std::vector<std::string>{"b"});
+      CHECK(ls(L.t.path + "/moved") == std::vector<std::string>{"b", "manifest.json"});
+    }
+  }
+
+  TEST_CASE("S1: object-map form: an entry's own id wins over its key, as in the scan, for the list, the match and "
+            "the rewrite") {
+    Lib L;
+    L.t.file("Samples/m/manifest.json",
+             R"({"instruments":{"a":{"id":"b","name":"Bee","ext":"wav","layers":[{"dir":"X","notes":["C4"]}]},)"
+             R"("b":{"id":"zzz","name":"Zed","ext":"wav","layers":[{"dir":"Y","notes":["C4"]}]},)"
+             R"("c":{"name":"Cee","ext":"wav","layers":[{"notes":["C4"]}]}}})");
+    L.t.file("Samples/m/X/C4.wav", "x");
+    L.t.file("Samples/m/Y/C4.wav", "y");
+    L.t.file("Samples/m/c/C4.wav", "c");
+    REQUIRE(L.ids() == std::vector<std::string>{"b", "zzz", "c"});
+    const JVal l = L.list();
+    CHECK(inst(l, "user:b")->get("name")->str == "Bee");
+    CHECK(inst(l, "user:b")->get("alone")->b);
+    CHECK(inst(l, "user:zzz")->get("alone")->b);
+    const JVal r = L.del(R"(["user:b"])");
+    CHECK(r.get("ok")->b);
+    CHECK(strs(*r.get("trashed"), "path") == std::vector<std::string>{L.root + "/m/X"});
+    CHECK_FALSE(isThere(L.root + "/m/X"));
+    CHECK(isThere(L.root + "/m/Y/C4.wav"));
+    const JVal m = parse(slurp(L.root + "/m/manifest.json"));
+    REQUIRE(m.get("instruments")->type == JVal::Obj);
+    REQUIRE(m.get("instruments")->obj.size() == 2);
+    CHECK(m.get("instruments")->obj[0].first == "b");  // Zed's entry, still under its key
+    CHECK(m.get("instruments")->obj[1].first == "c");
+    CHECK(L.ids() == std::vector<std::string>{"zzz", "c"});
+    // a non-string own id makes the entry unusable: never matched by its key
+    L.t.file("Samples/n/manifest.json",
+             R"({"instruments":{"k":{"id":7,"ext":"wav","layers":[{"dir":"K","notes":["C4"]}]},)"
+             R"("j":{"ext":"wav","layers":[{"dir":"J","notes":["C4"]}]}}})");
+    L.t.file("Samples/n/K/C4.wav", "k");
+    L.t.file("Samples/n/J/C4.wav", "j");
+    const JVal r2 = L.del(R"(["k","j"])");
+    CHECK(strs(*r2.get("refused"), "id") == std::vector<std::string>{"user:k"});
+    CHECK(strs(*r2.get("trashed"), "path") == std::vector<std::string>{L.root + "/n/J"});
+    CHECK(isThere(L.root + "/n/K/C4.wav"));
+  }
+
+  TEST_CASE("N1: folder names compare as the disk does (case, NFC/NFD): songs/, shared folders, spelling") {
+    Lib L;
+    // NFD on disk, NFC in the list: APFS finds it, the real path differs; refused with its own reason
+    dirPack(L.t, "u", {"u1", "u2"}, {"\xC3\x9C", "v"}, false);
+    L.t.file("Samples/u/U\xCC\x88/C4.wav", "u");
+    L.t.file("Samples/u/v/C4.wav", "v");
+    if (isThere(L.root + "/u/\xC3\x9C")) {
+      const JVal r = L.del(R"(["u1"])");
+      CHECK(nth(r.get("refused"), 0).get("why")->str ==
+            "its folder's name is spelled differently on disk (case or accents): delete the whole pack (u) instead");
+      CHECK(isThere(L.root + "/u/U\xCC\x88/C4.wav"));
+    } else {
+      MESSAGE("this volume tells NFC from NFD: the spelling check is skipped");
+    }
+    if (!caseInsensitive(L.t)) {
+      MESSAGE("a case-sensitive volume: the case checks are skipped");
+      return;
+    }
+    // a patch pack's songs folder named in another case
+    dirPack(L.t, "pp", {"x", "y"}, {"Songs", "y"});
+    L.t.file("Samples/pp/Songs/set.json", "[]");
+    const JVal r1 = L.del(R"(["x"])");
+    CHECK(nth(r1.get("refused"), 0).get("why")->str ==
+          "its files are in the pack's songs folder: delete the whole pack (pp) instead");
+    CHECK(isThere(L.root + "/pp/Songs/set.json"));
+    // two sounds naming one folder in two cases
+    dirPack(L.t, "pc", {"p1", "p2"}, {"Piano", "piano"}, false);
+    L.t.file("Samples/pc/Piano/C4.wav", "p");
+    CHECK_FALSE(inst(L.list(), "user:p1")->get("alone")->b);
+    const JVal r2 = L.del(R"(["p1"])");
+    CHECK(nth(r2.get("refused"), 0).get("why")->str ==
+          "its folder is shared with other sounds of the pack: delete the whole pack (pc) instead");
+    CHECK(isThere(L.root + "/pc/Piano/C4.wav"));
+    // the list in one case, the disk in another
+    dirPack(L.t, "pd", {"d1", "d2"}, {"felt", "d2"}, false);
+    L.t.file("Samples/pd/Felt/C4.wav", "f");
+    L.t.file("Samples/pd/d2/C4.wav", "d");
+    const JVal r3 = L.del(R"(["d1"])");
+    CHECK(nth(r3.get("refused"), 0).get("why")->str ==
+          "its folder's name is spelled differently on disk (case or accents): delete the whole pack (pd) instead");
+    CHECK(L.trash.calls.empty());
+  }
+
+  TEST_CASE("N2: the list says what the delete does: the last sound of a pack with songs/ can be deleted") {
+    Lib L;
+    skPack(L.t, "Samples", "mine", {"solo"});
+    L.t.file("Samples/mine/songs/set.json", "[]");
+    const JVal l = L.list();
+    CHECK(inst(l, "user:solo")->get("alone")->b);
+    CHECK(inst(l, "user:solo")->get("blocked")->type == JVal::Null);
+    const JVal r = L.del(R"(["solo"])");
+    CHECK(r.get("ok")->b);
+    CHECK(L.trash.calls == std::vector<std::string>{L.root + "/mine/solo", L.root + "/mine/manifest.json"});
+    CHECK(isThere(L.root + "/mine/songs/set.json"));
+    // a sound at the pack's top level in such a pack can't go at all: listed blocked, refused alike
+    L.t.file("Samples/top/manifest.json",
+             R"({"instruments":[{"id":"t","ext":"wav","layers":[{"files":{"C4":"C4.wav"}}]}]})");
+    L.t.file("Samples/top/C4.wav", "t");
+    L.t.file("Samples/top/songs/set.json", "[]");
+    const JVal l2 = L.list();
+    CHECK(inst(l2, "user:t")->get("blocked")->str == "the pack folder also holds songs (songs/)");
+    CHECK(nth(L.del(R"(["t"])").get("refused"), 0).get("why")->str == "the pack folder also holds songs (songs/)");
+  }
+
+  TEST_CASE("N3: a sound whose folder is already gone goes alone: only its entry leaves the list") {
+    Lib L;
+    skPack(L.t, "Samples", "sunday-keys-pad", {"sk-a", "sk-b", "sk-c"});
+    const std::string pack = L.root + "/sunday-keys-pad";
+    REQUIRE(std::system(("rm -rf '" + pack + "/sk-a'").c_str()) == 0);
+    const JVal l = L.list();
+    CHECK(inst(l, "user:sk-a")->get("alone")->b);
+    CHECK(inst(l, "user:sk-a")->get("missing")->b);
+    CHECK(inst(l, "user:sk-a")->get("blocked")->type == JVal::Null);
+    CHECK_FALSE(inst(l, "user:sk-b")->get("missing")->b);
+    const JVal r = L.del(R"(["sk-a"])");
+    CHECK(r.get("ok")->b);
+    CHECK(strs(*r.get("trashed"), "what") == std::vector<std::string>{"list"});
+    CHECK(L.trash.calls == std::vector<std::string>{pack + "/manifest.json"});
+    CHECK(L.ids() == std::vector<std::string>{"sk-b", "sk-c"});
+    CHECK(isThere(pack + "/sk-b/v0-127/C4.m4a"));
   }
 
   TEST_CASE("jsonPretty is JSON.stringify(v, null, 2)") {

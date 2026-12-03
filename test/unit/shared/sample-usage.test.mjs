@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createStore, memoryStorage } from '../../../app/js/store.js';
 import { FACTORY_SONGS } from '../../../app/js/presets.js';
-import { songsUsing, usageText } from '../../../app/js/shared/sample-usage.js';
+import { songsUsing, bankSongsUsing, usageText } from '../../../app/js/shared/sample-usage.js';
 
 function lib() {
   const store = createStore({ storage: memoryStorage(), warn: () => {}, requestIdle: null, autoFlush: false });
@@ -51,4 +51,37 @@ test('usageText: plain words, at most three names', () => {
     'Used in “A”, “B”, “C” and 1 more song.');
   assert.equal(usageText([1, 2, 3, 4, 5].map((n) => ({ name: `S${n}` }))),
     'Used in “S1”, “S2”, “S3” and 2 more songs.');
+});
+
+test('songsUsing: a trial song (a Song bank song being tried) is not the library’s and never counts', () => {
+  const store = lib();
+  const [a] = store.get().songOrder;
+  use(store, a, 0, 'user:x');
+  const state = store.get();
+  const trial = { ...state.songs[a], name: 'Trying' };
+  const m = songsUsing({ ...state, songs: { ...state.songs, 'trial:1': trial } }, ['user:x']);
+  assert.deepEqual(m.get('user:x').map((e) => e.id), [a]);
+});
+
+test('bankSongsUsing: the Song bank songs (not in the library) on each sound, with the slots; odd input is safe', () => {
+  const song = (...ids) => ({ patch: { slots: ids.map((id) => (id ? { instrument: { type: 'sampler', id } } : null)) } });
+  const bank = [
+    { packId: 'p:a.json', name: 'A', song: song(null, 'user:x', 'user:x') },
+    { packId: 'p:b.json', name: '', song: song('user:y') },
+    { packId: 'p:c.json', name: 'C', song: null },
+    null,
+  ];
+  const m = bankSongsUsing(bank, ['user:x', 'user:y', 'user:z']);
+  assert.deepEqual(m.get('user:x'), [{ id: 'p:a.json', name: 'A', slots: [1, 2] }]);
+  assert.deepEqual(m.get('user:y'), [{ id: 'p:b.json', name: 'Untitled', slots: [0] }]);
+  assert.deepEqual(m.get('user:z'), []);
+  assert.deepEqual([...bankSongsUsing(undefined, ['user:x'])], [['user:x', []]]);
+});
+
+test('usageText: Song bank songs are named apart from the library’s', () => {
+  const bank = [{ name: 'B1' }, { name: 'B2' }];
+  assert.equal(usageText([], 3, bank), 'Used in 2 Song bank songs (not in your library).');
+  assert.equal(usageText([], 3, bank.slice(1)), 'Used in 1 Song bank song (not in your library).');
+  assert.equal(usageText([{ name: 'A' }], 3, bank), 'Used in “A”. Also in 2 Song bank songs.');
+  assert.equal(usageText([{ name: 'A' }], 3, []), 'Used in “A”.');
 });

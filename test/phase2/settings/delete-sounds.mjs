@@ -6,13 +6,15 @@
 import path from 'node:path';
 import assert from 'node:assert/strict';
 
-/** The shell's list: a category pack (two sounds with their own folders), a pack whose two sounds share a folder, a
- *  GarageBand import, and one the app can't delete (its pack folder is a link). */
+/** The shell's list: a category pack (two sounds with their own folders and one whose folder is already gone), a pack
+ *  whose two sounds share a folder, a GarageBand import, and one the app can't delete (its pack folder is a link). */
 export const FAKE_DELETABLE = {
   instruments: [
     { id: 'user:sk-church-grand', name: 'Church Grand (Sunday Keys)', pack: 'sunday-keys-piano', alone: true,
       blocked: null },
     { id: 'user:sk-felt', name: 'Felt Piano (Sunday Keys)', pack: 'sunday-keys-piano', alone: true, blocked: null },
+    { id: 'user:sk-gone', name: 'Old Upright (Sunday Keys)', pack: 'sunday-keys-piano', alone: true, missing: true,
+      blocked: null },
     { id: 'user:twin-a', name: 'Twin A', pack: 'twins', alone: false, blocked: null },
     { id: 'user:twin-b', name: 'Twin B', pack: 'twins', alone: false, blocked: null },
     { id: 'user:yamaha-grand-piano', name: 'Yamaha Grand Piano (Logic)', pack: 'yamaha-grand-piano', alone: true,
@@ -20,7 +22,7 @@ export const FAKE_DELETABLE = {
     { id: 'user:linked', name: 'Linked Pad', pack: 'linked', alone: true, blocked: 'the pack folder is a link' },
   ],
   packs: [
-    { slug: 'sunday-keys-piano', count: 2, entries: 2, whole: true, blocked: null },
+    { slug: 'sunday-keys-piano', count: 3, entries: 3, whole: true, blocked: null },
     { slug: 'twins', count: 2, entries: 2, whole: true, blocked: null },
     { slug: 'yamaha-grand-piano', count: 1, entries: 1, whole: true, blocked: null },
     { slug: 'linked', count: 1, entries: 1, whole: false, blocked: 'the pack folder is a link' },
@@ -64,6 +66,8 @@ export async function runDeleteSoundsTests({ page, T, ev, until, openSettings, c
       assert.deepEqual(await rows(), [
         { id: 'user:sk-church-grand', name: 'Church Grand (Sunday Keys)', flag: '', checked: false, disabled: false },
         { id: 'user:sk-felt', name: 'Felt Piano (Sunday Keys)', flag: '', checked: false, disabled: false },
+        { id: 'user:sk-gone', name: 'Old Upright (Sunday Keys)',
+          flag: 'Its files are already gone: only its entry leaves the pack’s list.', checked: false, disabled: false },
         { id: 'user:twin-a', name: 'Twin A', flag: 'Goes with the whole pack “twins” (2 sounds).', checked: false,
           disabled: false },
         { id: 'user:twin-b', name: 'Twin B', flag: 'Goes with the whole pack “twins” (2 sounds).', checked: false,
@@ -91,7 +95,7 @@ export async function runDeleteSoundsTests({ page, T, ev, until, openSettings, c
     await until(() => document.querySelectorAll('.st-del-row').length === 2);
     await pick('user:sk-church-grand');
     await page.fill('[data-testid="del-filter"]', '');
-    await until(() => document.querySelectorAll('.st-del-row').length === 6);
+    await until(() => document.querySelectorAll('.st-del-row').length === 7);
     r = await rows();
     assert.deepEqual(r.filter((x) => x.checked).map((x) => x.id), ['user:sk-church-grand'], 'its pack mate stays');
     assert.equal(await text('[data-testid="del-summary"]'), '1 sound ticked.');
@@ -152,11 +156,92 @@ export async function runDeleteSoundsTests({ page, T, ev, until, openSettings, c
         [['user:sk-church-grand', 'user:twin-a', 'user:twin-b']], 'the ids, never a path');
       await until((n) => window.__fake.calls.filter((c) => c[0] === 'rescanUserSamples').length > n, rescans);
       assert.equal(await text('[data-testid="del-result"]'), 'Moved 3 sounds to the Trash.');
-      assert.deepEqual((await rows()).map((x) => x.id), ['user:sk-felt', 'user:yamaha-grand-piano', 'user:linked']);
+      assert.deepEqual((await rows()).map((x) => x.id), ['user:sk-felt', 'user:sk-gone', 'user:yamaha-grand-piano',
+        'user:linked']);
       assert.equal(await ev(() => JSON.stringify(window.__rig.store.get().songs)), before,
         'songs keep the deleted ids (they show “(not available)” until changed)');
       assert.ok(await ev(() => [...document.querySelectorAll('#toasts .toast')].some((t) => t.textContent
         === 'Moved 3 sounds to the Trash.')));
+    });
+
+  await T('Delete sounds: a sound whose files are gone leaves only the list; Song bank songs count in “Used in”',
+    async () => {
+      // two Song bank songs (not in the library) on the sound (controller.bankSongs, skeptic N5)
+      await ev(() => {
+        const c = window.__rig.controller;
+        window.__fake.bankSongsWas = c.bankSongs;
+        const song = (name) => ({ name, patch: { slots: [null, { instrument: { type: 'sampler', id: 'user:sk-gone' },
+          gain: 0.8 }] } });
+        c.bankSongs = () => [{ packId: 'bank:a.json', pack: 'bank', name: 'Bank A', song: song('Bank A') },
+          { packId: 'bank:b.json', pack: 'bank', name: 'Bank B', song: song('Bank B') }];
+      });
+      await pick('user:sk-gone');
+      await page.click('[data-testid="del-next"]');
+      await until(() => !!document.querySelector('[data-testid="del-ask"]'));
+      assert.equal(await text('[data-testid="del-used-user:sk-gone"]'),
+        'Used in 2 Song bank songs (not in your library).');
+      assert.equal(await text('[data-testid="del-warn"]'), '1 sound is used in songs. Those songs aren’t changed: '
+        + 'their slots show “(not available)” until you pick another sound.');
+      await page.click('[data-testid="del-confirm"]');
+      await until(() => /already gone/.test(document.querySelector('[data-testid="del-result"]')?.textContent || ''));
+      assert.equal(await text('[data-testid="del-result"]'),
+        'Removed 1 sound whose files were already gone from the list.');
+      assert.deepEqual((await calls('trashUserSamples')).at(-1), ['user:sk-gone']);
+      assert.deepEqual((await rows()).map((x) => x.id), ['user:sk-felt', 'user:yamaha-grand-piano', 'user:linked']);
+      await ev(() => {
+        window.__rig.controller.bankSongs = window.__fake.bankSongsWas;
+      });
+    });
+
+  await T('Delete sounds: focus goes into the panel and stays on the same control across redraws; Tab stays inside',
+    async () => {
+      const at = () => ev(() => document.activeElement?.dataset?.testid || document.activeElement?.className || '');
+      await page.keyboard.press('Escape');
+      await until((s) => document.querySelector(s).hidden, dlg);
+      assert.equal(await at(), 'del-open', 'closing gives focus back to the button');
+      // the list answers late: focus waits on Close meanwhile, then moves to the search box
+      await ev(() => {
+        window.__fake.delDelay = 400;
+      });
+      await page.keyboard.press('Enter');
+      await until(() => !!document.querySelector('[data-testid="del-loading"]'));
+      assert.equal(await at(), 'del-close');
+      await until(() => !!document.querySelector('[data-testid="del-list"]'));
+      await ev(() => {
+        window.__fake.delDelay = 0;
+      });
+      await until(() => document.activeElement?.dataset?.testid === 'del-filter');
+      // Space on a checkbox: ticked, and focus stays on it although the list is drawn again
+      await page.focus('[data-testid="del-pick-user:sk-felt"]');
+      await page.keyboard.press('Space');
+      await until(() => document.querySelector('[data-testid="del-summary"]').textContent === '1 sound ticked.');
+      assert.equal(await at(), 'del-pick-user:sk-felt');
+      // Tab wraps inside the card both ways (Cancel is the last control, Close the first)
+      await page.focus('[data-testid="del-cancel"]');
+      await page.keyboard.press('Tab');
+      assert.equal(await at(), 'del-close');
+      await page.keyboard.press('Shift+Tab');
+      assert.equal(await at(), 'del-cancel');
+      // Delete… → the confirm step on Back; Back → Delete… again; Esc on the confirm step → Delete…
+      await page.focus('[data-testid="del-next"]');
+      await page.keyboard.press('Enter');
+      await until(() => !!document.querySelector('[data-testid="del-ask"]'));
+      assert.equal(await at(), 'del-back');
+      await page.keyboard.press('Enter');
+      await until(() => !!document.querySelector('[data-testid="del-list"]'));
+      assert.equal(await at(), 'del-next');
+      await page.keyboard.press('Enter');
+      await until(() => !!document.querySelector('[data-testid="del-ask"]'));
+      await page.keyboard.press('Escape');
+      await until(() => !!document.querySelector('[data-testid="del-list"]'));
+      assert.equal(await at(), 'del-next');
+      // untick: focus stays; nothing ticked leaves Delete… off, so the search box is next
+      await page.focus('[data-testid="del-pick-user:sk-felt"]');
+      await page.keyboard.press('Space');
+      await until(() => document.querySelector('[data-testid="del-summary"]').textContent
+        === 'Tick the sounds you want to delete.');
+      assert.equal(await at(), 'del-pick-user:sk-felt');
+      assert.equal((await calls('trashUserSamples')).length, 2, 'the keyboard deleted nothing');
     });
 
   await T('Delete sounds: a refused sound says why and stays in the list', async () => {

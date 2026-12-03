@@ -88,6 +88,7 @@ function installFakeRig() {
     // the list; delRefuse = ids the next delete refuses (with the reason)
     del: null,
     delRefuse: {},
+    delDelay: 0, // ms before the list answers (the loading step's focus)
     gbStatus: { state: 'idle', items: [] },
     gbPush(snap) {
       F.gbStatus = snap;
@@ -183,6 +184,7 @@ function installFakeRig() {
     garageBandStatus: async () => JSON.parse(JSON.stringify(F.gbStatus)),
     deletableSamples: async () => {
       F.calls.push(['deletableSamples']);
+      if (F.delDelay) await new Promise((r) => setTimeout(r, F.delDelay));
       return JSON.parse(JSON.stringify(F.del || { instruments: [], packs: [] }));
     },
     trashUserSamples: async (ids) => {
@@ -191,8 +193,12 @@ function installFakeRig() {
       const refused = ids.filter((id) => F.delRefuse[id]).map((id) => ({ id, why: F.delRefuse[id] }));
       const gone = ids.filter((id) => !F.delRefuse[id]);
       const inst = F.del.instruments;
-      const trashed = gone.map((id) => ({ id, pack: inst.find((x) => x.id === id).pack, what: 'folder',
-        path: `/Users/ryan/Music/Worship Rig/Samples/${id}` }));
+      // a sound whose files are already gone only leaves its pack's list (rig_hostkit "what":"list")
+      const trashed = gone.map((id) => {
+        const x = inst.find((y) => y.id === id);
+        return { id, pack: x.pack, what: x.missing ? 'list' : 'folder',
+          path: `/Users/ryan/Music/Worship Rig/Samples/${id}` };
+      });
       F.del.instruments = inst.filter((x) => !gone.includes(x.id));
       for (const p of F.del.packs) {
         p.count = F.del.instruments.filter((x) => x.pack === p.slug).length;

@@ -183,6 +183,17 @@ The full remote stays off by default; none of these is reachable with it off.
       scanners accept, or map to a safe key. R2-N3/N7 keyboard-reachable stars need the combobox/listbox rework.
       R3-N2 an open phone chooser doesn't refresh favorites; R3-N3 v6 chooser rebuild moves focus from the footer
       buttons to search; N3 v6 doesn't unfold small libraries; N8 letters on an open picker don't play. **S–M**
+- [ ] **DELSOUNDS follow-ups (delsounds-skeptic N4, N6, S2 remainder):** N4 an undo after several deletes from one
+      pack is a puzzle: every rewrite trashes a file named `manifest.json` (Finder renames clashes) with nothing saying
+      which pack it came from. Renaming it "<pack> manifest.json" before the Trash was weighed and left: Put Back would
+      then restore it under that name, beside the new list, so undo needs a rename by hand instead of one Replace.
+      Better: write the removed entry and the pack slug into the sound folder (`.delsounds-entry.json`) before it goes,
+      for a later Restore. Also check on Ryan's Mac whether `trashItem(at:)` records Put Back at all (MAC_CHECK item
+      32). N6 unticking one alone sound in a pack that mixes alone and shared-folder sounds leaves a shared-folder
+      sound ticked by itself, which the confirm step then can only refuse ("delete the whole pack instead"): untick
+      its group too, or say so before Move to Trash. S2 remainder: `trash()` takes a path (NSFileManager), so a link
+      swapped in for the pack folder between the last check and that call sends the swapped-in file to the Trash
+      (recoverable, never overwritten; the new list is written by folder descriptor). **S**
 - [ ] **Snapshot size, S-A:** `snapshotMax` (4 MB UTF-8) against library caps in UTF-16 characters: a library with
       more than ~1.3 M CJK characters (charts and chart history together) can't be mirrored, and the phones then
       never load, silently. Unlikely (~270–400 all-Chinese charts with a full history budget), not impossible.

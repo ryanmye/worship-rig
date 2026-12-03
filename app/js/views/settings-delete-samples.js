@@ -13,30 +13,45 @@
 // pack mates; one the app can't delete at all (`blocked`) can't be ticked and says why.
 // While the panel is open it sets data-gb-import on <html>: the flag main.js, settings.js and the v6 Settings read as
 // "a panel over Settings owns Esc" (the GarageBand import's), so Esc closes this panel only.
-import { songsUsing, usageText } from '../shared/sample-usage.js';
+// Focus (skeptic S3): opening moves it into the panel (Close while loading, then the search box); every redraw puts
+// it back on the same control (by data-testid), else on the step's first one (Back on the confirm step); Tab and
+// Shift+Tab wrap inside the card, as in the GarageBand panel.
+import { songsUsing, bankSongsUsing, usageText } from '../shared/sample-usage.js';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** The text of the result line after a delete. */
 export function resultText(r) {
   if (!r || r.error) return `Nothing was deleted: ${(r && r.error) || 'no answer'}.`;
-  const done = Array.isArray(r.trashed) ? r.trashed.length : 0;
+  const trashed = Array.isArray(r.trashed) ? r.trashed : [];
+  // "list": the sound's files were already gone, only its entry left its pack's list (skeptic N3)
+  const listed = trashed.filter((x) => x && x.what === 'list').length;
+  const done = trashed.length - listed;
   const refused = Array.isArray(r.refused) ? r.refused.length : 0;
   const parts = [];
   if (done) parts.push(`Moved ${plural(done, 'sound')} to the Trash.`);
+  if (listed) parts.push(`Removed ${plural(listed, 'sound')} whose files were already gone from the list.`);
   if (refused) parts.push(`${plural(refused, 'sound')} could not be deleted.`);
-  if (!done && !refused) parts.push('Nothing was deleted.');
+  if (!done && !listed && !refused) parts.push('Nothing was deleted.');
   return parts.join(' ');
 }
 
 /**
  * @param {{rig: object, h: Function, btn: Function, store: object, rescan: () => Promise<any>, host: HTMLElement,
- *   toast?: Function}} d
+ *   toast?: Function, bankSongs?: () => object[]}} d  bankSongs: controller.bankSongs (the Song bank songs not in
+ *   the library)
  * @returns {{button: HTMLElement, open: Function, close: Function, destroy: Function}}
  */
 export function mountDeleteSamples(d) {
   const { rig, h, btn, store, rescan, host } = d;
   const toast = typeof d.toast === 'function' ? d.toast : () => {};
+  const bankSongs = () => {
+    try {
+      return typeof d.bankSongs === 'function' ? d.bankSongs() || [] : [];
+    } catch {
+      return [];
+    }
+  };
   let isOpen = false;
   let view = 'list'; // loading | list | confirm | working | error
   let list = null; // rig.deletableSamples() answer
@@ -54,7 +69,7 @@ export function mountDeleteSamples(d) {
     'aria-label': 'Close Delete sounds' });
   const body = h('div.st-del-body', { 'data-testid': 'del-body' });
   const foot = h('div.st-del-foot.st-inline');
-  const card = h('div.st-del-card', {},
+  const card = h('div.st-del-card', { tabindex: '-1' },
     h('header.st-del-head', {}, h('h2.st-del-title', { id: titleId, text: 'Delete sounds' }), closeX),
     h('p.st-hint', { text: 'Only sounds you added (My Samples). Built-in sounds can’t be deleted. Deleted sounds go to '
       + 'the Trash, so you can put them back.' }),
@@ -69,7 +84,7 @@ export function mountDeleteSamples(d) {
     e.preventDefault();
     if (view === 'confirm') {
       view = 'list';
-      render();
+      render('del-next');
     } else if (view !== 'working') close();
   };
   window.addEventListener('keydown', onKey);
@@ -78,7 +93,10 @@ export function mountDeleteSamples(d) {
     e.stopPropagation(); // Settings' own Tab trap would send focus behind the panel
     const f = [...card.querySelectorAll('button:not([disabled]),input:not([disabled])')]
       .filter((x) => x.offsetParent !== null);
-    if (!f.length) return;
+    if (!f.length) {
+      e.preventDefault(); // "Moving to the Trash…": nothing to reach, and nothing behind the panel either
+      return;
+    }
     if (e.shiftKey && document.activeElement === f[0]) {
       e.preventDefault();
       f[f.length - 1].focus();
@@ -113,7 +131,7 @@ export function mountDeleteSamples(d) {
       selected = new Set([...selected].filter((id) => have.has(id) && !have.get(id).blocked));
       view = 'list';
     }
-    render();
+    render(view === 'list' ? 'del-filter' : null);
   }
 
   function open() {
@@ -127,7 +145,7 @@ export function mountDeleteSamples(d) {
     selected = new Set();
     filter = '';
     result = null;
-    load();
+    load(); // renders the loading step (focus: Close), then the list (focus: the search box)
   }
 
   function close() {
@@ -157,12 +175,14 @@ export function mountDeleteSamples(d) {
     let flag = '';
     if (s.blocked) flag = `Can’t be deleted here: ${s.blocked}.`;
     else if (!s.alone && mates > 1) flag = `Goes with the whole pack “${s.pack}” (${plural(mates, 'sound')}).`;
+    else if (s.missing) flag = 'Its files are already gone: only its entry leaves the pack’s list.';
     const meta = p && p.count > 1 ? `In the pack “${s.pack}”` : `Pack “${s.pack}”`;
     return h('label.st-del-item.st-del-row', { class: s.blocked ? 'off' : null, 'data-id': s.id },
       box,
       h('span.st-del-name', { text: s.name || s.id }),
       h('span.st-del-meta', { text: meta }),
-      flag ? h('span.st-del-flag', { 'data-flag': s.blocked ? 'missing' : 'pack', text: flag }) : null);
+      flag ? h('span.st-del-flag', { 'data-flag': s.blocked ? 'blocked' : s.missing ? 'gone' : 'pack', text: flag })
+        : null);
   }
 
   function renderList() {
@@ -179,12 +199,7 @@ export function mountDeleteSamples(d) {
       'aria-label': 'Search your sounds', 'data-testid': 'del-filter', value: filter });
     search.addEventListener('input', () => {
       filter = search.value;
-      renderList();
-      const again = body.querySelector('[data-testid="del-filter"]');
-      if (again) {
-        again.focus();
-        again.setSelectionRange(again.value.length, again.value.length);
-      }
+      render('del-filter');
     });
     const n = selected.size;
     const kids = [
@@ -202,7 +217,7 @@ export function mountDeleteSamples(d) {
     foot.replaceChildren(
       btn('Delete…', () => {
         view = 'confirm';
-        render();
+        render('del-back');
       }, { 'data-testid': 'del-next', disabled: !n }),
       btn('Cancel', () => close(), { 'data-testid': 'del-cancel' }));
   }
@@ -211,7 +226,8 @@ export function mountDeleteSamples(d) {
     const have = byId();
     const ids = [...selected].filter((id) => have.has(id));
     const usage = songsUsing(store.get(), ids);
-    const used = ids.filter((id) => usage.get(id).length).length;
+    const banked = bankSongsUsing(bankSongs(), ids);
+    const used = ids.filter((id) => usage.get(id).length || banked.get(id).length).length;
     const packs = new Map();
     for (const id of ids) packs.set(have.get(id).pack, [...(packs.get(have.get(id).pack) || []), id]);
     const wholePacks = [...packs].filter(([slug, of]) => {
@@ -223,9 +239,11 @@ export function mountDeleteSamples(d) {
       h('div.st-del-list', { 'data-testid': 'del-usage' }, ...ids.map((id) => {
         const s = have.get(id);
         const songs = usage.get(id);
-        return h('div.st-del-prow.st-del-use', { 'data-id': id, 'data-used': songs.length ? 'yes' : 'no' },
+        const bank = banked.get(id);
+        return h('div.st-del-prow.st-del-use', { 'data-id': id,
+          'data-used': songs.length || bank.length ? 'yes' : 'no' },
           h('span.st-del-name', { text: s.name || id }),
-          h('span.st-del-meta', { 'data-testid': `del-used-${id}`, text: usageText(songs) }));
+          h('span.st-del-meta', { 'data-testid': `del-used-${id}`, text: usageText(songs, 3, bank) }));
       })),
       used
         ? h('p.st-hint.st-del-warn', { 'data-testid': 'del-warn', text: `${plural(used, 'sound')} ${used === 1 ? 'is'
@@ -242,7 +260,7 @@ export function mountDeleteSamples(d) {
       btn('Move to Trash', () => run(ids), { 'data-testid': 'del-confirm', class: 'danger' }),
       btn('Back', () => {
         view = 'list';
-        render();
+        render('del-next');
       }, { 'data-testid': 'del-back' }));
   }
 
@@ -271,8 +289,35 @@ export function mountDeleteSamples(d) {
     await load();
   }
 
-  function render() {
+  /** The data-testid of the focused control when it is in the card (redraws replace it), else null. */
+  function focusedKey() {
+    const a = document.activeElement;
+    return a && a !== card && card.contains(a) && a.dataset ? a.dataset.testid || null : null;
+  }
+  /** Each step's first control, where focus goes when the one it was on is gone. */
+  const FIRST = {
+    loading: ['del-close'], error: ['del-retry'], working: [], confirm: ['del-back'],
+    list: ['del-filter', 'del-done', 'del-next'],
+  };
+  /** Focus `key` (or the step's first control, else the card) after a redraw; a search box keeps its caret at the
+   *  end. */
+  function place(key) {
+    const find = (k) => (k ? card.querySelector(`[data-testid="${CSS.escape(k)}"]`) : null);
+    const usable = (el) => !!el && !el.disabled && !el.closest('[hidden]');
+    const el = [key, ...(FIRST[view] || [])].map(find).find(usable) || card;
+    if (document.activeElement !== el) el.focus();
+    if (el.type === 'search') el.setSelectionRange(el.value.length, el.value.length);
+  }
+
+  /** Redraw the step; focus stays on the same control (`want`: another one, e.g. Back on the confirm step). */
+  function render(want) {
     if (!isOpen) return;
+    const had = focusedKey();
+    draw();
+    place(want || had);
+  }
+
+  function draw() {
     if (view === 'loading') {
       body.replaceChildren(h('p.st-del-summary', { 'data-testid': 'del-loading', text: 'Looking for your sounds…' }));
       foot.replaceChildren(btn('Cancel', () => close(), { 'data-testid': 'del-cancel' }));

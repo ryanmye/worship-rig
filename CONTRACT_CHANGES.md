@@ -15400,7 +15400,9 @@ Ryan (2026-12-02): "option to selectively delete sounds". No op, reply, event, `
   to the list, on the list closes the panel only (it sets `data-gb-import` while open, the flag main.js, settings.js
   and the v6 Settings already read as "a panel over Settings owns Esc").
 - **Usage warning:** the confirm step names, for each sound, the library songs whose slots use it
-  (`shared/sample-usage.js` `songsUsing` / `usageText`; songOrder order, at most 3 names then "and n more").
+  (`shared/sample-usage.js` `songsUsing` / `usageText`; songOrder order, at most 3 names then "and n more"; a trial
+  song is left out), and counts the Song bank songs not in the library that use it (`bankSongsUsing` over the new
+  read-only `controller.bankSongs()`, not a remote op: "Also in 2 Song bank songs.").
   Scenes / snapshots hold no instruments (shared/scenes.js), so songs are the only users. No song is edited: a slot on
   a deleted sound shows the existing "<id> (not available)" until changed. `settings.favoriteInstruments` (MENU900)
   keeps a deleted id harmlessly.
@@ -15409,16 +15411,26 @@ Ryan (2026-12-02): "option to selectively delete sounds". No op, reply, event, `
   - the ids cover every entry of a pack's manifest.json → the pack folder `<root>/<slug>` (a GarageBand import, a
     plain one-instrument pack, the last sound of a Sunday Keys category pack, or all of a pack's sounds at once);
   - else the sound's own folder: the one first path segment of all its sample paths (layer `dir` ?? inst `dir` ??
-    inst `id`, `files` values; server.js `safeRel`) when no other entry uses it: the Sunday Keys converter's
-    `sunday-keys-<category>/<slug>/` (its own manifest.json and `.done.json` go with it). Then the pack manifest is
-    rewritten without the entry: **the old manifest.json goes to the Trash and the new one is written atomically**
-    (a temp file in the pack folder renamed over it; `JSON.stringify(v, null, 2)`; array, `{instruments:[…]}` and
-    `{instruments:{id:…}}` forms and every other key kept). Undo = Put Back the folder and the manifest (Replace),
-    then Rescan. When no entry is left (a pack that can't go whole) only the old manifest goes, none is written;
+    inst `id`, `files` values; server.js `safeRel`) when it is not `songs/` and no other entry uses it, compared by
+    what the names open (`st_dev`/`st_ino`: APFS matches case- and NFC/NFD-insensitively): the Sunday Keys
+    converter's `sunday-keys-<category>/<slug>/` (its own manifest.json and `.done.json` go with it). A sound whose
+    folder is already gone goes alone too: nothing is trashed, only its entry leaves the list (`"what":"list"`, the
+    list's `"missing":true`). Then the pack manifest is rewritten without the entries: the pack folder and
+    manifest.json are checked again (`unsafeTarget`), the new text goes to a temp file written through a descriptor of
+    the checked folder (`openat`, `O_NOFOLLOW`, `O_EXCL`), **the old manifest.json goes to the Trash**, and the temp
+    file is renamed to manifest.json in that folder without replacing anything (`renameatx_np` `RENAME_EXCL`, else
+    `linkat`). When a check fails or the old list can't go to the Trash, the list stays exactly as it was and an
+    error says which sounds it still names (`<slug>/manifest.json: the list still names <ids> (<why>)`); a manifest
+    that did not reach the Trash is never written over. `JSON.stringify(v, null, 2)`; array, `{instruments:[…]}` and
+    `{instruments:{id:…}}` forms and every other key kept. Undo = Put Back the folder and the manifest (Replace), then
+    Rescan. When no entry is left (a pack that can't go whole) only the old manifest goes, none is written;
   - else refused with a reason ("its files are not in a folder of their own: delete the whole pack (<slug>)
     instead", "its folder is shared with other sounds of the pack"). The list (`deletableSamplesJson`, C
-    `rig_hostkit_deletable_samples`) says per sound `alone` and `blocked`; a sound that is not `alone` ticks with its
-    pack mates in the UI.
+    `rig_hostkit_deletable_samples`) says per sound `alone`, `missing` and `blocked`, the same decision the delete
+    takes; a sound that is not `alone` ticks with its pack mates in the UI.
+  - Ids: the scan's own rule, for the list, the match and the rewrite: an entry's own non-empty string `id`; in the
+    object-map form `{id: key, ...v}`, so an own `id` member overrides the key (a non-string one makes the entry
+    unusable).
   - A pack folder is never trashed whole when it also holds patch-pack songs (`songs/`), is a link, or its manifest
     lists entries the picker doesn't show (unusable or duplicate ids).
 - **Recoverable:** nothing is removed. Every folder and old manifest goes through the trash function: RigSamples
@@ -15435,7 +15447,12 @@ Ryan (2026-12-02): "option to selectively delete sounds". No op, reply, event, `
   `window.rig` (remote-host runs store helpers and controller actions only); `remote-ops.js` `MAC_ONLY_SHELL`
   (`deletableSamples`, `trashUserSamples`) makes remote-host answer such an `op` or `act` `mac-only` at every tier.
 - **Known:** the converter (`batch-app.mjs` / `batch-mainstage.mjs`) decides "done" by `.done.json`, which goes to the
-  Trash with the sound, so a later conversion run converts a deleted sound again.
+  Trash with the sound, so a later conversion run converts a deleted sound again. A delete while a conversion runs can
+  be undone by the converter's `assemble`, which rewrites every category manifest from what it read earlier (then
+  the sound is listed with no folder, and "missing" removes it); MAC_CHECK says not to.
+- **Focus (S3):** opening moves focus into the panel (Close while the list loads, then the search box); every
+  redraw puts it back on the same control by `data-testid` (a ticked checkbox, Delete…), else the step's first one
+  (Back on the confirm step, Delete… after Back or Esc); Tab and Shift+Tab wrap inside the card.
 - Tests (failing first):
   - `native/core/tests/hostkit/test_sample_delete.cpp` suite `hostkit-sample-delete` (14 cases, 235 assertions):
     against a stub that returns empty answers, 14 of 14 fail (73 of 164 assertions). The list; one sound inside a
@@ -15449,6 +15466,26 @@ Ryan (2026-12-02): "option to selectively delete sounds". No op, reply, event, `
     v2-native 01f962f0's 50-samples.js / RigSamples.swift.
   - `test/unit/remote/delete-sounds.test.mjs` (3): every tier × op / act / cmd / get / set forms refused, no rig, store
     or controller spy called; trusted op / act answer `mac-only` (fails before remote-host's change: `invalid`).
+  - Skeptic fixes (delsounds-skeptic S1–S3, N1–N3, N5, N7, N8; N4, N6 and the S2 remainder in BACKLOG
+    "DELSOUNDS follow-ups"), on origin/v2-native ee7a5720:
+    - core, 7 new cases (21 cases, 364 assertions now); against the code before the fixes all 7 fail (32 assertions,
+      N3's a crash on the missing `missing` field): S1 the object-map form's own id (Bee's folder X goes, not Zed's
+      Y; key `a` leaves the list); S2 a Trash that refuses the old list (the list byte-identical, no temp file; the
+      songs/-pack last sound's list never emptied), a `manifest.json` that is a link (kept, its target untouched), the
+      pack folder swapped for a link to a folder with a `manifest.json` after the sound's folder went (nothing written
+      there) and after the old list went (the new list lands in the moved folder by descriptor, the outside file
+      untouched); N1 an NFD folder named NFC in the list, `Songs/`, `Piano`/`piano`, `felt`/`Felt` (the case checks
+      skip on a case-sensitive volume); N2 the last sound of a songs/ pack listed deletable and deleted alike, a
+      top-level one blocked and refused alike; N3 a folder already gone: alone, "list" only. The old "replaced
+      anyway" expectation in "a Trash that fails" was replaced by the S2 case.
+    - `test/unit/shared/sample-usage.test.mjs` (+3): a trial song never counts, `bankSongsUsing`, `usageText` with
+      bank songs; 3 fail on the old module (the new export stubbed). `test/phase1/shell/bank-trial.test.mjs` (+1):
+      `controller.bankSongs()` over a real bank pack (not there before).
+    - settings suite mac mode (+2, 2 updated): a sound whose files are gone ("Removed 1 sound whose files were already
+      gone from the list.") and two bank songs in "Used in"; focus (Close while loading, then search, a checkbox
+      keeps focus on Space, Tab wraps both ways, Delete… → Back, Back → Delete…, Esc → Delete…). With the old
+      panel, sample-usage, settings.js and controller: the list test (no flag), the bank test and the focus test fail
+      (focus never reached the search box), and the refusal test after it.
   - `test/unit/shared/sample-usage.test.mjs` (3), `test/unit/selftest/selftest-scripts.test.mjs` (+1:
     `samplesDeleteProbe`), `test/phase2/settings/delete-sounds.mjs` in the settings suite's mac mode (5: the button
     and list, pack mates and search, the confirm step's song names and Esc, Move to Trash then Rescan with ids only

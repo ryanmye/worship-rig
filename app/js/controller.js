@@ -3283,6 +3283,17 @@ export function createController(o) {
     return { ...rest, bank: bankItems(entries) };
   }
   /**
+   * DELSOUNDS skeptic N5: the Song bank songs not in the library, for Settings › Delete sounds' "Used in" (the
+   * library's songs, pack songs added to it included, are the store's). Read only; not a remote op.
+   * @returns {{packId:string, pack:string, name:string, song:object}[]}
+   */
+  function bankSongs() {
+    const inLib = typeof store.packSongs === 'function' ? store.packSongs() : {};
+    return packsInfo.entries.filter((e) => packModeOf(e) === 'bank' && !inLib[e.packId] && e.song)
+      .map((e) => ({ packId: e.packId, pack: e.pack, song: e.song,
+        name: typeof e.song.name === 'string' && e.song.name ? e.song.name : e.file.replace(/\.json$/i, '') }));
+  }
+  /**
    * Song bank: add one bank song to the library (store.addPackSong; already there → that song). Views call this.
    * @param {string} packId
    * @param {{select?:boolean}} [o]
@@ -5044,6 +5055,7 @@ export function createController(o) {
     userSamplePacks,
     rescanPatchPacks,
     patchPacks,
+    bankSongs,
     addFromBank,
     // UI v6 U7a (D17): Song bank Try it
     tryBankSong,

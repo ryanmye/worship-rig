@@ -1130,7 +1130,9 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     (a RigBus timer instead of the core's ticks).
 - [ ] 32. **Delete sounds** (lane DELSOUNDS; CONTRACT_CHANGES "DELSOUNDS"). About 5 minutes. Use something you can
   lose: re-import one GarageBand instrument (item 28), or copy a Sunday Keys category folder, e.g.
-  `~/Music/Worship Rig/Samples/sunday-keys-pad`, to the Desktop first so you can put it back by hand.
+  `~/Music/Worship Rig/Samples/sunday-keys-pad`, to the Desktop first so you can put it back by hand. **Don't delete
+  while a Sunday Keys conversion is running**: the converter rewrites the category lists at its end and would list
+  the deleted sound again.
   - Settings › Sounds & Samples › My Samples › **Delete sounds…**: the list shows only sounds you added (no
     built-in piano or pad), each with its pack. Put one of them on a slot of a song that is not playing first.
   - Tick **one instrument inside a Sunday Keys category pack** (e.g. one pad of `sunday-keys-pad`) and the
@@ -1139,6 +1141,9 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     sounds of that pack still play.
   - Finder › Trash: the instrument's folder (`<slug>`, with its `.done.json`), a `manifest.json` (the pack's old
     list) and the GarageBand pack folder are there. `sunday-keys-pad/manifest.json` no longer names the deleted one.
+    Note whether Finder offers **Put Back** on them (delsounds-skeptic N4: not sure `trashItem` records it).
+  - Keyboard only: Tab from Delete sounds… → Return opens the panel with the search box focused; Tab to a sound,
+    Space ticks it and focus stays there; Tab never reaches Settings behind the panel.
   - The song you used it in shows the slot as "… (not available)"; nothing else in the song changed.
   - Undo: Put Back the folder and the `manifest.json` (Replace), then Settings › **Rescan**: the sound is back.
     (Re-running the converter would also bring it back: deleting removes its `.done.json`.)
