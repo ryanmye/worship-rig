@@ -60,6 +60,18 @@ struct RigPluginLimits {
     var schemeBurst = 100.0
     /// How long a `rig.act` may wait for the main page before it is answered `timeout`.
     var actTimeout: TimeInterval = 10
+    /// Lane PL7 (api.md §12, integrations): rig.get 2 a second (as a phone); rig.subscribe a bucket of its own (the
+    /// spec gives none; each one makes the main page compute the topics' values: 2 a second, burst 4, a host
+    /// choice); net.ws.open / .send / .close 50 a second; net.http 1 a second (its 30 a minute, 4 at once and 15 s
+    /// are the broker's, RigNetLimits).
+    var getRate = 2.0
+    var getBurst = 2.0
+    var subscribeRate = 2.0
+    var subscribeBurst = 4.0
+    var wsCallRate = 50.0
+    var wsCallBurst = 50.0
+    var httpRate = 1.0
+    var httpBurst = 1.0
     /// PL3, api.md §8.1 / §12: an importer's `out.write` call may carry one chunk of at most `chunkBytes` decoded bytes
     /// (base64) on top of the 64 KiB (`limits.chunk` in welcome). 0: no message may pass 64 KiB (the runner sets it
     /// for every kind but importers). Such big messages also take their size from a bytes bucket of their own, in the
@@ -416,6 +428,13 @@ enum RigPluginError {
     }
 }
 
+/// A later lane's method answered with an error (api.md §11.1 code and a message). Lane PL7 moved it here from
+/// RigPlugins.swift so the unit build (no WebKit) can run the net broker.
+struct RigPluginCallError: Error {
+    let code: String
+    let message: String
+}
+
 /// PL1 api.md §8.2 `stop` reasons (a plugin treats an unknown one the same way).
 enum RigPluginStopReason {
     static let quit = "quit", disable = "disable", remove = "remove", reload = "reload"
@@ -677,6 +696,11 @@ final class RigPluginSession {
     private var storageBucket: RigTokenBucket
     /// PL3: bytes of messages over 64 KiB (an importer's out.write chunks).
     private var bigBucket: RigTokenBucket
+    /// Lane PL7: rig.get, rig.subscribe, net.ws.*, net.http (api.md §12).
+    private var getBucket: RigTokenBucket
+    private var subscribeBucket: RigTokenBucket
+    private var wsBucket: RigTokenBucket
+    private var httpBucket: RigTokenBucket
     private var lastNotify: TimeInterval?
     private var badWindow: RigEventWindow
     private var deniedWindow: RigEventWindow
@@ -719,6 +743,10 @@ final class RigPluginSession {
         storageBucket = RigTokenBucket(rate: limits.storageRate, burst: limits.storageBurst)
         bigBucket = RigTokenBucket(rate: limits.bigBytesRate,
                                    burst: max(limits.bigBytesBurst, Double(limits.bigMessageBytes)))
+        getBucket = RigTokenBucket(rate: limits.getRate, burst: limits.getBurst)
+        subscribeBucket = RigTokenBucket(rate: limits.subscribeRate, burst: limits.subscribeBurst)
+        wsBucket = RigTokenBucket(rate: limits.wsCallRate, burst: limits.wsCallBurst)
+        httpBucket = RigTokenBucket(rate: limits.httpRate, burst: limits.httpBurst)
         badWindow = RigEventWindow(window: limits.misbehaviourWindow)
         deniedWindow = RigEventWindow(window: limits.misbehaviourWindow)
         limitedWindow = RigEventWindow(window: limits.misbehaviourWindow)
@@ -962,6 +990,9 @@ final class RigPluginSession {
         // and counts toward the probing limit (§4.5)
         if let p = spec.permission, !has(p) { return denied(id, method, now) }
         if !Self.builtIn.contains(method) {
+            // lane PL7: an integration's topics and rates are checked here, before the main page or the broker sees
+            // the call (so a refusal counts toward probing or the suspension like any other)
+            if let out = integrationGate(id, method, args as? [String: Any] ?? [:], now) { return out }
             if extraMethods.contains(method) {
                 if pluginCalls.count >= Self.maxPendingCalls {
                     return [.send(error(id, "busy", "too many calls waiting for an answer"))]
@@ -1050,6 +1081,64 @@ final class RigPluginSession {
         bump("acts")
         pluginCalls.insert(Self.idKey(id))
         return [.act(callId: id, name: name, args: a["args"] as? [Any] ?? [])]
+    }
+
+    /// Lane PL7: rig.get / rig.subscribe name topics the plugin's `read` permission lists (else `no-permission`,
+    /// counted as probing); every integration call takes its §12 bucket (else `rate-limited`, counted toward the
+    /// suspension). nil: go on to the method's handler.
+    private func integrationGate(_ id: Any, _ method: String, _ a: [String: Any], _ now: TimeInterval) -> [Output]? {
+        let topics: [String]
+        switch method {
+        case "rig.get":
+            guard let w = a["what"] as? String, !(a["what"] is NSNumber),
+                  RigPluginManifest.integrationTopics.contains(w) else {
+                return [.send(error(id, "invalid", "rig.get {what}: what is a topic"))]
+            }
+            topics = [w]
+        case "rig.subscribe":
+            guard let l = a["topics"] as? [Any], !l.isEmpty, l.count <= RigPluginManifest.integrationTopics.count,
+                  l.allSatisfy({ ($0 as? String).map(RigPluginManifest.integrationTopics.contains) ?? false }),
+                  Set(l.compactMap { $0 as? String }).count == l.count else {
+                return [.send(error(id, "invalid", "rig.subscribe {topics}: a list of different topics"))]
+            }
+            topics = l.compactMap { $0 as? String }
+        default:
+            topics = []
+        }
+        let granted = Set((manifest.permissions["read"] as? [Any] ?? []).compactMap { $0 as? String })
+        if let t = topics.first(where: { !granted.contains($0) }) { return denied(id, "\(method) \(t)", now) }
+        let ok: Bool
+        switch method {
+        case "rig.get": ok = getBucket.take(now)
+        case "rig.subscribe": ok = subscribeBucket.take(now)
+        case "net.ws.open", "net.ws.send", "net.ws.close": ok = wsBucket.take(now)
+        case "net.http": ok = httpBucket.take(now)
+        default: return nil
+        }
+        if !ok { return limitedHit(now, 1) + [.send(error(id, "rate-limited", "\(method): over its rate"))] }
+        return nil
+    }
+
+    /// Lane PL7: a later lane's handler refused a call with `no-permission` (a URL outside the `net` entries) or
+    /// `rate-limited` (the broker's own limits): counted like the session's own refusals (§4.5: probing, suspension).
+    /// Integrations only: PL3's importer handlers keep their own rules (a spec question in PL7-LANE.md).
+    func handlerRefused(_ code: String, _ what: String, now: TimeInterval) -> [Output] {
+        guard !ended, manifest.kind == .integration else { return [] }
+        switch code {
+        case "no-permission":
+            bump("noPermission")
+            var out: [Output] = [.refused(what: what, code: code)]
+            if deniedWindow.add(now) >= limits.permissionMax {
+                ended = true
+                out.append(.end(reason: "\(limits.permissionMax) calls without permission in a minute (probing)",
+                                suspend: false))
+            }
+            return out
+        case "rate-limited":
+            return limitedHit(now, 1)
+        default:
+            return []
+        }
     }
 
     /// The main page's answer to an `.act` (remote-host's ack {ok, ret?, error?}, or nil when it never came).

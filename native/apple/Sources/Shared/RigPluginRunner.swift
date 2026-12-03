@@ -278,7 +278,10 @@ final class RigPluginRunner: NSObject {
                     s.answered(callId) // its id may be used again (api.md §8.2)
                     switch r {
                     case .success(let v): self.deliver(s.ok(callId, v))
-                    case .failure(let e): self.deliver(s.error(callId, e.code, e.message))
+                    case .failure(let e):
+                        self.deliver(s.error(callId, e.code, e.message))
+                        // lane PL7: a handler's no-permission / rate-limited count like the session's own (§4.5)
+                        self.apply(s.handlerRefused(e.code, method, now: self.now), g)
                     }
                 }
             case .hostResult(let id, let method, let ok, let value, let error):

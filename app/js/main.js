@@ -1691,22 +1691,35 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function') {
 }
 
 // Plugins (lane PL2, native/apple/Sources/Shared/RigPlugins.swift): a plugin's granted `rig.act` arrives here from
-// Swift as __rigShell.pluginAct(from, msg), and its `ui.notify` as __rigShell.pluginNotify(name, text). Native Mac
-// only; Swift calls them only while the developer switch is on, so plugin-actions.js (and its remote-host instance) is
-// never requested otherwise. `from` is Swift's stamp of the installed plugin, never the plugin's own words.
+// Swift as __rigShell.pluginAct(from, msg), its `ui.notify` as __rigShell.pluginNotify(name, text), and (lane PL7)
+// an integration's rig.get / rig.subscribe as __rigShell.pluginState(from, req). Native Mac only; Swift calls them
+// only while the developer switch is on, so plugin-actions.js (and its remote-host instance) is never requested
+// otherwise. `from` is Swift's stamp of the installed plugin, never the plugin's own words.
 if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__rigShell
   && typeof globalThis.__rigShell === 'object') {
   let pluginActions = null;
-  globalThis.__rigShell.pluginAct = (from, msg) => {
+  const loadPluginActions = () => {
     pluginActions ||= import('./plugin-actions.js').then((m) => m.createPluginActions({
       store, controller, engine, toast, baseline: () => ctx.macBaseline ?? null,
+      // lane PL7: a watched topic's new value, to Swift (RigPluginIntegrations), which fans it out to subscribers
+      emit: (topic, value) => {
+        Promise.resolve(globalThis.__rigShell?.call?.('pluginStateEvent', { topic, value })).catch(() => {});
+      },
     }));
-    return pluginActions.then((pa) => pa.act(from, msg), (err) => {
+    return pluginActions;
+  };
+  globalThis.__rigShell.pluginAct = (from, msg) => loadPluginActions().then((pa) => pa.act(from, msg), (err) => {
+    console.warn('[plugins] plugin-actions.js could not load', err);
+    pluginActions = null;
+    return { ok: false, error: 'failed' };
+  });
+  // lane PL7: an integration's rig.get / rig.subscribe (Swift checked the permission and the rates first)
+  globalThis.__rigShell.pluginState = (from, req) => loadPluginActions().then((pa) => pa.state(from, req),
+    (err) => {
       console.warn('[plugins] plugin-actions.js could not load', err);
       pluginActions = null;
       return { ok: false, error: 'failed' };
     });
-  };
   globalThis.__rigShell.pluginNotify = (name, text) => {
     import('./plugin-actions.js').then((m) => toast(`${m.cleanPluginName(name)}: ${m.cleanPluginText(text, 80)}`))
       .catch(() => {});

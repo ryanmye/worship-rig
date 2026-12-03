@@ -46,6 +46,8 @@ final class RigHost: NSObject, ObservableObject {
     private(set) var plugins: RigPlugins?
     /// Lane PL3: the importer kind (grants, fs, streams, staging, commit, convert), made with `plugins` only.
     private(set) var pluginImports: RigPluginImports?
+    /// Lane PL7: the integration kind (rig.get / rig.subscribe, the net broker); with the switch on only.
+    private(set) var pluginIntegrations: RigPluginIntegrations?
     #endif
     /// window.rig's message handler (`rigShell`); WeakReplyHandler holds it weakly, so the host keeps it.
     private let shellRouter: RigShellRouter
@@ -235,6 +237,9 @@ final class RigHost: NSObject, ObservableObject {
         let imp = RigPluginImports(plugins: p) // lane PL3
         shellRouter.register(imp)
         pluginImports = imp
+        let integ = RigPluginIntegrations(plugins: p) // lane PL7 (after PL3: it chains PL3's grantsFor / runEvent)
+        shellRouter.register(integ)
+        pluginIntegrations = integ
     }
 
     /// The self-test's `plugins-*` step (RigSelfTestPlugins.swift): plugins on, mid-run, over a temporary store that

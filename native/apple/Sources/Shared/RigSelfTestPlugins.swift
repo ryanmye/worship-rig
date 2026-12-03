@@ -69,6 +69,8 @@
 //                     UserDefaults never hold the secret, nor a replaced one the plugin still logs (S1);
 //                     settings.changed reaches the plugin; the page is told of changes while it watches; Remove keeps
 //                     content elsewhere and fences storage (R2-N4)
+//   plugins-integration (lane PL7, RigSelfTestIntegrations.swift) an integration's state and net broker through the
+//                     real app, and its page's own network probes (none may reach the fake LAN server)
 // The `plugins` section of the JSON has each row's milliseconds and the probe verdicts.
 #if os(macOS)
 import Foundation
@@ -100,6 +102,8 @@ final class RigSelfTestPlugins {
     static let forceDiag = ProcessInfo.processInfo.environment["RIG_SELFTEST_PLUGIN_DIAG"] == "1"
     /// Lane PL3's importer rows (RigSelfTestImports.swift), run last on this RigPlugins.
     private var imports: RigSelfTestImports?
+    /// Lane PL7's integration row (RigSelfTestIntegrations.swift), run after the importer rows.
+    private var integrations: RigSelfTestIntegrations?
 
     /// Shorter supervision than the app's (RigPluginLimits defaults), so the rows fit the self-test's budget; the
     /// message, act and flood limits are the app's own.
@@ -158,7 +162,7 @@ final class RigSelfTestPlugins {
         rowOff { [self] in
             guard let p = host.enableSelfTestPlugins(root: root, limits: Self.limits) else {
                 for r in ["install", "escape", "bridge", "reload", "watchdog", "migrate", "crashloop", "flood",
-                          "fetch", "graph", "ui"] {
+                          "fetch", "graph", "ui", "integration"] {
                     check("plugins-\(r)", false, "not run: RigHost.enableSelfTestPlugins gave no host")
                 }
                 return finish(done)
@@ -177,7 +181,11 @@ final class RigSelfTestPlugins {
                                         rowFlood { [self] in
                                             rowFetch { [self] in
                                                 rowGraph { [self] in
-                                                    rowUI { [self] in rowImports { [self] in finish(done) } }
+                                                    rowUI { [self] in
+                                                        rowImports { [self] in
+                                                            rowIntegrations { [self] in finish(done) }
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -1660,6 +1668,18 @@ extension RigSelfTestPlugins {
         imports = step
         step.run { [self] in
             imports = nil
+            next()
+        }
+    }
+
+    /// Lane PL7: plugins-integration (RigSelfTestIntegrations.swift), approved through `allow` as PL4's sheet would.
+    private func rowIntegrations(_ next: @escaping () -> Void) {
+        guard let p = plugins else { return next() }
+        let step = RigSelfTestIntegrations(host: host, report: report, plugins: p, tempRoot: tmp, deadline: deadline,
+                                           allow: { [weak self] id in self?.allow(p, id) })
+        integrations = step
+        step.run { [self] in
+            integrations = nil
             next()
         }
     }

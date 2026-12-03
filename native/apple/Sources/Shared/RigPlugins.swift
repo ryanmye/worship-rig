@@ -34,11 +34,6 @@ import WebKit
 /// A handler for a method a later lane answers: (runner, method, args, done) with a value or an error.
 typealias RigPluginMethod = (RigPluginRunner, String, Any?, @escaping (Result<Any, RigPluginCallError>) -> Void) -> Void
 
-struct RigPluginCallError: Error {
-    let code: String
-    let message: String
-}
-
 final class RigPlugins: NSObject, RigShellFeature {
     let methods: [String] = ["pluginList", "pluginStart", "pluginStop", "pluginSetEnabled", "pluginInstallFromFolder",
                              "pluginRemove",

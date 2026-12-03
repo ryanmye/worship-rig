@@ -12,10 +12,18 @@
 // only for a device whose plugin acted through here this session (PL1 review S3: the source is stamped, not read).
 // One remote-host instance serves every plugin; it is made on the first act and disposed after IDLE_MS without one.
 
+// Lane PL7 (integrations, rig.get / rig.subscribe): the same remote-host instance's feed is the plugins' state. Its
+// `publish` keeps a mirror (shared/plugin-topics.js applyFeed: a snap, then patches and ctl, as a phone keeps one),
+// and each topic is a fixed view of it (topicValue). `state(from, req)` answers Swift's rig.get and sets the topics
+// Swift's subscribers watch; a watched topic whose value changed goes to Swift through `o.emit(topic, value)`
+// (main.js: rigShell `pluginStateEvent`), which fans it out to the subscribed plugins at most 20 a second per topic.
+// While any topic is watched the instance stays (no idle disposal).
+
 import { createRemoteHost } from './remote-host.js';
 import { lateBaseline } from './remote-mac.js';
 import { pluginDevice, pluginGate, pluginMessage } from './shared/plugin-ops.js';
 import { cleanPluginText, cleanPluginName } from './shared/plugin-text.js';
+import { TOPICS, applyFeed, createMirror, topicValue, topicsFor } from './shared/plugin-topics.js';
 
 // lane PL4: the cleaning moved to shared/plugin-text.js (Settings › Plugins draws the same text); main.js's toast
 // still imports it from here
@@ -36,7 +44,9 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
  * @param {Function} [o.createHost] createRemoteHost (tests)
  * @param {{setTimeout:Function, clearTimeout:Function}} [o.timers]
  * @param {number} [o.idleMs]
- * @returns {{act:(from:object, msg:object) => Promise<object>, dispose:() => void, readonly live:boolean}}
+ * @param {(topic:string, value:*) => void} [o.emit] lane PL7: a watched topic's new value (to Swift)
+ * @returns {{act:(from:object, msg:object) => Promise<object>, state:(from:object, req:object) => Promise<object>,
+ *   dispose:() => void, readonly live:boolean, readonly watched:Array<string>}}
  */
 export function createPluginActions(o) {
   const make = o.createHost || createRemoteHost;
@@ -49,12 +59,40 @@ export function createPluginActions(o) {
   let host = null;
   let base = null;
   let idle = null;
+  // lane PL7: the feed's mirror, the topics Swift watches, and the JSON of the last value sent for each
+  const mirror = createMirror();
+  let watched = new Set();
+  const lastSent = new Map();
+  const emit = typeof o.emit === 'function' ? o.emit : () => {};
+
+  const askSnapshot = () => {
+    // the server's own notice (from.device null): remote-host publishes a snap at once, synchronously
+    host?.receive({ device: null }, { t: 'need', what: 'snapshot' });
+  };
+  /** One frame remote-host published (what a phone would get): into the mirror, then the watched topics. */
+  const feed = (frame) => {
+    const what = applyFeed(mirror, frame);
+    if (what === 'gap') return askSnapshot(); // a patch out of order: take a new base, as a phone does
+    if (!what || !watched.size) return;
+    for (const t of topicsFor(what)) {
+      if (!watched.has(t)) continue;
+      const v = topicValue(t, mirror) ?? null;
+      const j = JSON.stringify(v);
+      if (lastSent.get(t) === j) continue;
+      lastSent.set(t, j);
+      try {
+        emit(t, v);
+      } catch (err) {
+        console.warn('[plugins] a state event could not be sent', err);
+      }
+    }
+  };
 
   const start = () => {
     base = typeof o.baseline === 'function' ? lateBaseline(o.baseline) : null;
     host = make({
       store: o.store, controller: o.controller, engine: o.engine || null,
-      publish: () => {}, // no feed: a plugin reads nothing through this instance
+      publish: feed, // lane PL7: the plugins' state (rig.get / rig.subscribe) is this feed, as a phone's is
       reply: () => {}, // the ack is receive()'s return value
       // trusted, the cap (§3.3), and only for a device stamped here this session
       tierOf: (device) => (names.has(device) ? 'trusted' : null),
@@ -77,11 +115,22 @@ export function createPluginActions(o) {
     host = null;
     if (base) base.dispose();
     base = null;
+    mirror.lib = null;
+    mirror.ctl = null;
+    mirror.seq = null;
+    lastSent.clear();
   };
   const touch = () => {
     if (idle !== null) timers.clearTimeout(idle);
-    idle = timers.setTimeout(stop, idleMs);
+    // lane PL7: kept while a plugin watches a topic (its events come from this instance's feed)
+    idle = timers.setTimeout(() => (watched.size ? touch() : stop()), idleMs);
     idle?.unref?.();
+  };
+  /** The instance, with a base in its mirror. */
+  const ensure = () => {
+    if (!host) start();
+    if (!mirror.lib) askSnapshot();
+    touch();
   };
 
   /**
@@ -115,11 +164,59 @@ export function createPluginActions(o) {
     return out;
   }
 
+  /**
+   * Lane PL7: Swift's rig.get and the topics its subscribers watch. Swift checked the plugin's `read` permission and
+   * the rates; `from.read` (Swift's stamp of the granted topics) is checked again here for a get.
+   *   {op:'get', what}      → {ok, value} | {ok:false, error}
+   *   {op:'watch', topics}  → {ok, values:{topic: value}}   the whole set watched from now on (the union of every
+   *                           subscribed plugin's topics; [] = none), with each one's value now
+   * @param {{read?:Array<string>}} from
+   * @param {{op:string, what?:string, topics?:Array<string>}} req
+   * @returns {Promise<object>}
+   */
+  async function state(from, req) {
+    if (!isObj(from) || !isObj(req)) return { ok: false, error: 'invalid' };
+    if (req.op === 'get') {
+      if (!TOPICS.includes(req.what)) return { ok: false, error: 'invalid' };
+      if (!Array.isArray(from.read) || !from.read.includes(req.what)) return { ok: false, error: 'no-permission' };
+      ensure();
+      return { ok: true, value: topicValue(req.what, mirror) ?? null };
+    }
+    if (req.op === 'watch') {
+      const want = new Set(Array.isArray(req.topics) ? req.topics.filter((t) => TOPICS.includes(t)) : []);
+      const values = {};
+      if (!want.size) {
+        watched = want;
+        lastSent.clear();
+        if (host) touch();
+        return { ok: true, values };
+      }
+      // the base first (its snap is published synchronously), then the new set: a new topic's value goes out once,
+      // in this answer, not also as a push (Swift sends the answer's values as the first state.<topic>)
+      ensure();
+      watched = want;
+      for (const t of [...lastSent.keys()]) if (!watched.has(t)) lastSent.delete(t);
+      for (const t of watched) {
+        values[t] = topicValue(t, mirror) ?? null;
+        lastSent.set(t, JSON.stringify(values[t]));
+      }
+      return { ok: true, values };
+    }
+    return { ok: false, error: 'invalid' };
+  }
+
   return {
     act,
-    dispose: stop,
+    state,
+    dispose: () => {
+      watched = new Set();
+      stop();
+    },
     get live() {
       return host !== null;
+    },
+    get watched() {
+      return [...watched];
     },
   };
 }

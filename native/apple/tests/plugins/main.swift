@@ -1625,6 +1625,7 @@ testForm()
 testSettingsChanged()
 testInstallAndFence(args.count > 2 ? args[2] : NSTemporaryDirectory())
 testImport(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane PL3 (import.swift)
+testNet() // lane PL7 (net.swift)
 if failures.isEmpty {
     print("ok \(passed)")
     exit(0)

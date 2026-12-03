@@ -15616,3 +15616,23 @@ event, schema or remote-ops change.
     ui-v6 `sidebar.tests.mjs` (+1) and remote-full (+1).
   - ui-v6's flag-off purity check now leaves out `setting-row-song-tap`, as it does for the other Settings rows
     added on purpose.
+
+## PL7: the integration kind, midpoint (shared/plugin-topics.js, plugin-actions.js, main.js; RigPluginIntegrations.swift, RigPluginNet.swift, RigPluginNetPolicy.swift, RigPluginPolicy.swift, RigPluginRunner.swift, RigHost.swift)
+
+Lane PL7 (PLUGINS-PROPOSAL row PL7; api.md §9.4, §10.1, §12; permissions.md `read`, `net`). Everything is behind the
+plugin developer switch. No op, store field, schema or remote-ops change; `app/js/engine` untouched; the plugin page's
+content rule list and CSP unchanged. Details and evidence: `native/docs/lanes/PL7-LANE.md`.
+
+- **New plugin methods** (integrations): `rig.get {what}`, `rig.subscribe {topics}` (events `state.<topic>`, ≤ 20 a
+  second per topic), `net.ws.open {url}` → `{sock}`, `net.ws.send {sock, text}`, `net.ws.close {sock}` (events
+  `net.ws.message {sock, text}`, `net.ws.closed {sock, code, reason}`), `net.http {url, method?, headers?, body?}` →
+  `{status, headers, body}`. Rates: `rig.get` 2/s, `rig.subscribe` 2/s burst 4, `net.ws.*` 50/s, `net.http` 1/s and
+  30/min, 4 sockets, 64 KiB per message, 15 s per request.
+- **New page interface** (Mac app, called by Swift only, with the switch on): `__rigShell.pluginState(from, req)`
+  (`{op: 'get', what}` → `{ok, value}`; `{op: 'watch', topics}` → `{ok, values}`). New rigShell method
+  `pluginStateEvent {topic, value}` (the page's push of a watched topic; ignored unless Swift watches it).
+- **plugin-actions.js** `createPluginActions` takes `emit(topic, value)` and returns `state` and `watched`; its
+  remote-host instance now publishes into a feed mirror (it published nothing before), and stays while topics are
+  watched.
+- **Session:** a handler's `no-permission` / `rate-limited` (the broker's) counts toward probing (20/min) and
+  suspension (100/min), integrations only. `RigPluginCallError` moved to RigPluginPolicy.swift (unit build).
