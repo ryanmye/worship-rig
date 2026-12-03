@@ -491,3 +491,91 @@ All of these ran in `wk/proto4`, which holds the lane's 94d22229 `RigPluginSchem
 - `wk/proto4/` (S7, the free-first flood, the variants, the abort flood);
 - `wk/stops/` (re-run);
 - `mut3/` (the mutants; deleted after the run).
+
+## PLCI speech gate (8bffcb89..7dd1f4d0: 61d93de4, c02cc403, 7dd1f4d0)
+
+Verdict: **OK to keep, with one fix (P1) before the gate is trusted on macOS 14 and on macOS 15.0**. P1 is a fail-open
+path, but a narrow one: it needs an unrelated end of the probe's process inside a window of about 1.5 s. Everything
+else fails closed. Most of this was reasoned from the code. What I ran is marked **ran**.
+
+### 1. Can a plugin page reach speech on WebKit 7620/7621?
+
+No (reasoned). `channel.js:49` now uses `'speechSynthesis' in w` and never reads the property, so the `up` frame does
+not kill the page. A plugin that reads `speechSynthesis` itself builds the object, which sends a Speech* message that
+is gated `EnabledBy=SpeechSynthesisAPIEnabled`, and the UI process kills that page's WebContent process. Only that
+plugin's process ends, because each plugin page has its own process (rounds 1 to 3). `RigPluginRunner.swift:401`
+counts it as a crash: `failed`, then backoff of 1 s and 5 s, then Stopped after 3 in 10 minutes. That is acceptable.
+It fails safe and harms no other plugin.
+
+- **P2 (N).** The exit text shown to the user is "its process ended (<reason>, after its page committed)". Nothing
+  points at speech, so a plugin author will hunt for a crash. A line in the plugin API notes, or a hint in the exit
+  text when the gate is `.gated`, would help.
+
+### 2. Can the probe be fooled or raced?
+
+No plugin can fool it (reasoned). `RigPlugins.swift:332` runs the probe before the first start and keeps any non-nil
+verdict for the launch. Until there is a verdict, no plugin page exists to interfere. The probe has its own
+non-persistent store, its own process and `harden()`. It does load a page with a nil base URL, but that is our own
+fixed script.
+
+The probe can still be wrong without anyone attacking it.
+
+- **P1 (S, fail open).** `RigSpeechGate.verdict` (`RigPluginPolicy.swift:515`) returns `.gated` for 'present' plus
+  **any** end of the probe's process (`RigPlugins.swift:463`; the probe does not implement the
+  `_webView:webContentProcessDidTerminateWithReason:` SPI, so it cannot tell why the process died).
+  - **The scenario:** the deployment target is macOS 14.5 (`project.yml:15`). On macOS 14 (WebKit 7618), and as far
+    as I know on macOS 15.0 (7619; I have not checked that build number), the probe should say `open`, and every
+    plugin is then refused. Suppose instead the probe's WebContent process is jetsammed or crashes in the roughly
+    1.55 s between 'present' and 'open', for example on a Mac under memory pressure at launch.
+  - **The result:** the verdict is `.gated` and is cached for the launch. Plugins then run with `sp: "present"`
+    accepted, on a WebKit where the API works. S4 is back for that launch.
+  - **Status:** reasoned, not run. I have no open WebKit to try it on, and forcing a jetsam in the window would need
+    an extra harness.
+  - **Fix:** only allow `.gated` when the WebKit build is one we know is gated. For example, take the first component
+    of `Bundle(for: WKWebView.self)`'s `CFBundleVersion` (20621.3.11.11.3 on the runner) mod 1000, and require it to
+    be in 620...621. Treat 'present' plus an end of the process on any other build as nil, which refuses this start
+    and asks again. Also record the termination reason via the SPI, as the runner already does. Add a row to
+    `testSpeechGate` for "present, ended, build 7618 → nil".
+- **P3 (N, fails closed).** On a gated WebKit under heavy load, the kill could reach the UI process after the probe's
+  1.5 s 'open' timer has fired. The verdict would then be `.open`, cached for the launch, and every plugin refused
+  until a relaunch. This is safe, but it is a confusing failure. Possible fixes: do not cache `.open` if the process
+  ends within, say, 1 s after it, or lengthen the 1.5 s timer.
+- **P4 (N).** The probe page is killed on purpose. That is safe today because nothing shares its process. If WebKit
+  ever put it in the same process as another view (for example a related view or a shared process pool), the kill
+  would take that view with it. A one-line assert or comment, saying the probe must have a process of its own,
+  would keep this from being lost.
+
+### 3. Any other path that fails open?
+
+None that I found besides P1 (reasoned).
+
+- A nil verdict (time-out, no message, or a page that ends before 'present') refuses the start with
+  `restart: false` (`RigPluginRunner.swift:141-146`).
+- An `open` verdict refuses.
+- A missing switch in the probe is only logged. Even so, the plugin view still requires `featuresOff`, so a WebKit
+  without the switch runs no plugin.
+- The `up` check (`RigPluginPolicy.swift:704`) accepts only the exact string "present", only for `sp`, and only when
+  gated. "object", "function", "?" and an rtc of "present" all still end the run (unit rows, **ran**).
+
+### 4. Do the tests fail without the fix?
+
+Ran in a scratch copy of 7dd1f4d0 (`plci/`, deleted after the run). The worktree was not touched.
+
+- `node --test test/unit/plugins/channel.test.mjs`: 7/7 pass. Reverting `channel.js:49` to `typeof w.speechSynthesis`
+  gives 2 failures, including "the up frame never reads speechSynthesis".
+- `tools/plugins/swift-unit.sh`: 671 ok.
+  - Mutant 1 drops `&& speechGated` from the `up` check. It fails "sp present with no speech gate ends the run".
+  - Mutant 2 drops `, ended` from the verdict. It fails `speech gate ["present"] ended false`.
+- **Not covered by any automated test:** the probe page, `RigPlugins.speechGate`'s cache and waiters, and the
+  runner's switch. Only the self-test covers them, and only on a gated WebKit. No test covers P1.
+- **CI:** run 47093381909 (native-core, 7dd1f4d0) is still in progress. `build-test (macos-15)` is running and
+  `remote-webkit` is queued. So, as the lane notes say, there is no green macos-15 run yet. Check it before relying
+  on the gated path.
+
+### Items
+
+1. **P1 (S):** pin `.gated` to WebKit 7620/7621 (or a positive termination signal), and add a unit row.
+2. **P2 (N):** make the exit text or the docs mention speech when a gated plugin's process ends.
+3. **P3 (N):** an `.open` verdict caused by a slow kill locks out plugins for the launch.
+4. **P4 (N):** note that the probe must have a process of its own.
+5. Wait for a green macos-15 run of 7dd1f4d0 (47093381909).
