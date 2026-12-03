@@ -83,6 +83,13 @@ final class RigPluginRunner: NSObject {
     /// session's counters, kept when its view goes.
     private(set) var frames = 0
     private(set) var lastStats: [String: Int] = [:]
+    /// Every end of this plugin's WebContent process (lane PLCI: WebKit's reason, how long after the start, whether
+    /// the page had committed, what was served), at most 50. The self-test prints them when a plugin row fails.
+    private(set) var exits: [RigPluginExit] = []
+    /// This view's: when it was made, whether its page committed, what the scheme handler answered for it.
+    private var viewStart = Date()
+    private var viewCommitted = false
+    private var viewServed: [String] = []
 
     init(plugin: RigInstalledPlugin, limits: RigPluginLimits) {
         self.plugin = plugin
@@ -173,6 +180,9 @@ final class RigPluginRunner: NSObject {
         nav = n
         view = wv
         pid = 0
+        viewStart = Date()
+        viewCommitted = false
+        viewServed = []
         runSession = owner.nextSession()
         session = RigPluginSession(manifest: plugin.manifest, limits: limits, rigVersion: owner.rigVersion,
                                    extraMethods: Set(owner.extraMethods.keys),
@@ -338,6 +348,7 @@ final class RigPluginRunner: NSObject {
         guard g == gen, let wv = view else { return }
         let p = RigPluginSandbox.pid(of: wv)
         pid = p
+        viewCommitted = true
         // fail closed (PL2 review N6): with no pid the process can be neither checked nor reaped
         guard p > 0 else { return fail("sandbox: the plugin's process is unknown", restart: false) }
         pids.append(p)
@@ -369,6 +380,7 @@ final class RigPluginRunner: NSObject {
 
     fileprivate func servedFile(_ path: String, _ status: Int) {
         if served.count < 500 { served.append((path, status)) }
+        if viewServed.count < 20 { viewServed.append("\(path) \(status)") }
     }
 
     fileprivate func loadFailed(_ g: Int, _ why: String) {
@@ -376,12 +388,17 @@ final class RigPluginRunner: NSObject {
         dropped("the page did not load: \(why)")
     }
 
-    fileprivate func terminated(_ g: Int) {
+    /// `reason`: WebKit's `_WKProcessTerminationReason` when the delegate SPI told it (RigPluginNavigation), else nil.
+    fileprivate func terminated(_ g: Int, reason: Int?) {
         guard g == gen else { return }
         crashes += 1
-        NSLog("rig plugin %@: its web content process ended", plugin.id)
+        let x = RigPluginExit(reason: reason, after: Date().timeIntervalSince(viewStart), committed: viewCommitted,
+                              served: viewServed)
+        if exits.count < 50 { exits.append(x) }
+        NSLog("rig plugin %@: its web content process ended: %@", plugin.id, x.text)
         pid = 0 // gone: nothing to kill
-        failed("its process ended")
+        failed("its process ended (\(RigPluginExit.reasonName(reason)), "
+               + "\(viewCommitted ? "after" : "before") its page committed)")
     }
 
     // MARK: stop and failure
@@ -537,12 +554,17 @@ enum RigPluginSandbox {
     /// `_setDNSPrefetchingEnabled:`, and `_setEnabled:forFeature:` for `featuresOff`). Each call is made only when
     /// WebKit answers to it. Returns the `required` switches it could not find (the caller refuses the run); a
     /// switch the page can show that is gone is caught by channel.js's `up` frame, so a WebKit change fails closed.
-    static func harden(_ p: WKPreferences) -> [String] {
+    /// The `_set…Enabled:` setters `harden` calls (each with false).
+    static let setters = ["_setPeerConnectionEnabled:", "_setMediaStreamEnabled:", "_setMediaDevicesEnabled:",
+                          "_setScreenCaptureEnabled:", "_setDNSPrefetchingEnabled:"]
+
+    /// `only`: the self-test's layer probe (lane PLCI) turns off one switch at a time, a setter name or a feature key,
+    /// to find one a WebKit can't take; the runner always passes nil (every switch).
+    static func harden(_ p: WKPreferences, only: Set<String>? = nil) -> [String] {
         typealias SetBool = @convention(c) (AnyObject, Selector, Bool) -> Void
         typealias SetFeature = @convention(c) (AnyObject, Selector, Bool, AnyObject) -> Void
         var missing: [String] = []
-        for name in ["_setPeerConnectionEnabled:", "_setMediaStreamEnabled:", "_setMediaDevicesEnabled:",
-                     "_setScreenCaptureEnabled:", "_setDNSPrefetchingEnabled:"] {
+        for name in setters where only?.contains(name) ?? true {
             let sel = NSSelectorFromString(name)
             if p.responds(to: sel), let imp = p.method(for: sel) {
                 unsafeBitCast(imp, to: SetBool.self)(p, sel, false)
@@ -551,7 +573,8 @@ enum RigPluginSandbox {
                 missing.append("DNS prefetching")
             }
         }
-        let names = featuresOff.union(required.reduce(Set<String>()) { $0.union($1) })
+        let all = featuresOff.union(required.reduce(Set<String>()) { $0.union($1) })
+        let names = only.map { all.intersection($0) } ?? all
         let featuresSel = NSSelectorFromString("_features")
         let setSel = NSSelectorFromString("_setEnabled:forFeature:")
         let cls: AnyObject = WKPreferences.self
@@ -565,7 +588,8 @@ enum RigPluginSandbox {
                 done.insert(key)
             }
         }
-        return missing + required.filter { done.isDisjoint(with: $0) }.map { $0.sorted().joined(separator: " / ") }
+        let wanted = required.filter { only == nil || !$0.isDisjoint(with: names) }
+        return missing + wanted.filter { done.isDisjoint(with: $0) }.map { $0.sorted().joined(separator: " / ") }
     }
 
     /// The view's WebContent process id (WKWebView SPI `_webProcessIdentifier`), 0 when unknown.
@@ -845,7 +869,15 @@ final class RigPluginNavigation: NSObject, WKNavigationDelegate, WKUIDelegate {
         runner?.loadFailed(generation, error.localizedDescription)
     }
 
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { runner?.terminated(generation) }
+    /// The public callback: WebKit calls it only when the SPI below is missing (NavigationState.mm prefers the SPI).
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { runner?.terminated(generation, reason: nil) }
+
+    /// WKNavigationDelegatePrivate (macOS 10.14+): the same end, with WebKit's `_WKProcessTerminationReason` (lane
+    /// PLCI: the macos-15 runner's plugin pages ended with no word why).
+    @objc(_webView:webContentProcessDidTerminateWithReason:)
+    func webContentProcessDidTerminate(_ webView: WKWebView, reason: Int) {
+        runner?.terminated(generation, reason: reason)
+    }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {

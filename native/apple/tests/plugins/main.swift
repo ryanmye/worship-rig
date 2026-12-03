@@ -1,7 +1,7 @@
 // Lane PL2: unit tests for the plugin host's pure Swift (RigPluginManifest.swift, RigPluginPolicy.swift,
-// RigPluginFiles.swift and RigPluginStore.swift), compiled with swiftc on their own by tools/plugins/swift-unit.sh (no
-// Xcode project, no app, no WebKit). test/unit/plugins/swift-unit.test.mjs runs that script on a Mac and skips
-// elsewhere.
+// RigPluginFiles.swift, RigPluginStore.swift and, lane PLCI, RigPluginDiag.swift), compiled with swiftc on their own
+// by tools/plugins/swift-unit.sh (no Xcode project, no app, no WebKit). test/unit/plugins/swift-unit.test.mjs runs
+// that script on a Mac and skips elsewhere.
 //   plugin-unit <vectors.json> <scratch dir>   → prints "ok N" or the failures, exits 0 / 1
 //   plugin-unit --classify <cases.json>        → for test/unit/plugins/manifest-schema.test.mjs: reads
 //                                                [{rig, doc}], prints [{ok, code, field}] (one per case) as JSON
@@ -1155,6 +1155,59 @@ func testFiles(_ scratch: String) {
     try? fm.removeItem(at: root)
 }
 
+// MARK: lane PLCI: plugin process ends and crash reports (RigPluginDiag.swift)
+
+func testDiag() {
+    // WebKit's _WKProcessTerminationReason in words; nil (the public callback only) and an unknown value still say so
+    expect(RigPluginExit.reasonName(3).hasPrefix("crash"), "reason 3")
+    expect(RigPluginExit.reasonName(0) == "over its memory limit", "reason 0")
+    expect(RigPluginExit.reasonName(nil) == "no reason given", "reason nil")
+    expect(RigPluginExit.reasonName(9) == "reason 9", "reason 9")
+    let x = RigPluginExit(reason: 3, after: 0.314, committed: false, served: ["/ 200"])
+    expect(x.text.contains("0.31 s after its start, before its page committed; served / 200"), x.text)
+    let many = RigPluginExit(reason: nil, after: 1, committed: true, served: (0..<9).map { "/f\($0).js 200" })
+    expect(many.text.contains("after its page committed") && many.text.hasSuffix("/f5.js 200 and 3 more"), many.text)
+    expect(RigPluginExit(reason: 2, after: 0, committed: false, served: []).text.hasSuffix("nothing served"), "none")
+
+    expect(RigCrashReport.isWebContent("com.apple.WebKit.WebContent-2026-12-03-095700.ips"), "an .ips")
+    expect(RigCrashReport.isWebContent("com.apple.WebKit.WebContent_2020-01-01-000000_mac.crash"), "a .crash")
+    expect(RigCrashReport.isWebContent("ExcUserFault_com.apple.WebKit.WebContent-2026-12-03-095700.ips"), "a fault")
+    expect(!RigCrashReport.isWebContent("com.apple.WebKit.WebContent-2026-12-03-095700.diag"), "not a report")
+    expect(!RigCrashReport.isWebContent("Worship Rig-2026-12-03-095700.ips"), "the app's own")
+    expect(!RigCrashReport.isWebContent("com.apple.WebKit.Networking-2026-12-03-095700.ips"), "the network process")
+
+    // the .ips shape: a JSON header line, then the report as JSON (a cut-down WebContent RELEASE_ASSERT)
+    let ips = #"{"app_name":"com.apple.WebKit.WebContent","bug_type":"309","os_version":"macOS 15.8.2 (24H232)"}"#
+        + "\n" + #"""
+        {"procName":"com.apple.WebKit.WebContent","pid":7301,"parentProc":"launchd",
+         "exception":{"type":"EXC_BREAKPOINT","signal":"SIGTRAP","codes":"0x1, 0x1a2b"},
+         "termination":{"namespace":"SIGNAL","indicator":"Trace/BPT trap: 5","byProc":"exc handler"},
+         "asi":{"WebCore":["RELEASE_ASSERT(isMainThread()) failed"]},
+         "faultingThread":1,
+         "usedImages":[{"name":"WebCore"},{"name":"JavaScriptCore"}],
+         "threads":[{"frames":[{"imageIndex":1,"imageOffset":16}]},
+                    {"triggered":true,"queue":"com.apple.main-thread","frames":[
+                      {"imageIndex":1,"imageOffset":4096,"symbol":"WTFCrashWithInfo","symbolLocation":20},
+                      {"imageIndex":0,"imageOffset":255},
+                      {"imageIndex":7,"imageOffset":1}]}]}
+        """#
+    let sum = RigCrashReport.summary(ips)
+    expect(sum.first == "process com.apple.WebKit.WebContent pid 7301, macOS 15.8.2 (24H232), parent launchd",
+           "\(sum.first ?? "-")")
+    expect(sum.contains("exception EXC_BREAKPOINT SIGTRAP 0x1, 0x1a2b"), "\(sum)")
+    expect(sum.contains("termination SIGNAL Trace/BPT trap: 5 by exc handler"), "\(sum)")
+    expect(sum.contains("asi WebCore: RELEASE_ASSERT(isMainThread()) failed"), "\(sum)")
+    expect(sum.contains("crashing thread 1 (com.apple.main-thread):"), "\(sum)")
+    expect(sum.contains("  0 JavaScriptCore WTFCrashWithInfo + 20"), "\(sum)")
+    expect(sum.contains("  1 WebCore +0xff"), "\(sum)")
+    expect(sum.contains("  2 ? +0x1"), "an image index out of range: \(sum)")
+    expect(RigCrashReport.summary(ips, maxLines: 3).count == 3, "maxLines")
+    // not an .ips (or one that does not parse): its first lines as they are
+    let plain = (1...60).map { "line \($0)" }.joined(separator: "\n")
+    expect(RigCrashReport.summary(plain) == (1...40).map { "line \($0)" }, "plain text")
+    expect(RigCrashReport.summary("{\"a\":1}\n{broken").count == 2, "a broken body")
+}
+
 let args = CommandLine.arguments
 if args.count > 2 && args[1] == "--classify" { classify(args[2]) }
 runVectors(args.count > 1 ? args[1] : "manifest-vectors.json")
@@ -1178,6 +1231,7 @@ testRound1()
 testRound2()
 testSchemeQueue()
 testReviewRound2()
+testDiag()
 testFiles(args.count > 2 ? args[2] : NSTemporaryDirectory())
 testStore(args.count > 2 ? args[2] : NSTemporaryDirectory())
 testStoreSecrets(args.count > 2 ? args[2] : NSTemporaryDirectory())

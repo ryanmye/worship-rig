@@ -18,5 +18,6 @@ swiftc=(xcrun swiftc)
 command -v xcrun > /dev/null 2>&1 || swiftc=(swiftc)
 "${swiftc[@]}" -swift-version 5 -Onone -o "$out/plugin-unit" \
   "$src/RigPluginManifest.swift" "$src/RigPluginPolicy.swift" "$src/RigPluginFiles.swift" "$src/RigPluginStore.swift" \
+  "$src/RigPluginDiag.swift" \
   "$root/native/apple/tests/plugins/main.swift"
 "$out/plugin-unit" "$root/native/apple/tests/plugins/manifest-vectors.json" "$out"
