@@ -173,9 +173,10 @@ The full remote stays off by default; none of these is reachable with it off.
 - [ ] **HALFMEM N8 (halfmem-skeptic round 2):** `refreshPinJobs` doesn't re-key `lowResSavedPins_`, so a `maxSec`
       change by a rescan while low-resource mode is on leaves the old key pinned after release (until the next
       "replace" preload). Apply the same old→new key map; also run the pin-budget check on the re-key's `pinAdd`. **S, core**
-- [ ] **Flaky: hostkit-remote-v2-review "B1 / B2.3" (CI ubuntu ee7a5720, 5 == 6):** test_remote_v2_server.cpp:930 counts
+- [x] **Flaky: hostkit-remote-v2-review "B1 / B2.3" (CI ubuntu ee7a5720, 5 == 6):** test_remote_v2_server.cpp:930 counts
       the page's "packs" requests right after q2's rate-limited reply, with no `t.pump(100)` (line 925 has one), so q1's
       forward can still be in flight on a slow runner. Fix: pump, or wait for the count with a timeout. **XS**
+      Done (LINUXCI): bounded wait for the forwards; it failed twice in a row on ubuntu.
 - [ ] **TOUCH3B follow-ups (touch3b-skeptic N1..N6):** N1 an offer pushed out of the 2-toast stack (two warnings up,
       or three keyboards released at once when Settings opens) is spent unseen: leave the keyboard waiting if its toast
       is not still up. N2 count "shown" only after ~2 s on screen. N3 add an assertion for the Edit → Perform take-down

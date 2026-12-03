@@ -927,6 +927,9 @@ TEST_SUITE("hostkit-remote-v2-review") {
     f.advance(1000);
     for (int i = 0; i < 3; ++i) t.send("{\"t\":\"get\",\"id\":\"q" + std::to_string(i) + "\",\"what\":\"packs\"}");
     CHECK(!t.waitFor("\"q2\",\"ok\":false,\"error\":\"rate-limited\"").empty());
+    // q2's refusal can reach the device before q1's forward reaches the page (CI ubuntu ee7a5720, 5 == 6 twice):
+    // wait for the forwards with a bound instead of counting at once.
+    for (int i = 0; i < 40 && f.pageCount("\"what\":\"packs\"") < 6; ++i) t.pump(50);
     CHECK(f.pageCount("\"what\":\"packs\"") == 6);
   }
 

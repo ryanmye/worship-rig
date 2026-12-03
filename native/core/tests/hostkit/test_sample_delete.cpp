@@ -222,7 +222,14 @@ struct TestOps {
       errno = ENOTSUP;
       return -1;
     }
+#ifdef __APPLE__
     return ::renameatx_np(dfd, from, dfd, to, RENAME_EXCL);
+#else
+    // Linux CI: like realRenameExcl, no RENAME_EXCL here, so the code falls back to linkat (c96f510c ubuntu build).
+    (void)dfd, (void)from, (void)to;
+    errno = ENOTSUP;
+    return -1;
+#endif
   }
   static int link(int dfd, const char *from, const char *to) {
     if (before) before("link", from, to);
