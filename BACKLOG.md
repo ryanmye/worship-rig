@@ -147,6 +147,12 @@ The full remote stays off by default; none of these is reachable with it off.
       throw-after-subscribe double subscription (harmless today); N-R7 let `meterwatch` poll up to 1 s for
       `document.hidden`; N-R8 cosmetic. Also, pending Ryan: an optional `remote-v2-meters-isolated` check
       (hidden + throttled, not required). **S, cloud**
+- [ ] **OUT per-pair compressor setting** (D59, Ryan: "yes compressor option would be nice"): each extra output pair
+      already has its own master chain with the glue compressor; add a per-pair setting (on/off or amount) in
+      Settings › Audio › Output names. Engine is frozen on the web side; native core + UI. **M, Mac**
+- [ ] **Pack validator `maxSec`** (sk-mainstage trial, 2026-12-02): the My Samples pack validator's schema list lacks
+      `maxSec`, which the engine and server honour; a pack with `maxSec` is flagged. Add it, with a failing-first test.
+      **S**
 - [ ] **Snapshot size, S-A:** `snapshotMax` (4 MB UTF-8) against library caps in UTF-16 characters: a library with
       more than ~1.3 M CJK characters (charts and chart history together) can't be mirrored, and the phones then
       never load, silently. Unlikely (~270–400 all-Chinese charts with a full history budget), not impossible.

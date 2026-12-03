@@ -1046,3 +1046,26 @@ and into the 2.0 scope, so the 2.0 tag now waits for it as well.
     - each official plugin gets a skeptic review before it's signed;
     - the catalogue takes no plugin that extracts protected or paid content.
   - **SetFlow:** the 2.1 SetFlow follower (D39) is built as a plugin on this API, as an integration plugin.
+
+## D59: Answers to the open 2.0 questions (Ryan, 2026-12-02, in chat)
+Ryan answered the numbered list of open decisions (the list is in the Mac mini session's chat; summary on #1).
+- **K-2, the phone's per-connection out-queue bound: 1.5 MB.** This accepts K2CI's bound as built: the patch path's worst
+  case is kMaxOut + 2 × publishMax ≈ 1.5 MiB per v2 socket (CONTRACT_CHANGES `## K2CI`, REMOTE-FULL §4.9). No code
+  change. The base path's larger worst case (6 029 312 B, set by the snapshot size and older than K2CI) is unchanged and not
+  part of K-2.
+- **OUT, a compressor per output pair: intended.** Ryan: "yes compressor option would be nice". Each extra output pair
+  keeps its own master chain, glue compressor included (as built, lane OUT). A per-pair compressor *setting* is a
+  2.0.x backlog item, not 2.0.
+- **S-A:** the default stands, (c) in 2.0.x, then (b).
+- **B5, the iPad on day one: not yet.** Release notes keep "(Not yet installed on a real iPad)". Ryan has an iPad to test
+  with later.
+- **MAINMERGE:** the default stands, relabel it "1.1.1 or later" in 2.0.x.
+- **N6b: yes.** Ryan: My Samples on another drive "works on my mac and the mini" (Ryan's check, not re-run here).
+- **macOS 26 for mac-check: run it once, not as a standing leg.** Ryan: "only once, then just check all the affected
+  code and nothing more". One dispatch run on a macOS 26 runner; anything it finds is fixed in the affected code only.
+- **Daily summary: dropped.** Ryan: "ignore, im back". No daily summary on #1 or the dashboard.
+- **METER self-test:** record the throttling, don't require it (the default; `remote-v2-meters` unchanged).
+- **Still open:** TOUCH3 (the toast in Perform, the zero points on 5 starter curves, the FP-10 port names), A2 (the new
+  layout as default; Ryan asked which layout), the D58 plugin proposal, and U9 #4 / #7.
+- **Plugins (D58) are sequenced after core testing.** Ryan: "we can make plugins in that order after core i tested n
+  done". Order: the plugin API slice, then the conversion importer as plugin #1, then SetFlow (2.1).
