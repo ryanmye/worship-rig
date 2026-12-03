@@ -14937,6 +14937,6 @@ remote-mac.js and the engine are unchanged; the full remote stays off by default
 - **Push / pull_request unchanged:** `inputs` is empty there, so mac-check resolves to `macos-15`; the new job `if`s are
   true, the same as no `if` (the implicit `success()` stays). Parse check: the file with the D59 edits taken back out
   parses (js-yaml) identical to the v2-native file before them.
-- **Run it:** `gh workflow run native-core.yml --ref v2-native -f mac_runner=macos-26`. The file is not on main; GitHub
+- **Run it (from the Mac):** `gh workflow run native-core.yml --ref v2-native -f mac_runner=macos-26`. The file is not on main; GitHub
   dispatches it on another branch through the API / gh because native-core has already run (the web UI's Run button
   needs the file on main). `macos-26` is a hosted label (arm64) in GitHub's runner table as of 2026-12-02.

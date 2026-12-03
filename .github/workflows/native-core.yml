@@ -40,7 +40,8 @@ on:
     inputs:
       mac_runner:
         description: 'runs-on label for mac-check'
-        type: string
+        type: choice # mac26-skeptic N1: a typo'd free-text label would sit queued for ~24 h
+        options: [macos-15, macos-26]
         default: macos-15
 
 env:

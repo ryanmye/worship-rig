@@ -19,8 +19,15 @@ affected code and nothing more"), without adding a standing CI leg.
 **Not verified / open points.**
 - No actionlint here; the `inputs` context in `runs-on` and `inputs.x || 'default'` on a push run are per GitHub's
   docs, not tested. The first push of this commit runs the workflow as before (the file is in its own path filter):
-  check that run is the usual 5 jobs with mac-check on macos-15.
+  check that run is the usual 6 check entries (build-test is a 2-OS matrix) with mac-check on macos-15.
 - The dispatch itself (`gh workflow run native-core.yml --ref v2-native -f mac_runner=macos-26`) is untested; if gh
   answers 422 "no workflow_dispatch trigger", the API is reading the default branch's (absent) file.
 - Which Xcode the macos-26 image selects by default, and whether check.sh's apple-sim stage finds the iOS Simulator
   runtime it expects there, is unknown until the run.
+
+## Review (mac26-skeptic: MERGE) and follow-up
+- N1 applied: `mac_runner` is a `choice` of macos-15 / macos-26.
+- N4: dispatch from the Mac (the keyring token has workflow scope; the cloud's GH_TOKEN is read-only).
+- N2: read summary.json's stages after the run; `apple-sim` SKIPPED (no iOS platform) exits 0, so green ≠ iPad built.
+- N3: the dispatch run shows up in `gh run list -b v2-native`; release-gate readers filter with `--event push`.
+- N6: the dispatch trigger stays after the one run (harmless; nothing dispatches it on its own). Ryan: run it once only.
