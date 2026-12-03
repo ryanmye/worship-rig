@@ -173,6 +173,11 @@ The full remote stays off by default; none of these is reachable with it off.
 - [ ] **HALFMEM N8 (halfmem-skeptic round 2):** `refreshPinJobs` doesn't re-key `lowResSavedPins_`, so a `maxSec`
       change by a rescan while low-resource mode is on leaves the old key pinned after release (until the next
       "replace" preload). Apply the same old→new key map; also run the pin-budget check on the re-key's `pinAdd`. **S, core**
+- [ ] **TOUCH3B follow-ups (touch3b-skeptic N1..N6):** N1 an offer pushed out of the 2-toast stack (two warnings up,
+      or three keyboards released at once when Settings opens) is spent unseen: leave the keyboard waiting if its toast
+      is not still up. N2 count "shown" only after ~2 s on screen. N3 add an assertion for the Edit → Perform take-down
+      (`applyView`). N4/N5 the TOUCH3B tests' cleanup should restore the view it found and not cascade after a failure.
+      N6 CONTRACT_CHANGES failing-first base id. **S**
 - [ ] **MENU900 follow-ups (menu900-skeptic N3, N7, N8, R2-N3, R3-N1..N3):** R3-N1 a hand-made pack with a
       free-form id ("My Piano", non-ASCII) plays but can't be starred (`FAVORITE_INSTRUMENT_RE`): allow any id the
       scanners accept, or map to a safe key. R2-N3/N7 keyboard-reachable stars need the combobox/listbox rework.
