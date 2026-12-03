@@ -9,6 +9,7 @@
 #include <cerrno>
 #include <cstdio>  // renameatx_np (macOS)
 #include <cstring>
+#include <optional>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -341,14 +342,19 @@ bool writeAt(int dfd, const std::string &name, const std::string &text, std::str
     return false;
   }
   std::size_t at = 0;
+  int e = 0;
   while (at < text.size()) {
     const ssize_t n = ::write(fd, text.data() + at, text.size() - at);
     if (n < 0 && errno == EINTR) continue;
-    if (n <= 0) break;
+    if (n <= 0) {
+      e = n < 0 ? errno : EIO;  // skeptic R2-N4: a write of 0 bytes sets no errno
+      break;
+    }
     at += static_cast<std::size_t>(n);
   }
-  const bool ok = at == text.size() && ::fsync(fd) == 0;
-  if (!ok) *err = std::strerror(errno ? errno : EIO);
+  if (!e && ::fsync(fd) != 0) e = errno;
+  const bool ok = !e;
+  if (!ok) *err = std::strerror(e);
   if (::close(fd) != 0 && ok) {
     *err = std::strerror(errno);
     return false;
@@ -356,22 +362,72 @@ bool writeAt(int dfd, const std::string &name, const std::string &text, std::str
   return ok;
 }
 
-/** Rename `tmp` to manifest.json inside `dfd`, never replacing a file that is there (one that did not reach the
- *  Trash, or one written meanwhile). */
-bool placeAt(int dfd, const std::string &tmp, std::string *err) {
+int realRenameExcl(int dfd, const char *from, const char *to) {
 #ifdef __APPLE__
-  if (::renameatx_np(dfd, tmp.c_str(), dfd, "manifest.json", RENAME_EXCL) == 0) return true;
-  if (errno != ENOTSUP && errno != EINVAL) {
-    *err = std::strerror(errno);
-    return false;
-  }
+  return ::renameatx_np(dfd, from, dfd, to, RENAME_EXCL);
+#else
+  (void)dfd, (void)from, (void)to;
+  errno = ENOTSUP;
+  return -1;
 #endif
-  if (::linkat(dfd, tmp.c_str(), dfd, "manifest.json", 0) == 0) {  // a hard link fails when the name is taken
-    ::unlinkat(dfd, tmp.c_str(), 0);
-    return true;
+}
+int realLink(int dfd, const char *from, const char *to) {
+  return ::linkat(dfd, from, dfd, to, 0);
+}
+int realRename(int dfd, const char *from, const char *to) {
+  return ::renameat(dfd, from, dfd, to);
+}
+const RewriteOps kRealOps{realRenameExcl, realLink, realRename};
+std::atomic<const RewriteOps *> gOps{&kRealOps};
+
+/** How the new list takes manifest.json's place without replacing a file there (one that did not reach the Trash, or
+ *  one written meanwhile), as the pack's volume allows: found with the temp file before the old list goes (skeptic
+ *  R2-S1: exFAT has neither RENAME_EXCL nor hard links, and finding out afterwards left the pack with no list). */
+enum class Commit { Excl, Link, Plain };
+
+/** Put `cur` in manifest.json's place in `dfd` the `how` way; -1 + errno when it can't (EEXIST: a file is there). */
+int commitAt(int dfd, const std::string &cur, Commit how) {
+  const RewriteOps &ops = *gOps.load();
+  if (how == Commit::Excl) return ops.renameExcl(dfd, cur.c_str(), "manifest.json");
+  if (how == Commit::Link) {
+    if (ops.link(dfd, cur.c_str(), "manifest.json") != 0) return -1;
+    ::unlinkat(dfd, cur.c_str(), 0);
+    return 0;
   }
-  *err = std::strerror(errno);
-  return false;
+  // Plain: only when no manifest.json is there; a writer racing in between these two calls is the window left
+  struct stat st;
+  if (::fstatat(dfd, "manifest.json", &st, AT_SYMLINK_NOFOLLOW) == 0) {
+    errno = EEXIST;
+    return -1;
+  }
+  if (errno != ENOENT) return -1;
+  return ops.rename(dfd, cur.c_str(), "manifest.json");
+}
+
+/** Whether the pack's list could be rewritten now (checked before any of its sounds goes, skeptic R2-N1: the folder
+ *  went and its entry stayed when the rewrite then failed): "" = yes, else why not. `trial`: also create and remove a
+ *  temp file in the folder (the delete); the list only asks the system (access). */
+std::string rewriteBlocked(const std::string &dir, const Context &cx, bool trial) {
+  const std::string mf = jsPathJoin(dir, "manifest.json");
+  if (const char *w = unsafeTarget(dir, true, cx.rootsReal, cx.protectReal)) return w;
+  if (const char *w = unsafeTarget(mf, false, cx.rootsReal, cx.protectReal)) return w;
+  if (!trial) return ::access(dir.c_str(), W_OK) == 0 ? "" : "the pack folder is read-only";
+  const int dfd = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  if (dfd < 0) return std::string("the pack folder can't be opened: ") + std::strerror(errno);
+  const std::string probe = ".manifest.json.delsounds-check-" + std::to_string(::getpid());
+  std::string why;
+  const int fd = ::openat(dfd, probe.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
+  if (fd < 0) {
+    const int e = errno;
+    why = e == EACCES || e == EPERM || e == EROFS ? std::string("the pack folder is read-only")
+                                                  : std::string("no file can be made in the pack folder: ") +
+                                                        std::strerror(e);
+  } else {
+    ::close(fd);
+    ::unlinkat(dfd, probe.c_str(), 0);
+  }
+  ::close(dfd);
+  return why;
 }
 
 /** Rewrite the pack's manifest.json without `gone` (`names`: theirs, for the messages). The old list goes to the
@@ -414,28 +470,54 @@ bool rewrite(const Pack &p, const std::unordered_set<std::string> &gone, const s
   auto same = [&]() { return ::fstat(dfd, &ds) == 0 && ::lstat(dir.c_str(), &ps) == 0 && sameFile(ds, ps); };
   static std::atomic<unsigned> seq{0};
   const std::string tmp = ".manifest.json.delsounds-" + std::to_string(::getpid()) + "-" + std::to_string(seq++);
+  std::string cur = tmp;  // the temp file's name now
+  const RewriteOps &ops = *gOps.load();
+  Commit how = Commit::Plain;
   bool ok = false;
   if (!same()) {
     fail("the pack folder changed meanwhile");
   } else if (!writeAt(dfd, tmp, text, &err)) {
     ::unlinkat(dfd, tmp.c_str(), 0);
     fail("the new list could not be written: " + err);
-  } else if (const char *w = check()) {
-    ::unlinkat(dfd, tmp.c_str(), 0);
-    fail(w);
-  } else if (!same()) {
-    ::unlinkat(dfd, tmp.c_str(), 0);
-    fail("the pack folder changed meanwhile");
-  } else if (!trash(mf, &err, user)) {
-    ::unlinkat(dfd, tmp.c_str(), 0);
-    fail("it could not be moved to the Trash: " + err);
-  } else if (!placeAt(dfd, tmp, &err)) {
-    ::unlinkat(dfd, tmp.c_str(), 0);
-    res.error(p.scan->slug + "/manifest.json: the new list could not be saved (" + err +
-              "); the old one is in the Trash");
-    ok = true;  // the list did change: the old one is in the Trash
   } else {
-    ok = true;
+    // what the volume can do, tried on the temp file itself (a second temp name) before the old list goes
+    const std::string next2 = tmp + ".b";
+    if (ops.renameExcl(dfd, tmp.c_str(), next2.c_str()) == 0) {
+      how = Commit::Excl;
+      cur = next2;
+    } else if (ops.link(dfd, tmp.c_str(), next2.c_str()) == 0) {
+      how = Commit::Link;
+      ::unlinkat(dfd, tmp.c_str(), 0);
+      cur = next2;
+    }
+    if (const char *w = check()) {
+      ::unlinkat(dfd, cur.c_str(), 0);
+      fail(w);
+    } else if (!same()) {
+      ::unlinkat(dfd, cur.c_str(), 0);
+      fail("the pack folder changed meanwhile");
+    } else if (!trash(mf, &err, user)) {
+      ::unlinkat(dfd, cur.c_str(), 0);
+      fail("it could not be moved to the Trash: " + err);
+    } else {
+      // a manifest.json is in the Trash from here on: the new list is never deleted
+      ok = true;
+      if (commitAt(dfd, cur, how) != 0) {
+        const std::string why = std::strerror(errno);
+        // keep it where it can be found: manifest.json.new when that name is free, else the temp name
+        std::string keptAs = cur;
+        struct stat st;
+        if (::fstatat(dfd, "manifest.json.new", &st, AT_SYMLINK_NOFOLLOW) != 0 && errno == ENOENT &&
+            ops.rename(dfd, cur.c_str(), "manifest.json.new") == 0) {
+          keptAs = "manifest.json.new";
+        }
+        // skeptic R2-N3: the file in the Trash may not be the old list (a folder swapped right before the trash
+        // call), so this says what is known
+        res.error(p.scan->slug + "/manifest.json: a manifest.json went to the Trash, but the new list could not be "
+                  "put in its place (" + why + "); the new list is kept as " + p.scan->slug + "/" + keptAs +
+                  ": check the pack folder");
+      }
+    }
   }
   ::close(dfd);
   return ok;
@@ -477,6 +559,10 @@ const char *unsafeTarget(const std::string &path, bool dir, const std::vector<st
     if (within(p, path) || within(path, p)) return "a protected folder";
   }
   return nullptr;
+}
+
+const RewriteOps *setRewriteOpsForTest(const RewriteOps *ops) {
+  return gOps.exchange(ops ? ops : &kRealOps);
 }
 
 std::string jsonPretty(const JVal &v) {
@@ -525,17 +611,25 @@ std::string deletableSamplesJson(const std::vector<std::string> &roots, const st
                 ",\"whole\":" + (whole ? "true" : "false") + ",\"blocked\":" + nullOr(p.wholeBlocked) + "}";
     packs.emplace(sp.slug, std::move(p));
   }
+  std::unordered_map<std::string, std::string> listBlocked;  // slug → rewriteBlocked, asked once per pack
   for (const std::string &id : s.order) {
     const Pack &p = packs.at(s.packOf[id]);
     // the same decisions trashUserSamplesJson takes (skeptic N2): the whole pack when it can go and this is its only
-    // entry, else the sound's own folder (or, when that is already gone, its entry only), else blocked
+    // entry, else the sound's own folder (or, when that is already gone, its entry only) when the pack's list can be
+    // rewritten (R2-N1), else blocked
     std::string why, blocked;
     const Own own = ownFolder(p, id, cx, &why);
     const bool one = alone(p, id, cx);
+    bool onlyEntry = !p.entries.empty();
+    for (const Entry &e : p.entries) onlyEntry = onlyEntry && e.id == id;
     if (!p.wholeBlocked.empty() && own.path.empty()) {
-      bool onlyEntry = !p.entries.empty();
-      for (const Entry &e : p.entries) onlyEntry = onlyEntry && e.id == id;
       blocked = onlyEntry ? p.wholeBlocked : why + ", and the pack can't be removed whole: " + p.wholeBlocked;
+    } else if (!own.path.empty() && !(onlyEntry && p.wholeBlocked.empty())) {
+      auto it = listBlocked.find(p.scan->slug);
+      if (it == listBlocked.end()) {
+        it = listBlocked.emplace(p.scan->slug, rewriteBlocked(p.scan->dir, cx, false)).first;
+      }
+      if (!it->second.empty()) blocked = "its pack's list can't be changed (" + it->second + ")";
     }
     insts += (insts.empty() ? "" : ",") + std::string("{\"id\":") + quote(kUserPrefix + id) + ",\"name\":" +
              quote(s.nameOf[id]) + ",\"pack\":" + quote(s.packOf[id]) + ",\"alone\":" + (one ? "true" : "false") +
@@ -590,9 +684,18 @@ std::string trashUserSamplesJson(const std::vector<std::string> &roots, const st
     }
     std::unordered_set<std::string> gone;
     std::vector<std::string> goneOrder, listOnly;
+    // skeptic R2-N1: whether the list can be rewritten is known before any of the pack's folders goes
+    std::optional<std::string> listBlocked;
     for (const std::string &id : want) {
       std::string why;
       const Own own = ownFolder(p, id, cx, &why);
+      if (!own.path.empty()) {
+        if (!listBlocked) listBlocked = rewriteBlocked(p.scan->dir, cx, true);
+        if (!listBlocked->empty()) {
+          res.refuse(id, "its pack's list can't be changed (" + *listBlocked + ")");
+          continue;
+        }
+      }
       if (own.path.empty()) {
         bool onlyEntry = !p.entries.empty();
         for (const Entry &e : p.entries) onlyEntry = onlyEntry && e.id == id;

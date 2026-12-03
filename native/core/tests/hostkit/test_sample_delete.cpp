@@ -211,6 +211,47 @@ void dirPack(const Tmp &t, const std::string &slug, const std::vector<std::strin
   t.file("Samples/" + slug + "/manifest.json", R"({"instruments":[)" + list + "]}");
 }
 
+/** RewriteOps for the tests: each call may run `before` first (another process acting in between); `exfat` makes
+ *  the exclusive rename and the hard link fail as on exFAT (ENOTSUP). Installed for one scope by UseOps. */
+struct TestOps {
+  static inline bool exfat = false;
+  static inline std::function<void(const char *op, const char *from, const char *to)> before;
+  static int renameExcl(int dfd, const char *from, const char *to) {
+    if (before) before("renameExcl", from, to);
+    if (exfat) {
+      errno = ENOTSUP;
+      return -1;
+    }
+    return ::renameatx_np(dfd, from, dfd, to, RENAME_EXCL);
+  }
+  static int link(int dfd, const char *from, const char *to) {
+    if (before) before("link", from, to);
+    if (exfat) {
+      errno = ENOTSUP;
+      return -1;
+    }
+    return ::linkat(dfd, from, dfd, to, 0);
+  }
+  static int rename(int dfd, const char *from, const char *to) {
+    if (before) before("rename", from, to);
+    return ::renameat(dfd, from, dfd, to);
+  }
+};
+const RewriteOps kTestOps{TestOps::renameExcl, TestOps::link, TestOps::rename};
+struct UseOps {
+  const RewriteOps *prev;
+  explicit UseOps(bool exfat) {
+    TestOps::exfat = exfat;
+    TestOps::before = nullptr;
+    prev = setRewriteOpsForTest(&kTestOps);
+  }
+  ~UseOps() {
+    setRewriteOpsForTest(prev);
+    TestOps::before = nullptr;
+    TestOps::exfat = false;
+  }
+};
+
 std::vector<std::string> strs(const JVal &arr, const char *key) {
   std::vector<std::string> out;
   for (const JVal &v : arr.arr) out.push_back(v.get(key)->str);
@@ -542,13 +583,15 @@ TEST_SUITE("hostkit-sample-delete") {
     L.t.file("Samples/p/b/C4.wav", "b");
     REQUIRE(::symlink((L.t.path + "/elsewhere/p.json").c_str(), (L.root + "/p/manifest.json").c_str()) == 0);
     REQUIRE(L.ids() == std::vector<std::string>{"a", "b"});  // the scan follows the link
+    // R2-N1: known before anything goes: listed blocked, refused, the sound's folder stays
+    CHECK(inst(L.list(), "user:a")->get("blocked")->str == "its pack's list can't be changed (is a link)");
     const JVal r = L.del(R"(["a"])");
     CHECK_FALSE(r.get("ok")->b);
-    CHECK(nth(r.get("errors"), 0).str == "p/manifest.json: the list still names a (is a link)");
+    CHECK(nth(r.get("refused"), 0).get("why")->str == "its pack's list can't be changed (is a link)");
     CHECK(isLink(L.root + "/p/manifest.json"));
     CHECK(slurp(L.t.path + "/elsewhere/p.json") == target);
-    CHECK(ls(L.root + "/p") == std::vector<std::string>{"b", "manifest.json"});
-    CHECK(L.trash.calls == std::vector<std::string>{L.root + "/p/a"});  // the link itself never goes either
+    CHECK(ls(L.root + "/p") == std::vector<std::string>{"a", "b", "manifest.json"});
+    CHECK(L.trash.calls.empty());
   }
 
   TEST_CASE("S2: the pack folder swapped for a link mid-delete: nothing is written outside My Samples") {
@@ -587,6 +630,79 @@ TEST_SUITE("hostkit-sample-delete") {
       CHECK(strs(*moved.get("instruments"), "id") == std::vector<std::string>{"b"});
       CHECK(ls(L.t.path + "/moved") == std::vector<std::string>{"b", "manifest.json"});
     }
+  }
+
+  TEST_CASE("R2-N1: a pack folder that can't be written: listed blocked, refused, nothing trashed") {
+    Lib L;
+    dirPack(L.t, "p", {"a", "b"}, {"a", "b"});
+    REQUIRE(::chmod((L.root + "/p").c_str(), 0555) == 0);
+    const JVal l = L.list();
+    const JVal r = L.del(R"(["a"])");
+    REQUIRE(::chmod((L.root + "/p").c_str(), 0755) == 0);
+    CHECK(inst(l, "user:a")->get("blocked")->str == "its pack's list can't be changed (the pack folder is read-only)");
+    CHECK(nth(r.get("refused"), 0).get("why")->str ==
+          "its pack's list can't be changed (the pack folder is read-only)");
+    CHECK(L.trash.calls.empty());
+    CHECK(ls(L.root + "/p") == std::vector<std::string>{"a", "b", "manifest.json"});
+  }
+
+  TEST_CASE("R2-S1: a volume without RENAME_EXCL or hard links (exFAT): the list is rewritten, never lost") {
+    Lib L;
+    UseOps ops(true);
+    skPack(L.t, "Samples", "sunday-keys-piano", {"sk-a", "sk-b"});
+    const std::string pack = L.root + "/sunday-keys-piano";
+    const JVal r = L.del(R"(["sk-a"])");
+    CHECK(r.get("ok")->b);
+    CHECK(r.get("errors")->arr.empty());
+    CHECK(L.trash.calls == std::vector<std::string>{pack + "/sk-a", pack + "/manifest.json"});
+    CHECK(ls(pack) == std::vector<std::string>{"manifest.json", "sk-b"});
+    CHECK(L.ids() == std::vector<std::string>{"sk-b"});
+  }
+
+  TEST_CASE("R2-S1, R2-N2: a manifest.json put back by another writer after the old one went is never replaced; "
+            "the new list is kept beside it") {
+    for (const bool exfat : {false, true}) {
+      CAPTURE(exfat);
+      Lib L;
+      UseOps ops(exfat);
+      skPack(L.t, "Samples", "sunday-keys-piano", {"sk-a", "sk-b"});
+      const std::string pack = L.root + "/sunday-keys-piano";
+      L.trash.after = [&](const std::string &p) {
+        if (p == pack + "/manifest.json") L.t.file("Samples/sunday-keys-piano/manifest.json", "WRITER");
+      };
+      const JVal r = L.del(R"(["sk-a"])");
+      CHECK_FALSE(r.get("ok")->b);
+      CHECK(nth(r.get("errors"), 0).str ==
+            "sunday-keys-piano/manifest.json: a manifest.json went to the Trash, but the new list could not be put in "
+            "its place (File exists); the new list is kept as sunday-keys-piano/manifest.json.new: check the pack "
+            "folder");
+      CHECK(slurp(pack + "/manifest.json") == "WRITER");
+      const JVal kept = parse(slurp(pack + "/manifest.json.new"));
+      CHECK(strs(*kept.get("instruments"), "id") == std::vector<std::string>{"sk-b"});
+      CHECK(ls(pack) == std::vector<std::string>{"manifest.json", "manifest.json.new", "sk-b"});
+    }
+  }
+
+  TEST_CASE("R2-N2: the pack folder replaced by another real folder mid-rewrite: nothing in it is trashed") {
+    Lib L;
+    UseOps ops(false);
+    dirPack(L.t, "p", {"a", "b"}, {"a", "b"});
+    const std::string before = slurp(L.root + "/p/manifest.json");
+    bool swapped = false;
+    TestOps::before = [&](const char *, const char *, const char *) {
+      if (swapped) return;
+      swapped = true;
+      REQUIRE(::rename((L.root + "/p").c_str(), (L.root + "/p-old").c_str()) == 0);
+      L.t.file("Samples/p/manifest.json", "NEW FOLDER");
+    };
+    const JVal r = L.del(R"(["a"])");
+    CHECK(swapped);
+    CHECK_FALSE(r.get("ok")->b);
+    CHECK(nth(r.get("errors"), 0).str == "p/manifest.json: the list still names a (the pack folder changed meanwhile)");
+    CHECK(slurp(L.root + "/p/manifest.json") == "NEW FOLDER");
+    CHECK(L.trash.calls == std::vector<std::string>{L.root + "/p/a"});
+    CHECK(slurp(L.root + "/p-old/manifest.json") == before);
+    CHECK(ls(L.root + "/p-old") == std::vector<std::string>{"b", "manifest.json"});
   }
 
   TEST_CASE("S1: object-map form: an entry's own id wins over its key, as in the scan, for the list, the match and "

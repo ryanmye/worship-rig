@@ -15415,13 +15415,20 @@ Ryan (2026-12-02): "option to selectively delete sounds". No op, reply, event, `
     what the names open (`st_dev`/`st_ino`: APFS matches case- and NFC/NFD-insensitively): the Sunday Keys
     converter's `sunday-keys-<category>/<slug>/` (its own manifest.json and `.done.json` go with it). A sound whose
     folder is already gone goes alone too: nothing is trashed, only its entry leaves the list (`"what":"list"`, the
-    list's `"missing":true`). Then the pack manifest is rewritten without the entries: the pack folder and
-    manifest.json are checked again (`unsafeTarget`), the new text goes to a temp file written through a descriptor of
-    the checked folder (`openat`, `O_NOFOLLOW`, `O_EXCL`), **the old manifest.json goes to the Trash**, and the temp
-    file is renamed to manifest.json in that folder without replacing anything (`renameatx_np` `RENAME_EXCL`, else
-    `linkat`). When a check fails or the old list can't go to the Trash, the list stays exactly as it was and an
-    error says which sounds it still names (`<slug>/manifest.json: the list still names <ids> (<why>)`); a manifest
-    that did not reach the Trash is never written over. `JSON.stringify(v, null, 2)`; array, `{instruments:[…]}` and
+    list's `"missing":true`). Before any of the pack's folders goes, the list must be rewritable (the pack folder and
+    manifest.json pass `unsafeTarget`, a temp file can be made in the folder); else those sounds are refused ("its
+    pack's list can't be changed (<why>)", and the list shows them blocked). Then the pack manifest is rewritten
+    without the entries: the pack folder and manifest.json are checked again (`unsafeTarget`), the new text goes to a
+    temp file written through a descriptor of the checked folder (`openat`, `O_NOFOLLOW`, `O_EXCL`), the volume's
+    way to commit without replacing is found on that temp file before anything else goes (`renameatx_np`
+    `RENAME_EXCL`, else `linkat`, else, as on exFAT, a plain `renameat` once `fstatat` finds no manifest.json), **the
+    old manifest.json goes to the Trash**, and the temp file takes its place. When a check fails or the old list
+    can't go to the Trash, the list stays exactly as it was and an error says which sounds it still names
+    (`<slug>/manifest.json: the list still names <ids> (<why>)`); a manifest that did not reach the Trash is never
+    written over. Once a manifest.json is in the Trash the new list is never deleted: if it can't take the place (a
+    writer put a manifest.json back meanwhile), it is kept as `manifest.json.new` (else under its temp name) and the
+    error says "a manifest.json went to the Trash, but the new list could not be put in its place (…); the new list
+    is kept as <slug>/manifest.json.new: check the pack folder". `JSON.stringify(v, null, 2)`; array, `{instruments:[…]}` and
     `{instruments:{id:…}}` forms and every other key kept. Undo = Put Back the folder and the manifest (Replace), then
     Rescan. When no entry is left (a pack that can't go whole) only the old manifest goes, none is written;
   - else refused with a reason ("its files are not in a folder of their own: delete the whole pack (<slug>)
@@ -15486,6 +15493,19 @@ Ryan (2026-12-02): "option to selectively delete sounds". No op, reply, event, `
       keeps focus on Space, Tab wraps both ways, Delete… → Back, Back → Delete…, Esc → Delete…). With the old
       panel, sample-usage, settings.js and controller: the list test (no flag), the bank test and the focus test fail
       (focus never reached the search box), and the refusal test after it.
+  - Skeptic round 2 (R2-S1 exFAT lost the list, R2-N1..N4): `sample_delete.h` `RewriteOps` /
+    `setRewriteOpsForTest` is the seam the tests use to act as exFAT (no `RENAME_EXCL`, no hard links: ENOTSUP) or
+    to run something in between. 4 new cases and 1 changed (25 cases, 420 assertions); with the seam in place but
+    round 1's commit logic, all 5 fail (19 assertions; exFAT: the pack left with no manifest.json): exFAT keeps its
+    list; a writer putting manifest.json back after the old one went (APFS and exFAT ways): kept, the new list in
+    `manifest.json.new`; the pack folder replaced by another real folder mid-rewrite: nothing of it trashed; a read-only
+    pack folder and a symlinked manifest.json: listed blocked, refused, nothing trashed. Mutations, one at a time,
+    each caught: `RENAME_EXCL` → an overwriting rename; `same()` always true; the plain way without its no-file
+    check; deleting the temp file after a failed placement; no pre-flight; no volume probe. By hand, a probe
+    (C API, the fake trash a rename on the same volume) on 40 MB exFAT, MS-DOS (FAT32), HFS+ and APFS disk images
+    (attached `-nobrowse` in the scratchpad, detached and deleted): an ordinary delete keeps a two-sound pack's list
+    on all four, and a writer's manifest.json survives with the new list in `manifest.json.new`. R2-N4: a write of 0
+    bytes reports EIO, not a stale errno.
   - `test/unit/shared/sample-usage.test.mjs` (3), `test/unit/selftest/selftest-scripts.test.mjs` (+1:
     `samplesDeleteProbe`), `test/phase2/settings/delete-sounds.mjs` in the settings suite's mac mode (5: the button
     and list, pack mates and search, the confirm step's song names and Esc, Move to Trash then Rescan with ids only

@@ -21,14 +21,19 @@
 //     a plain folder that is neither songs/ nor used by another entry, compared by what the names open (st_dev /
 //     st_ino), since APFS matches names case- and normalisation-insensitively (the Sunday Keys converter's
 //     `sunday-keys-<category>/<slug>/` with its own manifest.json and .done.json). When F is already gone (deleted in
-//     Finder), nothing is trashed and only the entry leaves the list ("what":"list"). Then the pack's manifest.json is
-//     rewritten without the entries that went: the pack folder and manifest.json are checked again (unsafeTarget), the
-//     new text is written to a temp file `.manifest.json.delsounds-<pid>-<n>` through a descriptor of the checked
-//     folder (O_NOFOLLOW), the old manifest.json goes to the Trash (Put Back + Replace brings the old list back), and
-//     the temp file is renamed to manifest.json in that folder without replacing anything (RENAME_EXCL). When a check
-//     fails or the old list can't go to the Trash, the list is left exactly as it was and an error says which sounds
-//     it still names. When no entry is left (a pack that can't go whole: songs/ beside it), only the old manifest.json
-//     goes to the Trash. The array, {instruments:[…]} and {instruments:{id:{…}}} forms keep their form and every other
+//     Finder), nothing is trashed and only the entry leaves the list ("what":"list"). Before any of the pack's folders
+//     goes, the list must be rewritable (the pack folder and manifest.json pass unsafeTarget, a temp file can be made
+//     there); else its sounds are refused. Then the pack's manifest.json is rewritten without the entries that went:
+//     the folder and manifest.json are checked again, the new text is written to a temp file
+//     `.manifest.json.delsounds-<pid>-<n>` through a descriptor of the checked folder (O_NOFOLLOW), the volume's way to
+//     put it in place without replacing anything is found on that temp file (RENAME_EXCL, else a hard link, else, as
+//     on exFAT, a plain rename once no manifest.json is there), the old manifest.json goes to the Trash (Put Back +
+//     Replace brings the old list back), and the temp file takes its place. When a check fails or the old list can't
+//     go to the Trash, the list is left exactly as it was and an error says which sounds it still names. Once a
+//     manifest.json is in the Trash the new list is never deleted: if it can't be put in place (another writer put a
+//     manifest.json back meanwhile), it is kept as manifest.json.new and the error says so. When no entry is left (a
+//     pack that can't go whole: songs/ beside it), only the old manifest.json goes to the Trash. The array,
+//     {instruments:[…]} and {instruments:{id:{…}}} forms keep their form and every other
 //     key; the text is JSON.stringify(v, null, 2) + '\n';
 //   - nothing when neither applies (the sound's files sit at the pack's top level or share a folder with another
 //     sound): refused with a reason; deleting the whole pack is the way.
@@ -65,6 +70,18 @@ std::string trashUserSamplesJson(const std::vector<std::string> &roots, const st
  *  expected (else a regular file). */
 const char *unsafeTarget(const std::string &path, bool dir, const std::vector<std::string> &rootsReal,
                          const std::vector<std::string> &protectReal);
+
+/** The calls the manifest rewrite puts the new list in place with, inside the pack folder `dfd` (-1 + errno on
+ *  failure). Tests replace them to act as another kind of volume (exFAT: no RENAME_EXCL, no hard links) or to run
+ *  something in between, as another process could. */
+struct RewriteOps {
+  int (*renameExcl)(int dfd, const char *from, const char *to);  // rename, never replacing `to`
+  int (*link)(int dfd, const char *from, const char *to);        // a hard link, never replacing `to`
+  int (*rename)(int dfd, const char *from, const char *to);      // a plain rename (replaces `to`)
+};
+
+/** Use `ops` from now on (nullptr = the real calls); for tests. Returns the ones in use before. */
+const RewriteOps *setRewriteOpsForTest(const RewriteOps *ops);
 
 /** JSON.stringify(v, null, 2) of a parsed manifest. */
 std::string jsonPretty(const JVal &v);

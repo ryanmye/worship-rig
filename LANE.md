@@ -52,6 +52,12 @@ Mac only (the remote can never delete); rescan afterwards; only paths inside the
   folder already gone: `missing`, deletable alone, only the entry leaves the list (`what: "list"`). **N5** Song bank
   songs not in the library count in "Used in" (`controller.bankSongs`, `bankSongsUsing`); trial songs left out.
   **N7** header comment. **N8** MAC_CHECK item 32 (no delete during a conversion; Put Back; keyboard).
+- **Round 2** (R2-S1, R2-N1..N4): the commit way (RENAME_EXCL / hard link / plain rename after "no manifest.json")
+  is found on the temp file before the old list goes, through the `RewriteOps` seam; once a manifest.json is in
+  the Trash the new list is never deleted (kept as `manifest.json.new`, said in the error); the list's
+  rewritability is checked before any of a pack's folders goes (and the list shows such sounds blocked); the
+  wording after a failed placement says only what is known; a 0-byte write reports EIO. exFAT, FAT32, HFS+ and APFS
+  disk images checked by hand.
 - Deferred to BACKLOG "DELSOUNDS follow-ups": N4 (a pack-named old manifest would break Put Back + Replace; a
   `.delsounds-entry.json` is the better fix), N6, the S2 remainder.
 
