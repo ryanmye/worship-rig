@@ -333,7 +333,7 @@ final class RigPlugins: NSObject, RigShellFeature {
         if let v = speechGate { return done(v) }
         speechWaiters.append(done)
         guard speechProbe == nil else { return }
-        let probe = RigSpeechProbe()
+        let probe = RigSpeechProbe { [weak self] pid in !(self?.pidInUse(pid, except: nil) ?? true) }
         speechProbe = probe
         probe.run(timeout: 8) { [weak self] v, said in
             guard let self else { return }
@@ -416,26 +416,36 @@ final class RigPlugins: NSObject, RigShellFeature {
 }
 
 /// Lane PLCI: RigSpeechGate's probe. A hidden page with every sandbox switch a plugin page has off
-/// (RigPluginSandbox.harden), in its own WebContent process, says whether `speechSynthesis` is there; if it is, it
-/// touches it (which plays nothing: no utterance) and says it went on 1.5 s later. Its process ending between the two
-/// is WebKit refusing the page's speech messages (WebKit 7620-7621).
+/// (RigPluginSandbox.harden) says whether `speechSynthesis` is there; if it is, and only once the host has seen that
+/// the page has a process of its own, the host asks it to touch it (which plays nothing: no utterance), and it says it
+/// went on 1.5 s later. Its process ending between the two is WebKit refusing the page's speech messages (WebKit
+/// 7620-7621).
+///
+/// The probe's process is ended on purpose, so it must share it with no other view (PLCI review P4): `ownProcess`
+/// (RigPlugins.pidInUse: the app's pages, the menu-bar popover, the importer's page, plugin pages) is asked before
+/// the touch, and a shared or unknown process gives no verdict.
 final class RigSpeechProbe: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     static let script = """
         const h = window.webkit.messageHandlers.rigSpeechGate;
-        if (!('speechSynthesis' in window)) {
-          h.postMessage('absent');
-        } else {
-          h.postMessage('present');
-          setTimeout(() => {
-            try { window.speechSynthesis.getVoices(); } catch (e) {}
-            setTimeout(() => h.postMessage('open'), 1500);
-          }, 50);
-        }
+        window.__rigSpeechTouch = () => {
+          try { window.speechSynthesis.getVoices(); } catch (e) {}
+          setTimeout(() => h.postMessage('open'), 1500);
+        };
+        h.postMessage('speechSynthesis' in window ? 'present' : 'absent');
         """
+    /// After 'open', how long a late end of the process still counts (P3).
+    static let openGrace: TimeInterval = 1.0
     private var view: WKWebView?
     private(set) var said: [String] = []
     private var ended = false
+    private var reason: Int?
     private var done: ((RigSpeechGate?, [String]) -> Void)?
+    private let ownProcess: (pid_t) -> Bool
+
+    init(ownProcess: @escaping (pid_t) -> Bool) {
+        self.ownProcess = ownProcess
+        super.init()
+    }
 
     func run(timeout: TimeInterval, _ done: @escaping (RigSpeechGate?, [String]) -> Void) {
         self.done = done
@@ -457,7 +467,21 @@ final class RigSpeechProbe: NSObject, WKNavigationDelegate, WKScriptMessageHandl
     func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let s = message.body as? String, said.count < 4 else { return }
         said.append(s)
-        if s != "present" { settle() }
+        switch s {
+        case "present": touch()
+        case "open": DispatchQueue.main.asyncAfter(deadline: .now() + Self.openGrace) { [weak self] in self?.settle() }
+        default: settle()
+        }
+    }
+
+    private func touch() {
+        guard let wv = view else { return }
+        let pid = RigPluginSandbox.pid(of: wv)
+        guard pid > 0, ownProcess(pid) else {
+            said.append("shared-process \(pid)")
+            return settle()
+        }
+        wv.evaluateJavaScript("window.__rigSpeechTouch()", completionHandler: nil)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -465,10 +489,21 @@ final class RigSpeechProbe: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         settle()
     }
 
+    /// WebKit calls this one instead of the public method when it is there (NavigationState.mm).
+    @objc(_webView:webContentProcessDidTerminateWithReason:)
+    func webContentProcessDidTerminate(_ webView: WKWebView, reason: Int) {
+        self.reason = reason
+        ended = true
+        settle()
+    }
+
     private func settle() {
         guard let d = done else { return }
         done = nil
-        let v = RigSpeechGate.verdict(said: said, ended: ended)
+        let branch = RigSpeechGate.branch(Bundle(for: WKWebView.self).infoDictionary?["CFBundleVersion"] as? String)
+        let v = RigSpeechGate.verdict(said: said, ended: ended, reason: reason, branch: branch)
+        if ended { said.append("ended (\(RigPluginExit.reasonName(reason)))") }
+        said.append("WebKit branch \(branch.map(String.init) ?? "unknown")")
         if let wv = view {
             wv.navigationDelegate = nil
             wv.configuration.userContentController.removeAllScriptMessageHandlers()

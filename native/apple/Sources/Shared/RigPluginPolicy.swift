@@ -509,15 +509,35 @@ enum RigSpeechGate: String {
     /// it is there, and the page went on after touching it: this WebKit can't keep speech from a plugin
     case open
 
-    /// The probe page's reports, in order, and whether its process ended. nil: no verdict yet (it ended or timed out
-    /// before it said whether the property is there, or timed out after touching it): the start is refused, and the
-    /// next one asks again.
-    static func verdict(said: [String], ended: Bool) -> RigSpeechGate? {
-        if said.contains("absent") { return .absent }
-        if said.contains("open") { return .open }
-        if said.contains("present"), ended { return .gated }
-        return nil
+    /// The WebKit branches that gate the Speech* messages but keep the property (7620, 7621). Only on these can an end
+    /// of the probe's process mean "gated" (PLCI review P1: on 7618 / 7619 an unrelated jetsam or crash in the probe's
+    /// window would otherwise say gated, and plugins would run with speech).
+    static let gatedBranches = 620...621
+
+    /// The WebKit branch from WebKit.framework's CFBundleVersion: its first component mod 1000 (20621.3.11.11.3 on the
+    /// macos-15 runner: 621; 22625.1.29.11.28 on macOS 27: 625). nil when it can't be read.
+    static func branch(_ bundleVersion: String?) -> Int? {
+        guard let first = bundleVersion?.split(separator: ".").first, let n = Int(first), n > 0 else { return nil }
+        return n % 1000
     }
+
+    /// The probe page's reports, in order; whether its process ended, and WebKit's reason when it said one
+    /// (`_WKProcessTerminationReason`: 3 = crash, which is what an invalid IPC message reports); and the WebKit
+    /// branch. nil: no verdict (the start is refused, and the next one asks again):
+    ///   - it ended or timed out before it said whether the property is there, or timed out after touching it;
+    ///   - it ended after 'present' on a WebKit not known to gate speech, or for a reason other than crash (P1);
+    ///   - it said 'open' and then ended within the grace (P3: on a gated WebKit under load the kill can come after
+    ///     the page's 1.5 s timer; caching `open` would refuse every plugin until a relaunch).
+    static func verdict(said: [String], ended: Bool, reason: Int? = nil, branch: Int?) -> RigSpeechGate? {
+        if said.contains("absent") { return .absent }
+        if said.contains("open") { return ended ? nil : .open }
+        guard said.contains("present"), ended else { return nil }
+        guard let b = branch, gatedBranches.contains(b), reason == nil || reason == 3 else { return nil }
+        return .gated
+    }
+
+    /// For the exit text of a plugin whose process ended while the gate is `.gated` (PLCI review P2).
+    static let gatedHint = "this WebKit also ends a plugin page that reads speechSynthesis"
 
     static let refusal = "sandbox: this macOS can't sandbox plugins: its WebKit keeps speech synthesis on in a "
         + "plugin page"

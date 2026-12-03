@@ -242,14 +242,27 @@ func testSessionSandbox() {
 }
 
 func testSpeechGate() {
-    // lane PLCI: the probe page's reports, and whether its process ended (RigSpeechProbe)
-    let cases: [([String], Bool, RigSpeechGate?)] = [
-        (["absent"], false, .absent), (["present"], true, .gated), (["present", "open"], false, .open),
-        (["present", "open"], true, .open), (["present"], false, nil), ([], true, nil), ([], false, nil),
+    // lane PLCI: the probe page's reports, whether its process ended (and why), and the WebKit branch (RigSpeechProbe)
+    typealias Row = (said: [String], ended: Bool, reason: Int?, branch: Int?, want: RigSpeechGate?)
+    let rows: [Row] = [
+        (["absent"], false, nil, 625, .absent), (["absent"], true, nil, 618, .absent),
+        (["present"], true, 3, 621, .gated), (["present"], true, nil, 620, .gated), (["present"], true, 3, 620, .gated),
+        // PLCI review P1: an end of the process on a WebKit not known to gate speech, or not a crash, is no verdict
+        (["present"], true, 3, 618, nil), (["present"], true, nil, 619, nil), (["present"], true, 3, 622, nil),
+        (["present"], true, 3, nil, nil), (["present"], true, 0, 621, nil), (["present"], true, 2, 621, nil),
+        // P3: 'open' then an end within the grace is no verdict (a late kill on a gated WebKit)
+        (["present", "open"], false, nil, 618, .open), (["present", "open"], true, 3, 621, nil),
+        (["present"], false, nil, 621, nil), ([], true, 3, 621, nil), ([], false, nil, 621, nil),
     ]
-    for (said, ended, want) in cases {
-        let got = RigSpeechGate.verdict(said: said, ended: ended)
-        expect(got == want, "speech gate \(said) ended \(ended): \(String(describing: got))")
+    for r in rows {
+        let got = RigSpeechGate.verdict(said: r.said, ended: r.ended, reason: r.reason, branch: r.branch)
+        expect(got == r.want, "speech gate \(r.said) ended \(r.ended) reason \(String(describing: r.reason)) "
+               + "branch \(String(describing: r.branch)): \(String(describing: got))")
+    }
+    let builds: [(String?, Int?)] = [("20621.3.11.11.3", 621), ("19618.1.15.11.14", 618), ("22625.1.29.11.28", 625),
+                                     ("7621", 621), ("", nil), (nil, nil), ("x.1", nil)]
+    for (v, want) in builds {
+        expect(RigSpeechGate.branch(v) == want, "WebKit branch of \(String(describing: v))")
     }
     expect(RigSpeechGate.refusal.hasPrefix("sandbox: this macOS can't sandbox plugins"), "the refusal says why")
 }
