@@ -12532,6 +12532,44 @@ Your keyboards no longer lists an unplugged keyboard whose entry holds only `mod
 in once would have stayed in the list; it's listed again while connected, and the entry still counts toward
 KEYBOARDS_MAX).
 
+## TOUCH3B (D60): the starter-curve offer waits while Perform shows (main.js)
+
+Ryan, 2026-12-02 (D60, answering touch3-skeptic Q1 "Toast at connect during a service"): "sure". A keyboard with a
+known model name plugged in during a service used to get the 20 s "This looks like a Roland FP-10: start from its touch
+curve?" toast over Perform, and one tap on "Use its curve" changed the touch mid-song. UI only: no store, PARAMS,
+engine or native change, no SCHEMA bump; `shared/keyboard-models.js` (`starterOffer`, the five curves with 0 points:
+D60 Q2 "keep them as posted") untouched.
+
+- **No offer while the Perform view shows**, in either layout: `performShowing()` = Settings closed and
+  `settings.view` not `'edit'` (the v6 Perform, the v6 Song bank browser over the stage and today's Perform are all
+  `'perform'`). `offerKeyboardModels` returns before it looks at a port, so a suppressed keyboard is left exactly as
+  it was: no `modelOffered` saved, not in the page's `modelOffersShown`. The "once" rule is spent only by a toast that
+  is actually shown.
+- **Where it comes instead (both):** on the next connection while Perform isn't showing (any MIDI 'devices' event, as
+  before, e.g. on Edit), and when Settings opens (`openSettings` calls `offerKeyboardModels` on a fresh open). Why
+  both: next-connection alone never comes for the usual case, a keyboard plugged in on Perform that stays plugged in
+  (and a relaunch boots into Perform); Settings is where the keyboard's touch is set, and Perform lock already keeps
+  Settings shut during a locked service. Switching Perform → Edit alone doesn't offer (it isn't a connection).
+- **An offer still on screen when Perform shows again** (Settings closed onto Perform, Edit → Perform) is taken down
+  (`hideModelOffers`, the toast handles kept in `modelOfferToasts`). It was shown, so `modelOffered` stays set, as
+  for an offer left to time out (TOUCH3: "ignoring it is an answer"; the menu in Settings › Your keyboards › Touch…
+  stays).
+- Unchanged: Perform lock and a second window still get no offer; a generic or family name never does; Use its curve
+  / Undo as in TOUCH3.
+
+**Tests** (settings `touch3.mjs`, app and v6 runs; failing first on origin/v2-native 2a495233, then passing):
+`TOUCH3B [app|v6]: no offer while Perform shows, and modelOffered is not spent` (P-515 plugged in, replugged on
+Perform: no toast, no entry); `… the waiting offer comes when Settings opens, once; Perform takes it down` (ES7:
+none on Perform, the toast on Settings open with `modelOffered` set then, gone when Settings closes onto Perform,
+none on the next Settings open; PX-S3000: Use its curve from the Settings-open offer writes its 5 points);
+`… outside Perform (Edit) a connection offers as before, the waiting one included` (MP11SE waits on Perform, Edit
+alone brings nothing, its replug on Edit does; ES100 plugged in on Edit is offered at once). Each uses model names
+not offered earlier in that page. The TOUCH3 offer test (it runs with Settings open, so outside Perform) passes
+unchanged.
+
+**Needs Ryan** (MAC_CHECK item 23, TOUCH3 lines, updated): plug the FP-10 in on Perform (no toast), then open Settings
+(the toast).
+
 ## N9: update check (native shell)
 
 Lane N9 (NATIVE-GAPS row 1d, "### N9"): Settings › About's "Version x is available — Download" and Settings › Mac ›

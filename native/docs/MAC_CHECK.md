@@ -982,8 +982,10 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     note the FP-10 sends, not the key you press.
   - (TOUCH3, D51; CONTRACT_CHANGES "TOUCH3 (D51)") **Starter curves.** Write down the name the FP-10 shows in the
     Your keyboards row (USB, and over Bluetooth if you use it): "FP-10" or "Roland Digital Piano"? With a name that
-    has "FP-10" in it and no curve of its own yet, the first connection after this build shows one toast "This looks
-    like a Roland FP-10: start from its touch curve?" (only once: unplug / replug or relaunch shows nothing more). If
+    has "FP-10" in it and no curve of its own yet: (TOUCH3B, D60) plug it in **on Perform** (classic and the new
+    layout): **no** toast. Open Settings: one toast "This looks like a Roland FP-10: start from its touch curve?";
+    close Settings while it's up: it goes. Only once: Settings again, unplug / replug or relaunch shows nothing more.
+    (On Edit, a first connection shows it at once, as before.) If
     the name is "Roland Digital Piano", there's no toast (several Roland models send it) and the Touch… editor says
     "Several Roland models send the name …: pick yours" instead: say which name you saw.
   - **Pick the FP-10 starter curve**: Touch… › **Start from a keyboard model** › Roland FP-10 › Start from it, with

@@ -168,7 +168,8 @@ playing exactly as before until you change it.
 - **Start from a keyboard model:** built-in starting curves for common keyboards (Roland FP-10 and FP-30, Yamaha
   P-45 and P-515, Kawai ES100, ES110, ES7 and MP11SE, Casio PX-S3000, PX-S5000 and PX-S7000, Arturia KeyLab 88
   MkII). When a keyboard with a known
-  name connects for the first time, Rig offers its curve once. These are numbers players have shared online, made
+  name connects for the first time, Rig offers its curve once. Never over Perform: there the offer waits until you
+  open Settings or the keyboard connects while Edit is showing. These are numbers players have shared online, made
   for Pianoteq: a starting point, *not checked on the real keyboards*.
 - **Dynamics** is now shown in dB and goes up to 60 dB for pianos (past 30 dB it widens downwards only, so the
   hardest notes stay as loud). A 1.1.2 backup with Range 6× sounds the same.

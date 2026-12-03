@@ -268,6 +268,12 @@ let lastFocus = null;
 let lastFocusKb = false; // was the opener keyboard-focused (:focus-visible) when Settings opened
 
 const locked = () => !!store.get().settings.performLock;
+// TOUCH3 / TOUCH3B (D51, D60): the starter-curve offers shown in this page, the ones still on screen, and whether
+// Perform is what's on screen (Settings is a modal over it: while it's open, Perform isn't showing). See
+// offerKeyboardModels.
+const modelOffersShown = new Set();
+const modelOfferToasts = new Set();
+const performShowing = () => !settingsOpen && store.get().settings.view !== 'edit';
 // onboarding O13: Edit and ⚙ are disabled under Perform lock, and a disabled button gets no click; Chromium still
 // sends pointerdown, so a tap on one says why instead of doing nothing
 const LOCKED_TAP_TEXT = 'Perform lock is on — hold Lock to unlock, then edit.';
@@ -303,6 +309,7 @@ function applyView(name) {
   els.edit.hidden = v !== 'edit';
   document.body.dataset.view = v;
   viewSwitch.set(v);
+  if (performShowing()) hideModelOffers(); // TOUCH3B (D60)
 }
 
 function openSettings(opts = {}) {
@@ -330,6 +337,7 @@ function openSettings(opts = {}) {
     } catch (err) {
       console.warn('[ui] settings open failed', err);
     }
+    offerKeyboardModels(); // TOUCH3B (D60): a starter-curve offer that waited out Perform comes now
     queueMicrotask(() => {
       const f = els.settings.querySelector('[autofocus], button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
       if (f && typeof f.focus === 'function') f.focus({ preventScroll: true });
@@ -370,6 +378,7 @@ function closeSettings() {
   } catch (err) {
     console.warn('[ui] settings close failed', err);
   }
+  if (performShowing()) hideModelOffers(); // TOUCH3B (D60)
   const f = lastFocus;
   const kb = lastFocusKb;
   lastFocus = null;
@@ -1006,9 +1015,13 @@ controller.addEventListener('statechange', (e) => {
 // plays no curve of its own), one toast offers that model's starter curve. Shown once per device: `modelOffered` is
 // saved with the keyboard when the toast appears, so ignoring it is an answer too (Settings › Your keyboards › Touch…
 // keeps the model menu). Nothing under Perform lock or in a second window: the offer waits for the next connection.
-const modelOffersShown = new Set();
+// TOUCH3B (D60, touch3-skeptic Q1): nor while the Perform view shows (classic or v6), where "Use its curve" would
+// change the touch mid-song. Such a keyboard is left as it was (no `modelOffered`, not in modelOffersShown), so the
+// offer comes on its next connection outside Perform (Edit) or when Settings opens: the second because a keyboard
+// plugged in on Perform usually stays plugged in, and Settings is where its touch lives. An offer still up when
+// Perform shows again (Settings closed onto it, Edit → Perform) is taken down; it was shown, so it stays answered.
 function offerKeyboardModels() {
-  if (locked() || controller.status?.instance === 'secondary') return;
+  if (locked() || controller.status?.instance === 'secondary' || performShowing()) return;
   const kbs = store.get().settings.keyboards || {};
   for (const i of midi.inputs || []) {
     if (!i || !i.name || i.state === 'disconnected' || i.virtual || modelOffersShown.has(i.name)) continue;
@@ -1016,9 +1029,15 @@ function offerKeyboardModels() {
     if (!model) continue;
     modelOffersShown.add(i.name);
     store.setKeyboard(i.name, { modelOffered: true });
-    toast(`This looks like ${aModel(model)}: start from its touch curve?`, 'info', { ms: 20000,
+    const t = toast(`This looks like ${aModel(model)}: start from its touch curve?`, 'info', { ms: 20000,
       action: { label: 'Use its curve', run: () => useStarterCurve(i.name, model) } });
+    if (t) modelOfferToasts.add(t);
   }
+}
+/** TOUCH3B: Perform is showing again: take down the offers still up (a gone toast's dismiss does nothing). */
+function hideModelOffers() {
+  for (const t of modelOfferToasts) t.dismiss();
+  modelOfferToasts.clear();
 }
 function useStarterCurve(name, model) {
   if (locked()) return;

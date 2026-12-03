@@ -94,6 +94,122 @@ export async function touch3SettingsTests(x) {
     });
   }
 
+  // TOUCH3B (D60, touch3-skeptic Q1): no offer while the Perform view shows (classic and v6); it waits for Settings
+  // to open or for a connection outside Perform, and a suppressed offer doesn't spend `modelOffered`.
+  if (mode !== 'fixture') {
+    const offers = async () => (await toasts()).filter((t) => /looks like/.test(t));
+    // fresh model names in each test: main.js remembers the offers it showed in this page (modelOffersShown), so a
+    // name offered earlier (the P-45 above) would stay quiet on Perform for that reason alone
+    const offerOf = (m) => `This looks like ${m}: start from its touch curve?`;
+    const OFFER_ES7 = offerOf('a Kawai ES7');
+    const OFFER_PXS3000 = offerOf('a Casio PX-S3000');
+    const OFFER_MP11 = offerOf('a Kawai MP11SE');
+    const OFFER_ES100 = offerOf('a Kawai ES100');
+    /** Perform showing: Settings closed, Perform the view (in the layout of this run). */
+    const toPerform = async () => {
+      await ev(() => {
+        window.__rig.ctx.closeSettings();
+        window.__rig.ctx.setView('perform');
+      });
+      await until(() => document.getElementById('view-settings').hidden
+        && !document.getElementById('view-perform').hidden && document.body.dataset.view === 'perform');
+    };
+    const openSt = async () => {
+      await ev(() => window.__rig.ctx.openSettings());
+      await until(() => !document.getElementById('view-settings').hidden && window.__rig.views.settings.isOpen);
+    };
+    /** Each test starts with Settings open over Perform and ends that way (the tests after it expect Settings). */
+    const restore = async (names) => {
+      await dropPorts();
+      await ev((ns) => ns.forEach((n) => window.__rig.store.setKeyboard(n, null)), names);
+      await ev(() => window.__rig.ctx.setView('perform'));
+      await openSt();
+    };
+
+    await T(`TOUCH3B [${mode}]: no offer while Perform shows, and modelOffered is not spent`, async () => {
+      try {
+        assert.equal(await ev(() => !!window.__rig.views.v6), mode === 'v6', 'the Perform layout under test');
+        await toPerform();
+        await setPorts([['t3b-p515', 'P-515', 'Yamaha Corporation']]);
+        await sleep(400);
+        assert.deepEqual(await offers(), [], 'no toast over Perform');
+        assert.equal(await kb('P-515'), null, 'modelOffered not saved by a suppressed offer');
+        // unplugged and plugged back, still on Perform: still nothing, still unspent
+        await setPorts([]);
+        await setPorts([['t3b-p515', 'P-515', 'Yamaha Corporation']]);
+        await sleep(400);
+        assert.deepEqual(await offers(), []);
+        assert.equal(await kb('P-515'), null);
+      } finally {
+        await restore(['P-515']);
+      }
+    });
+
+    await T(`TOUCH3B [${mode}]: the waiting offer comes when Settings opens, once; Perform takes it down`, async () => {
+      try {
+        await toPerform();
+        await setPorts([['t3b-es7', 'Kawai ES7', 'Kawai']]);
+        await sleep(400);
+        assert.deepEqual(await offers(), []);
+        await openSt();
+        await until((t) => [...document.querySelectorAll('.toast:not(.leaving) .toast-msg')]
+          .some((e) => e.textContent === t), OFFER_ES7);
+        assert.deepEqual(await kb('Kawai ES7'), { modelOffered: true }, 'spent when it shows');
+        // back to Perform with the toast still up: it goes (its button would change the touch mid-song)
+        await toPerform();
+        await until(() => ![...document.querySelectorAll('.toast:not(.leaving) .toast-msg')]
+          .some((e) => /looks like/.test(e.textContent)));
+        // shown once is once: Settings again offers nothing
+        await openSt();
+        await sleep(400);
+        assert.deepEqual(await offers(), []);
+        assert.deepEqual(await kb('Kawai ES7'), { modelOffered: true });
+        // and the answer still works from Settings: Use its curve on a fresh waiting offer writes the points
+        await toPerform();
+        await setPorts([['t3b-es7', 'Kawai ES7', 'Kawai'], ['t3b-pxs3000', 'Casio PX-S3000', 'Casio']]);
+        await sleep(400);
+        assert.deepEqual(await offers(), []);
+        assert.equal(await kb('Casio PX-S3000'), null);
+        await openSt();
+        await until((t) => [...document.querySelectorAll('.toast:not(.leaving) .toast-msg')]
+          .some((e) => e.textContent === t), OFFER_PXS3000);
+        await page.locator('.toast', { hasText: 'Casio PX-S3000: start' }).locator('.toast-action').click();
+        await until(() => window.__rig.store.get().settings.keyboards?.['Casio PX-S3000']?.velocity?.in?.length === 5);
+      } finally {
+        await restore(['Kawai ES7', 'Casio PX-S3000']);
+      }
+    });
+
+    await T(`TOUCH3B [${mode}]: outside Perform (Edit) a connection offers as before, the waiting one included`,
+      async () => {
+        try {
+          // connected on Perform: waits, unspent; switching to Edit alone doesn't bring it (no new connection)
+          await toPerform();
+          await setPorts([['t3b-mp11', 'MP11SE', 'Kawai']]);
+          await sleep(400);
+          assert.deepEqual(await offers(), []);
+          await ev(() => window.__rig.ctx.setView('edit'));
+          await until(() => document.body.dataset.view === 'edit');
+          await sleep(400);
+          assert.deepEqual(await offers(), []);
+          assert.equal(await kb('MP11SE'), null);
+          // the next connection, on Edit: the offer comes, as it did before TOUCH3B
+          await setPorts([]);
+          await setPorts([['t3b-mp11', 'MP11SE', 'Kawai']]);
+          await until((t) => [...document.querySelectorAll('.toast:not(.leaving) .toast-msg')]
+            .some((e) => e.textContent === t), OFFER_MP11);
+          assert.deepEqual(await kb('MP11SE'), { modelOffered: true });
+          // a new keyboard on Edit: offered at once, as before
+          await setPorts([['t3b-mp11', 'MP11SE', 'Kawai'], ['t3b-es100', 'ES100', 'Kawai']]);
+          await until((t) => [...document.querySelectorAll('.toast:not(.leaving) .toast-msg')]
+            .some((e) => e.textContent === t), OFFER_ES100);
+          assert.deepEqual(await kb('ES100'), { modelOffered: true });
+        } finally {
+          await restore(['MP11SE', 'ES100']);
+        }
+      });
+  }
+
   await T(`TOUCH3 [${mode}]: Start from a keyboard model (guess, source, points only, Undo) and "Shape is on"`,
     async () => {
       try {
