@@ -235,11 +235,12 @@ How it runs:
 `app/js/engine` is untouched, and so is `LICENSES.md`. The only new code is the PL1 copies, which are Ryan's own MIT
 code (proposal §6).
 
-### PL1 copies (worship-rig-plugins 44cbddd)
+### PL1 copies (worship-rig-plugins 44cbddd; messages schema re-synced from 93a9d3f)
 
 These are copied byte-for-byte. `test/unit/plugins/manifest-schema.test.mjs` pins their SHA-256:
 - `native/docs/plugin-api/manifest.schema.json` (44cbddd)
-- `native/docs/plugin-api/messages.schema.json` (44cbddd)
+- `native/docs/plugin-api/messages.schema.json` (93a9d3f, the spec round: closed `progressItem`, 2^40 caps, the
+  `grants` and `outId` descriptions; the host already behaved this way)
 - `tools/plugins/schema-lite.mjs` (unchanged since 92cf504)
 - `test/unit/plugins/lib/fixtures.mjs` (unchanged since 92cf504)
 

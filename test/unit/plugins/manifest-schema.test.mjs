@@ -24,7 +24,7 @@ const vectors = json('native/apple/tests/plugins/manifest-vectors.json');
 // byte: a re-copy changes these on purpose (and LANE.md's commit note)
 const PINNED = {
   'native/docs/plugin-api/manifest.schema.json': 'eeb7d18f40594bac8d353760a2a9dafd81914f8e0566f68f317511d6ebfef834',
-  'native/docs/plugin-api/messages.schema.json': '9c3c59984bdd5b251eaad46fcd93b529e961aa2860341de36b9be58336aa5421',
+  'native/docs/plugin-api/messages.schema.json': 'ad3e0d803799ed0e78093d6cf75110309d23a025970072eeb456c0a567499167',
   'tools/plugins/schema-lite.mjs': '8bdb657def1edd96e031b18455bbe1ec36b589dced76838ea57bef745462642d',
   'test/unit/plugins/lib/fixtures.mjs': 'e4a23fb55b167b6e93d41f65a5926e1d701d50463b0ba6ca426fd6311a850f8d',
 };
