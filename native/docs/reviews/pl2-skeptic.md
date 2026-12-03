@@ -270,3 +270,145 @@ Everything is under the review session's scratchpad
 - `mut/`, `mut-app/` (mutants).
 
 The check.sh cache I created was deleted.
+
+## Round 2 (a00613d0..05d03ee9: 4b05e0b8, cd446268, 05d03ee9)
+
+### Verdict: MERGE AFTER FIXES
+
+The Round 1 fixes hold: S1-S6, N1-N4 and N6, each checked below. So do the three new stop-state fixes; I attacked
+each one in a harness that runs the lane's own `RigPluginRunner.swift`.
+
+One new item must be fixed: S7. The S3 queue answers 503 to a legitimate plugin whose entry module imports about
+50 or more files, so that plugin never starts. The fix is one constant and a doc line.
+
+### Gates (ran)
+
+- **App and self-test:** `bash tools/mac/check.sh --rev lane-pl2 --stage apple-mac,selftest --jobs 3` at 05d03ee9:
+  - apple-mac PASS (1 warning, RigApp.swift);
+  - selftest PASS: 66 checks, every required one passed, 59.2 s.
+  - `plugins-reload`, `plugins-migrate` and `plugins-fetch` passed. `plugins-fetch`: suspended after 93 ms, 100
+    answers of 503, footprint 786 → peak 846 MB, 0 reads on the main thread.
+- **Swift unit:** `bash tools/plugins/swift-unit.sh`: ok 618.
+- **Node:** `node --test test/unit/plugins/*.test.mjs`: 40 pass.
+- **Mutants (ran, each one killed):**
+
+  | Mutant | Failed checks |
+  |---|---|
+  | `upFeatures` reduced to `["rtc"]` (Round 1 N3) | 3 |
+  | no storage bucket | 1 |
+  | abort not checked before the read | 5 |
+  | no skeleton redaction | 2 |
+
+- The worktree is clean afterwards. I deleted my check.sh cache.
+
+### S-item (must fix)
+
+#### S7. The scheme queue's 32-request wait cap answers 503 to an ordinary module graph, and the plugin never starts
+
+- **Where:** `RigPluginRunner.swift:586` sets `maxWaiting = 32`, and `:679` answers `.busy` with 503.
+- **What happens:**
+  1. A module's static imports are fetched concurrently.
+  2. Past 2 running reads and 32 waiting ones, every further request gets 503. The bucket is not involved: its burst
+     is 100.
+  3. The module graph fails, so the entry never runs and never says `hello`.
+  4. The plugin is dropped, restarted after 1 s and then 5 s, then Stopped, with the reason "no hello".
+  5. The 503s also count toward the rate-limited suspension.
+
+  Nothing in api.md §12 tells a plugin author about this limit, and the spec allows 2000 files.
+- **Shown:** ran. `wk/proto3` contains the lane's new `RigPluginScheme`, `RigSchemeQueue` and `harden`, copied
+  verbatim, under the stub runner. The plugin's files are tiny modules.
+
+  | Entry module | Requests | Reads | 503s | Did the entry run? |
+  |---|---|---|---|---|
+  | 30 static imports | 32 | 31 | 0 | yes |
+  | 40 static imports | 42 | 41 | 0 | yes |
+  | 60 static imports | 62 | 50 | 11 | no |
+  | 150 `import()`s | 152 | 63 | 88 | 62 loaded, 88 failed |
+
+- **Fix:**
+  - A waiting job holds no file bytes, only a task reference and the path's strings, so the wait queue doesn't need
+    the small cap for memory. Let it hold `RigPluginFiles.maxFiles`, or at least the bucket's burst. Then only the
+    bucket answers 503.
+  - Do not take a bucket token for a cache hit.
+  - Add a self-test or unit case: an entry that imports 100 modules runs.
+  - Ask PL1 to add "own-origin requests: 20 a second, burst 100" to api.md §12.
+
+### Round 1 items, re-checked
+
+- **S1 holds** (ran: my Round 1 E1 repro). Upgrading over an enabled plugin now gives `enabled: false` in both the
+  answer and the store. The self-test's `plugins-reload` row covers it too.
+- **S2 holds** (ran: the same E4 repro).
+  - 100 `storage.set` calls against a 125k-integer data.json take 1 ms; before the fix they took 1568 ms.
+  - After `flushStorage()`, the keys on disk match the keys in memory.
+  - Remove with a write pending: the folder stays gone.
+  - The bucket mutant is killed.
+- **S3 holds** (ran: `wk/proto3`, the same abort flood).
+  - Peak footprint 371 MB; it was 2956 MB. The stub never suspends, so this measures the caps alone.
+  - 191 reads, 566 answers of 503, 44 aborted requests never read, 0 reads on the main thread.
+  - At a steady rate under the bucket (one batch of 19 fetches of 32 MiB a second, 0 answers of 503), the cost stays
+    bounded: peak 242 MB, about 0.25 core, main-thread gap 56 ms.
+- **S4 holds** (ran). The page sees `speechSynthesis` as `undefined`, and the `sp` fail-closed check's mutant is
+  killed.
+- **S5 holds.**
+  - The `plugins-reload` row shows session 460065336244 → 460065336245, and the new acts ran.
+  - My node repro, given the per-view sessions Swift now stamps, runs `droneToggle` twice (ran).
+- **S6 holds** (`RigPlugins.swift:121`, and the `plugins-reload` row).
+- **N1 holds** for invisible characters, marks, controls and ZWJ (ran). Visible rewrites still pass, which is
+  expected: a space, a different case, full-width digits, hyphens.
+- **N2 holds** (ran). With a WKPreferences subclass that hides `_setDNSPrefetchingEnabled:`, `harden` reports
+  `["DNS prefetching"]`, and `makeView` refuses the run.
+- **N3 holds** (mutant). **N4 holds** (the `plugins-migrate` row). **N6 holds** (`committed` fails at pid 0; reasoned).
+- **The cache is keyed by path only.** Each view has its own handler and the files map can't change during a run, so
+  this equals keying by path and hash (reasoned). An edit to a file on disk after its first read is not seen until the
+  next run, but the bytes served are the verified ones.
+- **The `/~f/` streams can't be reached in PL2.** Nothing sets `handleFile`, so they answer 404. Their missing cap is
+  PL3's.
+
+### Stop states: what I tried
+
+The harness is `wk/stops`. It compiles the lane's `RigPluginRunner.swift` as is, with a stub `RigPlugins`, the real
+`channel.js` and `page.js`, and a real plugin page that ignores `stop` and keeps calling `rig.act`, `storage.set` and
+`ui.notify` every 150 ms. I ran it.
+
+| Scenario | Result |
+|---|---|
+| Stop while running | 0 acts after the stop; stopped at about 2.0 s; waiter answered |
+| Stop mid-migration; its answer lands in the grace | stored v2, `welcome`, no `.ready`; 0 acts; waiter answered |
+| Stop during migration, then SIGKILL at 300 ms | Stops at once with no restart; waiter answered |
+| Two stops 300 ms apart | One teardown; both waiters answered |
+| `start(user: true)` inside the grace | Ignored; ends stopped (R2-N2) |
+
+### N-items (optional)
+
+1. **R2-N1. A stopping plugin can still show `ui.notify` toasts**, and `status`, during the 2 s grace.
+   - Ran: in the migration scenario, `NOTIFY notice 3` appeared 750 ms after Disable, from a plugin that was never
+     running.
+   - Acts are refused unless the plugin is running. Refuse `ui.notify` the same way (`RigPluginPolicy.swift:858`, or
+     in the runner as for `.act`).
+   - `storage.set` during the grace is fine ("tidy up").
+2. **R2-N2. A user start inside the stop grace is dropped while `RigPlugins.start` answers "started."**
+   - Where: `RigPluginRunner.swift:123`.
+   - Ran: Disable, then Enable and Run within 2 s, leaves the plugin stopped with no error.
+   - Fix: answer "stopping", or queue the start for after the teardown.
+3. **R2-N3. LANE.md item 15 says big-file reads go on "until the plugin is suspended".** At 20 a second or fewer
+   nothing is refused, so the plugin is never suspended. The measured cost is bounded (above); fix the wording.
+4. **R2-N4. A `storageSet` after `remove` rebuilds the memory cache entry**, so a later reinstall of the same id
+   inherits it.
+   - Ran: the store answered `["ghost"]`.
+   - It can't be reached in PL2: `RigPlugins.remove` tears the runner down before `store.remove`, and frames from a
+     dead session are ignored.
+   - Hardening: `dropStorage` could fence the id until the next install.
+   - Separately, a crash or force quit loses up to `writeDelay` (0.25 s) of storage writes. That is accepted.
+5. **R2-N5. For PL3: a `.hostCall` is not gated on the plugin running**, unlike `.act`
+   (`RigPluginRunner.swift:236`). A stopping importer's `fs` / `out` / `convert` calls would run during the grace. It
+   can't be reached in PL2, where `extraMethods` is empty.
+6. **Round 1 N7 (install on the main thread)** is deferred to PL4 by the author (LANE.md item 14). Fine.
+
+### Scratch artefacts (round 2, not committed)
+
+Everything is under the same scratchpad:
+- `unit/main.swift` (S1, S2, N1, the storage races);
+- `wk/proto3/` (S3, S4, S7);
+- `wk/stops/` (the stop states);
+- `wk/n2/` (N2);
+- `node/dedupe-r2.test.mjs` (S5).
