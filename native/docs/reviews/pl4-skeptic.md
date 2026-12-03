@@ -246,3 +246,74 @@ Each fix is small.
 
 Not done: nobody opened Settings › Plugins in the running app, and the native folder panel was not exercised (as
 LANE.md says). The Keychain contents after Remove were not inspected; `forgetSecrets` was read, not run.
+
+## Round 2
+
+Reviewed: `lane-pl4` rebased onto v2-native 81cc971c, tip 8c2755e8. The round-1 fixes are f946c592, and LANE.md's
+"Round 1" evidence table is in 8c2755e8. I re-ran my round-1 probes against the new code, ran four of the author's
+revert claims, and ran one gate. Every run was in a scratch export of 8c2755e8.
+
+### Verdict: MERGE
+
+S1 to S3 are fixed, and so are N1 to N10. One new N-item is below (R2-N1), and none blocks the merge.
+
+### The S-items, re-probed (ran)
+
+- **S1, fixed.** The session now masks every secret it has held, longest first, and the runner passes them to its
+  next session. The probe printed:
+  ```
+  PROBE2 S1 after replace: ["old one •••"]
+  PROBE2 S1 after clear: ["cleared ••• •••"]
+  PROBE2 S1 nested: ["x ••• y"]            (old "hunter22", new "hunter22-longer")
+  PROBE2 S1 next session: ["next session ••• •••"]   (pastSecrets from the previous session)
+  ```
+  The re-masking of lines already kept (`RigPluginRunner.settingsChanged`) was read, not run. The author's self-test
+  mutant covers it.
+- **S2, fixed.**
+  - Both `start` branches now ask `notApproved` (`RigPlugins.swift:134` and `:151`), so `launch` does too.
+  - `disableUnapproved` at init turns off a PL2-era entry (enabled, never approved). It leaves alone an approved
+    plugin whose permissions include actions, notify, a `net` entry with a port, and a non-ASCII `exports` label,
+    including after a same-version reinstall followed by Enable. So the stored approval round-trips and doesn't
+    disable good plugins at launch. The probe printed `[] enabled=true`, `[]`, then `["org.example.pl2"]
+    enabled=false`.
+- **S3 and N3, fixed.** The wider-`types` entry and the reordered `[A, B]` → `[B, A]` both ask again now (`covered:
+  false`). Dropping the last entry is still quiet (`covered: true`), and N2's shrink then makes asking for it again
+  new.
+
+### Revert spot-checks (ran; each mutant alone)
+
+| Mutant | Result |
+|---|---|
+| N1: `RigPluginGrants.same` always true | Swift unit: `N1: not the same`, `N1: read order matters` (2 failed, 762 passed) |
+| S2: `disableUnapproved` disables nothing | Swift unit: `S2: disabled []` (1 failed) |
+| S3/N3: JS `read` compared as a set again | node: `sheet: an upgrade shows only the new permissions` fails |
+| N8: my round-1 mutant (`if (true)` in the quiet path) | settings suite 37/38: the upgrade test fails (it passed 38/38 in round 1) |
+
+All four match LANE.md's Round 1 table.
+
+### Gate (ran: one heavy slot free, memory 63 % free, ports 8437/8438 free)
+
+| Gate | Result |
+|---|---|
+| `SETTINGS_MODES=mac node test/phase2/settings/run.mjs` | 38/38 |
+| `tools/plugins/swift-unit.sh` | ok 764 (the author's count; my probes add no `expect`) |
+| `node --test test/unit/plugins/*.test.mjs` (worktree) | 51/51 |
+
+I didn't run `check.sh` again. The self-test rows (S1 ring, S2 start/init, N1, N4, N9) rely on the author's 8c2755e8
+run (68 checks, plugin rows 25.0 s of 75 s).
+
+### R2-N1. The init-disable is silent (optional)
+
+- **Where:** `RigPlugins.swift:102-103`. The only trace is an NSLog line. `pluginList` doesn't say why a plugin is
+  off, and the row reads "Disabled" like any other.
+- **Scenario:** a developer whose integration auto-started under the PL2 build launches this build. The integration
+  doesn't start and nothing on screen says why. If they open Settings › Plugins, they see Disabled, and Enable opens a
+  first-install sheet. Nothing is lost, and the sheet is the right outcome.
+- **Scope:** only entries enabled without an approval that covers them. Today that means PL2-era state on developer
+  Macs, behind the developer switch. Approved plugins are never touched (probe above), so this is a nit for 2.0.
+- **Suggested:** return the ids from `disableUnapproved` in `pluginList` (for example `turnedOff: [...]`) and show one
+  line in the category, like the safe-start line ("X was turned off: allow its permissions to turn it back on"), or a
+  toast at launch.
+
+**Nit:** after View › Reload Window, `pageWatching` stays true until the new page's Settings › Plugins is shown and
+hidden. That costs a no-op `pluginChanged` call every 0.3 s while a plugin logs. Reasoned.
