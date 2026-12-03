@@ -76,8 +76,19 @@ untouched; the full remote's default is unchanged.
    (f629c96b; its native/core differs from 18409ef9 only in comments in remote_server.cpp), copied to `.probe/bin/`.
    `node test/run-all.mjs --only remote,remote-full` at HEAD:
    - run 1 (bab0ca91): remote 30/30, remote-full 49/49.
-   - run 2: GATE2_RUN2
-   - I saw neither the S6-1 hang nor the "zero console errors" ERR_EMPTY_RESPONSE, so I did not run the base.
+   - run 2 (same tree): remote 30/30; remote-full **TIMEOUT**: 44 passed, then hung in "round 6 S6-1" until
+     run-all's 600 s kill. That's the review's hang, the same test after the same 44.
+   - `remote` "zero console errors" / ERR_EMPTY_RESPONSE: not seen (30/30 both runs; the CHECKSH lane wasn't
+     building at the time).
+   - S6-1 comparison, `run-all --only remote-full` alternating, base = `git archive 18409ef9` in `.probe/base`:
+     base 5 runs: 4 × 49/49, 1 FAIL in the next test, "steps 6–7: a view module that fails to load … reloads the
+     page once" ("timed out waiting for the one reload"); no S6-1 hang. HEAD 2 more runs: 49/49 both.
+     HEAD totals: 3 of 4 pass, 1 S6-1 hang.
+   - **Guess:** the S6-1 hang is the pre-existing flake the review saw at 4c5acfc1 (before this lane). I did not
+     reproduce it at base in 5 runs, so this rests on the review's sighting and on what the code touches: the test
+     blocks a page module and waits for the reload; this lane's change is the meter gate in remote-host.js and
+     the fake Mac's timer-only path still sends every 66 ms (≥ 50). Base did show the neighbouring reload test
+     failing once.
 3. `bash tools/mac/check.sh --rev HEAD --stage apple-mac,selftest --jobs 4 --cache .probe/check-cache`
    (Mac mini, macOS 27.0.1 26A434, WebKit 22625.1.29.11.28, Xcode 27.2 27B52):
    - apple-mac PASS at 3e12cce and 7b76f9b; 3 warnings, all pre-existing (RigApp.swift:423,
@@ -121,6 +132,7 @@ untouched; the full remote's default is unchanged.
   reasoning, not a measurement. Self-test rates were the same at slack 10 and 16 here (~15/s).
 - CI (`mac-check`, `remote-webkit`), a real phone, ⌘H / minimised / other Space / menu-bar mode: not run.
 - Gate 2 ran on Chromium only (no Playwright WebKit here), with another lane's rig-remote-dev binary.
+- Whether the S6-1 hang happens at base: not seen in 5 base runs (see Gate 2); its cause is not investigated.
 
 ## Open questions
 
