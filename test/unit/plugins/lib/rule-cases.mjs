@@ -32,18 +32,27 @@ function isObject(v) {
  * @param {object} schema the root schema
  * @param {Function} validate compile(schema), with matchesAt
  * @param {any} doc a valid document
+ * @param {string} [entry] the JSON pointer the document is checked against (compile's `entry`)
  * @returns {Array<{rule: string, doc: any}>}
  */
-export function ruleCases(schema, validate, doc) {
+export function ruleCases(schema, validate, doc, entry = '#') {
   const cases = [];
   const add = (rule, mutated) => cases.push({ rule, doc: mutated });
+  const SKIP = Symbol('skip');
 
   const visit = (node, ptr, inst, set) => {
     if (typeof node === 'boolean') return;
-    if ('$ref' in node) visit(resolvePointer(schema, node.$ref), node.$ref, inst, set);
+    if (Object.hasOwn(node, '$ref')) visit(resolvePointer(schema, node.$ref), node.$ref, inst, set);
 
     for (const k of CONSTRAINTS) {
-      if (!(k in node)) continue;
+      if (!Object.hasOwn(node, k)) continue;
+      try {
+        mutate(k);
+      } catch (e) {
+        if (e !== SKIP) throw e;
+      }
+    }
+    function mutate(k) {
       const rule = `${ptr}/${k}`;
       switch (k) {
         case 'type': {
@@ -64,6 +73,11 @@ export function ruleCases(schema, validate, doc) {
         case 'maximum': if (typeof inst === 'number') add(rule, set(node.maximum + 1)); break;
         case 'exclusiveMinimum': if (typeof inst === 'number') add(rule, set(node.exclusiveMinimum)); break;
         case 'minItems': if (Array.isArray(inst) && node.minItems > 0) add(rule, set([])); break;
+        case 'maxItems': {
+          if (!Array.isArray(inst) || !inst.length) break;
+          add(rule, set(Array.from({ length: node.maxItems + 1 }, () => inst[0])));
+          break;
+        }
         case 'uniqueItems': if (Array.isArray(inst) && inst.length) add(rule, set([inst[0], inst[0]])); break;
         case 'minProperties': if (isObject(inst)) add(rule, set({})); break;
         case 'maxProperties': {
@@ -76,7 +90,7 @@ export function ruleCases(schema, validate, doc) {
         case 'required': {
           if (!isObject(inst)) break;
           for (const r of node.required) {
-            if (!(r in inst)) continue;
+            if (!Object.hasOwn(inst, r)) continue;
             const { [r]: _gone, ...rest } = inst;
             add(`${ptr}/required/${esc(r)}`, set(rest));
           }
@@ -85,7 +99,7 @@ export function ruleCases(schema, validate, doc) {
         case 'dependentRequired': {
           if (!isObject(inst)) break;
           for (const [key, needs] of Object.entries(node.dependentRequired)) {
-            if (!(key in inst)) continue;
+            if (!Object.hasOwn(inst, key)) continue;
             const rest = { ...inst };
             for (const n of needs) delete rest[n];
             add(`${ptr}/dependentRequired/${esc(key)}`, set(rest));
@@ -112,19 +126,20 @@ export function ruleCases(schema, validate, doc) {
           add(childPtr, set({ ...inst, [name]: 1 }));
           continue;
         }
-        if (name in inst) visit(sub, childPtr, inst[name], (nv) => set({ ...inst, [name]: nv }));
+        if (Object.hasOwn(inst, name)) visit(sub, childPtr, inst[name], (nv) => set({ ...inst, [name]: nv }));
       }
       for (const name of Object.keys(inst)) {
-        if (name in props) continue;
+        if (Object.hasOwn(props, name)) continue;
         if (isObject(node.additionalProperties)) {
           visit(node.additionalProperties, `${ptr}/additionalProperties`, inst[name],
             (nv) => set({ ...inst, [name]: nv }));
         }
       }
-      if ('propertyNames' in node) {
+      if (Object.hasOwn(node, 'propertyNames')) {
         const name = Object.keys(inst)[0];
         if (name !== undefined) {
           visit(node.propertyNames, `${ptr}/propertyNames`, name, (nk) => {
+            if (typeof nk !== 'string') throw SKIP; // a property name can only be a string: not a case
             const o = {};
             for (const [k2, v2] of Object.entries(inst)) o[k2 === name ? nk : k2] = v2;
             return set(o);
@@ -132,7 +147,7 @@ export function ruleCases(schema, validate, doc) {
         }
       }
     }
-    if (Array.isArray(inst) && 'items' in node) {
+    if (Array.isArray(inst) && Object.hasOwn(node, 'items')) {
       inst.forEach((item, i) => visit(node.items, `${ptr}/items`, item,
         (nv) => set(inst.map((x, j) => (j === i ? nv : x)))));
     }
@@ -143,15 +158,15 @@ export function ruleCases(schema, validate, doc) {
         if (validate.matchesAt(`${ptr}/${k}/${i}`, inst)) visit(sub, `${ptr}/${k}/${i}`, inst, set);
       });
     }
-    if ('if' in node) {
+    if (Object.hasOwn(node, 'if')) {
       if (validate.matchesAt(`${ptr}/if`, inst)) {
-        if ('then' in node) visit(node.then, `${ptr}/then`, inst, set);
-      } else if ('else' in node) {
+        if (Object.hasOwn(node, 'then')) visit(node.then, `${ptr}/then`, inst, set);
+      } else if (Object.hasOwn(node, 'else')) {
         visit(node.else, `${ptr}/else`, inst, set);
       }
     }
   };
 
-  visit(schema, '#', doc, (v) => v);
+  visit(resolvePointer(schema, entry), entry, doc, (v) => v);
   return cases;
 }

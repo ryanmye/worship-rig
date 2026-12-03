@@ -4,8 +4,9 @@
 //
 //   list(root)              what "Install from folder…" would copy: regular files only, walked with lstat. A
 //                           symlink, a device, a FIFO or a socket anywhere refuses the whole folder; dot-files and
-//                           dot-folders (.git, .DS_Store) are skipped; every relative path passes validRelativePath;
-//                           at most maxFiles files and maxBytes in all.
+//                           dot-folders (.git, .DS_Store) are skipped; __MACOSX and two paths that differ only in case
+//                           refuse it; every relative path passes validRelativePath; at most maxFiles files and
+//                           maxBytes in all.
 //   copy(src, files, dst)   each file opened component by component with O_NOFOLLOW (a link swapped in after the
 //                           listing is refused), written O_EXCL, hashed while it is copied: the hash is of the bytes
 //                           installed, not of what the source holds later.
@@ -45,7 +46,22 @@ enum RigPluginFiles {
         var out = Listing()
         try walk(real, "", &out)
         out.files.sort()
+        if let clash = caseClash(out.files) {
+            throw RigPluginFilesError(code: "invalid", message: "\(clash.0) and \(clash.1) differ only in case")
+        }
         return out
+    }
+
+    /// Two paths that differ only in case (api.md §3, PL1 review round 1 N7 / N12: APFS would merge them), or nil.
+    /// Directly tested: on this Mac's case-insensitive volume such a folder can't exist.
+    static func caseClash(_ paths: [String]) -> (String, String)? {
+        var seen: [String: String] = [:]
+        for p in paths {
+            let k = p.lowercased()
+            if let q = seen[k] { return (q, p) }
+            seen[k] = p
+        }
+        return nil
     }
 
     private static func walk(_ base: String, _ rel: String, _ out: inout Listing) throws {
@@ -62,8 +78,13 @@ enum RigPluginFiles {
         for name in names.sorted() {
             let r = rel.isEmpty ? name : rel + "/" + name
             if name.hasPrefix(".") {
+                // a developer's folder has .git and Finder's .DS_Store: never copied, so never served (LANE.md:
+                // api.md §3 refuses dot files in a zip; zips are not PL2's)
                 out.skipped.append(r)
                 continue
+            }
+            if name == "__MACOSX" {
+                throw RigPluginFilesError(code: "invalid", message: "\(r): an archive's __MACOSX folder (api.md §3)")
             }
             guard RigPluginManifest.validRelativePath(r) else {
                 let why = "the file name \(r.debugDescription) is not allowed (A-Z a-z 0-9 _ space . - only, "

@@ -4,7 +4,7 @@
 // native/apple/tests/plugins/manifest-vectors.json and the PL1 schema's generated cases, and the self-test's
 // `plugins-install` runs it inside the app.
 //
-// The rules are PL1's (worship-rig-plugins 1fe7804d, spec/manifest.schema.json, copied to
+// The rules are PL1's (worship-rig-plugins 92cf504 (review round 1), spec/manifest.schema.json, copied to
 // native/docs/plugin-api/manifest.schema.json): the host refuses every manifest the schema refuses, including UNKNOWN
 // fields at every level (NOTES.md "Spec decisions": the manifest is strict; messages are not). test/unit/plugins/
 // manifest-schema.test.mjs runs every rule case schema-lite generates from PL1's fixtures through this parser and
@@ -15,7 +15,11 @@
 //     at most) minus the library / song / disk edits (PL1 review N9); HELPERS, MAC_ONLY_HELPERS and MAC_ONLY_SHELL
 //     are refused as "never grantable" (§3.3);
 //   - settings keys unique, choice values unique, a choice default among the values, min <= default <= max;
-//   - `net[].host` `$setting:<key>` names a lan-host or text field; `importer.outputs` within `permissions.write`.
+//   - `net[].host` `$setting:<key>` names a lan-host or text field; `importer.outputs` within `permissions.write`;
+//   - the settings defaults together at most 16 KiB of JSON (api.md §5.1).
+// Review round 1 tightened the schema: display text is `plainText` with caps (name 1-64, author 1-100, description
+// <= 1000, labels 1-200, choice values 1-64: N8), relPath segments <= 255 and paths <= 1024 (N12), list and settings
+// caps (S4), and `actionName` is the 24-name enum, which is RigPluginActions.grantable (N9).
 // The manifest's bytes are capped (64 KB, as a message) before JSON parsing.
 //
 // Patterns are matched with `RigPluginManifest.matches`: the WHOLE string, never ICU's `$` (which also matches before
@@ -153,8 +157,9 @@ struct RigPluginManifest {
         + #"(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?"#
         + #"(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?"#
     static let rigVersionPattern = #"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"#
-    static let relPathPattern = #"[A-Za-z0-9_][A-Za-z0-9_ .-]*(/[A-Za-z0-9_][A-Za-z0-9_ .-]*)*"#
-    static let entryPattern = #"[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*\.js"#
+    /// Review round 1 (N12): segments of 1-255 that start with a letter, digit or '_' and don't end in ' ' or '.'.
+    static let relPathPattern = #"[A-Za-z0-9_](?:[A-Za-z0-9_ .-]{0,253}[A-Za-z0-9_-])?"#
+        + #"(/[A-Za-z0-9_](?:[A-Za-z0-9_ .-]{0,253}[A-Za-z0-9_-])?)*"#
     static let licensePattern = #"(LicenseRef-[A-Za-z0-9.-]+|[A-Za-z0-9][A-Za-z0-9.+-]*)"#
     static let actionNamePattern = #"[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*"#
     static let netHostPattern = #"(\$setting:[A-Za-z][A-Za-z0-9_]{0,63}|[A-Za-z0-9.:-]{1,253})"#
@@ -241,12 +246,15 @@ struct RigPluginManifest {
         }
     }
 
-    /// A file inside the plugin folder (the schema's relPath, PL1 NOTES "Paths"): '/'-separated ASCII segments of
-    /// `A-Za-z0-9_ .-`, none starting with '.', so no '.', '..', hidden file, '\', NUL or control character can
-    /// reach a file system call; at most 1023 bytes.
+    /// A file inside the plugin folder (the schema's relPath, api.md §3 / §4.3): '/'-separated ASCII segments of
+    /// `A-Za-z0-9_ .-` of at most 255, none starting with '.' or '~' or ending in ' ' or '.', so no '.', '..', hidden
+    /// file, '\', NUL or control character can reach a file system call; at most 1024 characters.
     static func validRelativePath(_ p: String) -> Bool {
-        p.utf8.count <= 1023 && matches(p, relPathPattern)
+        p.utf8.count <= 1024 && matches(p, relPathPattern)
     }
+
+    /// The manifest's display text (`plainText` and its caps, review round 1 N8): refused, never cleaned, at install.
+    static func plain(_ s: String, min: Int, max: Int) -> Bool { RigPluginText.isPlain(s, min: min, max: max) }
 }
 
 /// One validation pass (throws the first problem: the install sheet shows one reason at a time).
@@ -292,6 +300,19 @@ private struct RigPluginManifestChecker {
         return s
     }
 
+    /// Display text (`plainText`): a string of `min`...`max` code points with no control, separator or bidi
+    /// character.
+    private func text(_ field: String, _ v: Any?, label: String? = nil, min: Int, max: Int) throws -> String {
+        let name = label ?? field
+        guard let s = v as? String, Self.isString(v) else { throw bad(field, "\(name) must be a string") }
+        if min > 0 && s.isEmpty { throw bad(field, "\(name) is empty") }
+        guard RigPluginManifest.plain(s, min: min, max: max) else {
+            throw bad(field, "\(name) must be \(min > 0 ? "\(min) to " : "at most ")\(max) characters with no control "
+                             + "or bidi characters")
+        }
+        return s
+    }
+
     /// Unknown keys refused (the schema's `additionalProperties: false`).
     private func only(_ d: [String: Any], _ allowed: Set<String>, _ field: String) throws {
         for k in d.keys.sorted() where !allowed.contains(k) {
@@ -300,9 +321,10 @@ private struct RigPluginManifestChecker {
     }
 
     /// A non-empty array (`minItems: 1`), optionally `uniqueItems` (strings compared as strings, others as JSON).
-    private func list(_ field: String, _ v: Any?, unique: Bool) throws -> [Any] {
+    private func list(_ field: String, _ v: Any?, unique: Bool, max: Int = Int.max) throws -> [Any] {
         guard let a = v as? [Any] else { throw bad(field, "\(field) must be a list") }
         if a.isEmpty { throw bad(field, "\(field) is empty") }
+        if a.count > max { throw bad(field, "\(field) has more than \(max) items") }
         if unique {
             var seen = Set<String>()
             for x in a {
@@ -334,11 +356,11 @@ private struct RigPluginManifestChecker {
         guard RigPluginManifest.validId(id) else {
             throw bad("id", "id is not valid: reverse-DNS, [a-z0-9.-], 3 to 64 characters (com.example.my-plugin)")
         }
-        let name = try string("name", o["name"])
+        let name = try text("name", o["name"], min: 1, max: 64)
         let version = try string("version", o["version"], pattern: RigPluginManifest.semverPattern,
                                  hint: "semver, e.g. 1.2.3")
-        let author = try string("author", o["author"])
-        let description = o["description"] == nil ? "" : try string("description", o["description"], empty: true)
+        let author = try text("author", o["author"], min: 1, max: 100)
+        let description = o["description"] == nil ? "" : try text("description", o["description"], min: 0, max: 1000)
         let license = try string("license", o["license"], pattern: RigPluginManifest.licensePattern,
                                  hint: "one SPDX id (MIT) or LicenseRef-…")
         let kindName = try string("kind", o["kind"])
@@ -366,8 +388,12 @@ private struct RigPluginManifestChecker {
             }
         } else {
             guard o["entry"] != nil else { throw bad("entry", "entry is missing") }
-            entry = try string("entry", o["entry"], pattern: RigPluginManifest.entryPattern,
-                               hint: "a .js file inside the plugin folder (ASCII, no '..', no '/' first)")
+            let e = try string("entry", o["entry"])
+            guard RigPluginManifest.validRelativePath(e), e.hasSuffix(".js") else {
+                throw bad("entry", "entry is not valid: a .js file inside the plugin folder (ASCII, no '..', no '/' "
+                                   + "first)")
+            }
+            entry = e
         }
 
         guard let perms = o["permissions"] as? [String: Any] else {
@@ -399,6 +425,7 @@ private struct RigPluginManifestChecker {
     private func checkSettings() throws -> [[String: Any]] {
         guard let s = o["settings"] else { return [] }
         guard let items = s as? [Any] else { throw bad("settings", "settings must be a list") }
+        if items.count > 32 { throw bad("settings", "settings has more than 32 fields") }
         var keys = Set<String>()
         var out: [[String: Any]] = []
         for (i, item) in items.enumerated() {
@@ -411,7 +438,7 @@ private struct RigPluginManifestChecker {
                 let types = RigPluginManifest.settingTypes.sorted().joined(separator: ", ")
                 throw bad(f, "\(f).type must be one of \(types)")
             }
-            _ = try string(f, d["label"], label: "\(f).label")
+            _ = try text(f, d["label"], label: "\(f).label", min: 1, max: 200)
             try only(d, Set(["key", "type", "label", "required"]).union(Self.settingFields[type] ?? []), f)
             // host rule: one value per key
             guard keys.insert(key).inserted else { throw bad(f, "settings key \(key) appears twice") }
@@ -423,12 +450,12 @@ private struct RigPluginManifestChecker {
             var choices: [String] = []
             if type == "choice" {
                 guard let c = d["choices"] else { throw bad(f, "\(f).choices is missing") }
-                for x in try list("\(f).choices", c, unique: false) {
+                for x in try list("\(f).choices", c, unique: false, max: 64) {
                     guard let cd = x as? [String: Any] else { throw bad(f, "\(f).choices are {value, label}") }
                     try only(cd, ["value", "label"], "\(f).choices")
                     for r in ["value", "label"] where cd[r] == nil { throw bad(f, "\(f).choices need \(r)") }
-                    let v = try string(f, cd["value"], label: "\(f).choices value")
-                    _ = try string(f, cd["label"], label: "\(f).choices label")
+                    let v = try text(f, cd["value"], label: "\(f).choices value", min: 1, max: 64)
+                    _ = try text(f, cd["label"], label: "\(f).choices label", min: 1, max: 200)
                     // host rule: the stored value names one choice
                     if choices.contains(v) { throw bad(f, "\(f).choices has \(v) twice") }
                     choices.append(v)
@@ -440,9 +467,18 @@ private struct RigPluginManifestChecker {
                 case "number": ok = Self.isNumber(dv)
                 case "bool": ok = Self.isBool(dv)
                 case "map":
+                    // at most 64 names (plainText, 1-64) to numbers or strings of at most 256
                     ok = (dv as? [String: Any]).map {
-                        $0.allSatisfy { k, v in !k.isEmpty && (Self.isString(v) || Self.isNumber(v)) }
+                        $0.count <= 64 && $0.allSatisfy { k, v in
+                            RigPluginManifest.plain(k, min: 1, max: 64)
+                                && ((Self.isString(v) && ((v as? String)?.unicodeScalars.count ?? 0) <= 256)
+                                    || Self.isNumber(v))
+                        }
                     } ?? false
+                case "text":
+                    ok = Self.isString(dv) && RigPluginManifest.plain(dv as? String ?? "", min: 0, max: 1024)
+                case "lan-host":
+                    ok = Self.isString(dv) && RigPluginManifest.matches(dv as? String ?? "", #"[A-Za-z0-9.:-]{1,253}"#)
                 default: ok = Self.isString(dv)
                 }
                 if !ok { throw bad(f, "\(f).default does not fit type \(type)") }
@@ -464,6 +500,12 @@ private struct RigPluginManifestChecker {
                 throw bad(f, "\(f).min is above max")
             }
             out.append(d)
+        }
+        // api.md §5.1: all values together at most 16 KiB of JSON (the defaults are the first values)
+        var defaults: [String: Any] = [:]
+        for d in out { if let k = d["key"] as? String, let v = d["default"] { defaults[k] = v } }
+        if RigPluginSettings.jsonBytes(defaults) > RigPluginSettings.maxBytes {
+            throw bad("settings", "the settings defaults are over 16 KiB of JSON together")
         }
         return out
     }
@@ -505,15 +547,15 @@ private struct RigPluginManifestChecker {
         }
         if let r = p["read"] {
             if kind == .importer {
-                for (i, item) in try list("permissions.read", r, unique: false).enumerated() {
+                for (i, item) in try list("permissions.read", r, unique: false, max: 16).enumerated() {
                     let f = "permissions.read[\(i)]"
                     guard let d = item as? [String: Any] else { throw bad(f, "\(f) must be {pick, label, types}") }
                     try only(d, ["pick", "label", "types"], f)
                     guard let pick = d["pick"] as? String, pick == "file" || pick == "folder" else {
                         throw bad(f, "\(f).pick must be file or folder")
                     }
-                    _ = try string(f, d["label"], label: "\(f).label")
-                    for t in try list("\(f).types", d["types"], unique: true) {
+                    _ = try text(f, d["label"], label: "\(f).label", min: 1, max: 200)
+                    for t in try list("\(f).types", d["types"], unique: true, max: 32) {
                         guard let ext = t as? String, Self.isString(t),
                               RigPluginManifest.matches(ext, RigPluginManifest.typePattern) else {
                             throw bad(f, "\(f).types lists extensions like \".pkg\"")
@@ -574,7 +616,7 @@ private struct RigPluginManifestChecker {
                                       hint: "a letter, then letters, digits, '.' or '-' (at most 64)")
                 // host rule: a pedal or MIDI Learn binding names one export
                 guard names.insert(name).inserted else { throw bad(f, "\(f).name \(name) is listed twice") }
-                _ = try string(f, d["label"], label: "\(f).label")
+                _ = try text(f, d["label"], label: "\(f).label", min: 1, max: 200)
             }
         }
         return (actions, notify)

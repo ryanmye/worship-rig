@@ -203,6 +203,19 @@ enum RigPluginText {
         return t
     }
 
+    /// PL1 review round 1 `plainText` (api.md §4.3): no C0, DEL, C1, U+2028 / U+2029 or bidi control; `min`...`max`
+    /// code points. What the manifest's display fields and a status / notify text must be (else `invalid`).
+    static func isPlain(_ s: String, min: Int = 0, max: Int) -> Bool {
+        var n = 0
+        for u in s.unicodeScalars {
+            let v = u.value
+            if v < 0x20 || (0x7F...0x9F).contains(v) || v == 0x2028 || v == 0x2029 || v == 0x061C || v == 0x200E
+                || v == 0x200F || (0x202A...0x202E).contains(v) || (0x2066...0x2069).contains(v) { return false }
+            n += 1
+        }
+        return n >= min && n <= max
+    }
+
     /// `text` with every secret value (4 characters or longer) replaced by "•••" (PL1 review N6: a secret is never
     /// logged, even when the plugin itself logs it).
     static func redact(_ text: String, _ secrets: [String]) -> String {
@@ -256,23 +269,38 @@ enum RigPluginSettings {
     /// takes the field's default (or is left out); keys the manifest doesn't have are dropped (§5.3 step 3).
     static func fit(_ values: [String: Any], _ m: RigPluginManifest) -> [String: Any] {
         var out: [String: Any] = [:]
+        var defaults: [String: Any] = [:]
         for f in m.settings {
             guard let key = f["key"] as? String else { continue }
+            if let d = f["default"] { defaults[key] = d }
             if let v = values[key], fits(v, f) {
                 out[key] = v
             } else if let d = f["default"] {
                 out[key] = d
             }
         }
-        return out
+        // api.md §5.1: all values together at most 16 KiB of JSON, so welcome always fits; past it, the defaults
+        return jsonBytes(out) <= maxBytes ? out : defaults
+    }
+
+    static let maxBytes = 16 * 1024
+
+    static func jsonBytes(_ o: [String: Any]) -> Int {
+        guard JSONSerialization.isValidJSONObject(o), let d = try? JSONSerialization.data(withJSONObject: o) else {
+            return Int.max
+        }
+        return d.count
     }
 
     static func fits(_ v: Any, _ f: [String: Any]) -> Bool {
         let isBool = RigPluginSession.isBool(v)
         let isString = v is String && !(v is NSNumber)
         switch f["type"] as? String {
-        case "text", "lan-host", "secret":
-            return isString
+        case "text", "secret":
+            // api.md §5.1 (PL1 review round 1 S4): at most 1024 characters
+            return isString && ((v as? String)?.unicodeScalars.count ?? 0) <= 1024
+        case "lan-host":
+            return isString && RigPluginManifest.matches(v as? String ?? "", #"[A-Za-z0-9.:-]{1,253}"#)
         case "number":
             if v is NSNull { return RigPluginSession.isBool(f["off"]) && (f["off"] as? Bool) == true }
             guard !isBool, let x = (v as? NSNumber)?.doubleValue, x.isFinite else { return false }
@@ -285,10 +313,12 @@ enum RigPluginSettings {
             guard isString, let s = v as? String else { return false }
             return (f["choices"] as? [[String: Any]] ?? []).contains { $0["value"] as? String == s }
         case "map":
-            guard let d = v as? [String: Any] else { return false }
+            // at most 64 names of 1-64 characters, to numbers or strings of at most 256
+            guard let d = v as? [String: Any], d.count <= 64 else { return false }
             return d.allSatisfy { k, x in
-                !k.isEmpty && ((x is String && !(x is NSNumber))
-                    || (!RigPluginSession.isBool(x) && ((x as? NSNumber)?.doubleValue.isFinite ?? false)))
+                RigPluginText.isPlain(k, min: 1, max: 64)
+                    && ((x is String && !(x is NSNumber) && ((x as? String)?.unicodeScalars.count ?? 0) <= 256)
+                        || (!RigPluginSession.isBool(x) && ((x as? NSNumber)?.doubleValue.isFinite ?? false)))
             }
         default:
             return false
@@ -409,6 +439,12 @@ final class RigPluginSession {
     private var hostSeq = 0
     /// Host → plugin calls not answered yet (their ids, as strings).
     private var hostCalls = Set<String>()
+    /// Plugin → host calls still unanswered (async: rig.act, a later lane's methods), by idKey: PL1 review round 1
+    /// S3, a call that repeats one of them is `invalid`.
+    private var pluginCalls = Set<String>()
+    /// At most this many of them at once: a plugin can't grow the app's memory by calling and never being answered
+    /// (a later lane's method that never answers, an act the page never acks: PL1 round 2's "bound it").
+    static let maxPendingCalls = 256
     /// Counters for the self-test and Settings (PL4).
     private(set) var stats: [String: Int] = [:]
     private(set) var lastStatus: (state: String, text: String)?
@@ -501,27 +537,33 @@ final class RigPluginSession {
         case "call": return call(m, now)
         case "result": return result(m, now)
         case "status":
-            guard let st = m["state"] as? String, Self.statusStates.contains(st) else {
-                return misbehaved(t, "invalid", now)
-            }
+            // fromPlugin's status: a known state, text plainText of at most 80 (PL1 review round 1 N8)
+            guard let st = m["state"] as? String, Self.statusStates.contains(st), Self.plainOrAbsent(m["text"], 80)
+            else { return misbehaved(t, "invalid", now) }
             let txt = RigPluginText.display(redacted(m["text"] as? String ?? ""), max: limits.statusMaxChars)
             lastStatus = (st, txt)
             return [.status(state: st, text: txt)]
         case "progress":
             guard progressBucket.take(now) else { bump("progressDropped"); return [] } // §12: at most 10/s
-            guard let st = m["state"] as? String, ["scanning", "importing", "done", "failed", "cancelled"].contains(st)
-            else { return misbehaved(t, "invalid", now) }
+            guard let st = m["state"] as? String, ["scanning", "importing", "done", "failed", "cancelled"].contains(st),
+                  Self.validProgress(m) else { return misbehaved(t, "invalid", now) }
             var p = m
             p.removeValue(forKey: "v")
             p.removeValue(forKey: "t")
             return [.progress(p)]
         case "log":
             guard logBucket.take(now) else { bump("logDropped"); return [] }
-            let level = (m["level"] as? String).flatMap { Self.logLevels.contains($0) ? $0 : nil } ?? "info"
-            return [.log(level: level, text: RigPluginText.display(redacted(m["text"] as? String ?? ""),
-                                                                   max: limits.logMaxChars))]
+            // fromPlugin's log: level and text required, text at most 2048 (cleaned for the log either way: N8)
+            guard let level = m["level"] as? String, Self.logLevels.contains(level), let text = m["text"] as? String,
+                  !(m["text"] is NSNumber), text.unicodeScalars.count <= limits.logMaxChars else {
+                return misbehaved(t, "invalid", now)
+            }
+            return [.log(level: level, text: RigPluginText.display(redacted(text), max: limits.logMaxChars))]
         case "pong":
-            if let n = (m["n"] as? NSNumber)?.intValue, let p = pendingPing, n == p.n { pendingPing = nil }
+            guard Self.isInt(m["n"]), let n = (m["n"] as? NSNumber)?.int64Value, n >= 0 else {
+                return misbehaved(t, "invalid", now)
+            }
+            if let p = pendingPing, n == Int64(p.n) { pendingPing = nil }
             return []
         case "bye":
             return [.bye]
@@ -578,12 +620,17 @@ final class RigPluginSession {
         guard let id = m["id"] as? String, !(m["id"] is NSNumber), let ok = m["ok"], Self.isBool(ok) else {
             return misbehaved("result", "invalid", now)
         }
+        // fromPlugin's result: ok false carries error {code, message}; ok true carries none
+        if (ok as? Bool) == true ? m["error"] != nil : !Self.validError(m["error"]) {
+            return misbehaved("result", "invalid", now)
+        }
         let key = id
         guard hostCalls.remove(key) != nil else { return misbehaved("result", "invalid", now) }
         let okv = (ok as? Bool) == true
         if key == Self.migrateId && migrating {
             migrating = false
-            if okv, let v = (m["value"] as? [String: Any])?["values"] as? [String: Any] {
+            // value.settings.migrate: {values} of at most 32 (PL1 review round 1 S4); anything else is a failure
+            if okv, let v = (m["value"] as? [String: Any])?["values"] as? [String: Any], v.count <= 32 {
                 settings = RigPluginSettings.fit(v, manifest)
                 return [.storeSettings(RigPluginSettingsRecord(version: manifest.settingsVersion, values: settings))]
                     + welcome()
@@ -607,23 +654,36 @@ final class RigPluginSession {
         guard let id = Self.validId(m["id"]), let method = m["method"] as? String else {
             return misbehaved("call", "invalid", now)
         }
-        let args = m["args"]
-        if args != nil && !(args is [String: Any]) {
-            return [.send(error(id, "invalid", "args must be an object"))]
+        // PL1 review round 1 S3 (api.md §8.2): an id the plugin is still waiting on is refused, not answered (an
+        // answer would carry the first call's id), and counted
+        if pluginCalls.contains(Self.idKey(id)) {
+            bump("repeatedId")
+            return misbehaved("call (repeated id)", "invalid", now)
         }
         guard welcomed else { return [.send(error(id, "invalid", "wait for welcome before calling"))] }
-        // api.md §11.1: unknown-method is "no such method, or not for this kind"
+        // api.md §11.1: unknown-method is "no such method, or not for this kind"; §9.1: the name is checked before
+        // the schema (a wrong-direction or unknown method with bad args is still unknown-method)
         guard let spec = Self.methods[method], spec.kind == nil || spec.kind == manifest.kind else {
             bump("unknownMethod")
             let why = "\(method) is not a \(manifest.kind.rawValue) method of plugin API \(RigPluginAPI.version)"
             return [.send(error(id, "unknown-method", why)),
                     .refused(what: method, code: "unknown-method")]
         }
+        let args = m["args"]
+        if args != nil && !(args is [String: Any]) {
+            return [.send(error(id, "invalid", "args must be an object"))]
+        }
         // §3.3: the checks run here, never in the plugin. A permission the manifest doesn't declare is `no-permission`
         // and counts toward the probing limit (§4.5)
         if let p = spec.permission, !has(p) { return denied(id, method, now) }
         if !Self.builtIn.contains(method) {
-            if extraMethods.contains(method) { return [.hostCall(callId: id, method: method, args: args)] }
+            if extraMethods.contains(method) {
+                if pluginCalls.count >= Self.maxPendingCalls {
+                    return [.send(error(id, "busy", "too many calls waiting for an answer"))]
+                }
+                pluginCalls.insert(Self.idKey(id))
+                return [.hostCall(callId: id, method: method, args: args)]
+            }
             return [.send(error(id, "unknown-method", "\(method) is not available in this Worship Rig yet")),
                     .refused(what: method, code: "unknown-method")]
         }
@@ -639,15 +699,18 @@ final class RigPluginSession {
                 return [.send(error(id, "invalid", "status.set {state, text}: state is ok, connecting, retrying, "
                                                    + "bad-config, warning or error"))]
             }
-            if let t = a["text"], !(t is String) || (t as? String ?? "").count > limits.statusMaxChars {
-                return [.send(error(id, "invalid", "status.set text is a string of at most 80 characters"))]
+            if !Self.plainOrAbsent(a["text"], limits.statusMaxChars) {
+                return [.send(error(id, "invalid", "status.set text: at most 80 characters, no control or bidi "
+                                                   + "characters"))]
             }
             let txt = RigPluginText.display(redacted(a["text"] as? String ?? ""), max: limits.statusMaxChars)
             lastStatus = (st, txt)
             return [.status(state: st, text: txt), .send(ok(id, NSNull()))]
         case "ui.notify":
-            guard let txt = a["text"] as? String, !txt.isEmpty, txt.count <= limits.statusMaxChars else {
-                return [.send(error(id, "invalid", "ui.notify {text}: 1 to 80 characters"))]
+            guard let txt = a["text"] as? String, !(a["text"] is NSNumber),
+                  RigPluginText.isPlain(txt, min: 1, max: limits.statusMaxChars) else {
+                return [.send(error(id, "invalid", "ui.notify {text}: 1 to 80 characters, no control or bidi "
+                                                   + "characters"))]
             }
             if let l = lastNotify, now - l < limits.notifyEvery {
                 return limitedHit(now, 1) + [.send(error(id, "rate-limited", "one notice every 10 s"))]
@@ -693,12 +756,17 @@ final class RigPluginSession {
         if !okRate {
             return limitedHit(now, 1) + [.send(error(id, "rate-limited", "\(name): over the rig.act limit"))]
         }
+        if pluginCalls.count >= Self.maxPendingCalls {
+            return [.send(error(id, "busy", "too many calls waiting for an answer"))]
+        }
         bump("acts")
+        pluginCalls.insert(Self.idKey(id))
         return [.act(callId: id, name: name, args: a["args"] as? [Any] ?? [])]
     }
 
     /// The main page's answer to an `.act` (remote-host's ack {ok, ret?, error?}, or nil when it never came).
     func actResult(callId: Any, ack: [String: Any]?) -> [Output] {
+        pluginCalls.remove(Self.idKey(callId))
         guard !ended else { return [] }
         guard let ack else { return [.send(error(callId, "timeout", "Worship Rig did not answer"))] }
         if (ack["ok"] as? Bool) == true { return [.send(ok(callId, ack["ret"] ?? NSNull()))] }
@@ -779,9 +847,11 @@ final class RigPluginSession {
          "error": ["code": RigPluginError.codes.contains(code) ? code : "failed", "message": message]]
     }
 
-    /// A call id (api.md §8.2): a string of 1-64 characters or an integer >= 0 (echoed back as sent).
+    /// A call id (api.md §8.2, PL1 review round 1 S3): 1-64 printable ASCII characters (`!` to `~`, no space), or
+    /// an integer 0...2^53-1 (echoed back as sent).
     static func validId(_ v: Any?) -> Any? {
-        if let s = v as? String, !(v is NSNumber), (1...64).contains(s.unicodeScalars.count) { return s }
+        if let s = v as? String, !(v is NSNumber), (1...64).contains(s.unicodeScalars.count),
+           s.unicodeScalars.allSatisfy({ (0x21...0x7E).contains($0.value) }) { return s }
         if isInt(v), let n = v as? NSNumber, n.doubleValue >= 0, n.doubleValue <= 9_007_199_254_740_991 { return n }
         return nil
     }
@@ -792,6 +862,51 @@ final class RigPluginSession {
               let m = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
               m["t"] as? String == "call" else { return nil }
         return validId(m["id"])
+    }
+
+    /// Absent, or a plainText string of at most `max` code points.
+    static func plainOrAbsent(_ v: Any?, _ max: Int) -> Bool {
+        guard let v else { return true }
+        guard let s = v as? String, !(v is NSNumber) else { return false }
+        return RigPluginText.isPlain(s, max: max)
+    }
+
+    /// `{code, message}`, both strings (the code's enum is 1.0's set and isn't enforced by readers: api.md §11).
+    static func validError(_ v: Any?) -> Bool {
+        guard let e = v as? [String: Any], let c = e["code"] as? String, !(e["code"] is NSNumber),
+              e["message"] is String, !(e["message"] is NSNumber) else { return false }
+        return !c.isEmpty
+    }
+
+    static let itemStates: Set<String> = ["waiting", "converting", "done", "failed", "cancelled"]
+
+    /// fromPlugin's progress (PL1 review round 1 S4): at most 100 items of {key (printable ASCII 1-64), name?
+    /// (plainText, at most 128), state, done?, total?}; done / failed / total whole numbers >= 0.
+    static func validProgress(_ m: [String: Any]) -> Bool {
+        let count = { (v: Any?) in v == nil || (isInt(v) && ((v as? NSNumber)?.doubleValue ?? -1) >= 0) }
+        guard count(m["done"]), count(m["failed"]), count(m["total"]) else { return false }
+        guard let raw = m["items"] else { return true }
+        guard let items = raw as? [Any], items.count <= 100 else { return false }
+        return items.allSatisfy { x in
+            guard let d = x as? [String: Any], let k = d["key"] as? String, !(d["key"] is NSNumber),
+                  (1...64).contains(k.unicodeScalars.count),
+                  k.unicodeScalars.allSatisfy({ (0x21...0x7E).contains($0.value) }),
+                  let st = d["state"] as? String, itemStates.contains(st), plainOrAbsent(d["name"], 128) else {
+                return false
+            }
+            return count(d["done"]) && count(d["total"])
+        }
+    }
+
+    /// A later lane's method (`.hostCall`) was answered: its id may be used again.
+    func answered(_ callId: Any) {
+        pluginCalls.remove(Self.idKey(callId))
+    }
+
+    /// Ids compare by JSON type and value (api.md §8.2): `1` and "1" are different calls.
+    static func idKey(_ id: Any) -> String {
+        if let s = id as? String, !(id is NSNumber) { return "s:" + s }
+        return "n:" + String((id as? NSNumber)?.int64Value ?? -1)
     }
 
     /// A storage key (api.md messages schema): any string of 1 to 128 characters.

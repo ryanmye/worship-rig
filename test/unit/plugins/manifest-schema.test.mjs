@@ -1,4 +1,4 @@
-// Lane PL2: the host's manifest rules against PL1's schema (worship-rig-plugins 1fe7804d spec/manifest.schema.json,
+// Lane PL2: the host's manifest rules against PL1's schema (worship-rig-plugins 92cf504 spec/manifest.schema.json,
 // copied to native/docs/plugin-api/). Pure JS, runs everywhere: every case of the Swift vectors
 // (native/apple/tests/plugins/manifest-vectors.json) must agree with the schema, except the host's own rules
 // (`host: true`: schema-valid, refused by the host) and PL1 review S1's prototype names (`schemaBug`). The other
@@ -20,15 +20,15 @@ const manifestSchema = json('native/docs/plugin-api/manifest.schema.json');
 const messagesSchema = json('native/docs/plugin-api/messages.schema.json');
 const vectors = json('native/apple/tests/plugins/manifest-vectors.json');
 
-// the copies are PL1's at 1fe7804d, byte for byte: a re-copy changes these on purpose (and LANE.md's commit note)
+// the copies are PL1's at 92cf504, byte for byte: a re-copy changes these on purpose (and LANE.md's commit note)
 const PINNED = {
-  'native/docs/plugin-api/manifest.schema.json': 'b66757cc0d93b169a5d0fd6298b23b6a38f99ae066d61ab8d2323ad7fed552ff',
-  'native/docs/plugin-api/messages.schema.json': '55dcf13645b1f793d0fa24a383f4cd79c441d18143f34101cce216114c757843',
-  'tools/plugins/schema-lite.mjs': '9f0a4d0ea3ecad8ec14daf98fd64befa4cdf502308f6ce5898eb61c1e7f79bdf',
-  'test/unit/plugins/lib/fixtures.mjs': '3608f65395507fb27777c24ef5f89481b08f8e24122bf1421516717bd3a96673',
+  'native/docs/plugin-api/manifest.schema.json': 'b954761694d2562628258d7f724d780ceb3ed4733d5908fdce37420279e4b56b',
+  'native/docs/plugin-api/messages.schema.json': '665e81d224cbcfe215e66bf98d0e0cfe1f6c5b3a77d6fc209625f9c1119bd218',
+  'tools/plugins/schema-lite.mjs': '8bdb657def1edd96e031b18455bbe1ec36b589dced76838ea57bef745462642d',
+  'test/unit/plugins/lib/fixtures.mjs': 'e4a23fb55b167b6e93d41f65a5926e1d701d50463b0ba6ca426fd6311a850f8d',
 };
 
-test('the PL1 copies are the 1fe7804d files', () => {
+test('the PL1 copies are the 92cf504 files', () => {
   for (const [p, sha] of Object.entries(PINNED)) {
     assert.equal(crypto.createHash('sha256').update(read(p)).digest('hex'), sha, p);
   }

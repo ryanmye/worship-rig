@@ -58,6 +58,7 @@ export const MESSAGES = [
   call(4, 'status.set', { state: 'ok', text: 'Ready' }),
   call(5, 'ui.notify', { text: 'Imported 3 instruments' }),
   call(6, 'fs.list', { h: 'h1' }),
+  call('fs-page-2', 'fs.list', { h: 'h1', cursor: 'p2', limit: 200 }),
   call(7, 'fs.stat', { h: 'h1' }),
   call(8, 'fs.open', { h: 'h1' }),
   call(9, 'out.begin', { out: 'o1', kind: 'samples', slug: 'felt-piano' }),
@@ -66,9 +67,10 @@ export const MESSAGES = [
   call(12, 'out.commit', { out: 'o1', manifest: { instruments: [] } }),
   call(13, 'out.abort', { out: 'o1' }),
   call(14, 'convert', { src: 'o1:raw/C3.wav', dst: 'o1:samples/C3.m4a', format: 'aac', rate: 48000 }),
-  call(15, 'convert', { src: 'h7', dst: 'o1:samples/D3.m4a', format: 'wav' }),
+  call(15, 'convert', { src: 'h7', dst: 'o1:samples/D3.wav', format: 'wav' }),
   call(16, 'convert.cancel', {}),
   call(17, 'importer.scan', { roots: ['h1'] }),
+  call(9007199254740991, 'importer.scan', { roots: ['h1', 'h2'], cursor: 'k:100', limit: 50 }),
   call(18, 'importer.import', { keys: ['k1'], out: 'o1' }),
   call(19, 'importer.cancel', {}),
   call(20, 'rig.get', { what: 'library.index' }),
@@ -97,3 +99,24 @@ export const MESSAGES = [
   { v: 1, t: 'stop', reason: 'quit' },
   { v: 1, t: 'bye' },
 ];
+
+/** Results a plugin returns to the host's calls, with the schema entry each is checked against. */
+export const VALUES = [
+  ['#/$defs/value.importer.scan', { items: [{ key: 'k1', name: 'Felt Piano', out: 'samples', bytes: 8.1e8 }],
+    next: 'k:100' }],
+  ['#/$defs/value.importer.import', { imported: 1, failed: 0 }],
+  ['#/$defs/value.settings.migrate', { values: { seconds: 120 } }],
+];
+
+export const PLUGIN_TYPES = ['hello', 'call', 'result', 'status', 'progress', 'log', 'pong', 'bye'];
+export const HOST_TYPES = ['welcome', 'call', 'result', 'event', 'ping', 'stop'];
+export const HOST_METHODS = ['settings.migrate', 'importer.scan', 'importer.import', 'importer.cancel', 'action.invoke'];
+
+/** The directions a fixture message may travel: '#/$defs/fromPlugin', '#/$defs/fromHost' or both. */
+export function directionsOf(m) {
+  const out = [];
+  const callFrom = m.t === 'call' ? (HOST_METHODS.includes(m.method) ? 'host' : 'plugin') : null;
+  if (PLUGIN_TYPES.includes(m.t) && callFrom !== 'host') out.push('#/$defs/fromPlugin');
+  if (HOST_TYPES.includes(m.t) && callFrom !== 'plugin') out.push('#/$defs/fromHost');
+  return out;
+}

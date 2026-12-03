@@ -344,11 +344,20 @@ func testSessionMisc() {
     expect(errCode(q.receive(msg(#"{"v":1,"t":"call","id":1,"method":"ui.notify","args":{"text":"hi"}}"#), now: 1))
            == "no-permission",
            "notify needs the permission")
-    let long = String(repeating: "é", count: 3000)
+    // fromPlugin's log (review round 1): text of at most 2048 characters, level and text required
+    let long = String(repeating: "é", count: 2048)
     let lo = q.receive(msg(#"{"v":1,"t":"log","level":"warn","text":"\#(long)"}"#), now: 1)
     var logged = ""
     for o in lo { if case .log(let l, let t) = o { logged = t; expect(l == "warn", "level") } }
-    expect(logged.count == 2048, "log clipped to 2048 characters: \(logged.count)")
+    expect(logged.count == 2048, "a 2048-character log: \(logged.count)")
+    let over = q.receive(msg(#"{"v":1,"t":"log","level":"warn","text":"\#(long)x"}"#), now: 1)
+    let overRefused = over.contains { if case .refused(_, "invalid") = $0 { return true }; return false }
+    expect(logTexts(over).isEmpty && overRefused,
+           "a 2049-character log is invalid")
+    expect(logTexts(q.receive(msg(#"{"v":1,"t":"log","text":"no level"}"#), now: 1)).isEmpty, "log needs a level")
+    expect(logTexts(q.receive(msg(#"{"v":1,"t":"log","level":"loud","text":"x"}"#), now: 1)).isEmpty,
+           "log level from the enum")
+    expect(logTexts(q.receive(msg(#"{"v":1,"t":"log","level":"info"}"#), now: 1)).isEmpty, "log needs text")
     let p1 = q.ping(now: 10)
     expect(!q.pongOverdue(now: 20), "pong not due")
     _ = q.ping(now: 15)
@@ -360,8 +369,14 @@ func testSessionMisc() {
     expect(RigPluginSession.validId(true as NSNumber) == nil, "a boolean is no id")
     expect(RigPluginSession.validId("") == nil, "an empty id")
     let st = q.receive(msg(
-        #"{"v":1,"t":"status","state":"ok","text":"\#(String(repeating: "x", count: 200))"}"#), now: 30)
-    expect(statuses(st).map(\.count) == [80], "status text ≤ 80: \(statuses(st))")
+        #"{"v":1,"t":"status","state":"ok","text":"\#(String(repeating: "x", count: 81))"}"#), now: 30)
+    expect(statuses(st).isEmpty, "status text over 80 is invalid: \(statuses(st))")
+    let st80 = q.receive(msg(
+        #"{"v":1,"t":"status","state":"ok","text":"\#(String(repeating: "x", count: 80))"}"#), now: 30)
+    expect(statuses(st80).map(\.count) == [80], "status text of 80: \(statuses(st80))")
+    expect(q.receive(msg(#"{"v":1,"t":"pong"}"#), now: 30).contains {
+        if case .refused(_, "invalid") = $0 { return true }; return false
+    }, "a pong without n is invalid")
 }
 
 
@@ -402,11 +417,16 @@ func testSessionPL1() {
     let a = s.receive(call(13, "rig.act", #"{"name":"go"}"#), now: 1)
     expect(a.contains { if case .act(_, "go", let x) = $0 { return x.isEmpty }; return false }, "args default []")
     expect(errCode(s.receive(call(14, "settings.get", "[1]"), now: 1)) == "invalid", "args is an object")
-    // ids: a string of 1-64 characters or an integer >= 0
+    // ids (review round 1 S3): 1-64 printable ASCII characters (! to ~) or an integer 0...2^53-1
     expect(RigPluginSession.validId(-1 as NSNumber) == nil, "a negative id")
     expect(RigPluginSession.validId(1.5 as NSNumber) == nil, "a fractional id")
-    expect(RigPluginSession.validId(String(repeating: "é", count: 64)) != nil, "64 characters")
-    expect(RigPluginSession.validId(String(repeating: "é", count: 65)) == nil, "65 characters")
+    expect(RigPluginSession.validId(9_007_199_254_740_991 as NSNumber) != nil, "2^53-1")
+    expect(RigPluginSession.validId(9_007_199_254_740_992 as NSNumber) == nil, "2^53")
+    expect(RigPluginSession.validId(String(repeating: "~", count: 64)) != nil, "64 characters")
+    expect(RigPluginSession.validId(String(repeating: "~", count: 65)) == nil, "65 characters")
+    expect(RigPluginSession.validId("é") == nil, "S3: not ASCII")
+    expect(RigPluginSession.validId("a b") == nil, "S3: no space")
+    expect(RigPluginSession.validId("a\n") == nil, "S3: no control character")
     // error codes: the closed list of 14; remote-host's tier refusals are no-permission
     expect(RigPluginError.codes.count == 14, "14 codes")
     for (raw, want) in [("not-trusted", "no-permission"), ("not-allowed", "no-permission"), ("locked", "locked"),
@@ -516,6 +536,142 @@ func testSessionMigrate() {
     expect(manifest("integration").settingsVersion == 1, "settingsVersion defaults to 1")
 }
 
+/// PL1 review round 1 (92cf504): repeated ids, method before schema, result shapes, value.settings.migrate, progress,
+/// ui.notify text, stored-settings caps, case clashes.
+func testRound1() {
+    let isInvalid = { (o: [RigPluginSession.Output]) in
+        o.contains { if case .refused(_, "invalid") = $0 { return true }; return false }
+    }
+    // S3: an id the plugin is still waiting on can't be used again; once answered it can
+    let s = session("integration", #"{"actions":["go"]}"#)
+    let a1 = s.receive(call("k", "rig.act", #"{"name":"go"}"#), now: 1)
+    expect(a1.contains { if case .act = $0 { return true }; return false }, "the first rig.act")
+    let a2 = s.receive(call("k", "rig.act", #"{"name":"go"}"#), now: 1)
+    expect(isInvalid(a2) && sends(a2).isEmpty && !a2.contains { if case .act = $0 { return true }; return false },
+           "S3: a repeated unanswered id is refused, not answered: \(a2)")
+    let a3 = s.receive(call(7, "rig.act", #"{"name":"go"}"#), now: 1)
+    expect(a3.contains { if case .act = $0 { return true }; return false }, "S3: 7 and \"k\" are different ids")
+    let a4 = s.receive(call("7", "rig.act", #"{"name":"go"}"#), now: 1)
+    expect(a4.contains { if case .act = $0 { return true }; return false }, "S3: \"7\" is not 7")
+    _ = s.actResult(callId: "k", ack: ["ok": true])
+    let a5 = s.receive(call("k", "rig.act", #"{"name":"go"}"#), now: 2)
+    expect(a5.contains { if case .act = $0 { return true }; return false }, "S3: an answered id may be used again")
+    // a later lane's method: pending until the runner says it was answered
+    let x = session("importer", #"{"read":[{"pick":"folder","label":"L","types":[".x"]}],"write":["samples"]}"#,
+                    extra: ["fs.list"])
+    let h1 = x.receive(call(1, "fs.list", #"{"h":"h1"}"#), now: 1)
+    expect(h1.contains { if case .hostCall = $0 { return true }; return false }, "hostCall")
+    expect(isInvalid(x.receive(call(1, "fs.list", #"{"h":"h1"}"#), now: 1)), "S3: repeated while pending")
+    x.answered(1 as NSNumber)
+    expect(x.receive(call(1, "fs.list", #"{"h":"h1"}"#), now: 1).contains {
+        if case .hostCall = $0 { return true }; return false
+    }, "S3: free again once answered")
+    // bounded: at most maxPendingCalls unanswered at once, then busy (nothing more is held in the app)
+    let b = session("importer", #"{"read":[{"pick":"folder","label":"L","types":[".x"]}],"write":["samples"]}"#,
+                    extra: ["fs.list"])
+    var held = 0
+    for i in 0..<300 where b.receive(call(i, "fs.list", #"{"h":"h1"}"#), now: 1 + Double(i) * 0.011).contains(where: {
+        if case .hostCall = $0 { return true }; return false
+    }) { held += 1 }
+    expect(held == RigPluginSession.maxPendingCalls, "at most 256 pending: \(held)")
+    expect(errCode(b.receive(call(301, "fs.list", #"{"h":"h1"}"#), now: 5)) == "busy", "the 257th is busy")
+    b.answered(0 as NSNumber)
+    expect(b.receive(call(302, "fs.list", #"{"h":"h1"}"#), now: 5).contains {
+        if case .hostCall = $0 { return true }; return false
+    }, "one answered: room again")
+    // N5: the method name is checked before the args (wrong direction with bad args → unknown-method)
+    expect(errCode(s.receive(call(20, "importer.scan", "[1]"), now: 3)) == "unknown-method",
+           "N5: unknown-method before the schema")
+    expect(errCode(s.receive(call(21, "settings.migrate", "7"), now: 3)) == "unknown-method",
+           "N5: a host → plugin method")
+    // results: ok false needs {code, message}; ok true carries no error
+    let r = session("integration")
+    let hc = r.call("importer.scan", [:])
+    let hid = hc["id"] as! String
+    expect(isInvalid(r.receive(msg(#"{"v":1,"t":"result","id":""# + hid + #"","ok":false}"#), now: 1)),
+           "a failed result without error")
+    expect(isInvalid(r.receive(msg(
+        #"{"v":1,"t":"result","id":""# + hid + #"","ok":true,"value":1,"error":{"code":"x","message":"y"}}"#),
+        now: 1)), "ok true with an error")
+    expect(r.receive(msg(#"{"v":1,"t":"result","id":""# + hid + #"","ok":false,"error":{"code":"new","message":"y"}}"#),
+                     now: 1).contains { if case .hostResult(_, false, _, _) = $0 { return true }; return false },
+           "an error code outside 1.0's set is still a result (readers don't enforce the enum)")
+    // value.settings.migrate: at most 32 values, else the fallback
+    let mm = RigPluginSession(manifest: settingsManifest(2), limits: RigPluginLimits(), rigVersion: "2.0.0",
+                              stored: RigPluginSettingsRecord(version: 1, values: ["seconds": 7]))
+    _ = mm.receive(up, now: 0)
+    let mo = mm.receive(msg(hello), now: 0)
+    let mid = sends(mo).first?["id"] as? String ?? ""
+    let many = (0..<33).map { "\"k\($0)\":1" }.joined(separator: ",")
+    let md = mm.receive(msg(#"{"v":1,"t":"result","id":""# + mid + #"","ok":true,"value":{"values":{"#
+                            + many + "}}}"), now: 1)
+    expect(!md.contains { if case .storeSettings = $0 { return true }; return false }
+           && (sends(md).first?["settings"] as? [String: Any])?["seconds"] as? Int == 7,
+           "S4: 33 migrated values are a failure (fallback, nothing stored): \(sends(md))")
+    // progress: at most 100 items, each {key, state}; names plainText ≤ 128
+    let p = session("importer", #"{"read":[{"pick":"folder","label":"L","types":[".x"]}],"write":["samples"]}"#)
+    let item = #"{"key":"k1","state":"done"}"#
+    let ok100 = p.receive(msg(#"{"v":1,"t":"progress","state":"importing","items":["#
+                              + Array(repeating: item, count: 100).joined(separator: ",") + "]}"), now: 1)
+    expect(ok100.contains { if case .progress = $0 { return true }; return false }, "100 progress items")
+    let p101 = p.receive(msg(#"{"v":1,"t":"progress","state":"importing","items":["#
+                             + Array(repeating: item, count: 101).joined(separator: ",") + "]}"), now: 2)
+    expect(isInvalid(p101), "S4: 101 progress items are invalid")
+    expect(isInvalid(p.receive(msg(
+        #"{"v":1,"t":"progress","state":"importing","items":[{"key":"a b","state":"done"}]}"#),
+                               now: 3)), "progress item key: printable ASCII")
+    expect(isInvalid(p.receive(msg(
+        #"{"v":1,"t":"progress","state":"importing","items":[{"key":"k","state":"done","name":"a\u202eb"}]}"#),
+        now: 4)), "N8: progress item name is plainText")
+    // ui.notify text is plainText
+    let n = session("integration", #"{"notify":true}"#)
+    expect(errCode(n.receive(call(1, "ui.notify", #"{"text":"a\u202eb"}"#), now: 1)) == "invalid",
+           "N8: ui.notify with a bidi control")
+    expect(errCode(n.receive(call(2, "status.set", #"{"state":"ok","text":"a\tb"}"#), now: 1)) == "invalid",
+           "N8: status.set text with a tab")
+    // stored settings caps (api.md §5.1): text / secret ≤ 1024, lan-host pattern, map ≤ 64 of ≤ 256, 16 KiB in all
+    let f = { (type: String, v: Any) in RigPluginSettings.fits(v, ["key": "k", "type": type, "label": "L"]) }
+    expect(f("text", String(repeating: "x", count: 1024)) && !f("text", String(repeating: "x", count: 1025)),
+           "text ≤ 1024")
+    expect(!f("secret", String(repeating: "x", count: 1025)), "secret ≤ 1024")
+    expect(f("lan-host", "192.168.1.2") && !f("lan-host", "a b") && !f("lan-host", "") && !f("lan-host", "x\n"),
+           "lan-host pattern")
+    var map64: [String: Any] = [:]
+    for i in 0..<64 { map64["k\(i)"] = 1 }
+    expect(f("map", map64), "a map of 64")
+    map64["k64"] = 1
+    expect(!f("map", map64), "a map of 65")
+    expect(!f("map", ["k": String(repeating: "x", count: 257)]) && f("map", ["k": String(repeating: "x", count: 256)]),
+           "map values ≤ 256")
+    expect(!f("map", ["": 1]) && !f("map", ["a\u{202E}": 1]), "map names plainText 1-64")
+    var big: [[String: Any]] = []
+    for i in 0..<20 { big.append(["key": "t\(i)", "type": "text", "label": "T"]) }
+    var o = manifestDict("integration")
+    o["settings"] = big
+    let bm = RigPluginManifest.parse(try! JSONSerialization.data(withJSONObject: o), rigVersion: "2.0.0")
+    if case .success(let m) = bm {
+        var vals: [String: Any] = [:]
+        for i in 0..<20 { vals["t\(i)"] = String(repeating: "x", count: 1000) }
+        expect(RigPluginSettings.fit(vals, m).isEmpty, "over 16 KiB of values together: the defaults (none)")
+        vals = ["t0": "small"]
+        expect(RigPluginSettings.fit(vals, m)["t0"] as? String == "small", "under the cap: kept")
+    } else {
+        expect(false, "big settings manifest: \(bm)")
+    }
+    // N7 / N12: case clashes (tested directly: this volume can't hold both)
+    expect(RigPluginFiles.caseClash(["a.js", "lib/A.js", "lib/a.js"]).map { [$0.0, $0.1] } == ["lib/A.js", "lib/a.js"],
+           "N7: a case clash")
+    expect(RigPluginFiles.caseClash(["a.js", "b.js"]) == nil, "no clash")
+    // N12: path segments
+    expect(RigPluginManifest.validRelativePath(String(repeating: "a", count: 255)), "a 255-character segment")
+    expect(!RigPluginManifest.validRelativePath(String(repeating: "a", count: 256)), "a 256-character segment")
+    expect(!RigPluginManifest.validRelativePath("a /b") && !RigPluginManifest.validRelativePath("a./b"),
+           "N12: no segment ends in a space or '.'")
+    let deep = Array(repeating: String(repeating: "a", count: 200), count: 6).joined(separator: "/")
+    expect(!RigPluginManifest.validRelativePath(deep), "N12: at most 1024 characters")
+    expect(!RigPluginManifest.validRelativePath("~f/h1"), "N7: '~' is the host's")
+}
+
 /// RigPluginStore: install copies and records, refusals, the settings record, storage, the reserved-id seam.
 func testStore(_ scratch: String) {
     let fm = FileManager.default
@@ -598,8 +754,8 @@ func testReview() {
     for v in ["com.example.x\n", "com.example.x\r\n", "com.example.x\u{2028}"] {
         expect(!RigPluginManifest.validId(v), "N3: id \(v.debugDescription)")
     }
-    expect(!RigPluginManifest.matches("main.js\n", RigPluginManifest.entryPattern), "N3: entry with \\n")
-    expect(!RigPluginManifest.matches("x\nmain.js", RigPluginManifest.entryPattern), "N3: \\n first")
+    expect(!RigPluginManifest.validRelativePath("main.js\n"), "N3: entry with \\n")
+    expect(!RigPluginManifest.validRelativePath("x\nmain.js"), "N3: \\n first")
     expect(!RigPluginManifest.validRelativePath("a\n"), "N3: path with \\n")
     expect(!RigPluginManifest.matches("1.0\n", RigPluginManifest.apiPattern), "N3: api with \\n")
     expect(RigPluginManifest.matches("1.0", RigPluginManifest.apiPattern), "N3: api")
@@ -632,9 +788,13 @@ func testReview() {
            "N8: no control or bidi: \(shown.debugDescription)")
     expect(shown.count == 64 && shown.hasPrefix("Official Rig x") && shown.hasSuffix("…"), "N8: capped: \(shown)")
     expect(RigPluginText.display("a\u{0085}b\u{2028}c", max: 10) == "a b c", "N8: C1 and line separators")
+    // review round 1 N8: status text is plainText (refused, not cleaned); a log line may hold anything, cleaned
     let st = s.receive(msg(#"{"v":1,"t":"status","state":"ok","text":"a\n\u202eb"}"#), now: 3)
-    expect(st.contains { if case .status(_, "a b") = $0 { return true }; return false }, "N8: status text: \(st)")
-    let lg = s.receive(msg(#"{"v":1,"t":"log","text":"line1\nFAKE: rig plugin x: ok"}"#), now: 3)
+    expect(statuses(st).isEmpty && st.contains { if case .refused(_, "invalid") = $0 { return true }; return false },
+           "N8: status text with control / bidi is invalid: \(st)")
+    let bidi = s.receive(msg(#"{"v":1,"t":"status","state":"ok","text":"a\u2066b"}"#), now: 3)
+    expect(statuses(bidi).isEmpty, "N8: an isolate is bidi too")
+    let lg = s.receive(msg(#"{"v":1,"t":"log","level":"info","text":"line1\nFAKE: rig plugin x: ok"}"#), now: 3)
     expect(logTexts(lg) == ["line1 FAKE: rig plugin x: ok"], "N8: no forged log line: \(logTexts(lg))")
     // N6: secrets are redacted from what the plugin logs or shows, and never stored in UserDefaults
     let m = secretManifest()
@@ -642,7 +802,7 @@ func testReview() {
                                stored: RigPluginSettingsRecord(version: 1, values: ["token": "hunter22"]))
     _ = sec.receive(up, now: 0)
     _ = sec.receive(msg(#"{"v":1,"t":"hello","api":"1.0","id":"org.example.t","version":"1.0.0"}"#), now: 0)
-    let leak = sec.receive(msg(#"{"v":1,"t":"log","text":"token=hunter22"}"#), now: 1)
+    let leak = sec.receive(msg(#"{"v":1,"t":"log","level":"info","text":"token=hunter22"}"#), now: 1)
     expect(logTexts(leak) == ["token=•••"], "N6: redacted log: \(logTexts(leak))")
     let leak2 = sec.receive(call(1, "status.set", #"{"state":"ok","text":"hunter22"}"#), now: 1)
     expect(statuses(leak2) == ["•••"], "N6: redacted status: \(statuses(leak2))")
@@ -786,6 +946,7 @@ testSessionMisc()
 testSessionPL1()
 testSessionMigrate()
 testReview()
+testRound1()
 testFiles(args.count > 2 ? args[2] : NSTemporaryDirectory())
 testStore(args.count > 2 ? args[2] : NSTemporaryDirectory())
 testStoreSecrets(args.count > 2 ? args[2] : NSTemporaryDirectory())

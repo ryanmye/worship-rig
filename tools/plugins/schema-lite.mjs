@@ -32,6 +32,11 @@ function esc(token) {
   return String(token).replace(/~/g, '~0').replace(/\//g, '~1');
 }
 
+/** Own properties only: an inherited name such as "constructor" or "__proto__" never counts (review S1). */
+function has(o, k) {
+  return o !== null && typeof o === 'object' && Object.hasOwn(o, k);
+}
+
 function typeOf(v) {
   if (v === null) return 'null';
   if (Array.isArray(v)) return 'array';
@@ -63,7 +68,7 @@ function resolvePointer(root, ref) {
   let node = root;
   for (const raw of ref.slice(2).split('/')) {
     const key = raw.replace(/~1/g, '/').replace(/~0/g, '~');
-    if (node === null || typeof node !== 'object' || !(key in node)) throw new Error(`unresolved $ref ${ref}`);
+    if (node === null || typeof node !== 'object' || !has(node, key)) throw new Error(`unresolved $ref ${ref}`);
     node = node[key];
   }
   return node;
@@ -75,14 +80,14 @@ export function walkSchema(root, fn) {
     fn(s, ptr, inIf);
     if (s === null || typeof s !== 'object') return;
     for (const k of ['items', 'additionalProperties', 'propertyNames', 'then', 'else']) {
-      if (!(k in s)) continue;
+      if (!has(s, k)) continue;
       // additionalProperties: false is reported as its own keyword, not as a false subschema
       if (k === 'additionalProperties' && typeof s[k] === 'boolean') continue;
       visit(s[k], `${ptr}/${k}`, inIf);
     }
     // the insides of "if" and "not" are conditions: they never report their own errors
-    if ('if' in s) visit(s.if, `${ptr}/if`, true);
-    if ('not' in s) visit(s.not, `${ptr}/not`, true);
+    if (has(s, 'if')) visit(s.if, `${ptr}/if`, true);
+    if (has(s, 'not')) visit(s.not, `${ptr}/not`, true);
     for (const k of ['properties', '$defs']) {
       if (s[k] && typeof s[k] === 'object') {
         for (const [name, sub] of Object.entries(s[k])) visit(sub, `${ptr}/${k}/${esc(name)}`, inIf);
@@ -102,24 +107,26 @@ function checkKeywords(root) {
     for (const k of Object.keys(s)) {
       if (!KNOWN.has(k)) throw new Error(`unsupported keyword "${k}" at ${ptr}`);
     }
-    if ('$ref' in s) resolvePointer(root, s.$ref);
-    if ('type' in s) {
+    if (has(s, '$ref')) resolvePointer(root, s.$ref);
+    if (has(s, 'type')) {
       const ts = Array.isArray(s.type) ? s.type : [s.type];
       for (const t of ts) if (!TYPES.includes(t)) throw new Error(`unknown type "${t}" at ${ptr}`);
     }
-    if ('pattern' in s) new RegExp(s.pattern, 'u'); // throws on a bad pattern
-    if ('items' in s && Array.isArray(s.items)) throw new Error(`tuple "items" is not supported (${ptr})`);
+    if (has(s, 'pattern')) new RegExp(s.pattern, 'u'); // throws on a bad pattern
+    if (has(s, 'items') && Array.isArray(s.items)) throw new Error(`tuple "items" is not supported (${ptr})`);
   });
 }
 
 /**
  * Compile a schema into a validator.
  * @param {object|boolean} schema a JSON Schema using only the supported subset
+ * @param {{entry?: string}} [opts] validate against the subschema at this JSON pointer (e.g. "#/$defs/fromPlugin")
  * @returns {(value: any) => {valid: boolean, errors: Array<{instancePath: string, schemaPath: string,
  *   keyword: string, message: string, causes?: object[]}>}}
  */
-export function compile(schema) {
+export function compile(schema, { entry = '#' } = {}) {
   checkKeywords(schema);
+  const root = resolvePointer(schema, entry);
   const regexes = new Map();
   const re = (p) => {
     if (!regexes.has(p)) regexes.set(p, new RegExp(p, 'u'));
@@ -137,35 +144,35 @@ export function compile(schema) {
       errs.push({ instancePath: ip, schemaPath: `${sp}/${keyword}`, keyword, message, ...extra });
     };
 
-    if ('$ref' in s) run(resolvePointer(schema, s.$ref), s.$ref, v, ip, errs);
+    if (has(s, '$ref')) run(resolvePointer(schema, s.$ref), s.$ref, v, ip, errs);
 
-    if ('type' in s) {
+    if (has(s, 'type')) {
       const ts = Array.isArray(s.type) ? s.type : [s.type];
       if (!ts.some((t) => hasType(v, t))) fail('type', `must be ${ts.join(' or ')}`);
     }
-    if ('const' in s && !equal(v, s.const)) fail('const', `must be ${JSON.stringify(s.const)}`);
-    if ('enum' in s && !s.enum.some((e) => equal(v, e))) {
+    if (has(s, 'const') && !equal(v, s.const)) fail('const', `must be ${JSON.stringify(s.const)}`);
+    if (has(s, 'enum') && !s.enum.some((e) => equal(v, e))) {
       fail('enum', `must be one of ${s.enum.map((e) => JSON.stringify(e)).join(', ')}`);
     }
 
     if (typeof v === 'string') {
       const len = [...v].length;
-      if ('minLength' in s && len < s.minLength) fail('minLength', `must be at least ${s.minLength} characters`);
-      if ('maxLength' in s && len > s.maxLength) fail('maxLength', `must be at most ${s.maxLength} characters`);
-      if ('pattern' in s && !re(s.pattern).test(v)) fail('pattern', `must match ${s.pattern}`);
+      if (has(s, 'minLength') && len < s.minLength) fail('minLength', `must be at least ${s.minLength} characters`);
+      if (has(s, 'maxLength') && len > s.maxLength) fail('maxLength', `must be at most ${s.maxLength} characters`);
+      if (has(s, 'pattern') && !re(s.pattern).test(v)) fail('pattern', `must match ${s.pattern}`);
     }
 
     if (typeOf(v) === 'number') {
-      if ('minimum' in s && v < s.minimum) fail('minimum', `must be >= ${s.minimum}`);
-      if ('maximum' in s && v > s.maximum) fail('maximum', `must be <= ${s.maximum}`);
-      if ('exclusiveMinimum' in s && v <= s.exclusiveMinimum) {
+      if (has(s, 'minimum') && v < s.minimum) fail('minimum', `must be >= ${s.minimum}`);
+      if (has(s, 'maximum') && v > s.maximum) fail('maximum', `must be <= ${s.maximum}`);
+      if (has(s, 'exclusiveMinimum') && v <= s.exclusiveMinimum) {
         fail('exclusiveMinimum', `must be > ${s.exclusiveMinimum}`);
       }
     }
 
     if (Array.isArray(v)) {
-      if ('minItems' in s && v.length < s.minItems) fail('minItems', `must have at least ${s.minItems} items`);
-      if ('maxItems' in s && v.length > s.maxItems) fail('maxItems', `must have at most ${s.maxItems} items`);
+      if (has(s, 'minItems') && v.length < s.minItems) fail('minItems', `must have at least ${s.minItems} items`);
+      if (has(s, 'maxItems') && v.length > s.maxItems) fail('maxItems', `must have at most ${s.maxItems} items`);
       if (s.uniqueItems === true) {
         const seen = new Set();
         for (const item of v) {
@@ -177,30 +184,30 @@ export function compile(schema) {
           seen.add(c);
         }
       }
-      if ('items' in s) v.forEach((item, i) => run(s.items, `${sp}/items`, item, `${ip}/${i}`, errs));
+      if (has(s, 'items')) v.forEach((item, i) => run(s.items, `${sp}/items`, item, `${ip}/${i}`, errs));
     }
 
     if (typeOf(v) === 'object') {
       const keys = Object.keys(v);
       if (Array.isArray(s.required)) {
         for (const k of s.required) {
-          if (!(k in v)) {
+          if (!has(v, k)) {
             errs.push({ instancePath: ip, schemaPath: `${sp}/required/${esc(k)}`, keyword: 'required',
               message: `must have "${k}"` });
           }
         }
       }
-      if ('minProperties' in s && keys.length < s.minProperties) {
+      if (has(s, 'minProperties') && keys.length < s.minProperties) {
         fail('minProperties', `must have at least ${s.minProperties} properties`);
       }
-      if ('maxProperties' in s && keys.length > s.maxProperties) {
+      if (has(s, 'maxProperties') && keys.length > s.maxProperties) {
         fail('maxProperties', `must have at most ${s.maxProperties} properties`);
       }
       if (s.dependentRequired) {
         for (const [k, needs] of Object.entries(s.dependentRequired)) {
-          if (!(k in v)) continue;
+          if (!has(v, k)) continue;
           for (const n of needs) {
-            if (!(n in v)) {
+            if (!has(v, n)) {
               errs.push({ instancePath: ip, schemaPath: `${sp}/dependentRequired/${esc(k)}`,
                 keyword: 'dependentRequired', message: `"${k}" needs "${n}"` });
             }
@@ -209,9 +216,9 @@ export function compile(schema) {
       }
       const props = s.properties || {};
       for (const k of keys) {
-        if (k in props) {
+        if (has(props, k)) {
           run(props[k], `${sp}/properties/${esc(k)}`, v[k], `${ip}/${esc(k)}`, errs);
-        } else if ('additionalProperties' in s) {
+        } else if (has(s, 'additionalProperties')) {
           if (s.additionalProperties === false) {
             errs.push({ instancePath: `${ip}/${esc(k)}`, schemaPath: `${sp}/additionalProperties`,
               keyword: 'additionalProperties', message: `unknown property "${k}"` });
@@ -219,7 +226,7 @@ export function compile(schema) {
             run(s.additionalProperties, `${sp}/additionalProperties`, v[k], `${ip}/${esc(k)}`, errs);
           }
         }
-        if ('propertyNames' in s) run(s.propertyNames, `${sp}/propertyNames`, k, `${ip}/${esc(k)}`, errs);
+        if (has(s, 'propertyNames')) run(s.propertyNames, `${sp}/propertyNames`, k, `${ip}/${esc(k)}`, errs);
       }
     }
 
@@ -240,11 +247,11 @@ export function compile(schema) {
       if (n !== 1) fail('oneOf', n === 0 ? 'must match exactly one form (matches none)' :
         `must match exactly one form (matches ${n})`, n === 0 ? { causes } : undefined);
     }
-    if ('not' in s && run(s.not, `${sp}/not`, v, ip, [])) fail('not', 'must not match the forbidden form');
-    if ('if' in s) {
+    if (has(s, 'not') && run(s.not, `${sp}/not`, v, ip, [])) fail('not', 'must not match the forbidden form');
+    if (has(s, 'if')) {
       if (run(s.if, `${sp}/if`, v, ip, [])) {
-        if ('then' in s) run(s.then, `${sp}/then`, v, ip, errs);
-      } else if ('else' in s) {
+        if (has(s, 'then')) run(s.then, `${sp}/then`, v, ip, errs);
+      } else if (has(s, 'else')) {
         run(s.else, `${sp}/else`, v, ip, errs);
       }
     }
@@ -253,7 +260,7 @@ export function compile(schema) {
 
   const validate = (value) => {
     const errors = [];
-    const valid = run(schema, '#', value, '', errors);
+    const valid = run(root, entry, value, '', errors);
     return { valid, errors };
   };
   /** Does value match the subschema at a JSON pointer of this schema? (Used by the tests.) */
@@ -279,7 +286,7 @@ export function listRules(schema) {
     }
     if (typeof s !== 'object' || s === null) return;
     for (const k of CONSTRAINTS) {
-      if (!(k in s)) continue;
+      if (!has(s, k)) continue;
       if (k === 'required') for (const r of s.required) rules.push(`${ptr}/required/${esc(r)}`);
       else if (k === 'dependentRequired') for (const r of Object.keys(s[k])) rules.push(`${ptr}/${k}/${esc(r)}`);
       else rules.push(`${ptr}/${k}`);

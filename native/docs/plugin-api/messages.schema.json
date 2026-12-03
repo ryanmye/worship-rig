@@ -2,41 +2,310 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:worship-rig:plugin-api:1.0:messages",
   "title": "Worship Rig plugin messages, API 1.0",
-  "$comment": "MIT, Copyright (c) 2026 Ryan Ye. One schema for every message in either direction (PLUGINS-PROPOSAL §3.2, with the §3.3/§3.4 limits a schema can hold). Readers ignore fields they don't know, so no message object sets additionalProperties. Size limits (64 KiB per message) are checked on the JSON text, outside the schema; see spec/api.md.",
+  "$comment": "MIT, Copyright (c) 2026 Ryan Ye. Every message in either direction (PLUGINS-PROPOSAL §3.2, with the §3.3/§3.4 limits a schema can hold, and review round 1). The root accepts a well-formed message going either way; #/$defs/fromPlugin and #/$defs/fromHost add the direction rules, and #/$defs/value.* check the results a plugin returns to the host's calls. Readers ignore fields they don't know, so no message object sets additionalProperties. The host checks a call's method name before this schema (an unknown or wrong-direction method answers unknown-method), and readers must not enforce the event-name and error-code enums: they are 1.0's sets. Size limits (64 KiB per message) are checked on the JSON text, outside the schema; see spec/api.md §8.1. A pattern must match the whole value; no identifier may contain a line terminator.",
   "type": "object",
-  "required": ["v", "t"],
+  "required": [
+    "v",
+    "t"
+  ],
   "properties": {
-    "v": { "const": 1 },
+    "v": {
+      "const": 1
+    },
     "t": {
-      "enum": ["hello", "welcome", "call", "result", "event", "status", "progress", "log", "ping", "pong", "stop",
-        "bye"]
+      "enum": [
+        "hello",
+        "welcome",
+        "call",
+        "result",
+        "event",
+        "status",
+        "progress",
+        "log",
+        "ping",
+        "pong",
+        "stop",
+        "bye"
+      ]
     }
   },
   "allOf": [
-    { "if": { "properties": { "t": { "const": "hello" } }, "required": ["t"] }, "then": { "$ref": "#/$defs/hello" } },
-    { "if": { "properties": { "t": { "const": "welcome" } }, "required": ["t"] },
-      "then": { "$ref": "#/$defs/welcome" } },
-    { "if": { "properties": { "t": { "const": "call" } }, "required": ["t"] }, "then": { "$ref": "#/$defs/call" } },
-    { "if": { "properties": { "t": { "const": "result" } }, "required": ["t"] },
-      "then": { "$ref": "#/$defs/result" } },
-    { "if": { "properties": { "t": { "const": "event" } }, "required": ["t"] }, "then": { "$ref": "#/$defs/event" } },
-    { "if": { "properties": { "t": { "const": "status" } }, "required": ["t"] },
-      "then": { "$ref": "#/$defs/status" } },
-    { "if": { "properties": { "t": { "const": "progress" } }, "required": ["t"] },
-      "then": { "$ref": "#/$defs/progress" } },
-    { "if": { "properties": { "t": { "const": "log" } }, "required": ["t"] }, "then": { "$ref": "#/$defs/log" } },
-    { "if": { "properties": { "t": { "enum": ["ping", "pong"] } }, "required": ["t"] },
-      "then": { "$ref": "#/$defs/pingPong" } },
-    { "if": { "properties": { "t": { "const": "stop" } }, "required": ["t"] }, "then": { "$ref": "#/$defs/stop" } }
+    {
+      "if": {
+        "properties": {
+          "t": {
+            "const": "hello"
+          }
+        },
+        "required": [
+          "t"
+        ]
+      },
+      "then": {
+        "$ref": "#/$defs/hello"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "t": {
+            "const": "welcome"
+          }
+        },
+        "required": [
+          "t"
+        ]
+      },
+      "then": {
+        "$ref": "#/$defs/welcome"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "t": {
+            "const": "call"
+          }
+        },
+        "required": [
+          "t"
+        ]
+      },
+      "then": {
+        "$ref": "#/$defs/call"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "t": {
+            "const": "result"
+          }
+        },
+        "required": [
+          "t"
+        ]
+      },
+      "then": {
+        "$ref": "#/$defs/result"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "t": {
+            "const": "event"
+          }
+        },
+        "required": [
+          "t"
+        ]
+      },
+      "then": {
+        "$ref": "#/$defs/event"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "t": {
+            "const": "status"
+          }
+        },
+        "required": [
+          "t"
+        ]
+      },
+      "then": {
+        "$ref": "#/$defs/status"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "t": {
+            "const": "progress"
+          }
+        },
+        "required": [
+          "t"
+        ]
+      },
+      "then": {
+        "$ref": "#/$defs/progress"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "t": {
+            "const": "log"
+          }
+        },
+        "required": [
+          "t"
+        ]
+      },
+      "then": {
+        "$ref": "#/$defs/log"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "t": {
+            "enum": [
+              "ping",
+              "pong"
+            ]
+          }
+        },
+        "required": [
+          "t"
+        ]
+      },
+      "then": {
+        "$ref": "#/$defs/pingPong"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "t": {
+            "const": "stop"
+          }
+        },
+        "required": [
+          "t"
+        ]
+      },
+      "then": {
+        "$ref": "#/$defs/stop"
+      }
+    }
   ],
   "$defs": {
+    "fromPlugin": {
+      "description": "A message the plugin may send.",
+      "allOf": [
+        {
+          "$ref": "#"
+        },
+        {
+          "properties": {
+            "t": {
+              "enum": [
+                "hello",
+                "call",
+                "result",
+                "status",
+                "progress",
+                "log",
+                "pong",
+                "bye"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "t": {
+                "const": "call"
+              }
+            },
+            "required": [
+              "t"
+            ]
+          },
+          "then": {
+            "properties": {
+              "method": {
+                "enum": [
+                  "rig.info",
+                  "settings.get",
+                  "storage.get",
+                  "storage.set",
+                  "status.set",
+                  "ui.notify",
+                  "fs.list",
+                  "fs.stat",
+                  "fs.open",
+                  "out.begin",
+                  "out.write",
+                  "out.mkdir",
+                  "out.commit",
+                  "out.abort",
+                  "convert",
+                  "convert.cancel",
+                  "rig.get",
+                  "rig.subscribe",
+                  "rig.act",
+                  "net.ws.open",
+                  "net.ws.send",
+                  "net.ws.close",
+                  "net.http"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "fromHost": {
+      "description": "A message the host may send.",
+      "allOf": [
+        {
+          "$ref": "#"
+        },
+        {
+          "properties": {
+            "t": {
+              "enum": [
+                "welcome",
+                "call",
+                "result",
+                "event",
+                "ping",
+                "stop"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "t": {
+                "const": "call"
+              }
+            },
+            "required": [
+              "t"
+            ]
+          },
+          "then": {
+            "properties": {
+              "method": {
+                "enum": [
+                  "settings.migrate",
+                  "importer.scan",
+                  "importer.import",
+                  "importer.cancel",
+                  "action.invoke"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
     "apiVersion": {
       "description": "MAJOR.MINOR, e.g. \"1.0\".",
       "type": "string",
       "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
     },
     "id": {
-      "description": "Reverse-DNS, fixed once published. com.ryanmye.* is reserved (rigp warns; the host enforces).",
+      "description": "Reverse-DNS, fixed once published. com.ryanmye.* is reserved for Ryan's plugins: not enforced in Rig 2.0 (the developer switch is the gate; rigp warns); from 2.1 a reserved id installs only with Ryan's signature.",
       "type": "string",
       "minLength": 3,
       "maxLength": 64,
@@ -53,25 +322,71 @@
       "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
     },
     "relPath": {
-      "description": "A path inside the plugin folder: '/'-separated, no leading '/', no '.', '..' or hidden segments.",
+      "description": "A path inside the plugin folder or a staging area: '/'-separated ASCII segments of 1-255 characters that start with a letter, digit or '_' and don't end with a space or '.'; at most 1024 characters. Rules out '.', '..', hidden names, '~' (reserved for Rig's URLs), backslashes and control characters.",
       "type": "string",
-      "pattern": "^[A-Za-z0-9_][A-Za-z0-9_ .-]*(/[A-Za-z0-9_][A-Za-z0-9_ .-]*)*$"
+      "maxLength": 1024,
+      "pattern": "^[A-Za-z0-9_](?:[A-Za-z0-9_ .-]{0,253}[A-Za-z0-9_-])?(/[A-Za-z0-9_](?:[A-Za-z0-9_ .-]{0,253}[A-Za-z0-9_-])?)*$"
     },
-    "outKind": { "enum": ["samples", "pads", "patches"] },
-    "topic": { "enum": ["song", "setlist", "snapshot", "transport", "lock", "library.index", "library.charts"] },
+    "outKind": {
+      "enum": [
+        "samples",
+        "pads",
+        "patches"
+      ]
+    },
+    "topic": {
+      "enum": [
+        "song",
+        "setlist",
+        "snapshot",
+        "transport",
+        "lock",
+        "library.index",
+        "library.charts"
+      ]
+    },
     "actionName": {
-      "description": "A name from Rig's PAGE_COMMANDS or ACTIONS; the host checks membership at install.",
-      "type": "string",
-      "pattern": "^[A-Za-z][A-Za-z0-9]*(\\.[A-Za-z][A-Za-z0-9]*)*$"
+      "description": "The actions a plugin may be granted (review N9): Rig's page commands and trusted-tier ACTIONS (app/js/shared/remote-ops.js at worship-rig d676283f), minus anything that edits the library or songs, writes to disk or restarts audio, and minus every Mac-only name. spec/permissions.md has the reasons.",
+      "enum": [
+        "prevSong",
+        "nextSong",
+        "prevSnapshot",
+        "nextSnapshot",
+        "panic",
+        "droneOn",
+        "droneOff",
+        "selectSong",
+        "cueSong",
+        "clearCue",
+        "go",
+        "cueNext",
+        "cuePrev",
+        "fadeOutAll",
+        "transposeUp",
+        "transposeDown",
+        "transposeBy",
+        "swell",
+        "toggleClick",
+        "startClick",
+        "stopClick",
+        "scenes.go",
+        "scenes.next",
+        "scenes.prev"
+      ]
     },
-    "exportName": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9.-]{0,63}$" },
-
+    "exportName": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9.-]{0,63}$"
+    },
     "callId": {
-      "description": "Chosen by the caller, unique among its own unanswered calls. Each side numbers its own calls.",
-      "type": ["string", "integer"],
-      "minLength": 1,
-      "maxLength": 64,
-      "minimum": 0
+      "description": "Chosen by the caller: an integer 0..2^53-1, or 1-64 printable ASCII characters (no space). Ids compare by JSON type and value (1 and \"1\" differ). Each side numbers its own calls; an id still unanswered on the same side may not be reused.",
+      "type": [
+        "string",
+        "integer"
+      ],
+      "pattern": "^[!-~]{1,64}$",
+      "minimum": 0,
+      "maximum": 9007199254740991
     },
     "handleId": {
       "description": "An opaque file handle from the host. Never contains ':' or '/'.",
@@ -86,30 +401,81 @@
     "stagedPath": {
       "description": "\"<out>:<path>\", a path inside a staging area.",
       "type": "string",
-      "pattern": "^[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_][A-Za-z0-9_ .-]*(/[A-Za-z0-9_][A-Za-z0-9_ .-]*)*$"
+      "maxLength": 1089,
+      "pattern": "^[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_](?:[A-Za-z0-9_ .-]{0,253}[A-Za-z0-9_-])?(/[A-Za-z0-9_](?:[A-Za-z0-9_ .-]{0,253}[A-Za-z0-9_-])?)*$"
     },
     "errorCode": {
-      "enum": ["invalid", "locked", "mac-only", "rate-limited", "too-large", "failed", "no-permission",
-        "unknown-method", "scope", "busy", "cancelled", "timeout", "api-version", "stopped"]
+      "enum": [
+        "invalid",
+        "locked",
+        "mac-only",
+        "rate-limited",
+        "too-large",
+        "failed",
+        "no-permission",
+        "unknown-method",
+        "scope",
+        "busy",
+        "cancelled",
+        "timeout",
+        "api-version",
+        "stopped"
+      ],
+      "$comment": "1.0's set: a reader must treat a code it doesn't know as failed."
     },
-    "statusState": { "enum": ["ok", "connecting", "retrying", "bad-config", "warning", "error"] },
-
+    "statusState": {
+      "enum": [
+        "ok",
+        "connecting",
+        "retrying",
+        "bad-config",
+        "warning",
+        "error"
+      ]
+    },
     "hello": {
-      "required": ["api", "id", "version"],
+      "required": [
+        "api",
+        "id",
+        "version"
+      ],
       "properties": {
-        "api": { "$ref": "#/$defs/apiVersion" },
-        "id": { "$ref": "#/$defs/id" },
-        "version": { "$ref": "#/$defs/semver" }
+        "api": {
+          "$ref": "#/$defs/apiVersion"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "version": {
+          "$ref": "#/$defs/semver"
+        }
       }
     },
     "welcome": {
-      "required": ["api", "rig", "grants", "settings", "limits"],
+      "required": [
+        "api",
+        "rig",
+        "grants",
+        "settings",
+        "limits"
+      ],
       "properties": {
-        "api": { "$ref": "#/$defs/apiVersion" },
-        "rig": { "$ref": "#/$defs/rigVersion" },
-        "grants": { "$ref": "#/$defs/grants" },
-        "settings": { "type": "object" },
-        "limits": { "$ref": "#/$defs/limits" }
+        "api": {
+          "$ref": "#/$defs/apiVersion"
+        },
+        "rig": {
+          "$ref": "#/$defs/rigVersion"
+        },
+        "grants": {
+          "$ref": "#/$defs/grants"
+        },
+        "settings": {
+          "type": "object",
+          "maxProperties": 32
+        },
+        "limits": {
+          "$ref": "#/$defs/limits"
+        }
       }
     },
     "grants": {
@@ -118,340 +484,1463 @@
       "properties": {
         "read": {
           "type": "array",
-          "items": { "anyOf": [{ "$ref": "#/$defs/handle" }, { "$ref": "#/$defs/topic" }] }
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/handle"
+              },
+              {
+                "$ref": "#/$defs/topic"
+              }
+            ]
+          },
+          "maxItems": 16
         }
       }
     },
     "handle": {
       "type": "object",
-      "required": ["h", "label"],
+      "required": [
+        "h",
+        "label"
+      ],
       "properties": {
-        "h": { "$ref": "#/$defs/handleId" },
-        "label": { "type": "string" }
+        "h": {
+          "$ref": "#/$defs/handleId"
+        },
+        "label": {
+          "type": "string"
+        }
       }
     },
     "limits": {
       "type": "object",
       "properties": {
-        "chunk": { "type": "integer", "minimum": 1 },
-        "quotaGB": { "type": "number", "exclusiveMinimum": 0 }
+        "chunk": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "quotaGB": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
       }
     },
     "call": {
-      "required": ["id", "method"],
+      "required": [
+        "id",
+        "method"
+      ],
       "properties": {
-        "id": { "$ref": "#/$defs/callId" },
-        "method": {
-          "enum": ["rig.info", "settings.get", "settings.migrate", "storage.get", "storage.set", "status.set",
-            "ui.notify", "fs.list", "fs.stat", "fs.open", "out.begin", "out.write", "out.mkdir", "out.commit",
-            "out.abort", "convert", "convert.cancel", "importer.scan", "importer.import", "importer.cancel", "rig.get",
-            "rig.subscribe", "rig.act", "net.ws.open", "net.ws.send", "net.ws.close", "net.http", "action.invoke"]
+        "id": {
+          "$ref": "#/$defs/callId"
         },
-        "args": { "type": "object" }
+        "method": {
+          "enum": [
+            "rig.info",
+            "settings.get",
+            "settings.migrate",
+            "storage.get",
+            "storage.set",
+            "status.set",
+            "ui.notify",
+            "fs.list",
+            "fs.stat",
+            "fs.open",
+            "out.begin",
+            "out.write",
+            "out.mkdir",
+            "out.commit",
+            "out.abort",
+            "convert",
+            "convert.cancel",
+            "importer.scan",
+            "importer.import",
+            "importer.cancel",
+            "rig.get",
+            "rig.subscribe",
+            "rig.act",
+            "net.ws.open",
+            "net.ws.send",
+            "net.ws.close",
+            "net.http",
+            "action.invoke"
+          ]
+        },
+        "args": {
+          "type": "object"
+        }
       },
       "allOf": [
-        { "if": { "properties": { "method": { "const": "settings.migrate" } }, "required": ["method"] },
-          "then": { "required": ["args"], "properties": { "args": { "$ref": "#/$defs/args.settings.migrate" } } } },
-        { "if": { "properties": { "method": { "const": "storage.get" } }, "required": ["method"] },
-          "then": { "required": ["args"], "properties": { "args": { "$ref": "#/$defs/args.storage.get" } } } },
-        { "if": { "properties": { "method": { "const": "storage.set" } }, "required": ["method"] },
-          "then": { "required": ["args"], "properties": { "args": { "$ref": "#/$defs/args.storage.set" } } } },
-        { "if": { "properties": { "method": { "const": "status.set" } }, "required": ["method"] },
-          "then": { "required": ["args"], "properties": { "args": { "$ref": "#/$defs/status" } } } },
-        { "if": { "properties": { "method": { "const": "ui.notify" } }, "required": ["method"] },
-          "then": { "required": ["args"], "properties": { "args": { "$ref": "#/$defs/args.ui.notify" } } } },
-        { "if": { "properties": { "method": { "enum": ["fs.list", "fs.stat", "fs.open"] } }, "required": ["method"] },
-          "then": { "required": ["args"], "properties": { "args": { "$ref": "#/$defs/args.fs" } } } },
-        { "if": { "properties": { "method": { "const": "out.begin" } }, "required": ["method"] },
-          "then": { "required": ["args"], "properties": { "args": { "$ref": "#/$defs/args.out.begin" } } } },
-        { "if": { "properties": { "method": { "const": "out.write" } }, "required": ["method"] },
-          "then": { "required": ["args"], "properties": { "args": { "$ref": "#/$defs/args.out.write" } } } },
-        { "if": { "properties": { "method": { "const": "out.mkdir" } }, "required": ["method"] },
-          "then": { "required": ["args"], "properties": { "args": { "$ref": "#/$defs/args.out.mkdir" } } } },
-        { "if": { "properties": { "method": { "const": "out.commit" } }, "required": ["method"] },
-          "then": { "required": ["args"], "properties": { "args": { "$ref": "#/$defs/args.out.commit" } } } },
-        { "if": { "properties": { "method": { "const": "out.abort" } }, "required": ["method"] },
-          "then": { "required": ["args"], "properties": { "args": { "$ref": "#/$defs/args.out.abort" } } } },
-        { "if": { "properties": { "method": { "const": "convert" } }, "required": ["method"] },
-          "then": { "required": ["args"], "properties": { "args": { "$ref": "#/$defs/args.convert" } } } },
-        { "if": { "properties": { "method": { "const": "importer.scan" } }, "required": ["method"] },
-          "then": { "required": ["args"], "properties": { "args": { "$ref": "#/$defs/args.importer.scan" } } } },
-        { "if": { "properties": { "method": { "const": "importer.import" } }, "required": ["method"] },
-          "then": { "required": ["args"], "properties": { "args": { "$ref": "#/$defs/args.importer.import" } } } },
-        { "if": { "properties": { "method": { "const": "rig.get" } }, "required": ["method"] },
-          "then": { "required": ["args"], "properties": { "args": { "$ref": "#/$defs/args.rig.get" } } } },
-        { "if": { "properties": { "method": { "const": "rig.subscribe" } }, "required": ["method"] },
-          "then": { "required": ["args"], "properties": { "args": { "$ref": "#/$defs/args.rig.subscribe" } } } },
-        { "if": { "properties": { "method": { "const": "rig.act" } }, "required": ["method"] },
-          "then": { "required": ["args"], "properties": { "args": { "$ref": "#/$defs/args.rig.act" } } } },
-        { "if": { "properties": { "method": { "const": "net.ws.open" } }, "required": ["method"] },
-          "then": { "required": ["args"], "properties": { "args": { "$ref": "#/$defs/args.net.ws.open" } } } },
-        { "if": { "properties": { "method": { "const": "net.ws.send" } }, "required": ["method"] },
-          "then": { "required": ["args"], "properties": { "args": { "$ref": "#/$defs/args.net.ws.send" } } } },
-        { "if": { "properties": { "method": { "const": "net.ws.close" } }, "required": ["method"] },
-          "then": { "required": ["args"], "properties": { "args": { "$ref": "#/$defs/args.net.ws.close" } } } },
-        { "if": { "properties": { "method": { "const": "net.http" } }, "required": ["method"] },
-          "then": { "required": ["args"], "properties": { "args": { "$ref": "#/$defs/args.net.http" } } } },
-        { "if": { "properties": { "method": { "const": "action.invoke" } }, "required": ["method"] },
-          "then": { "required": ["args"], "properties": { "args": { "$ref": "#/$defs/args.action.invoke" } } } }
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "settings.migrate"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.settings.migrate"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "storage.get"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.storage.get"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "storage.set"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.storage.set"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "status.set"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/status"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "ui.notify"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.ui.notify"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "fs.list"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.fs.list"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "enum": [
+                  "fs.stat",
+                  "fs.open"
+                ]
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.fs"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "out.begin"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.out.begin"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "out.write"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.out.write"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "out.mkdir"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.out.mkdir"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "out.commit"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.out.commit"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "out.abort"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.out.abort"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "convert"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.convert"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "importer.scan"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.importer.scan"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "importer.import"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.importer.import"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "rig.get"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.rig.get"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "rig.subscribe"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.rig.subscribe"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "rig.act"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.rig.act"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "net.ws.open"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.net.ws.open"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "net.ws.send"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.net.ws.send"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "net.ws.close"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.net.ws.close"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "net.http"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.net.http"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "action.invoke"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.action.invoke"
+              }
+            }
+          }
+        }
       ]
     },
     "result": {
-      "required": ["id", "ok"],
+      "required": [
+        "id",
+        "ok"
+      ],
       "properties": {
-        "id": { "$ref": "#/$defs/callId" },
-        "ok": { "type": "boolean" },
-        "error": { "$ref": "#/$defs/error" }
+        "id": {
+          "$ref": "#/$defs/callId"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "error": {
+          "$ref": "#/$defs/error"
+        }
       },
       "allOf": [
-        { "if": { "properties": { "ok": { "const": false } }, "required": ["ok"] }, "then": { "required": ["error"] } },
-        { "if": { "properties": { "ok": { "const": true } }, "required": ["ok"] },
-          "then": { "properties": { "error": false } } }
+        {
+          "if": {
+            "properties": {
+              "ok": {
+                "const": false
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "then": {
+            "required": [
+              "error"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "ok": {
+                "const": true
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "then": {
+            "properties": {
+              "error": false
+            }
+          }
+        }
       ]
     },
     "error": {
       "type": "object",
-      "required": ["code", "message"],
+      "required": [
+        "code",
+        "message"
+      ],
       "properties": {
-        "code": { "$ref": "#/$defs/errorCode" },
-        "message": { "type": "string" }
+        "code": {
+          "$ref": "#/$defs/errorCode"
+        },
+        "message": {
+          "type": "string"
+        }
       }
     },
     "event": {
-      "required": ["name"],
+      "required": [
+        "name"
+      ],
       "properties": {
         "name": {
           "anyOf": [
-            { "enum": ["settings.changed", "system.sleep", "system.wake", "stop.warning", "net.ws.message",
-              "net.ws.closed"] },
-            { "type": "string",
-              "pattern": "^state\\.(song|setlist|snapshot|transport|lock|library\\.index|library\\.charts)$" }
-          ]
+            {
+              "enum": [
+                "settings.changed",
+                "system.sleep",
+                "system.wake",
+                "stop.warning",
+                "net.ws.message",
+                "net.ws.closed"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^state\\.(song|setlist|snapshot|transport|lock|library\\.index|library\\.charts)$"
+            }
+          ],
+          "$comment": "1.0's set: a reader must ignore an event name it doesn't know."
         }
       },
       "allOf": [
-        { "if": { "properties": { "name": { "const": "settings.changed" } }, "required": ["name"] },
-          "then": { "required": ["data"], "properties": { "data": { "type": "object" } } } },
-        { "if": { "properties": { "name": { "const": "stop.warning" } }, "required": ["name"] },
-          "then": { "required": ["data"], "properties": { "data": { "$ref": "#/$defs/data.stop.warning" } } } },
-        { "if": { "properties": { "name": { "const": "net.ws.message" } }, "required": ["name"] },
-          "then": { "required": ["data"], "properties": { "data": { "$ref": "#/$defs/data.net.ws.message" } } } },
-        { "if": { "properties": { "name": { "const": "net.ws.closed" } }, "required": ["name"] },
-          "then": { "required": ["data"], "properties": { "data": { "$ref": "#/$defs/data.net.ws.closed" } } } }
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "settings.changed"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "stop.warning"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/data.stop.warning"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "net.ws.message"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/data.net.ws.message"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "net.ws.closed"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/data.net.ws.closed"
+              }
+            }
+          }
+        }
       ]
     },
     "status": {
       "type": "object",
-      "required": ["state"],
+      "required": [
+        "state"
+      ],
       "properties": {
-        "state": { "$ref": "#/$defs/statusState" },
-        "text": { "type": "string", "maxLength": 80 }
+        "state": {
+          "$ref": "#/$defs/statusState"
+        },
+        "text": {
+          "$ref": "#/$defs/plainText",
+          "maxLength": 80
+        }
       }
     },
     "progress": {
-      "required": ["state"],
+      "required": [
+        "state"
+      ],
       "properties": {
-        "state": { "enum": ["scanning", "importing", "done", "failed", "cancelled"] },
-        "items": { "type": "array", "items": { "$ref": "#/$defs/progressItem" } },
-        "done": { "type": "integer", "minimum": 0 },
-        "failed": { "type": "integer", "minimum": 0 },
-        "total": { "type": "integer", "minimum": 0 }
+        "state": {
+          "enum": [
+            "scanning",
+            "importing",
+            "done",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/progressItem"
+          },
+          "maxItems": 100
+        },
+        "done": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        }
       }
     },
     "progressItem": {
       "type": "object",
-      "required": ["key", "state"],
+      "required": [
+        "key",
+        "state"
+      ],
       "properties": {
-        "key": { "type": "string", "minLength": 1 },
-        "name": { "type": "string" },
-        "state": { "enum": ["waiting", "converting", "done", "failed", "cancelled"] },
-        "done": { "type": "integer", "minimum": 0 },
-        "total": { "type": "integer", "minimum": 0 }
+        "key": {
+          "$ref": "#/$defs/scanKey"
+        },
+        "name": {
+          "$ref": "#/$defs/plainText",
+          "maxLength": 128
+        },
+        "state": {
+          "enum": [
+            "waiting",
+            "converting",
+            "done",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "done": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        }
       }
     },
     "log": {
-      "required": ["level", "text"],
+      "required": [
+        "level",
+        "text"
+      ],
       "properties": {
-        "level": { "enum": ["debug", "info", "warn", "error"] },
-        "text": { "type": "string", "maxLength": 2048 }
+        "level": {
+          "enum": [
+            "debug",
+            "info",
+            "warn",
+            "error"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 2048
+        }
       }
     },
     "pingPong": {
-      "required": ["n"],
-      "properties": { "n": { "type": "integer", "minimum": 0 } }
+      "required": [
+        "n"
+      ],
+      "properties": {
+        "n": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
     },
     "stop": {
-      "required": ["reason"],
-      "properties": { "reason": { "type": "string", "minLength": 1 } }
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "pattern": "^[!-~]{1,64}$"
+        }
+      }
     },
-
     "args.settings.migrate": {
       "type": "object",
-      "required": ["from", "to", "values"],
+      "required": [
+        "from",
+        "to",
+        "values"
+      ],
       "properties": {
-        "from": { "type": "integer", "minimum": 1 },
-        "to": { "type": "integer", "minimum": 1 },
-        "values": { "type": "object" }
+        "from": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "to": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "values": {
+          "type": "object"
+        }
       }
     },
     "args.storage.get": {
       "type": "object",
-      "required": ["key"],
-      "properties": { "key": { "type": "string", "minLength": 1, "maxLength": 128 } }
+      "required": [
+        "key"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
     },
     "args.storage.set": {
       "type": "object",
-      "required": ["key", "value"],
-      "properties": { "key": { "type": "string", "minLength": 1, "maxLength": 128 } }
+      "required": [
+        "key",
+        "value"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
     },
     "args.ui.notify": {
       "type": "object",
-      "required": ["text"],
-      "properties": { "text": { "type": "string", "minLength": 1, "maxLength": 80 } }
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "text": {
+          "$ref": "#/$defs/plainText",
+          "minLength": 1,
+          "maxLength": 80
+        }
+      }
     },
     "args.fs": {
       "type": "object",
-      "required": ["h"],
-      "properties": { "h": { "$ref": "#/$defs/handleId" } }
+      "required": [
+        "h"
+      ],
+      "properties": {
+        "h": {
+          "$ref": "#/$defs/handleId"
+        }
+      }
     },
     "args.out.begin": {
       "type": "object",
-      "required": ["out", "kind", "slug"],
+      "required": [
+        "out",
+        "kind",
+        "slug"
+      ],
       "properties": {
-        "out": { "$ref": "#/$defs/outId" },
-        "kind": { "$ref": "#/$defs/outKind" },
-        "slug": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$" }
+        "out": {
+          "$ref": "#/$defs/outId"
+        },
+        "kind": {
+          "$ref": "#/$defs/outKind"
+        },
+        "slug": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$"
+        }
       }
     },
     "args.out.write": {
       "type": "object",
-      "required": ["out", "path", "b64"],
+      "required": [
+        "out",
+        "path",
+        "b64"
+      ],
       "properties": {
-        "out": { "$ref": "#/$defs/outId" },
-        "path": { "$ref": "#/$defs/relPath" },
-        "b64": { "type": "string", "pattern": "^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$" },
-        "append": { "type": "boolean" }
+        "out": {
+          "$ref": "#/$defs/outId"
+        },
+        "path": {
+          "$ref": "#/$defs/relPath"
+        },
+        "b64": {
+          "type": "string",
+          "pattern": "^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+        },
+        "append": {
+          "type": "boolean"
+        }
       }
     },
     "args.out.mkdir": {
       "type": "object",
-      "required": ["out", "path"],
+      "required": [
+        "out",
+        "path"
+      ],
       "properties": {
-        "out": { "$ref": "#/$defs/outId" },
-        "path": { "$ref": "#/$defs/relPath" }
+        "out": {
+          "$ref": "#/$defs/outId"
+        },
+        "path": {
+          "$ref": "#/$defs/relPath"
+        }
       }
     },
     "args.out.commit": {
       "type": "object",
-      "required": ["out"],
+      "required": [
+        "out"
+      ],
       "properties": {
-        "out": { "$ref": "#/$defs/outId" },
-        "manifest": { "type": "object" }
+        "out": {
+          "$ref": "#/$defs/outId"
+        },
+        "manifest": {
+          "type": "object"
+        }
       }
     },
     "args.out.abort": {
       "type": "object",
-      "required": ["out"],
-      "properties": { "out": { "$ref": "#/$defs/outId" } }
+      "required": [
+        "out"
+      ],
+      "properties": {
+        "out": {
+          "$ref": "#/$defs/outId"
+        }
+      }
     },
     "args.convert": {
       "type": "object",
-      "required": ["src", "dst", "format"],
+      "required": [
+        "src",
+        "dst",
+        "format"
+      ],
       "properties": {
-        "src": { "anyOf": [{ "$ref": "#/$defs/stagedPath" }, { "$ref": "#/$defs/handleId" }] },
-        "dst": { "$ref": "#/$defs/stagedPath" },
-        "format": { "enum": ["aac", "wav"] },
-        "rate": { "enum": [44100, 48000] }
-      }
+        "src": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/stagedPath"
+            },
+            {
+              "$ref": "#/$defs/handleId"
+            }
+          ]
+        },
+        "dst": {
+          "$ref": "#/$defs/stagedPath"
+        },
+        "format": {
+          "enum": [
+            "aac",
+            "wav"
+          ]
+        },
+        "rate": {
+          "enum": [
+            44100,
+            48000
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "format": {
+                "const": "aac"
+              }
+            },
+            "required": [
+              "format"
+            ]
+          },
+          "then": {
+            "properties": {
+              "dst": {
+                "pattern": "\\.m4a$"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "format": {
+                "const": "wav"
+              }
+            },
+            "required": [
+              "format"
+            ]
+          },
+          "then": {
+            "properties": {
+              "dst": {
+                "pattern": "\\.wav$"
+              }
+            }
+          }
+        }
+      ]
     },
     "args.importer.scan": {
       "type": "object",
-      "required": ["roots"],
+      "required": [
+        "roots"
+      ],
       "properties": {
-        "roots": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/handleId" } }
+        "roots": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/handleId"
+          },
+          "maxItems": 16
+        },
+        "cursor": {
+          "$ref": "#/$defs/cursor"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
       }
     },
     "args.importer.import": {
       "type": "object",
-      "required": ["keys", "out"],
+      "required": [
+        "keys",
+        "out"
+      ],
       "properties": {
-        "keys": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
-        "out": { "$ref": "#/$defs/outId" }
+        "keys": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/scanKey"
+          },
+          "maxItems": 500
+        },
+        "out": {
+          "$ref": "#/$defs/outId"
+        }
       }
     },
     "args.rig.get": {
       "type": "object",
-      "required": ["what"],
-      "properties": { "what": { "$ref": "#/$defs/topic" } }
+      "required": [
+        "what"
+      ],
+      "properties": {
+        "what": {
+          "$ref": "#/$defs/topic"
+        }
+      }
     },
     "args.rig.subscribe": {
       "type": "object",
-      "required": ["topics"],
+      "required": [
+        "topics"
+      ],
       "properties": {
-        "topics": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/topic" } }
+        "topics": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/topic"
+          }
+        }
       }
     },
     "args.rig.act": {
       "type": "object",
-      "required": ["name"],
+      "required": [
+        "name"
+      ],
       "properties": {
-        "name": { "$ref": "#/$defs/actionName" },
-        "args": { "type": "array" }
+        "name": {
+          "$ref": "#/$defs/actionName"
+        },
+        "args": {
+          "type": "array"
+        }
       }
     },
     "args.net.ws.open": {
       "type": "object",
-      "required": ["url"],
-      "properties": { "url": { "type": "string", "pattern": "^wss?://[^/?#\\s]+([/?#][^\\s]*)?$" } }
+      "required": [
+        "url"
+      ],
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^wss?://[^/?#\\s]+([/?#][^\\s]*)?$"
+        }
+      }
     },
     "args.net.ws.send": {
       "type": "object",
-      "required": ["sock", "text"],
+      "required": [
+        "sock",
+        "text"
+      ],
       "properties": {
-        "sock": { "type": "string", "minLength": 1 },
-        "text": { "type": "string" }
+        "sock": {
+          "type": "string",
+          "minLength": 1
+        },
+        "text": {
+          "type": "string"
+        }
       }
     },
     "args.net.ws.close": {
       "type": "object",
-      "required": ["sock"],
-      "properties": { "sock": { "type": "string", "minLength": 1 } }
+      "required": [
+        "sock"
+      ],
+      "properties": {
+        "sock": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
     },
     "args.net.http": {
       "type": "object",
-      "required": ["url"],
+      "required": [
+        "url"
+      ],
       "properties": {
-        "url": { "type": "string", "pattern": "^https?://[^/?#\\s]+([/?#][^\\s]*)?$" },
-        "method": { "enum": ["GET", "POST", "PUT", "DELETE"] },
-        "headers": { "type": "object", "additionalProperties": { "type": "string" } },
-        "body": { "type": "string" }
+        "url": {
+          "type": "string",
+          "pattern": "^https?://[^/?#\\s]+([/?#][^\\s]*)?$"
+        },
+        "method": {
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "DELETE"
+          ]
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "body": {
+          "type": "string"
+        }
       }
     },
     "args.action.invoke": {
       "type": "object",
-      "required": ["name"],
+      "required": [
+        "name"
+      ],
       "properties": {
-        "name": { "$ref": "#/$defs/exportName" },
-        "args": { "type": "array" }
+        "name": {
+          "$ref": "#/$defs/exportName"
+        },
+        "args": {
+          "type": "array"
+        }
       }
     },
     "data.stop.warning": {
       "type": "object",
-      "required": ["reason"],
-      "properties": { "reason": { "type": "string", "minLength": 1 } }
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
     },
     "data.net.ws.message": {
       "type": "object",
-      "required": ["sock", "text"],
+      "required": [
+        "sock",
+        "text"
+      ],
       "properties": {
-        "sock": { "type": "string", "minLength": 1 },
-        "text": { "type": "string" }
+        "sock": {
+          "type": "string",
+          "minLength": 1
+        },
+        "text": {
+          "type": "string"
+        }
       }
     },
     "data.net.ws.closed": {
       "type": "object",
-      "required": ["sock"],
-      "properties": { "sock": { "type": "string", "minLength": 1 } }
+      "required": [
+        "sock"
+      ],
+      "properties": {
+        "sock": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "plainText": {
+      "description": "Display text: no C0/C1 control characters, line or paragraph separators, or bidi controls (review N8).",
+      "type": "string",
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$"
+    },
+    "cursor": {
+      "description": "An opaque paging cursor.",
+      "type": "string",
+      "pattern": "^[!-~]{1,256}$"
+    },
+    "scanKey": {
+      "type": "string",
+      "pattern": "^[!-~]{1,64}$"
+    },
+    "itemName": {
+      "$ref": "#/$defs/plainText",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "args.fs.list": {
+      "type": "object",
+      "required": [
+        "h"
+      ],
+      "properties": {
+        "h": {
+          "$ref": "#/$defs/handleId"
+        },
+        "cursor": {
+          "$ref": "#/$defs/cursor"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      }
+    },
+    "value.importer.scan": {
+      "description": "What a plugin returns for importer.scan: one page of items.",
+      "type": "object",
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/scanItem"
+          }
+        },
+        "next": {
+          "$ref": "#/$defs/cursor"
+        }
+      }
+    },
+    "scanItem": {
+      "type": "object",
+      "required": [
+        "key",
+        "name",
+        "out",
+        "bytes"
+      ],
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/scanKey"
+        },
+        "name": {
+          "$ref": "#/$defs/itemName"
+        },
+        "out": {
+          "$ref": "#/$defs/outKind"
+        },
+        "bytes": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "value.importer.import": {
+      "description": "What a plugin returns for importer.import.",
+      "type": "object",
+      "required": [
+        "imported",
+        "failed"
+      ],
+      "properties": {
+        "imported": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "value.settings.migrate": {
+      "description": "What a plugin returns for settings.migrate.",
+      "type": "object",
+      "required": [
+        "values"
+      ],
+      "properties": {
+        "values": {
+          "type": "object",
+          "maxProperties": 32
+        }
+      }
     }
   }
 }

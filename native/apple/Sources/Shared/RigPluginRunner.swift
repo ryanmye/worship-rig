@@ -205,6 +205,7 @@ final class RigPluginRunner: NSObject {
                 guard let h = owner?.extraMethods[method] else { continue }
                 h(self, method, args) { [weak self] r in
                     guard let self, self.gen == g, let s = self.session else { return }
+                    s.answered(callId) // its id may be used again (api.md §8.2)
                     switch r {
                     case .success(let v): self.deliver(s.ok(callId, v))
                     case .failure(let e): self.deliver(s.error(callId, e.code, e.message))

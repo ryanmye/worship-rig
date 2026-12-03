@@ -53,3 +53,13 @@ test('every ACTION and page command is either grantable or excluded, never both'
     assert.ok(g !== x, `${n}: decide grantable or excluded (PL1 review N9)`);
   }
 });
+
+test('the allowlist is PL1\'s actionName enum (92cf504, review round 1 N9), in Swift and in plugin-ops.js', () => {
+  const schema = JSON.parse(fs.readFileSync(path.join(root, 'native/docs/plugin-api/manifest.schema.json'), 'utf8'));
+  const msgs = JSON.parse(fs.readFileSync(path.join(root, 'native/docs/plugin-api/messages.schema.json'), 'utf8'));
+  const names = schema.$defs.actionName.enum;
+  assert.equal(names.length, 24);
+  assert.deepEqual(sorted(msgs.$defs.actionName.enum), sorted(names));
+  assert.deepEqual(sorted(PLUGIN_GRANTABLE), sorted(names));
+  assert.deepEqual(sorted(swiftList('grantable')), sorted(names));
+});
