@@ -29,6 +29,11 @@
 //              manifest at RigPaths.userSamplesManifest, rig_set_paths, then reloadManifests): 1 instrument, no
 //              errors, listed as user:n2-selftest-keys, and the core decodes its sample once slot 0 uses it.
 //              "samples-note" (not required): C4 on it peaks > -100 dBFS and 3 dB over the floor before it
+//   samples-delete  (lane DELSOUNDS) Settings › Delete sounds through the page's rig.deletableSamples /
+//              rig.trashUserSamples (RigSamples → rig_hostkit sample_delete): a two-sound category pack written under
+//              <temp>/Samples; one sound inside it goes (its folder and the old pack manifest to <temp>/Trash, never
+//              the real Trash: RigPaths.overrideRoot), a path and an unknown id are refused; then
+//              controller.rescanUserSamples lists the other sound and the N2 pack, not the deleted one
 //   pads       (lane N4) My Pads: generated WAVs named by key under <temp>/Pads Ü (`RigSelfTestPads`, written before
 //              the host exists, with RIG_PADS_DIR set to it: RigPads.restore's launch path), a .txt and a link out of
 //              the folder beside them: getInfo().padsRoot is that folder, rig.listPads() lists the 4 pad files (not the
@@ -402,6 +407,25 @@ enum RigSelfTestScripts {
     out.slot0 = store.currentSong().patch.slots[0].instrument.id;
     out.ms = Date.now() - t0;
     return JSON.stringify(out);
+    """#
+
+    /// callAsyncJavaScript body, argument `timeoutMs` (lane DELSOUNDS): the delete list, a delete of one sound plus two
+    /// that must be refused, the Rescan settings.js runs after it, and the list again. Returns a JSON string.
+    static let samplesDeleteProbe = #"""
+    const rig = window.rig || {};
+    const { controller } = window.__rig || {};
+    if (typeof rig.deletableSamples !== 'function' || typeof rig.trashUserSamples !== 'function' || !controller) {
+      return JSON.stringify({ error: 'no rig.deletableSamples / trashUserSamples / controller' });
+    }
+    const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+    const t0 = Date.now();
+    const before = await rig.deletableSamples();
+    const r = await rig.trashUserSamples(['user:ds-a', '../N2 Keys Ü', '/etc']);
+    const info = await Promise.race([controller.rescanUserSamples(), sleep(timeoutMs).then(() => null)]);
+    const after = await rig.deletableSamples();
+    const ids = (x) => (x && Array.isArray(x.instruments) ? x.instruments.map((i) => `${i.id}:${i.alone}`) : x);
+    return JSON.stringify({ before: ids(before), result: r, rescanned: !!info, reloaded: info ? info.reloaded : null,
+      after: ids(after), ms: Date.now() - t0 });
     """#
 
     /// callAsyncJavaScript body, arguments `phase`, `timeoutMs` (lane N4). phase 'check': getInfo().padsRoot,
@@ -1546,12 +1570,12 @@ final class RigSelfTestRunner {
     /// scan, manifest and rig_set_paths), the picker lists it, the core decodes it, and a note on it sounds.
     private func stepSamples() {
         let t = Date()
-        guard let root = RigPaths.userSampleRoots.first else { return stepPads() }
+        guard let root = RigPaths.userSampleRoots.first else { return stepSamplesDelete() }
         js(RigSelfTestScripts.samplesProbe, ["phase": "export", "timeoutMs": 10000]) { [self] d, err in
             guard let files = d?["files"] as? [String: String] else {
                 let why = err ?? String(describing: d ?? [:])
                 report.check("samples", false, ms: ms(since: t), "export probe failed: \(why)")
-                return stepPads()
+                return stepSamplesDelete()
             }
             do {
                 for (rel, b64) in files {
@@ -1563,7 +1587,7 @@ final class RigSelfTestRunner {
             } catch {
                 report.check("samples", false, ms: ms(since: t),
                              "could not write the pack under \(root.path): \(error.localizedDescription)")
-                return stepPads()
+                return stepSamplesDelete()
             }
             js(RigSelfTestScripts.samplesProbe, ["phase": "check", "timeoutMs": 15000]) { [self] d, err in
                 let probe: [String: Any] = d ?? ["error": err ?? "?"]
@@ -1581,7 +1605,7 @@ final class RigSelfTestRunner {
                              "rescan: \(count) instrument(s), reloaded \(reloaded), \(errs.count) error(s); listed "
                              + "\(listed) (group \(group)), decoded by the core \(decoded), "
                              + "manifest written \(written)")
-                guard decoded else { return stepPads() }
+                guard decoded else { return stepSamplesDelete() }
                 // the note: a baseline first (the song's drone or a tail may sound), then C4 on the new sampler
                 _ = host.nullSinkPeak(reset: true)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in
@@ -1601,10 +1625,66 @@ final class RigSelfTestRunner {
                         report.check("samples-note", louder, required: false, ms: 1000,
                                      "C4 on user:n2-selftest-keys: peak \(String(format: "%.1f", db)) dBFS over a "
                                      + "\(String(format: "%.1f", floorDb)) dBFS floor")
-                        stepPads()
+                        stepSamplesDelete()
                     }
                 }
             }
+        }
+    }
+
+    /// Lane DELSOUNDS: delete one sound inside a category pack through the page (RigSamples → rig_hostkit), into
+    /// <temp>/Trash; refusals for a path and an unknown id; the Rescan lists what is left.
+    private func stepSamplesDelete() {
+        let t = Date()
+        guard let root = RigPaths.userSampleRoots.first, let temp = RigPaths.overrideRoot else { return stepPads() }
+        let pack = root.appendingPathComponent("DS Cat \u{00DC}", isDirectory: true)
+        let trash = temp.appendingPathComponent("Trash", isDirectory: true)
+        let inst = { (id: String) -> String in
+            #"{"id":"\#(id)","name":"\#(id) \u00dc","ext":"wav","layers":[{"dir":"\#(id)/v","notes":["C4"]}]}"#
+        }
+        do {
+            for id in ["ds-a", "ds-b"] {
+                let dir = pack.appendingPathComponent(id).appendingPathComponent("v")
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                try Data("not audio".utf8).write(to: dir.appendingPathComponent("C4.wav"))
+                try Data(#"{"slug":"\#(id)"}"#.utf8).write(to: pack.appendingPathComponent(id)
+                    .appendingPathComponent(".done.json"))
+            }
+            let list = #"{"note":"self-test","instruments":["# + inst("ds-a") + "," + inst("ds-b") + "]}"
+            try Data(list.utf8).write(to: pack.appendingPathComponent("manifest.json"))
+        } catch {
+            report.check("samples-delete", false, ms: ms(since: t), "could not write the pack: \(error)")
+            return stepPads()
+        }
+        js(RigSelfTestScripts.samplesDeleteProbe, ["timeoutMs": 15000]) { [self] d, err in
+            let probe: [String: Any] = d ?? ["error": err ?? "?"]
+            report.set("samplesDelete", probe)
+            let fm = FileManager.default
+            let result = d?["result"] as? [String: Any] ?? [:]
+            let trashed = (result["trashed"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
+            let refused = (result["refused"] as? [[String: Any]] ?? []).count
+            let before = d?["before"] as? [String] ?? []
+            let after = d?["after"] as? [String] ?? []
+            let binned = (try? fm.contentsOfDirectory(atPath: trash.path)) ?? []
+            var left: [String] = []
+            if let data = try? Data(contentsOf: pack.appendingPathComponent("manifest.json")),
+               let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let l = o["instruments"] as? [[String: Any]] {
+                left = l.compactMap { $0["id"] as? String }
+            }
+            let folderGone = !fm.fileExists(atPath: pack.appendingPathComponent("ds-a").path)
+            let otherKept = fm.fileExists(atPath: pack.appendingPathComponent("ds-b/v/C4.wav").path)
+            let n2Kept = fm.fileExists(atPath: root.appendingPathComponent("N2 Keys \u{00DC}/manifest.json").path)
+            let ok: Bool = before.contains("user:ds-a:true") && trashed == ["user:ds-a"] && refused == 2
+                && folderGone && otherKept && n2Kept && left == ["ds-b"]
+                && binned.contains { $0.hasSuffix(" ds-a") } && binned.contains { $0.hasSuffix(" manifest.json") }
+                && !after.contains("user:ds-a:true") && after.contains("user:ds-b:true")
+                && after.contains("user:n2-selftest-keys:true") && (d?["reloaded"] as? Bool) == true
+            report.check("samples-delete", ok, ms: ms(since: t),
+                         "trashed \(trashed), \(refused) refused, folder gone \(folderGone), mate kept \(otherKept), "
+                         + "N2 pack kept \(n2Kept), pack list \(left), temp Trash \(binned.count) item(s), "
+                         + "after \(after)")
+            stepPads()
         }
     }
 

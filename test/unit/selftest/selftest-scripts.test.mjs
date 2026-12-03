@@ -82,7 +82,8 @@ function fakeWindow({ handler = true } = {}) {
 
 test('the Swift file has no interpolation or escapes inside the JS (raw strings only)', () => {
   for (const name of ['pageHook', 'bootProbe', 'importProbe', 'packsProbe', 'shellProbe', 'filesProbe',
-    'samplesProbe', 'appProbe', 'menubarProbe', 'miniProbe', 'remoteV2Probe', 'hotkeysProbe']) {
+    'samplesProbe', 'appProbe', 'menubarProbe', 'miniProbe', 'remoteV2Probe', 'hotkeysProbe',
+    'samplesDeleteProbe']) {
     const body = rawString(name);
     assert.ok(!body.includes('"""'), name);
     const phased = ['packsProbe', 'samplesProbe', 'appProbe', 'menubarProbe', 'miniProbe', 'remoteV2Probe',
@@ -672,4 +673,27 @@ test('hotkeysProbe (lane N8): the members, a swap, a press into the bus, press-t
   const none = JSON.parse(await probe('hotkeysProbe', { ...args, phase: 'listen' })({}));
   assert.equal(none.missing.length, 8);
   assert.equal(none.press, false);
+});
+
+test('samplesDeleteProbe (DELSOUNDS): the list, one delete with two refusals, the Rescan, the list again', async () => {
+  const calls = [];
+  let list = [{ id: 'user:ds-a', alone: true }, { id: 'user:ds-b', alone: true }];
+  const rig = {
+    deletableSamples: async () => ({ instruments: list, packs: [] }),
+    trashUserSamples: async (ids) => {
+      calls.push(ids);
+      list = list.filter((x) => x.id !== 'user:ds-a');
+      return { ok: false, trashed: [{ id: 'user:ds-a' }], refused: [{ id: 'x' }, { id: 'y' }], errors: [] };
+    },
+  };
+  const controller = { rescanUserSamples: async () => ({ count: 1, reloaded: true }) };
+  const out = JSON.parse(await probe('samplesDeleteProbe', { timeoutMs: 2000 })({ rig, __rig: { controller },
+    setTimeout }));
+  assert.deepEqual(calls, [['user:ds-a', '../N2 Keys \u00dc', '/etc']]);
+  assert.deepEqual(out.before, ['user:ds-a:true', 'user:ds-b:true']);
+  assert.deepEqual(out.after, ['user:ds-b:true']);
+  assert.equal(out.reloaded, true);
+  assert.equal(out.result.trashed[0].id, 'user:ds-a');
+  const none = JSON.parse(await probe('samplesDeleteProbe', { timeoutMs: 10 })({ __rig: {} }));
+  assert.match(none.error, /no rig\.deletableSamples/);
 });

@@ -18,6 +18,7 @@ import { mountKeyboards } from './settings-keyboards.js';
 import { clickSettingsOf } from '../shared/click-math.js';
 import { pairLabel } from './edit/output-pick.js'; // OUT (D42)
 import { mountGarageBandImport } from './settings-import.js';
+import { mountDeleteSamples } from './settings-delete-samples.js'; // DELSOUNDS
 import { POLYPHONY_CHOICES, BUFFER_FRAMES_CHOICES, VOICE_LIMIT_CHOICES, sound2Of, programChangeOf } from '../store.js';
 import { searchBank } from '../shared/patch-packs.js';
 import { userLibraries, USER_LIBRARY } from './components/instrument-catalog.js'; // MENU900
@@ -1631,6 +1632,11 @@ export function mountSettings(el, ctx) {
     ? mountGarageBandImport({ rig, h, btn, rescan: () => rescanSamples(), host: dialog })
     : null;
   if (gbImport) cleanups.push(() => gbImport.destroy());
+  // DELSOUNDS (Mac app only, R9): "Delete sounds…" moves sounds the user added to the Trash, then Rescans
+  const delSounds = rig && typeof rig.deletableSamples === 'function' && typeof rig.trashUserSamples === 'function'
+    ? mountDeleteSamples({ rig, h, btn, store, toast, rescan: () => rescanSamples(), host: dialog })
+    : null;
+  if (delSounds) cleanups.push(() => delSounds.destroy());
   async function renderAbout() {
     const rows = [];
     let info = null;
@@ -1702,6 +1708,7 @@ export function mountSettings(el, ctx) {
       bankBox,
       gbImport ? h('div.st-inline.st-gb-entry', {}, gbImport.button) : null,
       gbImport ? gbImport.line : null,
+      delSounds ? h('div.st-inline.st-del-entry', {}, delSounds.button) : null,
       h('details.st-howto', {},
         h('summary', { text: gbImport ? 'More about GarageBand instruments' : 'Bringing GarageBand instruments over' }),
         samplesPath,

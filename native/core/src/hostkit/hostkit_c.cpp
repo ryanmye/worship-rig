@@ -7,6 +7,7 @@
 #include "js_json.h"
 #include "pads.h"
 #include "patches.h"
+#include "sample_delete.h"
 #include "samples.h"
 #include "rig/rig_hostkit.h"
 
@@ -47,6 +48,23 @@ char *dup(const std::string &s) {
   char *p = static_cast<char *>(std::malloc(s.size() + 1));
   if (p) std::memcpy(p, s.c_str(), s.size() + 1);
   return p;
+}
+
+struct CTrash {
+  rig_hostkit_trash_fn fn;
+  void *user;
+};
+bool callTrash(const std::string &path, std::string *err, void *user) {
+  const CTrash *t = static_cast<const CTrash *>(user);
+  char buf[512] = {0};
+  const int r = t->fn(path.c_str(), buf, sizeof buf, t->user);
+  buf[sizeof buf - 1] = 0;
+  if (r != 0 && err) *err = buf[0] ? buf : "failed";
+  return r == 0;
+}
+bool noTrash(const std::string &, std::string *err, void *) {
+  if (err) *err = "no trash";
+  return false;
 }
 
 }  // namespace
@@ -132,6 +150,25 @@ char *rig_hostkit_user_patches_checked_json(const char *roots_json) {
     for (std::string &id : userSampleRefs(scanUserSamples(r))) o.userIds.insert(std::move(id));
     const std::string scan = scanUserPatchesJson(r, o);
     return dup(R"({"app":"worship-rig","kind":"user-patches","enabled":true,)" + scan.substr(1));
+  } catch (...) {
+    return nullptr;
+  }
+}
+
+char *rig_hostkit_deletable_samples(const char *roots_json, const char *protect_json) {
+  try {
+    return dup(deletableSamplesJson(roots(roots_json), stringList(protect_json, nullptr)));
+  } catch (...) {
+    return nullptr;
+  }
+}
+
+char *rig_hostkit_trash_samples(const char *roots_json, const char *ids_json, const char *protect_json,
+                                rig_hostkit_trash_fn trash, void *user) {
+  try {
+    CTrash t{trash, user};
+    return dup(trashUserSamplesJson(roots(roots_json), stringList(ids_json, nullptr), stringList(protect_json, nullptr),
+                                    trash ? callTrash : noTrash, &t));
   } catch (...) {
     return nullptr;
   }

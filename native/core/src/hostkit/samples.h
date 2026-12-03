@@ -12,6 +12,7 @@
 //   - a FIFO or device named manifest.json reads as empty (server.js would block on it), as for N1's pack files.
 #pragma once
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -60,6 +61,11 @@ std::vector<std::string> userSampleRefs(const SampleScan &s);
 /** `json` with every lone-surrogate escape (\ud800-\udfff) replaced by �: yyjson (the core's reader) rejects
  *  them, and one would make the core drop the whole My Samples manifest. */
 std::string coreSafeJson(const std::string &json);
+
+/** server.js safeRel (the scan's own check): a manifest-relative path (layer `dir`, a `files` value) that stays
+ *  inside its pack, normalised ('.' and empty segments dropped), or nullopt (absolute, a URL, '..', '\\', NUL, a lone
+ *  surrogate). Lane DELSOUNDS reads an instrument's folder with it. */
+std::optional<std::string> safeRelPath(const JVal *rel);
 
 /** Write `data` to `path` through `<path>.tmp-<pid>-<n>` and rename (the parent folder is created). false + `err`. */
 bool writeFileAtomic(const std::string &path, const std::string &data, std::string *err);

@@ -12,7 +12,8 @@
 // changes; a remote op's own changes go out at once, before its ack, so the remote never drops its optimistic value
 // before the Mac's arrives (§4.3 rebase).
 import {
-  setPathError, setValueOf, HELPERS, MAC_ONLY_HELPERS, ACTIONS, checkArgs, busCommandOf, tierError, GETS,
+  setPathError, setValueOf, HELPERS, MAC_ONLY_HELPERS, MAC_ONLY_SHELL, ACTIONS, checkArgs, busCommandOf, tierError,
+  GETS,
   shapeReturn, TIERS, tierRank,
 } from './shared/remote-ops.js';
 import { encodeMeters, cleanSub } from './shared/meter-feed.js';
@@ -968,7 +969,7 @@ export function createRemoteHost(o) {
   }
   function runHelper(msg) {
     const name = msg.op;
-    if (MAC_ONLY_HELPERS.includes(name)) return { ok: false, error: 'mac-only' };
+    if (MAC_ONLY_HELPERS.includes(name) || MAC_ONLY_SHELL.includes(name)) return { ok: false, error: 'mac-only' };
     if (!hasOwn(HELPERS, name)) return { ok: false, error: 'invalid' };
     const row = HELPERS[name];
     const a = checkArgs(row, msg.args);
@@ -995,6 +996,7 @@ export function createRemoteHost(o) {
    */
   function prepareAction(msg, tier, repeat = false) {
     const name = msg.fn;
+    if (MAC_ONLY_SHELL.includes(name)) return { ok: false, error: 'mac-only' }; // DELSOUNDS (R9)
     if (typeof name !== 'string' || !hasOwn(ACTIONS, name)) return { ok: false, error: 'invalid' };
     const a = checkArgs(ACTIONS[name], msg.args);
     if (!a.ok) return { ok: false, error: 'invalid' };

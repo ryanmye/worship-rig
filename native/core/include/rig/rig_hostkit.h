@@ -74,6 +74,35 @@ RIG_HOSTKIT_API char *rig_hostkit_user_samples_info_json(const char *roots_json,
  *  refs of a fresh My Samples scan of the same roots, so a pack song naming a missing sample gets its warning. */
 RIG_HOSTKIT_API char *rig_hostkit_user_patches_checked_json(const char *roots_json);
 
+/* ---- Delete My Samples sounds (lane DELSOUNDS; Mac only) ----------------------------------------------------- */
+
+/**
+ * Move `path` (a folder or a manifest.json) to the Trash. Return 0 on success; else non-zero, with a NUL-terminated
+ * reason in `err` (at most `err_cap` bytes, may be left empty). The Mac shell's calls NSFileManager trashItemAtURL;
+ * tests pass one that moves into a temp folder. Called on the thread that called rig_hostkit_trash_samples.
+ */
+typedef int (*rig_hostkit_trash_fn)(const char *path, char *err, size_t err_cap, void *user);
+
+/**
+ * The My Samples sounds and what deleting each would remove (Settings › Sounds & Samples › Delete sounds):
+ * `{"instruments":[{"id":"user:<id>","name","pack","alone":bool,"blocked":null|"<why>"}],
+ *   "packs":[{"slug","count","entries","whole":bool,"blocked":null|"<why>"}]}` (src/hostkit/sample_delete.h).
+ * `protect_json`: a JSON array of folders nothing may be trashed in or around (the app bundle, the pad folder), or
+ * NULL. Never NULL except on allocation failure.
+ */
+RIG_HOSTKIT_API char *rig_hostkit_deletable_samples(const char *roots_json, const char *protect_json);
+
+/**
+ * Trash the My Samples sounds `ids_json` (a JSON array of "user:<id>" or "<id>"; never paths: each id is looked up in
+ * a fresh scan of the roots) through `trash`: the whole pack folder when the ids cover its manifest, else each sound's
+ * own folder, then the pack's manifest.json is rewritten without them (the old one to the Trash, the new one renamed
+ * over it). Every path passes the checks of sample_delete.h (inside a root by its real path, no link, nothing
+ * protected). Returns `{"ok":bool,"trashed":[{"id","pack","what":"pack"|"folder","path"}],"refused":[{"id","why"}],
+ * "errors":[...]}`. `trash` NULL: everything is refused. Never NULL except on allocation failure.
+ */
+RIG_HOSTKIT_API char *rig_hostkit_trash_samples(const char *roots_json, const char *ids_json, const char *protect_json,
+                                                rig_hostkit_trash_fn trash, void *user);
+
 /* ---- My Pads (lane N4) ---------------------------------------------------------------------------------------- */
 
 /**

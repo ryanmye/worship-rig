@@ -71,7 +71,7 @@ test('Swift RigSamples: declares every method; README.txt is 1.x\'s text adapted
   const m = swift.match(/let methods(?:: \[String\])? = \[([^\]]*)\]/);
   assert.ok(m, 'RigSamples declares its methods');
   const declared = [...m[1].matchAll(/"([A-Za-z]+)"/g)].map((x) => x[1]).sort();
-  assert.deepEqual(declared, [...MEMBERS, 'revealFile'].sort());
+  assert.deepEqual(declared, [...MEMBERS, 'revealFile', 'deletableSamples', 'trashUserSamples'].sort());
   // the README the folder gets the first time it is opened (main.js USER_SAMPLES_README, minus the 1.x-only lines)
   assert.match(swift, /Worship Rig — My Samples/);
   assert.match(swift, /<pack>\/manifest\.json/);
@@ -112,4 +112,46 @@ test('Swift RigSamples.openDoc: the name is checked byte by byte (ICU `$` allows
   const swift = fs.readFileSync(SWIFT, 'utf8');
   assert.doesNotMatch(swift, /range\(of: "\^\[a-z0-9-\]/, 'no NSRegularExpression for the doc name');
   assert.match(swift, /\(1\.\.\.64\)\.contains\(name\.utf8\.count\)/);
+});
+
+// Lane DELSOUNDS: Settings › Sounds & Samples › Delete sounds. Mac only; ids only (strings), never paths in a shape the
+// shell would read as one; the answer is hostkit's JSON text, parsed here.
+test('samples: deletableSamples / trashUserSamples: Mac only, ids only, the answer parsed', async () => {
+  const ipad = loadShell({ config: { platform: 'ipados' } }).win.rig;
+  assert.equal(ipad.deletableSamples, undefined, 'Mac only (R9)');
+  assert.equal(ipad.trashUserSamples, undefined, 'Mac only (R9)');
+  const list = { instruments: [{ id: 'user:sk-a', name: 'A \u00dc', pack: 'sunday-keys-pad', alone: true,
+    blocked: null }], packs: [] };
+  const handler = fakeHandler({
+    deletableSamples: () => ({ json: JSON.stringify(list) }),
+    trashUserSamples: (b) => ({ json: JSON.stringify({ ok: true, trashed: b.ids.map((id) => ({ id })), refused: [],
+      errors: [] }) }),
+  });
+  const r = loadShell({ handler, config: { platform: 'macos' } }).win.rig;
+  assert.deepEqual(plain(await r.deletableSamples()), list);
+  const got = plain(await r.trashUserSamples(['user:sk-a', 7, null, '', { path: '/' }, 'user:sk-b']));
+  assert.deepEqual(got.trashed, [{ id: 'user:sk-a' }, { id: 'user:sk-b' }]);
+  assert.deepEqual(plain(await r.trashUserSamples('user:sk-a')).trashed, [], 'not an array: nothing asked');
+  assert.deepEqual(handler.calls, [
+    { m: 'deletableSamples' },
+    { ids: ['user:sk-a', 'user:sk-b'], m: 'trashUserSamples' },
+    { ids: [], m: 'trashUserSamples' },
+  ]);
+  const bad = loadShell({
+    handlers: { deletableSamples: () => ({ json: '{' }), trashUserSamples: () => ({ error: 'x' }) },
+    config: { platform: 'macos' } }).win.rig;
+  assert.deepEqual(plain(await bad.deletableSamples()), { error: 'bad answer' });
+  assert.deepEqual(plain(await bad.trashUserSamples(['user:a'])), { error: 'x' });
+});
+
+test('Swift RigSamples: the delete goes through trashItem (or the self-test\'s temp Trash), never a removal', () => {
+  const swift = fs.readFileSync(SWIFT, 'utf8');
+  const at = swift.indexOf('static let trashC');
+  const body = swift.slice(at, swift.indexOf('#endif', at));
+  assert.match(body, /FileManager\.default\.trashItem\(at: url/);
+  assert.match(body, /RigPaths\.overrideRoot/);
+  assert.doesNotMatch(body, /removeItem|unlink|rmdir/);
+  assert.match(swift, /rig_hostkit_trash_samples\(roots, /);
+  assert.match(swift, /bundleURL\.path, RigPaths\.appDir\.path/, 'the app is protected');
+  assert.match(swift, /host\?\.pads\.root/, 'the pad folder is protected');
 });

@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
 import { runImporterTests } from './importer.mjs';
+import { runDeleteSoundsTests, FAKE_DELETABLE } from './delete-sounds.mjs';
 
 /** L11-9: the press-to-test result when the press arrives */
 const WORKS = 'Worship Rig gets it. If another app also reacts, pick another.';
@@ -83,6 +84,10 @@ function installFakeRig() {
     // the next import's answer; gbPush(snapshot) = a progress event from main
     gbScan: null,
     gbImportReply: null,
+    // DELSOUNDS: the native shell's deletableSamples / trashUserSamples (RigSamples + rig_hostkit stand-in). `del` =
+    // the list; delRefuse = ids the next delete refuses (with the reason)
+    del: null,
+    delRefuse: {},
     gbStatus: { state: 'idle', items: [] },
     gbPush(snap) {
       F.gbStatus = snap;
@@ -176,6 +181,26 @@ function installFakeRig() {
       return { ok: true };
     },
     garageBandStatus: async () => JSON.parse(JSON.stringify(F.gbStatus)),
+    deletableSamples: async () => {
+      F.calls.push(['deletableSamples']);
+      return JSON.parse(JSON.stringify(F.del || { instruments: [], packs: [] }));
+    },
+    trashUserSamples: async (ids) => {
+      F.calls.push(['trashUserSamples', ids]);
+      await new Promise((r) => setTimeout(r, 100)); // the "Moving to the Trash…" state is visible for a moment
+      const refused = ids.filter((id) => F.delRefuse[id]).map((id) => ({ id, why: F.delRefuse[id] }));
+      const gone = ids.filter((id) => !F.delRefuse[id]);
+      const inst = F.del.instruments;
+      const trashed = gone.map((id) => ({ id, pack: inst.find((x) => x.id === id).pack, what: 'folder',
+        path: `/Users/ryan/Music/Worship Rig/Samples/${id}` }));
+      F.del.instruments = inst.filter((x) => !gone.includes(x.id));
+      for (const p of F.del.packs) {
+        p.count = F.del.instruments.filter((x) => x.pack === p.slug).length;
+        p.entries = p.count;
+      }
+      F.del.packs = F.del.packs.filter((p) => p.count);
+      return { ok: !refused.length, trashed, refused, errors: [] };
+    },
     onGarageBandProgress: sub(subs.gb),
   };
 }
@@ -254,6 +279,8 @@ export async function runMac({ browser, createServer, ROOT, SHOTS, results }) {
         // v11-importer: Mac app only; Chrome keeps the Terminal steps
         assert.equal(await chrome.locator('[data-testid="gb-open"]').count(), 0);
         assert.equal(await chrome.locator('[data-testid="gb-dialog"]').count(), 0);
+        // DELSOUNDS: no Delete sounds without the Mac app's trash path (Chrome / Electron hide it)
+        assert.equal(await chrome.locator('[data-testid="del-open"]').count(), 0);
         assert.match(await chrome.textContent('.st-samples .st-howto-steps'), /node tools\/import-garageband\.mjs --list/);
       } finally {
         await chrome.close();
@@ -580,6 +607,11 @@ export async function runMac({ browser, createServer, ROOT, SHOTS, results }) {
       await closeSettings();
     });
     await runImporterTests({ page, T, ev, until, openSettings: () => openSettings(page, 'samples'), calls, SHOTS });
+    await ev((d) => {
+      window.__fake.del = d;
+    }, FAKE_DELETABLE);
+    await runDeleteSoundsTests({ page, T, ev, until, openSettings: () => openSettings(page, 'samples'), calls, SHOTS,
+      closeSettings });
   } finally {
     await T('zero console.error', async () => {
       assert.deepEqual(errors, []);

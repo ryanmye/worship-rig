@@ -13,6 +13,12 @@
 //                     engine.reloadManifests() (`get instruments {reload}`), which lists the new `user:` samplers.
 //   userSamplesDir, openUserSamplesFolder (README.txt the first time, as 1.x), openFolder, revealFile (Mac, S6),
 //   openDoc: 1.x's members (main.js) for Settings, the recording toast and the GarageBand guide link.
+//   deletableSamples, trashUserSamples (lane DELSOUNDS, Mac only): Settings › Sounds & Samples › Delete sounds. The
+//                     page sends ids only; rig_hostkit (sample_delete.h) scans the roots again, checks every path
+//                     (inside a root by its real path, no link, not the app or the pad folder) and moves each folder or
+//                     old manifest.json through `trashC`: NSFileManager trashItemAtURL, never a removal. The self-test
+//                     (RigPaths.overrideRoot) gets <temp>/Trash instead, so it never touches the real Trash. On
+//                     `queue`, so a delete and a scan never overlap. The page then rescans (Settings' Rescan path).
 // Everything is called and answered on the main thread; only the scan (file I/O) runs on `queue`, one at a time.
 import Foundation
 #if os(macOS)
@@ -23,7 +29,7 @@ import UIKit
 
 final class RigSamples: RigShellFeature {
     let methods: [String] = ["userSamplesDir", "rescanUserSamples", "openUserSamplesFolder", "openFolder", "revealFile",
-                             "openDoc"]
+                             "openDoc", "deletableSamples", "trashUserSamples"]
     weak var host: RigHost?
     /// How long the first page load waits for the launch scan (a slow disk must not hold the window blank).
     static let launchWait: TimeInterval = 3
@@ -153,10 +159,69 @@ final class RigSamples: RigShellFeature {
             reply(reveal(body["path"] as? String ?? ""), nil)
         case "openDoc":
             reply(openDoc(body["name"] as? String ?? ""), nil)
+        case "deletableSamples", "trashUserSamples":
+            #if os(macOS)
+            let ids = (body["ids"] as? [Any] ?? []).compactMap { $0 as? String }
+            let protect = protectedJSON()
+            queue.async {
+                let roots = RigPaths.userSampleRootsJSON
+                let raw: UnsafeMutablePointer<CChar>?
+                if m == "deletableSamples" {
+                    raw = rig_hostkit_deletable_samples(roots, protect)
+                } else {
+                    let data = (try? JSONSerialization.data(withJSONObject: ids)) ?? Data("[]".utf8)
+                    raw = rig_hostkit_trash_samples(roots, String(decoding: data, as: UTF8.self), protect,
+                                                    RigSamples.trashC, nil)
+                }
+                let text = raw.map { String(cString: $0) }
+                rig_hostkit_free(raw)
+                if m == "trashUserSamples", let text { NSLog("My Samples: delete %@: %@", "\(ids)", text) }
+                DispatchQueue.main.async {
+                    // JSON text, parsed by 50-samples.js: names reach the page exactly as hostkit wrote them
+                    reply(text.map { ["json": $0] as [String: Any] } ?? ["error": "My Samples: out of memory"], nil)
+                }
+            }
+            #else
+            reply(["error": "not available"], nil) // 50-samples.js defines these on the Mac only
+            #endif
         default:
             reply(["error": "unknown method \(m)"], nil)
         }
     }
+
+    #if os(macOS)
+    /// Folders nothing may be trashed in or around: the app (its bundled samples) and the pad folder (My Pads).
+    private func protectedJSON() -> String {
+        var paths = [Bundle.main.bundleURL.path, RigPaths.appDir.path]
+        if let pads = host?.pads.root { paths.append(pads.path) }
+        guard let d = try? JSONSerialization.data(withJSONObject: paths) else { return "[]" }
+        return String(decoding: d, as: UTF8.self)
+    }
+
+    /// rig_hostkit's trash function: the Finder's Trash (Put Back works), or <temp>/Trash in the self-test. Never
+    /// removes anything. Runs on `queue`.
+    static let trashC: rig_hostkit_trash_fn = { path, err, cap, _ in
+        guard let path else { return 1 }
+        let url = URL(fileURLWithPath: String(cString: path))
+        do {
+            if let root = RigPaths.overrideRoot {
+                let bin = root.appendingPathComponent("Trash", isDirectory: true)
+                try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+                let to = bin.appendingPathComponent(UUID().uuidString + " " + url.lastPathComponent)
+                try FileManager.default.moveItem(at: url, to: to)
+            } else {
+                try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+            }
+            return 0
+        } catch {
+            if let err, cap > 0 {
+                let msg = Array(error.localizedDescription.utf8CString.prefix(cap - 1)) + [0]
+                msg.withUnsafeBufferPointer { b in err.update(from: b.baseAddress!, count: b.count) }
+            }
+            return 1
+        }
+    }
+    #endif
 
     /// 1.x openUserSamplesFolder: create the home folder, a README.txt only when the folder is new, then show it.
     private func openSamplesFolder(_ reply: @escaping (Any?, String?) -> Void) {

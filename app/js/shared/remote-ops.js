@@ -264,6 +264,13 @@ export const MAC_ONLY_HELPERS = Object.freeze(['setMidiLearn', 'setKeyboard', 'i
   'setOutputName']);
 
 /**
+ * DELSOUNDS (R9): the Mac app's window.rig members that list or delete the user's sound files (Settings › Sounds &
+ * Samples › Delete sounds). A remote never reaches window.rig (remote-host runs store helpers and controller actions
+ * only); as an `op` or an `act` these names are answered 'mac-only' at every tier anyway, so the refusal says why.
+ */
+export const MAC_ONLY_SHELL = Object.freeze(['deletableSamples', 'trashUserSamples']);
+
+/**
  * Controller actions a trusted remote may run (REMOTE-FULL §4.4), by name (`scenes.*` are the scenes object's).
  * Engine-timing options (`when`) and restart options are never forwarded: the shapes leave them out.
  * `revert` is the Mac's Perform Revert (§4.8), run through remote-host's baseline. `ret` (here and in HELPERS) is the

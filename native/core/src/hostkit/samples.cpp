@@ -485,6 +485,10 @@ std::string coreSafeJson(const std::string &json) {
   return out;
 }
 
+std::optional<std::string> safeRelPath(const JVal *rel) {
+  return safeRel(rel);
+}
+
 bool writeFileAtomic(const std::string &path, const std::string &data, std::string *err) {
   auto fail = [&](const std::string &what) {
     if (err) *err = what + ": " + std::strerror(errno);
