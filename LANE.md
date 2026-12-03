@@ -1,9 +1,9 @@
 # Lane PL3: the importer kind (Mac app)
 
-Branch `lane-pl3`, from v2-native cfe54bb4 (PL2 merge). Spec: PL1's `spec/api.md` §6, §8.1, §9.3, §11, §12 and
-`permissions.md` (`read`, `write`, `convert`, `quotaGB`), PLUGINS-PROPOSAL §3.3–3.6 and §4.5. Everything here is behind
-the developer switch: `RigHost.attachPlugins` makes a `RigPluginImports` only when `RigPlugins` exists, so with the
-switch off none of it exists, registers or loads.
+Branch `lane-pl3`, now on v2-native f9ebf975 (PL4 merged). Spec: PL1's `spec/api.md` §6, §8.1, §9.3, §11, §12
+and `permissions.md` (`read`, `write`, `convert`, `quotaGB`), PLUGINS-PROPOSAL §3.3–3.6 and §4.5. Everything here is
+behind the developer switch: `RigHost.attachPlugins` makes a `RigPluginImports` only when `RigPlugins` exists, so
+with the switch off none of it exists, registers or loads.
 
 The mid-way security review is `native/docs/reviews/pl3-security-midway.md` (verdict CONTINUE AFTER FIXES). The
 pre-merge skeptic review is `native/docs/reviews/pl3-skeptic.md` (verdict MERGE AFTER FIXES, S1–S3). Every S- and
@@ -193,11 +193,12 @@ a call or an answer, not progress. Runs with a conversion running are skipped. T
 | File | What |
 |---|---|
 | `native/apple/Sources/Shared/RigPluginImports.swift` | the kind: runs, grants, fs.*, out.*, commit, convert, streams, drivers |
-| `native/apple/Sources/Shared/RigPluginImportFS.swift` | pure file I/O: grant roots, link-free opens, list, write, removeTree, walk, stage/finish/abandon, spawnLimited, RigAudioProbe |
+| `native/apple/Sources/Shared/RigPluginImportFS.swift` | pure file I/O: grant roots, link-free opens, list, write, removeTree, walk, stage/finish/abandon, spawnLimited, RigChildLedger, RigImportLedger, RigInstrumentIds, RigGrantOpen, RigAudioProbe |
 | `native/apple/Sources/Shared/RigPluginImportPolicy.swift` | pure policy: limits, handles, cursors, pages, Range, stream gate, scan tracker, staging rules, budget, grant rules, commit rules, sniff |
 | `native/apple/Sources/Shared/RigSelfTestImports.swift` | the self-test rows below |
-| `native/apple/tests/plugins/import.swift` | unit tests and the scope-vector table (176 vectors) |
-| small additive hooks | `RigPlugins` (`runEvent`, `stopFile`), `RigPluginRunner` (/~f/ seam, `streamLimited`, stop forwarding, `chunkBytes = 0` for non-importers), `RigPluginPolicy` (big out.write messages, `validProgress`), `RigPluginStore` (grants), `RigHost` (attach), `RigSelfTestPlugins` (runs the rows), `channel.js` (bigChars bucket), `tools/plugins/swift-unit.sh` |
+| `native/apple/tests/plugins/import.swift` | unit tests and the scope-vector table (190 vectors) |
+| `test/unit/plugins/import-api.test.mjs` | `rig.plugins`' importer members post this lane's rigShell methods |
+| small additive hooks | `RigPlugins` (`runEvent`, `stopFile`), `RigPluginRunner` (/~f/ seam, `streamLimited`, stop forwarding, `chunkBytes = 0` for non-importers), `RigPluginPolicy` (big out.write messages, `validProgress`), `RigPluginStore` (grants), `RigHost` (attach), `RigSelfTestPlugins` (runs the rows, with PL4's `allow()`), `app/js/plugin-host/rig-plugins.js` (PL4's page API: 7 importer members), `channel.js` (bigChars bucket), `tools/plugins/swift-unit.sh` |
 
 ## Self-test rows (`RigSelfTestImports`, after PL2's rows)
 
@@ -210,8 +211,10 @@ all plugin rows take 27.4 s. The whole self-test takes 64.9 s.
 | plugins-import | A bookmark grant gives welcome one opaque handle. fs.list lists the WAVs, the sub-folder and the inside link, but not the hidden file, the .txt or the outside link. Scan, then import: a samples pack from Range fetches (two pieces, append) plus an afconvert AAC, and a pads item from two conversions. Both are installed 0644 with com.apple.quarantine, `raw/` is gone, and My Samples reads both instruments. 31 scope probes are refused with their codes, including (review N12) `/~f/` from another plugin's origin and from `rig://app`, a path where the handle goes, an iframe (blocked by CSP) and a top-frame navigation (refused by the delegate), with that handle never served. |
 | plugins-import-bad | Refused: a .sh in the item, a manifest naming `../`, text named .wav, an installed slug, and an installed instrument id. Each leaves no trace in Samples and no commit folder, the installed pack is unchanged, and each is quarantined with reason.json. |
 | plugins-import-scan | 21 pages of 100: too-large. 41 pages: too-large. A repeated key: invalid. `next` with no items: invalid. |
-| plugins-import-convert (S2) | A 10-minute source (mono 8 kHz, 4.8 MB) is converted to AAC and its item is aborted 150 ms in: the conversion answers `cancelled` in 1 ms. Its WAV conversion (57 MB, past the plugin's 0.05 GB quota) is refused `too-large` before any child runs, and the run aborts. |
+| plugins-import-convert (S2; skeptic S3) | A 10-minute source (mono 8 kHz, 4.8 MB) is converted to AAC. While it runs, `out.write` and `out.mkdir` on its dst answer `busy`. Its item is aborted 150 ms in: the conversion answers `cancelled` at once. Its WAV conversion (57 MB, past the plugin's 0.05 GB quota) is refused `too-large` before any child runs, and the run aborts. |
 | plugins-import-idle (S3, N2) | A plugin that only sends progress every 150 ms is stopped as idle (idleDrop 0.6 s for the row). A `/~f/` fetch it makes after `stop` gets 404. |
+| plugins-import-lifecycle (skeptic N3, N4, N5, N8) | A commit the plugin doesn't wait for lands 0.4 s after its `importer.import` was answered (`commitDelay`, self-test only): it is installed, My Samples is rescanned for it, its bytes stay in the run's quota. An `importer.import` that never answers is cancelled 0.2 s in: Rig answers it `cancelled` after the 0.4 s grace and stops the plugin. A scan that timed out (1 s) answers at 1.3 s, while a second scan runs: the second still ends with its own item. Re-picking the grant stops the run as `revoked`. |
+| plugins-import-floor (skeptic S2) | The free space is faked (`freeProbe`) 30 MB over the floor. Two WAV conversions at once, about 20 MB reserved each: the second is refused `too-large` ("would be left"). In a new run, the free space falls to 15 MB over the floor once a first conversion is done: the next one is refused. |
 | plugins-import-writes (N5) | 1 MiB out.write chunks at the channel's byte rate for 2.4 s: 13 MiB at 5.2 MiB/s, with the main thread's CPU time 2.1% of the span (`thread_info` on main; WebKit's own work on main included). |
 | plugins-import-streams | A 16 MiB clip of a 17 MiB file (206, honest Content-Range); no Range: 413. 8 fetches aborted 5 ms in reach the gate. 150 at once: peak 4 running per plugin, 100 answered 503, the plugin suspended. Nothing is read on the main thread, every stream finishes, and the largest main-thread gap is 13 ms. |
 | (after) | The plugin stopped and its staging folder is gone. |
@@ -277,17 +280,61 @@ own line; N2 alone).
 Unit only: `RigGrantRules` vectors (types widened, label changed, pick changed, reordered, removed, a grant recording
 only its pick). The app's `validGrants` (drop from the store) has no end-to-end row.
 
+### The skeptic review's fixes, each reverted (`native/docs/reviews/pl3-skeptic.md`)
+
+Unit (`pl3-revert2.py`: each revert applied alone, `swift-unit.sh` run, the file restored byte for byte):
+
+| Fix | Reverted to | What failed |
+|---|---|---|
+| S1 signal mask | no `POSIX_SPAWN_SETSIGMASK \| SETSIGDEF` | "a child writing past its RLIMIT_FSIZE: status 256, wrote 10240" (exit 1, EFBIG: the test now spawns from a GCD queue) and "a child spinning past its CPU limit, spawned from a GCD queue: status 9 after 6.1 s" (the test's own kill) |
+| S2 open promises | `free - grow < floor` | "a second 4.5 GiB reservation against the same 30 GiB free (floor 25): reserved"; "a write past the floor once a queued write's bytes count: allowed" |
+| S3 own map | reservations kept in `staged` | "a second 1.9 GB conversion after an out.write to the first's path (quota 2 GB): reserved" |
+| S3 settle | no quota check | "a finished conversion settling past the quota: settled" |
+| N1 | appends on a concurrent queue | "20 concurrent ledger appends: 0 of 20 recorded" |
+| N2 | grants in stored order | "a re-picked index 0 stored after index 1: order [1, 0]" |
+| N6 | each pick opened on the calling thread | "opening grants with one on a hung volume: 2.01 s" |
+| N7 record | not recorded at spawn | "a conversion child recorded before spawn returns: not in the file: []" |
+| N7 tools | `/bin/bash` accepted | "a leftover record naming a running bash: killed 1" |
+| N10 chunk | chunk + 1 `invalid` | "out.write of chunk + 1 bytes answers too-large: invalid" |
+| N10 vanished | `failed` | "fs.list of a folder that vanished: failed" |
+| N10 ids | `claim` without its lock | "the same instrument id from two importers at once: installed 2 times" |
+| (N8) committing | `committing` doesn't count the bytes | "a write while another area's commit is in flight (quota 2 GB, 1.5 GB committing): allowed" |
+
+All 13 are killed (`swift-unit.sh` exit 1 each), and the tree is restored byte for byte after each.
+
+App (`pl3-appmut3.py`: a mutated copy of the tree built by `check.sh --src`; the worktree is never changed):
+
+| Build | Fix reverted | What failed (self-test line) |
+|---|---|---|
+| A | S3: out.write / out.mkdir busy guards | plugins-import-convert: "out.write / out.mkdir on a converting dst: ok / invalid (want busy)" |
+| A | S2: open promises not subtracted | plugins-import-floor: two conversions over the floor: `{c: ok, d: ok}` |
+| A | S2: free not read again before a reservation | plugins-import-floor: after the free space fell: `{a: ok, b: ok}` |
+| A | N5: a re-pick leaves the run going | plugins-import-lifecycle: "N5: a re-pick left the run going (running)" |
+| A | N8: a late commit not rescanned for | plugins-import-lifecycle: "N8: 0 late commits, 0 rescans" |
+| B | N3: no scan generation, and the deadline keeps the wait | plugins-import-lifecycle: "N3: the second scan: no answer" |
+| B | (N8) committing bytes not held | plugins-import-lifecycle: "N8: the run counts 0 bytes" |
+| C | N4: cancel not enforced | plugins-import-lifecycle: "N4: no answer after 3022 ms; N4: the plugin stopped as nil" (and, as a consequence, N3's first scan answered `busy`: the stuck import was still running; that is why N4 had a build of its own) |
+
+Each build failed only its own lines; every other row passed in it.
+
+### N9 (probe time on huge files): a note
+
+The AudioToolbox probe runs on the run's `io` queue, never on main, and the reviewer's fuzzing found no crash. Its
+time grows with a hostile file's packet count (5.1 s for 200 MB of minimal MP3 frames). Not capped: a cap would
+refuse long legitimate MP3s (a pad), and the cost falls on the plugin's own run. Extrapolated by the reviewer, not run:
+a 2 GB staged file would hold that run's `io` for about 50 s.
+
 ## Gates
 
-On lane-pl3 e1d75a9b, rebased onto v2-native 81cc971c:
+On lane-pl3 cacbe37e (the skeptic fixes), rebased onto v2-native f9ebf975 (PL4 merged):
 
 | Gate | Result |
 |---|---|
-| `tools/mac/check.sh --rev lane-pl3 --stage apple-mac,selftest --jobs 3` | apple-mac PASS (1 warning: `RigApp.swift:423`, not this lane's file, on v2-native as it is), selftest PASS: 74 checks, every required one passed, 64.9 s |
-| `tools/plugins/swift-unit.sh` | exit 0: ok 999, 176 of 176 scope vectors refused |
-| `node --test test/unit/plugins/*.test.mjs` | 42 pass, 0 fail |
-| fixtures | `git status` clean apart from LANE.md (committed with this); the self-test writes only under its temporary root |
-| `SETTINGS_MODES=mac node test/phase2/settings/run.mjs` | not run: this lane touches neither settings nor main.js |
+| `tools/mac/check.sh --rev lane-pl3 --stage apple-mac,selftest --jobs 3` | apple-mac PASS (1 warning: `RigApp.swift:423`, not this lane's file, on v2-native as it is); selftest PASS: 77 checks, every required one passed, 70.2 s of the 90 s budget. The plugin rows took 32.7 s of their 75 s; the nine importer rows 7.6 s (import 0.44, scan 0.04, convert 0.16, idle 1.29, lifecycle 2.91, floor 0.16, writes 2.52, streams 0.06) |
+| `tools/plugins/swift-unit.sh` | exit 0: ok 1096, 190 of 190 scope vectors refused |
+| `node --test test/unit/plugins/*.test.mjs` | 53 pass, 0 fail (PL4's tests included, and `import-api.test.mjs`) |
+| `SETTINGS_MODES=mac node test/phase2/settings/run.mjs` | 38 of 38 passed (PL4's Settings › Plugins tests included); ports 8437/8438 checked free first; run with `node_modules` linked from the main checkout for the run, then unlinked |
+| fixtures | `git status` clean; the self-test writes only under its temporary root |
 
 ## Seams
 
@@ -302,6 +349,10 @@ On lane-pl3 e1d75a9b, rebased onto v2-native 81cc971c:
 - Grants are bound to `read[i]` by index and voided by any change there (pick, label, types, a reorder). PL4's upgrade
   sheet re-prompts on any positional change. After an upgrade `pluginGrantList` shows `picked: null` for a voided pick.
 - `.imports.json` per plugin: the ledger for "installed by".
+- After the PL4 merge: the page reaches these through `window.rig.plugins` (`grants`, `pickGrant`, `revokeGrant`,
+  `scan`, `importItems`, `cancelImport`, `importState`), next to PL4's own members. Settings › Plugins doesn't show an
+  importer's picks or a Run/Scan flow yet; PL4's `pl-run-<id>` button is where it would hang. An `imported` event can
+  now carry `late: true` (a commit that landed after its call was answered).
 
 ### PL5 / later
 
@@ -323,8 +374,15 @@ On lane-pl3 e1d75a9b, rebased onto v2-native 81cc971c:
 - convert's timeout and `convert.cancel` with a real child are not run end to end; item abort is.
 - The launch cleanup of conversion children is unit-tested (`killLeftoverChildren` with `sleep`), not after a real
   crash.
-- Grant roots are opened on the main thread in `grantsFor` (one open per grant). A grant on a hung network volume would
-  block it.
+- Grant roots are resolved and opened off the main thread now (skeptic N6), but `grantsFor` is synchronous (PL2's
+  seam: welcome is built as the session starts), so main still waits for them, at most 2 s in all. No network volume
+  was tried; `.withoutMounting` is reasoned from Apple's documentation, not seen.
+- The S1 fix is shown by the unit tests (spawned from a GCD queue, as the app does); no self-test row makes a real
+  afconvert pass its RLIMIT_FSIZE (its cap comes from the source's length, which afconvert keeps under).
+- N6, N7, N1, N2 and the N10 items are unit-tested at the function the app calls; their wiring in RigPluginImports is
+  read, not reverted in an app build.
+- The cancel enforcement's stop uses reason `user` (api.md's list has no better word); the 1 h `importTimeout` is not
+  run at its real length (the row uses the cancel path, which the timeout calls).
 - The self-test streams 64 KiB chunks, not the app's 1 MiB: at 1 MiB an aborted fetch is already fully handed over.
 - AudioToolbox parses plugin-written files in the app's process (commit and convert sources). A crash there would take
   the app down. A child process per file was the alternative; this was chosen for simplicity, and the files are only
@@ -336,6 +394,21 @@ On lane-pl3 e1d75a9b, rebased onto v2-native 81cc971c:
   benchmark covers the Swift side (1.8 ms per 1 MiB chunk, `-O`).
 
 ## Spec questions for PL1
+
+From the skeptic round:
+
+- **A stop reason for an importer that ignored `importer.cancel`** (skeptic N4). Rig answers the call `cancelled` after
+  10 s and stops the plugin with reason `user`. A new word (`unresponsive`) would be clearer; api.md §8 allows more
+  reasons, but PL2's unit test pins today's ten, so it was not added.
+- **An `importer.import` timeout** (skeptic N4): 1 h per call (500 keys) here; the spec has none.
+- **A commit that lands after its call was answered** (skeptic N8): installed, rescanned for, and reported in an
+  `imported` event with `late: true`. Should api.md say a plugin must await its commits before answering?
+- **`index` on welcome's handles** (skeptic N2): `grants.read` is in `read[i]` order, but an entry with no pick is
+  skipped, so handle position ≠ `read` index then. An `index` field would make that explicit.
+- **8-channel AAC** (skeptic N10): afconvert refuses it; `convert` answers `failed`.
+- **Busy** (skeptic S3): `out.write`, `out.mkdir` or `convert` on a path a conversion is writing answers `busy`.
+
+From earlier rounds:
 
 - **Path where a handle goes** (review N11a; ruling: follow §11 exactly): `scope`, as §11.1 says ("a handle or path
   outside what was granted or staged"). A non-string `h` stays `invalid`.
