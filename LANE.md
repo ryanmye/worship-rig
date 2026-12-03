@@ -1,0 +1,150 @@
+# Lane MENU900: the instrument pickers at ~900 My Samples packs
+
+Branch `lane-menu900` (from `origin/v2-native` d3064b82, rebased onto 4d629c5e after CONVFIX merged). Not pushed: the
+orchestrator merges after a skeptic review.
+
+## Goal
+
+Ryan (2026-12-02): "make sure our instruments menu is able to support that many sounds", then "make sure the
+instrument picker properly scales with more instruments". About 900 Sunday Keys instruments are being converted into
+My Samples (`~/Music/Worship Rig/Samples/sk-…/manifest.json`, one instrument per pack, names "<Name> (Sunday Keys)"),
+plus 11 drone timbres in My Pads. Find what breaks at ~900 (and 1500 for headroom) and fix it: grouping by library
+then category (folded), type-to-search with the keyboard, Recent, lazy long lists, open time and first keystroke
+measured, no memory growth, on the Mac, iPad and phone widths and the phone remote.
+
+## How it was measured
+
+- Synthetic packs only (a 0.25 s generated sine per note, hardlinked; manifests shaped like the converter's, 1–3
+  velocity layers of 17–22 notes): N = 3, 300, 900, 1500, with and without a `"Sunday Keys / <Category>"` group.
+  The real library was only read (2 packs when I looked: `sk-church-grand`, `sk-juno-saw-pad`).
+- Scan: `rig-hostkit samples` (the native app's scanner) and `server.js scanUserSamples` (Electron / Chrome).
+- App: `rig-devhost --user-samples <dir>` (the native core, null audio backend) + the real UI in headless Chromium
+  141, Playwright; core RSS by `ps`, `get stats` for decodedMB, JS heap by CDP after 2 GCs.
+- Phone / iPad remote: the remote-full suite's fake Mac (`rig-remote-dev --v2`) with the real instrument list plus
+  900 user entries, the page at 390 × 844 and 820 × 1180.
+- Not measured in WKWebView (the Swift app was not built in this lane): see "Unverified".
+
+## Findings (before the fixes)
+
+| N packs | hostkit scan | server.js scan | listed (both) | core RSS after scan | decodedMB at start | `get instruments` |
+|---|---|---|---|---|---|---|
+| 3 | 0.00 s | 15 ms | 3 | 11 MB | 448.6 | 30 KB |
+| 300 | 0.01 s | 38 ms | 300 | 20 MB | 448.6 | 152 KB |
+| 900 | 0.03 s | 62 ms | **500** | 38 MB | 448.6 | 400 KB* |
+| 1500 | 0.05 s | 69 ms | **500** | 57 MB | 448.6 | 648 KB* |
+
+(* after the cap fix; 500 packs' worth before it.)
+
+1. **Silent 500-pack cap (most important).** `USER_PACKS_MAX = 500` (server.js) / `kUserPacksMax = 500` (hostkit)
+   stopped the scan at the 500th pack A–Z with no error: at 900 packs ~400 Sunday Keys instruments (those after
+   ~"sk-m…") would simply be missing, in the native app and in Electron / Chrome. (CONVFIX found and fixed the same
+   in parallel; see Changes.)
+2. **Nothing preloads all packs.** `decodedMB` after launch is 448.6 at every N (the current song's built-ins); My
+   Samples are decoded only when a song's slot uses one (the core's `cache preload` names songs, not packs). The core's
+   RSS grows ~31 KB per pack (manifest + registry). Start-up (navigation → the engine lists every instrument) was
+   365–470 ms at every N on the devhost; the scan itself is < 0.1 s at 1500.
+3. **The phone / iPad remote lost every instrument past ~85 My Samples.** The snapshot's `inst` went through
+   `jsonRet` with the 64 K-character ack cap (`RET_MAX_CHARS`); over it, `inst: []`. The remote's chooser then said
+   "Instruments appear once sound has started" and each slot read "<id> (not available)". Reproduced at 900.
+4. **H-v2 Edit menu (the default Edit):** one flat dropdown, all 943 rows in one "My Samples" group, no search. Open
+   (click → layout) 3.4 ms at 3, 9.4 ms at 300, 18.7 ms at 900, 30.5 ms at 1500 (first open); 4653 DOM nodes at 1500.
+   Fast enough on this Mac, not usable: ~900 rows to scroll on a 330 × 440 px menu.
+5. **UI v6 chooser (the new layout, and the phone / iPad remote's Edit):** had search and kinds, but My Samples was
+   one kind of 900 tiles (all drawn when chosen; a search for "sunday" drew 1500 tiles, 25.9 ms, 4544 nodes at 1500).
+   On a phone (390 px) its tiles area was a few pixels high and the footer wrapped one word per line (already true
+   with no My Samples).
+6. **Manifest `group` on user packs:** a pack's `group` became a top-level picker group ("Pads" from
+   `sk-juno-saw-pad` merged with the built-in Synth Pads in the v6 chooser's "Pads" kind). With 900 the built-in
+   groups would drown.
+7. Other caps checked: the merged manifest has no size cap (670 KB at 900, 1.1 MB at 1500; per-pack manifest cap
+   4 MiB is fine); snapshotMax 4 MB on the native server (inst ~400 KB at 900 leaves room); localStorage is not used
+   for the list; MIDI Program Change selects songs, not instruments (no 128 limit applies); Settings › My Samples only
+   shows a count; the Song bank lists songs, not instruments. JS heap does not grow from opening / closing either
+   picker (6.0 → 6.1 MB over 28 opens at 900).
+
+## Changes
+
+- **Pack cap: CONVFIX's design kept (2000, `packsCapError`).** This lane first raised the cap to 5000 with its own
+  error text and tests; CONVFIX merged the same fix first (2000, one error line, also in the patch-pack listing). On
+  the rebase the lane dropped its cap code, its ctest "1500 packs…" and `samples-many.test.mjs` (CONVFIX's ctest
+  "900 converted packs…", `test/unit/server/packs-cap.test.mjs` and the parity corpora cover the same), and kept
+  2000: at ~31 KB core RSS and ~0.44 KB of remote `inst` per pack, 2000 packs are ~70 MB and ~0.9 MB (under
+  `INST_MAX_CHARS` 2 M and the 4 MB `snapshotMax`), 5000 would be ~165 MB and ~2.2 MB (past `INST_MAX_CHARS`).
+- **Remote snapshot:** `inst` has its own cap `INST_MAX_CHARS` (2 M characters); past it, the entries that fit.
+- **`app/js/views/components/instrument-catalog.js` (new, pure):** where a user instrument sits (library from the
+  group's "Library / Category" or a shared "(Library)" name suffix, else My Samples; category from the group),
+  ordering, search index and ranking, Recent (localStorage).
+- **H-v2 Edit menu (`views/edit/panels/slot.js`, `slot.css`):** search row (sticky), built-ins as before, then each
+  library as a fold (folded unless ≤ 12 sounds or holding the current one), categories as folds, 100 rows then
+  "Show more", Recent when > 60 instruments; type-to-search, ↓ / Enter, → / ← on folds, Esc clears then closes.
+- **UI v6 chooser (`views/v6/edit/chooser.js`, `instrument.js` Esc, `styles-v6-edit.css`):** library fold rows in the
+  kinds column with their categories under them, Recent kind, tiles drawn 100 at a time (button + drawn when
+  scrolled near), search over library / category too, type-to-search, Enter chooses the best match, Esc clears the
+  search first; phone width: kinds in one sideways row, footer words above the buttons, tiles ellipsize.
+- **Full remote phone layout (`app/remote/full/remote.css`):** the chooser is a sheet between header and tab bar.
+- The Edit menu's search row goes in on the first open (an unopened Edit keeps its DOM: ui-v6-edit purity).
+  Test edits: the ui-v6 / ui-v6-edit purity request lists allow `instrument-catalog.js`; u5b's "pad" search accepts
+  "Strings" (Pads kind) after the sounds named "pad".
+- Measured after (devhost, median of 8 opens, sync click → layout):
+
+  | packs | Edit menu open | Edit nodes | Edit first key | v6 open | v6 "sunday" | heap over 28 opens |
+  |---|---|---|---|---|---|---|
+  | 3 | 1.8 → 2.7 ms | 162 → 168 | 1.5 ms | 2.2 ms | 0.8 ms | +0.2 MB |
+  | 300 | 7.2 → 5.5 ms | 1053 → 159 | 4.3 ms | 3.5 ms | 2.9 ms | +0.2 MB |
+  | 900 | 14.8 → 8.7 ms | 2853 → 159 | 3.9 ms | 5.6 ms | 18.7 → 3.3 ms (2744 → 346 nodes) | +0.2 MB |
+  | 1500 | 20.2 → 10.7 ms | 4653 → 159 | 4.9 ms | 7.8 ms | 25.9 → 3.2 ms (4544 → 346 nodes) | +0.2 MB |
+
+  First opens (to the next frame): 900 18.7 → 17.2 ms, 1500 30.5 → 20.2 ms. Phone remote chooser open ~10 ms at 900.
+  CONTRACT_CHANGES "## MENU900" has the rest.
+
+## For the converter (Sunday Keys)
+
+Set the manifest's **`group` to `"Sunday Keys / <Category>"`** on every instrument, with the category as a plural
+word: `Piano`, `Keys`, `Organ`, `Pads`, `Strings`, `Leads`, `Arps`, `Guitar`, `Bass` (any other word works and sorts
+A–Z after these; `Choir`, `Synth`, `Plucks`, `Bells`, `Mallets`, `Drones`, `FX` also have a place in the order).
+Keep `category` as today (the engine's own use: piano undamped range, maxSec defaults) and keep the
+"<Name> (Sunday Keys)" names: under the "Sunday Keys" heading the suffix is left off, elsewhere (slot titles,
+search results' "Use …") the full name stays. Without a `group`, an instrument still lands in "Sunday Keys" (the
+shared name suffix) but in its "Other" category. Note `verify-output.mjs` already allows `group`.
+
+## Gates
+
+All on this Mac mini (52 GB free), one at a time, ports 8437 / 8438 free before each UI suite, nothing left running.
+
+- **Unit** (`node --test` over test/unit): all pass but 2 environmental failures that fail the same on the base
+  (ffmpeg missing; exs core-parity expects ×2 CPUs, this Mac has ×8). Touched files rerun after the last change:
+  instrument-catalog, samples-many, samples-parity (with `RIG_HOSTKIT_CLI`, 0 skipped), remote-host: 67 + 8 pass.
+- **edit-v2**: 15/15 files PASS (incl. the new integration-menu900).
+- **ui-v6-edit**: 51/51.
+- **ui-v6**: 97/98; the failure (U7c song menu Delete-hold toast, dialogs.tests.mjs:572) fails the same on the base
+  d3064b82 (checked in a scratch worktree, removed).
+- **ui-v6-ipad**: 27/29; both failures (latency-hint ✕ 28 × 28, About's Privacy link 84 × 15 "small") fail the same
+  on the base.
+- **remote-full**: 49/49 (WebKit not installed: skipped, as always here).
+- **Core**: Apple clang Release build + ctest 124/124 (golden.* skipped: no native/golden/out); llvm@20 clang++
+  Release with `-Werror` and the MacOSX26.5 SDK sysroot: builds with 0 warnings; Apple clang ASan + UBSan
+  (RelWithDebInfo, `RIG_SANITIZE=address;undefined`) ctest 124/124.
+- **Fixtures**: `git status --porcelain native/golden native/core/tests/fixtures test/fixtures` empty.
+- Failing first: test_samples "1500 packs…" (500 ≠ 1500), samples-many (server.js at HEAD), remote-host "snapshot
+  inst: 900…" (0 entries), integration-menu900 (with HEAD's slot.js / chooser.js / instrument.js),
+  instrument-catalog (new module).
+- Not run: build-lint (Electron packaging), the Swift app / selftest, the soak.
+
+## Open points
+
+- Settings › My Samples still says "… in the instrument picker under “My Samples”." Sunday Keys sounds are under
+  "Sunday Keys" now. The text is asserted by samples-devhost.test.mjs; a one-line wording change for later.
+- `snapshotMax` (4 MB, native server) counts the library and `inst` together; at 1500 packs `inst` is ~650 KB. A very
+  large library plus thousands of packs could pass it (BACKLOG "Snapshot size, S-A" is the same question).
+- The legacy Perform has no picker (its Change goes to Edit); not touched.
+- `native/devhost/src/devhost.cpp` does not build on this Mac's SDK (`::getpid` without `<unistd.h>`, line 69). I
+  added the include locally to build rig-devhost for the measurements and did **not** commit it; another lane may
+  own it.
+
+## Unverified
+
+- The Swift app in WKWebView was not built or run here (no `check.sh --stage apple-mac,selftest`): the same JS and
+  the same rig_hostkit scanner ran in Chromium against the native core (rig-devhost). WebKit layout of the new rows,
+  the sticky search row and IntersectionObserver in WKWebView are expected to work (both are in Safari 26) but
+  were not seen.
+- iPad numbers are from Chromium at 820 × 1180 (touch emulation), not an iPad.

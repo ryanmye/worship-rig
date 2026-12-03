@@ -33,6 +33,12 @@ export const DEDUPE_PER_DEVICE = 128;
 export const EDITED_TOAST_MS = 30000;
 /** A return value bigger than this (JSON) is acked as null: acks stay small. */
 export const RET_MAX_CHARS = 65536;
+/**
+ * MENU900: the snapshot's instrument list (`inst`) has its own cap. It went through RET_MAX_CHARS, so a Mac with more
+ * than ~85 My Samples instruments sent the phones none. 2 M characters is ~4800 native `user:` entries (~430 each)
+ * and half of the native server's snapshotMax (4 MB); past it, the entries that fit.
+ */
+export const INST_MAX_CHARS = 2 * 1024 * 1024;
 /** round 2 S2-3: `get baseline` may carry a whole song (a 64 K-character chart, notes, the patch). */
 export const BASELINE_MAX_CHARS = 400000;
 /**
@@ -246,6 +252,34 @@ const PATH_RE = new RegExp(String.raw`(^|[\s("'=:\[])${PATH_START}[^"')\]\n;]*?(
  * path-like text cut out, as a last line. A helper's or action's return goes through shapeReturn instead (round 2
  * N2-2: fixed shapes, no free text). Applied after jsonRet, so it only meets JSON.
  */
+/**
+ * MENU900: the instrument list for a snapshot, as plain JSON: whole when it fits INST_MAX_CHARS, else the entries
+ * that fit, in the engine's order (built-ins first). A non-array or unserializable entry is left out.
+ * @param {*} list engine.listInstruments()
+ * @returns {object[]}
+ */
+function instList(list) {
+  if (!Array.isArray(list)) return [];
+  const whole = jsonRet(list, INST_MAX_CHARS);
+  if (whole) return whole;
+  const out = [];
+  let n = 2; // []
+  for (const e of list) {
+    const s = (() => {
+      try {
+        return JSON.stringify(e);
+      } catch {
+        return undefined;
+      }
+    })();
+    if (s === undefined) continue;
+    if (n + s.length + 1 > INST_MAX_CHARS) break;
+    n += s.length + 1;
+    out.push(JSON.parse(s));
+  }
+  return out;
+}
+
 function scrubPaths(v) {
   if (typeof v === 'string') return v.replace(PATH_RE, '$1…');
   if (Array.isArray(v)) return v.map(scrubPaths);
@@ -695,7 +729,7 @@ export function createRemoteHost(o) {
     store.flush?.();
     flushPatches();
     const list = engine && typeof engine.listInstruments === 'function' ? safe(() => engine.listInstruments(), []) : [];
-    const inst = jsonRet(list);
+    const inst = instList(list); // MENU900: its own cap (jsonRet's 64 K one emptied it past ~85 My Samples)
     const c = ctlState();
     lastCtl = c;
     // busv2-review B1: an instrument list entry has no path field today; scrubbed anyway (My Samples are Mac files)

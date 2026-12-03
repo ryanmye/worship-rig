@@ -43,6 +43,10 @@ import { keyboardCurve, calAt, validFixed } from '../../../shared/velocity-cal.j
 import { onThemeChange } from '../../components/eq-palette.js';
 import { say } from '../../components/voice.js'; // v11-polish: the strip foot's words per theme
 import { layerInput, layerFixed } from '../layer-input.js'; // KBD (D42): Played from; TOUCH2: Fixed value
+import {
+  libraryPlaces, userLibraries, searchIndex, searchInstruments, recentInstruments, noteRecentInstrument, SMALL_LIBRARY,
+  BIG_LIST, CHUNK,
+} from '../../components/instrument-catalog.js'; // MENU900
 
 /** "Flat" / "Shaped · 3 bands": eq-math says "Custom · …", a word Edit keeps off screen (polish-2B, ux-round2 #5). */
 const eqSummary = (eq) => mathSummary(eq).replace(/^Custom\b/, 'Shaped');
@@ -203,7 +207,17 @@ function mountSlot(el, ctx, opts) {
     type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false',
   }, chgLabel, icon('down', 14));
   const menuEl = h('div.ev2-slot-menu', { role: 'menu', hidden: true, tabindex: '-1' });
-  // the EQ sparkline (eq-ui integration step 4): hidden while flat; a click opens Advanced at the EQ
+  // MENU900: a search row above the list (only the list is rebuilt, so typing keeps the focus), My Samples by library
+  // then category (components/instrument-catalog.js), folds closed by default, long lists drawn CHUNK rows at a time
+  const searchEl = h('input.ev2-slot-msearch', {
+    type: 'search', placeholder: 'Search sounds', 'aria-label': 'Search sounds', autocomplete: 'off',
+    spellcheck: 'false', 'data-own-escape': '',
+  });
+  const menuList = h('div.ev2-slot-mlist');
+  const searchRow = h('div.ev2-slot-msearchrow', {}, searchEl); // put in on the first open: an unopened menu is empty
+  /** Search text, unfolded libraries / categories ('L' / 'L\u0001C'), and rows drawn per long list (key → n). */
+  const ms = { q: '', libs: new Set(), cats: new Set(), more: new Map() };
+  // the miniEq sparkline (eq-ui integration step 4): hidden while flat; a click opens Advanced at the EQ
   const miniEq = typeof C.eqMiniCurve === 'function'
     ? C.eqMiniCurve({ store: ctx.store, slotIndex: i, onOpen: () => openTone() }) : null;
   if (miniEq) miniEq.el.classList.add('ev2-slot-eqmini');
@@ -211,28 +225,105 @@ function mountSlot(el, ctx, opts) {
   let menuOpen = false;
   /** round4-edit-lib n2: true while the shell runs leave-song (hooks, then the blur of the focused song field) */
   let leavingSong = false;
-  const menuItems = () => [...menuEl.querySelectorAll('[role^="menuitem"]:not([disabled])')];
-  function buildMenu() {
-    const slot = curSlot();
-    const cur = slot ? refKey(slot.instrument) : '';
-    const list = ctx.instruments().filter((it) => {
+  const menuItems = () => [...menuList.querySelectorAll('[role^="menuitem"]:not([disabled])')];
+  const pickerList = () => {
+    const cur = refKey(curSlot()?.instrument);
+    return ctx.instruments().filter((it) => {
       const v = refKey(it.ref);
       return (!HIDDEN_IN_PICKER.has(v) && !it.hidden) || v === cur;
     });
+  };
+  /** Fold state for a fresh open: the current instrument's library and category open, small libraries open. */
+  function resetMenuState() {
+    const list = pickerList();
+    const cur = refKey(curSlot()?.instrument);
+    ms.q = '';
+    searchEl.value = '';
+    ms.libs.clear();
+    ms.cats.clear();
+    ms.more.clear();
+    for (const lib of userLibraries(list)) {
+      const small = lib.count <= SMALL_LIBRARY;
+      if (small) ms.libs.add(lib.name);
+      for (const c of lib.categories) {
+        const at = c.items.findIndex((it) => refKey(it.ref) === cur);
+        if (small && lib.categories.length > 1) ms.cats.add(`${lib.name}\u0001${c.name}`);
+        if (at < 0) continue;
+        ms.libs.add(lib.name);
+        ms.cats.add(`${lib.name}\u0001${c.name}`);
+        ms.more.set(`${lib.name}\u0001${c.name}`, Math.ceil((at + 1) / CHUNK) * CHUNK);
+      }
+    }
+  }
+  function buildMenu() {
+    const slot = curSlot();
+    const cur = slot ? refKey(slot.instrument) : '';
+    const list = pickerList();
+    const places = libraryPlaces(list);
     const nodes = [];
-    const item = (value, text, checked, title) => h('button.ev2-slot-mi', {
+    const item = (value, text, checked, title, sub) => h('button.ev2-slot-mi', {
       type: 'button', role: 'menuitemradio', 'aria-checked': String(checked), tabindex: '-1', title,
       dataset: { value },
-    }, h('i.ev2-slot-mi-check', { 'aria-hidden': 'true' }), h('span', { text }));
+    }, h('i.ev2-slot-mi-check', { 'aria-hidden': 'true' }), h('span', { text }),
+    sub ? h('small.ev2-slot-mi-where', { text: sub }) : null);
+    const itemOf = (it, short, sub) => item(refKey(it.ref), short || it.name, refKey(it.ref) === cur,
+      it.license ? `${it.name} — ${it.license}` : it.name, sub);
+    // a long list: the first rows, then "Show more" (a menu item, so the keyboard reaches it)
+    const chunked = (key, items, mk) => {
+      const n = Math.max(CHUNK, ms.more.get(key) || 0);
+      const out = items.slice(0, n).map(mk);
+      if (items.length > n) {
+        out.push(h('button.ev2-slot-mi.ev2-slot-mmore', { type: 'button', role: 'menuitem', tabindex: '-1',
+          dataset: { more: key } }, h('i.ev2-slot-mi-check', { 'aria-hidden': 'true' }),
+        h('span', { text: `Show ${Math.min(CHUNK, items.length - n)} more (${items.length - n} not shown)` })));
+      }
+      return out;
+    };
+    const fold = (key, text, count, open, level) => h(`button.ev2-slot-mi.ev2-slot-mfold.l${level}`, {
+      type: 'button', role: 'menuitem', tabindex: '-1', 'aria-expanded': String(open), dataset: { fold: key },
+    }, h('i.ev2-slot-mi-caret', { 'aria-hidden': 'true', text: open ? '▾' : '▸' }), h('span', { text }),
+    h('small.ev2-slot-mi-n', { text: String(count) }));
     if (cur && !list.some((it) => refKey(it.ref) === cur)) {
       nodes.push(h('div.ev2-slot-mg', { role: 'group', 'aria-label': 'This song' },
         item(cur, `${slot.instrument.id} (not available)`, true, 'This instrument is not available on this computer')));
     }
-    for (const g of groupOrder(list)) {
-      const items = list.filter((it) => groupOf(it) === g).map((it) => item(refKey(it.ref), it.name,
-        refKey(it.ref) === cur, it.license ? `${it.name} — ${it.license}` : it.name));
-      nodes.push(h('div.ev2-slot-mg', { role: 'group', 'aria-label': g },
-        h('div.ev2-slot-mg-head', { 'aria-hidden': 'true', text: g }), ...items));
+    if (ms.q.trim()) {
+      const hits = searchInstruments(searchIndex(list, places), ms.q);
+      nodes.push(h('div.ev2-slot-mg', { role: 'group', 'aria-label': 'Search results' },
+        h('div.ev2-slot-mg-head', { 'aria-hidden': 'true',
+          text: hits.length ? `${hits.length} ${hits.length === 1 ? 'sound' : 'sounds'}` : 'No sound has that name' }),
+        ...chunked('\u0002search', hits, (e) => itemOf(e.it, places.get(e.key)?.short, e.where))));
+    } else {
+      if (list.length > BIG_LIST) {
+        const recent = recentInstruments().map((v) => list.find((it) => refKey(it.ref) === v)).filter(Boolean);
+        if (recent.length) {
+          nodes.push(h('div.ev2-slot-mg', { role: 'group', 'aria-label': 'Recent' },
+            h('div.ev2-slot-mg-head', { 'aria-hidden': 'true', text: 'Recent' }), ...recent.map((it) => itemOf(it))));
+        }
+      }
+      const builtIn = list.filter((it) => !places.has(refKey(it.ref)));
+      for (const g of groupOrder(builtIn)) {
+        const items = builtIn.filter((it) => groupOf(it) === g).map((it) => itemOf(it));
+        nodes.push(h('div.ev2-slot-mg', { role: 'group', 'aria-label': g },
+          h('div.ev2-slot-mg-head', { 'aria-hidden': 'true', text: g }), ...items));
+      }
+      for (const lib of userLibraries(list, places)) {
+        const open = ms.libs.has(lib.name);
+        const kids = [];
+        if (open && lib.categories.length === 1) {
+          kids.push(...chunked(`${lib.name}\u0001${lib.categories[0].name}`, lib.categories[0].items,
+            (it) => itemOf(it, places.get(refKey(it.ref)).short)));
+        } else if (open) {
+          for (const c of lib.categories) {
+            const key = `${lib.name}\u0001${c.name}`;
+            const copen = ms.cats.has(key);
+            kids.push(fold(key, c.name, c.items.length, copen, 2));
+            if (copen) kids.push(...chunked(key, c.items, (it) => itemOf(it, places.get(refKey(it.ref)).short)));
+          }
+        }
+        nodes.push(h('div.ev2-slot-mg.ev2-slot-mlib', { role: 'group', 'aria-label': lib.name },
+          fold(lib.name, lib.name, lib.count, open, 1), ...kids));
+      }
     }
     if (!list.length) {
       nodes.push(h('p.ev2-hint.ev2-slot-mi-none', { text: 'Instruments appear once sound has started.' }));
@@ -247,12 +338,17 @@ function mountSlot(el, ctx, opts) {
     // round4-edit-lib n3: a rebuild while the menu is open (an 'instruments' event) keeps keyboard focus on the same
     // item instead of dropping it to <body>
     const a = document.activeElement;
-    const had = a && menuEl.contains(a) ? { value: a.dataset.value, action: a.dataset.action } : null;
-    menuEl.replaceChildren(...nodes);
+    const had = a && menuList.contains(a)
+      ? { value: a.dataset.value, action: a.dataset.action, fold: a.dataset.fold, more: a.dataset.more,
+        at: menuItems().indexOf(a) } : null;
+    menuList.replaceChildren(...nodes);
     if (had) {
-      const items = [...menuEl.querySelectorAll('.ev2-slot-mi')];
-      const next = items.find((x) => (had.value !== undefined ? x.dataset.value === had.value
-        : x.dataset.action === had.action)) || items.find((x) => x.getAttribute('aria-checked') === 'true') || items[0];
+      const items = [...menuList.querySelectorAll('.ev2-slot-mi')];
+      // "Show more" gave way to the rows it drew: the first of them (same place in the list) takes the focus
+      const next = had.more !== undefined ? menuItems()[had.at]
+        : items.find((x) => (had.value !== undefined ? x.dataset.value === had.value
+          : had.fold !== undefined ? x.dataset.fold === had.fold : x.dataset.action === had.action))
+          || items.find((x) => x.getAttribute('aria-checked') === 'true') || items[0];
       next?.focus();
     }
   }
@@ -260,6 +356,8 @@ function mountSlot(el, ctx, opts) {
     cancelConfirm();
     disarm();
     if (!menuOpen) {
+      if (!menuList.isConnected) menuEl.append(searchRow, menuList);
+      resetMenuState();
       buildMenu();
       menuEl.hidden = false;
       menuOpen = true;
@@ -284,11 +382,61 @@ function mountSlot(el, ctx, opts) {
     else if (menuEl.contains(document.activeElement)) document.activeElement.blur();
     return true;
   }
+  /** Clear the search (Esc in a menu with text in it). @returns {boolean} there was some */
+  function clearMenuSearch() {
+    if (!menuOpen || !ms.q) return false;
+    ms.q = '';
+    searchEl.value = '';
+    ms.more.delete('\u0002search');
+    buildMenu();
+    searchEl.focus();
+    return true;
+  }
   chgBtn.addEventListener('click', (e) => {
     if (menuOpen) closeMenu(e.detail === 0);
     else openMenu({ focus: true });
   });
+  searchEl.addEventListener('input', () => {
+    ms.q = searchEl.value;
+    ms.more.delete('\u0002search');
+    buildMenu();
+    menuEl.scrollTop = 0; // the best matches are at the top
+  });
+  searchEl.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      menuItems()[0]?.focus();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      menuList.querySelector('.ev2-slot-mi[data-value]')?.click();
+    } else if (e.key === 'Escape') {
+      if (!clearMenuSearch()) closeMenu(true);
+      e.preventDefault();
+    } else if (e.key === 'Tab') {
+      closeMenu(false);
+    }
+    e.stopPropagation(); // typed letters and arrows never reach the computer keyboard / song navigation
+  });
   menuEl.addEventListener('keydown', (e) => {
+    if (e.target === searchEl) return;
+    // type-to-search: a letter on a menu row goes to the search box
+    if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      searchEl.value += e.key;
+      searchEl.focus();
+      searchEl.dispatchEvent(new Event('input'));
+      return;
+    }
+    const f = document.activeElement?.dataset?.fold;
+    if (f !== undefined && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+      e.preventDefault();
+      e.stopPropagation();
+      if ((document.activeElement.getAttribute('aria-expanded') === 'true') !== (e.key === 'ArrowRight')) {
+        document.activeElement.click();
+      }
+      return;
+    }
     const items = menuItems();
     const k = items.indexOf(document.activeElement);
     let n = -1;
@@ -309,12 +457,29 @@ function mountSlot(el, ctx, opts) {
     const b = e.target.closest && e.target.closest('.ev2-slot-mi');
     if (!b || !menuEl.contains(b)) return;
     const keyboard = e.detail === 0;
+    if (b.dataset.fold !== undefined) {
+      const key = b.dataset.fold;
+      const set = key.includes('\u0001') ? ms.cats : ms.libs;
+      if (set.has(key)) set.delete(key);
+      else set.add(key);
+      if (!keyboard) b.focus(); // a pointer click keeps the place (the rebuild finds it by its key)
+      buildMenu();
+      return;
+    }
+    if (b.dataset.more !== undefined) {
+      const key = b.dataset.more;
+      b.focus();
+      ms.more.set(key, Math.max(CHUNK, ms.more.get(key) || 0) + CHUNK);
+      buildMenu();
+      return;
+    }
     if (b.dataset.action === 'remove') {
       closeMenu(false);
       askRemove();
       return;
     }
     closeMenu(keyboard);
+    noteRecentInstrument(b.dataset.value);
     pickInstrument(b.dataset.value);
   });
 
@@ -1321,6 +1486,7 @@ function mountSlot(el, ctx, opts) {
   });
   ctx.onEscape(() => {
     if (cancelConfirm(true)) return true;
+    if (clearMenuSearch()) return true; // MENU900: the first Esc empties the search box
     if (closeMenu(true)) return true;
     return disarm();
   });

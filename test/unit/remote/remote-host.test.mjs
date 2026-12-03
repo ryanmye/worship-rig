@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createStore, memoryStorage, DEVICE_LOCAL_SETTINGS } from '../../../app/js/store.js';
 import {
   createRemoteHost, mirrorState, PATCH_MIN_MS, METER_MS, EDITED_TOAST_MS, BUDGET, feedFrame, LAG_TICK_MS, LAG_MAX_MS,
-  SERIAL_MIN_MS, LAG_CONTROL_MS, SERIAL_CMDS, LIVE_FLAG, METER_SLACK_MS,
+  SERIAL_MIN_MS, LAG_CONTROL_MS, SERIAL_CMDS, LIVE_FLAG, METER_SLACK_MS, RET_MAX_CHARS, INST_MAX_CHARS,
 } from '../../../app/js/remote-host.js';
 import { ACTIONS, PAGE_COMMANDS } from '../../../app/js/shared/remote-ops.js';
 import { decodeMeters } from '../../../app/js/shared/meter-feed.js';
@@ -344,6 +344,33 @@ test('snapshot: on request (get snapshot / server need), with seq, inst and ctl;
   await host.receive({ device: null }, { t: 'need', what: 'snapshot' });
   assert.equal(out.filter((m) => m.t === 'snap').length, 2);
 });
+
+// MENU900: the instrument list went through jsonRet's 64 K-character ack cap, so a Mac with more than ~85 My Samples
+// instruments (the native entry of one is ~430 characters; the built-ins are ~29 K) sent the phones `inst: []`: the
+// remote's chooser was empty and every slot read "not available". The list has its own cap now, and past it the
+// phones get the instruments that fit (built-ins first, as the engine lists them), never none.
+test('snapshot inst: 900 My Samples instruments all reach the remote; past INST_MAX_CHARS a prefix, never []',
+  async () => {
+    const entry = (k) => ({ ref: { type: 'sampler', id: `user:sk-${k}` }, name: `Sound ${k} (Sunday Keys)`,
+      group: 'Sunday Keys / Pads', hidden: false, params: [{ key: 'release', label: 'Release (τ)', min: 0.01, max: 8,
+        default: 0.3, unit: 's', curve: 'log' }, { key: 'tone', label: 'Tone', min: 0, max: 1, default: 1,
+        unit: 'lin', curve: 'lin' }], decodeOpts: { maxSec: 20 }, gainTrimDb: 0, layers: 3, range: [21, 108],
+      samples: 66 });
+    let list = Array.from({ length: 900 }, (_, k) => entry(k));
+    const engine = { listInstruments: () => list };
+    const { host, out, control } = setup({ engine });
+    assert.ok(JSON.stringify(list).length > RET_MAX_CHARS, 'the list is over the ack cap');
+    await host.receive(control, { t: 'get', id: 'g1', what: 'snapshot' });
+    let s = out.filter((m) => m.t === 'snap').at(-1);
+    assert.equal(s.inst.length, 900);
+    assert.deepEqual(s.inst[899], list[899]);
+    list = Array.from({ length: Math.ceil(INST_MAX_CHARS / JSON.stringify(entry(0)).length) + 50 }, (_, k) => entry(k));
+    await host.receive(control, { t: 'get', id: 'g2', what: 'snapshot' });
+    s = out.filter((m) => m.t === 'snap').at(-1);
+    assert.ok(s.inst.length > 0 && s.inst.length < list.length, `${s.inst.length} of ${list.length}`);
+    assert.ok(JSON.stringify(s.inst).length <= INST_MAX_CHARS);
+    assert.deepEqual(s.inst[0], list[0]);
+  });
 
 test('get packs / bankSong: trusted only (busv2-review B1 / Q2), answered from an allowlist; unknown is invalid',
   async () => {

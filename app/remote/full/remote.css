@@ -257,6 +257,10 @@ body {
   & .v6.v6-edit .v6-bottom { position: sticky; bottom: 0; z-index: 6; background: var(--rf-bg); padding: 6px 0 8px;
     margin-top: 6px; }
   & .v6.v6-edit .v6-bottom .v6-keys { display: none; }
+  /* MENU900: the instrument chooser is a sheet between the header and the tab bar, not as tall as the scrolling Edit
+     column: its tiles scroll inside it and Use / Cancel stay in sight with 900 My Samples sounds */
+  & .v6.v6-edit .v6e-ch-back { position: fixed; z-index: 65; padding: 6px;
+    inset: calc(var(--rf-head) + env(safe-area-inset-top)) 0 calc(var(--rf-tabs) + env(safe-area-inset-bottom)) 0; }
 }
 
 /* ================================================================== phone in landscape (views review S6)

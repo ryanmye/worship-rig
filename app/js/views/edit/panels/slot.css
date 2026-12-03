@@ -37,6 +37,22 @@
 .ev2 .ev2-slot-msep { height: 1px; background: var(--line-2, #3a414d); margin: 6px 4px; }
 .ev2 .ev2-slot-mi-remove { color: #ff9a9b; }
 .ev2 .ev2-slot-mi-none { padding: 8px; }
+/* MENU900: the search row stays at the top while the list scrolls; My Samples libraries / categories fold */
+.ev2 .ev2-slot-msearchrow { position: sticky; top: -6px; z-index: 1; margin: -6px -8px 4px; padding: 8px 8px 6px;
+  background: inherit; }
+.ev2 .ev2-slot-msearch { width: 100%; min-height: 34px; padding: 0 10px; border-radius: 8px; font: inherit;
+  font-size: 14px; border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  background: color-mix(in srgb, currentColor 6%, transparent); color: inherit; }
+.ev2 .ev2-slot-msearch:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus, #7cc4ff); }
+.ev2 .ev2-slot-mi > span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; }
+.ev2 .ev2-slot-mi-where, .ev2 .ev2-slot-mi-n { flex: none; color: var(--muted, #a3acb8); font-size: 11.5px;
+  font-weight: 500; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev2 .ev2-slot-mfold.l1 { margin-top: 6px; font-size: 13px; font-weight: 750; }
+.ev2 .ev2-slot-mfold.l2 { padding-left: 22px; font-size: 13px; font-weight: 650; }
+.ev2 .ev2-slot-mlib .ev2-slot-mi:not(.ev2-slot-mfold) { padding-left: 22px; }
+.ev2 .ev2-slot-mi-caret { width: 8px; flex: none; font-style: normal; font-size: 10px; color: var(--muted, #a3acb8); }
+.ev2 .ev2-slot-mmore { color: var(--muted, #a3acb8); font-weight: 600; }
 
 /* ---------------------------------------------------------------- inline confirm (Remove this sound…) */
 .ev2 .ev2-slot-confirm {

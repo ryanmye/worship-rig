@@ -113,7 +113,9 @@ const TOUCH_MODULES = ['/js/shared/velocity-cal.js', '/js/views/components/veloc
   // (views/edit/output-pick.js); it builds nothing in Chrome (no 'outputs' capability)
   '/js/views/edit/output-pick.js',
   // TOUCH3 (D51): the starter-curve table (the Touch editor's model menu, main.js's first-connection offer)
-  '/js/shared/keyboard-models.js'];
+  '/js/shared/keyboard-models.js',
+  // MENU900: the instrument pickers' library / category / search / Recent model (slot.js's Change menu); pure
+  '/js/views/components/instrument-catalog.js'];
 /** Boot a page on `base` (an origin, + `q`) with the probes; returns what the purity check compares. */
 async function purityBoot(base, q = '') {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });

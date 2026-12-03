@@ -15186,3 +15186,76 @@ untouched; no factory manifest changed.
 - **N7: iPad pads change too.** Before HALFMEM an iPad pad was always float32 (only the sample cache was int16); now
   an iPad pad of 20 MiB or more decoded is int16, as on the desktop.
 
+## MENU900: the instrument pickers at ~900 My Samples packs (remote-host.js, the Edit pickers)
+
+Ryan (2026-12-02): "make sure our instruments menu is able to support that many sounds" / "make sure the instrument
+picker properly scales with more instruments". The Sunday Keys conversion puts ~900 one-instrument packs in
+`~/Music/Worship Rig/Samples/sk-…/`. Measured with synthetic packs (generated tones; `rig-devhost` = native core +
+the real UI in Chromium 141, null audio; Mac mini M-series). Lane notes: `LANE.md` (lane-menu900).
+
+- **Pack cap: CONVFIX's stays (2000, `packsCapError`, one code path in server.js and rig_hostkit).** This lane had
+  raised it to 5000 in parallel (same "say it once" design, other words); on the rebase it kept CONVFIX's code, text
+  and tests and dropped its own duplicates. Why 2000 and not 5000, from this lane's numbers (both scanners, synthetic
+  packs): the scan is cheap either way (rig-hostkit 0.03 s at 900, 0.05 s at 1500; server.js 62 / 69 ms), but every
+  pack costs ~31 KB of core RSS (11 → 57 MB at 3 → 1500 packs; ~70 MB at 2000, ~165 MB at
+  5000, extrapolated) and ~0.44 KB of the remote's `inst`
+  (400 KB at 900, 661 KB at 1500): ~0.9 MB at 2000 sits well under `INST_MAX_CHARS` (2 M) and leaves ~3 MB of the
+  native server's 4 MB `snapshotMax` for the library, while ~2.2 MB at 5000 would pass `INST_MAX_CHARS` (the phones
+  would get a prefix) and crowd `snapshotMax`. 2000 is 2.2 × Ryan's ~900; the pickers below were measured to 1500.
+- **The full remote's instrument list (`remote-host.js` snapshot `inst`) has its own cap, `INST_MAX_CHARS` (2 M
+  characters, exported).** It went through `jsonRet`'s 64 K ack cap (`RET_MAX_CHARS`), so with more than ~85 My
+  Samples instruments (the native `user:` entry is ~430 characters; the 43 built-ins ~29 K) the phones got
+  `inst: []`: the remote's chooser said "Instruments appear once sound has started" and every slot read "not
+  available" (reproduced with the fake Mac at 900). Past the new cap the phones get the entries that fit, in the
+  engine's order, never none. List size: 30 KB at 3 packs, 152 KB at 300, 400 KB at 900, 648 KB at 1500, ~0.9 MB
+  at the 2000-pack cap (against the native server's 4 MB `snapshotMax`, which still counts the library too). Test:
+  remote-host.test.mjs "snapshot inst: 900 My Samples instruments…".
+- **Pickers: My Samples by library, then category; search; Recent; lazy lists** (new
+  `app/js/views/components/instrument-catalog.js`, used by `views/edit/panels/slot.js` and `views/v6/edit/chooser.js`;
+  the phone / iPad remote mounts the v6 chooser).
+  - Only `name` and `group` of a `user:` instrument reach the UI (the web engine is frozen and the native core's entry
+    must stay the web registry's), so the **library** is the part of the manifest's `group` before `/` or `›`
+    (`"Sunday Keys / Pads"`), else a trailing `(…)` in the name that two instruments share or a group names, else
+    "My Samples"; the **category** is the rest of the group (or the whole group without a separator; none when the
+    engine gave the default "My Samples" → "Other"). Built-in instruments keep their engine groups and order.
+    A user instrument with a plain group ("Pads", a GarageBand import's "Strings") now sits under My Samples › Pads
+    instead of a top-level group of its own.
+  - Libraries are folded by default (a library of ≤ 12 opens unfolded; the current instrument's library and category
+    open). Categories in playing order (piano, keys, organ, pads, strings, choir, leads, synth, arps, plucks, bells,
+    mallets, guitar, bass, drone, fx), unknown ones A–Z, "Other" last; sounds A–Z (numeric). Under its library a
+    sound's `(Library)` suffix is left off.
+  - Long lists draw 100 rows / tiles (`CHUNK`), then "Show 100 more (n not shown)" (a menu item; in the chooser also
+    drawn when scrolled near, IntersectionObserver).
+  - Search over name, library, category and the engine group: every word must match; name prefix first, then a word
+    of the name, then the name, then library / category only. Typing a letter on a row / tile moves it to the box;
+    ↓ goes to the results, Enter picks the best match (menu: picks; chooser: chooses, a second Enter uses it); the
+    first Esc empties the box, the next one closes. Folds: Enter / Space / click, → / ← on a fold.
+  - Recent (newest first, ≤ 8, `localStorage['worship-rig.recentInstruments']`) on top when the list has more than 60
+    instruments.
+  - Edit menu: a search row above the list (sticky); the chooser on a phone (≤ 560 px): the kinds are one sideways
+    row, the footer's words above its buttons; in the full remote's phone layout the chooser is a sheet between the
+    header and the tab bar (it was as tall as the scrolling Edit column, Use / Cancel off screen; the tiles area was a
+    few pixels high even without My Samples).
+  - Measured (rig-devhost + Chromium 141, this Mac mini; "open" = click → layout, synchronous, median of 8; "first
+    key" = one input event → layout; nodes in the picker; groups "Sunday Keys / <Category>"):
+
+    | packs | Edit menu open (median) | first open | Edit menu nodes | Edit first key | v6 open | v6 "sunday" |
+    |---|---|---|---|---|---|---|
+    | 3 | 1.8 → 2.7 ms | 3.4 → 10.8 ms | 162 → 168 | 1.5 ms | 2.2 ms | 0.8 ms, 53 nodes |
+    | 300 | 7.2 → 5.5 ms | 9.4 → 13.8 ms | 1053 → 159 | 4.3 ms | 3.5 ms | 2.9 ms, 345 nodes |
+    | 900 | 14.8 → 8.7 ms | 18.7 → 17.2 ms | 2853 → 159 | 3.9 ms | 5.6 ms | 18.7 → 3.3 ms, 2744 → 346 nodes |
+    | 1500 | 20.2 → 10.7 ms | 30.5 → 20.2 ms | 4653 → 159 | 4.9 ms | 7.8 ms | 25.9 → 3.2 ms, 4544 → 346 nodes |
+
+    ("first open" is to the next frame, rAF + a task, so it carries frame pacing; at 3 packs the menu now also builds
+    its search row on the first open.) The v6 chooser opened in ~2 ms before at every N (it drew only the current
+    kind); now 2–8 ms with the library rows. The Edit menu had no search before. JS heap over 28 opens / closes:
+    +0.2 MB at every N (3 included), so nothing grows with the list. Test:
+    `test/phase2/edit-v2/integration-menu900.test.mjs` (900 synthetic packs through server.js and the web engine: open and first keystroke < 200 ms, < 250 menu rows at
+    open, folds, chunks, keyboard pick, Recent, Esc, heap growth < 1 MB over 20 opens; it fails on the old pickers).
+  - The Edit menu's search row and list go into the (empty, hidden) menu on its first open, so an unopened Edit is the
+    DOM it was (ui-v6-edit flag-off purity). The purity request lists in ui-v6 / ui-v6-edit allow
+    `views/components/instrument-catalog.js`; u5b's chooser search for "pad" now also finds "Strings" (a Pads kind
+    member), after every sound named "pad".
+- **Not changed:** nothing decodes My Samples at start: `decodedMB` after launch was 448.6 at 3, 900 and 1500 packs
+  (the current song's built-ins); core RSS after the scan 11 / 20 / 39 / 57 MB at 3 / 300 / 900 / 1500.
+  `app/js/engine` untouched.

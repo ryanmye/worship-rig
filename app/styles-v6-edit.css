@@ -303,6 +303,15 @@
 .v6.v6-edit .v6e-ch-cat small { color: var(--muted); font-weight: 500; }
 .v6.v6-edit .v6e-ch-cat.on { background: color-mix(in srgb, var(--c) 18%, var(--panel-2)); border-color: var(--c); }
 .v6.v6-edit .v6e-ch-cat:disabled { opacity: .4; }
+/* MENU900: My Samples libraries fold (▸ / ▾); their categories sit indented under them; long lists end in
+   "Show more" */
+.v6.v6-edit .v6e-ch-cat.sub { margin-left: 14px; min-height: 36px; font-weight: 600; }
+.v6.v6-edit .v6e-ch-lib { color: var(--text); }
+.v6.v6-edit .v6e-ch-lib > span, .v6.v6-edit .v6e-ch-cat > span { min-width: 0; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.v6.v6-edit .v6e-ch-caret { font-style: normal; font-size: 11px; color: var(--muted); }
+.v6.v6-edit .v6e-ch-more { grid-column: 1 / -1; min-height: 44px; border-radius: 11px; border: 1px dashed var(--line-2);
+  background: none; color: var(--muted); font-weight: 650; }
 .v6.v6-edit .v6e-ch-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
   align-content: start; gap: 8px; overflow-y: auto; min-height: 0; scrollbar-width: thin; padding: 2px; }
 .v6.v6-edit .v6e-ch-tile { position: relative; min-height: 72px; display: flex; flex-direction: column;
@@ -390,12 +399,30 @@
   .v6.v6-edit .v6e-ch-b { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .v6.v6-edit .v6e-ch-cats { flex-direction: row; flex-wrap: wrap; border-right: 0; padding: 0 0 8px;
     border-bottom: 1px solid var(--line); overflow: visible; }
+  /* MENU900: an unfolded library adds its categories to the row of tabs: at most 30 % of the screen high, then it
+     scrolls (a phone held upright still shows tiles under it) */
+  .v6.v6-edit .v6e-ch-cats:has(> .v6e-ch-lib) { max-height: 30vh; overflow-y: auto; }
+  .v6.v6-edit .v6e-ch-cat.sub { margin-left: 0; }
   .v6.v6-edit .v6e-cnav { flex-direction: row; flex-wrap: wrap; border-right: 0; padding: 0 0 8px;
     border-bottom: 1px solid var(--line); overflow: visible; }
   .v6.v6-edit .v6e-cn { min-height: 44px; justify-content: center; }
   .v6.v6-edit .v6e-cn small { display: none; }
   .v6.v6-edit .v6e-cn.on::before { display: none; }
   .v6.v6-edit .v6e-stage { display: none; }
+}
+/* MENU900: a phone (the full remote held upright, 390 px): the kinds are one row that scrolls sideways (an unfolded
+   library's categories follow it), and the footer's words go above its buttons, so the tiles keep the height */
+@media (max-width: 560px) {
+  .v6.v6-edit .v6e-ch-cats, .v6.v6-edit .v6e-ch-cats:has(> .v6e-ch-lib) { flex-wrap: nowrap; overflow: auto hidden;
+    max-height: none; scrollbar-width: none; }
+  .v6.v6-edit .v6e-ch-cat { white-space: nowrap; }
+  .v6.v6-edit .v6e-ch-tiles { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+  .v6.v6-edit .v6e-ch-tiles { grid-auto-rows: minmax(58px, auto); }
+  .v6.v6-edit .v6e-ch-tile :is(b, small) { max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; }
+  .v6.v6-edit .v6e-ch-f { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .v6.v6-edit .v6e-ch-keep { grid-column: 1 / -1; grid-row: 1; }
+  .v6.v6-edit .v6e-ch-use { min-width: 0; }
 }
 /* KBD (D42): Range › Played from (views/edit/layer-input.js; native only: never built in Chrome). Theme tokens only;
    the warning is also said in words (colour-blind modes). */

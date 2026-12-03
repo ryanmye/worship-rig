@@ -1261,6 +1261,7 @@ export function mountInstrument(host, ctx, opts, env) {
       return true;
     }
     if (cancelConfirm(true)) return true;
+    if (chooser?.clearSearch()) return true; // MENU900: the first Esc empties the chooser's search box
     if (closeMenu(true)) return true;
     return disarm();
   });

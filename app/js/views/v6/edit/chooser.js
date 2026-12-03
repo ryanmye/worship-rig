@@ -9,6 +9,10 @@
 // mockup's ▶ is left out (U5b report).
 import { h, setText } from '../../edit/lib.js';
 import { groupOf, groupOrder } from '../../edit/panels/slot.js';
+import {
+  libraryPlaces, userLibraries, searchIndex, searchInstruments, recentInstruments, noteRecentInstrument, BIG_LIST,
+  CHUNK,
+} from '../../components/instrument-catalog.js'; // MENU900
 
 /** The engine's group → the chooser's words (mockup cats). Unknown groups keep their own name. */
 export const KIND_LABELS = Object.freeze({
@@ -59,7 +63,7 @@ export function chooserKinds(list) {
  * @param {(() => void)|null} [o.onRemove]  "Remove this sound…" (filled places)
  * @param {(reason:string) => void} [o.onClose]  'use' | 'cancel' | 'escape' | 'remove' | 'api'
  * @param {(open:boolean) => void} [o.markDialog]
- * @returns {{el:HTMLElement, close(reason?:string):boolean, refresh():void, _debug:object}}
+ * @returns {{el:HTMLElement, close(reason?:string):boolean, clearSearch():boolean, refresh():void, _debug:object}}
  */
 export function openChooser(o) {
   const uid = `v6e-ch-${(seq += 1)}`;
@@ -113,64 +117,185 @@ export function openChooser(o) {
   });
   const nameOf = (v) => list().find((it) => refKey(it.ref) === v)?.name || '';
 
-  function render({ focusTile = false } = {}) {
+  // MENU900: the kinds are the built-in ones, then each My Samples library (folded by default; its categories under
+  // it when unfolded; a library of one category is a kind itself). A kind's key: the built-in label, 'recent',
+  // 'lib\u0001<L>' (one category) or 'cat\u0001<L>\u0001<C>'. Tiles are drawn CHUNK at a time.
+  const openLibs = new Set();
+  /** @type {{all:object[], places:Map, index:object[], where:Map, kinds:Map, rows:object[], libOf:Map}|null} */
+  let model = null;
+  let tilesFor = []; // what the tiles show now: [{it, where?}] (where: the search / Recent line under the name)
+  let drawn = 0;
+  let io = null;
+  let first = true;
+  function buildModel() {
     const all = list();
+    const places = libraryPlaces(all);
+    const builtIn = all.filter((it) => !places.has(refKey(it.ref)));
+    const kinds = new Map();
+    const rows = [];
+    const libOf = new Map();
+    const recent = all.length > BIG_LIST
+      ? recentInstruments().map((v) => all.find((it) => refKey(it.ref) === v)).filter(Boolean) : [];
+    if (recent.length) {
+      kinds.set('recent', { label: 'Recent', items: recent });
+      rows.push({ key: 'recent' });
+    }
+    for (const k of chooserKinds(builtIn)) {
+      kinds.set(k.label, k);
+      rows.push({ key: k.label });
+    }
+    for (const lib of userLibraries(all, places)) {
+      const keys = lib.categories.map((c) => (lib.categories.length === 1 ? `lib\u0001${lib.name}`
+        : `cat\u0001${lib.name}\u0001${c.name}`));
+      lib.categories.forEach((c, j) => {
+        kinds.set(keys[j], { label: lib.categories.length === 1 ? lib.name : c.name, items: c.items, lib: lib.name,
+          cat: c.name });
+        libOf.set(keys[j], lib.name);
+      });
+      rows.push(lib.categories.length === 1 ? { key: keys[0] } : { lib: lib.name, count: lib.count, cats: keys });
+    }
+    const index = searchIndex(all, places, kindOf);
+    model = { all, places, index, where: new Map(index.map((e) => [e.key, e.where])), kinds, rows, libOf };
+  }
+  const shortOf = (it) => model.places.get(refKey(it.ref))?.short || it.name;
+
+  function tileOf({ it, where }) {
+    const v = refKey(it.ref);
+    const isCur = v === cur;
+    const b = h('button.v6e-ch-tile', {
+      type: 'button', 'aria-pressed': String(v === selected), class: `${v === selected ? 'sel' : ''}${isCur
+        ? ' cur' : ''}`, dataset: { value: v }, title: it.license ? `${it.name} — ${it.license}` : it.name,
+    }, h('b', { text: shortOf(it) }),
+    h('small', { text: where ? `${TYPE_WORDS[it.ref.type] || it.ref.type} · ${where}`
+      : TYPE_WORDS[it.ref.type] || it.ref.type }),
+    isCur ? h('em.v6e-ch-now', { text: 'playing now' }) : null);
+    b.addEventListener('click', () => {
+      selected = v;
+      render();
+      tiles.querySelector(`[data-value="${CSS.escape(v)}"]`)?.focus();
+    });
+    b.addEventListener('dblclick', () => doUse());
+    return b;
+  }
+  /** Draw the next CHUNK tiles (the "Show more" tile, or scrolling near it). */
+  function drawMore() {
+    const old = tiles.querySelector('.v6e-ch-more');
+    if (old) {
+      io?.unobserve(old);
+      old.remove();
+    }
+    const next = tilesFor.slice(drawn, drawn + CHUNK);
+    drawn += next.length;
+    tiles.append(...next.map(tileOf));
+    if (drawn >= tilesFor.length) return;
+    const rest = tilesFor.length - drawn;
+    const m = h('button.v6e-ch-more', { type: 'button', 'data-testid': 'v6e-ch-more',
+      text: `Show ${Math.min(CHUNK, rest)} more (${rest} not shown)` });
+    m.addEventListener('click', () => {
+      const at = drawn;
+      drawMore();
+      tiles.querySelectorAll('.v6e-ch-tile')[at]?.focus();
+    });
+    tiles.append(m);
+    io?.observe(m);
+  }
+
+  function kindButton(key, text, n, sub, q) {
+    const on = !q && key === kind;
+    const b = h('button.v6e-ch-cat', {
+      type: 'button', role: 'tab', 'aria-selected': String(on), 'aria-controls': tiles.id, tabindex: on ? '0' : '-1',
+      class: `${on ? 'on' : ''}${sub ? ' sub' : ''}`, dataset: { kind: key }, disabled: !!q && !n,
+    }, h('span', { text }), h('small', { text: String(n) }));
+    b.addEventListener('click', (e) => {
+      kind = key;
+      if (query) {
+        query = '';
+        search.value = '';
+      }
+      render();
+      // skeptic UI6-U5b F2: the render replaced this button; a keyboard press (Enter / Space) keeps the focus on
+      // the kind, else it fell to <body>, where ← / → are Prev / Next song under the open dialog. A pointer click
+      // leaves nothing focused, as every Edit button (shell.js blur)
+      if (e.detail === 0) cats.querySelector(`[data-kind="${CSS.escape(key)}"]`)?.focus();
+    });
+    return b;
+  }
+  function libButton(r, n, unfolded, q) {
+    const b = h('button.v6e-ch-cat.v6e-ch-lib', {
+      type: 'button', 'aria-expanded': String(unfolded), tabindex: '-1', dataset: { lib: r.lib }, disabled: !!q && !n,
+    }, h('span', {}, h('i.v6e-ch-caret', { 'aria-hidden': 'true', text: unfolded ? '▾' : '▸' }), ` ${r.lib}`),
+    h('small', { text: String(n) }));
+    b.addEventListener('click', (e) => {
+      if (unfolded) openLibs.delete(r.lib);
+      else {
+        openLibs.add(r.lib);
+        if (!q && !r.cats.includes(kind)) kind = r.cats[0];
+      }
+      render();
+      if (e.detail === 0) cats.querySelector(`[data-lib="${CSS.escape(r.lib)}"]`)?.focus();
+    });
+    return b;
+  }
+
+  function render({ focusTile = false } = {}) {
+    if (!model) buildModel();
+    const { all, kinds, rows } = model;
     const gone = !!cur && all.length > 0 && !all.some((it) => refKey(it.ref) === cur);
     missing.hidden = !gone;
     if (gone) {
       missing.replaceChildren(h('b', { text: `${o.current.instrument.id} (not available)` }),
         ' · This instrument is not available on this computer. Pick a sound to replace it.');
     }
-    const kinds = chooserKinds(all);
-    if (!kind || !kinds.some((k) => k.label === kind)) {
-      kind = (cur && kinds.find((k) => k.items.some((it) => refKey(it.ref) === cur))?.label) || kinds[0]?.label || null;
+    if (!kind || !kinds.has(kind)) {
+      kind = null;
+      for (const [key, v] of kinds) {
+        if (!kind && cur && key !== 'recent' && v.items.some((it) => refKey(it.ref) === cur)) kind = key;
+      }
+      kind = kind || rows.find((r) => r.key && r.key !== 'recent')?.key || rows.find((r) => r.cats)?.cats[0] || null;
     }
-    const q = query.trim().toLowerCase();
-    cats.replaceChildren(...kinds.map((k) => {
-      const on = !q && k.label === kind;
-      const n = q ? k.items.filter((it) => it.name.toLowerCase().includes(q)).length : k.items.length;
-      const b = h('button.v6e-ch-cat', {
-        type: 'button', role: 'tab', 'aria-selected': String(on), 'aria-controls': tiles.id, tabindex: on ? '0' : '-1',
-        class: on ? 'on' : '', dataset: { kind: k.label }, disabled: !!q && !n,
-      }, h('span', { text: k.label }), h('small', { text: String(n) }));
-      b.addEventListener('click', (e) => {
-        kind = k.label;
-        if (query) {
-          query = '';
-          search.value = '';
-        }
-        render();
-        // skeptic UI6-U5b F2: the render replaced this button; a keyboard press (Enter / Space) keeps the focus on
-        // the kind, else it fell to <body>, where ← / → are Prev / Next song under the open dialog. A pointer click
-        // leaves nothing focused, as every Edit button (shell.js blur)
-        if (e.detail === 0) cats.querySelector(`[data-kind="${CSS.escape(k.label)}"]`)?.focus();
-      });
-      return b;
-    }));
-    const shown = q ? all.filter((it) => it.name.toLowerCase().includes(q))
-      : (kinds.find((k) => k.label === kind)?.items || []);
-    tiles.setAttribute('aria-label', q ? `Sounds matching “${query.trim()}”` : kind || 'Sounds');
-    if (!all.length) tiles.replaceChildren(h('p.v6e-hint', { text: 'Instruments appear once sound has started.' }));
-    else if (!shown.length) tiles.replaceChildren(h('p.v6e-hint', { text: 'No sound has that name.' }));
+    if (first && kind && model.libOf.has(kind)) openLibs.add(model.libOf.get(kind)); // the current sound's library
+    first = false;
+    const q = query.trim();
+    const hits = q ? searchInstruments(model.index, q) : null;
+    const hitKeys = hits ? new Set(hits.map((e) => e.key)) : null;
+    const countIn = (items) => (hitKeys ? items.filter((it) => hitKeys.has(refKey(it.ref))).length : items.length);
+    const out = [];
+    for (const r of rows) {
+      if (r.key) {
+        const k = kinds.get(r.key);
+        if (r.key !== 'recent' || !q) out.push(kindButton(r.key, k.label, countIn(k.items), false, q));
+        continue;
+      }
+      const unfolded = openLibs.has(r.lib);
+      out.push(libButton(r, hitKeys ? r.cats.reduce((s, c) => s + countIn(kinds.get(c).items), 0) : r.count,
+        unfolded, q));
+      if (!unfolded) continue;
+      for (const c of r.cats) out.push(kindButton(c, kinds.get(c).label, countIn(kinds.get(c).items), true, q));
+    }
+    cats.replaceChildren(...out);
+    // the chosen kind in sight (a phone's kinds are one row that scrolls sideways; an unfolded library's list too)
+    const onEl = cats.querySelector('.v6e-ch-cat.on');
+    if (onEl) {
+      const c = cats.getBoundingClientRect();
+      const r = onEl.getBoundingClientRect();
+      if (r.left < c.left || r.right > c.right) cats.scrollLeft += r.left - c.left - 8;
+      if (r.top < c.top || r.bottom > c.bottom) cats.scrollTop += r.top - c.top - 8;
+    }
+
+    const k = kind ? kinds.get(kind) : null;
+    tilesFor = hits ? hits.map((e) => ({ it: e.it, where: e.where }))
+      : (k?.items || []).map((it) => ({ it, where: kind === 'recent' ? model.where.get(refKey(it.ref)) : '' }));
+    tiles.setAttribute('aria-label', q ? `Sounds matching “${q}”`
+      : k?.lib ? [k.lib, k.cat].filter((x) => x && x !== 'Other' && x !== k.lib).join(' · ') : k?.label || 'Sounds');
+    io?.disconnect();
+    tiles.replaceChildren();
+    drawn = 0;
+    if (!all.length) tiles.append(h('p.v6e-hint', { text: 'Instruments appear once sound has started.' }));
+    else if (!tilesFor.length) tiles.append(h('p.v6e-hint', { text: 'No sound has that name.' }));
     else {
-      tiles.replaceChildren(...shown.map((it) => {
-        const v = refKey(it.ref);
-        const isCur = v === cur;
-        const b = h('button.v6e-ch-tile', {
-          type: 'button', 'aria-pressed': String(v === selected), class: `${v === selected ? 'sel' : ''}${isCur
-            ? ' cur' : ''}`, dataset: { value: v }, title: it.license ? `${it.name} — ${it.license}` : it.name,
-        }, h('b', { text: it.name }),
-        h('small', { text: q ? `${TYPE_WORDS[it.ref.type] || it.ref.type} · ${kindOf(it)}`
-          : TYPE_WORDS[it.ref.type] || it.ref.type }),
-        isCur ? h('em.v6e-ch-now', { text: 'playing now' }) : null);
-        b.addEventListener('click', () => {
-          selected = v;
-          render();
-          tiles.querySelector(`[data-value="${CSS.escape(v)}"]`)?.focus();
-        });
-        b.addEventListener('dblclick', () => doUse());
-        return b;
-      }));
+      // the chosen tile (at first the one playing now) is drawn, however far down its list it is
+      const want = Math.max(CHUNK, tilesFor.findIndex(({ it }) => refKey(it.ref) === selected) + 1);
+      while (drawn < Math.min(want, tilesFor.length)) drawMore();
     }
     const nm = nameOf(selected);
     const can = !!selected && selected !== cur && !!nm;
@@ -182,10 +307,16 @@ export function openChooser(o) {
       t?.scrollIntoView?.({ block: 'nearest' });
     }
   }
+  if (typeof IntersectionObserver === 'function') {
+    io = new IntersectionObserver((es) => {
+      if (open && es.some((e) => e.isIntersecting)) drawMore();
+    }, { root: tiles, rootMargin: '300px' });
+  }
 
   function close(reason = 'api') {
     if (!open) return false;
     open = false;
+    io?.disconnect();
     document.removeEventListener('keydown', holdSong, true);
     back.remove();
     o.markDialog?.(false);
@@ -199,6 +330,7 @@ export function openChooser(o) {
     const v = selected;
     if (!v || v === cur || !nameOf(v)) return;
     close('use');
+    noteRecentInstrument(v);
     o.onUse(v);
   }
 
@@ -210,6 +342,10 @@ export function openChooser(o) {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       tiles.querySelector('.v6e-ch-tile')?.focus();
+    } else if (e.key === 'Enter') {
+      // MENU900: Enter picks the best match (a second Enter on it uses it)
+      e.preventDefault();
+      tiles.querySelector('.v6e-ch-tile')?.click();
     }
     e.stopPropagation(); // typed letters never reach the computer keyboard / song navigation
   });
@@ -224,6 +360,16 @@ export function openChooser(o) {
   });
   // arrows move through the tiles (and the kinds), Enter on a chosen tile uses it; Tab stays inside the dialog
   dlg.addEventListener('keydown', (e) => {
+    // MENU900 type-to-search: a letter typed on a tile or a kind goes to the search box
+    if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey && e.target !== search
+      && e.target instanceof HTMLButtonElement) {
+      e.preventDefault();
+      e.stopPropagation();
+      search.value += e.key;
+      search.focus();
+      search.dispatchEvent(new Event('input'));
+      return;
+    }
     if (e.key === 'Tab') {
       const f = [...dlg.querySelectorAll('button:not([disabled]), input')].filter((x) => x.offsetParent !== null
         && x.tabIndex >= 0);
@@ -253,12 +399,23 @@ export function openChooser(o) {
       }
       return;
     }
+    // MENU900: → / ← unfold / fold a library row; ↑ / ↓ pass over it without opening it
+    if (t.classList?.contains('v6e-ch-lib') && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+      e.preventDefault();
+      e.stopPropagation();
+      if ((t.getAttribute('aria-expanded') === 'true') !== (e.key === 'ArrowRight')) t.click();
+      return;
+    }
     if (t.classList?.contains('v6e-ch-cat') && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       const all = [...cats.querySelectorAll('.v6e-ch-cat:not([disabled])')];
       const k = all.indexOf(t);
       const n = all[(k + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length];
       e.preventDefault();
       e.stopPropagation();
+      if (n?.dataset.lib !== undefined) {
+        n.focus();
+        return;
+      }
       n?.click();
       cats.querySelector(`[data-kind="${CSS.escape(n?.dataset.kind || '')}"]`)?.focus();
     }
@@ -287,7 +444,20 @@ export function openChooser(o) {
     el: back,
     close,
     /** The instrument list changed (the engine started, a My Samples rescan). */
-    refresh: () => open && render(),
+    /** MENU900: empty the search box (the first Esc). @returns {boolean} it had text */
+    clearSearch: () => {
+      if (!open || !query) return false;
+      query = '';
+      search.value = '';
+      render();
+      search.focus();
+      return true;
+    },
+    refresh: () => {
+      if (!open) return;
+      model = null;
+      render();
+    },
     _debug: { selected: () => selected, kind: () => kind },
   };
 }

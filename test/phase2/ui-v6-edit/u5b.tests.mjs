@@ -382,9 +382,13 @@ export async function u5bTests(x) {
     assert.equal(r.play, 0, 'no preview (none exists today)');
     // search
     await page.fill(tid('v6e-ch-search'), 'pad');
-    const found = await ev(() => [...document.querySelectorAll('[data-testid="v6e-chooser"] .v6e-ch-tile b')]
-      .map((b) => b.textContent));
-    assert.ok(found.length >= 1 && found.every((n) => /pad/i.test(n)), found.join());
+    const found = await ev(() => [...document.querySelectorAll('[data-testid="v6e-chooser"] .v6e-ch-tile')]
+      .map((t) => [t.querySelector('b').textContent, t.querySelector('small').textContent]));
+    // MENU900: the search also reads the kind ("Strings" is one of the Pads); sounds named so come first
+    const byName = found.map(([n]) => /pad/i.test(n));
+    assert.ok(found.length >= 1 && byName[0], JSON.stringify(found));
+    assert.ok(found.every(([n, w], k) => (byName[k] ? !k || byName[k - 1] : /· Pads$/.test(w))),
+      JSON.stringify(found));
     await page.fill(tid('v6e-ch-search'), '');
     // choose one, then Cancel: nothing written
     const w0 = await writesOf(async () => {
