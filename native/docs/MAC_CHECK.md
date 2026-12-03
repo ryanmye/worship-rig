@@ -1128,6 +1128,21 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     isn't a METER failure. Judge this state by the **output meter** only.
   - All smooth is a pass. If one state stops or goes jerky, note which; that's the lane METER fix to revisit
     (a RigBus timer instead of the core's ticks).
+- [ ] 32. **Delete sounds** (lane DELSOUNDS; CONTRACT_CHANGES "DELSOUNDS"). About 5 minutes. Use something you can
+  lose: re-import one GarageBand instrument (item 28), or copy a Sunday Keys category folder, e.g.
+  `~/Music/Worship Rig/Samples/sunday-keys-pad`, to the Desktop first so you can put it back by hand.
+  - Settings › Sounds & Samples › My Samples › **Delete sounds…**: the list shows only sounds you added (no
+    built-in piano or pad), each with its pack. Put one of them on a slot of a song that is not playing first.
+  - Tick **one instrument inside a Sunday Keys category pack** (e.g. one pad of `sunday-keys-pad`) and the
+    GarageBand one, **Delete…**: each names the songs that use it ("Used in “…”"), then **Move to Trash**. The
+    toast says "Moved 2 sounds to the Trash", the list and the instrument picker no longer have them, and the other
+    sounds of that pack still play.
+  - Finder › Trash: the instrument's folder (`<slug>`, with its `.done.json`), a `manifest.json` (the pack's old
+    list) and the GarageBand pack folder are there. `sunday-keys-pad/manifest.json` no longer names the deleted one.
+  - The song you used it in shows the slot as "… (not available)"; nothing else in the song changed.
+  - Undo: Put Back the folder and the `manifest.json` (Replace), then Settings › **Rescan**: the sound is back.
+    (Re-running the converter would also bring it back: deleting removes its `.done.json`.)
+  - A phone on the full remote has no way to delete sounds (nothing to tap; the Mac refuses it at every level).
 
 ### Step 5: iPad install (Ryan; needs his Apple ID)
 
@@ -1305,6 +1320,7 @@ Checks, in order (`required: false` ones are reported, not gated):
 | `note` (not required) | `play {e:'input'}` + note 60 vel 100 through `rig_post` on the song the page committed: peak > -100 dBFS within 0.6 s |
 | `packs` (lane N1) | no `/api/user-patches` request before any pack exists; then the probe builds four files from the current song's export (an auto pack `N1 Auto Ä`, a bank pack `N1 Bank` with `pack.json` and two songs: spaces and non-ASCII on purpose), the shell writes them under `<temp>/Samples` (the self-test's My Samples root), and `controller.rescanPatchPacks()`: `/api/health` says `userPatches: true`, the auto song is in the library, the Song bank has 2 songs, Add to library works, no pack errors (`rig_hostkit` through `RigSchemeHandler`) |
 | `samples` (lane N2) | the probe generates a pack (`N2 Keys Ü`: a manifest and a 0.8 s sine WAV in `c 4/`, spaces and non-ASCII on purpose), the shell writes it under `<temp>/Samples`; `controller.rescanUserSamples()` goes through `window.rig.rescanUserSamples` (RigSamples: `rig_hostkit_scan_samples` writes `<temp>/user-samples.json` with file paths, `rig_set_paths`) then `engine.reloadManifests()`: count 1, reloaded, no errors, `user:n2-selftest-keys` listed with group `My Samples`, the manifest file exists, and after slot 0 of the current song takes it (the other slots at gain 0) the core has decoded its sample (`engine.cache.has`) |
+| `samples-delete` (lane DELSOUNDS) | a two-sound pack (`DS Cat Ü`: `ds-a/`, `ds-b/`, each with a `.done.json`) written under `<temp>/Samples`; through the page, `rig.deletableSamples()` lists `user:ds-a` as deletable alone, `rig.trashUserSamples(['user:ds-a', '../N2 Keys Ü', '/etc'])` trashes `ds-a/` and refuses the other two (not found), `controller.rescanUserSamples()` reloads; the folder and the old pack manifest are in `<temp>/Trash` (the self-test never uses the real Trash), the pack manifest lists only `ds-b`, `N2 Keys Ü` is untouched, and the list afterwards has `ds-b` and the N2 sampler but not `ds-a` |
 | `samples-note` (not required) | note 60 vel 110 on that sampler: the null output peaks > -100 dBFS and 3 dB over the floor measured just before it |
 | `pads` (lane N4) | before the host exists the runner writes generated WAVs named by key under `<temp>/Pads Ü` (`C pad`, `F# warm`, `Minor Ü/Am pad Ü`, `Ambience`: no key) beside a `.txt` and a link to a WAV outside the folder, and sets `RIG_PADS_DIR` to it (RigPads.restore's launch path). Then `getInfo().padsRoot` is that folder, `rig.listPads()` lists exactly the 4 pad files (rig_hostkit_list_pads: not the .txt, not the link), the controller's start-up attach and a Rescan (`controller.reloadPads()`) both put the 3 keyed files in the bridge's drone files, 3 of 4 matched. Nothing in it waits on timing |
 | `pads-note` (not required) | the current song's drone in files mode, key C, every slot at gain 0: the null output peaks > -100 dBFS after the fade-in (then the drone goes off again) |

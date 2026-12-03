@@ -161,7 +161,8 @@ uses the bundled keys in the bundled order. Layer `dir`s are relative to the pac
 
 The app loads each `<slug>/manifest.json` as a secondary manifest, with ids namespaced `user:<id>` by the engine, and
 serves the files through `/user-samples/…` (see CONTRACT_CHANGES "## shell-3"). Re-importing an instrument replaces
-its folder atomically. To remove one, delete its folder and rescan.
+its folder atomically. To remove one in the Mac app: Settings › Sounds & Samples › My Samples › **Delete sounds…**
+(it goes to the Trash; CONTRACT_CHANGES "DELSOUNDS"). Elsewhere, delete its folder and rescan.
 
 **Half-memory storage** (optional, per instrument; CONTRACT_CHANGES "## HALFMEM"): `"storage": "int16"` makes the
 native app keep the instrument's decoded samples as 16-bit, half the memory, within half an LSB of the float32

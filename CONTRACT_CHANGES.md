@@ -15386,3 +15386,70 @@ the real UI in Chromium 141, null audio; Mac mini M-series). Lane notes: `native
 - **Not changed:** nothing decodes My Samples at start: `decodedMB` after launch was 448.6 at 3, 900 and 1500 packs
   (the current song's built-ins); core RSS after the scan 11 / 20 / 39 / 57 MB at 3 / 300 / 900 / 1500.
   `app/js/engine` untouched.
+
+## DELSOUNDS: delete My Samples sounds from Settings (Mac app) (native/core/src/hostkit/sample_delete.{h,cpp}, rig_hostkit.h; RigSamples.swift, RigSelfTest.swift; app/js/native-shell/50-samples.js, views/settings-delete-samples.js, shared/sample-usage.js, shared/remote-ops.js, remote-host.js)
+
+Ryan (2026-12-02): "option to selectively delete sounds". No op, reply, event, `rig_config` or contract-minor change;
+`app/js/engine` untouched; no store or schema change.
+
+- **Where:** Settings › Sounds & Samples › My Samples › **Delete sounds…** (a panel over Settings like the GarageBand
+  import): the sounds the user added (the My Samples scan; built-in sounds have no `user:` id and live outside the
+  roots, so they are never listed), a search box, checkboxes, **Delete…** → a confirm step → **Move to Trash** → the
+  existing Rescan (settings.js `rescanSamples`: the shell's scan and manifest, `engine.reloadManifests`, the pickers,
+  the patch packs; the remote follows from the store and engine as after any Rescan). Esc on the confirm step goes back
+  to the list, on the list closes the panel only (it sets `data-gb-import` while open, the flag main.js, settings.js
+  and the v6 Settings already read as "a panel over Settings owns Esc").
+- **Usage warning:** the confirm step names, for each sound, the library songs whose slots use it
+  (`shared/sample-usage.js` `songsUsing` / `usageText`; songOrder order, at most 3 names then "and n more").
+  Scenes / snapshots hold no instruments (shared/scenes.js), so songs are the only users. No song is edited: a slot on
+  a deleted sound shows the existing "<id> (not available)" until changed. `settings.favoriteInstruments` (MENU900)
+  keeps a deleted id harmlessly.
+- **Granularity (rig_hostkit `trashUserSamplesJson`, C `rig_hostkit_trash_samples`):** the page sends ids only
+  (`user:<id>`); each call scans the roots again and works out the folders:
+  - the ids cover every entry of a pack's manifest.json → the pack folder `<root>/<slug>` (a GarageBand import, a
+    plain one-instrument pack, the last sound of a Sunday Keys category pack, or all of a pack's sounds at once);
+  - else the sound's own folder: the one first path segment of all its sample paths (layer `dir` ?? inst `dir` ??
+    inst `id`, `files` values; server.js `safeRel`) when no other entry uses it: the Sunday Keys converter's
+    `sunday-keys-<category>/<slug>/` (its own manifest.json and `.done.json` go with it). Then the pack manifest is
+    rewritten without the entry: **the old manifest.json goes to the Trash and the new one is written atomically**
+    (a temp file in the pack folder renamed over it; `JSON.stringify(v, null, 2)`; array, `{instruments:[…]}` and
+    `{instruments:{id:…}}` forms and every other key kept). Undo = Put Back the folder and the manifest (Replace),
+    then Rescan. When no entry is left (a pack that can't go whole) only the old manifest goes, none is written;
+  - else refused with a reason ("its files are not in a folder of their own: delete the whole pack (<slug>)
+    instead", "its folder is shared with other sounds of the pack"). The list (`deletableSamplesJson`, C
+    `rig_hostkit_deletable_samples`) says per sound `alone` and `blocked`; a sound that is not `alone` ticks with its
+    pack mates in the UI.
+  - A pack folder is never trashed whole when it also holds patch-pack songs (`songs/`), is a link, or its manifest
+    lists entries the picker doesn't show (unusable or duplicate ids).
+- **Recoverable:** nothing is removed. Every folder and old manifest goes through the trash function: RigSamples
+  `trashC` = `FileManager.trashItem(at:)` (NSFileManager trashItemAtURL); in the self-test (`RigPaths.overrideRoot`)
+  a move into `<temp>/Trash`. The tests pass their own (a move into a temp folder).
+- **Safety (`unsafeTarget`, every path, checked again right before it is trashed):** absolute, no empty / `.` /
+  `..` segment; `lstat` a plain folder (or a regular file for a manifest), not a link; its realpath is itself (no
+  link anywhere below the root); strictly inside one root's realpath; holds no root; neither inside nor around a
+  protected path. The shell protects the app bundle, `RigPaths.appDir` and the pad folder (RigPads.root). Pads,
+  factory samples and anything outside the roots can't be reached: ids resolve only to scanned pack folders.
+- **Mac only (R9):** `rig.deletableSamples` / `rig.trashUserSamples` exist in the native shell on macOS only (RigSamples
+  answers `not available` on the iPad). Chrome and Electron have no such members, so no button: Electron has
+  `shell.trashItem`, but it retires at 2.0 (D59) and Chrome's server has no safe Trash path. The remote never reaches
+  `window.rig` (remote-host runs store helpers and controller actions only); `remote-ops.js` `MAC_ONLY_SHELL`
+  (`deletableSamples`, `trashUserSamples`) makes remote-host answer such an `op` or `act` `mac-only` at every tier.
+- **Known:** the converter (`batch-app.mjs` / `batch-mainstage.mjs`) decides "done" by `.done.json`, which goes to the
+  Trash with the sound, so a later conversion run converts a deleted sound again.
+- Tests (failing first):
+  - `native/core/tests/hostkit/test_sample_delete.cpp` suite `hostkit-sample-delete` (14 cases, 235 assertions):
+    against a stub that returns empty answers, 14 of 14 fail (73 of 164 assertions). The list; one sound inside a
+    category pack (its folder then the old manifest to the fake Trash, in that order, the new list with the other key
+    and form kept, no temp file left); the last sound / all at once take the pack; a GarageBand pack; unknown ids,
+    factory ids and paths refused with nothing trashed; a sound folder that links out of the root; a `..` layer path;
+    a pack folder linked from outside (not a pack) and from inside (never trashed whole); protected folders (a pad
+    folder inside a pack); `unsafeTarget` cases; `songs/` beside the sounds; shared folders and the array / map
+    forms; a Trash that fails (nothing rewritten) and a NULL trash function; `jsonPretty`.
+  - `test/unit/native-shell/samples.test.mjs` (+2, 1 updated) and `polyfill.test.mjs` (method list): 3 fail on
+    v2-native 01f962f0's 50-samples.js / RigSamples.swift.
+  - `test/unit/remote/delete-sounds.test.mjs` (3): every tier × op / act / cmd / get / set forms refused, no rig, store
+    or controller spy called; trusted op / act answer `mac-only` (fails before remote-host's change: `invalid`).
+  - `test/unit/shared/sample-usage.test.mjs` (3), `test/unit/selftest/selftest-scripts.test.mjs` (+1:
+    `samplesDeleteProbe`), `test/phase2/settings/delete-sounds.mjs` in the settings suite's mac mode (5: the button
+    and list, pack mates and search, the confirm step's song names and Esc, Move to Trash then Rescan with ids only
+    and songs unchanged, a refusal), plus Chrome has no button. New self-test step `samples-delete` (MAC_CHECK.md).
