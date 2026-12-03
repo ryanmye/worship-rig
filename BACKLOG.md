@@ -210,6 +210,14 @@ The full remote stays off by default; none of these is reachable with it off.
       every macOS/WebKit update. The scheme-gate numbers (20/s, burst 100, 2 reads, wait listed+100) and the flood
       thresholds are measured on the mini, not derived. PL3 owns the `/~f/` stream caps and abort handling (outside the
       2-read gate) and the importer paging rules. **S–M**
+- [ ] **PL4 follow-ups (pl4-skeptic R2-N1, nit; unverified):** R2-N1 the launch init-disable of a plugin enabled
+      without an approval (PL2-era state) is only an NSLog line: return the disabled ids from `pluginList` and show one
+      line in the category (like safe start) or a launch toast. Nit: after View › Reload Window the host keeps pushing
+      `pluginChanged` every 0.3 s while a plugin logs until the new page shows and hides the Plugins category once; reset
+      the watch on page load. S1 limit: a brand-new runner (relaunch, Remove + reinstall) starts with the stored secret
+      only, so an old token the plugin kept in its storage is not masked. Unverified: nobody has opened Settings ›
+      Plugins in the running app or clicked the native folder panel (MAC_CHECK "Plugins (developer switch)"). Spec
+      questions 1-10 for PL1 are in native/docs/lanes/PL4-LANE.md. **S**
 - [ ] **Snapshot size, S-A:** `snapshotMax` (4 MB UTF-8) against library caps in UTF-16 characters: a library with
       more than ~1.3 M CJK characters (charts and chart history together) can't be mirrored, and the phones then
       never load, silently. Unlikely (~270–400 all-Chinese charts with a full history budget), not impossible.
