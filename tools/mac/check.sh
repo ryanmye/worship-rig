@@ -425,6 +425,8 @@ EXPORT_PATHS="$EXPORT_PATHS build/trayTemplate.png build/trayTemplate@2x.png"
 # lane N6b: build-core.sh stages the importer core's pure modules from tools/exs (stage-exs.sh), and the self-test
 # replays tools/exs/convert-vectors.json and scope-vectors.json (RIG_EXS_DIR)
 EXPORT_PATHS="$EXPORT_PATHS tools/exs"
+# lane PL8: the plugins-setflow row installs the SetFlow plugin from here (RIG_SETFLOW_DIR)
+EXPORT_PATHS="$EXPORT_PATHS plugins/setflow"
 if [ -z "$cache_root" ]; then
   if [ "$IS_MAC" -eq 1 ]; then cache_root="$HOME/Library/Caches/worship-rig-check"
   else cache_root="${XDG_CACHE_HOME:-$HOME/.cache}/worship-rig-check"; fi
@@ -814,9 +816,12 @@ if want selftest; then
     exe="$app/Contents/MacOS/Worship Rig"
     fixture="$src/native/apple/selftest/electron-backups"
     exs_dir="$src/tools/exs" # lane N6b: the converter and scope vectors the importer steps replay
-    echo "check.sh: $exe --self-test (RIG_ELECTRON_BACKUPS=$fixture RIG_EXS_DIR=$exs_dir)" >> "$log"
+    setflow_dir="$src/plugins/setflow" # lane PL8: the SetFlow plugin the plugins-setflow row installs
+    echo "check.sh: $exe --self-test (RIG_ELECTRON_BACKUPS=$fixture RIG_EXS_DIR=$exs_dir" \
+      "RIG_SETFLOW_DIR=$setflow_dir)" >> "$log"
     rc=0
-    tmo 200 env RIG_SELFTEST=1 RIG_ELECTRON_BACKUPS="$fixture" RIG_EXS_DIR="$exs_dir" "$exe" --self-test \
+    tmo 200 env RIG_SELFTEST=1 RIG_ELECTRON_BACKUPS="$fixture" RIG_EXS_DIR="$exs_dir" \
+      RIG_SETFLOW_DIR="$setflow_dir" "$exe" --self-test \
       > "$out/selftest.stdout" 2>> "$log" || rc=$?
     line="$(grep -F '"tool":"worship-rig-selftest"' "$out/selftest.stdout" | tail -n 1 || true)"
     # every check, as the app logged it, in this run's own output (the CI log)

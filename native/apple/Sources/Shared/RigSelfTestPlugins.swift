@@ -71,6 +71,9 @@
 //                     content elsewhere and fences storage (R2-N4)
 //   plugins-integration (lane PL7, RigSelfTestIntegrations.swift) an integration's state and net broker through the
 //                     real app, and its page's own network probes (none may reach the fake LAN server)
+//   plugins-setflow   (lane PL8, RigSelfTestSetFlow.swift; required with RIG_SETFLOW_DIR) the SetFlow plugin against
+//                     a fake SetFlow: song, key, cue, full control shown, a drop, a press; plugins-setflow-gate (not
+//                     required) times its section changes with the window hidden against D39's 50 ms p95
 // The `plugins` section of the JSON has each row's milliseconds and the probe verdicts.
 #if os(macOS)
 import Foundation
@@ -104,6 +107,7 @@ final class RigSelfTestPlugins {
     private var imports: RigSelfTestImports?
     /// Lane PL7's integration row (RigSelfTestIntegrations.swift), run after the importer rows.
     private var integrations: RigSelfTestIntegrations?
+    private var setflow: RigSelfTestSetFlow?
 
     /// Shorter supervision than the app's (RigPluginLimits defaults), so the rows fit the self-test's budget; the
     /// message, act and flood limits are the app's own.
@@ -183,7 +187,9 @@ final class RigSelfTestPlugins {
                                                 rowGraph { [self] in
                                                     rowUI { [self] in
                                                         rowImports { [self] in
-                                                            rowIntegrations { [self] in finish(done) }
+                                                            rowIntegrations { [self] in
+                                                                rowSetFlow { [self] in finish(done) }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -1680,6 +1686,18 @@ extension RigSelfTestPlugins {
         integrations = step
         step.run { [self] in
             integrations = nil
+            next()
+        }
+    }
+
+    /// Lane PL8: plugins-setflow (RigSelfTestSetFlow.swift): the SetFlow plugin and the 50 ms section gate.
+    private func rowSetFlow(_ next: @escaping () -> Void) {
+        guard let p = plugins else { return next() }
+        let step = RigSelfTestSetFlow(host: host, report: report, plugins: p, tempRoot: tmp, deadline: deadline,
+                                      allow: { [weak self] id in self?.allow(p, id) })
+        setflow = step
+        step.run { [self] in
+            setflow = nil
             next()
         }
     }
