@@ -220,6 +220,21 @@ test('rig.plugins: defined on the Mac only, after the shell script; each member 
   assert.equal(win.rig.plugins, before, 'injected once per document');
 });
 
+test('rig.plugins.hasExport: the host\'s first answer, then its pushes (pl7-skeptic S1)', async () => {
+  const { win } = loadShell({ handlers: { pluginExports: () => ({ controls: ['plugin:a.b:next', 7] }) } });
+  vm.runInContext(API, win);
+  const P = win.rig.plugins;
+  assert.equal(P.hasExport('plugin:a.b:next'), false, 'nothing before the answer');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(P.hasExport('plugin:a.b:next'), true);
+  assert.equal(P.hasExport(7), false);
+  win.__rigShell.pluginExports(['plugin:c.d:go']);
+  assert.equal(P.hasExport('plugin:a.b:next'), false, 'a push replaces the list');
+  assert.equal(P.hasExport('plugin:c.d:go'), true);
+  win.__rigShell.pluginExports(null);
+  assert.equal(P.hasExport('plugin:c.d:go'), false);
+});
+
 test('rig.plugins: none on the iPad, none without the native shell', () => {
   const ipad = loadShell({ config: { platform: 'ipados' } });
   vm.runInContext(API, ipad.win);

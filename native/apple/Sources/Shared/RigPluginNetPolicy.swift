@@ -938,7 +938,8 @@ struct RigTopicCoalescer {
 /// PL7 step 4: whether a pedal or MIDI Learn press may become `action.invoke {name}` (api.md §9.4, permissions.md
 /// `exports`). One gate per run. Only a name the manifest's `exports` lists, only to a running integration, never
 /// while Pause all is on; at most `rate` a second (a bouncing footswitch or a stuck note can't flood the plugin) and
-/// `maxPending` unanswered (a plugin that never answers holds at most that many host calls).
+/// `maxPending` unanswered (a plugin that never answers holds at most that many at once; after the act timeout the
+/// gate and the session both forget one: pl7-skeptic N2).
 struct RigInvokeGate {
     static let rate = 5.0, burst = 5.0, maxPending = 4
     enum Verdict: Equatable {

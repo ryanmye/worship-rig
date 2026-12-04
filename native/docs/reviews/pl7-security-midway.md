@@ -94,7 +94,10 @@ core: about 2 MB/s of 2-byte frames per core, and there is no timeout on an open
 - Count Rig's own queued bytes (pongs, closes) against `sendQueueMax` as well. Today only `wsSend` counts them.
 - Add a unit test like `pingflood` with an RSS bound, or a count of pongs queued.
 
-### S4 (major, spec/design): a `lan` entry's target is not pinned, so the plugin's owner can steer it to any LAN host on that port. **Reasoning only.**
+### S4 (major, spec/design)
+
+A `lan` entry's target is not pinned, so the plugin's owner can steer it to any LAN host on that port. **Reasoning
+only.**
 
 `RigPluginNet.swift:108-137`, `RigPluginNetPolicy.swift:379-397`; `permissions.md` `net`; `api.md` §5.3.
 
@@ -108,7 +111,8 @@ install sheet:
    - Only the `Host` header still says `mixer.example.com`, and embedded devices usually ignore it.
    - The plugin picks the method (GET/POST/PUT/DELETE), path, body and headers, `Authorization` included. With a
      `$setting:` it already knows, it can try default credentials.
-2. **`settings.migrate`** (api.md §5.3). An update that bumps `settingsVersion` returns any well-formed `lan-host` value.
+2. **`settings.migrate`** (api.md §5.3). An update that bumps `settingsVersion` returns any well-formed `lan-host`
+   value.
    The update asks for no new permission, so it installs quietly (§13). The plugin now talks to a LAN host the user
    never typed.
 
@@ -119,7 +123,10 @@ install sheet:
   or asks the user.
 - Optionally, show the address the broker last connected to in Settings › Plugins (step 5).
 
-### S5 (minor): `stop` doesn't stop an in-flight `net.http`, and a resolve that finishes during `stopping` still connects. **Reasoning only.**
+### S5 (minor)
+
+`stop` doesn't stop an in-flight `net.http`, and a resolve that finishes during `stopping` still connects. **Reasoning
+only.**
 
 `RigPluginNet.swift:497-509` and `:590-598`.
 
@@ -149,7 +156,9 @@ so roughly 40 or more blocked threads at once, near GCD's 64-thread limit for bl
   timeout.
 - Or resolve with `DNSServiceGetAddrInfo` / `nw_resolver`, which can be cancelled.
 
-### S7 (minor): a half surrogate in a topic value makes Swift drop the event, or never answer `rig.get`. **Partly reproduced.**
+### S7 (minor)
+
+A half surrogate in a topic value makes Swift drop the event, or never answer `rig.get`. **Partly reproduced.**
 
 `app/js/shared/plugin-topics.js:34` (`v.slice(0, max)` cuts UTF-16 units), with `RigPluginRunner.swift:340-341`.
 

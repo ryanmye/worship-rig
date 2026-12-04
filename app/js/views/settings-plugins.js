@@ -229,7 +229,9 @@ export function mountPlugins(d) {
   /** An integration's exports with Learn / Clear (MIDI Learn and pedals, permissions.md `exports`). */
   function exportRows(p) {
     const ex = exportsOf(p);
-    if (!ex.length || !learn) return null;
+    // pl7-skeptic N5: only for an enabled, approved integration (the host fires nothing else)
+    const approved = isObj(p.approved) && !Object.keys(addedPermissions(p.approved, p.permissions)).length;
+    if (!ex.length || !learn || !p.enabled || !approved) return null;
     return h('div.st-pl-exports', { 'data-testid': `pl-exports-${p.id}` },
       h('div.st-pl-sub', { text: 'Pedal and MIDI buttons' }),
       ...ex.map((e) => {
@@ -246,6 +248,15 @@ export function mountPlugins(d) {
           btn('Clear', () => learn.clear(id), { 'data-testid': `pl-unlearn-${p.id}-${e.name}`,
             'aria-label': `Clear ${label}`, disabled: !m || waiting }));
       }));
+  }
+
+  /** pl7-skeptic S3: closing Settings or leaving the category ends a pending export Learn (the next key would
+   *  otherwise be taken with nothing on screen). */
+  function cancelLearn() {
+    if (!learning || !learn) return;
+    learning = null;
+    learn.cancel();
+    if (!destroyed) render();
   }
 
   async function learnExport(id, label) {
@@ -266,8 +277,12 @@ export function mountPlugins(d) {
     if (destroyed || learning !== id) return;
     learning = null;
     const msgs = isObj(learn.messages) ? learn.messages : {};
+    // pl7-skeptic S2: a learn that took the control from another mapping says so, as the Learn table does
+    const nameOf = typeof learn.name === 'function' ? learn.name : (x) => x;
+    const took = r && Array.isArray(r.replaced) && r.replaced.length
+      ? ` (it was ${r.replaced.map((x) => cleanPluginText(nameOf(x), 100)).join(', ')})` : '';
     if (r && r.error) say(msgs[r.error] || `Not learned: ${cleanPluginText(r.error, 80)}.`);
-    else if (r) say(`${label} → ${learn.text(r, id)}`);
+    else if (r) say(`${label} → ${learn.text(r, id)}${took}`);
     else say('Nothing was received. Press Learn and try again.');
     render();
   }
@@ -626,8 +641,14 @@ export function mountPlugins(d) {
       return refresh();
     },
     /** settings.js: another category was shown, or Settings closed: no more pushes (PL4 review N9). */
-    hidden: () => watch(false),
-    close: () => closeOverlay(),
+    hidden: () => {
+      cancelLearn();
+      watch(false);
+    },
+    close: () => {
+      cancelLearn();
+      closeOverlay();
+    },
     destroy() {
       destroyed = true;
       watch(false);

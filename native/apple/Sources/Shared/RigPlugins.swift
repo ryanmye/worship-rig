@@ -42,7 +42,7 @@ final class RigPlugins: NSObject, RigShellFeature {
                              "pluginApprove", "pluginReload", "pluginSettings", "pluginSetSettings", "pluginLogs",
                              "pluginWatch",
                              // lane PL7: Pause all plugins (PLUGINS-PROPOSAL §4.1, Q3)
-                             "pluginPauseAll"]
+                             "pluginPauseAll", "pluginExports"]
     weak var host: RigHost?
     let store: RigPluginStore
     var limits: RigPluginLimits
@@ -201,6 +201,7 @@ final class RigPlugins: NSObject, RigShellFeature {
     }
 
     func setEnabled(_ id: String, _ on: Bool) {
+        defer { pushExports() }
         store.setEnabled(id, on)
         if !on { stop(id, reason: RigPluginStopReason.disable) }
     }
@@ -233,6 +234,7 @@ final class RigPlugins: NSObject, RigShellFeature {
                         done(.failure(RigPluginFilesError(code: "failed", message: "\(error)")))
                     }
                     self.changed()
+                    self.pushExports()
                 }
                 if self.runners[id] != nil { self.stop(id, reason: RigPluginStopReason.reload, done: go) } else { go() }
             }
@@ -250,6 +252,7 @@ final class RigPlugins: NSObject, RigShellFeature {
                 done("\(error)")
             }
             self.changed()
+            self.pushExports()
         }
     }
 
@@ -312,6 +315,8 @@ final class RigPlugins: NSObject, RigShellFeature {
             reply(saveSettings(id, values: body["values"] as? [String: Any] ?? [:],
                                secrets: body["secrets"] as? [String: Any] ?? [:],
                                unset: (body["unset"] as? [Any] ?? []).compactMap { $0 as? String }), nil)
+        case "pluginExports":
+            reply(["controls": liveExports()], nil)
         case "pluginPauseAll":
             pauseAll(body["on"] as? Bool == true)
             reply(["ok": true, "paused": paused], nil)
@@ -380,6 +385,7 @@ final class RigPlugins: NSObject, RigShellFeature {
         }
         store.approve(id, p.manifest.permissions, kind: p.manifest.kind.rawValue)
         changed()
+        pushExports()
         return ["ok": true]
     }
 
@@ -430,6 +436,26 @@ final class RigPlugins: NSObject, RigShellFeature {
             changed()
             return ["ok": true]
         }
+    }
+
+    /// pl7-skeptic S1: the `plugin:<id>:<name>` controls a learned button may fire: each export of an installed,
+    /// enabled, approved integration. The main page keeps the list (rig.plugins.hasExport), so a key learned to an
+    /// export that is gone (the plugin removed, disabled, or updated without it) plays its note again.
+    func liveExports() -> [String] {
+        store.list(rigVersion: rigVersion).filter { $0.enabled && $0.manifest.kind == .integration
+            && notApproved($0) == nil }
+            .flatMap { p in RigInvokeGate.exports(p.manifest.permissions).map { "plugin:\(p.id):\($0)" } }
+            .sorted()
+    }
+    private var exportsPushed: [String]?
+    /// Tells the page when the list changed (not gated on Settings being open: a press needs it on stage).
+    func pushExports() {
+        let now = liveExports()
+        guard now != exportsPushed else { return }
+        exportsPushed = now
+        host?.webView.callAsyncJavaScript(
+            "const s = window.__rigShell; if (s && typeof s.pluginExports === 'function') s.pluginExports(list);",
+            arguments: ["list": now], in: nil, in: .page, completionHandler: nil)
     }
 
     /// Settings › Plugins redraws from `pluginList` when told (`__rigShell.pluginChanged`, from rig-plugins.js): at

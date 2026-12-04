@@ -8,7 +8,7 @@
 import { loadComponents, markDialog } from './_fallback-components.js';
 import { LEARNABLE, ROLE_DEFAULTS, SLOT_COUNT, MAX_SLOTS, slotGainIndex, slotName, formatValue, describe }
   from '../shared/params.js';
-import { isCustomLearn, isLearnablePath, learnLabel } from '../shared/learn.js';
+import { isCustomLearn, isLearnablePath, learnLabel, pluginControl, isPluginControl } from '../shared/learn.js';
 import { noteName } from '../shared/music.js';
 import { pickableThemes, resolveThemeId, lightSiblings, byId as themeById, LIGHT_AUTO_KEY } from '../shared/themes.js';
 import { latencyHint } from './components/latencyHint.js';
@@ -79,6 +79,9 @@ export function learnName(id) {
   if (LEARN_NAMES[id]) return LEARN_NAMES[id];
   const i = slotGainIndex(id);
   if (i !== null) return `${slotName(i)} level`;
+  // PL7 skeptic S1: a plugin export by its raw parts (the plugin may be gone, so no manifest label)
+  const pc = pluginControl(id);
+  if (pc) return `Plugin ${pc.plugin}: ${pc.name}`;
   return isLearnablePath(id) ? learnLabel(id) : id; // 2.x step 5: a custom mapping ('Pad reverb send')
 }
 
@@ -89,7 +92,9 @@ export function learnName(id) {
  * @returns {string[]}
  */
 export function customLearnIds(mapped = {}) {
-  return Object.keys(mapped || {}).filter(isCustomLearn);
+  // PL7 skeptic S1: plugin export mappings too, so one whose plugin is gone (or the developer switch off) can be seen
+  // and removed here and in the v6 learned list, not only from Settings › Plugins
+  return Object.keys(mapped || {}).filter((k) => isCustomLearn(k) || isPluginControl(k));
 }
 const LATENCY_OPTS = [
   { value: 'lowest', label: 'Lowest' },
@@ -112,6 +117,7 @@ export const VEL_HINTS = Object.freeze({
 export const LEARN_MESSAGES = Object.freeze({
   'sustain-pedal-reserved': 'That’s the sustain pedal — it always sustains and can’t be mapped. Use another knob, fader, pedal or pad.',
   'perform-locked': 'Perform Lock is on. Unlock to learn MIDI.', // 2.x step 5 (O-AW-ML rule 6)
+  'panic-control': 'That’s the PANIC control: it stays PANIC. Use another key, pad or pedal.', // PL7 skeptic S2
   'not-learnable': 'That can’t be moved by a knob. Pick a slider.',
 });
 export const GARAGEBAND_DOC = 'docs/garageband-import.md';
@@ -965,6 +971,9 @@ export function mountSettings(el, ctx) {
     for (const id of [...learnCells.keys()]) {
       if (learnCells.get(id).custom && !custom.includes(id) && id !== learningId) learnCells.delete(id);
     }
+    learnCustomHead.firstChild.textContent = custom.some(isPluginControl)
+      ? 'Parameter knobs and plugin buttons (right-click a slider in Edit to add a knob)'
+      : 'Parameter knobs (right-click a slider in Edit to add one)';
     learnCustomBody.replaceChildren(...(custom.length ? [learnCustomHead] : []), ...rowsOf(custom, true));
     return true;
   }
@@ -2204,7 +2213,12 @@ export function mountSettings(el, ctx) {
           const key = () => JSON.stringify(Object.entries(store.get().settings.midiLearn || {})
             .filter(([k]) => k.startsWith('plugin:')));
           let last = key();
+          let lastMl = store.get().settings.midiLearn;
           return store.subscribe(() => {
+            // pl7-skeptic N4: the same midiLearn object (a live level, any other write) is no change
+            const ml = store.get().settings.midiLearn;
+            if (ml === lastMl) return;
+            lastMl = ml;
             const k = key();
             if (k !== last) {
               last = k;
@@ -2213,6 +2227,7 @@ export function mountSettings(el, ctx) {
           });
         },
         messages: LEARN_MESSAGES,
+        name: learnName, // pl7-skeptic S2: what a learn took (`replaced`) is named as the Learn table names it
       };
       pluginsView = m.mountPlugins({ plugins: rig.plugins, h, btn, host: dialog, toast, learn });
       place('plugins', pluginsView.el);

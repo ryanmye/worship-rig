@@ -38,6 +38,10 @@
 //                                        `name` is one of the running integration's exports (5/s, not paused)
 //   rig.plugins.pauseAll(on)           → {ok, paused}   Pause all plugins: running integrations stop, none starts
 //   list(): `paused`, and each running integration's `net` {open, connecting, lastAddress, lastError}
+//   rig.plugins.hasExport(control)     → true while `plugin:<id>:<name>` is an export of an installed, enabled,
+//                                        approved integration (sync: controller.js asks on every learned press).
+//                                        Swift pushes the list (__rigShell.pluginExports) on each install, remove,
+//                                        enable and approval; the first one is asked for here (pl7-skeptic S1)
 (function () {
   'use strict';
   var w = window;
@@ -53,6 +57,22 @@
     });
   };
   var str = function (v) { return typeof v === 'string' ? v : ''; };
+  // pl7-skeptic S1: the export controls a learned button may fire now (a key learned to one that is gone plays again)
+  var live = Object.create(null);
+  var pushed = false;
+  var setLive = function (list) {
+    live = Object.create(null);
+    (Array.isArray(list) ? list : []).forEach(function (c) { if (typeof c === 'string') live[c] = true; });
+  };
+  shell.pluginExports = function (list) {
+    pushed = true;
+    setLive(list);
+  };
+  try {
+    Promise.resolve(shell.call('pluginExports')).then(function (r) {
+      if (!pushed && r && Array.isArray(r.controls)) setLive(r.controls);
+    }, function () {});
+  } catch (e) { /* an older host: no export is live */ }
   var obj = function (v) { return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
   var byId = function (m) { return function (id) { return shell.call(m, { id: str(id) }); }; };
 
@@ -92,6 +112,7 @@
     importState: byId('pluginImportState'),
     invoke: function (id, name) { return shell.call('pluginInvoke', { id: str(id), name: str(name) }); },
     pauseAll: function (on) { return shell.call('pluginPauseAll', { on: on === true }); },
+    hasExport: function (control) { return typeof control === 'string' && live[control] === true; },
     onChange: function (cb) {
       if (typeof cb !== 'function') return function () {};
       cbs.push(cb);

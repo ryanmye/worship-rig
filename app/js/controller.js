@@ -1769,12 +1769,26 @@ export function createController(o) {
     const ml = settings().midiLearn || {};
     const out = [];
     for (const [id, m] of Object.entries(ml)) {
+      // PL7 skeptic S1: a plugin export that can't fire now (the switch off, the plugin or export gone) is no
+      // mapping: its key or pedal plays as it did before it was learned, instead of going dead on stage
+      if (isPluginControl(id) && !pluginLive(id)) continue;
       if (m[kind] === num && (m.channel === null || m.channel === undefined || m.channel === channel)) out.push(id);
     }
     return out;
   }
 
+  /**
+   * PL7 skeptic S1: a `plugin:<id>:<name>` mapping is live only while the Mac host can fire it: rig.plugins.invoke
+   * exists (the developer switch on) and the host lists it among the exports of an installed, enabled, approved
+   * integration (rig.plugins.hasExport, pushed by Swift on every install, remove, enable and approval).
+   */
+  function pluginLive(id) {
+    const p = rig && rig.plugins;
+    return !!(p && typeof p.invoke === 'function' && typeof p.hasExport === 'function' && p.hasExport(id) === true);
+  }
+  // (a plugin control that can't fire never reaches here as a mapping: learnedAll leaves it out)
   const isButtonControl = (id) => BUTTON_CONTROLS.includes(id) || isLearnButton(id) || isPluginControl(id);
+  const pluginWarned = new Set(); // PL7 skeptic N8: a refused press is logged once per control, not per press
 
   /**
    * Lane PL7 step 4: a learned plugin export fired (a press, never a release). The Mac host (rig.plugins.invoke,
@@ -1786,9 +1800,15 @@ export function createController(o) {
     const c = pluginControl(id);
     const inv = rig && rig.plugins && typeof rig.plugins.invoke === 'function' ? rig.plugins.invoke : null;
     if (!c || !inv) return;
+    const once = (...a) => {
+      if (pluginWarned.has(id)) return;
+      pluginWarned.add(id);
+      console.warn(...a);
+    };
     Promise.resolve().then(() => inv(c.plugin, c.name)).then((r) => {
-      if (r && r.ok === false) console.warn('[rig] plugin export not sent', id, r.error || r.code);
-    }, (err) => console.warn('[rig] plugin export failed', id, err));
+      if (r && r.ok === false) once('[rig] plugin export not sent', id, r.error || r.code);
+      else pluginWarned.delete(id);
+    }, (err) => once('[rig] plugin export failed', id, err));
   }
 
   function triggerButton(id, pressed) {
@@ -4589,10 +4609,14 @@ export function createController(o) {
     if (!isLearnable(controlId) && !isLearnablePath(controlId) && !isPluginControl(controlId)) {
       return { error: 'not-learnable' };
     }
+    const plugin = isPluginControl(controlId);
     const accept = isButtonControl(controlId) ? 'button' : 'fader';
+    // PL7 skeptic S2: a plugin export never takes the PANIC control (it plays on and panics, as in learnCapture)
+    if (plugin && heard && isPanicControl(heard)) return { error: 'panic-control' };
     // UI v6 U7c (MIDI Learn on Perform): the knob can come first. `heard` = a control learnCapture() already took;
     // it is checked as midi.learn would have checked it for this kind of target, then stored the same way
-    const res = heard ? heardFor(heard, accept) : await midi.learn(controlId, { ...lo, accept });
+    const res = heard ? heardFor(heard, accept) : await midi.learn(controlId,
+      { ...lo, accept, ...(plugin ? { pass: isPanicControl } : {}) });
     if (!res) return null;
     if (settings().performLock) return { error: 'perform-locked' };
     if (res.error) return { error: res.error, cc: res.cc, channel: res.channel };

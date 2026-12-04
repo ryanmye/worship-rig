@@ -15617,7 +15617,10 @@ event, schema or remote-ops change.
   - ui-v6's flag-off purity check now leaves out `setting-row-song-tap`, as it does for the other Settings rows
     added on purpose.
 
-## PL7: the integration kind, midpoint (shared/plugin-topics.js, plugin-actions.js, main.js; RigPluginIntegrations.swift, RigPluginNet.swift, RigPluginNetPolicy.swift, RigPluginPolicy.swift, RigPluginRunner.swift, RigHost.swift)
+## PL7: the integration kind, midpoint
+
+Files: shared/plugin-topics.js, plugin-actions.js, main.js; RigPluginIntegrations.swift, RigPluginNet.swift,
+RigPluginNetPolicy.swift, RigPluginPolicy.swift, RigPluginRunner.swift, RigHost.swift.
 
 Lane PL7 (PLUGINS-PROPOSAL row PL7; api.md §9.4, §10.1, §12; permissions.md `read`, `net`). Everything is behind the
 plugin developer switch. No op, store field, schema or remote-ops change; `app/js/engine` untouched; the plugin page's
@@ -15637,7 +15640,11 @@ content rule list and CSP unchanged. Details and evidence: `native/docs/lanes/PL
 - **Session:** a handler's `no-permission` / `rate-limited` (the broker's) counts toward probing (20/min) and
   suspension (100/min), integrations only. `RigPluginCallError` moved to RigPluginPolicy.swift (unit build).
 
-## PL7: review fixes, exports, Pause all, the connection line (shared/learn.js, store.js, controller.js, views/settings-plugins.js, views/settings.js, plugin-host/rig-plugins.js; RigPlugins.swift, RigPluginIntegrations.swift, RigPluginNetPolicy.swift, RigPluginManifest.swift, RigPluginPolicy.swift)
+## PL7: review fixes, exports, Pause all, the connection line
+
+Files: shared/learn.js, store.js, controller.js, views/settings-plugins.js, views/settings.js,
+plugin-host/rig-plugins.js; RigPlugins.swift, RigPluginIntegrations.swift, RigPluginNetPolicy.swift,
+RigPluginManifest.swift, RigPluginPolicy.swift.
 
 Lane PL7, after the midway security review (`native/docs/reviews/pl7-security-midway.md`). Still behind the
 developer switch, except the store and controller rule for `plugin:` ids below, which is inert without it. No op,
@@ -15667,3 +15674,30 @@ schema or remote-ops change; `app/js/engine` untouched; the plugin page's rule l
   off, restarts nothing when it goes off, and is kept for this launch only. Importers are not paused.
 - **Settings › Plugins:** a Pause all / Resume button and line, a running integration's connection line, and each
   export with Learn / Clear (through `controller.learn`, passed in by settings.js).
+
+## PL7: skeptic review fixes
+
+Files: controller.js, views/settings.js, views/settings-plugins.js, plugin-host/rig-plugins.js; RigPlugins.swift,
+RigPluginNet.swift, RigPluginIntegrations.swift, RigPluginPolicy.swift, RigSelfTestIntegrations.swift.
+
+Lane PL7, after the skeptic review (`native/docs/reviews/pl7-skeptic.md`). Still behind the developer switch, except
+the controller and Settings rules for `plugin:` mappings below, which make them inert without it. No op, schema or
+remote-ops change; `app/js/engine` untouched; the plugin page's rule list and CSP unchanged.
+
+- **A `plugin:` mapping fires only while its export is live (S1):** `controller`'s `learnedAll` leaves out a
+  `plugin:` id unless `window.rig.plugins.invoke` exists and `rig.plugins.hasExport(id)` is true. Otherwise the note or
+  CC does what it does unmapped. A press that the host refuses warns once per id, not once per press.
+- **rig.plugins.hasExport(id) (Mac, switch on):** true for `plugin:<id>:<name>` when the integration is enabled,
+  approved and exports `name`. Rig pushes the list with `__rigShell.pluginExports(list)` on enable, approve, install and
+  remove; the page also fetches it once with the new rigShell method `pluginExports` → `{controls: [...]}`.
+- **The Learn table (S1):** Settings › MIDI's Learn table and the v6 learned list show every `plugin:` mapping as
+  "Plugin <id>: <name>" with Clear, whether or not the plugin is installed.
+- **Learning an export (S2, S3, N5):** the PANIC control passes through (as `learnCapture`), a heard PANIC message is
+  refused with the new `learn()` error `panic-control`, and the status shows what was replaced. Closing Settings or
+  leaving the Plugins view cancels a pending Learn. Export rows show only for enabled, approved integrations.
+- **Broker (S4, S5, S6, N1):** DNS lookups are counted per plugin id across runs (static); over the global cap of 8
+  the answer is `busy`, which doesn't count toward probing or suspension. The broker's connection changes refresh
+  Settings › Plugins (throttled, 0.3 s). `net.lastAddress` is unchanged; only the last 16 addresses are kept. Rig's
+  own close (1008/1009) is sent once, with the 2 s grace before the cancel.
+- **Host calls (N2):** an `action.invoke` the plugin never answers is removed from the session's pending host calls
+  when the gate gives up on it (10 s); a late answer to it is dropped (`lateResult`).

@@ -160,8 +160,9 @@ final class RigSelfTestIntegrations {
         let direct = seen.filter { !$0.hasPrefix("GET /b/") }
         if !direct.isEmpty { bad.append("ESCAPE: the server saw \(direct)") }
         let brokered = integ.net(Self.id)?.connectedTo ?? []
-        if seen.count != brokered.count {
-            bad.append("the server saw \(seen.count) connections, the broker made \(brokered.count)")
+        let made = integ.net(Self.id)?.connections ?? 0
+        if seen.count != made {
+            bad.append("the server saw \(seen.count) connections, the broker made \(made)")
         }
         if Set(brokered) != ["127.0.0.1"] { bad.append("the broker connected to \(brokered)") }
         // the page's own verdicts where it has one (sendBeacon answers `true` when it queues, even if the request is

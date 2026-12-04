@@ -734,6 +734,18 @@ final class RigPluginSession {
     /// Host → plugin calls not answered yet (their ids, as strings).
     /// The host → plugin calls waiting for a result: id → method.
     private var hostCalls: [String: String] = [:]
+    /// pl7-skeptic N2: host calls Rig stopped waiting for (an action.invoke the plugin never answered): a late answer
+    /// to one is ignored, not misbehaviour. The last `forgottenMax` only.
+    private var forgotten: [String] = []
+    static let forgottenMax = 16
+    var pendingHostCalls: Int { hostCalls.count }
+
+    /// Rig no longer waits for host call `id` (RigPluginIntegrations, when an unanswered press frees the gate).
+    func forgetHostCall(_ id: String) {
+        guard hostCalls.removeValue(forKey: id) != nil else { return }
+        forgotten.append(id)
+        if forgotten.count > Self.forgottenMax { forgotten.removeFirst(forgotten.count - Self.forgottenMax) }
+    }
     /// Plugin → host calls still unanswered (async: rig.act, a later lane's methods), by idKey: PL1 review round 1
     /// S3, a call that repeats one of them is `invalid`.
     private var pluginCalls = Set<String>()
@@ -956,6 +968,11 @@ final class RigPluginSession {
             return misbehaved("result", "invalid", now)
         }
         let key = id
+        if let i = forgotten.firstIndex(of: key) {
+            forgotten.remove(at: i)
+            bump("lateResult")
+            return []
+        }
         guard let method = hostCalls.removeValue(forKey: key) else { return misbehaved("result", "invalid", now) }
         let okv = (ok as? Bool) == true
         if key == Self.migrateId && migrating {

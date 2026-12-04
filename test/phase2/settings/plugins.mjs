@@ -181,6 +181,8 @@ function installFakeNative(o) {
       F.calls.push(['invoke', id, name]);
       return { ok: true };
     },
+    // pl7-skeptic S1: the export controls the host lists (RigPlugins.liveExports)
+    hasExport: (c) => (F.live || []).includes(c),
     watch: async (on) => {
       F.calls.push(['watch', on]);
       F.watching = on;
@@ -633,7 +635,11 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         assert.deepEqual(await ev((i) => window.__rig.store.get().settings.midiLearn[`plugin:${i}:next`], id),
           { note: 61, channel: 0 });
         await until((i) => /Note/.test(document.querySelector(`[data-testid="pl-map-${i}-next"]`).textContent), id);
-        // the key now fires the export once per press (a release fires nothing)
+        // the key now fires the export once per press (a release fires nothing), while the host lists it
+        await ev((i) => { window.__pl.live = [`plugin:${i}:next`]; }, id);
+        // pl7-skeptic S1: the Learn table lists the mapping (named raw), with Remove
+        assert.equal(await ev((i) => document.querySelector(`tr[data-control="plugin:${i}:next"] th`)?.textContent, id),
+          `Plugin ${id}: next`);
         await ev(() => {
           window.__rig.midi._inject([0x90, 61, 100]);
           window.__rig.midi._inject([0x80, 61, 0]);
@@ -645,6 +651,32 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         // Clear removes the mapping
         await page.click(`[data-testid="pl-unlearn-${id}-next"]`);
         await until((i) => !(window.__rig.store.get().settings.midiLearn || {})[`plugin:${i}:next`], id);
+        // pl7-skeptic S2: a learn that takes another button's key says which
+        await ev(() => window.__rig.store.setMidiLearn('nextSong', { note: 63, channel: null }));
+        await page.click(`[data-testid="pl-learn-${id}-next"]`);
+        await ev(() => window.__rig.midi._inject([0x90, 63, 100]));
+        await until(() => /\(it was Next song\)/.test(document.querySelector('[data-testid="pl-status"]').textContent));
+        await page.click(`[data-testid="pl-unlearn-${id}-next"]`);
+        // pl7-skeptic S3: closing Settings ends a pending Learn: the next key is not taken
+        await page.click(`[data-testid="pl-learn-${id}-next"]`);
+        await until(() => window.__rig.midi.learning !== null);
+        await closeSettings();
+        assert.equal(await ev(() => window.__rig.midi.learning), null, 'the learn was cancelled');
+        await ev(() => window.__rig.midi._inject([0x90, 64, 100]));
+        assert.equal(await ev((i) => (window.__rig.store.get().settings.midiLearn || {})[`plugin:${i}:next`], id),
+          undefined);
+        await show();
+        // pl7-skeptic N5: no export rows for a disabled plugin (the host fires nothing for it)
+        await ev((i) => {
+          window.__pl.list.find((x) => x.id === i).enabled = false;
+          window.__pl.change();
+        }, id);
+        await until((i) => !document.querySelector(`[data-testid="pl-exports-${i}"]`), id);
+        await ev((i) => {
+          window.__pl.list.find((x) => x.id === i).enabled = true;
+          window.__pl.change();
+        }, id);
+        await until((i) => !!document.querySelector(`[data-testid="pl-exports-${i}"]`), id);
         // Pause all: the running integration stops; Run is off until Resume
         assert.equal(await page.isHidden('[data-testid="pl-paused"]'), true);
         await page.click('[data-testid="pl-pause"]');

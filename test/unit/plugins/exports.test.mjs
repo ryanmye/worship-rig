@@ -8,19 +8,23 @@ import assert from 'node:assert/strict';
 import { createController } from '../../../app/js/controller.js';
 import { MidiInput } from '../../../app/js/midi.js';
 import { pluginControl, isPluginControl } from '../../../app/js/shared/learn.js';
+import { customLearnIds, learnName } from '../../../app/js/views/settings.js';
 import { makeStore, fakeEngine, fakeTimers, fakeDoc, tick } from '../../phase1/shell/helpers.mjs';
 
 const ID = 'plugin:org.setflow.follow:next';
 
 async function setup(rig) {
   const store = makeStore();
+  const engine = fakeEngine();
   const midi = new MidiInput({ nav: null, warn: () => {} });
   midi.access = {};
-  const ctl = createController({ store, engine: fakeEngine(), midi, recorder: null, doc: fakeDoc(), nav: null,
+  const ctl = createController({ store, engine, midi, recorder: null, doc: fakeDoc(), nav: null,
     win: new EventTarget(), rig, timers: fakeTimers(), now: () => 1000 });
   await ctl.start();
-  return { store, midi, ctl };
+  return { store, midi, ctl, engine };
 }
+/** A Mac host's rig.plugins: `live` = the export controls it lists (pl7-skeptic S1). */
+const host = (invoke, live = [ID]) => ({ plugins: { invoke, hasExport: (c) => live.includes(c) } });
 
 test('pluginControl: the manifest\'s id and export-name patterns, nothing else', () => {
   assert.deepEqual(pluginControl(ID), { plugin: 'org.setflow.follow', name: 'next' });
@@ -46,7 +50,7 @@ test('store: a plugin export takes a note or a CC (a button); a malformed id is 
 
 test('controller: learn() takes a plugin export as a button; a press invokes it once, a release nothing', async () => {
   const calls = [];
-  const rig = { plugins: { invoke: async (id, name) => { calls.push([id, name]); return { ok: true }; } } };
+  const rig = host(async (id, name) => { calls.push([id, name]); return { ok: true }; });
   const { store, midi, ctl } = await setup(rig);
   const p = ctl.learn(ID);
   assert.equal(midi.learning, ID);
@@ -70,7 +74,7 @@ test('controller: learn() takes a plugin export as a button; a press invokes it 
 
 test('controller: a CC footswitch on an export; no rig.plugins (Chrome, the switch off) is a quiet no-op', async () => {
   const calls = [];
-  const rig = { plugins: { invoke: (id, name) => { calls.push([id, name]); return { ok: false, code: 'stopped' }; } } };
+  const rig = host((id, name) => { calls.push([id, name]); return { ok: false, code: 'stopped' }; });
   const warn = console.warn;
   const warned = [];
   console.warn = (...a) => warned.push(a.join(' '));
@@ -83,6 +87,15 @@ test('controller: a CC footswitch on an export; no rig.plugins (Chrome, the swit
     await tick();
     assert.deepEqual(calls, [['org.setflow.follow', 'next']]);
     assert.ok(warned.some((w) => /plugin export not sent/.test(w)), 'a refusal is logged, never thrown');
+    // pl7-skeptic N8: once per control, not once per press
+    for (let i = 0; i < 5; i++) {
+      midi._inject([0xb0, 80, 127]);
+      midi._inject([0xb0, 80, 0]);
+      await tick();
+      await tick();
+    }
+    assert.equal(calls.length, 6);
+    assert.equal(warned.filter((w) => /plugin export not sent/.test(w)).length, 1, warned.join('\n'));
     const none = await setup(null);
     none.store.setMidiLearn(ID, { note: 50, channel: null });
     none.midi._inject([0x90, 50, 100]);
@@ -91,3 +104,47 @@ test('controller: a CC footswitch on an export; no rig.plugins (Chrome, the swit
     console.warn = warn;
   }
 });
+
+test('pl7-skeptic S1: a plugin mapping that can\'t fire is no mapping: its key plays, its CC passes', async () => {
+  const notes = async (rig) => {
+    const { store, midi, engine } = await setup(rig);
+    store.setMidiLearn(ID, { note: 60, channel: null });
+    store.setMidiLearn('plugin:org.x.y:cc', { cc: 1, channel: null });
+    engine.clear();
+    midi._inject([0x90, 60, 100]);
+    midi._inject([0x80, 60, 0]);
+    midi._inject([0xb0, 1, 100]); // the mod wheel, learned to an export: passes on unless that export is live
+    await tick();
+    return [engine.of('noteOn').length, engine.of('modWheel').length];
+  };
+  const live = [ID, 'plugin:org.x.y:cc'];
+  assert.deepEqual(await notes(null), [1, 1], 'the switch off (no rig.plugins): the note plays');
+  assert.deepEqual(await notes(host(async () => ({ ok: true }), [])), [1, 1], 'the plugin or its export gone');
+  assert.deepEqual(await notes({ plugins: { invoke: async () => ({ ok: true }) } }), [1, 1], 'an older host');
+  assert.deepEqual(await notes(host(async () => ({ ok: true }), live)), [0, 0], 'live: the export\'s buttons');
+});
+
+test('pl7-skeptic S1: the Learn table (and the v6 list, which follows it) lists plugin mappings, named raw', () => {
+  const ml = { 'fx.delay.feedback': { cc: 21, channel: 0 }, nextSong: { note: 1, channel: 0 },
+    [ID]: { note: 60, channel: null }, 'plugin:bad:x': { note: 2, channel: null } };
+  assert.deepEqual(customLearnIds(ml), ['fx.delay.feedback', ID]);
+  assert.equal(learnName(ID), 'Plugin org.setflow.follow: next');
+});
+
+test('pl7-skeptic S2: learning an export never takes the PANIC control; other buttons are named in replaced',
+  async () => {
+    const { store, midi, ctl } = await setup(host(async () => ({ ok: true })));
+    store.setMidiLearn('panic', { cc: 85, channel: null });
+    store.setMidiLearn('nextSong', { cc: 86, channel: null });
+    let p = ctl.learn(ID);
+    midi._inject([0xb0, 85, 127]);
+    await tick();
+    assert.equal(midi.learning, ID, 'the PANIC footswitch is passed over: the learn still waits');
+    midi._inject([0xb0, 86, 127]);
+    assert.deepEqual(await p, { cc: 86, channel: 0, replaced: ['nextSong'] });
+    assert.deepEqual(store.get().settings.midiLearn.panic, { cc: 85, channel: null });
+    // the knob-first path (learnCapture's `heard`) refuses it too
+    p = await ctl.learn('plugin:org.x.y:other', { heard: { cc: 85, channel: 0 } });
+    assert.deepEqual(p, { error: 'panic-control' });
+    assert.deepEqual(store.get().settings.midiLearn.panic, { cc: 85, channel: null });
+  });

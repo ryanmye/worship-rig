@@ -702,7 +702,9 @@ func testBroker() {
     expect(bc?["code"] as? Int == 1009, "a 70 KB message closes the socket: \(String(describing: bc))")
     netEscapes.append(("a 70 KB message", (bc?["code"] as? Int).map { "\($0)" }, "1009"))
     let (_, qc) = closedAfter("quotes")
-    expect(qc?["reason"] as? String == "too-large", "a message over 64 KiB once escaped: \(String(describing: qc))")
+    // pl7-skeptic S7: the close code too (1009, as the decoder's own size and fragment caps)
+    expect(qc?["reason"] as? String == "too-large" && qc?["code"] as? Int == 1009,
+           "a message over 64 KiB once escaped: \(String(describing: qc))")
     netEscapes.append(("a message over 64 KiB once JSON-escaped", qc?["reason"] as? String, "too-large"))
     let (_, nc) = closedAfter("binary")
     expect(nc?["code"] as? Int == 1003, "a binary message closes it: \(String(describing: nc))")
@@ -771,7 +773,7 @@ func testBroker() {
     netEscapes.append(("net.http over 30 a minute", limited >= 10 ? "rate-limited" : nil, "rate-limited"))
     // every connection the server saw came from the broker, to checked addresses only
     expect(Set(net.connectedTo + h.connectedTo) == ["127.0.0.1"], "only 127.0.0.1 was connected to")
-    expect(srv.accepted - acceptedBefore == net.connectedTo.count + h.connectedTo.count,
+    expect(srv.accepted - acceptedBefore == net.connections + h.connections, // (connectedTo keeps the last 16)
            "the server saw exactly the broker's connections: \(srv.accepted - acceptedBefore)")
     h.closeAll()
     if case .failure(let e)? = call({ h.http(["url": "http://lan.test:\(port)/ok"], now: clock + 100, $0) }) {
@@ -940,6 +942,32 @@ func testMigratePinned() {
     expect(!r2.contains { if case .refused = $0 { return true }; return false }, "S4: an unchanged host is fine")
 }
 
+/// pl7-skeptic N2: an action.invoke Rig stopped waiting for leaves the session's host calls too, and its late answer
+/// is ignored (not misbehaviour).
+func testForgetHostCall() {
+    let m = try! RigPluginManifest.parse(Data("""
+        {"api":"1.0","id":"org.example.t","name":"T","version":"1.0.0","kind":"integration","minRig":"1.0.0",
+         "entry":"main.js","author":"a","license":"MIT",
+         "permissions":{"exports":[{"name":"next","label":"Next"}]},"integration":{}}
+        """.utf8), rigVersion: "2.0.0").get()
+    let s = RigPluginSession(manifest: m, limits: RigPluginLimits(), rigVersion: "2.0.0", stored: nil)
+    _ = s.receive(up, now: 0)
+    let w = s.receive(msg(hello), now: 0)
+    expect(sends(w).contains { $0["t"] as? String == "welcome" }, "N2: welcomed")
+    let ids = (0..<3).map { _ in s.call("action.invoke", ["name": "next"])["id"] as? String ?? "" }
+    expect(s.pendingHostCalls == 3, "N2: 3 presses waiting")
+    s.forgetHostCall(ids[0])
+    s.forgetHostCall(ids[1])
+    expect(s.pendingHostCalls == 1, "pl7-skeptic N2: forgotten presses leave the session: \(s.pendingHostCalls)")
+    let late = s.receive(msg(#"{"v":1,"t":"result","id":"\#(ids[0])","ok":true,"value":null}"#), now: 1)
+    expect(late.isEmpty, "pl7-skeptic N2: a late answer to a forgotten press is ignored: \(late)")
+    let again = s.receive(msg(#"{"v":1,"t":"result","id":"\#(ids[0])","ok":true,"value":null}"#), now: 1)
+    expect(!again.isEmpty, "N2: but only once (a repeat is the plugin's mistake)")
+    let live = s.receive(msg(#"{"v":1,"t":"result","id":"\#(ids[2])","ok":true,"value":null}"#), now: 1)
+    expect(live.contains { if case .hostResult = $0 { return true }; return false } && s.pendingHostCalls == 0,
+           "N2: the one still waited for is answered as before")
+}
+
 /// Step 4: RigInvokeGate (a pedal or MIDI Learn press → action.invoke).
 func testInvokeGate() {
     let perms: [String: Any] = ["exports": [["name": "next", "label": "N"], ["name": "prev", "label": "P"], "junk"]]
@@ -979,8 +1007,9 @@ func testReviewBroker() {
     let entries: [Any] = [["proto": "ws", "host": "lan.local", "port": port, "scope": "lan"],
                           ["proto": "http", "host": "lan.local", "port": port, "scope": "lan"]]
     var events: [(String, [String: Any])] = []
-    func broker(_ l: RigNetLimits = RigNetLimits(), _ h: RigNetHooks? = nil) -> RigPluginNet {
-        RigPluginNet(pluginId: "org.example.r", net: entries, limits: l, hooks: h ?? hooks, settings: { [:] },
+    func broker(_ l: RigNetLimits = RigNetLimits(), _ h: RigNetHooks? = nil, id: String = "org.example.r")
+        -> RigPluginNet {
+        RigPluginNet(pluginId: id, net: entries, limits: l, hooks: h ?? hooks, settings: { [:] },
                      event: { events.append(($0, $1)) })
     }
     func call(_ f: (@escaping RigNetDone) -> Void, wait: TimeInterval = 8) -> Result<Any, RigPluginCallError>? {
@@ -1022,6 +1051,21 @@ func testReviewBroker() {
         let c = closed(sk, 3)
         expect(c?["reason"] as? String == "rate-limited", "PL7 S3: a pong flood: \(String(describing: c))")
     }
+    // pl7-skeptic N1: Rig's own close happens once. A read that lands after it (before the cancel) used to fail the
+    // socket again: another close frame, wsFailed and lastError. Two reads of a text flood, the second after the first
+    // failed the socket
+    let n1 = broker()
+    if let sk = open(n1) {
+        _ = call { n1.wsSend(["sock": sk, "text": "quiet"], $0) }
+        var flood = Data()
+        for i in 0..<300 { flood.append(serverFrame(1, Array("m\(i)".utf8))) }
+        n1.receivedForTests(sk, flood)
+        n1.receivedForTests(sk, flood)
+        let c = closed(sk, 3)
+        spinMain(until: { false }, timeout: 0.3)
+        expect(c?["reason"] as? String == "rate-limited" && n1.stats["wsFailed"] == 1,
+               "pl7-skeptic N1: one failure for two reads: \(n1.stats["wsFailed"] ?? 0) (\(String(describing: c)))")
+    } else { expect(false, "pl7-skeptic N1: no socket") }
     a.closeAll()
     // S3b: with the control bucket out of the way, one pong at a time and Rig's own bytes counted keep memory flat
     // (the review: 9 → 1438 MB in 12 s)
@@ -1111,6 +1155,40 @@ func testReviewBroker() {
         expect(srv.closeFrames.count == n0 + 1 && srv.closeFrames.last == 1000,
                "PL7 N1: the server got the close frame: \(srv.closeFrames)")
     }
+    // pl7-skeptic N1: Rig's own close (1008 for an inbound flood) goes once, and behind a backlog it still reaches
+    // the server (drop() gives it the grace, as for the plugin's close)
+    if let sk = open(c8) {
+        let n0 = srv.closeFrames.count, f0 = c8.stats["wsFailed"] ?? 0
+        let big = String(repeating: "x", count: 60 * 1024)
+        _ = call { c8.wsSend(["sock": sk, "text": "quiet"], $0) }
+        _ = call { c8.wsSend(["sock": sk, "text": "flood"], $0) }
+        for _ in 0..<4 { _ = call { c8.wsSend(["sock": sk, "text": big], $0) } }
+        let g0 = c8.stats["closeGrace"] ?? 0
+        let c = closed(sk, 3)
+        spinMain(until: { srv.closeFrames.count > n0 }, timeout: 3)
+        expect(c?["code"] as? Int == 1008 && (c8.stats["closeGrace"] ?? 0) == g0 + 1,
+               "pl7-skeptic N1: Rig's own close frame gets the grace: \(String(describing: c)), \(c8.stats)")
+        expect(Array(srv.closeFrames.dropFirst(n0)) == [1008],
+               "pl7-skeptic N1: Rig's own close frame reached the server: \(srv.closeFrames.dropFirst(n0))")
+    }
+    // pl7-skeptic S5 and S6: the broker says when its sockets or last refusal change (the connection line redraws),
+    // and keeps only the last 16 addresses it connected to (a count of all)
+    var changes = 0
+    let c9 = broker()
+    c9.onChange = { changes += 1 }
+    if let sk = open(c9) {
+        expect(changes >= 2, "pl7-skeptic S5: a socket opening and open are changes: \(changes)")
+        let n1 = changes
+        _ = call { c9.wsClose(["sock": sk], $0) }
+        expect(changes > n1, "pl7-skeptic S5: a socket closing is a change")
+    }
+    let n2 = changes
+    _ = call { c9.wsOpen(["url": "ws://lan.local:\(port + 1)/"], $0) }
+    expect(changes > n2, "pl7-skeptic S5: a refusal (lastError) is a change")
+    for i in 0..<20 { _ = call { c9.http(["url": "http://lan.local:\(port)/ok"], now: 5000 + Double(i) * 2.1, $0) } }
+    expect(c9.connectedTo.count == RigPluginNet.connectedKeep && c9.connections >= 21,
+           "pl7-skeptic S6: connectedTo is bounded: \(c9.connectedTo.count) kept of \(c9.connections)")
+    c9.closeAll()
     // S2 through the broker: the socket closes (1009), Rig is still here
     if let sk = open(c8) {
         _ = call { c8.wsSend(["sock": sk, "text": "fragments"], $0) }
@@ -1151,10 +1229,11 @@ func testReviewBroker() {
            "PL7 S5: a late resolve after the stop: \(String(describing: code(r5b))), \(srv.accepted - acc0) connected "
            + "\(srv.paths.suffix(3)) \(e.connectedTo)")
 
-    // S6: getaddrinfo calls in flight are capped, per plugin (2) and in all (8), until they really return
+    // S6: getaddrinfo calls in flight are capped, per plugin (2) and in all (8), until they really return.
+    // pl7-skeptic S4: per plugin id (not per broker), and the global cap answers `busy` (not the caller's fault)
     var lim6 = RigNetLimits()
     lim6.resolveTimeout = 0.2
-    let brokers = (0..<5).map { _ in broker(lim6, late) }
+    let brokers = (0..<5).map { broker(lim6, late, id: "org.example.p\($0)") }
     var answers: [String?] = []
     for n in brokers {
         for _ in 0..<2 {
@@ -1164,7 +1243,8 @@ func testReviewBroker() {
     }
     spinMain(until: { answers.count >= 2 }, timeout: 1)
     expect(pending.count == 8, "PL7 S6: \(pending.count) resolutions running (want 8 in all)")
-    expect(answers.filter { $0 == "rate-limited" }.count == 2, "PL7 S6: the 9th and 10th refused: \(answers)")
+    expect(answers.filter { $0 == "busy" }.count == 2,
+           "pl7-skeptic S4: the 9th and 10th refused busy (the global cap): \(answers)")
     var third: String?
     clock += 2.1
     brokers[0].http(["url": "http://lan.local:\(port)/ok"], now: clock) { third = code($0) }
@@ -1174,14 +1254,37 @@ func testReviewBroker() {
     spinMain(until: { answers.count >= 10 }, timeout: 2)
     var still: String?
     clock += 2.1
-    brokers[1].http(["url": "http://lan.local:\(port)/ok"], now: clock) { still = code($0) }
+    let other = broker(lim6, late, id: "org.example.other")
+    other.http(["url": "http://lan.local:\(port)/ok"], now: clock) { still = code($0) }
     spinMain(until: { still != nil }, timeout: 1)
-    expect(still == "rate-limited",
+    expect(still == "busy",
            "S6: after the timeouts, still capped until the resolver returns: \(String(describing: still))")
     for p in pending { p(nil) }
     pending.removeAll()
     spinMain(until: { RigPluginNet.resolvingAll == 0 }, timeout: 1)
     expect(RigPluginNet.resolvingAll == 0 && brokers.allSatisfy { $0.resolving == 0 }, "S6: the slots are free again")
+    // pl7-skeptic S4: a restart (a new broker for the same plugin) doesn't reset its count: its old lookups still
+    // hold 2, so the new run's first lookup is refused, and only 2 of the 8 are taken
+    let runA = broker(lim6, late, id: "org.example.restarts")
+    var held: [String?] = []
+    for _ in 0..<2 {
+        clock += 2.1
+        runA.http(["url": "http://lan.local:\(port)/ok"], now: clock) { held.append(code($0)) }
+    }
+    spinMain(until: { pending.count >= 2 }, timeout: 1)
+    runA.closeAll()
+    let runB = broker(lim6, late, id: "org.example.restarts")
+    var afterRestart: String?
+    clock += 2.1
+    runB.http(["url": "http://lan.local:\(port)/ok"], now: clock) { afterRestart = code($0) }
+    spinMain(until: { afterRestart != nil }, timeout: 1)
+    expect(afterRestart == "rate-limited" && RigPluginNet.resolvingAll == 2,
+           "pl7-skeptic S4: a restarted plugin still holds its 2: \(String(describing: afterRestart)), "
+           + "\(RigPluginNet.resolvingAll) running")
+    for p in pending { p(nil) }
+    pending.removeAll()
+    spinMain(until: { RigPluginNet.resolvingAll == 0 }, timeout: 1)
+    expect(RigPluginNet.resolvingBy.isEmpty, "S4: the per-plugin counts are gone: \(RigPluginNet.resolvingBy)")
     var again: String?
     clock += 2.1
     brokers[1].http(["url": "http://lan.local:\(port)/ok"], now: clock) { again = code($0) }
@@ -1190,7 +1293,7 @@ func testReviewBroker() {
     for p in pending { p(nil) }
     pending.removeAll()
     spinMain(until: { again != nil }, timeout: 2)
-    for n in brokers { n.closeAll() }
+    for n in brokers + [other, runB] { n.closeAll() }
     netEscapes.append(("S6 a 3rd name resolving at once (per plugin)", third, "rate-limited"))
 
     // N8: the second layer for the Mac's own address. With the guard bypassed, a connection made the broker's way
@@ -1250,6 +1353,7 @@ func testNet() {
     testMigratePinned()
     testReviewBroker()
     testInvokeGate()
+    testForgetHostCall()
     let passedEscapes = netEscapes.filter { $0.1 != $0.2 }
     print("net escapes: \(netEscapes.count - passedEscapes.count) of \(netEscapes.count) refused as expected")
     for e in passedEscapes { print("  NOT REFUSED AS EXPECTED: \(e.0): \(e.1 ?? "passed") (want \(e.2))") }

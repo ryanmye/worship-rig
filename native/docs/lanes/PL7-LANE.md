@@ -115,8 +115,14 @@ PL2 built it for every kind; PL7 checked it against §9.4 and changed nothing. T
   integration, then `RigInvokeGate` (the name is in `exports`; at most 4 unanswered; 5 a second, burst 5) → the
   session's host call `action.invoke {name}`. The answer only frees the gate (an unanswered press frees itself after
   the act timeout, 10 s). No `args`: a press has none.
-- The Learn UI is in Settings › Plugins (each integration's exports, Learn / Clear), not in Settings › MIDI's Learn
-  table: the plugin view is the one place that exists only with the switch on. Nothing in `app/js/engine` was needed.
+- A mapping counts only while it can fire (pl7-skeptic S1): `rig.plugins.hasExport(id)` is true for an enabled,
+  approved integration that exports the name (Rig pushes the list, `__rigShell.pluginExports`, and the page fetches it
+  once at load: rigShell `pluginExports`). Otherwise `learnedAll` leaves the mapping out, so the note or CC plays as
+  it would unmapped (the switch off, the plugin disabled, removed or not yet approved). A stale press warns once.
+- Learning happens in Settings › Plugins (each enabled, approved integration's exports, Learn / Clear). It never takes
+  the PANIC control (passed through, as `learnCapture` does) and says what it replaced. Leaving the view or closing
+  Settings cancels it. Every plugin mapping is also listed, with Clear, in Settings › MIDI's Learn table and the v6
+  learned list ("Plugin <id>: <name>"), even when its plugin is gone. Nothing in `app/js/engine` was needed.
 
 ### Pause all
 
@@ -133,23 +139,33 @@ The status line was already PL4's (the plugin's own `ui.status`, shown while it 
 integration, `list()`'s `net` {open, connecting, lastAddress, lastError} as one line: "Connections: 1 open · 1
 connecting · last reached 192.168.1.20 · last refused: …" (cleaned like every plugin text). The last address is the
 checked IP the broker connected to (the review's S4 suggestion: the user sees where a `$setting:` or `.local` name
-led). Plus the Pause all button and line, and the exports' Learn / Clear rows.
+led). Plus the Pause all button and line, and the exports' Learn / Clear rows. The broker's changes (a socket
+added, opened or dropped, a connection, a refusal) call `RigPlugins.changed()`, which is throttled to one push every
+0.3 s and only while the view is watching (pl7-skeptic S5). The last address is the last of up to 16 kept (S6).
 
 ### Files
 
-| File | What |
-|---|---|
-| `native/apple/Sources/Shared/RigPluginNetPolicy.swift` | pure: limits, addresses and their classes, hosts, URLs, `$setting` entries, the guard, WebSocket framing, HTTP request / parser / redirects, the coalescer |
-| `native/apple/Sources/Shared/RigPluginNet.swift` | the broker (Network.framework; no WebKit) |
-| `native/apple/Sources/Shared/RigPluginIntegrations.swift` | the kind: handlers, runs, topics, `pluginStateEvent` |
-| `RigPluginPolicy.swift` | the session's integration gate (topics, buckets), `handlerRefused`; `RigPluginCallError` moved here |
-| `RigPluginRunner.swift`, `RigHost.swift`, `RigPlugins.swift` | the seams (a handler's refusal counted; the feature registered; the error type moved) |
-| `app/js/shared/plugin-topics.js`, `app/js/plugin-actions.js`, `app/js/main.js` | the topics; the feed mirror and `state()`; `__rigShell.pluginState` |
-| `native/apple/Sources/Shared/RigSelfTestIntegrations.swift` | the `plugins-integration` row and its fake LAN server |
-| `native/apple/tests/plugins/net.swift`, `test/unit/plugins/topics.test.mjs` | the unit tests |
-| `app/js/shared/learn.js`, `app/js/store.js`, `app/js/controller.js` | step 4: `plugin:` control ids, stored, learned, fired |
-| `app/js/plugin-host/rig-plugins.js`, `app/js/views/settings-plugins.js`, `app/js/views/settings.js`, `app/styles-settings.css` | `invoke`, `pauseAll`; the Settings › Plugins rows |
-| `test/unit/plugins/exports.test.mjs`, `test/unit/plugins/settings-ui.test.mjs`, `test/phase2/settings/plugins.mjs` | step 4 / 5 tests |
+Shared = `native/apple/Sources/Shared/`.
+
+- `Shared/RigPluginNetPolicy.swift`: pure: limits, addresses and their classes, hosts, URLs, `$setting` entries, the
+  guard, WebSocket framing, HTTP request / parser / redirects, the coalescer, RigInvokeGate.
+- `Shared/RigPluginNet.swift`: the broker (Network.framework; no WebKit).
+- `Shared/RigPluginIntegrations.swift`: the kind: handlers, runs, topics, `pluginStateEvent`, `pluginInvoke`.
+- `Shared/RigPluginPolicy.swift`: the session's integration gate (topics, buckets), `handlerRefused`,
+  `forgetHostCall`; `RigPluginCallError` moved here.
+- `Shared/RigPluginRunner.swift`, `Shared/RigHost.swift`, `Shared/RigPlugins.swift`: the seams (a handler's refusal
+  counted; the feature registered; the error type moved); Pause all, `liveExports`.
+- `app/js/shared/plugin-topics.js`, `app/js/plugin-actions.js`, `app/js/main.js`: the topics; the feed mirror and
+  `state()`; `__rigShell.pluginState`.
+- `Shared/RigSelfTestIntegrations.swift`: the `plugins-integration` row and its fake LAN server.
+- `native/apple/tests/plugins/net.swift`, `test/unit/plugins/topics.test.mjs`: the unit tests.
+- `app/js/shared/learn.js`, `app/js/store.js`, `app/js/controller.js`: step 4: `plugin:` control ids, stored,
+  learned, fired.
+- `app/js/plugin-host/rig-plugins.js`, `app/js/views/settings-plugins.js`, `app/js/views/settings.js`,
+  `app/styles-settings.css`: `invoke`, `pauseAll`, `hasExport`; the Settings › Plugins rows; the Learn table's
+  plugin rows.
+- `test/unit/plugins/exports.test.mjs`, `test/unit/plugins/settings-ui.test.mjs`,
+  `test/phase2/settings/plugins.mjs`: the step 4 / 5 tests.
 
 ## Evidence
 
@@ -167,13 +183,13 @@ SetFlow code), with a fake DNS and `loopbackAsLan`. The escape table (each must 
 | Attempt | Code |
 |---|---|
 | send on a closed socket; on a socket that never was | scope |
-| `$setting` host with a port (`lan.test:<port>`, `127.0.0.1:<port>`) | scope (no entry made; the literal internet-scope entry is refused after DNS) |
+| `$setting` host with a port (`lan.test:<port>`, `127.0.0.1:<port>`) | scope (no entry; refused after DNS) |
 | `$setting` host `user@lan.test`, `localhost` | invalid |
 | `$setting` host `lan.test/x`, `public.test#` | no-permission (no entry made) |
 | another port; another host | no-permission |
 | userinfo in the URL; an http URL to `net.ws.open` | invalid |
 | a public address under `lan` | scope |
-| DNS rebinding, public then private: the 1st connect (ws and http) | scope (the 2nd, private, is allowed: checked again) |
+| DNS rebinding, public then private: the 1st connect (ws and http) | scope (the 2nd, private, is allowed) |
 | DNS rebinding, private then public: the 2nd connect (ws and http) | scope (the 1st was allowed) |
 | a mixed answer (private + public) | scope |
 | `::ffff:127.0.0.1`, `::1`, `127.0.0.2` | scope |
@@ -207,7 +223,7 @@ script is not in the repo). Every one fails at least one test:
 | the Mac's own addresses not refused | 3 |
 | a ':' host parsed as a name when it isn't IPv6 | 7 (`192.168.1.20:80` …) |
 | a `$setting` value not checked as a host | 7 |
-| the same-host rule for redirects | 1 (`a redirect to another allowed LAN host`, added after this revert first passed) |
+| the same-host rule for redirects | 1 (a redirect to another allowed LAN host: added when this first passed) |
 | the inbound bucket | 6 |
 | the socket cap | 2 |
 | the 30-a-minute window | 1 |
@@ -264,7 +280,7 @@ run on it (`run2.py`, scratchpad, not in the repo). The baseline passes; every m
 | Finding | Mutation | Result |
 |---|---|---|
 | S1 | chunk size: any `Int(radix: 16)` (signs allowed) | 1 failing ("-0" accepted) |
-| S1 | that, and `take` unclamped (the reviewer's trap) | the test binary traps: "Can't take a prefix of negative length" |
+| S1 | that, and `take` unclamped (the reviewer's trap) | the binary traps: a prefix of negative length |
 | S2 | no fragment cap | 3 failing (100 000 empty continuations, 130 fragments, the broker path) |
 | S2 | no cap, and recursion again | the binary dies (bus error: the stack) |
 | S3 | no control-frame bucket | 2 (ping flood, pong flood) |
@@ -275,7 +291,7 @@ run on it (`run2.py`, scratchpad, not in the repo). The baseline passes; every m
 | S5 | stop doesn't cancel an http in flight | 1 ("no answer") |
 | S5 | that, and no `closed` check after the resolve | 2 (a late resolve connected after the stop) |
 | S6 | no resolution cap | 4 |
-| S7 | `wire` drops what it can't encode (both paths) | 2; the JS `str()` cut without the surrogate rule: topics.test fails 1 |
+| S7 | `wire` drops what it can't encode (both paths); JS `str()` cut anywhere | 2; topics.test 1 |
 | S8 | default (escaping) encoding in `wire`; in the inbound size check | 1; 1 |
 | S9 | no metadata class | 6 |
 | N1 | `drop` cancels a closing socket at once | 1 (the server never gets the close frame) |
@@ -326,6 +342,51 @@ without it is `ready`. The guard refuses own addresses before connecting anyway 
   and a press were refused, and Resume restarted nothing. Not required and failing, as on the base: `window-visible`,
   `window-timers`.
 
+## Skeptic review fixes (`native/docs/reviews/pl7-skeptic.md`)
+
+Each fix has a test that fails without it, shown by a mutation run as before: Swift with `run2.py` (a scratch copy
+per mutation, the unit build run on it), JavaScript by replacing one line, running the test file and restoring it.
+The baseline passes in every run.
+
+| Finding | Fix | Mutation (what is removed) | Result |
+|---|---|---|---|
+| S1 | `learnedAll` skips a plugin mapping that can't fire | the skip | exports.test 1 (note and CC fire nothing) |
+| S1 | `hasExport` is the live list | `pluginLive` ignores `hasExport` | exports.test 1 |
+| S1 | Rig pushes the list; the page fetches it at load | the push; the fetch | settings-ui.test 1; 1 |
+| S1 | the Learn table lists plugin mappings | `customLearnIds` without them | exports.test 1 |
+| S1 | they are named "Plugin <id>: <name>" | `learnName`'s plugin case | exports.test 1 |
+| S1 | a stale press warns once | the once check | exports.test 1 (6 presses, 6 warnings) |
+| S2 | the PANIC control passes through an export Learn | `pass: isPanicControl` | exports.test 1 |
+| S2 | a heard PANIC message is refused (`panic-control`) | that check | exports.test 1 |
+| S2 | the status says what it replaced | `(it was …)` | Settings suite (mac) 1 |
+| S3 | `hidden()` and `close()` cancel the Learn | both calls | Settings suite (mac) 1 |
+| S4 | DNS counted per plugin id across brokers (static) | counted per broker | 1 (a restart got 2 more) |
+| S4 | the global cap answers `busy` (not counted) | `rate-limited` again | 2 |
+| S5 | the broker calls `onChange` → `RigPlugins.changed()` | `onChange` a no-op | 3 |
+| S6 | `connectedTo` keeps the last 16; `connections` counts | no trim | 1 |
+| S7 | the test asserts 1009 as well as the reason | `fail(…, 1008, "too-large")` | 1 |
+| N1 | `fail()` runs once per socket (`finished`) | the guard and the flag | 1 (two reads: `wsFailed` 2) |
+| N1 | `drop` gives the 2 s grace when a close frame is queued | grace only for `.closing` | 1 |
+| N2 | the gate's timeout forgets the host call | `forgetHostCall` keeps the id | 2 |
+| N2 | a late answer to a forgotten call is dropped quietly | the `forgotten` check | 1 |
+| N5 | export rows only for enabled, approved integrations | the check | Settings suite (mac) 1 |
+
+- **S4's test** (the review's point: the old S6 test passed with the per-broker count): five plugin ids hold the 8
+  global slots, the 9th and 10th lookups answer `busy`, a 3rd for one plugin answers `rate-limited`, and two brokers
+  for the same id (a restart) share 2. `resolvingBy` is empty once the resolvers return.
+- **N1's test** feeds bytes through `receivedForTests` (an internal seam like `queued`): on a real socket the read
+  that would fail a second time lands only by timing (the close frame's send completes and cancels first on
+  loopback), and the earlier ping-flood version passed with the mutation. The grace test still uses the real socket.
+- **Not shown by a failing test:** N3 (a comment), N4 (`learn.subscribe` compares the `midiLearn` object first; done
+  because it is cheap, and the result is the same), N6 (Markdown wrapped: no added line is over 120), N7 (a spec
+  question, below). S5's throttle is `changed()`'s existing 0.3 s one; the test shows the calls, not the redraw rate.
+
+Counts on this tree: `swift-unit.sh` `ok 1554`, net escapes 47 of 47. Node: plugins 68 (was 64), native-shell 102,
+selftest 23, remote 205 (of 210; 5 skipped, as before), shared 327, phase1/shell 510. `SETTINGS_MODES=mac` Settings
+suite 39 of 39. `check.sh --stage apple-mac,selftest --jobs 3`: apple-mac PASS (28 s, the same 1 warning in
+RigApp.swift:423); selftest PASS, 78 checks, 70.0 s of 90 s, the plugin rows 32.6 s of 75 s, `plugins-integration`
+1.33 s; not required and failing as before: `window-timers`.
+
 ## Local Network permission (NSLocalNetworkUsageDescription): a gap
 
 `project.yml` (macOS, line 99) has "Worship Rig uses your local network so phones and laptops you pair can control it
@@ -365,8 +426,10 @@ connections don't trigger it, and the unit tests run from Terminal).
   are the real ones). A press's round trip to a real integration such as SetFlow (PL8) is not run.
 - **The popover's Pause all.** PLUGINS-PROPOSAL puts it in "the popover"; it is only in Settings › Plugins. Pause all
   is not kept across launches (a guess; see the questions).
-- **Settings › MIDI's Learn table** doesn't list plugin exports; they are learned and cleared in Settings › Plugins.
-  A mapping whose plugin was removed stays in `settings.midiLearn` and fires nothing (the host answers `stopped`).
+- **The export list's timing.** `hasExport` is right after the page's first fetch and every push. A press between a
+  change (enable, approve, remove) and its push uses the old list: the host still refuses it, and the note plays
+  normally only after the push. The self-test row covers enable; a real removal is covered by the node and Settings
+  tests with a fake host, not in the app.
 - **The connection line** is shown only while the integration runs; after a stop, its sockets and last refusal are
   gone with the run.
 - **TLS, real DNS, a real LAN device**: as above, still not run.
@@ -412,10 +475,16 @@ Added after the review (the coordinator's rulings S4 and S9, and the limits the 
   socket closes with 1008. Rig answers only the latest ping while a pong is still waiting (RFC 6455 §5.5.3).
 - **Fragments.** At most 128 fragments a message; over it the socket closes with 1009.
 - **HTTP.** At most 5 interim (1xx) responses before the final one, and 100 trailer lines; over either → `failed`.
-- **DNS.** At most 2 names resolving at once per plugin and 8 in all; over it → `rate-limited`.
+- **DNS.** At most 2 names resolving at once per plugin (counted across its runs: a restart doesn't reset it) and 8
+  in all. Over the plugin's own cap → `rate-limited`; over the global one → `busy`, which (like every `busy`) doesn't
+  count toward the plugin's probing or suspension, since other plugins caused it (pl7-skeptic S4).
 - **`action.invoke` (step 4).** Rig sends `{name}` and no `args` (a press has none); at most 5 a second and 4
   unanswered per run, after which presses are refused until answers come (or 10 s pass). The answer is not shown to
   anyone. Should a press that finds the plugin stopped start it? Rig doesn't.
+- **The SDK accepts what Rig refuses (pl7-skeptic N7).** `spec/manifest.schema.json` and `rigp validate` still
+  accept any host name under `scope: "lan"`, so the SDK says OK to a manifest Rig refuses at install. The schema
+  can't express "a `.local`, single-label or IP literal" without a pattern; should it gain one, or should `rigp`
+  check it?
 - **Pause all.** Rig pauses integrations only (not importers), stops them with reason `user` (no `paused` reason in
   §6), restarts nothing on Resume, and keeps the pause only until Rig quits. Should it persist, and should it cover
   importers?

@@ -123,6 +123,8 @@ final class RigPluginIntegrations: NSObject, RigShellFeature {
                                    guard let self, let r else { return }
                                    self.send(r, name, data)
                                })
+        // pl7-skeptic S5: the connection line follows the broker (RigPlugins.changed: throttled, only while shown)
+        net.onChange = { [weak self] in self?.plugins?.changed() }
         let x = Run(session: r.runSession, net: net)
         runs[id] = x
         return x
@@ -186,9 +188,10 @@ final class RigPluginIntegrations: NSObject, RigShellFeature {
         bump("invokes")
         // an unanswered press frees its place after the act timeout (a plugin that never answers can't block
         // every later press: the gate holds 4)
-        DispatchQueue.main.asyncAfter(deadline: .now() + (pl.limits.actTimeout)) { [weak x] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + (pl.limits.actTimeout)) { [weak x, weak s] in
             guard let x, x.invokes.remove(cid) != nil else { return }
             x.gate.answered()
+            s?.forgetHostCall(cid) // pl7-skeptic N2: and the session stops waiting too
         }
         return ["ok": true]
     }
