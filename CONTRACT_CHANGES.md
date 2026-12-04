@@ -15695,9 +15695,12 @@ remote-ops change; `app/js/engine` untouched; the plugin page's rule list and CS
 - **Learning an export (S2, S3, N5):** the PANIC control passes through (as `learnCapture`), a heard PANIC message is
   refused with the new `learn()` error `panic-control`, and the status shows what was replaced. Closing Settings or
   leaving the Plugins view cancels a pending Learn. Export rows show only for enabled, approved integrations.
-- **Broker (S4, S5, S6, N1):** DNS lookups are counted per plugin id across runs (static); over the global cap of 8
-  the answer is `busy`, which doesn't count toward probing or suspension. The broker's connection changes refresh
-  Settings › Plugins (throttled, 0.3 s). `net.lastAddress` is unchanged; only the last 16 addresses are kept. Rig's
-  own close (1008/1009) is sent once, with the 2 s grace before the cancel.
+- **Broker (S4, S5, S6, N1, R2-1):** DNS lookups are counted per plugin id across runs (static); over the plugin's
+  cap of 2 or the global cap of 8 the answer is `busy`, which doesn't count toward probing or suspension. The
+  broker's connection changes refresh Settings › Plugins (throttled, 0.3 s). `net.lastAddress` is unchanged; only the
+  last 16 addresses are kept. Rig's own close (1008/1009) is sent once, with the 2 s grace before the cancel.
 - **Host calls (N2):** an `action.invoke` the plugin never answers is removed from the session's pending host calls
-  when the gate gives up on it (10 s); a late answer to it is dropped (`lateResult`).
+  when the gate gives up on it (10 s). Round 2 (R2-2): a result for any `rig.<n>` id Rig made (n at or below its
+  counter) that isn't pending is dropped quietly (`lateResult`): a late answer, or a repeat of an answered one (PL1
+  review S3 counted a repeat `invalid`). An id Rig never made is still `invalid`.
+- **Learn table (R2-4):** without `rig.plugins`, a `plugin:` row offers Remove only (no Learn).

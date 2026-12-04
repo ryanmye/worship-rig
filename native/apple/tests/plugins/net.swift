@@ -962,10 +962,22 @@ func testForgetHostCall() {
     let late = s.receive(msg(#"{"v":1,"t":"result","id":"\#(ids[0])","ok":true,"value":null}"#), now: 1)
     expect(late.isEmpty, "pl7-skeptic N2: a late answer to a forgotten press is ignored: \(late)")
     let again = s.receive(msg(#"{"v":1,"t":"result","id":"\#(ids[0])","ok":true,"value":null}"#), now: 1)
-    expect(!again.isEmpty, "N2: but only once (a repeat is the plugin's mistake)")
+    expect(again.isEmpty, "pl7-skeptic R2-2: a repeat of an id Rig made is late too, dropped quietly: \(again)")
     let live = s.receive(msg(#"{"v":1,"t":"result","id":"\#(ids[2])","ok":true,"value":null}"#), now: 1)
     expect(live.contains { if case .hostResult = $0 { return true }; return false } && s.pendingHostCalls == 0,
            "N2: the one still waited for is answered as before")
+    // pl7-skeptic R2-2: a handler that hung through 30 presses and then answers them all is not misbehaving (a list
+    // of the last 16 forgotten ids made answers 17 to 30 invalid: 20 a minute stops the run)
+    let hung = (0..<30).map { _ in s.call("action.invoke", ["name": "next"])["id"] as? String ?? "" }
+    for id in hung { s.forgetHostCall(id) }
+    let caught = hung.flatMap { s.receive(msg(#"{"v":1,"t":"result","id":"\#($0)","ok":true,"value":null}"#), now: 2) }
+    expect(caught.isEmpty, "pl7-skeptic R2-2: 30 late answers dropped quietly: \(caught.count) outputs")
+    // ids Rig never made are still the plugin's mistake
+    for bad in ["rig.\(Int(hung.last!.dropFirst(4))! + 1)", "rig.0", "rig.01", "rig.-1", "rig.", "rig.1x", "x.1"] {
+        let r = s.receive(msg(#"{"v":1,"t":"result","id":"\#(bad)","ok":true,"value":null}"#), now: 3)
+        expect(r.contains { if case .refused(_, "invalid") = $0 { return true }; return false },
+               "pl7-skeptic R2-2: \(bad) was never Rig's: \(r)")
+    }
 }
 
 /// Step 4: RigInvokeGate (a pedal or MIDI Learn press → action.invoke).
@@ -1249,7 +1261,8 @@ func testReviewBroker() {
     clock += 2.1
     brokers[0].http(["url": "http://lan.local:\(port)/ok"], now: clock) { third = code($0) }
     spinMain(until: { third != nil }, timeout: 1)
-    expect(third == "rate-limited", "PL7 S6: a 3rd for one plugin: \(String(describing: third))")
+    // pl7-skeptic R2-1: the plugin's own cap answers busy too (not counted toward suspension: a dead DNS server)
+    expect(third == "busy", "pl7-skeptic R2-1: a 3rd for one plugin: \(String(describing: third))")
     // the timeouts answer the calls; the slots stay taken until getaddrinfo returns
     spinMain(until: { answers.count >= 10 }, timeout: 2)
     var still: String?
@@ -1278,7 +1291,7 @@ func testReviewBroker() {
     clock += 2.1
     runB.http(["url": "http://lan.local:\(port)/ok"], now: clock) { afterRestart = code($0) }
     spinMain(until: { afterRestart != nil }, timeout: 1)
-    expect(afterRestart == "rate-limited" && RigPluginNet.resolvingAll == 2,
+    expect(afterRestart == "busy" && RigPluginNet.resolvingAll == 2,
            "pl7-skeptic S4: a restarted plugin still holds its 2: \(String(describing: afterRestart)), "
            + "\(RigPluginNet.resolvingAll) running")
     for p in pending { p(nil) }
@@ -1294,7 +1307,7 @@ func testReviewBroker() {
     pending.removeAll()
     spinMain(until: { again != nil }, timeout: 2)
     for n in brokers + [other, runB] { n.closeAll() }
-    netEscapes.append(("S6 a 3rd name resolving at once (per plugin)", third, "rate-limited"))
+    netEscapes.append(("S6 a 3rd name resolving at once (per plugin)", third, "busy"))
 
     // N8: the second layer for the Mac's own address. With the guard bypassed, a connection made the broker's way
     // (loopback prohibited) to the Mac's own LAN IPv4 doesn't get up; the same without the prohibition does

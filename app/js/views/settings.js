@@ -960,7 +960,11 @@ export function mountSettings(el, ctx) {
           else store.setMidiLearn(id, null);
         }, { class: isCustom ? 'st-clear st-remove' : 'st-clear',
           'aria-label': `${isCustom ? 'Remove' : 'Clear'} ${name}` });
-        const tr = h('tr', { dataset: { control: id } }, h('th', { scope: 'row', text: name }), map, h('td.st-learn-btns', {}, learnBtn, clearBtn));
+        // pl7-skeptic R2-4: without rig.plugins (the switch off, or not the Mac app) a plugin mapping can't fire, so
+        // its row offers Remove only: a Learn there would store a mapping that never fires in this build
+        const canLearn = !isPluginControl(id) || !!(rig && rig.plugins);
+        const tr = h('tr', { dataset: { control: id } }, h('th', { scope: 'row', text: name }), map,
+          h('td.st-learn-btns', {}, ...(canLearn ? [learnBtn] : []), clearBtn));
         c = { tr, map, learnBtn, clearBtn, custom: isCustom };
         learnCells.set(id, c);
       }

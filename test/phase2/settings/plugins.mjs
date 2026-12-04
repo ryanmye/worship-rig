@@ -255,6 +255,16 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         assert.ok(!r.tabs.includes('plugins'), `tabs: ${r.tabs}`);
         assert.equal(r.dom, false);
         assert.equal(r.api, 'undefined');
+        // pl7-skeptic R2-4: a stale plugin mapping is listed in the Learn table with Remove, and no Learn
+        const pid = 'plugin:org.example.gone:next';
+        await ev((i) => window.__rig.store.setMidiLearn(i, { note: 70, channel: 0 }), pid);
+        await show('midi');
+        await until((i) => !!document.querySelector(`tr[data-control="${i}"]`), pid);
+        const row = await ev((i) => [...document.querySelectorAll(`tr[data-control="${i}"] button`)]
+          .map((b) => b.textContent), pid);
+        assert.deepEqual(row, ['Remove'], `the stale row's buttons: ${row}`);
+        await ev((i) => document.querySelector(`tr[data-control="${i}"] .st-remove`).click(), pid);
+        await until((i) => !(window.__rig.store.get().settings.midiLearn || {})[i], pid);
         // a deep link to it lands on a category that exists, and still loads nothing
         await ev(() => window.__rig.ctx.openSettings({ section: 'plugins' }));
         await until(() => window.__rig.views.settings.isOpen && window.__rig.views.settings.category !== 'plugins');
@@ -640,6 +650,8 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         // pl7-skeptic S1: the Learn table lists the mapping (named raw), with Remove
         assert.equal(await ev((i) => document.querySelector(`tr[data-control="plugin:${i}:next"] th`)?.textContent, id),
           `Plugin ${id}: next`);
+        assert.deepEqual(await ev((i) => [...document.querySelectorAll(`tr[data-control="plugin:${i}:next"] button`)]
+          .map((b) => b.textContent), id), ['Learn', 'Remove'], 'R2-4: with rig.plugins, the row can learn too');
         await ev(() => {
           window.__rig.midi._inject([0x90, 61, 100]);
           window.__rig.midi._inject([0x80, 61, 0]);

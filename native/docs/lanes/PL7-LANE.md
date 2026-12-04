@@ -372,7 +372,7 @@ The baseline passes in every run.
 | N5 | export rows only for enabled, approved integrations | the check | Settings suite (mac) 1 |
 
 - **S4's test** (the review's point: the old S6 test passed with the per-broker count): five plugin ids hold the 8
-  global slots, the 9th and 10th lookups answer `busy`, a 3rd for one plugin answers `rate-limited`, and two brokers
+  global slots, the 9th and 10th lookups answer `busy`, a 3rd for one plugin answers `busy` (round 2), and two brokers
   for the same id (a restart) share 2. `resolvingBy` is empty once the resolvers return.
 - **N1's test** feeds bytes through `receivedForTests` (an internal seam like `queued`): on a real socket the read
   that would fail a second time lands only by timing (the close frame's send completes and cancels first on
@@ -381,7 +381,25 @@ The baseline passes in every run.
   because it is cheap, and the result is the same), N6 (Markdown wrapped: no added line is over 120), N7 (a spec
   question, below). S5's throttle is `changed()`'s existing 0.3 s one; the test shows the calls, not the redraw rate.
 
-Counts on this tree: `swift-unit.sh` `ok 1554`, net escapes 47 of 47. Node: plugins 68 (was 64), native-shell 102,
+### Round 2 (the same file, "Round 2")
+
+OK to merge, with three follow-ups, each with a test that fails without it (R2-3, `receivedForTests` in release
+builds, is left as it is, by the coordinator's ruling):
+
+| Finding | Fix | Mutation | Result |
+|---|---|---|---|
+| R2-1 | the per-plugin DNS cap answers `busy` (not counted toward suspension) | `rate-limited` again | 2 |
+| R2-2 | any `rig.<n>` (n ≤ the counter) not pending is a late answer | a 16-id window again | 2 (14 of 30 invalid) |
+| R2-2 | ids Rig never made stay `invalid` (`rig.<counter+1>`, `rig.0`, `rig.01`, …) | any `rig.` id late | 2 |
+| R2-4 | without `rig.plugins`, a plugin row in the Learn table has Remove only | Learn always | Settings (mac) 1 |
+
+R2-2 changes PL1's "S3: not twice" test (`main.swift`): a repeated answer to an answered call is now dropped
+(`lateResult`) instead of counted `invalid`. It still produces no second result. Round 2 counts: `swift-unit.sh`
+`ok 1562`, net escapes 47 of 47; node plugins 68, phase1/shell 510; Settings (mac) 39 of 39; `check.sh --stage
+apple-mac,selftest --jobs 3`: apple-mac PASS (27 s, 0 warnings), selftest PASS, 78 checks, 70.5 s, the plugin rows
+33.5 s of 75 s, `plugins-integration` 1.36 s; `window-timers` (not required) as before.
+
+Round 1 counts: `swift-unit.sh` `ok 1554`, net escapes 47 of 47. Node: plugins 68 (was 64), native-shell 102,
 selftest 23, remote 205 (of 210; 5 skipped, as before), shared 327, phase1/shell 510. `SETTINGS_MODES=mac` Settings
 suite 39 of 39. `check.sh --stage apple-mac,selftest --jobs 3`: apple-mac PASS (28 s, the same 1 warning in
 RigApp.swift:423); selftest PASS, 78 checks, 70.0 s of 90 s, the plugin rows 32.6 s of 75 s, `plugins-integration`
@@ -476,8 +494,12 @@ Added after the review (the coordinator's rulings S4 and S9, and the limits the 
 - **Fragments.** At most 128 fragments a message; over it the socket closes with 1009.
 - **HTTP.** At most 5 interim (1xx) responses before the final one, and 100 trailer lines; over either → `failed`.
 - **DNS.** At most 2 names resolving at once per plugin (counted across its runs: a restart doesn't reset it) and 8
-  in all. Over the plugin's own cap → `rate-limited`; over the global one → `busy`, which (like every `busy`) doesn't
-  count toward the plugin's probing or suspension, since other plugins caused it (pl7-skeptic S4).
+  in all. Over either cap → `busy`, which (like every `busy`) doesn't count toward the plugin's probing or
+  suspension: other plugins or a slow DNS server caused it, not the plugin (pl7-skeptic S4, R2-1).
+- **Late answers.** A result for a `rig.<n>` id Rig made (n at or below its counter) that isn't pending is dropped
+  quietly (`lateResult`), whether Rig gave up on the call or it was answered already. PL1 review S3 counted a repeated
+  answer as `invalid`; the coordinator's R2-2 ruling changed that. A result still answers a call only once, and an id
+  Rig never made is still `invalid`. Should api.md say so?
 - **`action.invoke` (step 4).** Rig sends `{name}` and no `args` (a press has none); at most 5 a second and 4
   unanswered per run, after which presses are refused until answers come (or 10 s pass). The answer is not shown to
   anyone. Should a press that finds the plugin stopped start it? Rig doesn't.

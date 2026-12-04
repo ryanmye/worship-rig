@@ -734,17 +734,23 @@ final class RigPluginSession {
     /// Host → plugin calls not answered yet (their ids, as strings).
     /// The host → plugin calls waiting for a result: id → method.
     private var hostCalls: [String: String] = [:]
-    /// pl7-skeptic N2: host calls Rig stopped waiting for (an action.invoke the plugin never answered): a late answer
-    /// to one is ignored, not misbehaviour. The last `forgottenMax` only.
-    private var forgotten: [String] = []
-    static let forgottenMax = 16
     var pendingHostCalls: Int { hostCalls.count }
 
-    /// Rig no longer waits for host call `id` (RigPluginIntegrations, when an unanswered press frees the gate).
+    /// Rig no longer waits for host call `id` (RigPluginIntegrations, when an unanswered press frees the gate,
+    /// pl7-skeptic N2). Its answer, if it ever comes, is a late answer (`lateAnswer`).
     func forgetHostCall(_ id: String) {
-        guard hostCalls.removeValue(forKey: id) != nil else { return }
-        forgotten.append(id)
-        if forgotten.count > Self.forgottenMax { forgotten.removeFirst(forgotten.count - Self.forgottenMax) }
+        hostCalls.removeValue(forKey: id)
+    }
+
+    /// pl7-skeptic round 2 R2-2: a `rig.<n>` id Rig made (n ≤ hostSeq) that isn't pending is an answer that came too
+    /// late (a press the gate gave up on, or a repeat), dropped quietly. A list of forgotten ids kept only the last
+    /// 16, so a handler that hung and then caught up was stopped as misbehaving (20 invalid a minute).
+    private func lateAnswer(_ id: String) -> Bool {
+        guard hostCalls[id] == nil, id.hasPrefix("rig.") else { return false }
+        let digits = id.dropFirst(4)
+        guard !digits.isEmpty, digits.count <= 18, !digits.hasPrefix("0"),
+              digits.allSatisfy({ $0.isASCII && $0.isNumber }), let n = Int(digits) else { return false }
+        return n <= hostSeq
     }
     /// Plugin → host calls still unanswered (async: rig.act, a later lane's methods), by idKey: PL1 review round 1
     /// S3, a call that repeats one of them is `invalid`.
@@ -968,8 +974,7 @@ final class RigPluginSession {
             return misbehaved("result", "invalid", now)
         }
         let key = id
-        if let i = forgotten.firstIndex(of: key) {
-            forgotten.remove(at: i)
+        if lateAnswer(key) {
             bump("lateResult")
             return []
         }

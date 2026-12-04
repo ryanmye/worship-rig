@@ -1011,8 +1011,11 @@ func testReview() {
     expect(numeric.contains { if case .refused(_, "invalid") = $0 { return true }; return false }, "S3: a number id")
     let first = s.receive(msg(#"{"v":1,"t":"result","id":""# + hid + #"","ok":true}"#), now: 1)
     expect(first.contains { if case .hostResult = $0 { return true }; return false }, "S3: answered once")
+    // pl7-skeptic round 2 R2-2 (the coordinator's ruling): a repeat of an id Rig made is a late answer, dropped
+    // quietly rather than counted as bad; it still never answers twice
+    let late0 = s.stats["lateResult"] ?? 0
     let again = s.receive(msg(#"{"v":1,"t":"result","id":""# + hid + #"","ok":true}"#), now: 1)
-    expect(again.contains { if case .refused(_, "invalid") = $0 { return true }; return false }, "S3: not twice")
+    expect(again.isEmpty && s.stats["lateResult"] == late0 + 1, "S3: not twice (a repeat is dropped): \(again)")
     for bad in [#"9007199254740993"#, #"1e300"#, #"-1"#, #""""#, #"null"#, #"true"#, #"[1]"#] {
         let o = s.receive(msg(#"{"v":1,"t":"call","id":"# + bad + #","method":"rig.info"}"#), now: 1)
         expect(errCode(o) == nil && o.contains { if case .refused(_, "invalid") = $0 { return true }; return false },

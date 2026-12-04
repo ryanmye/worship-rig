@@ -158,8 +158,11 @@ final class RigPluginNet {
             }
             // S6: getaddrinfo can't be cancelled, and a resolver that never answers holds a GCD worker for tens of
             // seconds; a few per plugin and in all, counted until they really return (not until the timeout)
+            // pl7-skeptic round 2 R2-1: `busy`, not counted toward suspension. The plugin's slots outlive its runs
+            // (S4) and are held until getaddrinfo returns, which a dead DNS server can make tens of seconds: a
+            // plugin retrying meanwhile would be suspended for the network's doing
             guard resolving < limits.resolvesPerPlugin else {
-                return done(.failure(RigNetRefusal("rate-limited", "net: too many names resolving at once")))
+                return done(.failure(RigNetRefusal("busy", "net: too many names resolving at once")))
             }
             // pl7-skeptic S4: the global cap is other plugins' doing: `busy`, which doesn't count toward this
             // plugin's suspension (RigPluginSession.handlerRefused counts only no-permission and rate-limited)

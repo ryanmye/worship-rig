@@ -242,3 +242,103 @@ Fix: assert `qc?["code"] as? Int == 1009` at `net.swift:705`.
     `LICENSES.md` rightly unchanged.
   - Code lines ≤ 120 (see N6 for Markdown).
 - `app/js/engine` is not touched.
+
+## Round 2 (7d7d5f18)
+
+I checked the fixes on a scratch copy of 7d7d5f18 (`git archive`, `node_modules` linked):
+
+- `swift-unit.sh`: `ok 1554`, net escapes 47 of 47.
+- Node: `test/unit/plugins/*` (without swift-unit) plus `phase1/shell` store, learn-any and midi: 104 of 104.
+- Not run: the Playwright Settings suite and the app self-test.
+
+### The round-1 probes, re-run
+
+- **S1 probe** (`orphan.test.mjs`: a `plugin:` mapping with `rig: null`). The note now plays (noteOn 1 → 1), and
+  `customLearnIds` lists the id, so the Learn table and the v6 list (Forget follows the table's row) can remove it.
+  The probe's old assertions fail, as they should now.
+- **S2 probe** (`steal.test.mjs`). With PANIC on CC 85, an export Learn no longer takes it: the learn ends with no
+  result, and `midiLearn.panic` is still `{cc: 85}`.
+
+### Mutations (each on a fresh copy of the file, restored after)
+
+| Fix | Mutation | Result |
+|---|---|---|
+| S1 `learnedAll` skips a dead plugin mapping | the skip removed | `exports.test.mjs` 1 failing |
+| S4 per-plugin DNS slot released on the real return | `resolvingBy` never decremented | 3 failing (`slots free again`, `per-plugin counts are gone`, `a new one resolves`) |
+| S4 global cap answers `busy` | back to `rate-limited` | 2 failing |
+| N1 `fail()` once | only the guard in `fail()` removed (the flag kept) | **passes** (`ok 1554`). `inbound()`'s own `guard !s.finished` is a second guard, so this alone is defence in depth. The lane's row reverts "the guard and the flag" together, which is consistent. |
+
+### Each finding
+
+- **S1: fixed.**
+  - `pluginLive` needs `rig.plugins.invoke` and `hasExport(id) === true`. With the switch off, in Chrome, or with
+    the plugin gone, the key plays and a CC goes on to the faders.
+  - Push timing: `rig-plugins.js` defines `__rigShell.pluginExports` before it asks `pluginExports` once at load. A
+    push beats the fetch (`pushed`), so the fetch can't overwrite a newer push.
+  - Swift pushes after install/Reload (`go`), remove, `setEnabled` and approve, without needing Settings open.
+  - A main-page reload re-fetches at load, so the Swift-side `exportsPushed` cache doesn't strand it.
+  - Between a change and its push (one async hop), a press uses the old list. That is milliseconds, and the host
+    refuses a stale press anyway.
+  - Two gaps, neither new: a plugin folder deleted or broken on disk outside Rig isn't pushed until the next change
+    (the host still refuses its presses).
+  - By design, an enabled, approved integration that is stopped, crashed or paused still holds its key (one warning
+    per control).
+  - `conflictsOf` still sees dead plugin mappings, so learning another control on that key clears one and names it
+    ("Plugin x: y"). Good.
+- **S2: fixed.**
+  - `midi.learn(..., {pass: isPanicControl})` lets the PANIC message through (it panics) and keeps waiting.
+  - A `heard` PANIC answers `panic-control`, which has a message.
+  - Other taken mappings are named through `learn.name`.
+- **S3: fixed.** `hidden()` and `close()` call `cancelLearn()`, which only acts while an export Learn is pending.
+- **S4: fixed, with one trade-off (minor, below).**
+  - Release paths. `back` no longer captures `self`, so a broker that is deallocated, stopped or closed still
+    releases on getaddrinfo's real return. The timeout deliberately doesn't release (the S6 rule). Cancel and stop
+    can't cancel getaddrinfo, so the slot is released on its return.
+  - The only path that keeps a slot is a resolver that never returns, plus the test hook `resolveLater` if a test
+    never calls it.
+  - No leak found.
+- **S5: fixed.** `onChange` fires on a socket made, opened or dropped, a connection made, and `lastError` set. It
+  goes through `changed()` (0.3 s throttle, only while shown).
+- **S6: fixed.** `connectedTo` keeps 16; the self-test now compares `connections`.
+- **S7: fixed.** `net.swift:706` asserts 1009.
+- **N1: fixed.**
+  - `finished` is set and read on the broker queue only.
+  - `drop()` gives the 2 s grace when a close frame is queued, including Rig's own 1008/1009 and the server-close
+    echo.
+- **N2: fixed (see R2-2 for an edge).**
+- **N5: fixed.** Export rows show only for an enabled, approved integration.
+
+### New findings
+
+- **R2-1 (minor, reasoning only): with the per-plugin count kept across restarts, Stop/Run no longer frees a plugin
+  whose lookups hang.**
+  - Before, a restart reset the per-broker count; now the plugin's 2 slots stay until getaddrinfo returns. That is
+    tens of seconds with an unreachable DNS server (a church network with no upstream), and forever only if it never
+    returns.
+  - Meanwhile each extra lookup answers `rate-limited`, which `handlerRefused` counts toward that plugin's
+    100-a-minute suspension (until relaunch). A plugin with a tight reconnect loop and a dead DNS server can be
+    suspended for something the network did.
+  - This is the right trade for S4, but answer the **per-plugin** cap `busy` too (not counted). The plugin still gets
+    a refusal, and suspension stays for real floods (the session's own buckets still count).
+- **R2-2 (nit, reasoning only): `forgotten` keeps only the last 16, so a plugin that hangs and then catches up is
+  stopped as misbehaving.**
+  - A handler stuck for more than about 40 s, while the user keeps pressing, leaves more than 16 calls forgotten. The
+    gate frees 4 every 10 s.
+  - When it unsticks and answers them all, every answer past the last 16 is `misbehaved("result", "invalid")`. 20 in
+    a minute ends the run (`badMax`). In round 1, late answers were accepted quietly.
+  - Fix: Rig makes the ids (`rig.<n>`), so treat any `rig.<n>` with n ≤ `hostSeq` that isn't pending as a late
+    answer (no list needed). Or age the list out by time instead of by count.
+- **R2-3 (nit): `receivedForTests` ships in release builds** (`RigPluginNet.swift:105`, no `#if`). It isn't
+  reachable from the page or a plugin (it is not a rigShell method), and it only feeds bytes into a socket's own
+  inbound path, so it doesn't matter for security. It does `queue.sync`, so a future caller on the broker queue would
+  deadlock. Either wrap it in `#if RIG_UNIT_TESTS` (add `-D RIG_UNIT_TESTS` in `swift-unit.sh`) or leave it with its
+  comment.
+- **R2-4 (nit): with the switch off, the Learn table now shows a stale plugin mapping's row** with Learn as well as
+  Remove. That is right for Remove (that was S1's point). Learn there stores a mapping that can never fire in that
+  build. Hide Learn on `plugin:` rows when `rig.plugins` is absent.
+
+### Round 2 verdict
+
+**OK to merge.** S1–S7 and N1/N2/N5 are fixed, with tests that fail without them. I re-checked S1 and S4 by
+mutation, and S1 and S2 by the round-1 probes. R2-1 is a one-line follow-up (`busy` for the per-plugin cap). R2-2 to
+R2-4 are nits.
