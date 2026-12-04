@@ -408,6 +408,24 @@ is acts that reached the page and made no scene event; "long holds" is acts whos
 - So the plugin keeps "a newer change goes at once": it removes a measured 100+ ms tail and costs no measurable
   misses. The rest is the host's, as above (correction included).
 
+#### Round 2: one experiment (2026-12-03, the c4374c36 build)
+
+The reviewer suggested two plugin-side levers. Each ran once on the same build as a baseline, as the coordinator
+asked (one experiment, no more):
+
+| Run | Hidden p50 | Missed | Arrived p95 | Visible p50 / p95 (missed) | Refused | Long holds |
+|---|---|---|---|---|---|---|
+| baseline: check.sh c4374c36 | 6.5 ms | 7 of 40 | 7.5 ms | 7.3 ms / never (4) | 10 | 11 |
+| `cueNext: false` (no cue warm-up) | 1.9 ms | 14 of 40 | 2.4 ms | 1.4 / 3.6 ms (0) | 13 | 19 |
+| a 250 ms hold for a newer change after a refusal | 6.1 ms | 9 of 40 | 51.9 ms | 1.9 ms / never (4) | 12 | 18 |
+
+Neither does clearly better. `cueNext: false` had no visible misses and lower medians. But earlier fixed runs also
+had 0 visible misses in 3 of 8, the hold run's visible p50 was just as low with the cue on, and its hidden misses
+doubled. The hold missed about as many as the baseline and brought back a 50 ms arrived tail. So the defaults stay
+(cue the next song; a newer change goes at once). The gate needs the host fix (hidden-page scheduling, or a lag
+governor that tells a scheduling delay from load). In every run so far, misses follow the page's long holds. The
+`cueNext: false` run failed `plugins-setflow`'s "B cued" check, as it had to; its gate ran normally.
+
 The run marked "row failed" failed `plugins-setflow` at the drop step ("Rig moved"): the gate's last change had been
 refused, its 260 ms retry landed while the drop step watched, and that read as the drop moving Rig. The plugin was
 right (SetFlow's section was that snapshot); the row read its "before" too early. afe3cd49 makes the drop step wait
