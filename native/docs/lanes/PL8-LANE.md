@@ -89,8 +89,15 @@ Settings: `host` (lan-host, required), `followSong`, `songLinks` (map: SetFlow t
     Round 1 read a minor key as its relative major, which was right for F#m against A but moved E against Em by a
     minor third.
   - **Every later change** in the session is a step between SetFlow's own keys (F to G is +2), applied to what Rig
-    plays. So a key the keys player set by hand moves by the same step. Steps that wait add up. If SetFlow's own mode
-    changes mid-song (Em to G), nothing is sent and the status warns; later steps count from the new key.
+    plays. So a key the keys player set by hand moves by the same step.
+  - **Steps are never lost** (round 3, R3-1). The plugin keeps `keyApplied`: SetFlow's key as of the last transpose
+    Rig answered `true` (or the key Rig was counted as at, after a mode warning). Each key intent names only
+    SetFlow's newest key, and the step is worked out from `keyApplied` when it is sent. So a step refused
+    (`rate-limited`, `busy`) or answered `false`, or one in flight when a newer change came, is folded into the next
+    one. A transpose that timed out is counted as done, as it may still run on a stalled page (S8).
+  - **SetFlow changing mode mid-song** (Em to G) is compared with Rig's own key, as a first key is: if the modes now
+    disagree, nothing is sent; if they agree again, Rig's song is moved to SetFlow's key.
+  - **The mode warning** stays on the status line until the modes agree again (a step doesn't clear it; N-R3-3).
   - The drone follows through Rig's own behaviour. Following the key writes Rig's `hearIn`, as Rig's own transpose
     does, so the song opens in that key next time (the setting's label says so; review N6).
 - **Section → snapshot**: the section's type (or its label without a trailing number) through `sectionMap`; 1-based in
@@ -104,12 +111,16 @@ Settings: `host` (lan-host, required), `followSong`, `songLinks` (map: SetFlow t
 - **End**: `fadeOutAll(endFade)` when an *active* song ends (not END from Ready), never PANIC; the swell is let go.
   The fade belongs to its session's end (review S3): it is dropped when a new session starts, it is not sent if
   SetFlow is no longer ended in that session (PREVIOUS after END), and it is never sent again after a `timeout`.
+- **A new session** is a new session id, or the same id naming another song (SetFlow's song id, or with none the
+  title; round 3, R3-2: a SetFlow that restarted may count its ids from the start again, a guess). Everything that
+  waits for the old song is cleared, its key step included (N-R3-1).
 - **A status without a session** (review S4, N13; round 2, R2-1): the session is remembered. What still waits for it
   (a song switch waiting for its retry, a key waiting for the switch, a section waiting for the load) is held, not
   sent during the gap, and goes on if the same session comes back; a new session replaces it. Round 1 dropped it,
   which could leave Rig on the wrong song with the status saying OK. The fade is dropped and the swell lets go. A
   returning session is not new: the keys player's own song, key and snapshot stay. The gap is treated like a
-  reconnect: no swell or fade for a transition seen across it.
+  reconnect: no swell or fade for a transition seen across it. A song switch held through the gap is dropped if the
+  keys player picked another song meanwhile (N-R3-2).
 - **Next song**: the service's next item is cued (`cueSong`); when SetFlow moves on, the follower selects it.
 - **Never fights the keys player**: each lane acts only when SetFlow changes; a song or snapshot picked by hand stays.
 - **Disconnect** (`keepPlayingOnDisconnect`): nothing is sent to Rig; the status says "SetFlow lost (…); still
@@ -168,7 +179,7 @@ own reviewed lane:
 
 ## Evidence
 
-### Node tests (`node --test test/unit/plugins/setflow-*.test.mjs`): 66 pass, 0 fail
+### Node tests (`node --test test/unit/plugins/setflow-*.test.mjs`): 76 pass, 0 fail
 
 Against the SDK's fake host (`test/unit/plugins/lib/setflow/fake-host.mjs`, a copy of worship-rig-plugins 5f49d30
 `test/lib/fake-host.mjs`, MIT, with a LICENSES.md row), a fake Rig (`fake-rig.mjs`, modelled on controller.js: a song
@@ -185,8 +196,9 @@ loads before its snapshots start, scenes.go answers false meanwhile or for a mis
 - `setflow-conductor.test.mjs` (5): the export list; off; clicker (approval, NEXT / PREVIOUS only, never control);
   conductor (takes control on the first press, revisions in order, JUMP by occurrence, END fades, NEXT after the end
   loads the next song); refused, disconnected, and more than 4 waiting (`busy`).
-- `setflow-review.test.mjs` (35): the skeptic review's findings (native/docs/reviews/pl8-skeptic.md, both rounds),
-  one or more tests each; R1 to R7 and Q1 to Q4 are the reviewer's repros, ported. See "The review's fixes" below.
+- `setflow-review.test.mjs` (45): the skeptic review's findings (native/docs/reviews/pl8-skeptic.md, three rounds),
+  one or more tests each; R1 to R7, Q1 to Q4 and T1 to T4 are the reviewer's repros, ported. See "The review's
+  fixes" below.
 - `setflow-units.test.mjs` (6): keys and titles; the protocol reader; the granted port; the manifest against the
   app's 1.0 schema and the host's lists (actions ⊂ PLUGIN_GRANTABLE, no panic, topics ⊂ plugin-topics); the package
   (exact file list, api.md path rule, SDK hash and equal to the plugins repo's copy when it sits beside, SPDX headers,
@@ -269,6 +281,22 @@ Six parts of those fixes survived the first mutation run (no test failed with th
 its own, which fails with it reverted: a new session drops a song switch or a cue still waiting for its retry (R2-1);
 steps that wait add up; a key change while the first key waits replaces it; SetFlow's own mode changing mid-song
 warns (R2-2); a swell refused during a vamp is tried again (R2-4).
+
+Round 3 (native/docs/reviews/pl8-skeptic.md, "Round 3"; T1 to T4 are the reviewer's repros, ported). R3-1 uses the
+first approach the coordinator named (`keyApplied`, advanced only on Rig's `true`), not the fold-in alternative.
+Each test below failed on 24199106 for the reason named, except where it says otherwise, and fails again with its
+fix reverted:
+
+- **R3-1** a refused step in flight was lost when a newer key change had replaced it (Rig stayed a step behind for
+  the song, status green). Tests: "R3-1 (T1) …", "R3-1 (T2) …", "R3-1: a step Rig answers false for …", "R3-1: a
+  step that timed out counts as done …" (passed on 24199106, where steps were already counted at send; it guards the
+  timeout rule).
+- **R3-2** the same session id naming another song wasn't new. Tests: "R3-2 (T3) …", "R3-2: with no song id …".
+- **N-R3-1** a key step from the old session could run in the new one. Test: "N-R3-1: …".
+- **N-R3-2** a song switch held through a gap overrode a song the player picked meanwhile. Test: "N-R3-2: …".
+- **N-R3-3** the mode warning went at the first step. Test: "N-R3-3: …".
+- T4 ("R2-2 (T4) …") passed on 24199106: it guards round 2's rule. Round 2's "SetFlow's own mode changing mid-song"
+  test now expects the comparison with Rig's own key.
 
 Not changed, with the reason:
 

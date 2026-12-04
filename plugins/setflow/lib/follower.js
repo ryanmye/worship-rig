@@ -92,7 +92,11 @@ export class Follower {
     this.heavy = new TokenBucket(4, 2, this.now);
     this.swellOn = false; // what Rig's swell is, as far as the plugin knows (its own answers)
     this.swellWant = false; // what it should be: SetFlow vamps, the vamp setting is 'swell' (review S2)
-    this.keyFrom = null; // SetFlow's key (parseKey) that Rig's key follows in this session: later changes are steps
+    // SetFlow's key (parseKey) that Rig's song was last moved to (or counted as at): every key intent is a step from
+    // it, and only Rig's `true` answer advances it, so a refused or replaced step is never lost (review round 3)
+    this.keyApplied = null;
+    this.keyNote = null; // a mode mismatch the status line shows until the modes agree again
+    this.gapSong = null; // the song Rig played when a status without a session came
     this.switching = null; // {rigId, until}: a switch Rig accepted that its song topic doesn't show yet
     this.sceneSent = null; // {songId, n, at}: the last scenes.go Rig accepted from this plugin
     this.timer = null;
@@ -156,6 +160,7 @@ export class Follower {
       // dropping it lost a song switch waiting for its retry (review round 2, R2-1). A new session replaces it.
       // The fade is dropped (it was for an end SetFlow no longer shows) and the swell lets go.
       this.held = prev;
+      if (!this.gap) this.gapSong = this.rig.song ? this.rig.song.id : null;
       this.gap = true;
       this.lanes.fade.intent = null;
       this.setSwell(false);
@@ -163,21 +168,31 @@ export class Follower {
       return this.pump();
     }
     this.held = null;
+    // the same session id naming another song is a new session too: a SetFlow that restarted may count its ids from
+    // the start again (review round 3, R3-2; how SetFlow makes its ids is a guess). The song id, or with none the title
+    const prevTitle = this.sf.title;
+    const sameSong = !prev || (s.songId || prev.songId ? s.songId === prev.songId : view.title === prevTitle);
     this.sf.title = view.title;
     this.sf.service = view.service;
-    const newSession = !prev || prev.id !== s.id;
+    const newSession = !prev || prev.id !== s.id || !sameSong;
     if (newSession) {
       this.problems.clear();
       this.lanes.scene.intent = null; // the old song's section is gone
       this.lanes.fade.intent = null; // and so is its end (review S3)
       this.lanes.song.intent = null; // and a switch to the old song, if one still waited
-      this.keyFrom = null; // the new song's first key is compared with Rig's
+      this.lanes.key.intent = null; // and its key, even if the new key can't be read or isn't followed (N-R3-1)
+      this.keyApplied = null; // the new song's first key is compared with Rig's
+      this.keyNote = null;
       if (this.sf.sectionsFor !== s.id) this.sf.sections = new Map();
       this.matched = this.resolveSong(view.title, s.songId);
       if (this.settings.followSong !== false && this.matched.rigId) {
         this.lanes.song.intent = { rigId: this.matched.rigId, index: this.setlistIndexOf(this.matched.rigId) };
       }
     }
+    // a song switch held through a gap is old news if the keys player picked a song meanwhile: theirs stays (N-R3-2)
+    const held = this.lanes.song.intent;
+    const now = this.rig.song ? this.rig.song.id : null;
+    if (!newSession && this.gap && held && now !== this.gapSong && now !== held.rigId) this.lanes.song.intent = null;
     // the key: a new song, or the MD changed it
     if (newSession || prev.key !== s.key) this.keyChanged();
     // the section
@@ -226,11 +241,12 @@ export class Follower {
   }
 
   /**
-   * SetFlow's performance key → an intent to transpose the song it is on in Rig. The key rule (review round 2, R2-2;
-   * the lane file): the song's first key moves Rig's song to SetFlow's key when both are major or both minor, and
-   * sends nothing, with a warning, when the modes differ (E against Em, or F#m against A: which of the two data sets
-   * spells the mode right can't be told). After that every change of SetFlow's key is a step between SetFlow's own
-   * keys (F to G: +2), applied to what Rig plays, so a key the player set by hand moves by the same step.
+   * SetFlow's performance key → an intent to bring the song it is on in Rig to that key. The key rule (review round
+   * 2, R2-2; the lane file): the song's first key moves Rig's song to SetFlow's key when both are major or both
+   * minor, and sends nothing, with a warning, when the modes differ (E against Em, or F#m against A: which of the two
+   * data sets spells the mode right can't be told). After that every change of SetFlow's key is a step between
+   * SetFlow's own keys (F to G: +2), applied to what Rig plays, so a key the player set by hand moves by the same
+   * step. The intent names only SetFlow's newest key; the plan works out the step from `keyApplied` (round 3).
    */
   keyChanged() {
     const s = this.sf.session;
@@ -245,20 +261,7 @@ export class Follower {
       if (s.key) this.problem('key', `Can't read SetFlow's key "${s.key}"`);
       return;
     }
-    const from = this.keyFrom;
-    this.keyFrom = k;
-    const firstWaits = l.intent && l.intent.first && !l.inflight;
-    if (!from || firstWaits) {
-      l.intent = { rigId: this.targetSong(), first: true, key: k, text: s.key };
-      return;
-    }
-    if (from.minor !== k.minor) {
-      this.problem('key', `Key: SetFlow went from one mode to another (${s.key}); not transposed`);
-      return;
-    }
-    // steps add up while one waits (the newer intent replaces it); one in flight is already counted
-    const waiting = l.intent && !l.intent.first && !l.inflight ? l.intent.step : 0;
-    l.intent = { rigId: this.targetSong(), first: false, step: waiting + keyDelta(from.pc, k.pc) };
+    l.intent = { rigId: this.targetSong(), key: k, text: s.key };
   }
 
   /** The setlist's next song (a title, or null) → an intent to cue it in Rig. */
@@ -433,6 +436,9 @@ export class Follower {
     }, (e) => {
       l.inflight = false;
       const code = e && e.code;
+      // a transpose that timed out may still run on Rig's stalled page: count it as done, so the next step doesn't
+      // repeat it (S8); the status says it wasn't answered. Refused ones (rate-limited, busy) never ran
+      if (lane === 'key' && code === 'timeout') this.keyApplied = intent.key;
       if (l.intent !== intent) {
         // a newer intent replaced it meanwhile: that one goes now, without the old one's wait (review S7)
       } else if (code === 'rate-limited' || code === 'busy' || (code === 'timeout' && RETRY_TIMEOUT.has(lane))) {
@@ -471,17 +477,26 @@ export class Follower {
         if (songBusy) return 'wait';
         if (!song) return 'wait';
         if (intent.rigId && song.id !== intent.rigId) return 'done'; // the keys player moved on: don't chase
-        if (!intent.first) {
-          const step = keyDelta(0, intent.step);
-          return step === 0 ? 'done' : [step];
+        const want = intent.key;
+        const from = this.keyApplied;
+        if (from && from.minor === want.minor) {
+          // a step between SetFlow's keys, from the last one Rig got to
+          const d = keyDelta(from.pc, want.pc);
+          return d === 0 ? 'done' : [d];
         }
+        // the song's first key, or SetFlow changed mode mid-song: compare with Rig's own key
         const k = parseKey(song.key);
         if (!k) return 'done';
-        if (k.minor !== intent.key.minor) {
-          this.problem('key', `Key: SetFlow says ${intent.text}, Rig's song is ${song.key}; not transposed`);
+        if (k.minor !== want.minor) {
+          // no guess: Rig counts as at SetFlow's key from here, so later changes are steps from it
+          this.keyApplied = want;
+          this.keyNote = `Key: SetFlow says ${intent.text}, Rig's song is ${song.key}; not transposed`;
+          this.changedNow();
           return 'done';
         }
-        const d = keyDelta(k.pc, intent.key.pc);
+        this.keyNote = null; // the modes agree again
+        const d = keyDelta(k.pc, want.pc);
+        if (d === 0) this.keyApplied = want;
         return d === 0 ? 'done' : [d];
       }
       case 'scene': {
@@ -527,6 +542,7 @@ export class Follower {
       this.switching = { rigId: intent.rigId, until: this.now() + SWITCH_SETTLE_MS };
       this.wake(SWITCH_SETTLE_MS);
     }
+    if (lane === 'key' && value === true) this.keyApplied = intent.key;
     // (a fade does not end a swell: the engine's fadeOutAll leaves the mod wheel up, so the swell lane still lets it
     // go; found by the interop run against SetFlow, where the swell's turn came after the fade's answer)
     if (value === false) {
@@ -576,6 +592,7 @@ export class Follower {
     }
     const problem = [...this.problems.values()].pop();
     if (problem) return { state: 'warning', text: problem };
+    if (this.keyNote) return { state: 'warning', text: this.keyNote };
     if (this.sectionsFailed === s.id) return { state: 'warning', text: `${title}: no sections, so no snapshots` };
     const where = s.status === 'ended' ? 'ended' : s.vamping ? 'vamp' : this.sectionLabel || s.status;
     return { state: 'ok', text: `${title} · ${where}` };

@@ -520,15 +520,17 @@ test('R2-2: a key change while the first key still waits for the switch replaces
     assert.deepEqual(sent, [['selectSong', 'r1'], ['transposeBy', 4]], 'C → E, once');
   });
 
-test('R2-2: SetFlow\'s own mode changing mid-song sends nothing and says so', async () => {
-  const { f, sent } = await bare(() => Promise.resolve(true));
-  f.onStatus(stat('s1', 1, { key: 'D' }));
-  await sleep(5);
-  f.onStatus(stat('s1', 2, { key: 'Em' }));
-  await sleep(5);
-  assert.deepEqual(sent, [['transposeBy', 2]]);
-  assert.match(f.summary().text, /SetFlow went from one mode to another \(Em\); not transposed/);
-});
+test('R2-2: SetFlow\'s own mode changing mid-song is compared with Rig\'s key; a mismatch sends nothing, says so',
+  async () => {
+    const { f, sent } = await bare(() => Promise.resolve(true));
+    f.onStatus(stat('s1', 1, { key: 'D' }));
+    await sleep(5);
+    f.onStatus(stat('s1', 2, { key: 'Em' }));
+    await sleep(5);
+    assert.deepEqual(sent, [['transposeBy', 2]]);
+    // (round 3: compared with Rig's own key, as a first key is, so a return to Rig's mode lines up again)
+    assert.match(f.summary().text, /SetFlow says Em, Rig's song is C; not transposed/);
+  });
 
 test('R2-4: a swell(true) refused for good during a vamp is tried again at the next status', async () => {
   const { f, sent } = await bare((name, args, n) => (name === 'swell' && n === 1
@@ -540,4 +542,141 @@ test('R2-4: a swell(true) refused for good during a vamp is tried again at the n
   f.onStatus(stat('s1', 3, { vamping: true })); // still vamping
   await sleep(5);
   assert.deepEqual(sent.filter((a) => a[0] === 'swell'), [['swell', true], ['swell', true]]);
+});
+
+// ---- round 3 (native/docs/reviews/pl8-skeptic.md, "Round 3"): T1 to T4 are the reviewer's repros, ported
+
+/** The first `name` act is held `ms`, then refused with `code` (it never ran on Rig). */
+const slowRefuse = (w, name, code, ms) => {
+  const orig = w.rig.methods['rig.act'];
+  let n = 0;
+  w.host.methods['rig.act'] = async (a) => {
+    if (a.name === name && n === 0) {
+      n++;
+      await sleep(ms);
+      throw Object.assign(new Error('fake lag'), { code });
+    }
+    return orig(a);
+  };
+};
+
+test('R3-1 (T1): a step in flight refused after the MD changed key again is not lost', async () => {
+  const w = await world({ songs: SET(), rigSongs: RIG_SONGS, current: 'r-way' });
+  await until(() => w.rig.heardKey('r-way') === 'F', 1000, 'F');
+  await sleep(100);
+  slowRefuse(w, 'transposeBy', 'rate-limited', 60);
+  w.sf.setKey('G'); // +2, in flight, then refused
+  await sleep(20);
+  w.sf.setKey('A'); // +2 more while it is in flight
+  await until(() => w.rig.heardKey('r-way') === 'A', 1200, 'Rig in SetFlow\'s A');
+  await sleep(300);
+  assert.equal(w.rig.heardKey('r-way'), 'A', 'and it stays there');
+});
+
+test('R3-1 (T2): a first key in flight refused after the MD changed key is not lost', async () => {
+  const w = await world({ songs: SET(), rigSongs: RIG_SONGS, current: 'r-other' });
+  slowRefuse(w, 'transposeBy', 'busy', 60);
+  await until(() => w.rig.st.current === 'r-way', 1000, 'switch');
+  await sleep(10);
+  w.sf.setKey('G'); // SetFlow F → G while the first key (E → F, +1) is in flight
+  await until(() => w.rig.heardKey('r-way') === 'G', 1200, 'Rig in SetFlow\'s G');
+  await sleep(300);
+  assert.equal(w.rig.heardKey('r-way'), 'G');
+});
+
+test('R3-1: a step Rig answers false for is not counted as done (the next step still gets there)', async () => {
+  const { f, sent } = await bare((name, args, n) => Promise.resolve(!(name === 'transposeBy' && n === 2)));
+  f.onStatus(stat('s1', 1, { key: 'D' })); // C → D: +2
+  await sleep(5);
+  f.onStatus(stat('s1', 2, { key: 'E' })); // +2: Rig answers false (couldn't)
+  await sleep(5);
+  f.onStatus(stat('s1', 3, { key: 'F' })); // from D, the last key Rig got to: +3
+  await sleep(5);
+  assert.deepEqual(sent.filter((a) => a[0] === 'transposeBy'), [['transposeBy', 2], ['transposeBy', 2],
+    ['transposeBy', 3]]);
+});
+
+test('R3-2 (T3): the same session id with another song is a new session', async () => {
+  const w = await world({ songs: SET(), rigSongs: RIG_SONGS, current: 'r-other' });
+  await until(() => w.rig.st.current === 'r-way' && w.rig.st.cued === 'r-good', 2000, 'settled');
+  const st = w.sf.status();
+  w.sf.raw(JSON.stringify({ type: 'status', status: { recovery: null } }));
+  // SetFlow restarted, and its session counter too: the same id now names Goodness of God
+  const other = { ...st, title: 'Goodness of God', state: { ...st.state, songId: 'sf-good', performanceKey: 'Bb' } };
+  w.sf.raw(JSON.stringify({ type: 'status', status: other }));
+  await until(() => w.rig.st.current === 'r-good', 1000, 'Rig on SetFlow\'s song');
+  await sleep(300);
+  assert.equal(w.rig.heardKey('r-way'), 'F', 'the old song is not moved to the new song\'s key');
+});
+
+test('R3-2: with no song id, another title under the same session id is a new session', async () => {
+  const { f, sent } = await bare(() => Promise.resolve(true));
+  const st = (title) => ({ title, service: null, session: { id: 's1', revision: 1, songId: null, status: 'active',
+    key: 'C', vamping: false, occurrenceId: null, sectionId: null, sequence: [] } });
+  f.onStatus(st('Zero'));
+  await sleep(5);
+  f.onStatus(st('X'));
+  await sleep(5);
+  assert.deepEqual(sent, [['selectSong', 'r1']]);
+});
+
+test('R2-2 (T4): Rig E against SetFlow Em: nothing sent, a warning; then SetFlow\'s step moves it', async () => {
+  const w = await world({ songs: [song('sf-way', 'Way Maker', 'Em')], rigSongs: RIG_SONGS, current: 'r-way' });
+  await until(() => /not transposed/.test(w.lastStatus().text), 1000, 'warning');
+  w.sf.setKey('F#m');
+  await sleep(300);
+  assert.deepEqual(w.rig.names('transposeBy').map((a) => a.args[0]), [2]);
+});
+
+test('N-R3-1: a new session clears a waiting key step even when its own key can\'t be read', async () => {
+  const { f, sent } = await bare((name, args, n) => (name === 'transposeBy' && n === 2 ? refuse()
+    : Promise.resolve(true)));
+  f.onStatus(stat('s1', 1, { key: 'D' }));
+  await sleep(5);
+  f.onStatus(stat('s1', 2, { key: 'E' })); // refused: waits for its retry
+  await sleep(5);
+  f.onStatus(stat('s2', 1, { key: '??' })); // the same Rig song, another session, a key nobody can read
+  await sleep(400);
+  assert.deepEqual(sent.filter((a) => a[0] === 'transposeBy'), [['transposeBy', 2], ['transposeBy', 2]]);
+});
+
+test('N-R3-2: a song switch held through a gap is dropped if the keys player picked a song meanwhile', async () => {
+  const w = await world({ songs: SET(), rigSongs: RIG_SONGS, current: 'r-other' });
+  await until(() => w.rig.st.current === 'r-way' && w.rig.st.cued === 'r-good', 2000, 'settled');
+  await sleep(1300);
+  failOnce(w, 'selectSong', 'rate-limited');
+  w.sf.md('END');
+  w.sf.md('NEXT'); // Goodness of God: selectSong refused, retried in 260 ms
+  await sleep(60);
+  w.sf.raw(JSON.stringify({ type: 'status', status: { recovery: null } }));
+  w.rig.byHand.selectSong('r-other'); // the keys player picks a song during the gap
+  await sleep(300);
+  w.sf.broadcast(); // the same session again
+  await sleep(500);
+  assert.equal(w.rig.st.current, 'r-other');
+});
+
+test('N-R3-3: the mode warning stays after a step, until the modes agree', async () => {
+  const w = await world({ songs: [song('sf-way', 'Way Maker', 'Em')], rigSongs: RIG_SONGS, current: 'r-way' });
+  await until(() => /not transposed/.test(w.lastStatus().text), 1000, 'warning');
+  w.sf.setKey('F#m');
+  await until(() => w.rig.names('transposeBy').length === 1, 1000, 'the step');
+  await sleep(100);
+  assert.match(w.lastStatus().text, /SetFlow says Em, Rig's song is E; not transposed/);
+  w.sf.setKey('A'); // SetFlow now says a major key, as Rig's song is: the warning goes
+  await until(() => !/not transposed/.test(w.lastStatus().text), 1000, 'warning gone');
+});
+
+test('R3-1: a step that timed out counts as done (it may still run), so the next step doesn\'t repeat it', async () => {
+  const { f, sent } = await bare((name, args, n) => (name === 'transposeBy' && n === 2
+    ? Promise.reject(Object.assign(new Error('fake'), { code: 'timeout' })) : Promise.resolve(true)));
+  f.onStatus(stat('s1', 1, { key: 'D' })); // +2
+  await sleep(5);
+  f.onStatus(stat('s1', 2, { key: 'E' })); // +2: no answer from Rig
+  await sleep(5);
+  assert.match(f.summary().text, /no answer from Worship Rig/);
+  f.onStatus(stat('s1', 3, { key: 'F' })); // from E: +1, not +3
+  await sleep(5);
+  assert.deepEqual(sent.filter((a) => a[0] === 'transposeBy'), [['transposeBy', 2], ['transposeBy', 2],
+    ['transposeBy', 1]]);
 });

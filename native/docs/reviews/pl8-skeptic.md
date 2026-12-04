@@ -428,3 +428,107 @@ Two plugin-related levers are worth one run each before the gate is called host-
 Beyond those, the misses are the main page's long holds plus remote-host's 50 ms / 250 ms rule, which the plugin can't
 change. That is host work: hidden-page scheduling, or telling a scheduling delay from load in the governor. Keeping
 `plugins-setflow-gate` not required until then is right.
+
+## Round 3 (c4374c36, 24199106)
+
+Review only, as before: I added only this section and committed nothing. The baseline was a `git archive HEAD` copy at
+`/private/tmp/claude-501/s/382803371892/scratchpad/pl8-skeptic/r3`; the SetFlow tests pass there, 66 of 66. My
+round 2 repros are re-run in `test/unit/plugins/skeptic-r2.test.mjs` in that copy, and the new ones are in
+`skeptic-r3.test.mjs` (T1 to T4). Tests ran one process at a time. I did not run check.sh or the app.
+
+**Verdict: fix first, one finding (R3-1).** The four round 2 fixes hold, and their tests catch a revert. But the new
+key-step rule loses a step when an act still in flight is refused after a newer key change has replaced it. Rig
+then stays in the wrong key for the rest of the song, and the status light is green.
+
+### The round 2 fixes
+
+| Finding | Status | Evidence |
+|---|---|---|
+| R2-1 | Holds | During a gap with no session, every lane except swell plans `'wait'`, so a song switch, key, scene or cue waiting for a retry goes on when the session comes back. My Q1 now passes: `selectSong r-good` and its `transposeBy` after the gap. |
+| R2-2 | Holds, as ruled | The first key is moved only when the modes agree, and a mismatch is warned about. After that the plugin follows SetFlow's own key steps. My T4 (Rig "E", SetFlow "Em", then "F#m"): no transpose, the warning shows, then +2. |
+| R2-3 | Holds | The `guard` runs inside `link.http`'s `run()` after the 1.1 s wait and before `net.http`. A throw rejects the press with "control was turned off". My Q2 now passes: 0 control POSTs, SetFlow's conductor is still the MD. |
+| R2-4 | Holds | `setSwell` re-arms when SetFlow's wanted swell differs from `swellOn` and the lane is idle, on every status. My Q4 now passes: `[[true],[false]]`, swell off. The re-arm can't fight the player, because it fires only while `swellOn` (the plugin's own last answer) differs from what SetFlow wants. A swell the player starts or stops by hand doesn't change `swellOn`. |
+
+### New findings
+
+#### R3-1 (major): a refused key act that a newer key change replaced is lost for the rest of the song
+
+- **File:line:** `plugins/setflow/lib/follower.js`:
+  - `:249`: `keyFrom` advances to SetFlow's newest key when the intent is made, not when Rig has moved.
+  - `:250` and `:260`: an intent that is in flight is not folded into the new one ("already counted").
+  - `:436`: an in-flight act that is refused after it was replaced is just dropped ("a newer intent replaced it").
+- **Scenario:**
+  1. The MD clicks key-up twice quickly, F→G→A (a picker with step buttons makes this natural).
+  2. The first `transposeBy(+2)` is in flight when the second change arrives. The second becomes a step of +2 from G.
+  3. The first is refused `rate-limited` (the lag governor; the gate saw 7 to 19 refusals a run with the window
+     hidden) or `busy`, which means it never ran.
+  4. Only the second step lands. Rig plays G while SetFlow says A, for the whole song, and the status says
+     `Way Maker · ready`.
+
+  The same happens when the song's first key is in flight. In T2, Rig's E→F (+1) is refused, then SetFlow goes to G,
+  and the step +2 lands on E, so Rig plays F# against SetFlow's G. The old absolute rule corrected itself on the next
+  plan. Relative steps don't, so every lost step stays.
+- **Reproduced:** yes.
+  - **T1:** the transposes were `[1, 2]`, and Rig heard G against SetFlow's A.
+  - **T2:** the transposes were `[2]`, and Rig heard F# against SetFlow's G.
+
+  Both use a fake act that is held 60 ms and then refused.
+- **Fix:** compute every key intent from the last key Rig was actually moved to, not from the last key SetFlow said.
+  Keep `keyApplied`, SetFlow's key as of the last transpose that succeeded:
+  - On a first key with mismatched modes, set `keyApplied` to SetFlow's key when the warning is shown (Rig counts as
+    aligned).
+  - The intent is always "step from `keyApplied` to SetFlow's newest key". A first key that hasn't landed stays a
+    first key against Rig's heard key.
+  - Only a `true` answer advances `keyApplied`.
+
+  Then a refused or superseded act needs no special case, and an answer of `false` ("Rig could not transpose that
+  far") doesn't advance either (the same slip, smaller).
+
+  Test with T1 and T2. A plainer alternative: in the error branch at `:436`, when the lane is key and the code means
+  "didn't run" (`rate-limited`, `busy`), fold the refused intent into the newer one. That means adding its step, or
+  turning the newer one into a first key if the refused one was a first.
+
+#### R3-2 (minor; depends on how SetFlow makes session ids, a guess): same id, another song, not new
+
+- **File:line:** `follower.js:168`. `newSession` compares only `sessionId`, after a gap (`held`) or a reconnect
+  (`sf.session` is kept across a drop).
+- **Scenario:** SetFlow restarts and its session ids start again, the way the fake's counter does. The same id now
+  names another song. The follower keeps the old match, so Rig stays on the old song. Then the key change
+  (`prev.key !== s.key`) moves the *old* song to the new song's key.
+- **Reproduced:** yes, T3 (a state-less status, then the same id with Goodness of God in Bb). Rig stayed on
+  `r-way`, it got `transposeBy(5)` (F→Bb), and the status said `Goodness of God · ready`. Round 1's code had the same
+  hole on reconnect; the gap path is new.
+- **Fix:** also treat a status as a new session when its `songId` (or title) differs from the held or previous
+  session's. One line, plus T3 as a test.
+
+### Nits
+
+- **N-R3-1:** on `newSession`, the key lane is replaced only if the new key reads and `followKey` is on. With
+  `followKey` turned off, or an unreadable `performanceKey`, a step held from the old session can still run. Most
+  cases end as `'done'` because the plan checks `rigId` against the song Rig plays, but not when the new session is
+  the same Rig song, or when `followSong` is off. Clear `lanes.key.intent` on `newSession`, as the song, scene, fade
+  and cue lanes are cleared.
+- **N-R3-2:** a song switch held through a long gap goes when the same session comes back, even if the player picked
+  another song by hand meanwhile. That is SetFlow's song, but the change is old. Consider dropping a held song intent
+  after a gap longer than a few seconds.
+- **N-R3-3:** the mode warning is cleared by the next successful step (`problems.delete`). That is right, but it means
+  the mismatch is shown only until the MD's first key change.
+
+### Mutation checks (scratch copies, one at a time, the whole `setflow-*.test.mjs`)
+
+| Mutation | Result |
+|---|---|
+| R2-1: the gap drops every intent again (`for (const lane of [...]) intent = null`) | "R2-1 (Q1) …" fails, 65 pass |
+| R2-2: waiting steps don't add up (`const waiting = 0`) | "R2-2: steps that wait add up" fails, 65 pass |
+| R2-3: `link.http` ignores `guard` | "R2-3 (Q2) …" fails, 65 pass |
+
+### The gate (24199106)
+
+The experiment fits round 2's reading:
+
+- With `cueNext: false`, the visible span had no misses (0 of 15) and lower medians.
+- With `cueNext: false`, hidden misses were 14 of 40 against the baseline's 7.
+- The 250 ms hold brought back a 50 ms tail and didn't cut misses.
+
+One run each can't separate them, but nothing points at the plugin. Keeping the defaults and leaving the gate to the
+host is reasonable. The gate row stays not required.
