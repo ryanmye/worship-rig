@@ -1184,6 +1184,7 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     plays its normal note again.
 - [ ] 36. **Status lamps fully round** (lane LAMPS; WALKTHROUGH item 1). With the new layout on, on the big monitor:
   the MIDI, Sound and Ready lamps in the top bar are whole circles, their glow (or Daylight's ring) not cut flat.
+  Same with a narrow window (about 1100 px wide), in both layouts.
 
 ### Step 5: iPad install (Ryan; needs his Apple ID)
 

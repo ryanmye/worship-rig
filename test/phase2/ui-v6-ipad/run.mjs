@@ -20,8 +20,8 @@
 //     "Preparing n of m"), MIDI not allowed / no device, sound stopped / restarting / asleep / paused (the start
 //     overlay), Perform lock (every v6 control frozen or live as the LOCK table says, one look), a muted second
 //     window, a full storage refusing a save (D10), an empty library;
-//   LAMPS: the three top-bar lamps drawn whole, halo included, at 2560 × 1440 and 1440 × 900 in every theme (Chromium,
-//     and Playwright's WebKit when installed);
+//   LAMPS: the three top-bar lamps drawn whole, halo included, at 2560 × 1440, 1440 × 900, 1200 × 800 and 1024 × 768
+//     in every theme (Chromium, and Playwright's WebKit when installed);
 //   flag off: today's Start here wording and nothing of U8a linked; zero console.error and no HTTP ≥ 400.
 //   node test/phase2/ui-v6-ipad/run.mjs   (screenshots → ./screenshots or U8A_SHOTS=<dir>; U8A_ONLY=<regex>)
 import { createRequire } from 'node:module';
@@ -374,10 +374,24 @@ function lampCuts() {
     }
     el.className = was;
   }
+  // at ≤ 1250 px the lamp row keeps clipping its sides at its own edges (styles.css): no status word spills out
+  if (innerWidth <= 1250) {
+    const row = document.querySelector('.tb-status');
+    const rr = row.getBoundingClientRect();
+    const k = clipOf(row);
+    if (!k || k.unknown || Math.abs(k.l - rr.left) > 0.01 || Math.abs(k.r - rr.right) > 0.01) {
+      cuts.push(`.tb-status no longer clips its sides at ${f(rr.left)}–${f(rr.right)} (${JSON.stringify(k)})`);
+    }
+  }
   return cuts;
 }
 /**
- * LAMPS: lampCuts in `b` at 2560 × 1440 and 1440 × 900 (Mac windows, no touch), v6 (?ui6=1) and today's layout, every
+ * A large monitor, a usual window, and two at or under 1250 px, where the whole lamp row clips (styles.css; a MacBook
+ * Pro window can be that narrow: the Mac minimum is 1024 × 700).
+ */
+const LAMP_SIZES = [[2560, 1440], [1440, 900], [1200, 800], [1024, 768]].map(([width, height]) => ({ width, height }));
+/**
+ * LAMPS: lampCuts in `b` at LAMP_SIZES (Mac windows, no touch), v6 (?ui6=1) and today's layout, every
  * pickable and coming theme (their halos differ: Ember 6 px, Classic 8 px, Daylight a 3 px ring, Studio 14 px).
  * @returns {Promise<string[]>} the cut lamps, each with where
  */
@@ -390,7 +404,7 @@ async function lampsWhole(b, label) {
     const p = await context.newPage();
     if (b === browser) watch(p, 'LAMPS: '); // Chromium pages count in the suite's zero console.error check
     await boot(p, { q, ready: false });
-    for (const vp of [{ width: 2560, height: 1440 }, { width: 1440, height: 900 }]) {
+    for (const vp of LAMP_SIZES) {
       await p.setViewportSize(vp);
       for (const t of THEMES) {
         await p.evaluate((id) => window.__rig.theme.apply(id), t.id);
@@ -402,8 +416,8 @@ async function lampsWhole(b, label) {
     await close(context);
   }
   const n = (k) => cuts.filter((x) => x.startsWith(`${label} ${k} `)).length;
-  console.log(`  # LAMPS ${label}: ${n('v6')} cut in v6, ${n('today')} in today's layout (${THEMES.length} themes × 2 `
-    + 'sizes × 3 lamps × 4 states each)');
+  console.log(`  # LAMPS ${label}: ${n('v6')} cut in v6, ${n('today')} in today's layout (${THEMES.length} themes × `
+    + `${LAMP_SIZES.length} sizes × 3 lamps × 4 states each)`);
   return cuts;
 }
 
@@ -991,7 +1005,7 @@ try {
   // at every width. The v6 top bar's #midi-status / #ready-status clipped with overflow: hidden at their own edges
   // (styles-v6-ipad.css), and each lamp sits at its item's left edge in an 18 / 16 px tall item: its halo or ring went
   // flat on the left, top and bottom. Today's layout is checked too (it never clipped above 1250 px).
-  await T('LAMPS: the three status lamps are drawn whole, halo included (2560 × 1440, 1440 × 900; every theme)',
+  await T('LAMPS: the three status lamps are drawn whole, halo included (2560 × 1440 … 1024 × 768; every theme)',
     async () => {
       const cuts = await lampsWhole(browser, 'chromium');
       assert.deepEqual(cuts, [], `cut lamps:\n        ${cuts.slice(0, 16).join('\n        ')}`);

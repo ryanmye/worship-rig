@@ -15707,7 +15707,8 @@ remote-ops change; `app/js/engine` untouched; the plugin page's rule list and CS
 
 ## LAMPS
 
-Files: app/styles-v6-ipad.css; test/phase2/ui-v6-ipad/run.mjs; native/docs/MAC_CHECK.md (Step 4 item 36).
+Files: app/styles-v6-ipad.css, app/styles.css; test/phase2/ui-v6-ipad/run.mjs; native/docs/MAC_CHECK.md (Step 4
+item 36).
 
 Issue #1, WALKTHROUGH 7421779837 item 1 (Ryan's MacBook Pro, a large monitor): the round top-bar lamps were cut off.
 CSS only; no interface, store or engine change.
@@ -15725,3 +15726,12 @@ CSS only; no interface, store or engine change.
   today's layouts. At 3a5afda4: 128 cut in v6 (MIDI and Ready, every theme, size and state; e.g. Classic's MIDI lamp
   painted 1030–1058 × 13.5–41.5 inside an item of 1038–1249 × 18–37), 0 in today's layout, in Chromium and in
   Playwright's WebKit 26. With the fix: 0 and 0 in both.
+- **Narrow windows (≤ 1250 px), both layouts:** `styles.css` put `overflow: hidden` on the whole lamp row
+  (`.tb-status`, polish-2A G5), which is only as tall as its words (≈ 19 px), so all three lamps' halos were cut top and
+  bottom. A MacBook Pro window can be that narrow (the Mac minimum is 1024 × 700). It is `clip-path: inset(-16px 0)`
+  now: the sides clip at the row's edges as before (no status word spills out), with 16 px above and below.
+- **Numbers (narrow):** LAMPS also runs at 1200 × 800 and 1024 × 768 (8 themes × 4 sizes now), and at ≤ 1250 px it
+  checks that the row still clips its sides at its own edges. At 992ca8ec: 144 cut in v6 and 144 in today's layout,
+  in Chromium and WebKit (e.g. Classic's MIDI lamp at 1200 × 800 painted 13.5–41.5 high in a row clipping at 18–37).
+  With the fix: 0 and 0. Mutations: `overflow: hidden` back or `inset(0)` → 144 / 144 cut; `inset(-16px)` (sides
+  open) or no clip → the side check fails.

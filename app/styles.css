@@ -388,7 +388,9 @@ body.perform-locked .tb-views .seg[data-value="edit"] { opacity: .4; }
   /* the device name and the delay only when they need attention (mockup perform-1024.png); a long warning
      ellipsizes instead of running into the next lamp */
   .midi-name:not(.off), .latency:not(.warn) { display: none; }
-  .tb-status { overflow: hidden; }
+  /* LAMPS: the row is only as tall as its words (≈ 20 px), so overflow: hidden cut the lamps' halos (up to 14 px) top
+     and bottom. The inset clips the sides as before (nothing spills sideways) and leaves 16 px above and below. */
+  .tb-status { clip-path: inset(-16px 0); }
   .tb-item > * { flex-shrink: 0; }
   .tb-item > .midi-name { flex-shrink: 1; min-width: 0; max-width: 70px; overflow: hidden; text-overflow: ellipsis; }
   .tb-item > .midi-name.off { flex-shrink: 0; max-width: 104px; } /* "Blocked", "Starting…": a state, not a name */
