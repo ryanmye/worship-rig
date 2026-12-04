@@ -316,6 +316,15 @@ final class RigSelfTestSetFlow {
     // MARK: keepPlayingOnDisconnect, a press
 
     private func drop(_ srv: RigSelfTestSetFlowServer, _ then: @escaping ([String]) -> Void) {
+        // the gate's last change may still be on its way (a refused scenes.go is retried 260 ms later): wait for it,
+        // or its late snapshot would look like the drop moving Rig (seen once in the review round's runs)
+        let last = (Self.visibleChanges + Self.changes - 1) % Self.types.count
+        pageUntil(2, "return { ok: window.__rig.controller.scenes.state().n === \(last) };") { [self] _ in
+            dropNow(srv, then)
+        }
+    }
+
+    private func dropNow(_ srv: RigSelfTestSetFlowServer, _ then: @escaping ([String]) -> Void) {
         var bad: [String] = []
         page("""
             window.__pl8drop = 0;
