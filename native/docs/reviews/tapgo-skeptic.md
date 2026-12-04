@@ -154,30 +154,40 @@ the UI. Recording it for completeness: the "moved unchanged" claim is true for e
 
 ## Checks I ran
 
-| Check | Result |
-|---|---|
-| `node --test test/phase1/shell/tap-go.test.mjs test/unit/remote/full-controller.test.mjs` | 14/14 pass |
-| Mutation M1: drop `if (opts.key) return go();` | tap-go test 3 fails ✔ |
-| M2: switch branch keeps the cue | test 5 fails ✔ |
-| M3: no `dropPendingGo` on a playing-song tap | test 4 fails ✔ |
-| M4: no playing-song guard (always `goTo`) | test 4 fails ✔ |
-| M5: `onSetting('songTapAction')` does nothing | test 5 fails ✔ |
-| M6: remote sends `go` even when `cueSong` answered false | remote test 14 fails (hangs on the unanswered go) ✔ |
-| M7: remote ignores the mirrored setting | remote test 14 fails ✔ |
-| M8: `normalizeSettings` keeps bad values | store test 2 fails ✔ |
-| M9: controller ignores the setting (always cue) | tests 4 and 5 fail ✔ |
-| M10: cue branch without `!isPlaying` | **no test fails** (the state is essentially unreachable: a cue on the playing entry is spent at apply; not a gap that matters) |
-| Browser mutation: perform.js `tapChip` without the `tapSong` line (old logic) | ui-core: boot ✔, Lane S ✔, **TAPGO ✗** (the test catches a missing wire-up) |
-| ui-core full (`node test/phase2/ui-core/run.mjs`) | 80/80 |
-| ui-v6 full (`node test/phase2/ui-v6/run.mjs`) | 98/99. TAPGO Setlist ✔, flag-off purity ✔; `U7c song menu` ✗ |
-| ui-v6 `U7c song menu` on the base: the base's `app/` and `test/phase2/ui-v6` checked out, `UI6_ONLY=U7c` | ✗ on the base too (a `waitForFunction` timeout): not TAPGO's |
-| Browser mutation: v6 sidebar `tapEntry` without the `tapSong` line, `UI6_ONLY=TAPGO` | **TAPGO Setlist ✗** ✔ |
-| settings full (`node test/phase2/settings/run.mjs`) | 160/161. TAPGO ✔ in app, fixture and v6; `[v6] TOUCH3 … Use its curve → Undo` ✗ |
-| settings `[v6] TOUCH3` on the base: the base's `app/` and `test/phase2/settings`, `SETTINGS_MODES=v6` | 27/28, the same TOUCH3 ✗: not TAPGO's |
-| remote-full (`node test/phase2/remote-full/run.mjs`; real controller + remote-host + `rig-remote-dev`) | 51/51 (TAPGO phone Setlist ✔) |
-| T1 fix check: `tapSong` returning `goTo(e, 1)` (temporary) | the T1 scratch case ends on the tapped index (5) for both GO and Next, and `goTarget` names it. `tap-go.test.mjs` is still 6/6. Restored |
-| Scratch: switch tap on a cold song, then `go()` / `nextSong()` (T1) | ends on the next entry (6), not the tapped one (5) |
-| Scratch: remote-host, act cueSong + act go, rapid taps and a tap during a cold wait (T2, T3) | as quoted above |
+- **Unit tests:** `node --test test/phase1/shell/tap-go.test.mjs test/unit/remote/full-controller.test.mjs`:
+  14/14 pass.
+- **Unit mutations**, one at a time, each restored:
+  - M1, drop `if (opts.key) return go();`: tap-go test 3 fails.
+  - M2, the switch branch keeps the cue: test 5 fails.
+  - M3, no `dropPendingGo` on a playing-song tap: test 4 fails.
+  - M4, no playing-song guard (always `goTo`): test 4 fails.
+  - M5, `onSetting('songTapAction')` does nothing: test 5 fails.
+  - M6, the remote sends `go` even when `cueSong` answered false: remote test 14 fails (it hangs on the unanswered
+    go).
+  - M7, the remote ignores the mirrored setting: remote test 14 fails.
+  - M8, `normalizeSettings` keeps bad values: store test 2 fails.
+  - M9, the controller ignores the setting (always cue): tests 4 and 5 fail.
+  - M10, the cue branch without `!isPlaying`: **no test fails**. The state is essentially unreachable (a cue on the
+    playing entry is spent at apply), so this is not a gap that matters.
+- **Browser mutations:**
+  - perform.js `tapChip` without the `tapSong` line (the old logic): in ui-core, boot and Lane S pass and **TAPGO
+    fails**, so the test catches a missing wire-up.
+  - The v6 sidebar `tapEntry` without the `tapSong` line, `UI6_ONLY=TAPGO`: **TAPGO Setlist fails**.
+- **ui-core** (`node test/phase2/ui-core/run.mjs`): 80/80.
+- **ui-v6** (`node test/phase2/ui-v6/run.mjs`): 98/99. TAPGO Setlist and flag-off purity pass; `U7c song menu`
+  fails. With the base's `app/` and `test/phase2/ui-v6` checked out and `UI6_ONLY=U7c`, U7c fails on the base
+  too (a `waitForFunction` timeout), so it is not TAPGO's.
+- **settings** (`node test/phase2/settings/run.mjs`): 160/161. TAPGO passes in app, fixture and v6;
+  `[v6] TOUCH3 … Use its curve → Undo` fails. With the base's `app/` and `test/phase2/settings` and
+  `SETTINGS_MODES=v6`: 27/28, the same TOUCH3 failure, so it is not TAPGO's.
+- **remote-full** (`node test/phase2/remote-full/run.mjs`; real controller, remote-host and `rig-remote-dev`):
+  51/51, TAPGO phone Setlist passes.
+- **T1 fix check:** with `tapSong` temporarily returning `goTo(e, 1)` (restored afterwards), the T1 scratch case
+  ends on the tapped index (5) for both GO and Next, and `goTarget` names it. `tap-go.test.mjs` is still 6/6.
+- **Scratch tests:**
+  - A switch tap on a cold song, then `go()` / `nextSong()` (T1): it ends on the next entry (6), not the tapped
+    one (5).
+  - remote-host, act cueSong + act go, rapid taps and a tap during a cold wait (T2, T3): as quoted above.
 
 ## What I did not verify
 
@@ -191,3 +201,131 @@ the UI. Recording it for completeness: the "moved unchanged" claim is true for e
   full suite.
 - Engine-side behaviour of a tap during `fadeOutAll` or a trial song. `tapSong` uses the same `goTo` → `trackSelect`
   path as Next / PC "switch", so I treated those as pre-existing and did not test them.
+
+---
+
+## Round 2 (fixes in 11811595)
+
+I read `git diff a2a690e4 11811595` and re-ran the suites against 11811595. I wrote my own mutations and two scratch
+tests: a real `createController` plus the real `createRemoteHost` plus the real `createRemoteController`, all wired
+in node. Every mutation was restored, and the scratch tests are deleted.
+
+### Verdict: FIX FIRST
+
+- **Fixed:**
+  - T1 is fixed, and its two new tests fail without the fix.
+  - T5 is documented and pinned.
+  - T7 is fine.
+  - The T3 / T4 doc rewrites are accurate.
+- **T2 is fixed for the case it targets** (a `go` refused by the budget), but the clean-up is too broad. Its
+  `clearCue` is unconditional on the Mac. `controller.clearCue` drops the cue **and any GO still waiting**
+  (`controller.js:2400-2404`). The remote sends it whenever `went !== true`, and the only "someone else's" check is
+  on `status.cue`. That opens two new races (T8, T9). Both cancel a song change a player asked for, and the
+  rate-limit case T2 fixed was the rarer one.
+
+### T8 (major): an iPad tap on a song that takes more than 10 s to load is cancelled by its own clean-up
+
+- **Where:**
+  - `app/remote/full/remote-controller.js:304` (`if (went !== true) await clearTapCue(…)`);
+  - `app/remote/full/transport.js:29` (`ACK_MS: 10000`);
+  - `app/js/controller.js:2236` (`GO_WAIT_MAX_MS = 30000`).
+- **Why:** remote-host acks a `go` only when its promise settles (`remote-host.js:1190-1205`), which is up to 30 s
+  for a cold song. The page's transport gives up after 10 s and resolves `{ok:false, error:'timeout'}`. `act` turns
+  that into `null`, so `went !== true`, and `clearTapCue` runs.
+  - `status.cue` is still the tap's own cue (cueSong set it), so the check passes.
+  - The `clearCue` (not a serial act, so the held serial slot doesn't stop it) reaches the Mac. It drops the GO that
+    is still waiting for the samples.
+  - The song never plays. In round 1 the switch would have happened when the samples landed.
+  - The page also shows a 'timeout' refusal toast for `go`.
+- **Repro** (scratch node test, real controller + remote-host + remote-controller, the request for `go` raced
+  against a manual "timeout"):
+  1. Switch mode with index 2 playing; `engine.forget('ep-rhodes')`; `rc.tapSong(ids[5], {index: 5})`.
+  2. The Mac shows `go {index 5, waiting:true}` and `cue {index 5}`. Fire the timeout.
+  3. The wire carries `cueSong, go, clearCue`, after which the Mac's `status.go` is `null`.
+  4. Resolve the preload: the playing index stays **2**.
+- **How likely:** a cold load of a large sample set on a busy Mac can take more than 10 s; the 30 s GO cap exists for
+  exactly that.
+- **Suggested fix:** clean up only when the `go` provably did not run, that is a refusal that comes before running
+  (`rate-limited`, `locked`, `not-trusted`). To see that, `act` must hand the ack's error back to `tapSong` (today
+  it collapses every failure to `null`).
+  - Never clean up on `timeout` or `offline`: the GO may still be waiting.
+  - Alternatively, give `go` acts an ack timeout of at least `GO_WAIT_MAX_MS` plus slack.
+
+### T9 (major): the clean-up cancels another player's song change that is waiting to load
+
+- **Where:**
+  - `app/remote/full/remote-controller.js:121` (a `null` `status.cue` passes the check);
+  - `:304` (`went === false` triggers the clean-up).
+- **Why:** `clearTapCue` stops only when `status.cue` shows a different entry. When the Mac has *no* cue, it goes
+  ahead and sends `clearCue`, and `clearCue` also runs `dropPendingGo()`. A Mac-side switch that is waiting for its
+  samples has no cue. That covers a Mac tap in "Play it at once", Next / Prev (`stepSong` clears the cue), PC
+  "switch", or another device's tap. The remote's clean-up therefore cancels it.
+- **Deterministic repro** (scratch node test, the same wiring as T8):
+  1. Switch mode with index 2 playing; songs 5 and 13 cold.
+  2. The iPad taps 5, so `go {5, waiting}`.
+  3. The player taps 13 on the Mac, so `go {13, waiting}`. The Mac's own tap drops the iPad's pending GO and the cue.
+  4. Song 5's samples land, so the iPad's `go` answers `ret: false`, which means `went !== true`.
+  5. `status.cue` is `null`, so `clearCue` is sent and the Mac's `status.go` becomes **null**.
+  6. Song 13's samples land: the playing index stays **2**. The Mac player's tap was silently cancelled.
+- **The retry window makes it wider.** The same happens when the first `clearCue` is rate-limited and a retry
+  (250 to 3750 ms later) lands after a Mac player pressed Next or tapped a cold song.
+- **Suggested fix:**
+  - Clean up only while the Mac still shows the tap's **own** cue: `c && c.id === id && (index matches)`, never on
+    `c === null`.
+  - Clean up only when `status.go` is null (no switch of anyone's waiting).
+  - Don't clean up when `go` answered `false`: a `false` means something else superseded it (a tap, Next, a select),
+    and that already dealt with the cue.
+  - A narrower Mac-side act would be safer still. For example, `clearCue` with an `{id, index}` argument that only
+    clears when the cue is that entry and never touches a GO, or the one-message `tapSong` op.
+  - Add a test with the Mac tapping a cold song during the iPad's wait.
+
+### T10 (minor): the "someone else's cue" test doesn't model the feed lag that matters
+
+`tapgo-remote.test.mjs` "the clearCue clean-up stops when the Mac shows another cue" pushes a ctl frame
+synchronously inside `go`, so `status.cue` is already fresh when the check runs. In the real races (T8, T9) the feed
+shows the tap's own cue, or `null`. Neither stops the clean-up. The test passes and the hole stays. Add tests with
+the feed showing `null` and with a `go` answered `false`.
+
+### T11 (nit): the tier check in the clean-up is untested
+
+Mutation R7 (drop `if (tier() !== 'trusted') return false;`, `remote-controller.js:122`) fails no test. That's
+harmless today: `act` refuses before sending anyway, and an untrusted device's `clearCue` is refused by the Mac.
+It's noted only for completeness.
+
+### Timers, disconnects, the guard (no finding)
+
+- **The retry loop is bounded**: four waits, 3.75 s in all. `transport.request` never rejects: offline gives an
+  `'offline'` ack, which ends the loop because it isn't `rate-limited`. A dropped tier also ends it.
+- **Disconnects:** after a disconnect at most one pending `setTimeout` (≤ 2 s) remains. It ends at the next check.
+  `dispose()` does not cancel it, and no request is made once offline. That's acceptable.
+- **Reconnects:** a reconnect inside the window can still send a `clearCue`. That's the T9 class, closed by the
+  same fix.
+- **The `'tap'` in-flight guard** shares the `serial` Set with `'song'` under its own key. It's held through the
+  `go` and the clean-up (≤ 10 s ack timeout plus 3.75 s). A switch tap during that time gets `busy`. That matches
+  what remote-host would refuse anyway, and I found no new interleaving.
+- **The T1 fix is sound:**
+  - With `dir = 1`, `stepSong(1)` and `go()` (with no cue) return the waiting tap's promise, and `goTarget` names
+    the tapped song.
+  - Prev steps back from the tapped song; onto the playing song it just drops the waiting GO.
+  - `trackSelect`'s `dir` is read only by `stepSong` / `goTarget`, so nothing else changes.
+- **T7:** `normalizeSettings` and `set` now read `SONG_TAP_ACTIONS`, with the same behaviour. No added line in
+  11811595 is over 120 characters.
+
+### Round 2 checks
+
+- **Unit tests:** `tap-go.test.mjs` + `tapgo-remote.test.mjs` + `full-controller.test.mjs`: 20/20.
+  `test/unit/remote/*.test.mjs`: 209 pass, 0 fail, 5 skipped.
+- **Mutations** (each restored; the clean tree passes 20/20 again):
+  - R1, `goTo(e)` again: both T1 tests fail.
+  - R2, no `clearTapCue` after a failed GO: the rapid-tap T2 test fails.
+  - R3, the clean-up ignores another cue: the "someone else's cue" test fails.
+  - R4, no in-flight guard: the in-flight test fails.
+  - R5, `TAP_CLEAR_RETRY_MS = []`: the rapid-tap test fails (the retries are needed).
+  - R6, the playing-song tap keeps the cue: the T5 test and test 5 fail.
+  - R7, no tier check in the clean-up: **nothing fails** (T11).
+- **Browser suites** (ports checked free first, run one at a time):
+  - remote-full: 51/51.
+  - ui-core: 80/80.
+  - I did not re-run ui-v6 or settings. 11811595 doesn't touch their views; its only app changes are the
+    controller's `dir`, the store validators and the remote controller.
+- **Scratch:** T8 and T9 as quoted, against the real controller, remote-host and remote-controller.

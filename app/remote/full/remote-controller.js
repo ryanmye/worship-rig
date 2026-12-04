@@ -22,12 +22,19 @@ import { songTapOf } from '../../js/store.js';
  */
 export const RATE_LIMITED = Object.freeze({ mode: 'hint', hintMs: 1500 });
 /**
- * TAPGO skeptic T2: a "Play it at once" tap whose GO did not commit sends clearCue, so the Mac is not left with the
- * cue that tap set. The budget that refused the GO may refuse that clearCue too ('rate-limited'), so it is tried
- * again after these waits (ms; the device budget refills 100 ms/s), while the Mac's cue is still the tap's own. A
- * cleanup, not a song change: RATE_LIMITED's "never queued or retried" is about song changes.
+ * TAPGO skeptic T2, narrowed in round 2 (T8, T9): a "Play it at once" tap whose GO was refused before it ran takes
+ * back the cue its cueSong set, so the Mac is not left with a cue in switch mode. The feed may not show that cue yet,
+ * and the budget that refused the GO may refuse the clearCue too ('rate-limited'), so the conditions are looked at
+ * again after these waits (ms; the device budget refills 100 ms/s). A cleanup, not a song change: RATE_LIMITED's
+ * "never queued or retried" is about song changes.
  */
 export const TAP_CLEAR_RETRY_MS = Object.freeze([250, 500, 1000, 2000]);
+/**
+ * TAPGO T8: the refusals that come before a `go` runs, from remote-host (its budget, tierError) and the native server
+ * (remote_v2.cpp's tier gate, its rate buckets); this page's own refusal of an untrusted device too. Never
+ * 'timeout' / 'offline' (the GO may still be waiting for its samples on the Mac), 'failed', or an answer.
+ */
+export const TAP_CLEAN_ERRORS = Object.freeze(['rate-limited', 'locked', 'not-trusted']);
 
 /** The page commands (D34) this controller sends as `cmd`, by member. */
 export const CMD_MEMBERS = Object.freeze({ nextSong: 'nextSong', prevSong: 'prevSong', panic: 'panic',
@@ -94,35 +101,51 @@ export function createRemoteController(o) {
       if (songChange) serial.delete('song');
     }
   }
-  /** A trusted action (`act`), by its ACTIONS row name. */
-  async function act(name, args) {
+  /**
+   * A trusted action (`act`), by its ACTIONS row name: the ack itself (TAPGO T8: tapSong reads the error). Refused
+   * here, before sending, when this device isn't trusted: {ok:false, error:'not-trusted' | 'offline'}.
+   */
+  async function actAck(name, args) {
     if (tier() !== 'trusted') {
-      refused(tier() ? 'not-trusted' : 'offline', name);
-      return null;
+      const error = tier() ? 'not-trusted' : 'offline';
+      refused(error, name);
+      return { ok: false, error };
     }
     const ack = await o.request({ t: 'act', fn: name, args: JSON.parse(JSON.stringify(args)) });
     if (!ack.ok) {
       if (ack.error === 'rate-limited') emit('busy', { fn: name, why: 'rate-limited' });
       else refused(ack.error || 'failed', name);
-      return null;
     }
-    return ack.ret === undefined ? null : ack.ret;
+    return ack;
+  }
+  /** A trusted action (`act`): its return value, null when it was refused or failed. */
+  async function act(name, args) {
+    const ack = await actAck(name, args);
+    return ack.ok && ack.ret !== undefined ? ack.ret : null;
   }
 
   const wait = (ms) => new Promise((r) => (o.timers || globalThis).setTimeout(r, ms));
   /**
-   * TAPGO T2: take back the cue a "Play it at once" tap set on `id` / `index` when its GO did not commit. Stops when
-   * the Mac shows another cue (someone else's, from the ctl feed), the device is no longer trusted, or after
-   * TAP_CLEAR_RETRY_MS. Quiet: no 'busy' hint and no refusal toast for its own tries.
+   * TAPGO T2 / T8 / T9: take back the cue a "Play it at once" tap set on `id` / `index`, after its GO was refused
+   * before it ran (TAP_CLEAN_ERRORS). clearCue on the Mac also drops a GO waiting for its samples, so it is sent only
+   * while the mirrored state (the ctl feed) shows the tap's own cue (id and index) and no GO waiting, from a trusted
+   * device. The feed runs up to a frame behind (it may still show no cue, or an earlier tap's), so a check that fails
+   * waits and looks again, up to TAP_CLEAR_RETRY_MS; a device no longer trusted stops at once. Quiet: no 'busy' hint
+   * and no refusal toast for its own tries.
+   * @returns {Promise<boolean>} true when the clearCue ran
    */
   async function clearTapCue(id, index) {
     for (let i = 0; ; i++) {
+      if (tier() !== 'trusted') return false; // T11: an untrusted device's clearCue is refused anyway; nothing sent
       const c = status.cue;
-      if (c && (c.id !== id || (Number.isInteger(index) && c.index !== index))) return false;
-      if (tier() !== 'trusted') return false;
-      const ack = await o.request({ t: 'act', fn: 'clearCue', args: [] });
-      if (ack && ack.ok) return true;
-      if (!ack || ack.error !== 'rate-limited' || i >= TAP_CLEAR_RETRY_MS.length) return false;
+      // the tap's own cue, and no switch waiting (anyone's: clearCue would cancel it)
+      const own = !!c && c.id === id && (!Number.isInteger(index) || c.index === index) && !status.go;
+      if (own) {
+        const ack = await o.request({ t: 'act', fn: 'clearCue', args: [] });
+        if (ack.ok) return true;
+        if (ack.error !== 'rate-limited') return false;
+      }
+      if (i >= TAP_CLEAR_RETRY_MS.length) return false;
       await wait(TAP_CLEAR_RETRY_MS[i]);
     }
   }
@@ -278,9 +301,10 @@ export function createRemoteController(o) {
      * mirrored here (a patch round trip behind the Mac: skeptic T4, documented). 'cue': the Mac's tapSong rules (a
      * tap cues; on the cued entry it clears, or GOes for a key). 'switch': cueSong then GO, in two acts (a cueSong
      * onto the playing song clears the cue and answers false: nothing more), so no new wire op: remote-ops ACTIONS
-     * and the native server's lists stay as they are. Skeptic T2: a GO that does not commit (refused 'rate-limited'
-     * by the budget, failed, superseded) is followed by clearCue, so "Play it at once" never leaves a cue on the
-     * Mac; and one switch tap at a time per device, as cmd() does for Next / Prev: a second tap while one is on the
+     * and the native server's lists stay as they are. Skeptic T2 (narrowed by T8 / T9): a GO refused before it ran
+     * (TAP_CLEAN_ERRORS) is followed by clearTapCue, so "Play it at once" leaves no cue of its own on the Mac; a GO
+     * that timed out, failed or answered false is left alone (it may still be waiting, or something else replaced
+     * it). One switch tap at a time per device, as cmd() does for Next / Prev: a second tap while one is on the
      * wire is dropped ('busy' {why: 'in-flight'}), never interleaved. Trusted only, as cueSong is.
      * @param {string} id
      * @param {{index?:number, key?:boolean}} [opts]
@@ -300,9 +324,11 @@ export function createRemoteController(o) {
       try {
         const cued = await act('cueSong', [id, at]);
         if (cued !== true) return cued;
-        const went = await act('go', []);
-        if (went !== true) await clearTapCue(id, opts.index); // T2: no cue left behind in "Play it at once"
-        return went;
+        const went = await actAck('go', []);
+        if (went.ok) return went.ret === undefined ? null : went.ret;
+        // T2 / T8: only a refusal that came before the GO ran; a timeout's GO may still be waiting for its samples
+        if (TAP_CLEAN_ERRORS.includes(went.error)) await clearTapCue(id, opts.index);
+        return null;
       } finally {
         serial.delete('tap');
       }

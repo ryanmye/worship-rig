@@ -72,16 +72,44 @@ spends it). After T1 the GO / Next / Prev rules during a cold wait agree with th
 cue and are the same request, and Prev steps back from the tapped song.
 
 Skeptic T2 (fixed): one switch tap is two heavy acts, so remote-host's per-device budget can pass the `cueSong` and
-refuse the `go`. That would leave a cue on the Mac in "Play it at once". So:
+refuse the `go`. That would leave a cue on the Mac in "Play it at once". Skeptic round 2 (T8, T9) found that round
+1's clean-up could cancel a song change someone asked for: it sent `clearCue` after any `go` that did not commit, and
+`clearCue` on the Mac also drops a GO waiting for its samples. A `go` that timed out on the page may still be waiting
+on the Mac (T8), and a `go` answered false may have lost to the Mac player's own tap (T9). So the iPad now cleans up
+only the tap's own cue, and only when its `go` provably never ran:
 
-- a `go` that does not commit (refused, failed or answered false) is followed by `clearCue`. The same budget may refuse
-  that too, so it is retried after 250, 500, 1000 and 2000 ms (`TAP_CLEAR_RETRY_MS`; the budget refills 100 ms/s),
-  and stops as soon as the Mac's cue (the ctl feed's `status.cue`) is someone else's;
-- one switch tap at a time per device, as `cmd()` does for Next / Prev: a second tap while one is on the wire is
-  dropped with a `busy` `{why: 'in-flight'}` hint, never interleaved.
+- **Only after a refusal.** `actAck` hands the `go`'s ack back to `tapSong`. The clean-up runs only for
+  `TAP_CLEAN_ERRORS`: `rate-limited`, `locked`, `not-trusted` (remote-host's and the native server's refusals, sent
+  before the act runs, plus the page's own `not-trusted`). Never after `timeout`, `offline`, a failed `go`, a `false`
+  answer or success.
+- **Only the tap's own cue, with nothing waiting.** Before each `clearCue` the iPad reads the mirrored ctl feed:
+  `status.cue` must be the tap's entry (same song id, and the same index when the tap had one) and `status.go` must
+  be null. A null cue, any other cue, or any GO waiting (anyone's: `clearCue` would cancel it) means nothing is sent.
+- **Only from a trusted device (T11).** If the page's tier is no longer `trusted`, nothing is sent: the Mac would
+  refuse it anyway, and an untrusted page must not keep retrying. The check is kept, not removed, and a test fails
+  without it (the device turned "Make control" before its `go`: no `clearCue` on the wire).
+- **Re-checked before every try.** remote-host's budget may refuse the `clearCue` too, so it is retried after 250,
+  500, 1000 and 2000 ms (`TAP_CLEAR_RETRY_MS`; the budget refills 100 ms/s). Each retry first re-reads the tier and
+  the feed. A feed frame can lag the Mac by up to `CTL_MIN_MS` (100 ms), so a check that fails waits for the next
+  try rather than giving up; one that passes sends. Any refusal other than `rate-limited` stops it.
+- `controller.clearCue` on the Mac is unchanged, and so are the protocol and the native server.
 
-`test/unit/remote/tapgo-remote.test.mjs` runs this against the real `createRemoteHost`. With taps 100 ms apart, the
-budget refuses some of them and no tap leaves a cue.
+Trade-offs that remain:
+
+- After a timeout, `offline`, a failure or a `false` answer, a cue the tap set can stay on the Mac in switch mode
+  (GO / Next plays it; the next tap drops it). That is the safe side: a stray cue is visible and harmless, a cancelled
+  switch is not.
+- The feed is up to one frame (≤ 100 ms, plus transit) behind the Mac. If another device or the Mac player presses
+  GO on the tap's cue inside that window, after the tap's `go` was refused, the iPad can still see "own cue, no GO"
+  and its `clearCue` cancels that GO. Closing it fully needs a Mac-side "clear only this cue" op, which this lane may
+  not add.
+
+One switch tap at a time per device, as `cmd()` does for Next / Prev: a second tap while one is on the wire is
+dropped with a `busy` `{why: 'in-flight'}` hint, never interleaved.
+
+`test/unit/remote/tapgo-remote.test.mjs` runs all of this against the real controller (a real store and a cached
+engine whose samples can be held back), the real `createRemoteHost` (budget, serial slot, ctl feed every 100 ms) and
+the real `createRemoteController`, on one fake clock, with the feed delivered frame by frame.
 
 How the iPad's tap still differs from the Mac's own (skeptic T3):
 
@@ -126,8 +154,9 @@ field. The cost: a backup imported on another Mac brings the choice with it. See
 - `app/js/views/settings.js`: the segmented row (`setting-row-song-tap` / `setting-song-tap`), bound like the PC
   action row; `nodes.songTapRow` for the v6 Settings. `app/js/views/v6/settings.js`: the journalled move into Perform
   layout › Perform.
-- `app/remote/full/remote-controller.js`: `tapSong`, its in-flight guard and the `clearCue` clean-up
-  (`TAP_CLEAR_RETRY_MS`, an optional `o.timers` for tests) (above).
+- `app/remote/full/remote-controller.js`: `tapSong`, its in-flight guard and the `clearCue` clean-up (above):
+  `actAck` (the act's ack; `act` wraps it), `clearTapCue`, `TAP_CLEAN_ERRORS`, `TAP_CLEAR_RETRY_MS` and an optional
+  `o.timers` for tests.
 - `app/js/engine`: untouched. No native change: the Mac app loads the same page.
 
 ## Tests
@@ -145,8 +174,17 @@ field. The cost: a backup imported on another Mac brings the choice with it. See
   - Next / Prev / → / a learned footswitch / PC "cue" and PC "switch" are unchanged in switch mode.
 - `test/unit/remote/full-controller.test.mjs`: +1. `tapSong` sends the existing acts per the mirrored setting; it is
   not an ACTION; a control-tier device is refused.
-- `test/unit/remote/tapgo-remote.test.mjs` (3, skeptic T2): against the real `createRemoteHost`, rapid switch taps
-  never leave a cue; the clean-up leaves someone else's cue alone; a second tap in flight is dropped.
+- `test/unit/remote/tapgo-remote.test.mjs` (13; skeptic T2, T8–T11), real controller, remote-host and
+  remote-controller:
+  - T2: rapid taps 100 ms apart never leave the tap's cue; a refused `go` with the tap's cue and no GO is cleaned up;
+    a second tap in flight is dropped.
+  - T8: the `go` times out while the Mac waits for the samples: no `clearCue`, the song plays. The `go` is still on
+    the wire when the page times out (the feed shows the tap's cue and no GO): no `clearCue`; when it lands, it plays.
+  - T9: the Mac player taps a cold song during the iPad's wait: the iPad's `go` answers false, no `clearCue`, the
+    Mac's song plays. A refused `go` leaves alone: a PC cue on another song; another song's cue when the tap had no
+    index; the same song cued at its other place in the setlist; a GO waiting on the Mac; a feed with no cue.
+  - T10: the feed is fresh and still shows the tap's cue when the `go` answers false: no `clearCue`.
+  - T11: the device stops being trusted before the clean-up: nothing is sent, the cue stays.
 - Playwright:
   - settings `run.mjs` (+1 in app and fixture mode): the row, its default, the writes, export, a live update from the
     store, PC untouched.
@@ -186,6 +224,19 @@ After skeptic round 1 (T1, T2 fixed; T3, T4, T5 documented; T7):
 - T7 is behaviour-neutral (the validators now read `SONG_TAP_ACTIONS`, and the long line is wrapped), so no test
   can fail first for it. The existing store tests cover the validators.
 
+After skeptic round 2 (T8–T11):
+
+- Failing first, on 11811595's `remote-controller.js` with the new tests: 7 of 13 fail (rapid taps; both T8 tests;
+  T9 cold tap; T10; the waiting-GO and no-cue tests). The other six pass there too (the refused-`go` clean-up, the
+  three "other cue" tests, T11 and the in-flight guard: round 1 already did those).
+- Mutations, one per condition, each caught: clean on any failure, or with `timeout` added to the list → the held-`go`
+  T8 test; clean on `false` → T10; a null cue counted as own → the no-cue test; the song id not compared → the
+  no-index test; the index not compared → the setlist-twice test; a waiting GO not checked → the waiting-GO test;
+  no tier check → T11; no retries → the rapid-tap test; the feed read only once → four tests; no in-flight guard →
+  its test; no clean-up → the rapid-tap and refused-`go` tests.
+- `tapgo-remote` 13/13; `tap-go.test.mjs` 9/9; `test/unit/remote/*` 219 pass, 0 fail (5 skipped); remote-full
+  51/51; ui-core 80/80. No view changed, so ui-v6 and settings were not re-run.
+
 `tools/mac/check.sh` was not run: there is no native change, and the Mac app loads the same page.
 
 ## Open questions for Ryan
@@ -197,5 +248,6 @@ After skeptic round 1 (T1, T2 fixed; T3, T4, T5 documented; T7):
 3. **Where it lives.** Today it sits in Look › Perform view (v6: Perform layout › Perform), next to Chord charts.
    Would it be better in Keyboards & MIDI, next to "Program buttons"?
 4. **The remote in switch mode** sends two acts (cue, then GO). The iPad's tap differs from the Mac's in the four
-   ways listed under "How the iPad's tap still differs", and the mirrored setting can be a round trip stale (T4).
+   ways listed under "How the iPad's tap still differs", the mirrored setting can be a round trip stale (T4), and
+   a refused tap's clean-up trusts a feed up to one frame old (T8–T11 trade-offs).
    Are those acceptable, or should the remote get a proper one-step op (a remote-ops and native-server change)?
