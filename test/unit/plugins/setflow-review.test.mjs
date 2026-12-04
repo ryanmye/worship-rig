@@ -520,7 +520,7 @@ test('R2-2: a key change while the first key still waits for the switch replaces
     assert.deepEqual(sent, [['selectSong', 'r1'], ['transposeBy', 4]], 'C → E, once');
   });
 
-test('R2-2: SetFlow\'s own mode changing mid-song is compared with Rig\'s key; a mismatch sends nothing, says so',
+test('R2-2: SetFlow\'s own mode changing mid-song sends nothing and says so (round 4: as a first-key mismatch)',
   async () => {
     const { f, sent } = await bare(() => Promise.resolve(true));
     f.onStatus(stat('s1', 1, { key: 'D' }));
@@ -528,8 +528,7 @@ test('R2-2: SetFlow\'s own mode changing mid-song is compared with Rig\'s key; a
     f.onStatus(stat('s1', 2, { key: 'Em' }));
     await sleep(5);
     assert.deepEqual(sent, [['transposeBy', 2]]);
-    // (round 3: compared with Rig's own key, as a first key is, so a return to Rig's mode lines up again)
-    assert.match(f.summary().text, /SetFlow says Em, Rig's song is C; not transposed/);
+    assert.match(f.summary().text, /SetFlow changed mode \(Em\); not transposed/);
   });
 
 test('R2-4: a swell(true) refused for good during a vamp is tried again at the next status', async () => {
@@ -656,15 +655,16 @@ test('N-R3-2: a song switch held through a gap is dropped if the keys player pic
   assert.equal(w.rig.st.current, 'r-other');
 });
 
-test('N-R3-3: the mode warning stays after a step, until the modes agree', async () => {
+test('N-R3-3: the mode warning stays after a step, for the rest of the song (round 4)', async () => {
   const w = await world({ songs: [song('sf-way', 'Way Maker', 'Em')], rigSongs: RIG_SONGS, current: 'r-way' });
   await until(() => /not transposed/.test(w.lastStatus().text), 1000, 'warning');
   w.sf.setKey('F#m');
   await until(() => w.rig.names('transposeBy').length === 1, 1000, 'the step');
   await sleep(100);
   assert.match(w.lastStatus().text, /SetFlow says Em, Rig's song is E; not transposed/);
-  w.sf.setKey('A'); // SetFlow now says a major key, as Rig's song is: the warning goes
-  await until(() => !/not transposed/.test(w.lastStatus().text), 1000, 'warning gone');
+  w.sf.setKey('A'); // SetFlow now says a major key, as Rig's song is: still a mode change, nothing sent (R4-2)
+  await until(() => /SetFlow changed mode \(A\); not transposed/.test(w.lastStatus().text), 1000, 'still warned');
+  assert.equal(w.rig.names('transposeBy').length, 1);
 });
 
 test('R3-1: a step that timed out counts as done (it may still run), so the next step doesn\'t repeat it', async () => {
@@ -680,3 +680,53 @@ test('R3-1: a step that timed out counts as done (it may still run), so the next
   assert.deepEqual(sent.filter((a) => a[0] === 'transposeBy'), [['transposeBy', 2], ['transposeBy', 2],
     ['transposeBy', 1]]);
 });
+
+// ---- round 4 (native/docs/reviews/pl8-skeptic.md, "Round 4"): U1 to U3 are the reviewer's repros, ported
+
+test('R4-2 (U1): SetFlow relabels Em as G mid-song (Rig\'s song reads E): nothing sent, the warning stays',
+  async () => {
+    const w = await world({ songs: [song('sf-way', 'Way Maker', 'Em')], rigSongs: RIG_SONGS, current: 'r-way' });
+    await until(() => /not transposed/.test(w.lastStatus().text), 1000, 'warning');
+    w.sf.setKey('G');
+    await until(() => /SetFlow changed mode \(G\); not transposed/.test(w.lastStatus().text), 1000, 'the warning');
+    await sleep(200);
+    assert.equal(w.rig.names('transposeBy').length, 0, 'a mode relabel moves nothing');
+    w.sf.setKey('A'); // a step in the new mode: +2 from G, which Rig counts as at
+    await until(() => w.rig.names('transposeBy').length === 1, 1000, 'the step');
+    assert.deepEqual(w.rig.names('transposeBy')[0].args, [2]);
+    assert.equal(w.lastStatus().state, 'warning', 'the warning stays for the song');
+  });
+
+test('R4-3 (U2): one status without a song id is not a new song', async () => {
+  const w = await world({ songs: SET(), rigSongs: RIG_SONGS, current: 'r-other' });
+  await until(() => w.rig.st.current === 'r-way' && w.rig.st.cued === 'r-good', 2000, 'settled');
+  w.sf.md('NEXT');
+  await until(() => w.rig.st.scene === 0, 1000, 'verse');
+  w.rig.byHand.selectSong('r-other');
+  await sleep(40);
+  const st = w.sf.status();
+  w.sf.raw(JSON.stringify({ type: 'status', status: { ...st, state: { ...st.state, songId: null } } }));
+  await sleep(150);
+  w.sf.broadcast(); // and the next good one, with its song id again
+  await sleep(300);
+  assert.equal(w.rig.st.current, 'r-other', 'the keys player\'s song stays');
+  assert.equal(w.rig.names('selectSong').length, 1);
+});
+
+test('R4-1 (U3): a transpose that timed out and was replaced leaves a warning for the rest of the song',
+  async () => {
+    const w = await world({ songs: [song('sf-way', 'Way Maker', 'F')], rigSongs: RIG_SONGS, current: 'r-way' });
+    await until(() => w.rig.heardKey('r-way') === 'F', 1000, 'F');
+    await sleep(100);
+    slowRefuse(w, 'transposeBy', 'timeout', 60);
+    w.sf.setKey('G'); // +2: times out (this fake never ran it)
+    await sleep(20);
+    w.sf.setKey('A'); // replaces it
+    await until(() => w.rig.names('transposeBy').length === 2, 1000, 'the next step');
+    await sleep(100);
+    assert.match(w.lastStatus().text, /Rig didn't answer a transpose; check the key/);
+    w.sf.setKey('B'); // another step that succeeds: the warning stays
+    await until(() => w.rig.names('transposeBy').length === 3, 1000, 'another step');
+    await sleep(100);
+    assert.match(w.lastStatus().text, /Rig didn't answer a transpose; check the key/);
+  });

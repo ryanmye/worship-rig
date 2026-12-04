@@ -95,7 +95,8 @@ export class Follower {
     // SetFlow's key (parseKey) that Rig's song was last moved to (or counted as at): every key intent is a step from
     // it, and only Rig's `true` answer advances it, so a refused or replaced step is never lost (review round 3)
     this.keyApplied = null;
-    this.keyNote = null; // a mode mismatch the status line shows until the modes agree again
+    this.keyNote = null; // a mode mismatch the status line shows for the rest of the song (round 4)
+    this.keyLost = false; // a transpose Rig didn't answer this song: the key may be off (round 4, R4-1)
     this.gapSong = null; // the song Rig played when a status without a session came
     this.switching = null; // {rigId, until}: a switch Rig accepted that its song topic doesn't show yet
     this.sceneSent = null; // {songId, n, at}: the last scenes.go Rig accepted from this plugin
@@ -171,7 +172,10 @@ export class Follower {
     // the same session id naming another song is a new session too: a SetFlow that restarted may count its ids from
     // the start again (review round 3, R3-2; how SetFlow makes its ids is a guess). The song id, or with none the title
     const prevTitle = this.sf.title;
-    const sameSong = !prev || (s.songId || prev.songId ? s.songId === prev.songId : view.title === prevTitle);
+    // compared only when both have one: one status whose song id is missing or unreadable is not a new song, or the
+    // player's own song and snapshot would be overridden again (round 4, R4-3)
+    const sameSong = !prev || (s.songId && prev.songId ? s.songId === prev.songId
+      : !s.songId && !prev.songId ? view.title === prevTitle : true);
     this.sf.title = view.title;
     this.sf.service = view.service;
     const newSession = !prev || prev.id !== s.id || !sameSong;
@@ -183,6 +187,7 @@ export class Follower {
       this.lanes.key.intent = null; // and its key, even if the new key can't be read or isn't followed (N-R3-1)
       this.keyApplied = null; // the new song's first key is compared with Rig's
       this.keyNote = null;
+      this.keyLost = false;
       if (this.sf.sectionsFor !== s.id) this.sf.sections = new Map();
       this.matched = this.resolveSong(view.title, s.songId);
       if (this.settings.followSong !== false && this.matched.rigId) {
@@ -438,7 +443,12 @@ export class Follower {
       const code = e && e.code;
       // a transpose that timed out may still run on Rig's stalled page: count it as done, so the next step doesn't
       // repeat it (S8); the status says it wasn't answered. Refused ones (rate-limited, busy) never ran
-      if (lane === 'key' && code === 'timeout') this.keyApplied = intent.key;
+      if (lane === 'key' && code === 'timeout') {
+        this.keyApplied = intent.key;
+        // if it never ran (the page reloaded), Rig is a step off: say so for the rest of the song, whatever follows
+        this.keyLost = true;
+        this.changedNow();
+      }
       if (l.intent !== intent) {
         // a newer intent replaced it meanwhile: that one goes now, without the old one's wait (review S7)
       } else if (code === 'rate-limited' || code === 'busy' || (code === 'timeout' && RETRY_TIMEOUT.has(lane))) {
@@ -484,7 +494,15 @@ export class Follower {
           const d = keyDelta(from.pc, want.pc);
           return d === 0 ? 'done' : [d];
         }
-        // the song's first key, or SetFlow changed mode mid-song: compare with Rig's own key
+        if (from) {
+          // SetFlow changed mode mid-song (Em relabelled G, or E to Em): the same guess as a first-key mismatch, so
+          // the same answer: nothing sent, Rig counts as at SetFlow's new key, and the status says so (round 4, R4-2)
+          this.keyApplied = want;
+          this.keyNote = `Key: SetFlow changed mode (${intent.text}); not transposed`;
+          this.changedNow();
+          return 'done';
+        }
+        // the song's first key: compare with Rig's own key
         const k = parseKey(song.key);
         if (!k) return 'done';
         if (k.minor !== want.minor) {
@@ -494,7 +512,6 @@ export class Follower {
           this.changedNow();
           return 'done';
         }
-        this.keyNote = null; // the modes agree again
         const d = keyDelta(k.pc, want.pc);
         if (d === 0) this.keyApplied = want;
         return d === 0 ? 'done' : [d];
@@ -592,6 +609,7 @@ export class Follower {
     }
     const problem = [...this.problems.values()].pop();
     if (problem) return { state: 'warning', text: problem };
+    if (this.keyLost) return { state: 'warning', text: 'Key: Rig didn\'t answer a transpose; check the key' };
     if (this.keyNote) return { state: 'warning', text: this.keyNote };
     if (this.sectionsFailed === s.id) return { state: 'warning', text: `${title}: no sections, so no snapshots` };
     const where = s.status === 'ended' ? 'ended' : s.vamping ? 'vamp' : this.sectionLabel || s.status;

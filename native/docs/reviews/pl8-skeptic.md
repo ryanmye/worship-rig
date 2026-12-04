@@ -532,3 +532,88 @@ The experiment fits round 2's reading:
 
 One run each can't separate them, but nothing points at the plugin. Keeping the defaults and leaving the gate to the
 host is reasonable. The gate row stays not required.
+
+## Round 4 (4d310769)
+
+Review only, as before: I added only this section and committed nothing. The baseline was a `git archive HEAD` copy at
+`/private/tmp/claude-501/s/382803371892/scratchpad/pl8-skeptic/r4`. My round 3 repros (T1 to T4) are re-run there,
+and the new ones are in `test/unit/plugins/skeptic-r4.test.mjs` (U1 to U3). Tests ran one process at a time.
+
+**Verdict: OK to merge.** The R3 fixes hold, and their tests catch a revert. Three minor findings remain, all
+reproduced with rare or malformed input; none is the plugin acting on a normal SetFlow change. Each is a few lines
+and can follow in this lane or the next.
+
+### The R3 fixes
+
+| Finding | Status | Evidence |
+|---|---|---|
+| R3-1 | Holds | T1 now transposes `[1, 4]`, ending on A against SetFlow's A. T2 transposes `[3]`, ending on G against SetFlow's G. `keyApplied` advances only on a `true` answer, so a refused or replaced act is never lost, and an in-flight act that lands `true` moves the base before the newer step is planned. |
+| R3-2 | Holds | T3 now switches to Goodness of God and transposes it, instead of transposing Way Maker. |
+| N-R3-1, N-R3-2, N-R3-3 | Fixed | The key lane is cleared on a new session. A held switch is dropped if the player picked a song during the gap. The mode note stays until the modes agree. |
+
+### The timeout rule (the coordinator's question)
+
+A timed-out transpose counts as applied. That can leave Rig in the wrong key only if the act never ran. After Swift's
+10 s `actTimeout`, the `callAsyncJavaScript` is still queued on the stalled page and runs when the page resumes. At
+that point the governor's old reading is stale, so the act isn't refused. So "ran late" is the normal case. "Never
+ran" needs the main page's process to die or reload.
+
+Retrying would double-transpose in the common case. Counting the act as applied is wrong only in the rare case. **So
+the rule is the better choice.** What's missing is that the rare case is invisible:
+
+- The "no answer … not sent again" problem is set only when no newer intent has replaced the act.
+- The next successful step deletes it (`problems.delete('key')`).
+
+#### R4-1 (minor): a timed-out transpose that was replaced, or followed by a success, leaves no warning
+
+- **File:line:** `follower.js:441` (`keyApplied` is set on timeout), together with the replaced branch below it, which
+  shows no problem, and `answered()`'s `problems.delete`.
+- **Reproduced:** yes, U3. A step `+2` times out without running, then SetFlow changes to A. The transposes are
+  `[1, 2]`, Rig plays G against SetFlow's A, and the status is `ok · Way Maker · ready`.
+- **Fix:** on a key `timeout`, always set a sticky note for the session (as `keyNote`), for example
+  `Key: Rig didn't answer a transpose; check the key`. Clear it only on a new session. Optionally, compare Rig's song
+  topic key with the expected one once it updates, and clear the note when they match.
+
+### New findings
+
+#### R4-2 (minor): a mode change mid-song is compared with Rig's own key, which moves a same-tonic mismatch by a third
+
+- **File:line:** `follower.js:482` (modes differ from `keyApplied`), then the Rig-key comparison at `:490`.
+- **Scenario:**
+  1. Rig's song reads "E" (its minor flag is unset; this is R2-2's case).
+  2. SetFlow says "Em". The first key is a mismatch, so nothing is sent, the note is shown, and `keyApplied` becomes
+     Em. This is right, per the ruling.
+  3. The MD relabels the key "G", its relative major and the same key signature.
+  4. The modes now differ from `keyApplied`, so the plan compares with Rig's "E" (major). The modes agree, so it
+     sends +3 and Rig plays G-rooted. The status is green.
+
+  Under the ruling's own premise, that which data set spells the mode right can't be told, this is the same guess
+  that R2-2 removed.
+- **Reproduced:** yes, U1. `transposeBy [3]`, Rig ends on G, and the status reads `Way Maker · ready`.
+- **Fix:** treat a mid-song mode change as the ruling treats a first-key mismatch. Send nothing, show the note, and
+  count Rig as at SetFlow's new key (`keyApplied = want`). Later same-mode changes are steps again. The Rig-key
+  comparison is then used only for the song's first key.
+
+#### R4-3 (minor, malformed input): one status without a `songId` counts as a new song
+
+- **File:line:** `follower.js:174` (`sameSong`). If either side has a `songId`, they are compared, and `null` is not
+  equal to `'x'`.
+- **Scenario:** a single status where `songId` is missing or doesn't read (the tolerant reader returns null over 256
+  characters or for a wrong type) is treated as a new session:
+  - the song is re-selected over the player's own choice;
+  - the key is compared from the start again;
+  - the snapshot is re-sent;
+  - the next good status counts as new again.
+
+  This is S4's failure again, reached by another malformed shape.
+- **Reproduced:** yes, U2. With the player on `r-other`, one status with `songId: null` sent `selectSong r-way`, and
+  Rig left the player's song.
+- **Fix:** compare `songId` only when both sides have one. Use the title only when both lack one, and treat one-sided
+  missing data as the same song.
+
+### Mutation checks (scratch copies, one at a time, the whole `setflow-*.test.mjs`)
+
+| Mutation | Result |
+|---|---|
+| R3-1: `keyApplied` advances when the act is sent, not on `true` | 4 fail ("R2-2: steps that wait add up", "R3-1 (T1)", "R3-1 (T2)", "R3-1: a step Rig answers false for …"); 72 pass |
+| R3-2: `newSession` ignores `sameSong` | 2 fail ("R3-2 (T3)", "R3-2: with no song id, another title …"); 74 pass |
