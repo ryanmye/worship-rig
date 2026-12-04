@@ -347,6 +347,40 @@ export async function runV6({ browser, createServer, ROOT, SHOTS, results }) {
         await until(() => !!window.__rig.views.settings.v6 && !!window.__rig.views.v6, null, 20000);
       });
 
+    await T('TAPGO Perform layout › Perform › Tapping a song: today’s row, moved here after Chord charts; the search '
+      + 'finds it; flag off puts it back in Look › Perform view', async () => {
+      await open('layout');
+      const row = '[data-testid="setting-row-song-tap"]';
+      assert.deepEqual(await ev((r) => {
+        const e = document.querySelector(r);
+        const prev = e.previousElementSibling;
+        return { cat: e.closest('.st-panel').dataset.cat, sec: e.closest('.st-section').dataset.section,
+          after: prev && prev.dataset.testid };
+      }, row), { cat: 'layout', sec: 'perform-layout', after: 'setting-row-chart-view' });
+      for (const q of ['tapping', 'tap', 'cue', 'play it at once']) {
+        await page.fill('[data-testid="settings-search"]', q);
+        await until(() => window.__rig.views.settings.v6.query !== '');
+        assert.ok(await ev((r) => window.__rig.views.settings.v6.hits.some((x) => x.el.matches(r)), row),
+          `“${q}” finds Tapping a song`);
+      }
+      await page.fill('[data-testid="settings-search"]', '');
+      await until(() => window.__rig.views.settings.v6.query === '');
+      await page.click('[data-testid="setting-song-tap"] button[data-value="switch"]');
+      await until(() => window.__rig.store.get().settings.songTapAction === 'switch');
+      await page.click('[data-testid="setting-song-tap"] button[data-value="cue"]');
+      await until(() => !('songTapAction' in window.__rig.store.get().settings));
+      await close();
+      await ev(() => window.__rig.setUiV6(false));
+      await until(() => !window.__rig.views.settings.v6);
+      assert.deepEqual(await ev((r) => {
+        const e = document.querySelector(r);
+        return [e.closest('.st-section').dataset.section, e.previousElementSibling.dataset.testid,
+          e.nextElementSibling.dataset.testid];
+      }, row), ['perform', undefined, 'setting-row-chart-view'], 'back in place: before Chord charts');
+      await ev(() => window.__rig.setUiV6(true));
+      await until(() => !!window.__rig.views.settings.v6 && !!window.__rig.views.v6, null, 20000);
+    });
+
     await T('search: filters categories and rows by label / hint, Enter jumps on, Esc clears (and only then closes)',
       async () => {
         await open('sound');

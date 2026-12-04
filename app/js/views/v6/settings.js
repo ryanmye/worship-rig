@@ -86,8 +86,8 @@ export function unloadSettingsCss() {
  * Apply the v6 Settings to today's mounted Settings (views/settings.js passes its internals).
  * @param {object} api  views/settings.js `v6Api`: el, dialog, nav, body, closeBtn, tabs, panels, advs, cats, C, store,
  *   controller, midi, engine, rig, isElectron, ctx, toast, showCategory, revealSection, resolveSection, isOpen(),
- *   current(), nodes {learnSection, perfSection, chartRow, appearance, themeCards, themeGrid, lightRow, bankBox,
- *   outputSelect},
+ *   current(), nodes {learnSection, perfSection, chartRow, songTapRow, appearance, themeCards, themeGrid, lightRow,
+ *   bankBox, outputSelect},
  *   renderPacks, learnName, mappingText, velLabel, latencyLabel, about(), manualBackupAt()
  * @returns {{destroy():void, shown(cat:string, o:object):void, opened(linked:boolean):void, refresh():void,
  *   search(q:string):number, readonly query:string, readonly hits:{cat:string, el:Element}[],
@@ -313,6 +313,8 @@ function enhance(api, d) {
   // C-SHIP (D33): today's "Chord charts" row (views/settings.js, Look › Perform view) moves here, beside the other
   // Perform choices: the same node and write, put back on destroy
   if (nodes.chartRow) move(nodes.chartRow, perfLayout, null);
+  // TAPGO: "Tapping a song" (Look › Perform view today) joins them, the same way
+  if (nodes.songTapRow) move(nodes.songTapRow, perfLayout, null);
   const renderLayout = () => {
     if (api.isOpen()) mountCz();
     snapSeg.set(snapsFolded() ? 'folded' : 'shown');

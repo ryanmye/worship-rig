@@ -451,6 +451,43 @@ export async function sidebarTests(x) {
     }, { a: libId });
   });
 
+  await T('TAPGO Setlist: with “Play it at once” a tap switches at once (no cue, GO = next); the New song toast '
+    + 'says so; back to Cue, a tap cues', async () => {
+    await page.click(tid('v6-sb-tab-setlist'));
+    const cur0 = await ev(() => window.__rig.store.currentIndex());
+    const ids = await ev(() => window.__rig.store.navIds());
+    const t1 = cur0 + 2 < ids.length ? cur0 + 2 : cur0 - 2;
+    await page.click(tid(`v6-sl-${cur0 + 1 < ids.length ? cur0 + 1 : cur0 - 1}`));
+    await until(() => !!window.__rig.controller.status.cue);
+    await ev(() => window.__rig.store.set('settings.songTapAction', 'switch'));
+    try {
+      await until(() => !window.__rig.controller.status.cue);
+      await until(() => !document.querySelector('.v6-slist .cued'));
+      await page.click(tid(`v6-sl-${t1}`));
+      await until((i) => window.__rig.store.currentIndex() === i, t1, 20000);
+      await settled();
+      assert.equal(await ev(() => window.__rig.controller.status.cue), null, 'no cue');
+      assert.match(await ev((i) => document.querySelector(`[data-testid="v6-sl-${i}"]`).className, t1), /\bnow\b/);
+      const nx = await ev(() => window.__rig.controller.goTarget());
+      assert.equal(nx && nx.cued, false, 'GO: the next song');
+      await clearToasts();
+      await page.click(tid('v6-sl-add'));
+      await until(() => !!document.querySelector('[data-testid="v6-addsong"]'));
+      await page.click(tid('v6-add-new'));
+      await until(() => /Tap it to play it\./.test(document.getElementById('toasts')?.textContent || ''));
+      const added = await ev(() => window.__rig.store.currentSetlist().songIds.at(-1));
+      await ev((id) => window.__rig.store.deleteSong(id), added);
+      await clearToasts();
+    } finally {
+      await ev(() => window.__rig.store.set('settings.songTapAction', null));
+    }
+    const back = await ev(() => window.__rig.store.currentIndex());
+    await page.click(tid(`v6-sl-${back === 0 ? 1 : 0}`));
+    await until(() => !!window.__rig.controller.status.cue);
+    assert.equal(await ev(() => window.__rig.store.currentIndex()), back, 'cue mode: nothing switches');
+    await ev(() => window.__rig.controller.clearCue());
+  });
+
   await T('U3 Notes: the song’s notes, read only; arrow keys scroll them and stay out of the controller',
     async () => {
       await page.click(tid('v6-sb-tab-notes'));

@@ -120,6 +120,8 @@ Decided 2026-11-20: a Setting, Auto + manual (D4 above).
   - Go waits until the cued song is ready.
 - Ryan does not like the rest of the mockup UI around it. The visual design gets a separate pass later, with Ryan.
   Lane S builds the cue/go behaviour and its state first, and keeps the look provisional.
+- **Amended (Ryan, 2026-12-03, lane TAPGO): tapping a song is a setting**, "Tapping a song: Cue it (press GO to play)
+  / Play it at once" (`settings.songTapAction`); the default stays **Cue, then Go**.
 
 ## D7: Chart view ships in 2.1, built ahead of time behind a hidden setting (Ryan, 2026-11-25)
 - **Superseded on when it ships: D33 (2026-11-27) moves step 1 to 2.0** (task C-SHIP: on by default, Settings ›

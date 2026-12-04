@@ -233,6 +233,40 @@ try {
     await until(() => muted() === muted0, 3000, 'and back');
   });
 
+  await T('TAPGO phone Setlist: a tap cues on the Mac (D6 default); with the Mac’s “Play it at once” it switches the '
+    + 'Mac at once (cueSong, then go), no cue left', async () => {
+    const open = async () => {
+      if (await visible(page, tid('rf-tab-setlist'))) await page.click(tid('rf-tab-setlist'));
+      else {
+        await page.click(tid('rf-tab-more'));
+        await page.click(tid('rf-more-setlist'));
+      }
+      await until(() => visible(page, tid('v6-setlist-mod')), 3000, 'the Setlist module');
+    };
+    await open();
+    const ids = mac.store.navIds();
+    const pick = () => {
+      const at = mac.store.currentIndex();
+      return at + 1 < ids.length ? at + 1 : at - 1;
+    };
+    const i = pick();
+    await page.click(tid(`v6-sl-${i}`));
+    await until(() => !!mac.ctl.status.cue && mac.ctl.status.cue.index === i, 5000, 'cued on the Mac');
+    assert.notEqual(mac.store.currentIndex(), i, 'cue mode: the Mac keeps its song');
+    await page.click(tid(`v6-sl-${i}`)); // the cued one again: un-cued
+    await until(() => !mac.ctl.status.cue, 5000, 'un-cued');
+    mac.store.set('settings.songTapAction', 'switch');
+    await until(() => page.evaluate(() => window.__remote.store.get().settings.songTapAction === 'switch'), 5000,
+      'the setting reaches the page');
+    const j = pick();
+    await page.click(tid(`v6-sl-${j}`));
+    await until(() => mac.store.currentIndex() === j, 8000, 'the Mac switched at once');
+    await until(() => !mac.ctl.status.cue && !mac.ctl.status.go, 5000, 'no cue left');
+    mac.store.set('settings.songTapAction', null);
+    await until(() => page.evaluate(() => !('songTapAction' in window.__remote.store.get().settings)), 5000,
+      'back to cue on the page');
+  });
+
   await T('phone Edit: friendly subset first, More… for the whole panel; an EQ band edited lands on the Mac',
     async () => {
       await page.click(tid('rf-tab-edit'));

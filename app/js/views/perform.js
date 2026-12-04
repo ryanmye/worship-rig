@@ -57,6 +57,8 @@ export const LOCK = Object.freeze({
     'slot faders', 'ON tiles', 'drone ON tile', 'drone level', 'wheel', 'Swell', 'strip chips', 'header Space / Echo',
     'Quick › This song', 'Quick › restart audio', 'Prev / Next-Go / setlist tap (cues)', 'Clear cue', 'Fade out',
     'PANIC', 'Click',
+    // TAPGO: with Settings › Tapping a song on "Play it at once" a setlist tap switches, live as in 1.x
+    'setlist tap (Play it at once: switches)',
     'pad folder Rescan (Mac app, pads loaded)', 'Notes toggle', 'top bar: master volume / REC / Quick',
     'banner: Restart sound / Not now', 'scene numbers', // v11-scenes
   ]),
@@ -432,7 +434,10 @@ export function mountPerform(root, ctx) {
    * cue. S-review S7: Enter / Space on the cued chip GOes instead: the key keeps the focus on the chip, so the
    * second Enter is "go", not "un-cue" (a pointer tap blurs the chip, so taps keep the toggle).
    */
+  // TAPGO: with settings.songTapAction 'switch' (Settings › Perform view › Tapping a song) the controller plays the
+  // tapped song at once instead (1.x); the cue rules above are its 'cue' branch
   const tapChip = (id, index, how) => {
+    if (typeof controller.tapSong === 'function') return controller.tapSong(id, { index, key: !!(how && how.key) });
     if (typeof controller.cueSong !== 'function') return controller.selectSong(id, { index });
     if (controller.songState(id, index)?.cued) return how && how.key ? controller.go() : controller.clearCue();
     return controller.cueSong(id, { index });

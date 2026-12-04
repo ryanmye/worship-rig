@@ -625,6 +625,69 @@ test('Lane S (D6): a chip tap cues (nothing changes), GO plays it; ✕ / cued ch
     assert.deepEqual(consoleErrors, []);
   });
 
+test('TAPGO: "Play it at once" (settings.songTapAction switch): a chip tap switches; turning it on clears the cue; '
+  + 'GO = next; Lock taps switch (1.x); Enter on a chip switches; PC keeps cueing', async () => {
+  const ids = await page.evaluate(() => window.__rig.store.navIds());
+  await pickChip(0);
+  await waitSong(ids[0]);
+  const ev = (fn, arg) => page.evaluate(fn, arg);
+  const cue = () => ev(() => window.__rig.controller.status.cue);
+  const chip = (i) => `[data-testid=setlist] .setlist-chip[data-index="${i}"]`;
+  await page.click(chip(3));
+  assert.deepEqual(await cue(), { id: ids[3], index: 3 }, 'cue mode first (the default)');
+  await ev(() => window.__rig.store.set('settings.songTapAction', 'switch'));
+  try {
+    await page.waitForFunction(() => !window.__rig.controller.status.cue);
+    await page.waitForFunction(() => document.querySelector('[data-testid=clear-cue]').hidden);
+    await page.click(chip(2));
+    await waitSong(ids[2]);
+    assert.equal(await cue(), null, 'no cue');
+    assert.equal(await page.getAttribute(chip(2), 'aria-current'), 'true');
+    // the playing chip: nothing
+    const seq = await ev(() => window.__rig.controller._debug().seq);
+    await page.click(chip(2));
+    await page.waitForTimeout(200);
+    assert.equal(await ev(() => window.__rig.controller._debug().seq), seq, 'no re-prepare of the playing song');
+    // GO stays usable: the next song
+    assert.equal(await page.getAttribute('[data-testid=next-song]', 'data-mode'), 'next');
+    await page.click('[data-testid=next-song]');
+    await waitSong(ids[3]);
+    // Lock: setlist taps stay live (1.x: they switched)
+    await ev(() => window.__rig.store.set('settings.performLock', true));
+    try {
+      await page.click(chip(1));
+      await waitSong(ids[1]);
+    } finally {
+      await ev(() => window.__rig.store.set('settings.performLock', false));
+    }
+    // Enter on a focused chip switches too
+    await page.focus(chip(4));
+    await page.keyboard.press('Enter');
+    await waitSong(ids[4]);
+    assert.equal(await cue(), null);
+    // Program Change keeps its own choice ('cue', what turning it on writes)
+    await ev(() => window.__rig.store.set('settings.programChange', true));
+    try {
+      await ev(() => window.__rig.midi._inject([0xc0, 6]));
+      assert.deepEqual(await cue(), { id: ids[6], index: 6 });
+      assert.equal(await ev(() => window.__rig.store.get().settings.currentSongId), ids[4]);
+      // a tap replaces that cue with the tapped song, played at once
+      await page.click(chip(5));
+      await waitSong(ids[5]);
+      assert.equal(await cue(), null);
+    } finally {
+      await ev(() => window.__rig.store.set('settings.programChange', false));
+    }
+  } finally {
+    await ev(() => window.__rig.store.set('settings.songTapAction', null));
+    await ev(() => window.__rig.controller.clearCue());
+  }
+  await page.click(chip(1));
+  assert.deepEqual(await cue(), { id: ids[1], index: 1 }, 'back to cue');
+  await ev(() => window.__rig.controller.clearCue());
+  assert.deepEqual(consoleErrors, []);
+});
+
 test('slot fader drag → engine.getParam(slots.1.gain) + store + localStorage; no double-click reset in Perform', async () => {
   const ids = await page.evaluate(() => window.__rig.store.navIds());
   await pickChip(0);

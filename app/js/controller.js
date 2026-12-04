@@ -33,7 +33,8 @@
 // l8 (local soak L-8): the ±radius window is a byte budget too. Current song first, then neighbours by distance while
 // the pinned total stays ≤ PIN_BUDGET_MB; one {pin:'replace'} per switch; a warn if pinnedMB ever passes capMB.
 import {
-  transposeSemisOf, audioSleepSecOf, COMPUTER_KEYBOARD, sound2Of, programChangeOf, DEVICE_LOCAL_SETTINGS, SCHEMA,
+  transposeSemisOf, audioSleepSecOf, COMPUTER_KEYBOARD, sound2Of, programChangeOf, songTapOf, DEVICE_LOCAL_SETTINGS,
+  SCHEMA,
   readDeviceSettings, deviceSettingUnset, DEVICE_SELECTIONS, isTrialId,
 } from './store.js';
 import { compileTouch } from './shared/touch-curve.js';
@@ -2401,6 +2402,40 @@ export function createController(o) {
     dropPendingGo();
     publishCue();
   }
+  /**
+   * TAPGO (Ryan 2026-12-03): a tap on a song in a setlist or song list (Perform's setlist strip, the v6 Setlist
+   * module, the full remote's copy of it), per settings.songTapAction:
+   * - 'cue' (default, D6): cue it; a tap on the cued entry clears the cue, or GOes it when `key` (S-review S7: Enter /
+   *   Space keep the focus on the chip, so the second press is "go", not "un-cue").
+   * - 'switch' (1.x): play it now. A cue set some other way (cueNext, a Program Change on 'cue', a plugin) is
+   *   dropped, so GO goes back to "the next song"; the switch is Program Change 'switch''s (goTo: waits for a cold
+   *   song's samples with the old song still playing; a second tap is the same request). A tap on the song that
+   *   plays changes nothing but drop a GO still waiting for its samples (as Prev back onto it does, stepSong).
+   * @param {string} id
+   * @param {{index?:number, key?:boolean}} [opts]
+   * @returns {boolean|Promise<boolean>} cue: true when a cue is set; switch: the switch's promise (false: no switch)
+   */
+  function tapSong(id, opts = {}) {
+    if (!store.getSong(id)) return false;
+    const e = entryOf(id, opts.index);
+    if (songTapOf(settings()) !== 'switch') {
+      if (sameEntry(cue, e.id, e.index) && !isPlaying(e.id, e.index)) {
+        if (opts.key) return go();
+        clearCue();
+        return false;
+      }
+      return cueSong(e.id, { index: e.index });
+    }
+    if (cue) {
+      cue = null;
+      publishCue();
+    }
+    if (isPlaying(e.id, e.index) && !switching()) {
+      dropPendingGo(); // as stepSong: back onto the playing song before anything started drops the waiting GO
+      return Promise.resolve(false);
+    }
+    return goTo(e);
+  }
 
   /**
    * What GO plays now: the cue, else what Next would play (stepSong(1): the next song, or the one already on its way
@@ -3609,6 +3644,12 @@ export function createController(o) {
         break;
       case 'pedalInvert':
         reapplyPedalInvert();
+        break;
+      case 'songTapAction': // TAPGO: "Play it at once" leaves no cue behind (a GO already waiting runs on)
+        if (songTapOf(s) === 'switch' && cue) {
+          cue = null;
+          publishCue();
+        }
         break;
       case 'performLock': // 2.x step 5 (O-AW-ML rule 6): no learning under the lock
         if (s.performLock && midi && midi.learning && typeof midi.cancelLearn === 'function') midi.cancelLearn();
@@ -5015,6 +5056,7 @@ export function createController(o) {
     cueSong,
     clearCue,
     go,
+    tapSong, // TAPGO: a setlist / song-list tap, per settings.songTapAction
     cueNext: () => cueStep(1),
     cuePrev: () => cueStep(-1),
     songState,

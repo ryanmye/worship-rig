@@ -1531,6 +1531,39 @@ async function runMode(mode, browser) {
       await closeSettings();
     });
 
+    await T('TAPGO Look › Perform view › Tapping a song: Cue it by default (absent); Play it at once writes switch '
+      + '(a library setting: exported); Cue folds back to absent; Program Change keeps its own choice', async () => {
+      await openSettings();
+      await cat('look');
+      const seg = '[data-testid="setting-song-tap"]';
+      const row = '[data-testid="setting-row-song-tap"]';
+      assert.equal(await ev((r) => document.querySelector(r).closest('.st-section').dataset.section, row), 'perform');
+      assert.match(await page.textContent(row),
+        /Tapping a song[\s\S]*Cue it \(press GO to play\)[\s\S]*Play it at once/);
+      const checked = (v) => page.getAttribute(`${seg} button[data-value="${v}"]`, 'aria-checked');
+      const pc0 = await ev(() => window.__rig.store.get().settings.programChangeAction ?? null);
+      assert.equal(await checked('cue'), 'true', 'Cue, then Go is the default (D6)');
+      assert.equal(await ev(() => 'songTapAction' in window.__rig.store.get().settings), false, 'absent = cue');
+      await page.click(`${seg} button[data-value="switch"]`);
+      await until(() => window.__rig.store.get().settings.songTapAction === 'switch');
+      assert.equal(await checked('switch'), 'true');
+      assert.equal(await ev(() => JSON.parse(window.__rig.store.exportJSON()).settings.songTapAction), 'switch',
+        'a library setting: in the backup');
+      assert.equal(await ev(() => window.__rig.store.get().settings.programChangeAction ?? null), pc0,
+        'Program Change untouched');
+      // a write from elsewhere (another window, an import) shows here
+      await ev(() => window.__rig.store.set('settings.songTapAction', null));
+      await until(() => document.querySelector('[data-testid="setting-song-tap"] button[data-value="cue"]')
+        ?.getAttribute('aria-checked') === 'true');
+      await ev(() => window.__rig.store.set('settings.songTapAction', 'switch'));
+      await until(() => document.querySelector('[data-testid="setting-song-tap"] button[data-value="switch"]')
+        ?.getAttribute('aria-checked') === 'true');
+      await page.click(`${seg} button[data-value="cue"]`);
+      await until(() => !('songTapAction' in window.__rig.store.get().settings));
+      assert.equal(await checked('cue'), 'true');
+      await closeSettings();
+    });
+
     await T('UI6-U1 O3 Look › Try the new layout (preview): writes settings.uiV6 (absent when off) and swaps Perform '
       + 'live (on → the v6 Perform, off → today’s)', async () => {
       await openSettings();

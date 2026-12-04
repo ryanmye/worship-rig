@@ -14,6 +14,7 @@
 // the song comes with `get baseline` (trusted only, round 2 S2-3) when the rev moves. Pure (no DOM).
 import { ACTIONS } from '../../js/shared/remote-ops.js';
 import { applyScene, sceneHolds, sceneFieldOf, SCENE_MAX } from '../../js/shared/scenes.js';
+import { songTapOf } from '../../js/store.js';
 
 /**
  * Pending UX decision (Ryan): what a song change refused 'rate-limited' does. 'hint' = say "loading…" briefly and
@@ -246,6 +247,22 @@ export function createRemoteController(o) {
     return song && Array.isArray(song.scenes) ? song.scenes[st.n] || null : null;
   }
   Object.assign(api, {
+    /**
+     * TAPGO: a setlist tap (the v6 Setlist module calls controller.tapSong), per the Mac's settings.songTapAction as
+     * mirrored here. 'cue': the Mac's tapSong rules (a tap cues; on the cued entry it clears, or GOes for a key).
+     * 'switch': cueSong then GO, the Mac's tapSong in two acts (a cueSong onto the playing song clears the cue and
+     * answers false: nothing more), so no new wire op: remote-ops ACTIONS and the native server's lists stay as
+     * they are. Trusted only, as cueSong is.
+     * @param {string} id
+     * @param {{index?:number, key?:boolean}} [opts]
+     */
+    async tapSong(id, opts = {}) {
+      const at = Number.isInteger(opts.index) ? { index: opts.index } : {};
+      const sw = !!o.store && songTapOf(o.store.get().settings) === 'switch';
+      if (!sw && api.songState(id, opts.index).cued) return opts.key ? act('go', []) : act('clearCue', []);
+      const cued = await act('cueSong', [id, at]);
+      return sw && cued === true ? act('go', []) : cued;
+    },
     nextSong: () => cmd('nextSong'),
     prevSong: () => cmd('prevSong'),
     panic: () => cmd('panic'),

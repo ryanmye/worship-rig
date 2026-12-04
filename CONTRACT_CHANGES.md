@@ -15545,3 +15545,48 @@ event, store field, schema or remote-ops change; `app/js/engine` untouched. Deta
 - **UserDefaults `rigPlugins.<id>`** gains `approved` (JSON text), `approvedKind` and `source` (the folder path). All
   go with Remove.
 - `cleanPluginText` / `cleanPluginName` moved from plugin-actions.js to `shared/plugin-text.js` (re-exported there).
+
+## TAPGO: the "Tapping a song" setting (store.js, controller.js, the setlist views, Settings, the full remote)
+
+Ryan, 2026-12-03: "create a setting option for switching songs to switch between click+go and just click". D6 made a
+setlist tap cue the song (nothing changes until GO); some players want the 1.x tap, which switched at once. DECISIONS
+D6 now has a one-line amendment. Lane notes: `native/docs/lanes/TAPGO-LANE.md`. `app/js/engine` untouched; no op,
+event, schema or remote-ops change.
+
+- **New library setting `settings.songTapAction`**: `'switch'` or absent. Absent means `'cue'`, D6's
+  **Cue, then Go**, which stays the default for every library, new or migrated. `'cue'` is never stored: `store.set`
+  folds `'cue'` / `null` to absent and refuses anything else (and deeper paths); `migrate()` keeps `'switch'` and drops
+  any other value, so it is idempotent and keeps unknown fields. No SCHEMA bump (still 2). It is not device-local: it
+  goes into backups and exports and a replace-import brings it, like `programChangeAction`, so the full remote's
+  mirror reads the Mac's choice. It is not remote-writable (not in `SETTINGS_WRITABLE`).
+- **New store exports** `SONG_TAP_ACTIONS` (`['cue', 'switch']`), `SONG_TAP_DEFAULT` (`'cue'`) and
+  `songTapOf(settings) → 'cue' | 'switch'`.
+- **New controller member `tapSong(id, {index?, key?})`**, the single entry point for a tap on a song in a setlist:
+  - `'cue'`: today's view logic moved here unchanged. A tap cues; a tap on the cued entry clears the cue, or GOes it
+    when `key` is set (S-review S7, Enter / Space on a focused chip). Returns a boolean (a cue is set).
+  - `'switch'`: any cue is dropped, then `goTo(entry)`, the same path Program Change `'switch'` uses: a cold song's
+    samples are waited for while the old song plays (≤ 30 s), and a second tap on the same entry is the same request.
+    A tap on the playing song changes nothing, apart from dropping a GO still waiting for its samples (as `stepSong`
+    does when Prev lands back on it). Returns the switch's promise.
+- **Changing the setting to `'switch'`** clears a cue that is set (`onSetting`). A GO already waiting runs on.
+- **Unchanged in both modes:** GO (with nothing cued it plays the next song, O-AW-2), Next / Prev, →, ⌘→, the
+  menu, the bus, a learned `nextSong` / `prevSong` / `go` / `cueNext` / `cuePrev`, Program Change (its own
+  `programChangeAction`, O-AW-3), `cueSong` / `clearCue` / `go` for plugins and remotes, and Edit's setlist rows, the
+  Song bank's Try and the start screen (these already select directly). `programChangeAction` stays a separate
+  setting, and neither setting writes the other.
+- **Views:** `views/perform.js` `tapChip` and `views/v6/sidebar/setlist.js` `tapEntry` call `controller.tapSong` when
+  the controller has it, and fall back to the old logic otherwise. In "Play it at once" the v6 "New song" toast says
+  "Tap it to play it.".
+- **Full remote:** `remote-controller.js` gains `tapSong`, built from the existing acts and reading the mirrored
+  setting. `'cue'` makes the same calls as before (`cueSong` / `clearCue`, and `go` for a key). `'switch'` sends
+  `cueSong`, then `go` once that answers true; a cueSong on the playing song clears the cue and answers false, so
+  nothing more is sent. Trusted devices only, as `cueSong` is. `tapSong` is **not** a remote-ops ACTION, so
+  `HEAVY_OPS`, `SERIAL_ACTIONS` and the native server's `remote_v2.cpp` lists stay as they are.
+- **Settings UI:** Look › Perform view gets "Tapping a song" (segmented: "Cue it (press GO to play)" / "Play it at
+  once"; testids `setting-row-song-tap`, `setting-song-tap`; `data-bind="settings.songTapAction"`). In the v6 Settings
+  it moves to Perform layout › Perform, after Chord charts, through the same journalled move, and goes back when the
+  v6 Settings are taken down. `nodes.songTapRow` was added to the `v6Api`.
+- Tests: `test/phase1/shell/tap-go.test.mjs` (6), `test/unit/remote/full-controller.test.mjs` (+1), and in the
+  Playwright suites settings `run.mjs` (+1 per app / fixture mode), settings `v6.mjs` (+1), ui-core (+1), ui-v6
+  `sidebar.tests.mjs` (+1) and remote-full (+1). ui-v6's flag-off purity check now leaves out `setting-row-song-tap`, as it does for the
+  other Settings rows added on purpose.

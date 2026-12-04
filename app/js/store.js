@@ -598,6 +598,22 @@ export function programChangeOf(settings) {
   };
 }
 /**
+ * TAPGO (Ryan 2026-12-03; DECISIONS D6 amendment): what tapping a song in a setlist or song list does.
+ * settings.songTapAction is 'switch' (play it at once, as 1.x) or absent ('cue': D6 "Cue, then Go", the default).
+ * A library setting, like programChangeAction (it travels with backups and the full remote reads it); separate from
+ * it: Program Change keeps its own choice. 'cue' is never stored (absent means it), so migrate() stays idempotent.
+ */
+export const SONG_TAP_ACTIONS = Object.freeze(['cue', 'switch']);
+export const SONG_TAP_DEFAULT = 'cue';
+/**
+ * TAPGO: the effective tap action ('cue' unless settings.songTapAction is 'switch').
+ * @param {object} settings
+ * @returns {'cue'|'switch'}
+ */
+export function songTapOf(settings) {
+  return settings && settings.songTapAction === 'switch' ? 'switch' : SONG_TAP_DEFAULT;
+}
+/**
  * lowres2: settings.audioSleepSec (optional; absent = AUDIO_SLEEP_DEFAULT_SEC): suspend the audio after this many
  * seconds with nothing to play and no input; 0 = never. Whole seconds 0..AUDIO_SLEEP_MAX_SEC. lowres2-scope (Ryan
  * 2026-09-30): the low-resource idle window only (the controller never sleeps outside low-resource); no Settings UI.
@@ -1422,6 +1438,8 @@ function normalizeSettings(raw, songs, setlists) {
   if (hasOwn(out, 'programChangeAction') && !PC_ACTIONS.includes(out.programChangeAction)) {
     delete out.programChangeAction;
   }
+  // TAPGO: settings.songTapAction is 'switch' or absent (= 'cue'); anything else, 'cue' included, folds to absent
+  if (hasOwn(out, 'songTapAction') && out.songTapAction !== 'switch') delete out.songTapAction;
   // 2.0 Sound (D1, D2, D4): optional, absent = the default (no SCHEMA bump); a value off the list is dropped
   for (const k of Object.keys(SOUND_2_CHOICES)) {
     if (!hasOwn(out, k)) continue;
@@ -2652,7 +2670,7 @@ export function createStore(opts = {}) {
           || k === 'droneFreeze' || k === 'chartView' || k === 'uiV6' || k === 'escPanics' || k === 'cvd'
           || k === 'outputNames' || k === 'favoriteInstruments'
           || k === 'programChangeChannel' || k === 'touchCurves'
-          || k === 'programChangeAction' || hasOwn(SOUND_2_CHOICES, k);
+          || k === 'programChangeAction' || k === 'songTapAction' || hasOwn(SOUND_2_CHOICES, k);
         return hasOwn(SETTINGS_VALIDATORS, k) || whole ? null : { segs, value: clone(value) };
       }
       // themes-setup: an unknown theme id is stored as the default (never an error, never a dead id)
@@ -2718,6 +2736,11 @@ export function createStore(opts = {}) {
       if (k === 'programChangeAction') {
         if (value === null || value === undefined) return { segs, value: undefined };
         return PC_ACTIONS.includes(value) ? { segs, value } : null;
+      }
+      // TAPGO: 'switch' is stored; 'cue' / null = absent (the default, D6); anything else is refused
+      if (k === 'songTapAction') {
+        if (value === null || value === undefined || value === SONG_TAP_DEFAULT) return { segs, value: undefined };
+        return value === 'switch' ? { segs, value } : null;
       }
       if (k === 'dynamicRange') {
         if (value === null || value === undefined) return { segs, value: undefined };

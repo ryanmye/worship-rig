@@ -213,3 +213,47 @@ test('Mac-only members are inert; on-screen notes, wheels and bend do nothing', 
   assert.equal(s.c.kbOctave, 0);
   assert.equal(s.sent.length, 0, 'nothing reached the Mac');
 });
+
+test('TAPGO: tapSong follows the Mac’s settings.songTapAction (mirrored) with the existing acts; no new wire op',
+  async () => {
+    assert.equal('tapSong' in ACTIONS, false, 'not a remote-ops action: the native server lists stay as they are');
+    const s = setup('trusted');
+    const acts = () => s.sent.map((x) => x.msg).filter((m) => m.t === 'act');
+    // cue (absent, D6): a tap cues; on the cued entry it clears, or GOes for a key
+    const t1 = s.c.tapSong('song_b', { index: 1 });
+    await tick();
+    assert.deepEqual(acts().at(-1), { t: 'act', fn: 'cueSong', args: ['song_b', { index: 1 }] });
+    await s.answer(s.sent.length - 1, { ok: true, ret: true });
+    assert.equal(await t1, true);
+    s.c.onCtl({ t: 'ctl', seq: 4, songs: { 'song_b@1': { state: 'cued', load: 'ready', cued: true, going: false } } });
+    s.c.tapSong('song_b', { index: 1 });
+    await tick();
+    assert.deepEqual(acts().at(-1), { t: 'act', fn: 'clearCue', args: [] });
+    s.c.tapSong('song_b', { index: 1, key: true });
+    await tick();
+    assert.deepEqual(acts().at(-1), { t: 'act', fn: 'go', args: [] });
+    const n = acts().length;
+    // switch: cueSong, then GO once it is cued (the Mac's tapSong in two acts)
+    s.mac.set('settings.songTapAction', 'switch');
+    s.store.applySnap({ t: 'snap', seq: 2, lib: JSON.parse(JSON.stringify(mirrorState(s.mac.get()))) });
+    assert.equal(s.store.get().settings.songTapAction, 'switch', 'mirrored');
+    const t2 = s.c.tapSong('song_c', { index: 2 });
+    await tick();
+    assert.deepEqual(acts().slice(n), [{ t: 'act', fn: 'cueSong', args: ['song_c', { index: 2 }] }]);
+    await s.answer(s.sent.length - 1, { ok: true, ret: true });
+    await tick();
+    assert.deepEqual(acts().at(-1), { t: 'act', fn: 'go', args: [] });
+    await s.answer(s.sent.length - 1, { ok: true, ret: true });
+    assert.equal(await t2, true);
+    // the playing song: cueSong answers false (it clears the cue on the Mac), and nothing more is sent
+    const m = acts().length;
+    const t3 = s.c.tapSong('song_a', { index: 0 });
+    await tick();
+    await s.answer(s.sent.length - 1, { ok: true, ret: false });
+    assert.equal(await t3, false);
+    assert.deepEqual(acts().slice(m), [{ t: 'act', fn: 'cueSong', args: ['song_a', { index: 0 }] }]);
+    // a control device: refused, as cueSong is
+    const c = setup('control');
+    assert.equal(await c.c.tapSong('song_b', { index: 1 }), null);
+    assert.deepEqual(c.refusals.at(-1), ['not-trusted', 'cueSong']);
+  });

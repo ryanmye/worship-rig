@@ -19,7 +19,9 @@ import { clickSettingsOf } from '../shared/click-math.js';
 import { pairLabel } from './edit/output-pick.js'; // OUT (D42)
 import { mountGarageBandImport } from './settings-import.js';
 import { mountDeleteSamples } from './settings-delete-samples.js'; // DELSOUNDS
-import { POLYPHONY_CHOICES, BUFFER_FRAMES_CHOICES, VOICE_LIMIT_CHOICES, sound2Of, programChangeOf } from '../store.js';
+import {
+  POLYPHONY_CHOICES, BUFFER_FRAMES_CHOICES, VOICE_LIMIT_CHOICES, sound2Of, programChangeOf, songTapOf,
+} from '../store.js';
 import { searchBank } from '../shared/patch-packs.js';
 import { userLibraries, USER_LIBRARY } from './components/instrument-catalog.js'; // MENU900
 
@@ -1753,9 +1755,29 @@ export function mountSettings(el, ctx) {
   const chartRow = row('Chord charts', chartTog.el, 'The Chart button on Perform: paste or import ChordPro or chords '
     + 'over lyrics; the chords follow Easy Transpose. Off: no Chart button.');
   chartRow.dataset.testid = 'setting-row-chart-view';
+  // TAPGO (Ryan 2026-12-03, DECISIONS D6 amendment): what a tap on a song in the setlist does. settings.songTapAction
+  // is 'switch' or absent ('cue', D6's default); controller.tapSong reads it. Program Change keeps its own choice
+  const songTap = C.segmented({
+    label: 'Tapping a song',
+    options: [
+      { value: 'cue', label: 'Cue it (press GO to play)' },
+      { value: 'switch', label: 'Play it at once' },
+    ],
+    onChange: (v) => store.set('settings.songTapAction', v === 'switch' ? 'switch' : null),
+  });
+  songTap.el.dataset.bind = 'settings.songTapAction';
+  songTap.el.dataset.testid = 'setting-song-tap';
+  comps.push(songTap);
+  settingBinds.push({ key: 'songTapAction', apply: (st) => songTap.set(songTapOf(st)) });
+  songTap.set(songTapOf(S()));
+  const songTapRow = row('Tapping a song', songTap.el, 'In the setlist. Cue: nothing changes until GO (the Go '
+    + 'button, Enter or a footswitch). Play it at once: the tapped song switches in, as in 1.x. Next, Prev, '
+    + 'footswitches and the keyboard’s program buttons keep their own rules.');
+  songTapRow.dataset.testid = 'setting-row-song-tap';
   const perfSection = h('section.st-section', { 'aria-label': 'Perform view', 'data-section': 'perform' },
     h('h2.st-h2', { text: 'Perform view' }),
     row('Chips per sound', performChips.el, 'Under each fader. 2 = Space and Echo only, for a longer fader.'),
+    songTapRow,
     chartRow,
     uiV6Row,
   );
@@ -2341,7 +2363,10 @@ export function mountSettings(el, ctx) {
     el, dialog, nav, body, closeBtn, tabs, panels, advs, cats, C,
     store, controller, midi, engine, rig, isElectron, nativeShell, isApp, shellBackups, ctx, toast,
     showCategory, revealSection, resolveSection, syncOrientation, isOpen: () => isOpen, current: () => current,
-    nodes: { learnSection, perfSection, chartRow, appearance, themeCards, themeGrid, lightRow, bankBox, outputSelect },
+    nodes: {
+      learnSection, perfSection, chartRow, songTapRow, appearance, themeCards, themeGrid, lightRow, bankBox,
+      outputSelect,
+    },
     renderPacks, learnName, mappingText, velLabel: (v) => (VEL_OPTS.find((o) => o.value === v) || VEL_OPTS[1]).label,
     latencyLabel: (v) => (LATENCY_OPTS.find((o) => o.value === v) || {}).label || '',
     about: () => aboutInfo, manualBackupAt: () => manualBackupAt,

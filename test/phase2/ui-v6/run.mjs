@@ -152,10 +152,11 @@ async function purityBoot(base, q = '') {
         // added on purpose after U3 (lane-small: "Esc always panics" D24.7, the v6 preview switch U1 O3; U-CVD:
         // Colour-blind colours D32; C-SHIP's "Chord charts") are left out too: they are the only intended flag-off DOM
         // change (a base that has them has them on both sides). C-SHIP: the Chart toggle is counted apart (`chart`),
-        // so charts on can be compared.
+        // so charts on can be compared. TAPGO: Look › Perform view › Tapping a song, likewise
         dom: [...document.body.querySelectorAll('*')].filter((e) => !e.closest('#toasts > *')
           && !e.closest('[data-testid="setting-row-esc-panics"], [data-testid="setting-row-ui-v6"], '
             + '[data-testid="setting-row-cvd"], [data-testid="setting-row-chart-view"], [data-testid="chart-toggle"], '
+            + '[data-testid="setting-row-song-tap"], '
             // TOUCH (D43): each keyboard's (hidden) Touch editor in Settings › Your keyboards changed on purpose; the
             // block's heading, Dynamics row and keyboard rows are still compared (touch-skeptic O3: was the block)
             + '[data-testid="settings-keyboards"] .st-kb-edit, '

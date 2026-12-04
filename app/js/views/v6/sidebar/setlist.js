@@ -4,11 +4,13 @@
 // next) song's name, plus "+ Add song": From my library (Edit's Library… flow: store.addToSetlist), From the Song bank
 // (U7a: the Song bank browser over the stage, views/v6/bank/), New song (store.addSong at the end; it is
 // not selected, so the sound playing never changes from here). Perform lock (perform.js LOCK): the list, Prev and GO
-// stay live (they cue); adding songs is frozen, as Edit is.
+// stay live (they cue); adding songs is frozen, as Edit is. TAPGO: a tap goes through controller.tapSong, which cues
+// (D6, the default) or, with Settings › Perform › Tapping a song on "Play it at once", switches at once (1.x).
 import { h, setText, disposer } from '../../components/util.js';
 import { say } from '../../components/voice.js';
 import { keyName } from '../../../shared/music.js';
 import { button, popover } from '../lib.js';
+import { songTapOf } from '../../../store.js';
 
 const LOAD_TEXT = { ready: 'ready', loading: 'loading…', cold: 'not loaded', playing: 'playing' };
 
@@ -39,7 +41,9 @@ export default {
       h('div.v6-sl-head', {}, title, addBtn), list, h('div.v6-prow', {}, prev, go));
     el.append(root);
 
+    // TAPGO: the controller decides cue or play-at-once (Settings › Perform › Tapping a song)
     const tapEntry = (id, index) => {
+      if (typeof controller.tapSong === 'function') return controller.tapSong(id, { index });
       if (typeof controller.cueSong !== 'function') return controller.selectSong(id, { index });
       if (controller.songState(id, index)?.cued) return controller.clearCue();
       return controller.cueSong(id, { index });
@@ -142,7 +146,8 @@ export default {
         close();
         if (!id) return;
         const s = store.getSong(id);
-        m.toast(`Added “${s ? s.name : 'New Song'}” at the end. Tap it to cue it.`, 'ok', {
+        const tap = songTapOf(store.get().settings) === 'switch' ? 'play' : 'cue'; // TAPGO: say what a tap does
+        m.toast(`Added “${s ? s.name : 'New Song'}” at the end. Tap it to ${tap} it.`, 'ok', {
           ms: 5000,
           action: {
             label: 'Edit it',
