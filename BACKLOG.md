@@ -102,6 +102,12 @@ Each needs its own check (fixture, parity or Mac measurement). Most are unreacha
 Mac), and W3A R5 (a `user:` sampler param set in one song carries into the next song that leaves it out; 1.x does the
 same). The third, T14 monoSwitch legato on a stolen voice, was fixed for 2.0 (lane MONO, Ryan 2026-12-02;
 CONTRACT_CHANGES "MONO: mono line after a stolen voice").
+- [ ] **Re-strike under the pedal cuts the old note (Ryan, 2026-12-03: "after 2.0"; first sound change after the
+      tag, D13).** Striking a note the sustain pedal holds fades the old voice in 30 ms (SPEC §3.2; the re-strike in
+      `audio.js` and in native `perform.cpp`). Ryan hears it most when a loud note is followed by a soft one: the
+      loud tail stops dead and only the soft note is left. A real piano re-strikes a string that is still ringing.
+      Proposal: let the old voice release over ~250 ms [guess, tune by ear], cap same-note voices at 2–3, and keep
+      30 ms for steals and PANIC. Native core and JS engine together, fixtures / goldens updated, by-ear check. **S–M**
 - [ ] **Core, measure first:** CORE3 O6 (one 148 ms first `cache estimate`; in-memory path, not reproduced); T15
       drawbar change rebuilds 8 PeriodicWaves (~60 ms) on the control thread (CORE3 builder item 3).
 - [ ] **Core, cache / prepare edges:** CORE2A O3 (`prepare` waits for reused samplers still loading), O4 (load after
