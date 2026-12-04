@@ -489,6 +489,9 @@ a warning above 400 MB); the app inside the zip and inside the mounted dmg verif
 
 - [ ] The Release configuration has never been built: fix what it shows (the Debug build is what CI and `check.sh`
   compile).
+  - 2026-12-04, Mac mini, `package-release.sh` at f8f70cc2: built and packaged with every gate passing (2.0.0 (1),
+    `Signature=adhoc`, app 95 MB, zip 76.8 MB, dmg 87.5 MB); `check.sh --stage selftest --app` on it: PASS, 78
+    checks, 67.9 s. Not yet done: the AirDrop first-open on another Mac (below).
 - [ ] `release-summary.md` says `Signature=adhoc`, identifier `com.ryanmye.worshiprig.native`, version 2.0.0, and an
   app size under 500 MB (estimate ~100 MB, not measured).
 - [ ] Asset names stay `Worship-Rig-arm64.dmg` / `.zip`: 1.1's update check (`update-check.js` `pickAsset`) looks for
@@ -1148,6 +1151,37 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   - Undo: Put Back the folder and the `manifest.json` (Replace), then Settings › **Rescan**: the sound is back.
     (Re-running the converter would also bring it back: deleting removes its `.done.json`.)
   - A phone on the full remote has no way to delete sounds (nothing to tap; the Mac refuses it at every level).
+- [ ] 33. **Tapping a song: Cue it / Play it at once** (lane TAPGO; CONTRACT_CHANGES "TAPGO"). About 5 minutes.
+  - Settings › Look › Perform view (new layout: Perform layout › Perform) › **Tapping a song**: the default is
+    **Cue it (press GO to play)**, and a setlist tap behaves as item 4.
+  - Switch to **Play it at once**. A tap on another song switches at once; a tap on the playing song does nothing;
+    a song that was cued is no longer cued.
+  - A song that is not loaded yet (a big piano you haven't played since launch): tap it, then press **GO** (or Next)
+    while it says loading. It plays **the song you tapped**, not the one after it (skeptic T1).
+  - Same with the new layout's sidebar setlist (if it is on) and, on a paired iPad's full remote, the Setlist: a
+    tap switches the Mac. Tap two songs quickly on the iPad: the Mac never keeps a stray "cued" song. The iPad may
+    flash "cued" for a moment before it switches (known, accepted).
+  - Perform locked: a tap still switches in Play it at once (as Prev / Next do under lock). Say if you want it to
+    cue instead. Switch back to Cue it and the next tap cues again.
+- [ ] 34. **A large My Samples library and a patch pack** (personal content: copy `~/Music/Worship Rig/Samples`
+  from the other Mac first; never upload it). Settings › Sounds & Samples › My Samples lists every pack, and the
+  instrument picker has them all, by group.
+  - Play a few converted pianos up and down the whole keyboard, black keys included: every key is a piano note at a
+    steady level (no quiet or noisy key).
+  - A patch pack's songs (`<pack>/songs/*.json`, `pack.json` mode `auto`) are in the library on first launch, and
+    their layers play together as saved.
+  - Known, after 2.0: a soft note after a loud one on the same key, pedal down, cuts the loud one short
+    (BACKLOG "Re-strike under the pedal").
+- [ ] 35. **Plugins with the developer switch** (lanes PL1–PL5, PL7; optional, only if you want to try plugins).
+  With the switch off, nothing in this item shows and item 26 holds as written.
+  - Turn the switch on: `defaults write com.ryanmye.worshiprig.native RigPluginDeveloper -bool true`, then relaunch
+    (PLUGINS-PROPOSAL §4.3). Settings › Plugins appears. **Pause all** stops every running integration and no
+    export fires until **Resume**. Off again: the same command with `false`, then relaunch.
+  - A plugin that connects to a device on your network shows a connection line in Settings › Plugins naming it.
+    The first outgoing connection can show macOS's Local Network prompt: note its text (it still only mentions the
+    remote; the proposed wording is in native/docs/lanes/PL7-LANE.md) and allow it.
+  - MIDI Learn can map a plugin's export to a button or pad; with the plugin removed or the switch off, that button
+    plays its normal note again.
 
 ### Step 5: iPad install (Ryan; needs his Apple ID)
 
