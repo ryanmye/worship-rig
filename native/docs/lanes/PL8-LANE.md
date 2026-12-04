@@ -286,7 +286,8 @@ Two rows, after `plugins-integration` (RigSelfTestSetFlow.swift; a fake SetFlow 
   playing) a semitone above its key, with B next: the main page plays A, hears it +1, cues B; the status line starts
   "FULL CONTROL of SetFlow"; a dropped socket keeps Rig where it was (no scene event), the status says "still
   playing", and the plugin reconnects; a `next` press through `integ.invoke` reaches SetFlow as a NEXT command after
-  `POST /api/session/control`. **Passes** (4 runs).
+  `POST /api/session/control`. **Passes** (4 runs before the review; in the review round 7 of 8 app runs, the
+  other failed on a race in the row itself, fixed in afe3cd49: see below).
 - **`plugins-setflow-gate`** (not required, so it shows as a `warn`): 15 section changes with the window on screen
   (the control), then the window ordered out (`document.hidden` true at both ends) and 40 changes, 200 ms apart,
   verse / chorus / bridge in turn → snapshots 1 / 2 / 3. Each is timed from the fake server's send (Swift, wall
@@ -341,6 +342,47 @@ What the numbers say (measured), and what I think causes it (a guess, marked):
 The row takes about 15.5 s; the plugin rows now take about 48 s of their 75 s budget (33 s before). The whole
 self-test passed in 84 to 85 s each run.
 
+#### After the review's fixes (re-measured 2026-12-03)
+
+The same row, the same method. Five runs of the fixed plugin, two of them `tools/mac/check.sh --rev lane-pl8 --stage
+apple-mac,selftest --jobs 3` (on 59ca8b1 and afe3cd49; both PASS: 80 checks, every required one passed, 85.0 and
+84.6 s; plugin rows 47.3 s of 75, the SetFlow row 15.3 s), three launching the app check.sh had built. To tell the
+plugin from the day, the pre-review plugin (eb2b72e4) and a variant ran on the same 59ca8b1 app in between. "Refused"
+is acts that reached the page and made no scene event; "long holds" is acts whose task held the page over 50 ms.
+
+| Plugin | Hidden p50 | Hidden p95 | Missed | Arrived p95 | Visible p50 / p95 (missed) | Refused | Long holds |
+|---|---|---|---|---|---|---|---|
+| fixed, check.sh 59ca8b1 | 7.0 ms | never | 19 of 40 | 7.0 ms | 7.2 ms / never (4) | 19 | 21 |
+| fixed, run | 6.4 ms | never | 14 of 40 | 7.3 ms | 6.6 ms / never (6) | 17 | 21 |
+| fixed, run (row failed, see below) | 6.2 ms | never | 7 of 40 | 7.0 ms | 6.2 / 11.7 ms (0) | 8 | 9 |
+| fixed, check.sh afe3cd49 | 6.4 ms | never | 10 of 40 | 7.3 ms | 6.3 / 279.8 ms (0) | 10 | 11 |
+| fixed, run on afe3cd49 | 6.7 ms | never | 15 of 40 | 7.1 ms | 6.2 ms / never (3) | 17 | 23 |
+| pre-review, run | 106.2 ms | never | 15 of 40 | 116.5 ms | 12.6 ms / never (5) | 15 | 22 |
+| pre-review, run | 6.3 ms | never | 10 of 40 | 153.6 ms | 33.4 ms / never (5) | 12 | 20 |
+| fixed, lane-wide 260 ms wait | 64.7 ms | never | 14 of 40 | 144.6 ms | 6.2 / 12.3 ms (0) | 12 | 17 |
+| fixed, lane-wide 260 ms wait | 6.4 ms | never | 7 of 40 | 66.8 ms | 6.5 / 10.8 ms (0) | 6 | 7 |
+| fixed, lane-wide 260 ms wait | 6.3 ms | never | 4 of 40 | 71.6 ms | 6.2 / 11.9 ms (0) | 5 | 5 |
+
+**The gate is still not met.** What S7 changed, measured:
+
+- **The slow tail of the changes that arrive is gone**: arrived p95 7.0 to 7.3 ms in all five fixed runs, against
+  117 and 154 ms for the pre-review plugin the same day (110 to 173 ms in the four runs before the review). That tail
+  was the plugin's: a newer change waiting out an older one's retry.
+- **Misses did not go down.** Today the page was noisier than on the earlier runs: the pre-review plugin missed 15
+  and 10 of 40 (4 or 5 before). Misses follow the long holds in every variant, 0.5 to 1.0 misses per long hold a run.
+  The fixed plugin's 65 misses over 85 long holds (0.76) against the pre-review plugin's 25 over 42 (0.60) may mean
+  that a newer change sent at once, inside the governor's 250 ms, is refused a little more often. A lane-wide 260 ms
+  wait (25 over 29, 0.86) did no better. Five, two and three runs can't separate these; the guess is that the
+  plugin's send policy moves misses little either way, and the page's long holds decide them.
+- So the plugin keeps "a newer change goes at once": it removes a measured 100+ ms tail and costs no measurable
+  misses. The rest is the host's, as above (correction included).
+
+The run marked "row failed" failed `plugins-setflow` at the drop step ("Rig moved"): the gate's last change had been
+refused, its 260 ms retry landed while the drop step watched, and that read as the drop moving Rig. The plugin was
+right (SetFlow's section was that snapshot); the row read its "before" too early. afe3cd49 makes the drop step wait
+up to 2 s for the gate's last snapshot; both runs on afe3cd49 passed. The 279.8 ms visible p95 in the afe3cd49
+check.sh run is one visible change that arrived late with none missed; not looked into further.
+
 ## Host changes (each for its own review)
 
 None in the host's behaviour (Swift or JS); PL7's net policy is untouched. Test and tooling changes only:
@@ -349,7 +391,8 @@ None in the host's behaviour (Swift or JS); PL7's net policy is untouched. Test 
    self-test rows and a fake SetFlow server (NWListener on 127.0.0.1, our code). It uses the self-test's
    `selfTestNet` hooks exactly as `plugins-integration` does (loopback as LAN, a fake DNS for `setflow.local`), and
    ends them with the row. During the gate it wraps the page's `__rigShell.pluginAct` (timing only; put back after)
-   and saves three snapshots on the song it uses (put back after, with its key).
+   and saves three snapshots on the song it uses (put back after, with its key: `hearIn` and `transposeOctave` as
+   saved, on every path, early failures included; review N3).
 2. `RigSelfTestPlugins.swift`: runs the row after `plugins-integration` (one call, one property, the header line).
 3. `tools/mac/check.sh`: exports `plugins/setflow` and passes `RIG_SETFLOW_DIR` to the self-test. Without the env
    the row is "not run" and not required.
