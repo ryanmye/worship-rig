@@ -15587,14 +15587,15 @@ event, schema or remote-ops change.
   - Skeptic T2, narrowed by round 2 (T8–T11): after a switch tap's `go`, the iPad sends `clearCue` **only** when all
     hold: the `go` was refused before it ran (`TAP_CLEAN_ERRORS`: `rate-limited`, `locked`, `not-trusted`; never
     `timeout`, `offline`, a failure, `false` or success); the mirrored `status.cue` is the tap's own entry (song id,
-    and index when the tap had one); the mirrored `status.go` is null; and the page's tier is still `trusted`.
-    Refused 'rate-limited' itself, it is retried after `TAP_CLEAR_RETRY_MS` (250 / 500 / 1000 / 2000 ms), and every
-    condition is re-checked before each try. `controller.clearCue` on the Mac is unchanged (it still drops a waiting
-    GO, which is why the iPad checks). What is left: a timed-out or lost `go` can leave the tap's cue on the Mac (GO
-    plays it, the next tap drops it), and a feed up to one frame old can miss a GO pressed in that frame. One switch
-    tap per device is in flight at a time (a second one is dropped with `busy` `{fn: 'tapSong', why: 'in-flight'}`).
-    New exports `TAP_CLEAN_ERRORS`, `TAP_CLEAR_RETRY_MS`; new optional `o.timers` (tests); internal `actAck` (`act`
-    now wraps it).
+    and index when the tap had one); the mirrored `status.go` is null; and the page's tier is still `trusted`. Refused
+    'rate-limited' itself, it is retried after `TAP_CLEAR_RETRY_MS` (250 / 500 / 1000 / 2000 ms), and every condition
+    is re-checked before each try. A state that isn't the tap's own gets one re-check after 250 ms, then the clean-up
+    stops (skeptic T12). The in-flight guard is held through it (T14). `controller.clearCue` on the Mac is unchanged
+    (it still drops a waiting GO, which is why the iPad checks). What is left: a timed-out or lost `go` can leave the
+    tap's cue on the Mac (GO plays it, the next tap drops it), and a feed up to one frame old can miss a GO pressed in
+    that frame (by anyone, this iPad's own GO or Next included, T13). One switch tap per device is in flight at a time
+    (a second one is dropped with `busy` `{fn: 'tapSong', why: 'in-flight'}`). New exports `TAP_CLEAN_ERRORS`,
+    `TAP_CLEAR_RETRY_MS`; new optional `o.timers` (tests); internal `actAck` (`act` now wraps it).
   - It is **not** the same switch as the Mac's own tap (skeptic T3). After T1 they agree on GO / Next / Prev during
     a cold wait. They still differ: remote-host holds the device's serial slot while that `go` waits (≤ 30 s), so the
     iPad can't retarget or cancel until it settles; a tap on the playing song once the switch has started loading
@@ -15609,7 +15610,7 @@ event, schema or remote-ops change.
   v6 Settings are taken down. `nodes.songTapRow` was added to the `v6Api`.
 - Tests:
   - node: `test/phase1/shell/tap-go.test.mjs` (9), `test/unit/remote/full-controller.test.mjs` (+1),
-    `test/unit/remote/tapgo-remote.test.mjs` (13, against the real controller, remote-host and
+    `test/unit/remote/tapgo-remote.test.mjs` (16, against the real controller, remote-host and
     remote-controller on one clock).
   - Playwright: settings `run.mjs` (+1 per app / fixture mode), settings `v6.mjs` (+1), ui-core (+1),
     ui-v6 `sidebar.tests.mjs` (+1) and remote-full (+1).

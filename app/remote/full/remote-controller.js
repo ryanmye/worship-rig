@@ -130,8 +130,10 @@ export function createRemoteController(o) {
    * before it ran (TAP_CLEAN_ERRORS). clearCue on the Mac also drops a GO waiting for its samples, so it is sent only
    * while the mirrored state (the ctl feed) shows the tap's own cue (id and index) and no GO waiting, from a trusted
    * device. The feed runs up to a frame behind (it may still show no cue, or an earlier tap's), so a check that fails
-   * waits and looks again, up to TAP_CLEAR_RETRY_MS; a device no longer trusted stops at once. Quiet: no 'busy' hint
-   * and no refusal toast for its own tries.
+   * waits once (TAP_CLEAR_RETRY_MS[0], two frames) and looks again, then stops (T12); a clearCue refused
+   * 'rate-limited' is retried on the whole TAP_CLEAR_RETRY_MS schedule, re-checked each time. A device no longer
+   * trusted stops at once. The caller holds the 'tap' guard throughout (T14). Quiet: no 'busy' hint and no refusal
+   * toast for its own tries.
    * @returns {Promise<boolean>} true when the clearCue ran
    */
   async function clearTapCue(id, index) {
@@ -145,7 +147,9 @@ export function createRemoteController(o) {
         if (ack.ok) return true;
         if (ack.error !== 'rate-limited') return false;
       }
-      if (i >= TAP_CLEAR_RETRY_MS.length) return false;
+      // T12: a state that isn't the tap's own gets one re-check (two feed frames), not the whole schedule: the 'tap'
+      // guard is held meanwhile, and every switch tap from this device is dropped as busy
+      if ((!own && i >= 1) || i >= TAP_CLEAR_RETRY_MS.length) return false;
       await wait(TAP_CLEAR_RETRY_MS[i]);
     }
   }

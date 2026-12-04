@@ -329,3 +329,127 @@ It's noted only for completeness.
   - I did not re-run ui-v6 or settings. 11811595 doesn't touch their views; its only app changes are the
     controller's `dir`, the store validators and the remote controller.
 - **Scratch:** T8 and T9 as quoted, against the real controller, remote-host and remote-controller.
+
+---
+
+## Round 3 (fixes in 95da91e8)
+
+I read `git diff 11811595 95da91e8` (`remote-controller.js`, `tapgo-remote.test.mjs`, the lane doc and
+CONTRACT_CHANGES). No Mac-side, protocol or native change is in it. I ran my own mutations against the new tests,
+and one scratch test copied from the new harness (since deleted). Every edit was restored.
+
+### Verdict: MERGE
+
+The code matches the coordinator's round-2 rule. T8 and T9 are closed, and every condition is pinned by a test
+that fails without it. Both documented risks are acceptable: each needs two rare events at once, and the bad
+outcome is a cue the player can see. The one new issue, T12, is a minor UX cost: taps are dropped for about 3.75 s
+after a refused tap. It is a one-line change and can ride along or follow. T13 and T14 are doc and test nits.
+
+### The rule, checked against the code (`app/remote/full/remote-controller.js`)
+
+- **The go was refused before it ran.** `:330` cleans up only for `TAP_CLEAN_ERRORS` (`:37`: `rate-limited`,
+  `locked`, `not-trusted`). `actAck` now returns the ack, so `timeout`, `offline`, `failed`, a `false` answer and
+  success never clean up.
+  - I checked that each of those errors is produced before the act runs:
+    - remote-host refuses `rate-limited` only at its budget / serial gates, before running;
+    - the native `remote_server.cpp` refuses `rate-limited` at its op / heavy buckets and `admit`, before it forwards
+      (`:2697-2717`), and `not-trusted` at the tier gate;
+    - the page refuses `not-trusted` itself, before sending.
+  - `locked` is never produced for a trusted act today (only for a control device's `cmd`), so listing it is
+    harmless.
+- **The mirrored cue is the tap's own.** `:142`: `!!c && c.id === id && (no index || c.index === index)`. A null
+  cue is not "own".
+- **The mirrored `status.go` is null.** `:142`: `&& !status.go`.
+- **The page is still trusted.** `:139`, first in every loop pass.
+- **Re-checked before every try.** All of the above is read inside the loop (`:137-150`). The waits come from
+  `TAP_CLEAR_RETRY_MS`, and a non-`rate-limited` refusal of the `clearCue` stops it.
+
+### Do the new tests model the feed delay and the clock?
+
+Yes, well enough to trust:
+- `tapgo-remote.test.mjs` wires the real controller (a cached engine whose warm-ups can be held open), the real
+  `createRemoteHost` and the real `createRemoteController`.
+- The Mac and the page share one fake clock. remote-host's ctl timer (`CTL_MIN_MS` 100 ms) runs only when the clock
+  moves. `env.step` hands the page the frames published so far, so the page sees the cue and GO late, while acks
+  arrive at once. That's the right direction of skew: in the app, ctl frames are throttled separately from acks.
+- The refusals are real, not faked:
+  - `refuseGo` flips remote-host's `tierOf` so its `tierError` refuses the `go` 'not-trusted' before it runs;
+  - the rapid-tap test uses the real budget;
+  - `holdGo` keeps a `go` on the wire past the page's timeout.
+- **One gap:** the stale-frame race itself (a GO pressed inside the frame the clean-up reads) is not tested. It is
+  the documented risk, so that's acceptable.
+
+### Mutations (each restored; the three TAPGO files are 30/30 on the clean tree)
+
+- R1, clean up after any failure: the held-`go` T8 test fails.
+- R2, `timeout` added to `TAP_CLEAN_ERRORS`: the held-`go` T8 test fails.
+- R2b, `offline` added to `TAP_CLEAN_ERRORS`: **nothing fails** (T14).
+- R3, a null cue counted as own: the "no cue (Prev replaced it)" test fails.
+- R4, no `status.go` check: the "GO waits on the Mac" test fails.
+- R5, the index not compared: the "same song at its other place" test fails.
+- R6, the id not compared: the "no index" test fails.
+- R7, clean up after a `false` answer: the T10 test fails.
+- R8, no tier check: the T11 test fails.
+- R9, no retries: the rapid-tap test fails.
+- R10, give up at once when the feed doesn't show the tap's cue: the rapid-tap test fails, so the re-check is
+  needed.
+- R11, no in-flight guard: the in-flight test fails.
+- R12, the guard released before the clean-up: **nothing fails** (T14).
+
+### T12 (minor): after a refused go the clean-up can't apply, new taps are dropped as "busy" for about 3.75 s
+
+- **Where:** `remote-controller.js:148` (the loop always runs every `TAP_CLEAR_RETRY_MS` wait when the state isn't
+  "own"), inside the `'tap'` guard (`:319-330`).
+- **Why:** when the feed shows someone else's cue, a GO waiting, or no cue, the loop waits out every retry:
+  250 + 500 + 1000 + 2000 ms. All that time the guard is held, so every switch tap from that iPad is dropped with a
+  `busy` hint.
+- **Repro** (scratch test on the new harness): the iPad taps 6, the Mac takes a PC cue on 9, and the iPad's `go` is
+  refused. Taps on 11 every 500 ms then went `+900 busy, +1400 busy … +3900 busy, +4400 sent`.
+- **Cost:** a player who taps again a second later (once the budget has refilled) gets nothing, repeatedly.
+- **Suggested fix:** keep re-checking a non-"own" state only until the feed is fresh, then stop. For example,
+  `if ((!own && i >= 1) || i >= TAP_CLEAR_RETRY_MS.length) return false;` (one 250 ms wait, over two ctl frames),
+  and keep the full schedule only for a `rate-limited` `clearCue`. I tried exactly that line temporarily: all 13
+  `tapgo-remote` tests still pass, and in the repro the next tap went through at +900 ms. Restored.
+- **Keep the guard held through the clean-up** (don't apply R12): while it is held, the iPad can't re-tap the same
+  cold song and have a late `clearCue`, read off a stale frame, cancel its own new GO.
+
+### T13 (nit): the stale-frame risk is a little wider than the doc says
+
+- `TAPGO-LANE.md:102` says the window is a GO pressed "by another device or the Mac player". The same window also
+  covers **this iPad's own** GO button (`act go`) or Next (`cmd nextSong`, which GOes the cue). These are not behind
+  the `'tap'` guard, and Next is the natural press after a "busy" hint.
+- It's the same size of window (one ctl frame plus transit, at each try) and the same outcome (a cold GO cancelled).
+- Say so in the doc. A code fix isn't worth it without the Mac-side "clear only this cue" op.
+
+### T14 (nit): two choices the tests don't pin
+
+- **R2b (`offline` in the list) passes.** That is low-risk today: an offline page can't send the `clearCue`, and
+  the loop stops on the first non-`rate-limited` refusal. Still, `offline` after a socket close can mean "sent and
+  maybe ran", so a test with a `go` answered `offline`, then a reconnect, would keep it out of the list on purpose.
+- **R12 (the guard released before the clean-up) passes.** If T12 is fixed by shortening the wait, add a test that
+  a re-tap during the clean-up is dropped. Otherwise someone may "fix" T12 by releasing the guard.
+
+### The two documented risks: acceptable
+
+- **A cue left behind after a timeout, `offline`, a failure or a `false` answer.**
+  - I looked for a worse case: a `go` lost on the wire (it timed out, never reached the Mac), or a `go` replaced by
+    an Edit select (`false`; selectSong keeps the cue).
+  - Either way the stray cue persists until the next tap, Next or GO. It is visible on the Mac (GO reads
+    "Go · <song>" with ✕) and on the iPad chip.
+  - It never plays on its own, and the next switch-mode tap drops it. That is the safe side, as the doc says.
+- **A GO pressed within one stale feed frame.**
+  - It needs a `go` refused by the budget or tier (rare), and then a GO, Next or footswitch on that exact cold cue
+    within about 100 ms plus transit of a clean-up try. Each try only happens while the feed shows "own cue, no
+    GO". See T13 for the iPad's own presses.
+  - A ready song is never hurt: its switch starts at once, so `dropPendingGo` is a no-op.
+  - I found no case where the clean-up can touch a cue or GO on another song or entry: id, index and `status.go`
+    are all checked on every try.
+
+### Round 3 checks
+
+- **Unit tests:** `tapgo-remote.test.mjs` + `full-controller.test.mjs` + `tap-go.test.mjs`: 30/30.
+  `test/unit/remote/*.test.mjs`: 219 pass, 0 fail, 5 skipped.
+- **Mutations:** R1–R12 as above.
+- **Browser** (ports checked free first): remote-full 51/51. Not re-run: ui-core, ui-v6 and settings. 95da91e8
+  changes only `remote-controller.js`, tests and docs, and ui-core passed on 11811595.
+- **Line length:** no line over 120 characters in the changed code, tests, lane doc or this file.

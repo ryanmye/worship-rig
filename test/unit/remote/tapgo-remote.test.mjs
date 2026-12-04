@@ -110,7 +110,7 @@ async function setup() {
   await ctl.start();
   await tick();
   const env = { ck, store, engine, ctl, ids: store.navIds(), sent: [], busy: [], hostTier: 'trusted',
-    pageTier: 'trusted', refuseGo: false, holdGo: false, held: null, hook: null, pending: new Map() };
+    pageTier: 'trusted', refuseGo: false, holdGo: false, offlineGo: false, held: null, hook: null, pending: new Map() };
   const feed = [];
   env.host = createRemoteHost({ store, controller: ctl, now: ck.now, monoNow: ck.now, timers: ck.timers,
     publish: (j) => feed.push(JSON.parse(j)), reply: () => {}, tierOf: () => env.hostTier, macVersion: '2.0.0-test',
@@ -135,6 +135,8 @@ async function setup() {
           resolve(ack);
         });
       };
+      // offlineGo: the socket closed with the go on it (lost here); the page has reconnected by the time it reads it
+      if (msg.fn === 'go' && env.offlineGo) return resolve({ t: 'ack', id, ok: false, error: 'offline' });
       // holdGo: the go stays on the wire until the test delivers it (env.held())
       if (msg.fn === 'go' && env.holdGo) env.held = deliver;
       else deliver();
@@ -395,6 +397,81 @@ test('TAPGO T11: the device stops being trusted before the clean-up: no clearCue
   });
   assert.equal(env.fns().includes('clearCue'), false, 'an untrusted device sends nothing');
   assert.deepEqual(ctl.status.cue, { id: ids[6], index: 6 }, 'the cue stays (the Mac player can clear it)');
+  ctl.dispose();
+});
+
+test('TAPGO T12: after a refused tap the clean-up can\'t apply to (a PC cue on another song), a tap 900 ms later is '
+  + 'sent, not dropped as busy', async () => {
+  const env = await setup();
+  const { ctl, ids } = env;
+  await env.at(2);
+  env.hook = async (msg) => {
+    if (msg.fn !== 'cueSong') return;
+    env.hook = null;
+    await env.step(200);
+    ctl.cueSong(ids[9], { index: 9 }); // a Program Change on 'cue' on the Mac
+    await env.step(200);
+    env.refuseGo = true;
+  };
+  const first = env.rc.tapSong(ids[6], { index: 6 });
+  for (let t = 0; t < 400 && !env.fns().includes('go'); t += 50) await env.step(50);
+  assert.ok(env.fns().includes('go'), 'the first tap\'s go was sent (and refused)');
+  env.refuseGo = false;
+  for (let t = 0; t < 900; t += 50) await env.step(50);
+  const second = env.rc.tapSong(ids[11], { index: 11 });
+  await tick();
+  assert.deepEqual(env.busy, [], 'the second tap is not dropped');
+  assert.ok(env.sent.some((m) => m.fn === 'cueSong' && m.args[0] === ids[11]), 'the second tap is sent');
+  await env.until(first);
+  await env.until(second);
+  assert.equal(env.fns().includes('clearCue'), false, 'the PC cue was never the tap\'s own');
+  assert.equal(env.store.currentIndex(), 11, 'the second tap plays');
+  ctl.dispose();
+});
+
+test('TAPGO T14: a go answered \'offline\' (it may have been sent, and it may run) is not cleaned up: the cue stays',
+  async () => {
+    const env = await setup();
+    const { ctl, ids } = env;
+    await env.at(2);
+    env.hook = async (msg) => {
+      if (msg.fn !== 'cueSong') return;
+      env.hook = null;
+      await env.step(200); // the feed shows the tap's own cue and no GO
+      env.offlineGo = true;
+    };
+    assert.equal(await env.until(env.rc.tapSong(ids[6], { index: 6 })), null);
+    env.offlineGo = false;
+    await env.step(4000);
+    assert.equal(env.fns().includes('clearCue'), false, '\'offline\' is not in TAP_CLEAN_ERRORS');
+    assert.deepEqual(ctl.status.cue, { id: ids[6], index: 6 }, 'the cue stays (GO plays it; the next tap drops it)');
+    ctl.dispose();
+  });
+
+test('TAPGO T14: the in-flight guard is held through the clean-up: a re-tap meanwhile is dropped, so a late clearCue '
+  + 'read off a stale frame can never cancel its GO', async () => {
+  const env = await setup();
+  const { ctl, engine, ids } = env;
+  await env.at(2);
+  engine.forget('ep-rhodes'); // song 5 is cold: a GO on it would wait, and a clearCue would cancel it
+  env.hook = async (msg) => {
+    if (msg.fn !== 'cueSong') return;
+    env.hook = null;
+    env.refuseGo = true; // refused before the feed shows the cue: the clean-up waits and looks again
+  };
+  const first = env.rc.tapSong(ids[5], { index: 5 });
+  await tick();
+  await tick();
+  assert.ok(env.fns().includes('go'), 'the go was sent (and refused)');
+  env.refuseGo = false;
+  await env.step(100); // a frame: the tap's own cue, no GO (the clean-up is still waiting)
+  const again = await env.rc.tapSong(ids[5], { index: 5 });
+  assert.equal(again, false);
+  assert.deepEqual(env.busy, [{ fn: 'tapSong', why: 'in-flight' }], 'the re-tap is dropped while the clean-up runs');
+  assert.equal(env.fns().filter((f) => f === 'go').length, 1, 'no second GO that a stale clearCue could cancel');
+  await env.until(first);
+  assert.equal(ctl.status.go, null);
+  engine.land('ep-rhodes');
   ctl.dispose();
 });
 
