@@ -20,6 +20,8 @@
 //     "Preparing n of m"), MIDI not allowed / no device, sound stopped / restarting / asleep / paused (the start
 //     overlay), Perform lock (every v6 control frozen or live as the LOCK table says, one look), a muted second
 //     window, a full storage refusing a save (D10), an empty library;
+//   LAMPS: the three top-bar lamps drawn whole, halo included, at 2560 × 1440 and 1440 × 900 in every theme (Chromium,
+//     and Playwright's WebKit when installed);
 //   flag off: today's Start here wording and nothing of U8a linked; zero console.error and no HTTP ≥ 400.
 //   node test/phase2/ui-v6-ipad/run.mjs   (screenshots → ./screenshots or U8A_SHOTS=<dir>; U8A_ONLY=<regex>)
 import { createRequire } from 'node:module';
@@ -27,8 +29,9 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
+import { THEMES } from '../../../app/js/shared/themes.js';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -39,6 +42,7 @@ const { createServer } = require(path.join(ROOT, 'server.js'));
 fs.mkdirSync(SHOTS, { recursive: true });
 
 const results = [];
+const skipped = []; // cases a missing browser could not run (printed as SKIP, counted in the summary)
 const ONLY = process.env.U8A_ONLY ? new RegExp(process.env.U8A_ONLY) : null;
 const T = async (name, fn) => {
   if (ONLY && !ONLY.test(name) && !/^zero console/.test(name)) return;
@@ -302,6 +306,107 @@ async function clean(page) {
     }
   }
 }
+// ---------------------------------------------------------------- LAMPS: the status lamps are drawn whole
+/**
+ * In-page (LAMPS; issue #1, WALKTHROUGH 7421779837 item 1: "the round lamps are cut off", on a large monitor). The
+ * top bar reads as Ryan's did ("MIDI Keystation 49es Port 1 · Sound OK · 5 ms · Ready to play"); then each lamp, in
+ * each lit state, is its painted box (the disc grown by its outer box-shadow: the theme's halo or ring) checked
+ * against every ancestor that clips it (overflow other than visible, or a clip-path inset()). Outside = drawn cut.
+ * @returns {string[]} one line per cut lamp (empty: all whole)
+ */
+function lampCuts() {
+  const c = window.__rig.controller;
+  c.dispatchEvent(new CustomEvent('status', { detail: { ...c.status, latencyMs: 5, ready: true, midi: {
+    available: true, connected: true, name: 'Keystation 49es Port 1', inputs: [{ id: 'k' }], reason: null } } }));
+  const px = (v) => (/^-?[\d.]+(px)?$/.test(v) ? parseFloat(v) : NaN);
+  const halo = (v) => { // per side, the furthest an outer shadow paints: blur + spread − / + its offset
+    const e = { l: 0, t: 0, r: 0, b: 0 };
+    for (const one of v === 'none' ? [] : v.split(/,(?![^(]*\))/)) {
+      if (/\binset\b/.test(one)) continue;
+      const [x = 0, y = 0, blur = 0, spread = 0] = (one.replace(/[a-z-]+\([^)]*\)/gi, '')
+        .match(/-?[\d.]+px/g) || []).map(parseFloat);
+      e.l = Math.max(e.l, blur + spread - x);
+      e.r = Math.max(e.r, blur + spread + x);
+      e.t = Math.max(e.t, blur + spread - y);
+      e.b = Math.max(e.b, blur + spread + y);
+    }
+    return e;
+  };
+  const clipOf = (a) => { // the rectangle an ancestor paints its content into, or null
+    const s = getComputedStyle(a);
+    const r = a.getBoundingClientRect();
+    let k = null;
+    if (s.overflowX !== 'visible' || s.overflowY !== 'visible') {
+      k = { l: -Infinity, r: Infinity, t: -Infinity, b: Infinity };
+      if (s.overflowX !== 'visible') Object.assign(k, { l: r.left, r: r.right });
+      if (s.overflowY !== 'visible') Object.assign(k, { t: r.top, b: r.bottom });
+    }
+    if (s.clipPath !== 'none') {
+      const m = /^inset\(([^)]*)\)/.exec(s.clipPath);
+      const [t, rr = t, b = t, l = rr] = m ? m[1].split(' round ')[0].trim().split(/\s+/).map(px) : [NaN];
+      if (![t, rr, b, l].every(Number.isFinite)) return { unknown: s.clipPath };
+      const ck = { l: r.left + l, r: r.right - rr, t: r.top + t, b: r.bottom - b };
+      k = k ? { l: Math.max(k.l, ck.l), r: Math.min(k.r, ck.r), t: Math.max(k.t, ck.t), b: Math.min(k.b, ck.b) } : ck;
+    }
+    return k;
+  };
+  const f = (n) => (Number.isFinite(n) ? Math.round(n * 10) / 10 : n);
+  const cuts = [];
+  for (const id of ['midi-led', 'audio-led', 'ready-led']) {
+    const el = document.getElementById(id);
+    const was = el.className;
+    for (const state of ['ok', 'warn', 'bad', 'ok flash']) {
+      el.className = `led ${state}`;
+      const r = el.getBoundingClientRect();
+      const h = halo(getComputedStyle(el).boxShadow);
+      const ink = { l: r.left - h.l, r: r.right + h.r, t: r.top - h.t, b: r.bottom + h.b };
+      if (Math.abs(r.width - r.height) > 0.01 || r.width < 11.9) cuts.push(`${id} ${state}: ${r.width}×${r.height}`);
+      for (let a = el.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+        const k = clipOf(a);
+        if (!k) continue;
+        const who = `${a.tagName.toLowerCase()}${a.id ? `#${a.id}` : ''}.${[...a.classList].join('.')}`;
+        if (k.unknown) cuts.push(`${id} ${state}: ${who} clip-path ${k.unknown} (not an inset of px)`);
+        else if (ink.l < k.l - 0.01 || ink.r > k.r + 0.01 || ink.t < k.t - 0.01 || ink.b > k.b + 0.01) {
+          cuts.push(`${id} ${state}: painted ${f(ink.l)}–${f(ink.r)} × ${f(ink.t)}–${f(ink.b)}, cut by ${who} `
+            + `${f(k.l)}–${f(k.r)} × ${f(k.t)}–${f(k.b)}`);
+        }
+      }
+    }
+    el.className = was;
+  }
+  return cuts;
+}
+/**
+ * LAMPS: lampCuts in `b` at 2560 × 1440 and 1440 × 900 (Mac windows, no touch), v6 (?ui6=1) and today's layout, every
+ * pickable and coming theme (their halos differ: Ember 6 px, Classic 8 px, Daylight a 3 px ring, Studio 14 px).
+ * @returns {Promise<string[]>} the cut lamps, each with where
+ */
+async function lampsWhole(b, label) {
+  const cuts = [];
+  for (const q of ['?ui6=1', '']) {
+    const context = await b.newContext({ viewport: { width: 2560, height: 1440 } });
+    contexts.add(context);
+    await pinTheme(context, 'sanctuary');
+    const p = await context.newPage();
+    if (b === browser) watch(p, 'LAMPS: '); // Chromium pages count in the suite's zero console.error check
+    await boot(p, { q, ready: false });
+    for (const vp of [{ width: 2560, height: 1440 }, { width: 1440, height: 900 }]) {
+      await p.setViewportSize(vp);
+      for (const t of THEMES) {
+        await p.evaluate((id) => window.__rig.theme.apply(id), t.id);
+        for (const line of await p.evaluate(lampCuts)) {
+          cuts.push(`${label} ${q ? 'v6' : 'today'} ${vp.width}×${vp.height} ${t.id}: ${line}`);
+        }
+      }
+    }
+    await close(context);
+  }
+  const n = (k) => cuts.filter((x) => x.startsWith(`${label} ${k} `)).length;
+  console.log(`  # LAMPS ${label}: ${n('v6')} cut in v6, ${n('today')} in today's layout (${THEMES.length} themes × 2 `
+    + 'sizes × 3 lamps × 4 states each)');
+  return cuts;
+}
+
 const fit = (page) => page.evaluate(() => {
   const strips = document.querySelector('.v6-strips');
   const s = [...document.querySelectorAll('.v6-strip:not([hidden])')];
@@ -882,6 +987,32 @@ try {
     }
   });
 
+  // LAMPS (issue #1 WALKTHROUGH item 1, Ryan's MacBook Pro on a large monitor): the round status lamps were cut off
+  // at every width. The v6 top bar's #midi-status / #ready-status clipped with overflow: hidden at their own edges
+  // (styles-v6-ipad.css), and each lamp sits at its item's left edge in an 18 / 16 px tall item: its halo or ring went
+  // flat on the left, top and bottom. Today's layout is checked too (it never clipped above 1250 px).
+  await T('LAMPS: the three status lamps are drawn whole, halo included (2560 × 1440, 1440 × 900; every theme)',
+    async () => {
+      const cuts = await lampsWhole(browser, 'chromium');
+      assert.deepEqual(cuts, [], `cut lamps:\n        ${cuts.slice(0, 16).join('\n        ')}`);
+    });
+  // the Mac app is WKWebView: the same check in Playwright's WebKit when it is installed (`npx playwright install
+  // webkit`; CI's remote-webkit job has it), else a SKIP line, counted in the summary (never a silent pass)
+  await T('LAMPS in WebKit: the same lamps, the same sizes and themes', async () => {
+    if (!fs.existsSync(webkit.executablePath())) {
+      skipped.push('LAMPS in WebKit');
+      console.log('  - SKIP [webkit] LAMPS: Playwright WebKit is not installed (npx playwright install webkit)');
+      return;
+    }
+    const wb = await webkit.launch({ headless: true });
+    try {
+      const cuts = await lampsWhole(wb, 'webkit');
+      assert.deepEqual(cuts, [], `cut lamps:\n        ${cuts.slice(0, 16).join('\n        ')}`);
+    } finally {
+      await wb.close();
+    }
+  });
+
   await T('sound stopped: the banner over the v6 stage (Restart sound), "Stopped"; restarting says so', async () => {
     const { context, page: p } = await open({ viewport: MAC, ipad: false });
     await boot(p);
@@ -1110,5 +1241,6 @@ try {
 }
 
 const bad = results.filter((r) => !r.ok);
-console.log(`\nui-v6-ipad: ${results.length - bad.length}/${results.length} passed`);
+const skipNote = skipped.length ? ` (${skipped.length} skipped: ${skipped.join(', ')})` : '';
+console.log(`\nui-v6-ipad: ${results.length - bad.length}/${results.length} passed${skipNote}`);
 process.exit(bad.length ? 1 : 0);

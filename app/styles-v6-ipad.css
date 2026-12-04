@@ -12,8 +12,13 @@
 /* ---- top bar, every width (UI6-U5a O7, UI6-U4 O2, UI6-U7c O1): the MIDI lamp may give way (it is the only flexible
    one, styles.css), but its words ran on over the Sound lamp ("Not allowed yet" under "Sound OK" at 820 and 1024 px;
    under "Stopped" at 1280 px with a 42 ms delay showing). They ellipsize inside their own lamp now; the whole sentence
-   stays the lamp's title and the toast. */
-body:has(.v6-perform) #midi-status { min-width: 0; overflow: hidden; }
+   stays the lamp's title and the toast.
+   LAMPS (issue #1, Ryan's Mac on a large monitor): they clip with an inset that is open 16 px above, below and to the
+   left, not overflow: hidden. Each lamp sits at its item's left edge in an 18 / 16 px tall item, so the item's own
+   edges cut its halo (Studio 14 px, the MIDI flash 12 px) or Daylight's 3 px ring flat; only the right edge, where
+   the words run on, still clips. */
+body:has(.v6-perform) :is(#midi-status, #ready-status) { clip-path: inset(-16px 0 -16px -16px); }
+body:has(.v6-perform) #midi-status { min-width: 0; }
 /* Settings (⚙) shrank to 40 px below 1250 px (it is a flex item there): 44 px, as every v6 target */
 body:has(.v6-perform) #btn-settings { flex: none; min-width: 44px; }
 body:has(.v6-perform) #midi-status > .midi-name { flex-shrink: 1; min-width: 0; overflow: hidden;
@@ -24,7 +29,7 @@ body:has(.v6-perform) #midi-status > .midi-name { flex-shrink: 1; min-width: 0; 
    state keeps its room (today's max-width, 104 px at ≤ 1250 px, still ellipsizes a longer one). */
 body:has(.v6-perform) #midi-status:has(> .midi-name.off) { flex-shrink: 0; }
 body:has(.v6-perform) #midi-status > .midi-name.off { flex-shrink: 0; }
-body:has(.v6-perform) #ready-status { flex-shrink: 1; min-width: 0; overflow: hidden; }
+body:has(.v6-perform) #ready-status { flex-shrink: 1; min-width: 0; }
 body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0; overflow: hidden;
   text-overflow: ellipsis; }
 

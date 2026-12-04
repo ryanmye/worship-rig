@@ -15704,3 +15704,24 @@ remote-ops change; `app/js/engine` untouched; the plugin page's rule list and CS
   counter) that isn't pending is dropped quietly (`lateResult`): a late answer, or a repeat of an answered one (PL1
   review S3 counted a repeat `invalid`). An id Rig never made is still `invalid`.
 - **Learn table (R2-4):** without `rig.plugins`, a `plugin:` row offers Remove only (no Learn).
+
+## LAMPS
+
+Files: app/styles-v6-ipad.css; test/phase2/ui-v6-ipad/run.mjs; native/docs/MAC_CHECK.md (Step 4 item 36).
+
+Issue #1, WALKTHROUGH 7421779837 item 1 (Ryan's MacBook Pro, a large monitor): the round top-bar lamps were cut off.
+CSS only; no interface, store or engine change.
+
+- **Cause:** with the new layout on, `styles-v6-ipad.css` gave `#midi-status` and `#ready-status` `overflow: hidden`
+  at every width (UI6-U5a O7 / UI6-U8a F1, so their words ellipsize inside their own item). Each lamp sits at its
+  item's left edge, and the items are only 18 px (MIDI) and 16 px (Ready) tall, so the item's edges cut the lamp's
+  halo or ring flat on the left, top and bottom: every theme (Ember 6 px, Classic and Sanctuary 8 px, Studio 14 px
+  glows; Daylight's 3 px ring; the MIDI flash 12 px). The Sound lamp's item never clipped. Today's layout (flag off)
+  never clipped above 1250 px.
+- **Fix:** those two items clip with `clip-path: inset(-16px 0 -16px -16px)` instead: open 16 px above, below and to
+  the left (the widest halo is 14 px), and still tight on the right, where the words run on.
+- **Numbers:** the new ui-v6-ipad case measures each lamp's painted box (its box plus its outer box-shadow) against
+  every clipping ancestor, for 8 themes × 2 sizes (2560 × 1440, 1440 × 900) × 3 lamps × 4 states, in the v6 and
+  today's layouts. At 3a5afda4: 128 cut in v6 (MIDI and Ready, every theme, size and state; e.g. Classic's MIDI lamp
+  painted 1030–1058 × 13.5–41.5 inside an item of 1038–1249 × 18–37), 0 in today's layout, in Chromium and in
+  Playwright's WebKit 26. With the fix: 0 and 0 in both.

@@ -1182,6 +1182,8 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     remote; the proposed wording is in native/docs/lanes/PL7-LANE.md) and allow it.
   - MIDI Learn can map a plugin's export to a button or pad; with the plugin removed or the switch off, that button
     plays its normal note again.
+- [ ] 36. **Status lamps fully round** (lane LAMPS; WALKTHROUGH item 1). With the new layout on, on the big monitor:
+  the MIDI, Sound and Ready lamps in the top bar are whole circles, their glow (or Daylight's ring) not cut flat.
 
 ### Step 5: iPad install (Ryan; needs his Apple ID)
 
