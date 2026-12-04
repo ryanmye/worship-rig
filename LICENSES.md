@@ -202,6 +202,8 @@ ships `LICENSE` and this file in `app.asar`.
 | QR Code generator (Project Nayuki, C++) | `native/core/third_party/qrcodegen/` | MIT | `native/core/third_party/qrcodegen/LICENSE` |
 | doctest (tests only, not shipped) | `native/core/third_party/doctest/` | MIT | `native/core/third_party/doctest/LICENSE.txt` |
 | acorn (tests only, not shipped: the remote page's ES5 check, an npm dev dependency) | `node_modules/acorn/` | MIT | `node_modules/acorn/LICENSE` |
+| Worship Rig plugin SDK `rig-plugin.js`, an exact copy of worship-rig-plugins 5f49d30 `sdk/js/rig-plugin.js` (Ryan's own code; not shipped in the app: it travels inside the SetFlow plugin's package, api.md §3 "Bundle the SDK") | `plugins/setflow/rig-plugin.js` | MIT | the file's SPDX header; the full text is worship-rig-plugins' `LICENSE` |
+| The SDK's fake host (tests only, not shipped: worship-rig-plugins 5f49d30 `test/lib/fake-host.mjs`, three import paths changed) | `test/unit/plugins/lib/setflow/fake-host.mjs` | MIT | the file's SPDX header, as above |
 | miniaudio (Linux/Mac dev host only, not shipped) | `native/devhost/third_party/miniaudio/` | public domain (Unlicense) or MIT-0 | `native/devhost/third_party/miniaudio/LICENSE` |
 
 **Note on `js_tanh.cpp`:** glibc 2.39's `s_expm1.c` is fdlibm code under the Sun notice with a one-line note

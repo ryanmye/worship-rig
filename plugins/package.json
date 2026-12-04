@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Official Worship Rig plugins (PolyForm Noncommercial 1.0.0, each folder carries its LICENSE). Marks .js as ES modules for node --test; never part of a plugin package."
+}

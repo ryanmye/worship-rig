@@ -1,0 +1,51 @@
+{
+  "api": "1.0",
+  "id": "com.ryanmye.setflow",
+  "name": "SetFlow",
+  "version": "1.0.0",
+  "author": "Ryan Ye",
+  "description": "Follows a SetFlow host on the local network: its song, performance key, sections (as snapshots), vamp, end and the setlist's next song. Optionally sends Next, Previous, Repeat, Vamp, End and Jump from a pedal or MIDI Learn.",
+  "kind": "integration",
+  "minRig": "2.1.0",
+  "entry": "main.js",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "permissions": {
+    "read": ["song", "snapshot", "setlist", "library.index"],
+    "actions": ["selectSong", "cueSong", "scenes.go", "transposeBy", "swell", "fadeOutAll"],
+    "net": [
+      { "proto": "ws", "host": "$setting:host", "port": 5280, "scope": "lan" },
+      { "proto": "http", "host": "$setting:host", "port": 5280, "scope": "lan" }
+    ],
+    "exports": [
+      { "name": "next", "label": "SetFlow: Next" },
+      { "name": "previous", "label": "SetFlow: Previous" },
+      { "name": "repeat", "label": "SetFlow: Repeat" },
+      { "name": "vamp", "label": "SetFlow: Vamp" },
+      { "name": "end", "label": "SetFlow: End" },
+      { "name": "jump.verse", "label": "SetFlow: Jump to Verse" },
+      { "name": "jump.chorus", "label": "SetFlow: Jump to Chorus" },
+      { "name": "jump.bridge", "label": "SetFlow: Jump to Bridge" }
+    ]
+  },
+  "integration": { "keepPlayingOnDisconnect": true },
+  "settings": [
+    { "key": "host", "type": "lan-host", "label": "SetFlow host (its computer's address on this network)",
+      "required": true },
+    { "key": "followSong", "type": "bool", "label": "Follow the song", "default": true },
+    { "key": "songLinks", "type": "map", "label": "Song links (SetFlow title = Worship Rig song name)" },
+    { "key": "followKey", "type": "bool", "label": "Follow the performance key", "default": true },
+    { "key": "sectionMap", "type": "map", "label": "Section → snapshot (verse = 1)",
+      "default": { "verse": 1, "chorus": 2, "bridge": 3 } },
+    { "key": "vamp", "type": "choice", "label": "On a vamp",
+      "choices": [{ "value": "hold", "label": "Hold the snapshot" }, { "value": "swell", "label": "Pad swell" }],
+      "default": "hold" },
+    { "key": "endFade", "type": "number", "label": "Song-end fade (s)", "min": 0.1, "max": 60, "default": 6,
+      "off": true },
+    { "key": "cueNext", "type": "bool", "label": "Cue the setlist's next song", "default": true },
+    { "key": "control", "type": "choice", "label": "Pedal and MIDI Learn control of SetFlow",
+      "choices": [{ "value": "off", "label": "Off" },
+                  { "value": "clicker", "label": "Clicker: Next and Previous (the MD approves it)" },
+                  { "value": "conductor", "label": "Full conductor (takes over from the MD; SetFlow has no login)" }],
+      "default": "off" }
+  ]
+}
