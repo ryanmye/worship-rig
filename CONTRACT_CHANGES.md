@@ -15735,3 +15735,65 @@ CSS only; no interface, store or engine change.
   in Chromium and WebKit (e.g. Classic's MIDI lamp at 1200 × 800 painted 13.5–41.5 high in a row clipping at 18–37).
   With the fix: 0 and 0. Mutations: `overflow: hidden` back or `inset(0)` → 144 / 144 cut; `inset(-16px)` (sides
   open) or no clip → the side check fails.
+
+## PREVIEW
+
+Files: app/js/controller.js, app/js/views/v6/edit/chooser.js, app/js/views/v6/edit/instrument.js,
+app/remote/full/views.js; test/phase1/shell/preview.test.mjs, test/phase2/ui-v6-edit/preview.tests.mjs (run.mjs),
+test/phase2/ui-v6-edit/u5b.tests.mjs (one message); native/docs/lanes/PREVIEW-LANE.md; native/docs/MAC_CHECK.md
+(Step 4 item 37).
+
+Issue #1, WALKTHROUGH 7421779837 item 2 (Ryan's MacBook Pro): in "Change instrument", a click on a tile plays that
+sound at once, so you can try it on the keyboard. Cancel goes back exactly, Use keeps it, a sound that has to load
+says "loading…", and Esc or a click outside is Cancel. The design and its reasons are in PREVIEW-LANE.md.
+
+- **Controller (new, additive):**
+  - `previewInstrument(i, 'type:id' | ref)` → `Promise<{ok, reason?, silent?}>`. It settles `ok` after the commit (the
+    samples are decoded). Reasons: `secondary`, `perform-locked`, `not-ready`, `bad-slot`, `not-played`, `failed`,
+    `superseded`, `ended`, `song`. `silent` means the place is muted or at level 0.
+  - `endPreview({keep})` → boolean (a preview was on).
+  - `previewing()` → `{songId, slot, value, ready} | null`.
+  - A `'preview'` event.
+  - **Live only:** the store is never written. `applyDiff` and `reprepare` send `withPreview(live(song))`, which is
+    place `i` as the store's own instrument write would hold it: `normalizeSlot` with fresh params, or
+    `defaultSlot` for an empty place. That goes through today's re-prepare and gapless commit, so held and pedalled
+    notes behave as in today's instrument change.
+  - A song switch (`applySong`) drops the preview, and so does turning Perform lock on. A slot move takes the
+    preview with its place, and removing the place ends it. A failed load takes back an earlier preview that is still
+    playing. `live()`, `scenes.view()` and scene capture are unchanged.
+- **Chooser (`openChooser`, backward compatible):**
+  - New optional options `preview(value)` and `endPreview(keep)`. Without them, or when `preview` does not return a
+    promise, the chooser is today's.
+  - With them, a tile click previews, and the place's own tile ends the preview. Any close but Use calls
+    `endPreview(false)`. Use calls `onUse`, then `endPreview(true)`.
+  - Tile marks: **loading…** (`aria-busy`, `data-preview`), **playing now**, **was playing**, **could not load**,
+    **muted**. The footer note becomes the preview's `role=status` line, so the footer keeps its height.
+  - New: a pointerdown outside the dialog cancels. Edit's bottom row, the on-screen keys and the toasts are
+    exceptions.
+  - `_debug.preview()`.
+- **instrument.js:** feature-detects `controller.previewInstrument` / `endPreview` and passes them for its place.
+  **Remote:** `CONTROLLER_DETECTED` includes both, so the full remote's chooser stays today's.
+- **Not changed:** `app/js/engine` (frozen), the store, the layout from before v6 (`slot.js` menu: a row already
+  applies at once, with Undo), backups, Revert and Undo.
+- **Numbers:**
+  - Unit: 14 tests in `preview.test.mjs`. At d6ffb33e, 14/14 fail (no `previewInstrument`).
+  - Playwright: 7 PREVIEW tests in ui-v6-edit. At d6ffb33e, 6/7 fail. The seventh, the remote fallback, is today's
+    behaviour and passes there by design.
+  - With the change: 14/14 and 7/7.
+  - Mutations:
+    - Cancel's re-prepare removed from `endPreview`: unit 5 fail (Cancel deep-equal, refused Use, Cancel while
+      loading, lock, empty place), and Playwright Cancel deep-equal, Esc / backdrop / outside and loading fail.
+    - The chooser not ending the preview on close: Playwright 7/7 fail.
+    - The overlay keeping the old params: unit "slot swapped as the store would" and "edits meanwhile" fail.
+    - The song-switch drop removed: unit "song switch" fails.
+  - The Playwright Cancel test compares the store slot and the engine's own `getState().patch.slots[0]` before
+    opening and after Cancel, deep-equal. That slot holds the instrument's own param, release, pedalHold, EQ, touch,
+    range, level and sends.
+  - Suites on lane-preview:
+    - shell unit: 533/533;
+    - test/unit/remote: 222 pass, 0 fail;
+    - ui-v6-edit: 58/58, flag-off purity included;
+    - edit-v2: 17/17 files;
+    - remote-full: 51/51, the spy pass included;
+    - ui-v6: 98/99. The one failure, "U7c song menu … Delete (hold)", also fails at d6ffb33e on this machine, so it
+      is not from this lane.

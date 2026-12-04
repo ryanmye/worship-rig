@@ -35,7 +35,7 @@
 import {
   transposeSemisOf, audioSleepSecOf, COMPUTER_KEYBOARD, sound2Of, programChangeOf, songTapOf, DEVICE_LOCAL_SETTINGS,
   SCHEMA,
-  readDeviceSettings, deviceSettingUnset, DEVICE_SELECTIONS, isTrialId,
+  readDeviceSettings, deviceSettingUnset, DEVICE_SELECTIONS, isTrialId, normalizeSlot,
 } from './store.js';
 import { compileTouch } from './shared/touch-curve.js';
 import {
@@ -44,6 +44,7 @@ import {
 import { transposeSemis, mod12, keyName } from './shared/music.js';
 import {
   PARAMS, isValidPath, isLearnButton, isLearnable, parsePath, describe, SLOT_COUNT, MAX_SLOTS, slotGainIndex,
+  defaultSlot,
 } from './shared/params.js';
 import { isLearnablePath, ccToValue, valueToCc, pluginControl, isPluginControl } from './shared/learn.js';
 import { detectKeyFromName } from './shared/keydetect.js';
@@ -123,6 +124,14 @@ export function applyVelocitySens(v, sens = 'normal') {
 }
 
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+/** PREVIEW: exact deep equality, whatever the key order (two normalizeSlot results built from different inputs). */
+function sameDeep(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a).filter((k) => a[k] !== undefined);
+  const kb = Object.keys(b).filter((k) => b[k] !== undefined);
+  return ka.length === kb.length && ka.every((k) => sameDeep(a[k], b[k]));
+}
 
 /**
  * Memory policy (morning-prep). A setlist whose samples decode to more than this is not pinned whole (the engine's
@@ -678,6 +687,125 @@ export function createController(o) {
     return true;
   }
 
+  // ---- PREVIEW (issue #1 WALKTHROUGH item 2; CONTRACT_CHANGES "PREVIEW"): the instrument chooser plays a sound in
+  // a place before "Use". Live only: the store is never written, so no backup, remote mirror, Revert snapshot /
+  // changed dot, Undo, scene or MIDI Learn record ever holds it. The engine gets the current song with that place's
+  // instrument swapped exactly as the store's own instrument write swaps it (store.js validatePatch: normalizeSlot
+  // with fresh params, or defaultSlot for an empty place), through today's re-prepare → gapless commit, so held keys
+  // and the pedal behave as in today's instrument change (they ring on the retired channel). Cancel re-prepares the
+  // store's song; Use is today's store write (its own re-prepare), after which the overlay matches the store.
+  /** @type {{songId:string, i:number, value:string, ref:{type:string,id:string}, fill:boolean, ready:boolean,
+   *   waiters:Function[]}|null} */
+  let preview = null;
+  let overlayLive = false; // the engine's committed song carries a preview (reprepare sets it, a song switch clears)
+  const refValue = (ref) => `${ref.type}:${ref.id}`;
+  /** The slot the preview puts at `p.i` of `song`, or undefined when it does not apply (another song, gone). */
+  function previewSlotOf(song, p = preview) {
+    if (!p || !song || song.id !== p.songId || !song.patch || !Array.isArray(song.patch.slots)) return undefined;
+    if (p.i >= song.patch.slots.length) return undefined;
+    const cur = song.patch.slots[p.i];
+    if (!cur) return p.fill ? normalizeSlot(defaultSlot(p.i, p.ref), p.i) : undefined;
+    const sameInst = cur.instrument.type === p.ref.type && cur.instrument.id === p.ref.id;
+    return normalizeSlot({ ...cur, instrument: p.ref, params: sameInst ? cur.params : {} }, p.i);
+  }
+  /** `song` (as live() gives it) with the chooser's preview on top: what the engine is sent. */
+  function withPreview(song) {
+    const sl = previewSlotOf(song);
+    if (sl === undefined || sl === null) return song;
+    const slots = song.patch.slots.slice();
+    slots[preview.i] = sl;
+    return { ...song, patch: { ...song.patch, slots } };
+  }
+  /** Settle a preview's waiting previewInstrument() promises (once) and tell the views. */
+  function settlePreview(p, result) {
+    if (result.ok) p.ready = true;
+    const w = p.waiters.splice(0);
+    for (const fn of w) fn(result);
+    emit('preview', previewState());
+  }
+  /**
+   * The preview's load failed (or the engine refused it): no preview from here, and the place's own sound plays. The
+   * failed plan never committed; an earlier preview it replaced may have, so that one is taken back too.
+   */
+  function previewFailed(pv, id) {
+    if (!pv || pv !== preview) return;
+    preview = null;
+    settlePreview(pv, { ok: false, reason: 'failed' });
+    if (overlayLive) reprepare(id, true);
+  }
+  /** Drop the preview's overlay (no engine call) and settle its waiters as `reason`. */
+  function dropPreview(reason) {
+    const p = preview;
+    if (!p) return null;
+    preview = null;
+    settlePreview(p, { ok: false, reason });
+    return p;
+  }
+  /** @returns {{songId:string, slot:number, value:string, ready:boolean}|null} the preview playing or loading */
+  function previewState() {
+    return preview ? { songId: preview.songId, slot: preview.i, value: preview.value, ready: preview.ready } : null;
+  }
+  /**
+   * Play another instrument in place `i` of the current song, live only (never written to the store). Each call
+   * replaces the previous preview; endPreview() goes back to the song's own sound.
+   * @param {number} i  the place (0-based)
+   * @param {string|{type:string,id:string}} value  'type:id' or an instrument ref
+   * @returns {Promise<{ok:boolean, reason?:string, silent?:boolean}>} ok once the sound can play (its samples
+   *   loaded and committed); reason: 'secondary' | 'perform-locked' | 'not-ready' | 'bad-slot' | 'not-played' (a
+   *   place this engine does not play) | 'failed' (the load failed) | 'superseded' | 'ended' | 'song'. silent: the
+   *   place is muted (or at level 0), so the preview cannot be heard.
+   */
+  function previewInstrument(i, value) {
+    const k = typeof value === 'string' ? value.indexOf(':') : -1;
+    const ref = typeof value === 'string' ? (k > 0 ? { type: value.slice(0, k), id: value.slice(k + 1) } : null)
+      : value && typeof value === 'object' && typeof value.type === 'string' && typeof value.id === 'string'
+        ? { type: value.type, id: value.id } : null;
+    // a refusal also ends a preview still on (none can be in practice: the lock and a switch end it first), so the
+    // chooser can say "you hear its own sound" whatever it refused
+    const no = (reason) => {
+      endPreview();
+      return Promise.resolve({ ok: false, reason });
+    };
+    if (secondary) return no('secondary');
+    if (settings().performLock) return no('perform-locked');
+    const id = store.get().settings.currentSongId;
+    const song = id ? store.getSong(id) : null;
+    if (!song || !applied || appliedId !== id || targetId !== id) return no('not-ready');
+    if (!ref || !Number.isInteger(i) || i < 0 || i >= song.patch.slots.length) return no('bad-slot');
+    if (i >= engineSlots()) return no('not-played');
+    const old = preview;
+    preview = { songId: id, i, value: refValue(ref), ref, fill: !song.patch.slots[i], ready: false, waiters: [] };
+    const p = preview;
+    if (old) settlePreview(old, { ok: false, reason: 'superseded' });
+    const sl = previewSlotOf(song, p);
+    const silent = !!sl && (sl.muted === true || !(sl.gain > 0));
+    const done = new Promise((resolve) => p.waiters.push((r) => resolve(r.ok ? { ...r, silent } : r)));
+    emit('preview', previewState());
+    reprepare(id, true); // supersedes a preview still loading (its plan is discarded when it finishes)
+    return done;
+  }
+  /**
+   * End the preview. keep false (Cancel, Esc, a click outside, any close but Use): the engine goes back to the
+   * store's song (a re-prepare, as an instrument change: the old sound's samples are still decoded). keep true (Use):
+   * call it right after the store write; nothing more is sent when the store now holds what the preview played (the
+   * write's own re-prepare follows, as today), and a refused write still goes back to the store's sound.
+   * @param {{keep?:boolean}} [o]
+   * @returns {boolean} a preview was on
+   */
+  function endPreview({ keep = false } = {}) {
+    const p = dropPreview(keep ? 'kept' : 'ended');
+    if (!p) return false;
+    if (secondary || appliedId !== p.songId || targetId !== p.songId) return true; // a switch replaced it already
+    const song = store.getSong(p.songId);
+    if (!song) return true;
+    const sl = previewSlotOf(song, p);
+    // the store already holds what the preview played (Use, or the place's own sound was clicked again): what was
+    // committed, or the preview plan still on its way, is the store's song, and a store write re-prepares as today
+    if (sl !== undefined && sameDeep(sl, song.patch.slots[p.i])) return true;
+    reprepare(p.songId, true);
+    return true;
+  }
+
   function applyDiff(prev, next) {
     if (!prev || !next || prev === next) return;
     // D23: a slot re-order moved the scene's live moves to the new layout; `prev` still plays them where they were
@@ -685,7 +813,8 @@ export function createController(o) {
     liveBefore = null;
     const order = slotOrder && slotOrder.song === prev ? slotOrder.order : null;
     slotOrder = null;
-    const a = before || live(prev); // v11-scenes: diff what the engine plays (the playing scene on top of the song)
+    // v11-scenes: diff what the engine plays (the playing scene on top of the song; PREVIEW: a chooser's preview too)
+    const a = withPreview(before || live(prev));
     // PANIC2 S2: any write of the stopped song's own drone.mode (a full remote's ON tile on the trusted tier, an
     // import, a raw set) ends the stop: from here the song's drone plays as written (b below)
     const lifted = panicDroneId !== null && panicDroneId === next.id && prev.id === next.id
@@ -709,7 +838,7 @@ export function createController(o) {
       liftedNotice();
       return;
     }
-    const b = live(next);
+    const b = withPreview(live(next));
     if (applyParamDiff(a, b) === false) {
       reprepare(next.id, true);
       liftedNotice();
@@ -735,7 +864,8 @@ export function createController(o) {
     repreparing = id;
     setStatus({ loading: true });
     let token;
-    const sent = live(song); // v11-scenes: a new instrument mid-scene keeps the scene's levels
+    const pv = preview; // PREVIEW: the chooser's preview this plan carries (withPreview below), if any
+    const sent = withPreview(live(song)); // v11-scenes: a new instrument mid-scene keeps the scene's levels
     try {
       token = await preparePatch(sent);
     } catch (err) {
@@ -743,6 +873,7 @@ export function createController(o) {
         repreparing = null;
         warn(`could not load the new instrument: ${err && err.message}`);
         setStatus({ loading: false });
+        previewFailed(pv, id);
       }
       return false;
     }
@@ -753,6 +884,7 @@ export function createController(o) {
       if (!retried) return reprepare(id, true, true);
       warn('The audio engine refused the new sound; press the song again to reload it.');
       setStatus({ loading: false });
+      previewFailed(pv, id);
       return false;
     }
     const prev = applied;
@@ -761,17 +893,19 @@ export function createController(o) {
     // v11-review-fixes R-2: the commit set the slots to the levels captured before the load. A scene step or a live
     // move inside the scene made while it loaded went to the old channels (scenes stay allowed meanwhile), and the
     // playing scene is controller state that catchUp can't see: glide the slots to what that scene plays now.
-    const heard = live(song);
+    const playing = withPreview(live(song));
     mixGlides.clear(); // D26.1: the new channels start at `sent`; a glide still on its way would step back from there
-    for (const [path, v] of levelDiff(levelsOf(sent), levelsOf(heard))) {
+    for (const [path, v] of levelDiff(levelsOf(sent), levelsOf(playing))) {
       if (path.startsWith('slots.')) call('setParam', path, v, { glide: SCENE_GLIDE_SEC }); // (the drone isn't reset)
     }
     // D26.1: the sends and the Space / Echo of a scene step made meanwhile, the same way
-    for (const [path, v] of paramDiff(fxSettingsOf(sent), fxSettingsOf(heard))) call('setParam', path, v);
-    glideMix(mixOf(sent), mixOf(heard));
-    applySongLevel(heard, live(prev), false);
+    for (const [path, v] of paramDiff(fxSettingsOf(sent), fxSettingsOf(playing))) call('setParam', path, v);
+    glideMix(mixOf(sent), mixOf(playing));
+    applySongLevel(playing, live(prev), false);
     catchUp(song);
     setStatus({ loading: false });
+    overlayLive = !!pv && previewSlotOf(song, pv) !== undefined; // PREVIEW: what the engine now plays
+    if (pv && pv === preview) settlePreview(pv, { ok: true }); // the previewed sound plays from here
     return true;
   }
 
@@ -812,6 +946,7 @@ export function createController(o) {
     const my = ++seq;
     targetId = id;
     repreparing = null;
+    dropPreview('song'); // PREVIEW: a song switch (or a reload of this one) ends a chooser's preview, never carried
     winSeq++; // round4-controller C3: an older window (e.g. its phase-2 re-plan) must not re-plan while this one loads
     store.selectSongId(id, opts.index);
     setStatus({ loading: true, songId: id });
@@ -853,6 +988,7 @@ export function createController(o) {
     pickups.clear();
     dropLearnWrites();
     sceneState = { id, n: null, baseWheel: null, tweak: null }; // v11-scenes: every song starts on its own levels
+    overlayLive = false; // PREVIEW: the committed song is the store's
     panicDroneId = null; // PANIC2: the song switch applies the new song's drone with force (applySongLevel below)
     mixGlides.clear(); // D26.1: the committed song set every send / return
     slotOrder = null;
@@ -936,6 +1072,13 @@ export function createController(o) {
    * @param {{id:string, order:number[]}} e  order[j] = old index of new slot j (-1 = new)
    */
   function onSlotMap({ id, order }) {
+    // PREVIEW: the previewed place follows its instrument through a move; removed, the preview ends (the store's
+    // notification then re-prepares without it)
+    if (preview && preview.songId === id) {
+      const j = order.indexOf(preview.i);
+      if (j < 0) dropPreview('removed');
+      else preview.i = j;
+    }
     if (!applied || appliedId !== id) return;
     // D26.1: applyDiff pairs each instrument's own sends before / after the re-order (absorbEdits); two re-orders
     // before one store notification compose
@@ -3691,6 +3834,7 @@ export function createController(o) {
         break;
       case 'performLock': // 2.x step 5 (O-AW-ML rule 6): no learning under the lock
         if (s.performLock && midi && midi.learning && typeof midi.cancelLearn === 'function') midi.cancelLearn();
+        if (s.performLock) endPreview(); // PREVIEW: the lock leaves Edit; the place's own sound comes back
         break;
       case 'keyboards':
         rebuildTouch();
@@ -5154,6 +5298,10 @@ export function createController(o) {
       return e && typeof store.packSongPreview === 'function' ? store.packSongPreview(e) : null;
     },
     revertSong,
+    // PREVIEW: the instrument chooser's live-only preview (never written to the store)
+    previewInstrument,
+    endPreview,
+    previewing: previewState,
     scenes,
     learn,
     learnCapture,

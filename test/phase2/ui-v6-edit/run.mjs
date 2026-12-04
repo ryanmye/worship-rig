@@ -30,6 +30,7 @@ import { snapresEditTests } from './snapres.tests.mjs';
 import { layoutFu2Tests } from './layout-fu2.tests.mjs';
 import { kbdEditTests } from './kbd.tests.mjs';
 import { touch2EditTests } from './touch2.tests.mjs';
+import { previewTests } from './preview.tests.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1164,6 +1165,8 @@ try {
     todayShared: () => todayShared,
   });
   await skepticU5bTests({ T, page, ev, until, tid, toEdit, assert, settled });
+  // ---------------------------------------------------------------- PREVIEW (preview.tests.mjs, issue #1 item 2)
+  await previewTests({ T, page, ev, until, tid, song, settled, setSlots, toEdit, writesOf, assert, chooserPick });
   // ---------------------------------------------------------------- UI v6 polish batch 1 (polish1.tests.mjs)
   await polish1EditTests({ T, page, ev, until, tid, toEdit, assert, settled });
   // ---------------------------------------------------------------- U-EDITRANGE (editrange.tests.mjs, D26.2)

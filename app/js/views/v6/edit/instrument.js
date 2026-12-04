@@ -928,6 +928,13 @@ export function mountInstrument(host, ctx, opts, env) {
     chooserFor = slot ? refKey(slot.instrument) : '';
     chgBtn.setAttribute('aria-expanded', 'true');
     chgBtn.classList.add('open');
+    // PREVIEW (issue #1 WALKTHROUGH item 2): a tile click plays that sound in this place at once, live only (the
+    // controller's overlay on what the engine is sent; the store, so backups, the remote, Revert and Undo, never see
+    // it). Use keeps it through today's write (pickInstrument); every other close goes back. Feature-detected: the
+    // full remote's controller has none, and its chooser is today's (select, then Use)
+    const c = ctx.controller;
+    const canPreview = typeof c?.previewInstrument === 'function' && typeof c?.endPreview === 'function';
+    const at = i;
     chooser = openChooser({
       host,
       instruments: () => ctx.instruments(),
@@ -936,6 +943,8 @@ export function mountInstrument(host, ctx, opts, env) {
       currentName: slot ? displayName(slot, metaOf(slot)) : '',
       color: slotColor(i),
       onUse: (value) => pickInstrument(value),
+      preview: canPreview ? (value) => c.previewInstrument(at, value) : null,
+      endPreview: canPreview ? (keep) => c.endPreview({ keep }) : null,
       onRemove: slot ? () => askRemove() : null,
       markDialog: (open) => ctx.markDialog(open, 'v6-chooser'),
       // MENU900 (Ryan: "a favorites bar"): the stars are the library's (settings.favoriteInstruments); a phone shows

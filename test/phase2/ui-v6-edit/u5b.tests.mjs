@@ -379,7 +379,7 @@ export async function u5bTests(x) {
     assert.equal(r.focus, 'sampler:salamander-piano');
     assert.equal(r.use, true, 'Use is off until another sound is chosen');
     assert.match(r.keep, /Keeps its level, Space and Echo, range and Sustain/);
-    assert.equal(r.play, 0, 'no preview (none exists today)');
+    assert.equal(r.play, 0, 'no ▶ button: PREVIEW made the tile click itself the preview (preview.tests.mjs)');
     // search
     await page.fill(tid('v6e-ch-search'), 'pad');
     const found = await ev(() => [...document.querySelectorAll('[data-testid="v6e-chooser"] .v6e-ch-tile')]

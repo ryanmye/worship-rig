@@ -34,7 +34,8 @@ export const ENGINE_DETECTED = Object.freeze(['getEqResponse', 'getSlotPlayRange
   'slotAnalysers', 'reloadManifests', 'analyserL', 'analyserR', 'ctx', 'slotLevel', '_fade', 'setParam']);
 /** Controller members views feature-detect (`typeof controller.x === 'function'`): absent here, by design. */
 export const CONTROLLER_DETECTED = Object.freeze(['resumeAudio', 'eqAudition', 'getEqResponse', 'getSlotPlayRange',
-  'slotAnalysers', 'auditionNote', 'userSamplePacks']); // MENU900: the source tags' pack folders (Mac only)
+  'slotAnalysers', 'auditionNote', 'userSamplePacks', // MENU900: the source tags' pack folders (Mac only)
+  'previewInstrument', 'endPreview']); // PREVIEW: the chooser's live preview plays on the Mac's keyboard (Mac only)
 
 /**
  * Link one stylesheet from the build's root under `attr` (once) and wait for it.

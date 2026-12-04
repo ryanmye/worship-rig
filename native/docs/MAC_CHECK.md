@@ -1185,6 +1185,21 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
 - [ ] 36. **Status lamps fully round** (lane LAMPS; WALKTHROUGH item 1). With the new layout on, on the big monitor:
   the MIDI, Sound and Ready lamps in the top bar are whole circles, their glow (or Daylight's ring) not cut flat.
   Same with a narrow window (about 1100 px wide), in both layouts.
+- [ ] 37. **Hear a sound before you pick it** (lane PREVIEW; WALKTHROUGH item 2; native/docs/lanes/PREVIEW-LANE.md).
+  New layout on, Edit › an instrument › **Change instrument**. About 5 minutes, on the Mac with your keyboard.
+  - Click a tile: the sound changes at once and that tile says **playing now**. Play it, then click two or three more
+    tiles; each one plays.
+  - Hold a chord with the **sustain pedal down**, then click another tile: the held chord rings on with the old sound,
+    and new keys play the new one. Let go of the keys and the pedal: no note keeps sounding. Do the same, then press
+    **Cancel** while the pedal is still down, then let go: again no stuck note.
+  - **Cancel**, **Esc** or a click outside the dialog (the top bar): the old sound is back exactly (its own settings
+    too: Advanced and Tone EQ look and sound as before), and no changed dot appears.
+  - **Use**: the new sound stays, with the usual 8 s Undo, just as before this change.
+  - A big piano from My Samples that you haven't played since launch (a converted **Sunday Keys** piano if you have
+    one): click it. The tile says **loading…** and the footer says you still hear the old sound until it is ready;
+    then it says **playing now**. Note roughly how many seconds it took, and whether anything went silent or
+    glitched at the switch.
+  - Paired iPad (optional): the iPad keeps showing the old sound while the Mac previews (by design).
 
 ### Step 5: iPad install (Ryan; needs his Apple ID)
 

@@ -5,8 +5,11 @@
 // slot.js groupOf / groupOrder, in plain plural words; 'Guitar' and 'Guitar & Plucks' share one row), the sounds of
 // the chosen kind as tiles (the one playing now marked), a search box, the note on what is kept, and Use <name> /
 // Cancel. Nothing is written until Use: the caller (instrument.js) then does today's picker write with its 8 s Undo.
-// There is no preview: today's picker and the engine have no audition of an instrument that is not in a slot, so the
-// mockup's ▶ is left out (U5b report).
+// PREVIEW (issue #1 WALKTHROUGH item 2): with `o.preview`, a click on a tile also plays that sound in the place at
+// once (live only, through the controller: never written), saying "loading…" until it can play; Cancel, Esc, a click
+// outside or any close but Use go back to the place's own sound (`o.endPreview(false)`), Use keeps it
+// (`o.endPreview(true)` after onUse's write). Without `o.preview` it is today's chooser (the full remote, other
+// callers). The mockup's ▶ stays out: the click is the preview.
 import { h, setText } from '../../edit/lib.js';
 import { groupOf, groupOrder } from '../../edit/panels/slot.js';
 import {
@@ -26,6 +29,12 @@ const HIDDEN = new Set(['synth:drone-osc']);
 const refKey = (ref) => (ref ? `${ref.type}:${ref.id}` : '');
 const kindOf = (it) => KIND_LABELS[groupOf(it)] || groupOf(it);
 const ORD = ['1st', '2nd', '3rd'];
+/**
+ * PREVIEW: a pointerdown outside the dialog is Cancel, except on these: the Edit view's bottom row (range bars,
+ * Revert / Fade out / PANIC / Lock stay live under the chooser: skeptic UI6-U5b F1), the on-screen keys (playing the
+ * preview) and the toasts.
+ */
+const OUTSIDE_KEEPS = '.ev2-bottom, [data-note], #toasts';
 const ordinal = (n) => ORD[n - 1] || `${n}th`;
 // the controller's text controls (controller.js isTextControl): their arrows move the caret / the value, never a song
 const TEXT_TYPES = new Set(['text', 'search', 'email', 'number', 'password', 'tel', 'url', 'range', 'date', 'time',
@@ -60,6 +69,11 @@ export function chooserKinds(list) {
  * @param {string} [o.currentName]        its display name
  * @param {string} [o.color]              the place's colour (--c: the chosen kind, tile and Use)
  * @param {(value:string) => void} o.onUse   'type:id' of the chosen sound (only when it differs from the current one)
+ * @param {((value:string) => (Promise<{ok:boolean, reason?:string, silent?:boolean}>|null))|null} [o.preview]
+ *   PREVIEW: play this sound in the place now, live only; settles {ok} once it can play. Absent, or a call that does
+ *   not return a promise: no preview (today's chooser)
+ * @param {((keep:boolean) => void)|null} [o.endPreview]  PREVIEW: the preview is over: false = back to the place's
+ *   own sound (any close but Use, or its own tile clicked again), true = Use (called after onUse)
  * @param {(() => void)|null} [o.onRemove]  "Remove this sound…" (filled places)
  * @param {(reason:string) => void} [o.onClose]  'use' | 'cancel' | 'escape' | 'remove' | 'api'
  * @param {(open:boolean) => void} [o.markDialog]
@@ -77,6 +91,13 @@ export function openChooser(o) {
   let kind = null;
   let open = true;
   const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  // PREVIEW: the sound the chooser plays in the place ('' = the place's own), how it is going ('loading' | 'ready' |
+  // 'silent' (muted place) | 'failed' | ''), why it failed, and whether an o.endPreview is owed
+  let pvValue = '';
+  let pvState = '';
+  let pvReason = '';
+  let pvSeq = 0;
+  let pvOn = false;
 
   const title = h('h3.v6e-ch-title', { id: `${uid}-t`, text: o.current ? 'Change instrument' : 'Choose a sound' });
   const sub = h('span.v6e-ch-sub', {
@@ -90,9 +111,12 @@ export function openChooser(o) {
   const cats = h('div.v6e-ch-cats', { role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': 'Kinds of sound',
     'data-testid': 'v6e-ch-cats' });
   const tiles = h('div.v6e-ch-tiles', { role: 'tabpanel', id: `${uid}-tiles`, 'data-testid': 'v6e-ch-tiles' });
-  const keep = h('small.v6e-ch-keep', { 'data-testid': 'v6e-ch-keep', text: o.current
+  const KEEP_TEXT = o.current
     ? 'Keeps its level, Space and Echo, range and Sustain; its own sound settings start fresh.'
-    : 'It takes this place with the usual settings for it.' });
+    : 'It takes this place with the usual settings for it.';
+  // PREVIEW: the same line says how the preview is going (role=status), so the footer keeps its height
+  const keep = h('small.v6e-ch-keep', { 'data-testid': 'v6e-ch-keep', text: KEEP_TEXT,
+    role: o.preview ? 'status' : undefined });
   const cancel = h('button.btn.ghost.v6e-ch-cancel', {
     type: 'button', text: 'Cancel', 'data-testid': 'v6e-ch-cancel',
   });
@@ -216,10 +240,11 @@ export function openChooser(o) {
     }, h('b', { text: shortOf(it) }),
     h('small', { text: where ? `${TYPE_WORDS[it.ref.type] || it.ref.type} · ${where}`
       : TYPE_WORDS[it.ref.type] || it.ref.type }),
-    src ? h('span.v6e-ch-src', { text: src }) : null,
-    isCur ? h('em.v6e-ch-now', { text: 'playing now' }) : null);
+    src ? h('span.v6e-ch-src', { text: src }) : null);
+    paintTile(b);
     b.addEventListener('click', () => {
       selected = v;
+      startPreview(v);
       render({ keepOrder: true, need: drawn });
       tiles.querySelector(`[data-value="${CSS.escape(v)}"]`)?.focus();
     });
@@ -249,6 +274,124 @@ export function openChooser(o) {
     } else if (on) star = h('span.v6e-ch-star', { 'aria-label': 'Favorite', text: '★' });
     return h('div.v6e-ch-cell', {}, b, star);
   }
+  // ---------------------------------------------------------------- PREVIEW
+  /** What a tile's mark says: the sound you hear now, the one loading, the one you heard before. */
+  function markOf(v) {
+    const heard = !!pvValue && (pvState === 'ready' || pvState === 'silent');
+    if (pvValue && v === pvValue) {
+      return { loading: 'loading…', ready: 'playing now', silent: 'muted', failed: pvReason === 'failed'
+        ? 'could not load' : '' }[pvState] || '';
+    }
+    if (cur && v === cur) return heard ? 'was playing' : 'playing now';
+    return '';
+  }
+  /** A tile's preview mark, class and busy state (a click redraws nothing else). */
+  function paintTile(b) {
+    const v = b.dataset.value;
+    const mk = markOf(v);
+    let em = b.querySelector('.v6e-ch-now');
+    if (!mk) em?.remove();
+    else {
+      if (!em) b.append((em = h('em.v6e-ch-now')));
+      setText(em, mk);
+    }
+    const on = !!pvValue && v === pvValue;
+    b.classList.toggle('pv', on);
+    if (on) b.dataset.preview = pvState;
+    else delete b.dataset.preview;
+    if (on && pvState === 'loading') b.setAttribute('aria-busy', 'true');
+    else b.removeAttribute('aria-busy');
+  }
+  /** The footer line: what the preview is doing, or (none) the note on what is kept. */
+  function statusText() {
+    if (!pvValue) return KEEP_TEXT;
+    const nm = nameOf(pvValue) || pvValue;
+    const own = o.current ? o.currentName || 'its own sound' : '';
+    if (pvState === 'loading') {
+      return own ? `Loading ${nm}… you hear ${own} until it is ready.`
+        : `Loading ${nm}… nothing plays here until it is ready.`;
+    }
+    if (pvState === 'ready') {
+      return `Playing ${nm}: try it. Use keeps it; Cancel ${own ? `goes back to ${own}` : 'leaves this place empty'}.`;
+    }
+    if (pvState === 'silent') return `${nm} is ready, but this instrument is muted, so you won’t hear it.`;
+    const still = own ? ` You still hear ${own}.` : '';
+    if (pvReason === 'failed') return `${nm} could not be loaded.${still}`;
+    if (pvReason === 'not-ready') return `The song is still loading: pick ${nm} again in a moment.${still}`;
+    if (pvReason === 'not-played') {
+      return `This computer does not play the ${ordinal(o.slot + 1)} instrument, so there is nothing to hear.`;
+    }
+    if (pvReason === 'perform-locked') return `Perform lock is on, so ${nm} cannot be tried.${still}`;
+    return `${nm} cannot be tried here.${still}`;
+  }
+  function paintPreview() {
+    for (const t of tiles.querySelectorAll('.v6e-ch-tile')) paintTile(t);
+    dlg.dataset.preview = pvValue ? pvState : '';
+    setText(keep, statusText());
+  }
+  /** The ends of a preview that came from elsewhere (a song switch, the lock, a move): nothing is owed. */
+  const ENDED = new Set(['superseded', 'ended', 'kept', 'song', 'removed']);
+  /** A click on tile `v`: play it in the place now (o.preview), or the place's own sound again. */
+  function startPreview(v) {
+    if (typeof o.preview !== 'function' || !open) return;
+    if (v === cur) {
+      pvSeq += 1;
+      pvValue = '';
+      pvState = '';
+      pvReason = '';
+      if (pvOn) {
+        pvOn = false;
+        o.endPreview?.(false);
+      }
+      paintPreview();
+      return;
+    }
+    if (v === pvValue && pvState !== 'failed') return; // already playing (or loading) it
+    let r = null;
+    try {
+      r = o.preview(v);
+    } catch {
+      r = null;
+    }
+    if (!r || typeof r.then !== 'function') return; // no preview here (the full remote's controller): today's chooser
+    const my = (pvSeq += 1);
+    pvOn = true;
+    pvValue = v;
+    pvState = 'loading';
+    pvReason = '';
+    paintPreview();
+    r.then((res) => {
+      if (my !== pvSeq || !open) return;
+      if (res && res.ok) pvState = res.silent ? 'silent' : 'ready';
+      else {
+        // the controller went back to the place's own sound (a failed load or a refusal), or ended the preview
+        pvOn = false;
+        const why = (res && res.reason) || 'failed';
+        if (ENDED.has(why)) {
+          pvValue = '';
+          pvState = '';
+        } else {
+          pvState = 'failed';
+          pvReason = why;
+        }
+      }
+      paintPreview();
+    }, () => {
+      if (my !== pvSeq || !open) return;
+      pvOn = false;
+      pvState = 'failed';
+      pvReason = 'failed';
+      paintPreview();
+    });
+  }
+  /** Any close but Use: the place's own sound again. */
+  function endPreview() {
+    pvSeq += 1;
+    if (!pvOn) return;
+    pvOn = false;
+    o.endPreview?.(false);
+  }
+
   /** Draw the next CHUNK tiles (the "Show more" tile, or scrolling near it). */
   function drawMore() {
     const old = tiles.querySelector('.v6e-ch-more');
@@ -405,9 +548,11 @@ export function openChooser(o) {
 
   function close(reason = 'api') {
     if (!open) return false;
+    if (reason !== 'use') endPreview(); // PREVIEW: Cancel / Esc / a click outside / Remove / the caller: back
     open = false;
     io?.disconnect();
     document.removeEventListener('keydown', holdSong, true);
+    document.removeEventListener('pointerdown', outside, true);
     back.remove();
     o.markDialog?.(false);
     o.onClose?.(reason);
@@ -419,9 +564,12 @@ export function openChooser(o) {
   function doUse() {
     const v = selected;
     if (!v || v === cur || !nameOf(v)) return;
+    const kept = pvOn;
+    pvOn = false;
     close('use');
     noteRecentInstrument(v);
     o.onUse(v);
+    if (kept) o.endPreview?.(true); // PREVIEW: after the write, so the controller sees the store hold it
   }
 
   search.addEventListener('input', () => {
@@ -450,6 +598,18 @@ export function openChooser(o) {
   back.addEventListener('pointerdown', (e) => {
     if (e.target === back) close('cancel');
   });
+  // PREVIEW (Ryan: "Esc or a click outside acts as Cancel"): outside the backdrop too (the top bar, the sidebar),
+  // except where the chooser has always let you play and stop sound (OUTSIDE_KEEPS)
+  function outside(e) {
+    if (!back.isConnected) {
+      document.removeEventListener('pointerdown', outside, true);
+      return;
+    }
+    const t = e.target;
+    if (!(t instanceof Element) || back.contains(t) || t.closest(OUTSIDE_KEEPS)) return;
+    close('cancel');
+  }
+  document.addEventListener('pointerdown', outside, true);
   // arrows move through the tiles (and the kinds), Enter on a chosen tile uses it; Tab stays inside the dialog
   dlg.addEventListener('keydown', (e) => {
     // MENU900 type-to-search: a letter typed on a tile or a kind goes to the search box
@@ -548,6 +708,7 @@ export function openChooser(o) {
     refresh: () => {
       if (open) rebuild();
     },
-    _debug: { selected: () => selected, kind: () => kind },
+    _debug: { selected: () => selected, kind: () => kind, preview: () => ({ value: pvValue, state: pvState,
+      reason: pvReason, owed: pvOn }) },
   };
 }
