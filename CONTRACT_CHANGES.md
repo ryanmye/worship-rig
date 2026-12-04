@@ -15797,3 +15797,59 @@ says "loading…", and Esc or a click outside is Cancel. The design and its reas
     - remote-full: 51/51, the spy pass included;
     - ui-v6: 98/99. The one failure, "U7c song menu … Delete (hold)", also fails at d6ffb33e on this machine, so it
       is not from this lane.
+
+## PREVIEW: skeptic round 1
+
+Files: app/js/controller.js, app/js/views/v6/edit/chooser.js, app/js/views/v6/edit/instrument.js;
+test/phase1/shell/preview.test.mjs, test/phase2/ui-v6-edit/preview.tests.mjs; native/docs/lanes/PREVIEW-LANE.md,
+native/docs/MAC_CHECK.md (item 37); native/docs/reviews/preview-skeptic.md (the review).
+
+Verdict FIX FIRST on 45066597. The fixes:
+
+- **P1 (major): a committed preview could outlive the preview.**
+  - Cause: when a song switch failed (the prepare threw, or the commit was refused twice), or a Cancel's re-prepare
+    failed, the engine went on playing the unsaved sound while the views showed the stored one.
+  - `applySong`'s two fallbacks now re-prepare the song they fall back to when `overlayLive`.
+  - A take-back re-prepare that fails (no preview wanted, overlay still live) is tried once more. If that fails too,
+    it is owed: the next `applyDiff` re-prepares with force. Both flags clear on a commit without an overlay.
+  - A stale preview's failed plan is handled the same way.
+- **P2 (minor): "could not load" for samples.**
+  - New: `previewInstrument` settles `{ok:true, missing:'all'|'some'}` when the previewed sampler's samples are
+    known to have failed. The controller reads `engine.cache` / `engine.registry.samplers`, as `songReady` does.
+  - The chooser shows **could not load** / **partly loaded**.
+  - Web engine: per file. Native shim: per sampler, and only once its mark has arrived. The lane doc says so, and
+    MAC_CHECK no longer promises more.
+- **P3 (minor): the chooser hears the controller end a preview.**
+  - New: the `openChooser` option `previewing()` and the method `syncPreview()`.
+  - `instrument.js` listens to the controller's `'preview'` event and calls it. The marks reset when Perform lock or
+    a song reload ends a preview while the chooser stays open.
+- **P4 (test gap):** a Playwright case pins the chooser's stale-result guard: click A, then B while both load, then
+  Cancel; the engine is back on the place's own slot.
+- **P5 (nit):** the outside-click Cancel is only registered when the chooser has a preview, so the remote's chooser
+  is unchanged.
+- **P6, P7:** documented as known in PREVIEW-LANE.md.
+
+**Numbers:**
+
+- **Failing first, at 45066597:**
+  - unit: the 5 new tests fail (P1 ×4, P2);
+  - Playwright: P2, P3 and the P5 check fail. P4 passes there: it pins a guard that already existed, and its
+    mutation is below.
+- **With the fixes:** unit 19/19, Playwright PREVIEW 10/10.
+- **Mutations, each restored afterwards:**
+
+  | Mutation | Result |
+  |---|---|
+  | the `applySong` fallback re-prepares removed | unit probe A and refused-switch fail |
+  | the retry removed | probe D and owed fail |
+  | the owed re-prepare in `applyDiff` off | owed fails |
+  | `sampleGaps` always `{}` | unit P2 and Playwright P2 fail |
+  | `syncPreview` a no-op | Playwright P3 fails |
+  | the stale-result guard reduced to `!open` | Playwright P4 fails |
+  | the outside listener ungated | the remote-fallback test fails |
+- **Suites, one at a time** (ports free, no build running, 76% memory free):
+  - preview.test.mjs: 19/19;
+  - shell unit: 538/538;
+  - ui-v6-edit: 61/61;
+  - remote-full: 51/51;
+  - ui-v6: 98/99. The one failure is the same "U7c song menu … Delete (hold)" that fails at d6ffb33e.

@@ -56,6 +56,44 @@ export async function previewTests(x) {
       busy: t.getAttribute('aria-busy') } : null;
   }, v);
   const status = () => page.textContent(tid('v6e-ch-keep'));
+  /** A click on the top bar: outside the backdrop (Edit's body) and the bottom row. */
+  const clickOutside = async () => {
+    const p = await ev(() => {
+      const back = document.querySelector('[data-testid="v6e-chooser-back"]');
+      for (let y = 4; y < 80; y += 6) {
+        for (let px = 300; px < 1000; px += 40) {
+          const el = document.elementFromPoint(px, y);
+          if (el && !back.contains(el) && !el.closest('.ev2-bottom, [data-note], #toasts, button, input, a')) {
+            return { x: px, y, what: el.className || el.tagName };
+          }
+        }
+      }
+      return null;
+    });
+    assert.ok(p, 'a spot outside the chooser');
+    console.log(`      outside click on ${p.what} at ${p.x},${p.y}`);
+    await page.mouse.click(p.x, p.y);
+  };
+  const isOpen = () => ev(() => !!document.querySelector('[data-testid="v6e-chooser"]'));
+  /** Hold back the sample files of `ids` (page.route) until release(). */
+  const holdSamples = async (ids) => {
+    let release = null;
+    const gate = new Promise((r) => {
+      release = r;
+    });
+    const re = new RegExp(`/samples/(${ids.join('|')})/`);
+    const asked = new Set();
+    const fn = async (route) => {
+      asked.add(re.exec(route.request().url())?.[1]);
+      await gate;
+      await route.continue().catch(() => {});
+    };
+    await page.route(re, fn);
+    return { asked, release: async () => {
+      release();
+      await page.unroute(re, fn);
+    } };
+  };
   /** Slot 0 with its own sound settings, so a restore has something to get wrong; committed by a re-prepare. */
   const dress = async () => {
     await setStore([['patch.slots.0.instrument', { type: 'sampler', id: 'ep-rhodes' }]]);
@@ -169,24 +207,7 @@ export async function previewTests(x) {
         });
         await page.mouse.click(p.x, p.y);
       },
-      outside: async () => {
-        // the top bar, outside the backdrop (Edit's body) and the bottom row
-        const p = await ev(() => {
-          const back = document.querySelector('[data-testid="v6e-chooser-back"]');
-          for (let y = 4; y < 80; y += 6) {
-            for (let px = 300; px < 1000; px += 40) {
-              const el = document.elementFromPoint(px, y);
-              if (el && !back.contains(el) && !el.closest('.ev2-bottom, [data-note], #toasts, button, input, a')) {
-                return { x: px, y, what: el.className || el.tagName };
-              }
-            }
-          }
-          return null;
-        });
-        assert.ok(p, 'a spot outside the chooser');
-        console.log(`      outside click on ${p.what} at ${p.x},${p.y}`);
-        await page.mouse.click(p.x, p.y);
-      },
+      outside: clickOutside,
     };
     for (const [name, how] of Object.entries(ways)) {
       await open();
@@ -334,6 +355,10 @@ export async function previewTests(x) {
       assert.deepEqual(await tileState('synth:warm-pad'), { preview: '', mark: '', busy: null });
       assert.match(await status(), /^Keeps its level, Space and Echo/);
       assert.equal(await ev(() => document.querySelector('[data-testid="v6e-ch-keep"]').getAttribute('role')), null);
+      // preview-skeptic P5: without a preview, a click outside stays as it was (the chooser stays open)
+      await clickOutside();
+      await page.waitForTimeout(150);
+      assert.equal(await isOpen(), true, 'a click outside leaves the remote’s chooser open');
       await page.keyboard.press('Escape');
       await closed();
     } finally {
@@ -342,4 +367,77 @@ export async function previewTests(x) {
       });
     }
   });
+
+  // ---------------------------------------------------------------- preview skeptic round 1
+  await T('PREVIEW P4: click A, then B before A loads, then Cancel: the engine is back on the place’s own sound',
+    async () => {
+      await shut();
+      const before = await engineSlot(0);
+      const h = await holdSamples(['bright-piano', 'electric-grand']);
+      try {
+        await open();
+        await chooserPick('sampler:bright-piano');
+        await until(() => document.querySelector('.v6e-ch-tile[data-value="sampler:bright-piano"]')?.dataset.preview
+          === 'loading');
+        await chooserPick('sampler:electric-grand');
+        await until(() => document.querySelector('.v6e-ch-tile[data-value="sampler:electric-grand"]')?.dataset
+          .preview === 'loading');
+        await page.waitForTimeout(300); // A's 'superseded' has settled by now
+        assert.ok(h.asked.has('electric-grand'), 'B is loading');
+        await page.click(tid('v6e-ch-cancel'));
+        await closed();
+      } finally {
+        await h.release();
+      }
+      await quiet();
+      await page.waitForTimeout(300);
+      assert.equal(await ev(() => window.__rig.controller.previewing?.()), null);
+      assert.deepEqual(await engineSlot(0), before, 'not B: the place’s own sound');
+    });
+
+  await T('PREVIEW P2: a sampled sound whose files cannot be read says “could not load”, not “playing now”',
+    async () => {
+      await shut();
+      const re = /\/samples\/dulcimer\//;
+      const bad = (route) => route.fulfill({ status: 200, contentType: 'audio/mpeg', body: 'not audio' });
+      await page.route(re, bad);
+      try {
+        await open();
+        await chooserPick('sampler:dulcimer');
+        await ready('sampler:dulcimer');
+        await until(() => document.querySelector('.v6e-ch-tile[data-value="sampler:dulcimer"]')?.dataset.preview
+          === 'broken');
+        assert.deepEqual(await tileState('sampler:dulcimer'), { preview: 'broken', mark: 'could not load',
+          busy: null });
+        assert.match(await status(), /could not be loaded, so it makes no sound here\. Cancel goes back to /);
+        await page.click(tid('v6e-ch-cancel'));
+        await closed();
+        await quiet();
+        assert.equal(await engineId(0), 'salamander-piano');
+      } finally {
+        await page.unroute(re, bad);
+      }
+    });
+
+  await T('PREVIEW P3: the controller ending a preview on its own (Perform lock from the iPad) resets the marks',
+    async () => {
+      await shut();
+      await open();
+      await chooserPick('sampler:upright-piano');
+      await ready('sampler:upright-piano');
+      assert.equal((await tileState('sampler:salamander-piano')).mark, 'was playing');
+      try {
+        await ev(() => window.__rig.store.set('settings.performLock', true)); // as the remote's Lock writes it
+        await until(() => !window.__rig.controller.previewing?.() && !window.__rig.controller.status.loading);
+        assert.equal(await isOpen(), true, 'the chooser stays open under the lock (main.js leaves Edit as is)');
+        await until(() => document.querySelector('.v6e-ch-tile[data-value="sampler:salamander-piano"] .v6e-ch-now')
+          ?.textContent === 'playing now');
+        assert.deepEqual(await tileState('sampler:upright-piano'), { preview: '', mark: '', busy: null });
+        assert.match(await status(), /^Keeps its level, Space and Echo/);
+        assert.equal(await engineId(0), 'salamander-piano');
+      } finally {
+        await ev(() => window.__rig.store.set('settings.performLock', false));
+      }
+      await shut();
+    });
 }

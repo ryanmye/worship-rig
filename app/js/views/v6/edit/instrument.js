@@ -945,6 +945,7 @@ export function mountInstrument(host, ctx, opts, env) {
       onUse: (value) => pickInstrument(value),
       preview: canPreview ? (value) => c.previewInstrument(at, value) : null,
       endPreview: canPreview ? (keep) => c.endPreview({ keep }) : null,
+      previewing: canPreview && typeof c.previewing === 'function' ? () => c.previewing() : null,
       onRemove: slot ? () => askRemove() : null,
       markDialog: (open) => ctx.markDialog(open, 'v6-chooser'),
       // MENU900 (Ryan: "a favorites bar"): the stars are the library's (settings.favoriteInstruments); a phone shows
@@ -965,6 +966,12 @@ export function mountInstrument(host, ctx, opts, env) {
         chgBtn.classList.remove('open');
       },
     });
+  }
+  // preview-skeptic P3: the controller can end a preview on its own (Perform lock from the iPad, a song switch while
+  // the chooser stays open); the open chooser's marks follow
+  const pc = ctx.controller;
+  if (typeof pc?.previewInstrument === 'function' && typeof pc.addEventListener === 'function') {
+    ctx.listen(pc, 'preview', () => chooser?.syncPreview?.());
   }
   /** @param {boolean} [refocus] put the focus back on the opener (Esc) @returns {boolean} it was open */
   function closeMenu(refocus = false) {

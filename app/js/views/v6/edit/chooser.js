@@ -74,6 +74,8 @@ export function chooserKinds(list) {
  *   not return a promise: no preview (today's chooser)
  * @param {((keep:boolean) => void)|null} [o.endPreview]  PREVIEW: the preview is over: false = back to the place's
  *   own sound (any close but Use, or its own tile clicked again), true = Use (called after onUse)
+ * @param {(() => ({slot:number, value:string}|null))|null} [o.previewing]  PREVIEW (preview-skeptic P3): what the
+ *   controller previews now; syncPreview() reads it when the controller ended a preview on its own
  * @param {(() => void)|null} [o.onRemove]  "Remove this sound…" (filled places)
  * @param {(reason:string) => void} [o.onClose]  'use' | 'cancel' | 'escape' | 'remove' | 'api'
  * @param {(open:boolean) => void} [o.markDialog]
@@ -98,6 +100,8 @@ export function openChooser(o) {
   let pvReason = '';
   let pvSeq = 0;
   let pvOn = false;
+  let pvPending = false; // the latest click's promise has not settled yet (it will say how it ended)
+  let pvCalling = false; // inside o.preview(): the controller's own events then are about this very click
 
   const title = h('h3.v6e-ch-title', { id: `${uid}-t`, text: o.current ? 'Change instrument' : 'Choose a sound' });
   const sub = h('span.v6e-ch-sub', {
@@ -277,10 +281,10 @@ export function openChooser(o) {
   // ---------------------------------------------------------------- PREVIEW
   /** What a tile's mark says: the sound you hear now, the one loading, the one you heard before. */
   function markOf(v) {
-    const heard = !!pvValue && (pvState === 'ready' || pvState === 'silent');
+    const heard = !!pvValue && ['ready', 'silent', 'broken', 'partial'].includes(pvState);
     if (pvValue && v === pvValue) {
-      return { loading: 'loading…', ready: 'playing now', silent: 'muted', failed: pvReason === 'failed'
-        ? 'could not load' : '' }[pvState] || '';
+      return { loading: 'loading…', ready: 'playing now', silent: 'muted', broken: 'could not load',
+        partial: 'partly loaded', failed: pvReason === 'failed' ? 'could not load' : '' }[pvState] || '';
     }
     if (cur && v === cur) return heard ? 'was playing' : 'playing now';
     return '';
@@ -315,6 +319,11 @@ export function openChooser(o) {
       return `Playing ${nm}: try it. Use keeps it; Cancel ${own ? `goes back to ${own}` : 'leaves this place empty'}.`;
     }
     if (pvState === 'silent') return `${nm} is ready, but this instrument is muted, so you won’t hear it.`;
+    // preview-skeptic P2: the engine played on without the samples it could not read
+    if (pvState === 'broken') {
+      return `${nm} could not be loaded, so it makes no sound here.${own ? ` Cancel goes back to ${own}.` : ''}`;
+    }
+    if (pvState === 'partial') return `Some of ${nm}’s notes could not be loaded; those keys stay silent.`;
     const still = own ? ` You still hear ${own}.` : '';
     if (pvReason === 'failed') return `${nm} could not be loaded.${still}`;
     if (pvReason === 'not-ready') return `The song is still loading: pick ${nm} again in a moment.${still}`;
@@ -336,6 +345,7 @@ export function openChooser(o) {
     if (typeof o.preview !== 'function' || !open) return;
     if (v === cur) {
       pvSeq += 1;
+      pvPending = false;
       pvValue = '';
       pvState = '';
       pvReason = '';
@@ -348,22 +358,29 @@ export function openChooser(o) {
     }
     if (v === pvValue && pvState !== 'failed') return; // already playing (or loading) it
     let r = null;
+    pvCalling = true;
     try {
       r = o.preview(v);
     } catch {
       r = null;
+    } finally {
+      pvCalling = false;
     }
     if (!r || typeof r.then !== 'function') return; // no preview here (the full remote's controller): today's chooser
     const my = (pvSeq += 1);
     pvOn = true;
+    pvPending = true;
     pvValue = v;
     pvState = 'loading';
     pvReason = '';
     paintPreview();
     r.then((res) => {
       if (my !== pvSeq || !open) return;
-      if (res && res.ok) pvState = res.silent ? 'silent' : 'ready';
-      else {
+      pvPending = false;
+      if (res && res.ok) {
+        pvState = res.silent ? 'silent' : res.missing === 'all' ? 'broken' : res.missing === 'some' ? 'partial'
+          : 'ready';
+      } else {
         // the controller went back to the place's own sound (a failed load or a refusal), or ended the preview
         pvOn = false;
         const why = (res && res.reason) || 'failed';
@@ -378,11 +395,28 @@ export function openChooser(o) {
       paintPreview();
     }, () => {
       if (my !== pvSeq || !open) return;
+      pvPending = false;
       pvOn = false;
       pvState = 'failed';
       pvReason = 'failed';
       paintPreview();
     });
+  }
+  /**
+   * preview-skeptic P3: the controller ended the preview on its own (Perform lock from the iPad, a song switch while
+   * the chooser stays open): the marks and the footer go back to the place's own sound. A click still settling says
+   * how it ended itself (its promise), so it is left alone.
+   */
+  function syncPreview() {
+    if (!open || !pvOn || pvPending || pvCalling || typeof o.previewing !== 'function') return;
+    const st = o.previewing();
+    if (st && st.value === pvValue && st.slot === o.slot) return;
+    pvSeq += 1;
+    pvOn = false;
+    pvValue = '';
+    pvState = '';
+    pvReason = '';
+    paintPreview();
   }
   /** Any close but Use: the place's own sound again. */
   function endPreview() {
@@ -609,7 +643,8 @@ export function openChooser(o) {
     if (!(t instanceof Element) || back.contains(t) || t.closest(OUTSIDE_KEEPS)) return;
     close('cancel');
   }
-  document.addEventListener('pointerdown', outside, true);
+  // preview-skeptic P5: only with a preview, so a chooser without one (the full remote) is today's
+  if (typeof o.preview === 'function') document.addEventListener('pointerdown', outside, true);
   // arrows move through the tiles (and the kinds), Enter on a chosen tile uses it; Tab stays inside the dialog
   dlg.addEventListener('keydown', (e) => {
     // MENU900 type-to-search: a letter typed on a tile or a kind goes to the search box
@@ -708,6 +743,8 @@ export function openChooser(o) {
     refresh: () => {
       if (open) rebuild();
     },
+    /** PREVIEW (preview-skeptic P3): the controller's 'preview' event; see syncPreview. */
+    syncPreview: () => syncPreview(),
     _debug: { selected: () => selected, kind: () => kind, preview: () => ({ value: pvValue, state: pvState,
       reason: pvReason, owed: pvOn }) },
   };

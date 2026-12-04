@@ -308,3 +308,134 @@ test('preview: a slot move takes the previewed place with it; removing it ends t
   assert.equal(ctl.previewing(), null);
   assert.ok(lastPrepared(engine).slots.every((s) => !s || s.instrument.id !== 'warm-pad'));
 });
+
+// ---- preview skeptic round 1 (native/docs/reviews/preview-skeptic.md)
+/** The patch slot `i` of the plan the engine last committed. */
+const committedSlot = (engine, i = 0) => {
+  const c = engine.of('commit').at(-1)[1];
+  return engine.of('prepare').find((p) => p[1] === c)[2].slots[i];
+};
+/** Resolve every pending prepare, letting each settle (a resolve can queue another prepare). */
+async function drain(engine) {
+  for (let n = 0; engine.pending.length && n < 8; n++) {
+    engine.pending.shift().resolve();
+    await settle(6);
+  }
+}
+
+test('P1 (probe A): a song switch whose load fails after a committed preview puts the stored sound back',
+  async () => {
+    const { store, engine, ctl } = await setup({ engineOpts: { manual: true } });
+    await settle();
+    const slot0 = clone(store.currentSong().patch.slots[0]);
+    const ids = store.navIds();
+    const p = ctl.previewInstrument(0, 'synth:warm-pad');
+    engine.pending.shift().resolve();
+    assert.equal((await p).ok, true);
+    const sw = ctl.selectSong(ids[1]);
+    await settle(6);
+    engine.pending.shift().reject(new Error('decode failed'));
+    assert.equal(await sw, false);
+    await settle(6);
+    await drain(engine);
+    assert.equal(store.get().settings.currentSongId, ids[0], 'back on the first song');
+    assert.equal(ctl.previewing(), null);
+    assert.deepEqual(clone(committedSlot(engine)), slot0, 'the engine plays the stored sound again');
+  });
+
+test('P1: a song switch the engine refuses twice after a committed preview puts the stored sound back', async () => {
+  const { store, engine, ctl } = await setup({ engineOpts: { manual: true } });
+  await settle();
+  const slot0 = clone(store.currentSong().patch.slots[0]);
+  const ids = store.navIds();
+  const p = ctl.previewInstrument(0, 'synth:warm-pad');
+  engine.pending.shift().resolve();
+  assert.equal((await p).ok, true);
+  const commit = engine.commit;
+  let refuse = 2;
+  engine.commit = (...a) => {
+    commit(...a);
+    if (refuse > 0) {
+      refuse -= 1;
+      return false;
+    }
+    return undefined;
+  };
+  const sw = ctl.selectSong(ids[1]);
+  await settle(6);
+  engine.pending.shift().resolve(); // refused
+  await settle(6);
+  engine.pending.shift().resolve(); // the retry, refused too
+  assert.equal(await sw, false);
+  await settle(6);
+  await drain(engine);
+  assert.equal(store.get().settings.currentSongId, ids[0]);
+  const last = engine.of('commit').at(-1)[1];
+  assert.deepEqual(clone(engine.of('prepare').find((q) => q[1] === last)[2].slots[0]), slot0);
+});
+
+test('P1 (probe D): a Cancel whose re-prepare fails is tried once more', async () => {
+  const { store, engine, ctl } = await setup({ engineOpts: { manual: true } });
+  await settle();
+  const slot0 = clone(store.currentSong().patch.slots[0]);
+  const p = ctl.previewInstrument(0, 'synth:warm-pad');
+  engine.pending.shift().resolve();
+  assert.equal((await p).ok, true);
+  ctl.endPreview();
+  await settle();
+  engine.pending.shift().reject(new Error('io'));
+  await settle(6);
+  assert.equal(engine.pending.length, 1, 'a second try');
+  await drain(engine);
+  assert.deepEqual(clone(committedSlot(engine)), slot0);
+});
+
+test('P1: a Cancel that fails twice is owed: the next edit re-prepares the stored song', async () => {
+  const { store, engine, ctl } = await setup({ engineOpts: { manual: true } });
+  await settle();
+  const p = ctl.previewInstrument(0, 'synth:warm-pad');
+  engine.pending.shift().resolve();
+  assert.equal((await p).ok, true);
+  ctl.endPreview();
+  await settle();
+  engine.pending.shift().reject(new Error('io'));
+  await settle(6);
+  engine.pending.shift().reject(new Error('io'));
+  await settle(6);
+  assert.equal(engine.pending.length, 0, 'no loop');
+  assert.equal(committedSlot(engine).instrument.id, 'warm-pad', '(still the preview: nothing could load)');
+  store.set('song.patch.slots.1.gain', 0.3); // any later edit
+  await settle(6);
+  assert.equal(engine.pending.length, 1, 'the edit brings the owed re-prepare');
+  await drain(engine);
+  assert.deepEqual(clone(committedSlot(engine)), clone(store.currentSong().patch.slots[0]));
+});
+
+/** P2: give the fake engine the cache / registry facade both engines expose (controller songReady reads it). */
+function sampleFacade(engine, id, urls) {
+  const loaded = new Set();
+  const failed = new Set();
+  engine.cache = { entries: new Map(), failed, has: (u) => loaded.has(u) };
+  engine.registry = { samplers: new Map([[id, { id, layers: [{ samples: urls.map((url) => ({ url })) }] }]]) };
+  return { loaded, failed };
+}
+
+test('P2: a previewed sampler whose samples failed says so ({missing: all | some}); a whole one says nothing',
+  async () => {
+    const { engine, ctl } = await setup();
+    await settle();
+    const f = sampleFacade(engine, 'kalimba', ['k/a.mp3', 'k/b.mp3']);
+    f.failed.add('k/a.mp3');
+    f.failed.add('k/b.mp3');
+    assert.deepEqual(await ctl.previewInstrument(0, 'sampler:kalimba'), { ok: true, silent: false, missing: 'all' });
+    f.failed.delete('k/b.mp3');
+    f.loaded.add('k/b.mp3');
+    assert.deepEqual(await ctl.previewInstrument(1, 'sampler:kalimba'), { ok: true, silent: false, missing: 'some' });
+    f.failed.clear();
+    f.loaded.add('k/a.mp3');
+    assert.deepEqual(await ctl.previewInstrument(0, 'sampler:kalimba'), { ok: true, silent: false });
+    // a state not known yet (neither decoded nor failed, e.g. native's answer still on its way) claims nothing
+    f.loaded.clear();
+    assert.deepEqual(await ctl.previewInstrument(1, 'sampler:kalimba'), { ok: true, silent: false });
+    ctl.endPreview();
+  });

@@ -698,6 +698,11 @@ export function createController(o) {
    *   waiters:Function[]}|null} */
   let preview = null;
   let overlayLive = false; // the engine's committed song carries a preview (reprepare sets it, a song switch clears)
+  // preview-skeptic P1: a re-prepare meant to take a committed preview back (Cancel, a failed switch) failed. It is
+  // tried once more (restoreRetried); failing again, the next store diff re-prepares (restoreOwed), so the unsaved
+  // sound never stays in the place while the views show the stored one
+  let restoreRetried = false;
+  let restoreOwed = false;
   const refValue = (ref) => `${ref.type}:${ref.id}`;
   /** The slot the preview puts at `p.i` of `song`, or undefined when it does not apply (another song, gone). */
   function previewSlotOf(song, p = preview) {
@@ -732,6 +737,37 @@ export function createController(o) {
     preview = null;
     settlePreview(pv, { ok: false, reason: 'failed' });
     if (overlayLive) reprepare(id, true);
+  }
+  /** preview-skeptic P1: a take-back re-prepare failed: once more, then owed to the next diff. */
+  function restoreFailed(id) {
+    if (!restoreRetried) {
+      restoreRetried = true;
+      return reprepare(id, true);
+    }
+    restoreOwed = true;
+    return false;
+  }
+  /**
+   * preview-skeptic P2: neither engine rejects a prepare whose samples failed (they warn and leave the notes out), so
+   * after the commit the sampler's samples are looked up where songReady looks (engine.cache / registry: the JS
+   * engine's per-file marks, the native shim's per-sampler `load {phase:'samples'}` marks). Only a failure that is
+   * known counts: a state not known yet claims nothing.
+   * @returns {{missing?:'all'|'some'}}
+   */
+  function sampleGaps(sl) {
+    if (!sl || sl.instrument.type !== 'sampler' || secondary || !engine) return {};
+    try {
+      const cache = engine.cache;
+      const def = engine.registry && engine.registry.samplers && engine.registry.samplers.get(sl.instrument.id);
+      if (!cache || !def) return {};
+      const failed = (u) => !!(cache.failed && typeof cache.failed.has === 'function' && cache.failed.has(u));
+      const urls = (def.layers || []).flatMap((L) => (L.samples || []).map((smp) => smp.url));
+      const bad = urls.filter(failed).length;
+      if (!bad) return {};
+      return { missing: bad === urls.length ? 'all' : 'some' };
+    } catch {
+      return {};
+    }
   }
   /** Drop the preview's overlay (no engine call) and settle its waiters as `reason`. */
   function dropPreview(reason) {
@@ -833,6 +869,12 @@ export function createController(o) {
       const tweak = absorbEdits(sceneState.tweak, sc, prev, next, order);
       if (tweak !== sceneState.tweak) sceneState = { ...sceneState, tweak };
     }
+    if (restoreOwed && !preview && overlayLive) { // preview-skeptic P1: the take-back that failed, again
+      restoreOwed = false;
+      reprepare(next.id, true);
+      liftedNotice();
+      return;
+    }
     if (structuralChange(prev.patch, next.patch, engineSlots())) {
       reprepare(next.id);
       liftedNotice();
@@ -873,7 +915,8 @@ export function createController(o) {
         repreparing = null;
         warn(`could not load the new instrument: ${err && err.message}`);
         setStatus({ loading: false });
-        previewFailed(pv, id);
+        if (pv && pv === preview) previewFailed(pv, id);
+        else if (!preview && overlayLive) return restoreFailed(id); // a take-back (or a stale preview's plan)
       }
       return false;
     }
@@ -884,7 +927,8 @@ export function createController(o) {
       if (!retried) return reprepare(id, true, true);
       warn('The audio engine refused the new sound; press the song again to reload it.');
       setStatus({ loading: false });
-      previewFailed(pv, id);
+      if (pv && pv === preview) previewFailed(pv, id);
+      else if (!preview && overlayLive) return restoreFailed(id);
       return false;
     }
     const prev = applied;
@@ -902,10 +946,12 @@ export function createController(o) {
     for (const [path, v] of paramDiff(fxSettingsOf(sent), fxSettingsOf(playing))) call('setParam', path, v);
     glideMix(mixOf(sent), mixOf(playing));
     applySongLevel(playing, live(prev), false);
+    overlayLive = !!pv && previewSlotOf(song, pv) !== undefined; // PREVIEW: what the engine now plays
+    if (!overlayLive) restoreRetried = restoreOwed = false;
     catchUp(song);
     setStatus({ loading: false });
-    overlayLive = !!pv && previewSlotOf(song, pv) !== undefined; // PREVIEW: what the engine now plays
-    if (pv && pv === preview) settlePreview(pv, { ok: true }); // the previewed sound plays from here
+    // the previewed sound plays from here; preview-skeptic P2: say when its samples did not load
+    if (pv && pv === preview) settlePreview(pv, { ok: true, ...sampleGaps(previewSlotOf(song, pv)) });
     return true;
   }
 
@@ -961,6 +1007,8 @@ export function createController(o) {
         if (appliedId && store.getSong(appliedId)) {
           targetId = appliedId;
           store.selectSongId(appliedId, appliedIndex); // back to the exact setlist entry (reprise-safe)
+          // preview-skeptic P1: the switch dropped a preview the engine still plays; the song comes back without it
+          if (overlayLive) reprepare(appliedId, true);
         }
       }
       return false;
@@ -978,6 +1026,7 @@ export function createController(o) {
       if (appliedId && appliedId !== id && store.getSong(appliedId)) {
         targetId = appliedId;
         store.selectSongId(appliedId, appliedIndex);
+        if (overlayLive) reprepare(appliedId, true); // preview-skeptic P1, as above
       }
       return false;
     }
@@ -989,6 +1038,7 @@ export function createController(o) {
     dropLearnWrites();
     sceneState = { id, n: null, baseWheel: null, tweak: null }; // v11-scenes: every song starts on its own levels
     overlayLive = false; // PREVIEW: the committed song is the store's
+    restoreRetried = restoreOwed = false;
     panicDroneId = null; // PANIC2: the song switch applies the new song's drone with force (applySongLevel below)
     mixGlides.clear(); // D26.1: the committed song set every send / return
     slotOrder = null;

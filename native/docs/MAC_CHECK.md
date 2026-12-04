@@ -1199,6 +1199,11 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     one): click it. The tile says **loading…** and the footer says you still hear the old sound until it is ready;
     then it says **playing now**. Note roughly how many seconds it took, and whether anything went silent or
     glitched at the switch.
+  - After previewing two or three big pianos, press Cancel, go to Perform and press Next: the setlist's next song
+    switches at once, with no "loading".
+  - A My Samples instrument whose files are missing (if you have one): its tile should say **could not load**. On the
+    Mac that only works when the whole instrument failed; a partly broken one may still say **playing now** (known,
+    PREVIEW-LANE.md "Samples that do not load"). Note which one you see.
   - Paired iPad (optional): the iPad keeps showing the old sound while the Mac previews (by design).
 
 ### Step 5: iPad install (Ryan; needs his Apple ID)
