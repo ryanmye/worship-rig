@@ -215,3 +215,154 @@ nothing heals it. The fix is small. P2 to P4 are minor, and P4 is a guard that m
   the ui-v6 suite.
 - Electron suites, and WebKit.
 - Whether `goTo` / program change of the *current* song reaches `applySong`, one of P3's triggers. Not traced.
+
+## Round 2 (417fe3d6, reviewed with `git diff 45066597 417fe3d6`)
+
+### Verdict: FIX FIRST (docs only; the code can merge as it is)
+
+The P1, P3, P4 and P5 fixes are right, and their tests catch the mutations (table below). P2 is right on the web
+engine. On the Mac it does nothing, and PREVIEW-LANE.md and MAC_CHECK item 37 promise more than the code can do
+(P8). Ryan's Mac check would then report a false failure. Fix those lines; no code change is needed to merge. P9 to
+P12 are nits.
+
+### What I checked
+
+- **P1, `applySong` fallbacks.** Both now run `if (overlayLive) reprepare(appliedId, true)`.
+  - The prepare-throws branch sits inside `my === seq`, so only the latest request restores.
+  - Unit tests 15 and 16 fail when either line is removed.
+  - Gap: the commit-refused branch restores only when `appliedId !== id` (P11).
+- **P1, retry and owed flag.**
+  - **No loop.** `restoreFailed` retries once, from inside the failed `reprepare`'s `my === seq` branch. A second
+    failure only sets `restoreOwed`.
+  - **Bounded re-prepares.** The owed re-prepare runs only from `applyDiff`, clears the flag before it starts, and is
+    set again only if it fails. So there is at most one forced re-prepare per failure, not one per edit. Test 18
+    asserts "no loop".
+  - **Not during a song switch.** Every `applyDiff` caller except `removeScene` (an existing case) requires
+    `targetId === appliedId`. A successful `applySong` clears both flags.
+  - **Not during another preview.** The owed branch requires `!preview`, so it stays quiet while a preview is on or
+    loading. A preview that fails after that still restores, through `previewFailed` → `overlayLive`.
+  - **Stuck flag.** The flags clear on any commit without an overlay. A flag left `true` while `overlayLive` is
+    false does nothing.
+  - The one wait (P9): an owed restore waits for a store edit.
+- **P2, reads of engine internals.** `sampleGaps` reads `engine.cache.failed` and `engine.registry.samplers`, as
+  `songReady` already does (`controller.js:2502-2523`): same guards, same try/catch, `secondary` excluded. The
+  controller is the module allowed to talk to the engine, and both engines expose these facades. Acceptable.
+- **P2, the native shim's marks.** They are not "whole-sampler failed" as claimed; see P8.
+- **P3, `syncPreview`.**
+  - `ctx.listen(pc, 'preview', …)` is registered once per `mountInstrument`, not per `openMenu`. `ctx.listen` is
+    released when the panel unmounts, so there is no leak.
+  - After a close, `chooser` is `null`, so the call is a no-op.
+  - The full remote's controller has no `previewInstrument`, so no listener is added there.
+  - `pvCalling` stops the controller's own synchronous `emit('preview')` inside `o.preview()` from resetting the
+    marks.
+- **P4.** Removing the stale-promise guard now fails the new Playwright P4 test, and P2 and P3 fall over after it.
+- **P5.** Registering `outside` unconditionally fails the remote-fallback test ("a click outside leaves the remote's
+  chooser open").
+- **New breakage.** I found none in the code paths:
+  - `overlayLive` is now set before `catchUp`, which is right, since `catchUp`'s `applyDiff` reads it.
+  - `markOf` and `statusText` handle the new `broken` and `partial` states.
+  - `pvOn` stays on for `broken`, so Cancel still ends that preview.
+
+### Findings
+
+#### P8: minor (docs wrong on the target machine). The native "could not load" never fires
+
+- **Where.**
+  - `bridge-engine.js:543-553` handles the core's `load {phase:'samples'}` event with `_markSamples(id, !!ok, false)`.
+    The event carries ids and a loaded flag only, never "failed" (`cache_service.cpp:598-612`; the shape is pinned in
+    `tests/samples_service.cpp:650`).
+  - That flag is `loadedOf(id)` = `statusOf().first`, and `statusOf` counts a *failed* sample as settled
+    (`cache_service.cpp:542-553`). So a sampler whose files all failed is reported `loaded: true`, and `_markSamples`
+    then deletes any earlier failed mark (`else if (ok) this._failed.delete(url)`).
+  - The core sends this event *before* the prepare reply (`bridge.cpp` `opPrepare`). After it, `prepare`'s
+    `_refreshSampleStatus(…filter(not loaded))` asks nothing.
+  - Result: at the commit, `cache.failed` never holds the previewed sampler, and `sampleGaps` returns `{}`.
+  - The `get sampleStatus` path is not "whole-sampler" either. Its `failed[i]` is `statusOf().second`, which is true
+    when *any* sample failed. So a mark left over from a preload or rescan round would read as `missing: 'all'`
+    ("makes no sound here") for a partly broken piano. That case is moot, though, because the prepare's event clears
+    it first.
+- **Effect.**
+  - PREVIEW-LANE.md "Samples that do not load" says the Mac can say **could not load** for a sampler that failed as a
+    whole, with the mark coming "from `load {phase:'samples'}`". The code never does that.
+  - MAC_CHECK 37's new line asks Ryan to note which message he sees. He will see **playing now** for a fully broken
+    instrument, and that reads as a bug.
+- **Repro.** Code reading only, not run on the Mac. Preview a My Samples sampler whose files are all unreadable. The
+  core sends `{"loaded":{"<id>":true}}`, the reply follows, the commit runs, and `sampleGaps` finds no failed mark.
+- **Fix.**
+  - **Now:** correct the lane doc and MAC_CHECK 37. On the Mac, a broken sampler reads **playing now**, and only the
+    web engine says **could not load** or **partly loaded**.
+  - **Later (not the frozen JS engine):** either add `failed` to the core's `samples` event and keep it in the shim,
+    or have the shim ask one unfiltered `get sampleStatus` for the prepare's samplers. Then map a native `failed` to
+    `missing: 'some'`, not `'all'`, because it means "any sample failed".
+
+#### P9: nit. An owed restore waits for a store edit
+
+- If the retry fails too, the unsaved sound stays until the next store diff, a song switch or a new preview. A
+  player who only plays, with no edits, keeps hearing it.
+- Two failed prepares in a row are rare. Acceptable as documented; a one-shot timer would close the gap.
+
+#### P10: nit. Three new code paths have no test
+
+| Mutation | Result |
+|---|---|
+| Commit-refused branch's `else if (!preview && overlayLive) return restoreFailed(id)` removed | 19/19 pass |
+| `if (!overlayLive) restoreRetried = restoreOwed = false` removed | 19/19 pass |
+| `overlayLive` moved back after `catchUp` | 19/19 pass |
+| Chooser `pvPending` guard removed | 13/13 pass (redundant in practice: `previewing()` matches while loading) |
+
+Effects:
+- Without the reset, `restoreRetried` stays set after a retry that succeeds, so the *next* failed take-back of that
+  song skips its retry.
+- Suggest one unit test with the fake `commit` returning `false` for a take-back.
+
+#### P11: nit. A reload of the same song that the engine refuses twice keeps the overlay
+
+- **Where.** `controller.js:1026`: the commit-refused fallback restores only `if (appliedId && appliedId !== id …)`.
+- **Repro.** `applySong` of the current song (with `appliedId === id`) while a preview's overlay is committed, then
+  the commit is refused twice. The preview was already dropped, so `overlayLive` stays true and nothing is owed.
+- **Fix.** `if (overlayLive) reprepare(appliedId, true)` whenever `appliedId` exists, or set `restoreOwed`.
+
+#### P12: nit. "Use while loading" whose preview plan fails, with no earlier overlay
+
+- **Sequence.**
+  1. The store write's non-forced `reprepare` is skipped (`repreparing === id`).
+  2. The preview plan (`pv`, now `'kept'`) fails.
+  3. `overlayLive` is false, so nothing re-prepares.
+- **Result.** The engine keeps the old instrument while the store holds the new one.
+- **Same as today.** This matches today's two quick picks where the first fails (`reprepare`'s skip, not new), and
+  the second prepare of the same broken instrument would most likely fail too.
+- **Fix, if wanted.** After a failed `reprepare`, `catchUp` when the store moved on.
+
+### Checks run (round 2)
+
+Ports 8437 and 8438 were free, no build or test process was running, and memory was 76% free. Suites ran one at a
+time.
+
+- **Unit tests.**
+  - `node --test test/phase1/shell/preview.test.mjs`: 19/19.
+  - `node test/phase1/shell/run.mjs --only unit`: all passed.
+- **Browser tests.**
+  - `UI6E_ONLY=PREVIEW node test/phase2/ui-v6-edit/run.mjs`: 13/13.
+  - The full `node test/phase2/ui-v6-edit/run.mjs`: 61/61.
+- **Mutations that the tests catch.** Each was restored with `git checkout -- <file>`.
+
+  | Mutation | Fails |
+  |---|---|
+  | `applySong` throw fallback without a re-prepare | unit 15 |
+  | `applySong` refused fallback without a re-prepare | unit 16 |
+  | No retry | unit 17 and 18 |
+  | Owed never honoured | unit 18 |
+  | `restoreFailed` not called from the catch | unit 17 and 18 |
+  | `sampleGaps` returns `{}` | unit 19 |
+  | `all` mapped to `some` | unit 19 |
+  | Chooser stale-promise guard removed (P4) | Playwright P4, then P2 and P3 |
+  | `outside` registered unconditionally (P5) | Playwright remote fallback |
+  | P3 listener removed | Playwright P3 |
+
+- The worktree is as I found it, except for this appended section. `node_modules` was already untracked.
+
+### Not verified (round 2)
+
+- The native P8 behaviour was read from the code (`bridge.cpp`, `cache_service.cpp`, `bridge-engine.js`), not run on
+  a Mac or the devhost.
+- Everything listed in round 1's "What I did not verify" still stands.

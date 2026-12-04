@@ -439,3 +439,133 @@ test('P2: a previewed sampler whose samples failed says so ({missing: all | some
     assert.deepEqual(await ctl.previewInstrument(1, 'sampler:kalimba'), { ok: true, silent: false });
     ctl.endPreview();
   });
+
+// ---- preview skeptic round 2 (native/docs/reviews/preview-skeptic.md "Round 2")
+/**
+ * The fake engine's commit refuses the next `n` tokens (it still records the call). `accepted` lists the tokens it
+ * took, so slotOf() reads what the engine really plays (a refused commit plays nothing new).
+ */
+function refuseCommits(engine, n) {
+  const commit = engine.commit;
+  const accepted = [];
+  const ctl = { left: n, accepted };
+  engine.commit = (...a) => {
+    commit(...a);
+    if (ctl.left > 0) {
+      ctl.left -= 1;
+      return false;
+    }
+    accepted.push(a[0]);
+    return undefined;
+  };
+  ctl.slotOf = (i = 0) => {
+    const t = accepted.at(-1);
+    return t === undefined ? undefined : engine.of('prepare').find((p) => p[1] === t)[2].slots[i];
+  };
+  return ctl;
+}
+
+test('P11: a reload of the current song the engine refuses twice after a committed preview puts the stored '
+  + 'sound back', async () => {
+  const { store, engine, ctl } = await setup({ engineOpts: { manual: true } });
+  await settle();
+  const slot0 = clone(store.currentSong().patch.slots[0]);
+  const id = store.currentSong().id;
+  const p = ctl.previewInstrument(0, 'synth:warm-pad');
+  engine.pending.shift().resolve();
+  assert.equal((await p).ok, true);
+  const r = refuseCommits(engine, 2);
+  const sw = ctl.selectSong(id); // the same song again (a reload)
+  await settle(6);
+  engine.pending.shift().resolve(); // refused
+  await settle(6);
+  engine.pending.shift().resolve(); // the retry, refused too
+  assert.equal(await sw, false);
+  await settle(6);
+  assert.equal(ctl.previewing(), null);
+  assert.equal(engine.pending.length, 1, 'the stored song is re-prepared');
+  await drain(engine);
+  assert.deepEqual(clone(r.slotOf()), slot0, 'the engine plays the stored sound again');
+});
+
+test('P10: a Cancel whose re-prepare the engine refuses (and its own retry too) is tried once more', async () => {
+  const { store, engine, ctl } = await setup({ engineOpts: { manual: true } });
+  await settle();
+  const slot0 = clone(store.currentSong().patch.slots[0]);
+  const p = ctl.previewInstrument(0, 'synth:warm-pad');
+  engine.pending.shift().resolve();
+  assert.equal((await p).ok, true);
+  const r = refuseCommits(engine, 2);
+  ctl.endPreview();
+  await settle();
+  engine.pending.shift().resolve(); // refused
+  await settle(6);
+  engine.pending.shift().resolve(); // reprepare's own retry (engine-core #18), refused too
+  await settle(6);
+  assert.equal(engine.pending.length, 1, 'the take-back is tried once more');
+  await drain(engine);
+  assert.deepEqual(clone(r.slotOf()), slot0);
+  assert.equal(r.accepted.length, 1);
+});
+
+test('P10: a take-back that came back on its retry resets the retry, so the next failed Cancel retries too',
+  async () => {
+    const { store, engine, ctl } = await setup({ engineOpts: { manual: true } });
+    await settle();
+    const slot0 = clone(store.currentSong().patch.slots[0]);
+    for (const round of [1, 2]) {
+      const p = ctl.previewInstrument(0, 'synth:warm-pad');
+      engine.pending.shift().resolve();
+      assert.equal((await p).ok, true);
+      ctl.endPreview();
+      await settle();
+      engine.pending.shift().reject(new Error('io'));
+      await settle(6);
+      assert.equal(engine.pending.length, 1, `round ${round}: a second try`);
+      engine.pending.shift().resolve();
+      await settle(6);
+      assert.deepEqual(clone(committedSlot(engine)), slot0, `round ${round}: back to the stored sound`);
+    }
+  });
+
+test('P10: the take-back sets overlayLive before catchUp, so an edit caught up there is not taken for an owed '
+  + 're-prepare', async () => {
+  const { store, engine, ctl } = await setup({ engineOpts: { manual: true } });
+  await settle();
+  // a Cancel that failed twice: owed
+  let p = ctl.previewInstrument(0, 'synth:warm-pad');
+  engine.pending.shift().resolve();
+  assert.equal((await p).ok, true);
+  ctl.endPreview();
+  await settle();
+  engine.pending.shift().reject(new Error('io'));
+  await settle(6);
+  engine.pending.shift().reject(new Error('io'));
+  await settle(6);
+  assert.equal(engine.pending.length, 0);
+  // another preview, cancelled while it loads: that Cancel's re-prepare takes the overlay back
+  p = ctl.previewInstrument(0, 'synth:warm-pad');
+  await settle();
+  ctl.endPreview();
+  await settle();
+  assert.equal((await p).ok, false);
+  assert.equal(engine.pending.length, 2);
+  engine.pending.shift().resolve(); // the preview's plan, superseded
+  await settle(6);
+  // an edit lands as the take-back commits (its store notification comes after the commit's catchUp)
+  const commit = engine.commit;
+  engine.commit = (...a) => {
+    engine.commit = commit;
+    store.set('song.patch.slots.1.gain', 0.3);
+    return commit(...a);
+  };
+  engine.clear();
+  const back = engine.pending.shift();
+  back.resolve();
+  await settle(6);
+  assert.equal(back.patch.slots[0].instrument.id, 'salamander-piano', 'the take-back plays the stored sound');
+  assert.deepEqual(engine.names().filter((n) => n === 'prepare' || n === 'commit'), ['commit'],
+    'the edit goes as a parameter, not as another re-prepare');
+  assert.ok(engine.of('setParam').some((c) => c[1] === 'slots.1.gain' && c[2] === 0.3));
+  assert.equal(engine.pending.length, 0);
+});

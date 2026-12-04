@@ -15853,3 +15853,46 @@ Verdict FIX FIRST on 45066597. The fixes:
   - ui-v6-edit: 61/61;
   - remote-full: 51/51;
   - ui-v6: 98/99. The one failure is the same "U7c song menu … Delete (hold)" that fails at d6ffb33e.
+
+## PREVIEW: skeptic round 2
+
+Files: app/js/controller.js (`applySong`'s commit-refused fallback); test/phase1/shell/preview.test.mjs;
+native/docs/lanes/PREVIEW-LANE.md, native/docs/MAC_CHECK.md (item 37); native/docs/reviews/preview-skeptic.md (the
+round 2 review).
+
+Verdict on 417fe3d6: the code can merge; fix the docs first. The changes:
+
+- **P8 (docs): the Mac cannot say "could not load".** Round 1's P2 note above ("Native shim: per sampler, and only
+  once its mark has arrived") is wrong. On the Mac a sampler whose files failed reads **playing now**:
+  - the core's `samples` event carries a loaded flag only, with no failure flag;
+  - that flag counts a failed sample as settled (`cache_service.cpp:542-553`), so a broken sampler is reported loaded;
+  - the shim's `_markSamples` (`bridge-engine.js:565-575`) then clears any earlier failed mark.
+
+  Only the web engine says **could not load** / **partly loaded**. The lane doc, its new "Follow-ups" section and
+  MAC_CHECK 37 now say so. The later fix is a failure flag in the core's event, kept by the shim and mapped to
+  `missing: 'some'`. That is core and shim work; the JS engine is frozen.
+- **P11 (code): a refused reload of the same song kept the overlay.** `applySong` of the current song drops the
+  preview. If the engine then refused the commit twice, the fallback re-prepared only when falling back to a
+  *different* song, so the engine went on playing the unsaved sound. It now re-prepares the stored song whenever
+  there is one to fall back to and `overlayLive`; the store selection still moves only for a different song.
+- **P10 (tests):** three paths from round 1 now have tests that bite: the take-back retry after a refused commit, the
+  retry/owed reset after a take-back that came back, and `overlayLive` set before `catchUp`.
+- **P9, P12:** documented as known in PREVIEW-LANE.md (an owed restore waits for a store edit; "Use" while loading
+  whose plan fails with no earlier overlay keeps the old instrument, as today).
+
+**Numbers:**
+
+- **Failing first:** the new P11 test fails on 417fe3d6's controller (no re-prepare after the refused reload). The
+  three P10 tests pass there: they pin round 1 code, and their mutations below show they bite.
+- **Mutations, each restored afterwards from a copy:**
+
+  | Mutation | Result |
+  |---|---|
+  | the P11 re-prepare removed | P11 and round 1's refused-switch test fail |
+  | commit-refused branch's `else if (!preview && overlayLive) return restoreFailed(id)` removed | P10 retry fails |
+  | `if (!overlayLive) restoreRetried = restoreOwed = false` removed | P10 reset fails |
+  | the `overlayLive` line moved after `catchUp` (the reset line left in place, or moved with it) | P10 catchUp fails |
+- **Suites, one at a time** (no build or test process running, ports 8437/8438 free, 77% memory free):
+  - preview.test.mjs: 23/23;
+  - shell unit: 542/542;
+  - ui-v6-edit: 61/61.

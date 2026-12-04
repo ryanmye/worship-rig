@@ -1023,10 +1023,13 @@ export function createController(o) {
       warn(`could not switch to "${song.name}": the audio engine refused the change`);
       // round2-shell #10: with nothing applied yet the store keeps this song selected, so status follows it
       setStatus({ loading: false, songId: appliedId || id });
-      if (appliedId && appliedId !== id && store.getSong(appliedId)) {
-        targetId = appliedId;
-        store.selectSongId(appliedId, appliedIndex);
-        if (overlayLive) reprepare(appliedId, true); // preview-skeptic P1, as above
+      if (appliedId && store.getSong(appliedId)) {
+        if (appliedId !== id) {
+          targetId = appliedId;
+          store.selectSongId(appliedId, appliedIndex);
+        }
+        // preview-skeptic P1, as above; P11: a refused reload of this same song dropped the preview too
+        if (overlayLive) reprepare(appliedId, true);
       }
       return false;
     }

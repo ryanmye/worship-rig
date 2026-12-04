@@ -1201,9 +1201,11 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     glitched at the switch.
   - After previewing two or three big pianos, press Cancel, go to Perform and press Next: the setlist's next song
     switches at once, with no "loading".
-  - A My Samples instrument whose files are missing (if you have one): its tile should say **could not load**. On the
-    Mac that only works when the whole instrument failed; a partly broken one may still say **playing now** (known,
-    PREVIEW-LANE.md "Samples that do not load"). Note which one you see.
+  - A My Samples instrument whose files are missing (if you have one): on the Mac its tile says **playing now**, even
+    though the missing notes make no sound. That is known, not a failure of this check: the core's samples report
+    has no failure flag, so the app cannot tell (PREVIEW-LANE.md "Samples that do not load" and "Follow-ups"). Only
+    the Chrome version says **could not load** or **partly loaded**. Just check that nothing else goes wrong: the
+    notes that did load play, and Cancel brings the old sound back.
   - Paired iPad (optional): the iPad keeps showing the old sound while the Mac previews (by design).
 
 ### Step 5: iPad install (Ryan; needs his Apple ID)

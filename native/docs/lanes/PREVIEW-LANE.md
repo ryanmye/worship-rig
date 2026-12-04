@@ -82,6 +82,9 @@ stored song.
 - **Several clicks:** each click is a new `reprepare(force)`, so a plan still loading is superseded and its promise
   settles `'superseded'`. Cancel always goes back to the store's sound, which is the sound from before the chooser
   opened.
+- **A refused reload of the same song** (skeptic round 2, P11). `applySong` of the song already playing ends the
+  preview first. If the engine then refuses that commit twice, the controller re-prepares the stored song too, as it
+  does for a failed switch to another song.
 - **Clicking the place's own tile again** ends the preview, the same as Cancel without closing.
 
 ### Loading, failure and silence
@@ -100,11 +103,15 @@ stored song.
   - If some failed, the tile says **partly loaded** and the footer "Some of X's notes could not be loaded."
   - Only a known failure counts; a state not known yet claims nothing.
   - **Web engine:** marks per file (`SampleCache.failed`), known at the commit. Tested, with files that are not audio.
-  - **Native:** the shim marks a whole sampler loaded or failed (`native-sample:<id>`, from `load {phase:'samples'}`,
-    which the contract says comes before the prepare reply, or from the `get sampleStatus` fallback, which comes
-    later). So on the Mac it can only say **could not load** for a sampler that failed as a whole and whose mark
-    arrived by the commit. A partly broken sampler, or a late mark, still reads **playing now**. This comes from
-    reading the code; it has not been run. The engine is frozen, so nothing finer is available.
+  - **Native (the Mac): a sampler whose files failed reads playing now** (skeptic round 2, P8). Only the web
+    engine says **could not load** or **partly loaded**. The reasons, read from the code and not run on a Mac:
+    - The core's `samples` event (`load {phase:'samples'}`, sent before the prepare reply) carries ids and a
+      loaded flag only. It has no failure flag.
+    - That flag counts a failed sample as settled (`cache_service.cpp:542-553`, `statusOf`), so a sampler whose
+      files all failed is reported loaded.
+    - The shim's `_markSamples` (`bridge-engine.js:565-575`) then clears any earlier failed mark for it. At the
+      commit `engine.cache.failed` does not hold the sampler, and `sampleGaps` claims nothing.
+    - The fix needs the core and the shim (see "Follow-ups"). The JS engine is frozen, so nothing is changed here.
 - A muted place (or one at level 0) says that you won't hear it. A place the engine does not play (slots 5 to 16 on
   the web engine) says so too, and so do Perform lock and a song still loading.
 
@@ -139,9 +146,33 @@ to that promise.
   (two places with the same instrument swapped). The view then closes the chooser, and that Cancel's re-prepare heals
   it.
 
+## Known (skeptic round 2, not changed)
+
+- **P8: the Mac cannot say "could not load".** See "Samples that do not load" above: on the Mac a broken sampler
+  reads **playing now**.
+- **P9: an owed restore waits for a store edit.** If a take-back fails and its retry fails too, the unsaved sound
+  stays until the next store diff, a song switch or a new preview. A player who only plays, with no edits, keeps
+  hearing it. Two failed prepares in a row are rare. A one-shot timer would close the gap.
+- **P12: "Use" while a preview is loading, whose plan then fails, with no earlier preview committed.** The store
+  write's own re-prepare is skipped (`repreparing === id`, a plan is on its way). The preview plan, now `'kept'`,
+  fails, and `overlayLive` is false, so nothing re-prepares. The engine keeps the old instrument while the store holds
+  the new one. Today's two quick picks where the first fails end the same way (the same `reprepare` skip), and a
+  second prepare of the same broken instrument would most likely fail too. Fix, if wanted: after a failed
+  `reprepare`, `catchUp` when the store moved on.
+
+## Follow-ups
+
+- **A failure flag in the core's `samples` event, kept by the shim** (P8). Add `failed` to the core's
+  `load {phase:'samples'}` event next to `loaded` (or have the shim ask one unfiltered `get sampleStatus` for the
+  prepare's samplers), and keep it in `bridge-engine.js` `_markSamples` instead of clearing the mark. Then
+  `sampleGaps` maps a native failed mark to `missing: 'some'`, not `'all'`, because the core's flag means "any sample
+  failed", not "the whole sampler". The chooser then says **partly loaded** on the Mac. This is core and shim work,
+  outside this lane.
+- **P9's timer**, if Ryan wants an owed restore to come back without an edit.
+
 ## Tests
 
-- `test/phase1/shell/preview.test.mjs` (node:test, a fake engine, 19 tests) covers:
+- `test/phase1/shell/preview.test.mjs` (node:test, a fake engine, 23 tests) covers:
   - the store untouched (the same state object);
   - the slot sent as the store would write it;
   - Cancel deep-equal for the slot and the whole patch, after three previews;
@@ -156,7 +187,12 @@ to that promise.
   - skeptic round 1:
     - P1: a failed or refused song switch after a committed preview (probe A), a failed Cancel tried once more
       (probe D), and a Cancel that fails twice, owed to the next edit;
-    - P2: `missing: all | some`, and nothing claimed when not known.
+    - P2: `missing: all | some`, and nothing claimed when not known;
+  - skeptic round 2:
+    - P11: a reload of the current song refused twice after a committed preview;
+    - P10: a Cancel whose commit is refused twice (its own retry too) is tried once more; a take-back that came back
+      on its retry resets the retry, so the next failed Cancel retries too; and an edit caught up at the take-back's
+      commit goes as a parameter, not as an owed re-prepare (`overlayLive` set before `catchUp`).
 - `test/phase2/ui-v6-edit/preview.tests.mjs` (Playwright, the real app and web engine, 10 tests) covers:
   - a click plays at once while the store is untouched;
   - the marks follow what you hear;
