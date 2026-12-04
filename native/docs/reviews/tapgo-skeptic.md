@@ -1,0 +1,193 @@
+# Skeptic review: lane TAPGO, "Tapping a song" (branch lane-tapgo, a2a690e4 on origin/v2-native e3cb1760)
+
+Worktree `/Users/pengye/Documents/projects/wt-tapgo`. I read the whole diff (`git diff e3cb1760 a2a690e4`), the
+controller's cue / GO machinery around it (`entryOf`, `sameEntry`, `songState`, `cueSong`, `goTo`, `go`, `stepSong`,
+`goTarget`), remote-host's serial / budget gate, the remote's `act`, and every setlist tap site. No tracked file was
+left edited. Mutations were restored with `git checkout -- <file>`. My scratch tests lived in `test/.tapgo-scratch/`
+and are deleted.
+
+## Verdict: FIX FIRST
+
+Cue mode ("Cue it", the default) is unchanged. I compared the removed view code with `tapSong`'s cue branch line by
+line, and the Lane S browser test still passes through the new path. Store, migrate, validation and backups are sound,
+and the remote can't write the setting. No setlist tap site was missed.
+
+"Play it at once" has one real behaviour bug, T1: a tap on a song that is still loading, followed by GO or Next,
+plays the song **after** the one tapped. On the old Perform view the GO button names the tapped song while that
+happens. The remote's two-message path (T2, T3) behaves differently from the Mac's own tap. It can also leave a stray
+cue on the Mac in switch mode. T1 is a few lines. T2 and T3 need a small decision (a real wire op, or a guard).
+
+---
+
+## Findings
+
+### T1 (major): switch mode, tap a cold song, then GO / Next / Enter / a `go` footswitch plays the song after it
+
+- **Where:** `app/js/controller.js:2437` (`return goTo(e);` in `tapSong`), interacting with `go()` (`:2504`),
+  `stepSong` (`:2526`) and `goTarget` (`:2447`).
+- **Why:** the switch-mode tap clears the cue and calls `goTo(e)` with `dir = 0`. While the tapped song's samples
+  load (`going`, not started), `go()` finds no cue and calls `stepSong(1)`. `stepSong` only treats a waiting GO as
+  "the same request" when `way.dir === 1`. With `dir = 0` it steps from the song on its way, so it drops the pending
+  tap and switches to the next entry.
+- **The label disagrees.** On the old Perform view, `renderGo` (`views/perform.js:1322`) prefers `status.go`, so the
+  GO button reads "Go · <tapped song> · Loading… goes when ready". Pressing it plays a different song, live. The v6
+  GO reads `goTarget()`, which already names the next song, so v6 is at least consistent.
+- **Repro** (node, `tap-go.test.mjs`'s `setup({tap:'switch'})`, playing index 2):
+  1. `engine.forget('ep-rhodes')`, then `tapSong(ids[5], {index: 5})`.
+  2. `status.go` is `{id: song6, index: 5, waiting: true}`, while `goTarget()` is `{id: song7, index: 6}`.
+  3. `go()` gives `status.go = {song7, index 6}`. After the preload resolves, the current index is **6**, not 5.
+  4. `nextSong()` during the wait also ends on 6.
+- **Why it matters:** a player who taps a cold song and hears nothing yet is likely to press GO, a GO footswitch or
+  Enter to make it go. In cue mode that same tap → GO plays the tapped song. Program Change on "switch" has the same
+  pre-existing flaw (`goTo` with `dir` 0, `controller.js:1969-1974`), but PC rarely meets a cold song mid-wait. A
+  setlist tap is the main interaction of this mode.
+- **Suggested fix:** make a GO / Next during a tap's wait "the same request". For example, `goTo(e, 1)` from
+  `tapSong` (then `stepSong(1)` returns `way.promise`, and `goTarget` names the tapped song), or a tap-specific `dir`
+  that `stepSong` treats like 1. I tried `goTo(e, 1)` temporarily (since restored). GO and Next during the wait both
+  became the same request, `goTarget` named the tapped song, and all 6 `tap-go` tests still passed. With `dir = 1`,
+  Prev during the wait steps back from the tapped song; onto the playing song it just drops the waiting GO
+  (`stepSong`). Add a node test: switch tap on a cold song, then `go()` and `nextSong()` → the tapped index.
+
+### T2 (major): remote switch mode can leave a cue on the Mac and skip the switch (rate limit between the two acts)
+
+- **Where:** `app/remote/full/remote-controller.js:263-264`.
+- **Why:** each act is gated on its own. remote-host charges every `SERIAL_ACTIONS` call at least `SERIAL_MIN_MS`
+  (40 ms) against a 200 ms per-device burst refilling at 100 ms/s (`remote-host.js` `BUDGET`). The native server has
+  its own 2/s, burst 4 heavy bucket (`remote_v2.cpp` `heavyOp`). In switch mode one tap spends two heavy acts, so
+  the `cueSong` can pass and the `go` be refused `rate-limited`. The Mac is then left with a cue in "Play it at once",
+  a state the lane says never exists. The remote shows a "busy" hint, the iPad chip shows "cued", and the Mac's next
+  GO / Next / Enter plays that cue.
+- **Repro** (node, real `createRemoteHost` with a recording controller; my scratch test): taps 100 ms apart, each
+  `act cueSong` then `act go` on success:
+  `cue ok/go ok | cue ok/go ok | cue ok/go rate-limited | cue rate-limited/- | cue ok/go rate-limited`.
+  - The third and fifth taps left a cue and no switch.
+  - A trusted pool shared by two iPads makes this easier to reach.
+- **Suggested fix**, either:
+  - (a) a real one-message act (`tapSong`, or `go` with an entry argument), so the Mac decides in one step. This is
+    the change the lane avoided (ACTIONS, HEAVY_OPS, SERIAL_ACTIONS, `remote_v2.cpp`, the Swift manifest lists).
+  - (b) at least, when `go` is refused after a `cueSong` that answered true, send `clearCue` (it is neither serial
+    nor heavy). Also gate `tapSong` behind the remote's own in-flight guard, as `cmd()` does for Next / Prev
+    (`serial.has('song')`), so a second tap isn't sent while the first is still on the wire.
+  - Add a unit test with a `go` answered `{ok:false, error:'rate-limited'}`.
+
+### T3 (minor): the remote's switch tap is not "the same switch as the Mac's own tapSong"
+
+The lane doc's claim is in `TAPGO-LANE.md`, "Why the remote composes…", and in `CONTRACT_CHANGES.md` `## TAPGO`. It
+doesn't hold in three cases:
+
+1. **While a remote-started switch waits for a cold song, every other remote tap is refused.** That includes a tap on
+   the playing song to cancel. `go` returns a promise, so remote-host holds the device serial until it settles, up
+   to 30 s (`remote-host.js:1181`, `:1142`). Repro, scratch test: `cueSong B` ok, `go` pending, then `cueSong C` →
+   `{"ok":false,"error":"rate-limited"}`. On the Mac the same taps retarget or cancel at once. Cue mode shares this
+   after a GO, but in switch mode every tap is a GO.
+2. **Next / GO during the wait behave differently.** On the remote path the cue stays set during the wait (`cueSong`
+   set it, and it is spent only when the entry plays, `controller.js:869`). So Next / GO during the wait is the same
+   request and lands on the tapped song. A Mac tap lands one past it (T1). Repro, scratch test: Mac path ended on
+   index 6, remote path on index 5. Fixing T1 the suggested way makes these agree.
+3. **The playing song during a switch.** Tapping the playing song A while a switch to B is already running: the Mac
+   (`isPlaying && !switching()` is false) goes back to A. The remote's `cueSong(A)` sees A as playing, clears the cue
+   and answers false, so no `go` is sent and B plays.
+
+Suggested fix: (a) under T2 removes all three. Otherwise, fix T1 and correct the doc to list these differences.
+
+### T4 (minor): stale mirrored setting
+
+`remote-controller.js:261` reads the setting from the remote's mirror when the tap is made. If the Mac switches to
+"Play it at once" just before a remote "cue"-mode tap lands, the Mac gets a plain `cueSong`. `onSetting` has already
+run, so a cue now sits in switch mode. That is the same stray state as T2. The reverse makes a remote tap switch in
+cue mode. The window is one patch round trip. Fix (a) under T2 removes it, because the Mac would read its own setting
+when the tap is made. Otherwise accept it and document it.
+
+### T5 (nit): doc says a tap on the playing song "does nothing except drop a waiting GO"; it also drops any cue
+
+`controller.js:2429-2432` clears the cue before the playing-song check, so tapping the playing chip in switch mode
+also erases a cue set by PC "cue", `cueNext` or a plugin. This is defensible ("any cue is dropped when a song is
+tapped"), but `TAPGO-LANE.md` ("A tap on the song that is playing does nothing, except…") and the `tapSong` JSDoc
+say otherwise. Fix the wording, or move the cue drop below the playing-song return. Then decide what that tap should
+do with a PC cue.
+
+### T6 (nit): `tapSong`'s cue branch resolves the index before the "cued?" check; the old view didn't
+
+The old view asked `songState(id, rawIndex).cued`. The new code asks `sameEntry(cue, e.id, e.index)` with
+`e = entryOf(id, rawIndex)`. They differ only when `rawIndex` is stale (it no longer points at `id`) and the song is
+repeated in the setlist. Then the old code matched by id and un-cued; the new code compares against the first
+occurrence and may re-cue instead. The views pass the index of the rendered row, so I could not reach this through
+the UI. Recording it for completeness: the "moved unchanged" claim is true for every input a view produces.
+
+### T7 (nit): CLAUDE.md line length and an unused export
+
+- `CONTRACT_CHANGES.md` (the "Tests:" bullet of `## TAPGO`, the line starting `` `sidebar.tests.mjs` (+1) ``) is
+  136 characters; the limit is 120. Every other added line is ≤ 120.
+- `SONG_TAP_ACTIONS` is exported and tested but used nowhere in `app/`: `normalizeSettings` and `store.set` hard-code
+  `'switch'`. Either use it in the validators or drop it.
+
+### Checked and fine (no finding)
+
+- **Cue mode, every path.** The removed view code was
+  `songState(id, index)?.cued ? (key ? go() : clearCue()) : cueSong(id, {index})`. `songState.cued` is
+  `!isPlaying && sameEntry(cue)`, which is exactly the new predicate. The unknown-song case returns false, as before
+  (`songState` → null → `cueSong` → false).
+  - **Perform strip:** mouse, Enter / Space with `key: true`, the cued chip, and the playing chip all match.
+  - **v6 Setlist:** it still never passes `key`, as before.
+  - **The remote's cue mode** makes the same act calls as the old sidebar fallback.
+  - **Evidence:** the ui-core Lane S test (cue, un-cue, Lock cues, PC cues, Enter = GO) passes against the new code.
+- **Switch mode, on the Mac:**
+  - A double tap is one request (`goTo` returns `going.promise`).
+  - Rapid taps on two songs: the second drops the first's pending GO, or, once started, the engine keeps the newest.
+    The first's `done` doesn't clear the second's `going`.
+  - The playing song while a GO waits: the GO is dropped. The playing song mid-switch: switches back (1.x-like).
+  - Perform lock: Settings is frozen, the taps are live, and the LOCK table says so.
+  - PC "switch" and PC "cue" are independent. Turning the setting on clears the cue (`onSetting`).
+- **Store:**
+  - `normalizeSettings` keeps only `'switch'`. `set` folds `'cue'` / null to absent, refuses other values and deeper
+    paths.
+  - `migrate` is idempotent and keeps unknown fields. A replace import and export carry the setting.
+  - It is not in `DEVICE_LOCAL_SETTINGS`, so the remote mirror sees it. It is not in `SETTINGS_WRITABLE`, so a remote
+    `set` is refused `mac-only`.
+- **Tap sites:** I grepped `selectSong(` / `cueSong` / `clearCue` / `songState(` / `navIds()` in `app/js/views`,
+  `app/remote`, `main.js`, `native/apple` and `native/core/src`. The only setlist taps are perform.js `tapChip`, the
+  v6 sidebar `tapEntry` (Mac and full remote), and both now go through `tapSong`. Edit's setlist rows, the bank's Try,
+  the start screen and the toast's "Edit it" select on purpose. There are no controller proxies that would hide
+  `tapSong` from a window.
+
+---
+
+## Checks I ran
+
+| Check | Result |
+|---|---|
+| `node --test test/phase1/shell/tap-go.test.mjs test/unit/remote/full-controller.test.mjs` | 14/14 pass |
+| Mutation M1: drop `if (opts.key) return go();` | tap-go test 3 fails ✔ |
+| M2: switch branch keeps the cue | test 5 fails ✔ |
+| M3: no `dropPendingGo` on a playing-song tap | test 4 fails ✔ |
+| M4: no playing-song guard (always `goTo`) | test 4 fails ✔ |
+| M5: `onSetting('songTapAction')` does nothing | test 5 fails ✔ |
+| M6: remote sends `go` even when `cueSong` answered false | remote test 14 fails (hangs on the unanswered go) ✔ |
+| M7: remote ignores the mirrored setting | remote test 14 fails ✔ |
+| M8: `normalizeSettings` keeps bad values | store test 2 fails ✔ |
+| M9: controller ignores the setting (always cue) | tests 4 and 5 fail ✔ |
+| M10: cue branch without `!isPlaying` | **no test fails** (the state is essentially unreachable: a cue on the playing entry is spent at apply; not a gap that matters) |
+| Browser mutation: perform.js `tapChip` without the `tapSong` line (old logic) | ui-core: boot ✔, Lane S ✔, **TAPGO ✗** (the test catches a missing wire-up) |
+| ui-core full (`node test/phase2/ui-core/run.mjs`) | 80/80 |
+| ui-v6 full (`node test/phase2/ui-v6/run.mjs`) | 98/99. TAPGO Setlist ✔, flag-off purity ✔; `U7c song menu` ✗ |
+| ui-v6 `U7c song menu` on the base: the base's `app/` and `test/phase2/ui-v6` checked out, `UI6_ONLY=U7c` | ✗ on the base too (a `waitForFunction` timeout): not TAPGO's |
+| Browser mutation: v6 sidebar `tapEntry` without the `tapSong` line, `UI6_ONLY=TAPGO` | **TAPGO Setlist ✗** ✔ |
+| settings full (`node test/phase2/settings/run.mjs`) | 160/161. TAPGO ✔ in app, fixture and v6; `[v6] TOUCH3 … Use its curve → Undo` ✗ |
+| settings `[v6] TOUCH3` on the base: the base's `app/` and `test/phase2/settings`, `SETTINGS_MODES=v6` | 27/28, the same TOUCH3 ✗: not TAPGO's |
+| remote-full (`node test/phase2/remote-full/run.mjs`; real controller + remote-host + `rig-remote-dev`) | 51/51 (TAPGO phone Setlist ✔) |
+| T1 fix check: `tapSong` returning `goTo(e, 1)` (temporary) | the T1 scratch case ends on the tapped index (5) for both GO and Next, and `goTarget` names it. `tap-go.test.mjs` is still 6/6. Restored |
+| Scratch: switch tap on a cold song, then `go()` / `nextSong()` (T1) | ends on the next entry (6), not the tapped one (5) |
+| Scratch: remote-host, act cueSong + act go, rapid taps and a tap during a cold wait (T2, T3) | as quoted above |
+
+## What I did not verify
+
+- Native Mac app / `tools/mac/check.sh` (no native change in the diff), Electron suites, the soak.
+- The native `remote_v2.cpp` heavy bucket hitting T2 first: I reproduced T2 against the JS remote-host budget only.
+  The native bucket (2/s, burst 4) is read from the code, not exercised.
+- Real iPad timing for T2 / T3: the rapid-tap cadence is synthetic (100 ms apart).
+- The full ui-v6 run overlapped two node-only checks of about 1 s each, during which `controller.js` held the
+  temporary T1 fix (`goTo(e, 1)`). A page load in that window would have served it. The results match the author's
+  (98/99, the same base failure), and the targeted `UI6_ONLY=TAPGO` mutation run was clean. I did not re-run the
+  full suite.
+- Engine-side behaviour of a tap during `fadeOutAll` or a trial song. `tapSong` uses the same `goTo` → `trackSelect`
+  path as Next / PC "switch", so I treated those as pre-existing and did not test them.

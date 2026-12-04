@@ -262,3 +262,64 @@ test('TAPGO switch mode: Next / Prev, a learned nextSong footswitch and Program 
     assert.equal(store.get().settings.songTapAction, 'switch', 'PC writes never touch the tap choice');
     ctl.dispose();
   });
+
+// ---------------------------------------------------------------------------------------------- skeptic round 1
+test('TAPGO T1: switch mode, a cold tap then GO (or Enter) during the wait plays the tapped song, not the next one',
+  async () => {
+    const env = await setup({ tap: 'switch' });
+    const { ctl, engine, doc, ids } = env;
+    await at(env, 2);
+    engine.forget('ep-rhodes');
+    const t = ctl.tapSong(ids[5], { index: 5 });
+    assert.deepEqual(ctl.status.go, { id: ids[5], index: 5, waiting: true });
+    assert.deepEqual(ctl.goTarget(), { id: ids[5], index: 5, cued: false }, 'GO names the tapped song');
+    assert.equal(ctl.go(), t, 'GO during the wait is the same request');
+    key(doc, 'keydown', { code: 'Enter' }); // Enter (nothing focused) is GO
+    assert.deepEqual(ctl.status.go, { id: ids[5], index: 5, waiting: true }, 'still the tapped song');
+    engine.preloads.shift().resolve();
+    assert.equal(await t, true);
+    await settle();
+    assert.equal(cur(env), 5, 'the tapped song plays');
+    ctl.dispose();
+  });
+
+test('TAPGO T1: switch mode, a cold tap then Next during the wait is the same request; Prev steps back from it',
+  async () => {
+    const env = await setup({ tap: 'switch' });
+    const { ctl, engine, ids } = env;
+    await at(env, 2);
+    engine.forget('ep-rhodes');
+    const t = ctl.tapSong(ids[5], { index: 5 });
+    assert.equal(ctl.nextSong(), t, 'Next during the wait is the tapped song');
+    engine.preloads.shift().resolve();
+    assert.equal(await t, true);
+    await settle();
+    assert.equal(cur(env), 5, 'Next did not land one past the tapped song');
+    // Prev during a tap's wait steps back from the tapped song (ids[13]: Upright, cold), so it lands on 12
+    engine.forget('upright-piano');
+    const w = ctl.tapSong(ids[13], { index: 13 });
+    assert.equal(ctl.status.go.waiting, true);
+    const pv = ctl.prevSong();
+    assert.notEqual(pv, w, 'Prev is a new request');
+    await settle();
+    if (engine.preloads.length) engine.preloads.shift().resolve();
+    await pv;
+    await settle();
+    assert.equal(cur(env), 12, 'Prev stepped back from the tapped song');
+    ctl.dispose();
+  });
+
+test('TAPGO T5: switch mode, a tap on the playing song drops any cue (PC cue, cueNext, a plugin) and nothing else',
+  async () => {
+    const env = await setup({ tap: 'switch' });
+    const { ctl, engine, ids } = env;
+    await at(env, 2);
+    assert.equal(ctl.cueNext(), true);
+    assert.deepEqual(ctl.status.cue, { id: ids[3], index: 3 });
+    const p = prepares(engine);
+    assert.equal(await ctl.tapSong(ids[2], { index: 2 }), false);
+    assert.equal(ctl.status.cue, null, 'the cue is dropped');
+    assert.equal(prepares(engine), p, 'no switch');
+    assert.equal(cur(env), 2);
+    ctl.dispose();
+  });

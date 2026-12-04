@@ -17,17 +17,20 @@ The interface record is CONTRACT_CHANGES "TAPGO". DECISIONS D6 has a one-line am
   - A tap switches to the song straight away, through Program Change "switch"'s path (`goTo`). If the song's samples
     are not decoded yet, the old song keeps playing until they are (at most 30 s). A second tap on the same song is
     the same request, not a second switch.
-  - Any cue is dropped, both when the setting is turned on and when a song is tapped, so GO goes back to "the next
-    song" (O-AW-2's rule when nothing is cued).
-  - A tap on the song that is playing does nothing, except that it drops a GO still waiting for its samples. Prev
-    back onto the playing song does the same.
+  - The tap is a forward step (`goTo(entry, 1)`, skeptic T1). GO, Next, Enter or a `go` / `nextSong` footswitch
+    pressed while a tapped song is still loading is that same request: it plays the tapped song, never the one after
+    it, and the GO control names the tapped song meanwhile. Prev during that wait steps back from the tapped song.
+  - Every tap drops any cue (one set by `cueNext`, PC on "cue" or a plugin), and so does turning the setting on, so
+    GO goes back to "the next song" (O-AW-2's rule when nothing is cued).
+  - A tap on the song that is playing switches nothing. It drops any cue (above) and a GO still waiting for its
+    samples, as Prev back onto the playing song does (skeptic T5: kept on purpose).
   - Under Perform lock, setlist taps stay live and switch, as in 1.x. Prev / Next also switch under lock.
 - **Unchanged in both modes:**
   - GO, Next / Prev, the arrow keys, the menu and the bus;
   - learned footswitches (`nextSong`, `prevSong`, `go`, `cueNext`, `cuePrev`);
   - Program Change, which keeps its own `programChangeAction` (O-AW-3). The two settings stay separate.
   - A cue set some other way (`cueNext`, PC on "cue", a plugin) still works in "Play it at once", and GO plays it. A
-    tap replaces that cue with the tapped song, played at once.
+    tap drops that cue and plays the tapped song at once.
 
 ## Surfaces: which taps the setting covers, and why
 
@@ -64,11 +67,45 @@ this one is deliberately not device-local) and sends:
 - `cueSong`, then `go` once `cueSong` answers true, in switch mode;
 - `cueSong`, `clearCue`, or `go` for a key, in cue mode.
 
-On the Mac, `cueSong` + `go` is `goTo(entry)`, the same switch as the Mac's own `tapSong`. The commit spends the cue.
+On the Mac, `cueSong` + `go` is `go()` → `goTo(entry)` with the cue still set until the entry plays (the commit
+spends it). After T1 the GO / Next / Prev rules during a cold wait agree with the Mac's own tap: GO and Next find the
+cue and are the same request, and Prev steps back from the tapped song.
 
-Differences from the Mac's own tap: two round trips instead of one, and the chip can show "cued" for an instant
-before the GO arrives. Another device could also cue or GO between the two acts. That race is acceptable: the window
-is one ack long, and the result is the same as two people pressing at once.
+Skeptic T2 (fixed): one switch tap is two heavy acts, so remote-host's per-device budget can pass the `cueSong` and
+refuse the `go`. That would leave a cue on the Mac in "Play it at once". So:
+
+- a `go` that does not commit (refused, failed or answered false) is followed by `clearCue`. The same budget may refuse
+  that too, so it is retried after 250, 500, 1000 and 2000 ms (`TAP_CLEAR_RETRY_MS`; the budget refills 100 ms/s),
+  and stops as soon as the Mac's cue (the ctl feed's `status.cue`) is someone else's;
+- one switch tap at a time per device, as `cmd()` does for Next / Prev: a second tap while one is on the wire is
+  dropped with a `busy` `{why: 'in-flight'}` hint, never interleaved.
+
+`test/unit/remote/tapgo-remote.test.mjs` runs this against the real `createRemoteHost`. With taps 100 ms apart, the
+budget refuses some of them and no tap leaves a cue.
+
+How the iPad's tap still differs from the Mac's own (skeptic T3):
+
+1. **The serial slot during a cold load.** While a tap's `go` waits for a cold song (up to 30 s), remote-host holds
+   that device's serial slot. The remote's own guard drops every other switch tap from it ("busy"), and its song acts
+   are refused 'rate-limited' until the switch settles, including a tap meant to cancel. On the Mac a tap during the
+   wait retargets or cancels at once.
+2. **Tapping the playing song mid-switch.** Once the switch has started loading (`going.started`), a Mac tap on the
+   playing song A switches back to A. On the iPad, `cueSong(A)` sees A as playing, clears the cue and answers false,
+   so no `go` is sent and the switch to B goes on. (Before the switch starts, both drop the waiting GO.)
+3. **What the chip shows meanwhile.** On the iPad path the tapped song is cued during the wait, so its chip reads
+   "cued" and the GO control "Go to cued song" until it plays. On the Mac it reads loading / going.
+4. **Two round trips and twice the budget.** A burst of switch taps is refused sooner than Next / Prev presses.
+
+Another device can cue or GO between the two acts. That race is accepted: the window is one ack long.
+
+**The mirrored setting can be briefly stale (skeptic T4, documented, not fixed).** The remote reads `songTapAction`
+from its mirror when the tap is made, one patch round trip behind the Mac. In that window a tap uses the old mode:
+
+- just after the Mac turns "Play it at once" on, a remote tap sends a plain `cueSong`, and a cue sits on the Mac in
+  switch mode (GO / Next plays it; the next tap drops it);
+- just after it turns it off, a remote tap still switches.
+
+Only a one-message wire op, where the Mac reads its own setting, removes this window.
 
 ### Why a library setting, not device-local
 
@@ -78,22 +115,25 @@ field. The cost: a backup imported on another Mac brings the choice with it. See
 
 ## Code
 
-- `app/js/store.js`: `SONG_TAP_ACTIONS`, `SONG_TAP_DEFAULT`, `songTapOf()`; normalizeSettings drops anything but
-  `'switch'`; `set` folds `'cue'` / `null` to absent, refuses other values and deeper paths.
-- `app/js/controller.js`: `tapSong(id, {index, key})`; `onSetting('songTapAction')` clears a cue when it turns
-  'switch'. Exported on the controller API.
+- `app/js/store.js`: `SONG_TAP_ACTIONS`, `SONG_TAP_DEFAULT`, `songTapOf()`; normalizeSettings and `set` validate
+  against `SONG_TAP_ACTIONS` (T7): normalizeSettings drops anything but `'switch'`; `set` folds `'cue'` / `null` to
+  absent, refuses other values and deeper paths.
+- `app/js/controller.js`: `tapSong(id, {index, key})` (a switch is `goTo(entry, 1)`, T1);
+  `onSetting('songTapAction')` clears a cue when it turns 'switch'. Exported on the controller API.
 - `app/js/views/perform.js`, `app/js/views/v6/sidebar/setlist.js`: taps go through `controller.tapSong` (they fall
   back to the old logic for a controller without it). The v6 "New song" toast says "Tap it to play it." in switch
   mode. The LOCK table notes that switch-mode taps are live.
 - `app/js/views/settings.js`: the segmented row (`setting-row-song-tap` / `setting-song-tap`), bound like the PC
   action row; `nodes.songTapRow` for the v6 Settings. `app/js/views/v6/settings.js`: the journalled move into Perform
   layout › Perform.
-- `app/remote/full/remote-controller.js`: `tapSong` (above).
+- `app/remote/full/remote-controller.js`: `tapSong`, its in-flight guard and the `clearCue` clean-up
+  (`TAP_CLEAR_RETRY_MS`, an optional `o.timers` for tests) (above).
 - `app/js/engine`: untouched. No native change: the Mac app loads the same page.
 
 ## Tests
 
-- `test/phase1/shell/tap-go.test.mjs`: 6 node tests.
+- `test/phase1/shell/tap-go.test.mjs`: 9 node tests (3 added by skeptic round 1: T1 GO / Enter and Next / Prev
+  during a cold tap's wait; T5 a tap on the playing song drops a cue).
   - Store: the default, validation (bad values and deeper paths refused, `'cue'` / null fold to absent), migrate
     idempotence and unknown fields kept, export / replace-import, no SCHEMA bump, and PC and tap writes not touching
     each other.
@@ -105,6 +145,8 @@ field. The cost: a backup imported on another Mac brings the choice with it. See
   - Next / Prev / → / a learned footswitch / PC "cue" and PC "switch" are unchanged in switch mode.
 - `test/unit/remote/full-controller.test.mjs`: +1. `tapSong` sends the existing acts per the mirrored setting; it is
   not an ACTION; a control-tier device is refused.
+- `test/unit/remote/tapgo-remote.test.mjs` (3, skeptic T2): against the real `createRemoteHost`, rapid switch taps
+  never leave a cue; the clean-up leaves someone else's cue alone; a second tap in flight is dropped.
 - Playwright:
   - settings `run.mjs` (+1 in app and fixture mode): the row, its default, the writes, export, a live update from the
     store, PC untouched.
@@ -130,6 +172,20 @@ Results (2026-12-03, Mac mini):
 - remote-full: 51/51 (rig-remote-dev built locally; the build is git-ignored).
 - migration-1x: all passed.
 
+After skeptic round 1 (T1, T2 fixed; T3, T4, T5 documented; T7):
+
+- `tap-go.test.mjs` 9/9; `full-controller` + `tapgo-remote` 11/11; `test/unit/remote/*` 209 pass, 0 fail
+  (5 skipped); shell unit 519/519.
+- remote-full 51/51; ui-core 80/80 (+ 7/7, 10/10); ui-v6 98/99 and settings 160/161, each with the same base failure
+  as above.
+- Failing first, on a2a690e4's `app/` with the new tests: tap-go 7/9 (the two T1 tests fail), tapgo-remote 1/3 (the
+  rapid-tap and in-flight tests fail; the "someone else's cue" test passes there because a2a690e4 sends no clearCue).
+- Mutations, each fix reverted on its own: `goTo(e)` again → both T1 tests fail; no clearCue after a refused GO, one
+  clearCue with no retry → the rapid-tap test fails; the clean-up ignoring another cue → its test fails; no in-flight
+  guard → the in-flight test fails; the cue drop moved below the playing-song return → T5's test and test 5 fail.
+- T7 is behaviour-neutral (the validators now read `SONG_TAP_ACTIONS`, and the long line is wrapped), so no test
+  can fail first for it. The existing store tests cover the validators.
+
 `tools/mac/check.sh` was not run: there is no native change, and the Mac app loads the same page.
 
 ## Open questions for Ryan
@@ -140,5 +196,6 @@ Results (2026-12-03, Mac mini):
    do what the Mac's do. Should it be per device instead (each Mac, and each iPad, choosing its own)?
 3. **Where it lives.** Today it sits in Look › Perform view (v6: Perform layout › Perform), next to Chord charts.
    Would it be better in Keyboards & MIDI, next to "Program buttons"?
-4. **The remote in switch mode** sends two acts (cue, then GO). Is the instant "cued" flash on the iPad chip before
-   it switches acceptable, or should the remote get a proper one-step op (a remote-ops and native-server change)?
+4. **The remote in switch mode** sends two acts (cue, then GO). The iPad's tap differs from the Mac's in the four
+   ways listed under "How the iPad's tap still differs", and the mirrored setting can be a round trip stale (T4).
+   Are those acceptable, or should the remote get a proper one-step op (a remote-ops and native-server change)?

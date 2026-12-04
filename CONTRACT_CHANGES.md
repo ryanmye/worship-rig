@@ -15564,10 +15564,12 @@ event, schema or remote-ops change.
 - **New controller member `tapSong(id, {index?, key?})`**, the single entry point for a tap on a song in a setlist:
   - `'cue'`: today's view logic moved here unchanged. A tap cues; a tap on the cued entry clears the cue, or GOes it
     when `key` is set (S-review S7, Enter / Space on a focused chip). Returns a boolean (a cue is set).
-  - `'switch'`: any cue is dropped, then `goTo(entry)`, the same path Program Change `'switch'` uses: a cold song's
-    samples are waited for while the old song plays (≤ 30 s), and a second tap on the same entry is the same request.
-    A tap on the playing song changes nothing, apart from dropping a GO still waiting for its samples (as `stepSong`
-    does when Prev lands back on it). Returns the switch's promise.
+  - `'switch'`: any cue is dropped, then `goTo(entry, 1)`: a cold song's samples are waited for while the old song
+    plays (≤ 30 s), and a second tap on the same entry is the same request. Skeptic T1: the tap is a forward step
+    (dir 1), so GO, Next, Enter or a footswitch during that wait is the same request and plays the tapped song, not
+    the one after it (with dir 0, as Program Change `'switch'` has, `stepSong(1)` stepped past it). A tap on the
+    playing song switches nothing: it drops any cue and a GO still waiting for its samples (as `stepSong` does when
+    Prev lands back on it). Returns the switch's promise.
 - **Changing the setting to `'switch'`** clears a cue that is set (`onSetting`). A GO already waiting runs on.
 - **Unchanged in both modes:** GO (with nothing cued it plays the next song, O-AW-2), Next / Prev, →, ⌘→, the
   menu, the bus, a learned `nextSong` / `prevSong` / `go` / `cueNext` / `cuePrev`, Program Change (its own
@@ -15582,11 +15584,27 @@ event, schema or remote-ops change.
   `cueSong`, then `go` once that answers true; a cueSong on the playing song clears the cue and answers false, so
   nothing more is sent. Trusted devices only, as `cueSong` is. `tapSong` is **not** a remote-ops ACTION, so
   `HEAVY_OPS`, `SERIAL_ACTIONS` and the native server's `remote_v2.cpp` lists stay as they are.
+  - Skeptic T2: a `go` that does not commit (refused 'rate-limited' by remote-host's budget after the `cueSong` passed,
+    failed, false) is followed by `clearCue`, retried after `TAP_CLEAR_RETRY_MS` (250 / 500 / 1000 / 2000 ms) while
+    it is refused 'rate-limited', and stopped once the Mac's `status.cue` is someone else's. One switch tap per device
+    is in flight at a time (a second one is dropped with `busy` `{fn: 'tapSong', why: 'in-flight'}`). New export
+    `TAP_CLEAR_RETRY_MS`; new optional `o.timers` (tests).
+  - It is **not** the same switch as the Mac's own tap (skeptic T3). After T1 they agree on GO / Next / Prev during
+    a cold wait. They still differ: remote-host holds the device's serial slot while that `go` waits (≤ 30 s), so the
+    iPad can't retarget or cancel until it settles; a tap on the playing song once the switch has started loading
+    doesn't switch back on the iPad (the Mac's does); the iPad's tapped song shows as cued during the wait; and a
+    switch tap costs two heavy acts of budget.
+  - Skeptic T4: the mirrored setting is a patch round trip behind the Mac, so a tap right after the Mac changes it
+    uses the old mode (a plain `cueSong` can leave a cue in switch mode, or a tap switches in cue mode). Documented,
+    not fixed: only a one-message op would remove it.
 - **Settings UI:** Look › Perform view gets "Tapping a song" (segmented: "Cue it (press GO to play)" / "Play it at
   once"; testids `setting-row-song-tap`, `setting-song-tap`; `data-bind="settings.songTapAction"`). In the v6 Settings
   it moves to Perform layout › Perform, after Chord charts, through the same journalled move, and goes back when the
   v6 Settings are taken down. `nodes.songTapRow` was added to the `v6Api`.
-- Tests: `test/phase1/shell/tap-go.test.mjs` (6), `test/unit/remote/full-controller.test.mjs` (+1), and in the
-  Playwright suites settings `run.mjs` (+1 per app / fixture mode), settings `v6.mjs` (+1), ui-core (+1), ui-v6
-  `sidebar.tests.mjs` (+1) and remote-full (+1). ui-v6's flag-off purity check now leaves out `setting-row-song-tap`, as it does for the
-  other Settings rows added on purpose.
+- Tests:
+  - node: `test/phase1/shell/tap-go.test.mjs` (9), `test/unit/remote/full-controller.test.mjs` (+1),
+    `test/unit/remote/tapgo-remote.test.mjs` (3, against the real remote-host).
+  - Playwright: settings `run.mjs` (+1 per app / fixture mode), settings `v6.mjs` (+1), ui-core (+1),
+    ui-v6 `sidebar.tests.mjs` (+1) and remote-full (+1).
+  - ui-v6's flag-off purity check now leaves out `setting-row-song-tap`, as it does for the other Settings rows
+    added on purpose.

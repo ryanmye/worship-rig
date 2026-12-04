@@ -2407,10 +2407,12 @@ export function createController(o) {
    * module, the full remote's copy of it), per settings.songTapAction:
    * - 'cue' (default, D6): cue it; a tap on the cued entry clears the cue, or GOes it when `key` (S-review S7: Enter /
    *   Space keep the focus on the chip, so the second press is "go", not "un-cue").
-   * - 'switch' (1.x): play it now. A cue set some other way (cueNext, a Program Change on 'cue', a plugin) is
-   *   dropped, so GO goes back to "the next song"; the switch is Program Change 'switch''s (goTo: waits for a cold
-   *   song's samples with the old song still playing; a second tap is the same request). A tap on the song that
-   *   plays changes nothing but drop a GO still waiting for its samples (as Prev back onto it does, stepSong).
+   * - 'switch' (1.x): play it now. Any cue (cueNext, a Program Change on 'cue', a plugin) is dropped by every tap,
+   *   so GO goes back to "the next song". The switch waits for a cold song's samples with the old song still
+   *   playing (goTo); a second tap is the same request. It is a forward step (dir 1, skeptic T1): GO, Next, Enter
+   *   or a go footswitch during that wait is the same request, so it plays the tapped song, not the one after it;
+   *   Prev steps back from the tapped song. A tap on the song that plays switches nothing: it drops any cue and a
+   *   GO still waiting for its samples (as Prev back onto it does, stepSong).
    * @param {string} id
    * @param {{index?:number, key?:boolean}} [opts]
    * @returns {boolean|Promise<boolean>} cue: true when a cue is set; switch: the switch's promise (false: no switch)
@@ -2434,7 +2436,7 @@ export function createController(o) {
       dropPendingGo(); // as stepSong: back onto the playing song before anything started drops the waiting GO
       return Promise.resolve(false);
     }
-    return goTo(e);
+    return goTo(e, 1); // T1: dir 1, so a GO / Next while it waits is this same request (stepSong, goTarget)
   }
 
   /**

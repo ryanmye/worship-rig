@@ -1439,7 +1439,10 @@ function normalizeSettings(raw, songs, setlists) {
     delete out.programChangeAction;
   }
   // TAPGO: settings.songTapAction is 'switch' or absent (= 'cue'); anything else, 'cue' included, folds to absent
-  if (hasOwn(out, 'songTapAction') && out.songTapAction !== 'switch') delete out.songTapAction;
+  if (hasOwn(out, 'songTapAction')
+    && (!SONG_TAP_ACTIONS.includes(out.songTapAction) || out.songTapAction === SONG_TAP_DEFAULT)) {
+    delete out.songTapAction;
+  }
   // 2.0 Sound (D1, D2, D4): optional, absent = the default (no SCHEMA bump); a value off the list is dropped
   for (const k of Object.keys(SOUND_2_CHOICES)) {
     if (!hasOwn(out, k)) continue;
@@ -2740,7 +2743,7 @@ export function createStore(opts = {}) {
       // TAPGO: 'switch' is stored; 'cue' / null = absent (the default, D6); anything else is refused
       if (k === 'songTapAction') {
         if (value === null || value === undefined || value === SONG_TAP_DEFAULT) return { segs, value: undefined };
-        return value === 'switch' ? { segs, value } : null;
+        return SONG_TAP_ACTIONS.includes(value) ? { segs, value } : null;
       }
       if (k === 'dynamicRange') {
         if (value === null || value === undefined) return { segs, value: undefined };
