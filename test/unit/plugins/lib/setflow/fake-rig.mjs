@@ -8,7 +8,8 @@ const NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 
 /**
  * @param {object} o
- * @param {Array<{id: string, name: string, pc: number, scenes?: number}>} o.songs the library (scenes = snapshot count)
+ * @param {Array<{id: string, name: string, pc: number, minor?: boolean, scenes?: number}>} o.songs the library
+ *   (scenes = snapshot count)
  * @param {string} o.current the song that plays at the start
  * @param {number} [o.loadMs] how long a song switch takes to load (snapshots refused meanwhile)
  * @param {string[]} [o.granted] the actions this plugin may use (others: no-permission, as the host)
@@ -23,13 +24,15 @@ export function fakeRig({ songs, current, loadMs = 15, granted = null, topicMs =
   let subscribed = new Set();
   const t0 = Date.now();
 
+  // a minor song's key has an "m", as the app's keyName(pc, minor) writes it
+  const name = (s, pc) => NAMES[pc] + (s.minor ? 'm' : '');
   const songValue = () => {
     const s = lib.get(st.current);
-    return s ? { id: s.id, name: s.name, key: NAMES[s.heard], playKey: NAMES[s.pc], tempo: 72, timeSig: '4/4',
+    return s ? { id: s.id, name: s.name, key: name(s, s.heard), playKey: name(s, s.pc), tempo: 72, timeSig: '4/4',
       index: null, cued: st.cued } : null;
   };
   const snapValue = () => ({ songId: st.applied, n: st.scene, count: lib.get(st.applied)?.scenes ?? 0 });
-  const libValue = () => ({ songs: [...lib.values()].map((s) => ({ id: s.id, name: s.name, key: NAMES[s.heard],
+  const libValue = () => ({ songs: [...lib.values()].map((s) => ({ id: s.id, name: s.name, key: name(s, s.heard),
     tempo: 72 })), more: false });
   const values = { song: songValue, snapshot: snapValue, 'library.index': libValue, setlist: () => st.setlist };
   const send = (topic, data = values[topic]()) => {
@@ -128,7 +131,7 @@ export function fakeRig({ songs, current, loadMs = 15, granted = null, topicMs =
     },
     /** The keys player does something by hand (not through the plugin). */
     byHand: { ...ACTS, emit },
-    heardKey: (id) => NAMES[lib.get(id).heard],
+    heardKey: (id) => name(lib.get(id), lib.get(id).heard),
     names: (filter) => acts.filter((a) => !filter || a.name === filter),
   };
 }

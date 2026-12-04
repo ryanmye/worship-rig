@@ -25,7 +25,7 @@
 // song Rig doesn't play, so applying them to what Rig plays would be wrong (review S1).
 
 import { TokenBucket } from '../rig-plugin.js';
-import { parseKey, keyStep, looseTitle, normTitle, sectionKey } from './music.js';
+import { parseKey, keyDelta, looseTitle, normTitle, sectionKey } from './music.js';
 
 /** Which actions remote-ops.js counts as heavy (HEAVY_OPS): their own bucket, 2 a second, burst 4. */
 const HEAVY = new Set(['selectSong', 'cueSong']);
@@ -46,8 +46,6 @@ const RETRY_MS = 260;
  * land on the next song (review S3, S8).
  */
 const RETRY_TIMEOUT = new Set(['scene', 'swell', 'cue']);
-/** After a transpose, how long to wait for Rig's song topic to show the new key before reading it again. */
-const KEY_SETTLE_MS = 600;
 /**
  * After Rig answers a song switch, how long its song topic may still name the old song. In the app the state comes
  * after the answer (remote-host's feed, then a 20-a-second fan-out); found by the plugins-setflow self-test row.
@@ -94,8 +92,7 @@ export class Follower {
     this.heavy = new TokenBucket(4, 2, this.now);
     this.swellOn = false; // what Rig's swell is, as far as the plugin knows (its own answers)
     this.swellWant = false; // what it should be: SetFlow vamps, the vamp setting is 'swell' (review S2)
-    this.keyReadAfter = 0; // a transpose was sent: Rig's song topic is stale until it shows a new key (or this time)
-    this.keyFrom = null; // {id, key}: Rig's song topic when that transpose was sent
+    this.keyFrom = null; // SetFlow's key (parseKey) that Rig's key follows in this session: later changes are steps
     this.switching = null; // {rigId, until}: a switch Rig accepted that its song topic doesn't show yet
     this.sceneSent = null; // {songId, n, at}: the last scenes.go Rig accepted from this plugin
     this.timer = null;
@@ -130,10 +127,6 @@ export class Follower {
     const v = isObj(value) ? value : null;
     if (topic === 'song') {
       this.rig.song = v;
-      // the wait after a transpose ends when the topic shows another key (or song): any other song change (a cue)
-      // still shows the old key, and reading it would send the same step again (review N9)
-      const from = this.keyFrom;
-      if (!v || !from || v.id !== from.id || v.key !== from.key) this.keyReadAfter = 0;
       if (this.switching && v && v.id === this.switching.rigId) this.switching = null;
     } else if (topic === 'snapshot') this.rig.snapshot = v;
     else if (topic === 'setlist') this.rig.setlist = v;
@@ -157,12 +150,14 @@ export class Follower {
     const prevService = this.sf.service;
     this.sf.session = s;
     if (!s) {
-      // SetFlow plays nothing (or sent a state this reader can't use). Nothing waiting for the old session is sent
-      // (N13), the swell lets go, and its title, setlist and match are kept: if the same session comes back, it is
-      // not new, so the keys player's own song, key and snapshot stay (review S4)
+      // SetFlow plays nothing (or sent a state this reader can't use). Its title, setlist and match are kept: if the
+      // same session comes back, it is not new, so the keys player's own song, key and snapshot stay (review S4).
+      // What still waits for it is held, not sent (plan: 'wait' with no session; N13), and goes on if it comes back:
+      // dropping it lost a song switch waiting for its retry (review round 2, R2-1). A new session replaces it.
+      // The fade is dropped (it was for an end SetFlow no longer shows) and the swell lets go.
       this.held = prev;
       this.gap = true;
-      for (const lane of ['scene', 'fade', 'song', 'key', 'cue']) this.lanes[lane].intent = null;
+      this.lanes.fade.intent = null;
       this.setSwell(false);
       this.changedNow();
       return this.pump();
@@ -175,6 +170,8 @@ export class Follower {
       this.problems.clear();
       this.lanes.scene.intent = null; // the old song's section is gone
       this.lanes.fade.intent = null; // and so is its end (review S3)
+      this.lanes.song.intent = null; // and a switch to the old song, if one still waited
+      this.keyFrom = null; // the new song's first key is compared with Rig's
       if (this.sf.sectionsFor !== s.id) this.sf.sections = new Map();
       this.matched = this.resolveSong(view.title, s.songId);
       if (this.settings.followSong !== false && this.matched.rigId) {
@@ -192,6 +189,7 @@ export class Follower {
     this.gap = false;
     if (seen && !prev.vamping && s.vamping && this.settings.vamp === 'swell') this.setSwell(true);
     else if (newSession || !s.vamping || s.status === 'ended') this.setSwell(false);
+    else this.setSwell(this.swellWant); // re-arms a swell that Rig refused
     // only a song that was playing fades: END pressed at Ready ends nothing that sounds. The fade belongs to this
     // session's end: it is not sent once SetFlow has moved on (review S3)
     if (seen && prev.status === 'active' && s.status === 'ended') {
@@ -213,29 +211,60 @@ export class Follower {
     return this.settings.followSong === false || !!(this.matched && this.matched.rigId);
   }
 
-  /** The swell SetFlow's vamp asks for. The lane compares it with what Rig has (an answer re-plans it). */
+  /**
+   * The swell SetFlow's vamp asks for. The lane compares it with what Rig has. Called on every status, so a swell
+   * Rig refused for good (a `failed` swell(false)) is tried again at SetFlow's next status (review round 2, R2-4).
+   */
   setSwell(on) {
-    if (on === this.swellWant) return;
-    this.swellWant = on;
-    this.lanes.swell.intent = { on };
+    const l = this.lanes.swell;
+    if (on !== this.swellWant) {
+      this.swellWant = on;
+      l.intent = { on };
+    } else if (on !== this.swellOn && !l.intent && !l.inflight) {
+      l.intent = { on };
+    }
   }
 
-  /** SetFlow's performance key → an intent to transpose the song it is on in Rig. */
+  /**
+   * SetFlow's performance key → an intent to transpose the song it is on in Rig. The key rule (review round 2, R2-2;
+   * the lane file): the song's first key moves Rig's song to SetFlow's key when both are major or both minor, and
+   * sends nothing, with a warning, when the modes differ (E against Em, or F#m against A: which of the two data sets
+   * spells the mode right can't be told). After that every change of SetFlow's key is a step between SetFlow's own
+   * keys (F to G: +2), applied to what Rig plays, so a key the player set by hand moves by the same step.
+   */
   keyChanged() {
     const s = this.sf.session;
     if (this.settings.followKey === false || !s) return;
+    const l = this.lanes.key;
     if (!this.targetKnown()) {
-      this.lanes.key.intent = null;
+      l.intent = null;
       return;
     }
     const k = parseKey(s.key);
-    if (k) this.lanes.key.intent = { rigId: this.targetSong(), key: k };
-    else if (s.key) this.problem('key', `Can't read SetFlow's key "${s.key}"`);
+    if (!k) {
+      if (s.key) this.problem('key', `Can't read SetFlow's key "${s.key}"`);
+      return;
+    }
+    const from = this.keyFrom;
+    this.keyFrom = k;
+    const firstWaits = l.intent && l.intent.first && !l.inflight;
+    if (!from || firstWaits) {
+      l.intent = { rigId: this.targetSong(), first: true, key: k, text: s.key };
+      return;
+    }
+    if (from.minor !== k.minor) {
+      this.problem('key', `Key: SetFlow went from one mode to another (${s.key}); not transposed`);
+      return;
+    }
+    // steps add up while one waits (the newer intent replaces it); one in flight is already counted
+    const waiting = l.intent && !l.intent.first && !l.inflight ? l.intent.step : 0;
+    l.intent = { rigId: this.targetSong(), first: false, step: waiting + keyDelta(from.pc, k.pc) };
   }
 
   /** The setlist's next song (a title, or null) → an intent to cue it in Rig. */
   cueChanged(title) {
     this.cueTitle = title;
+    this.lanes.cue.intent = null; // a cue for an older next song never goes
     if (this.settings.cueNext === false || !title) return;
     const n = this.resolveSong(title, null);
     this.cueMatched = !!n.rigId;
@@ -395,7 +424,6 @@ export class Follower {
     const intent = l.intent;
     l.inflight = true;
     this.stats.acts++;
-    if (lane === 'key') this.keyFrom = this.rig.song && { id: this.rig.song.id, key: this.rig.song.key };
     const t0 = this.now();
     this.host.act(name, step).then((value) => {
       l.inflight = false;
@@ -428,6 +456,9 @@ export class Follower {
    */
   plan(lane, intent) {
     const song = this.rig.song;
+    // a status without a session: what waits for it is held until SetFlow's session comes back (or a new one
+    // replaces it); a swell can still let go
+    if (!this.sf.session && lane !== 'swell') return 'wait';
     // a switch Rig accepted counts as busy until its song topic shows it: until then the topic names the old song,
     // which the lanes below would take for the keys player moving on
     const switching = !!this.switching && this.now() < this.switching.until;
@@ -440,10 +471,17 @@ export class Follower {
         if (songBusy) return 'wait';
         if (!song) return 'wait';
         if (intent.rigId && song.id !== intent.rigId) return 'done'; // the keys player moved on: don't chase
-        if (this.keyReadAfter && this.now() < this.keyReadAfter) return 'wait';
+        if (!intent.first) {
+          const step = keyDelta(0, intent.step);
+          return step === 0 ? 'done' : [step];
+        }
         const k = parseKey(song.key);
         if (!k) return 'done';
-        const d = keyStep(k, intent.key); // a minor key as its relative major (music.js)
+        if (k.minor !== intent.key.minor) {
+          this.problem('key', `Key: SetFlow says ${intent.text}, Rig's song is ${song.key}; not transposed`);
+          return 'done';
+        }
+        const d = keyDelta(k.pc, intent.key.pc);
         return d === 0 ? 'done' : [d];
       }
       case 'scene': {
@@ -491,13 +529,6 @@ export class Follower {
     }
     // (a fade does not end a swell: the engine's fadeOutAll leaves the mod wheel up, so the swell lane still lets it
     // go; found by the interop run against SetFlow, where the swell's turn came after the fade's answer)
-    const from = this.keyFrom;
-    const stale = !!from && !!this.rig.song && this.rig.song.id === from.id && this.rig.song.key === from.key;
-    if (lane === 'key' && value !== false && stale) {
-      // Rig's song topic shows the new key a moment later; a second key change waits for it (or this long)
-      this.keyReadAfter = this.now() + KEY_SETTLE_MS;
-      this.wake(KEY_SETTLE_MS);
-    }
     if (value === false) {
       const why = { song: 'Rig could not switch to that song', key: 'Rig could not transpose that far',
         scene: `This song has no snapshot ${intent.n + 1}`, cue: 'Rig could not cue the next song' }[lane];

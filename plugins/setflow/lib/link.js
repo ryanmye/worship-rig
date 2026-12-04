@@ -180,9 +180,10 @@ export class SetFlowLink {
    * One HTTP request to SetFlow, spaced under Rig's 1-a-second limit. Resolves {status, json}; rejects with the
    * broker's RigError.
    * @param {string} path
-   * @param {{method?: string, body?: object}} [o]
+   * @param {{method?: string, body?: object, guard?: () => void}} [o] guard: called when the request's turn comes,
+   *   just before it goes; a throw cancels it (the request may have waited over a second in the queue)
    */
-  http(path, { method = 'GET', body } = {}) {
+  http(path, { method = 'GET', body, guard } = {}) {
     if (this.httpWaiting >= HTTP_MAX_WAITING) {
       return Promise.reject(Object.assign(new Error('too many SetFlow requests waiting'), { code: 'busy' }));
     }
@@ -191,6 +192,7 @@ export class SetFlowLink {
       this.httpWaiting--;
       const wait = this.lastHttp + HTTP_GAP_MS - this.now();
       if (wait > 0) await new Promise((r) => this.setTimer(r, wait));
+      if (guard) guard();
       this.lastHttp = this.now();
       const args = { url: this.httpUrl(path), method };
       if (body !== undefined) {

@@ -289,3 +289,142 @@ wrong (S7).
   | "fade on END from Ready" (`prev.status === 'active'`) | "the setlist moves on" |
   | "the `away` flag" | "a reconnect into a vamp or an ended song …" |
   | "rematch only unmatched songs" | "never fights the keys player …" |
+
+## Round 2 (59ca8b1c, afe3cd49, ce498528)
+
+Review only, as before: I added only this section and committed nothing. The baseline was a `git archive HEAD` copy at
+`/private/tmp/claude-501/s/382803371892/scratchpad/pl8-skeptic/r2`; `setflow-*.test.mjs` passes there, 55 of 55. My
+new repros are in `test/unit/plugins/skeptic-r2.test.mjs` in that copy (Q1 to Q4). Tests ran one process at a time.
+I did not run check.sh or the app.
+
+**Verdict: fix first.** Most fixes are right and tested. Two fixes bring in audible bugs: R2-1 comes from the S4/N13
+fix and R2-2 from the S10 fix. I reproduced both. Both fixes are small.
+
+### New findings
+
+#### R2-1 (major, rare trigger): a status without a state drops a pending song switch or key, and the status says OK
+
+- **File:line:** `plugins/setflow/lib/follower.js:159-168`. On `!s`, every pending intent (scene, fade, song, key,
+  cue) is dropped. When the same session comes back it is not new (the S4 fix), so nothing re-creates them.
+- **Scenario:**
+  1. SetFlow loads song B.
+  2. `selectSong(B)` waits for its 260 ms retry: a serial or lag `rate-limited`, which the gate saw 8 to 19 times a
+     run.
+  3. One state-less status arrives, then B's session again.
+  4. Rig stays on song A for the whole of B, and the status line says `Goodness of God · ready` in state ok.
+
+  The same happens to a key intent waiting out the switch (up to 2 s, `SWITCH_SETTLE_MS`): B plays in its stored key,
+  not SetFlow's. It also happens to a scene intent waiting for the song to load.
+- **Reproduced:** yes, Q1. The acts were `selectSong r-way, transposeBy 1, cueSong r-good` and no second
+  `selectSong`; Rig was still on `r-way`. The trigger is the one S4 assumes (malformed, or `state: null` for a
+  moment), so it is rare, but the result is the wrong song with an OK light.
+- **Fix:** don't drop intents on `!s`. Hold them: the plan returns `'wait'` while `sf.session` is null. If the same
+  session comes back they go on. A different session already clears or replaces them on `newSession`. Clear only
+  the fade (and set the swell off, as now). This also covers N13: nothing for the old session is sent during the gap.
+
+#### R2-2 (major): the relative-major rule moves a same-tonic mode mismatch by a minor third
+
+- **File:line:** `plugins/setflow/lib/music.js:51` (`keyStep`), used at `follower.js:446`.
+- **Scenario:** the new rule reads every minor key as its relative major on both sides. That makes G against Em
+  right (0), but it breaks the opposite case, which the old tonic rule got right:
+  - Rig's minor flag is easy to leave unset. The song topic's `key` is `keyName(pc, s.minor === true)`, so a minor
+    song stored without the flag reads "E".
+  - SetFlow may write a minor key without the "m".
+  - Either way, Rig "E" against SetFlow "Em" now transposes +3 (to a G-rooted key), and Rig "Em" against SetFlow "E"
+    transposes -3, for the whole song, with no warning.
+
+  Both rules are guesses about how two data sets spell modes, and each is wrong in the other's case.
+- **Reproduced:** yes, Q3. `keyStep(Em→E) = -3`, `keyStep(E→Em) = +3`, `keyStep(G→Gm) = +3`. Before the fix all
+  three were 0.
+- **Fix:** don't guess. When SetFlow's mode differs from Rig's, send no transpose for the song's first key and warn
+  (`Key: SetFlow says Em, Rig's song is E; not transposed`). Follow later key changes as SetFlow-to-SetFlow steps
+  (`keyStep(oldSetFlowKey, newSetFlowKey)`), where the modes agree. Or offer the relative rule as a setting.
+
+#### R2-3 (minor): Off still lets a waiting press's control POST through
+
+- **File:line:** `plugins/setflow/lib/conductor.js:208`. The control POST waits in `link.http`'s queue (`link.js:190`,
+  up to 1.1 s behind the sections fetch, or longer behind up to 4 waiting requests). `stillIn` is checked when the
+  press starts and again after the POST (`:224`), never when the POST actually goes.
+- **Scenario:** a pedal press, then control set to Off within about 1 s. No command is sent (S5 is fixed for
+  commands), but SetFlow's conductor still becomes Rig, after the user said Off. The MD's Control View loses
+  control.
+- **Reproduced:** yes, Q2. One `POST /api/session/control` after Off, 0 commands, SetFlow's controller is the
+  plugin's id.
+- **Fix:** give `link.http` a `guard` callback that runs when the request's turn comes (`run()`, before
+  `net.http`), and have the conductor pass `() => this.stillIn('conductor')`.
+
+#### R2-4 (minor): a swell release refused for good is never tried again
+
+- **File:line:** `follower.js:217-221`. `setSwell` returns early when `on === swellWant`. So after a `swell(false)`
+  refused with a code that isn't retried (`failed`, `invalid`), `swellWant` is false and `swellOn` is still true, and
+  no later status re-arms the lane. The old code re-made the off intent on every status while `swellOn` was true.
+- **Scenario:** the pad stays swelled until the next vamp or a snapshot with a wheel value.
+- **Reproduced:** yes, Q4. Swell acts were `[[true]]` (the refused `false` isn't recorded), and the swell was still
+  on after two more NEXTs.
+- **Fix:** in `setSwell`, set the intent when `on !== this.swellWant || on !== this.swellOn`. Or have `onStatus`
+  re-arm the lane when `swellWant !== swellOn` and the lane is idle.
+
+### Round 1 findings, rechecked
+
+| Finding | Status | Notes |
+|---|---|---|
+| S1 | Fixed | `targetKnown()`: no key or scene intent for an unmatched or ambiguous song while following songs; the status says why. The immediate song-link action (`setSettings` → `rematch` → `pump`) switches Rig only when the user links the song SetFlow plays now and it had no match, which is the user's choice. It never re-applies a matched song, so turning `followSong` back on doesn't fight the player. |
+| S2 | Fixed, see R2-4 | `swellWant` against `swellOn` works for refused, waiting and in-flight swells and for `!s`. The plan's `swellWant` comparison is redundant with `setSwell` replacing the intent (reverting it alone changes nothing; see the mutation table). |
+| S3 | Fixed | The fade carries its session and is cleared on a new session. The plan sends it only while SetFlow is still ended in that session. It is not retried after `timeout`. |
+| S4 | Fixed, see R2-1 | The held session works; dropping the intents is the new problem. |
+| S5 | Fixed for commands, see R2-3 | |
+| S6 | Fixed | One fetch at a time, for the current session only. A content answer is used for whichever session is current. At most 4 HTTP requests wait. No tight loop: a failed try waits 1.5 s. |
+| S7 | Fixed | A retry can't land after a newer change. The send takes `l.intent` at send time, and a replaced intent is never re-sent. Every lane re-plans from SetFlow's current state: fade by session, swell by `swellWant`, scene cleared on a new session. A newer intent sent at once may meet the governor's still-fresh reading and be refused once more; that is not counted toward suspension. |
+| S8 | Fixed | Only scene, swell and cue are retried after `timeout`. |
+| S9 | Fixed | `"notify": true` is allowed for integrations by the spec (permissions.md §`notify`, api.md §13: "importer, integration") and by the host (RigPluginManifest.swift:149). The SDK's own 1-per-10 s bucket refuses an extra toast locally, so it is never counted toward suspension. The label names the MD when someone else conducts. |
+| S10 | Replaced by R2-2 | |
+| S11 | Fixed | The strings and reason codes are rewritten ("fake: …", `fake-…`). |
+| N3, N4 | Fixed | `restore` sets the saved `hearIn` and `transposeOctave`, and `fail()` runs it and reports the gate row as "not run". |
+| N5, N7, N9, N10, N13 | Fixed | N13 is fixed, but the way it was done causes R2-1. |
+| N8 | Not a bug, I was wrong | NFKD decomposes U+0130 before the marks are stripped. |
+| N2 | Fixed in the JSON | Three new lines in PL8-LANE.md are 121 to 124 characters (lines 208, 222, 247). |
+
+### The afe3cd49 self-test change
+
+The drop step now waits up to 2 s for the gate's last snapshot (`n === last`) before it records "before".
+I think this fixes a race in the row and hides no bug:
+
+- The check that matters is still made after "before" is recorded: no `scene` event and the same song and snapshot
+  across the drop and the reconnect. A drop or reconnect that moved Rig would still fail it.
+- The wait's result is ignored, so a last change that never arrives is still counted in the gate row.
+- A retry that lands more than 2 s late (repeated lag refusals) would fail the row falsely. That is a flake, not a
+  hidden bug.
+
+One caveat: the row now never exercises a reconnect while a scene intent is still pending. Node covers that case.
+
+### Mutation checks (scratch copies, one at a time)
+
+| Mutation | Result |
+|---|---|
+| S2: `onStatus` releases only `if (this.swellOn && …)`, as before | "S2 (R2)" and "S2: … in flight" fail |
+| S4: `prev = this.sf.session` (no `held`) | "S4 (R4)" fails |
+| S3: `plan('fade')` without the session/ended check | "S3: END, then PREVIOUS …" fails; R3 still passes because `newSession` clears the fade, a second layer |
+| S2: `plan('swell')` compares `intent.on` instead of `swellWant` | all 55 pass; the check is redundant, not untested |
+
+### The gate (question 4)
+
+The lane's table supports "mostly the host":
+
+- Misses track the page's long holds (tasks over 50 ms) at 0.5 to 1.0 per hold.
+- The pre-review plugin missed 10 to 15 of 40 on the same day.
+- The visible span misses too (3 to 6 of 15 in three of five fixed runs, 5 of 15 pre-review).
+- The arrived tail is gone (p95 about 7 ms), so the plugin's own latency is no longer in the numbers.
+
+Two plugin-related levers are worth one run each before the gate is called host-only:
+
+1. **The plugin's own `cueSong` warm-up.** The visible misses come in the first second or so after the switch. In
+   that window the plugin has just cued B (`cueSong`), and the main page warms B's samples (the "cued song warming"
+   in the row's comment). That is page work the plugin causes. Run the row once with `cueNext: false` (or cue after
+   the visible span). If visible misses drop to 0, delay the cue a few seconds after a switch.
+2. **The governor's freshness window.** A newer change sent at once, within 250 ms of a bad reading, is refused
+   again. The lane's ratio (0.76 against 0.60 misses per hold) hints at this but can't separate it in 2 to 5 runs. It
+   is not counted toward suspension, so it is safe either way.
+
+Beyond those, the misses are the main page's long holds plus remote-host's 50 ms / 250 ms rule, which the plugin can't
+change. That is host work: hidden-page scheduling, or telling a scheduling delay from load in the governor. Keeping
+`plugins-setflow-gate` not required until then is right.

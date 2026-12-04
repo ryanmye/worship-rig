@@ -205,7 +205,9 @@ export class Conductor {
     if (this.view.controllerId !== this.o.clientId) {
       // SetFlow has no auth: taking control is what the user opted into with the conductor setting
       const from = this.view.controllerId;
-      const r = await this.o.link.http(CONTROL_PATH, { method: 'POST', body: { controllerId: this.o.clientId } });
+      // checked again when the POST's turn comes: control turned off meanwhile takes nothing (review round 2, R2-3)
+      const r = await this.o.link.http(CONTROL_PATH, { method: 'POST', body: { controllerId: this.o.clientId },
+        guard: () => this.stillIn('conductor') });
       if (r.status !== 200) throw new RigError('failed', `SetFlow refused control (${r.status})`);
       this.stats.tookControl++;
       if (r.json) this.view = readStatus(r.json);

@@ -40,20 +40,6 @@ export function keyDelta(from, to) {
 }
 
 /**
- * The semitones to move a song in key `from` to key `to` (parseKey results), comparing like with like: a minor key
- * is read as its relative major (Em as G), on both sides. So Rig's "G" against SetFlow's "Em" is no transpose (a
- * chart for a minor song is often stored in its relative major), "Em" to "F#m" is +2, and "G" to "Am" is +5 (G to
- * C). It never moves a major song by a minor key's tonic, which would land in another key signature (review S10).
- * @param {{pc: number, minor: boolean}} from
- * @param {{pc: number, minor: boolean}} to
- * @returns {number}
- */
-export function keyStep(from, to) {
-  const major = (k) => (k.minor ? k.pc + 3 : k.pc);
-  return keyDelta(major(from), major(to));
-}
-
-/**
  * A title reduced for comparison: accents dropped, case folded, "&" read as "and", punctuation and spacing ignored.
  * @param {*} s
  * @returns {string}
