@@ -14,6 +14,12 @@ export const BACKOFF_MS = Object.freeze([1000, 2000, 5000, 10000]);
 export const DEFAULT_PORT = 5280;
 /** Rig's net.http limit is 1 a second (api.md §12): requests are spaced at least this far apart. */
 const HTTP_GAP_MS = 1100;
+/**
+ * At most this many requests wait their turn; more are refused at once (`busy`). The plugin makes one sections fetch
+ * at a time and one press's POST at a time, so this is reached only by a fault, and a press never waits seconds
+ * behind a backlog (review S6).
+ */
+const HTTP_MAX_WAITING = 4;
 
 /**
  * The port a `net` grant allows for `proto` on the `$setting:host` entry (so the manifest is the one place it is
@@ -59,6 +65,7 @@ export class SetFlowLink {
     this.stopped = false;
     this.gen = 0; // bumped on every (re)connect and stop: a late answer from an older attempt is ignored
     this.httpChain = Promise.resolve();
+    this.httpWaiting = 0;
     this.lastHttp = -Infinity;
     this.stats = { opens: 0, closes: 0, messages: 0, bad: 0 };
   }
@@ -125,14 +132,19 @@ export class SetFlowLink {
     this.o.onMessage(m);
   }
 
-  /** A net.ws.closed event: SetFlow went away, or Rig closed the socket (a limit). */
+  /**
+   * A net.ws.closed event: SetFlow went away, or Rig closed the socket (a limit). Returns whether it was this link's
+   * socket: a close for an older one (already replaced) means nothing to the follower (review N5).
+   * @returns {boolean}
+   */
   onWsClosed(data) {
-    if (!data || data.sock !== this.sock) return;
+    if (!data || data.sock !== this.sock) return false;
     this.sock = null;
     this.stats.closes++;
-    if (this.stopped) return;
+    if (this.stopped) return true;
     const why = data.reason ? `closed (${data.code || ''} ${data.reason})` : 'SetFlow went away';
     this.retry(why);
+    return true;
   }
 
   retry(why) {
@@ -171,7 +183,12 @@ export class SetFlowLink {
    * @param {{method?: string, body?: object}} [o]
    */
   http(path, { method = 'GET', body } = {}) {
+    if (this.httpWaiting >= HTTP_MAX_WAITING) {
+      return Promise.reject(Object.assign(new Error('too many SetFlow requests waiting'), { code: 'busy' }));
+    }
+    this.httpWaiting++;
     const run = async () => {
+      this.httpWaiting--;
       const wait = this.lastHttp + HTTP_GAP_MS - this.now();
       if (wait > 0) await new Promise((r) => this.setTimer(r, wait));
       this.lastHttp = this.now();

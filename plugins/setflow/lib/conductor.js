@@ -10,7 +10,14 @@
 //              (POST /api/session/control) is opt-in, says so on the status line, and happens only on a press.
 //
 // Presses go one at a time, each with the revision the last answer gave (as SetFlow's own clients do), so two quick
-// presses are never refused as stale. At most 4 wait; more are refused.
+// presses are never refused as stale. At most 4 wait; more are refused. A press runs only in the mode it was made in:
+// turning control off (or changing it) drops what still waits, and a press whose control POST was answered after
+// that sends nothing (review S5). Turning control off does not hand control back: SetFlow's protocol (as the lane
+// file reads it) has no release, only a POST naming the new conductor, and the plugin can't know who that should be.
+// The MD takes it back in SetFlow's Control View.
+//
+// Taking control from someone else shows a toast (ui.notify), and the status line says while someone else has it
+// (review S9).
 
 import { RigError } from '../rig-plugin.js';
 import { CONTROL_PATH, INPUT_REQUEST_PATH, readInputs, readStatus } from './setflow.js';
@@ -31,6 +38,7 @@ export class Conductor {
    * @param {() => Map<string, {type: string, label: string}>} o.sections the session's sections (the follower's)
    * @param {(level: string, text: string) => void} o.log
    * @param {() => void} o.changed
+   * @param {(text: string) => void} [o.notify] a toast in Rig (ui.notify)
    * @param {(fn: Function, ms: number) => *} [o.setTimer]
    * @param {() => string} [o.newId]
    */
@@ -57,9 +65,15 @@ export class Conductor {
     return m === 'clicker' || m === 'conductor' ? m : 'off';
   }
 
-  /** The status line's prefix: full control is always shown while it is on (SetFlow has no auth). */
+  /**
+   * The status line's prefix: full control is always shown while it is on (SetFlow has no auth), and so is someone
+   * else conducting, as the next press takes control from them.
+   */
   label() {
-    if (this.mode === 'conductor') return 'FULL CONTROL of SetFlow · ';
+    if (this.mode === 'conductor') {
+      const other = this.view && this.view.controllerId && this.view.controllerId !== this.o.clientId;
+      return other ? 'FULL CONTROL (the MD has it) · ' : 'FULL CONTROL of SetFlow · ';
+    }
     if (this.mode === 'clicker') {
       if (this.inputs.approved.has(this.o.clientId)) return 'Clicker · ';
       return this.asked || this.inputs.pending.has(this.o.clientId) ? 'Clicker: waiting for the MD · ' : '';
@@ -135,10 +149,21 @@ export class Conductor {
     }
     if (this.waiting >= MAX_WAITING) return Promise.reject(new RigError('busy', 'too many presses waiting'));
     this.waiting++;
-    const run = () => (this.mode === 'clicker' ? this.click(cmd) : this.conduct(cmd));
+    const mode = this.mode;
+    const run = () => {
+      this.stillIn(mode);
+      return mode === 'clicker' ? this.click(cmd) : this.conduct(cmd);
+    };
     const p = this.chain.then(run, run).finally(() => { this.waiting--; });
     this.chain = p.catch(() => {});
     return p;
+  }
+
+  /** Throws unless control is still in `mode` (the press was made in it). */
+  stillIn(mode) {
+    if (this.mode === mode) return;
+    throw new RigError('failed', this.mode === 'off' ? 'SetFlow control was turned off; the press was dropped'
+      : 'SetFlow control was changed; the press was dropped');
   }
 
   /** The SetFlow command for an export, or null. Jumps resolve the section type against the current song. */
@@ -179,12 +204,14 @@ export class Conductor {
     if (!state) throw new RigError('failed', 'SetFlow plays nothing yet');
     if (this.view.controllerId !== this.o.clientId) {
       // SetFlow has no auth: taking control is what the user opted into with the conductor setting
+      const from = this.view.controllerId;
       const r = await this.o.link.http(CONTROL_PATH, { method: 'POST', body: { controllerId: this.o.clientId } });
       if (r.status !== 200) throw new RigError('failed', `SetFlow refused control (${r.status})`);
       this.stats.tookControl++;
       if (r.json) this.view = readStatus(r.json);
       state = this.newestState();
       this.o.log('info', 'took control of SetFlow (full conductor setting)');
+      if (from && this.o.notify) this.o.notify('Worship Rig took control of SetFlow (a pedal press)');
       this.o.changed();
       if (!state) throw new RigError('failed', 'SetFlow plays nothing yet');
     }
@@ -194,6 +221,7 @@ export class Conductor {
       if (!target) throw new RigError('failed', `this song has no ${cmd.want}`);
       Object.assign(command, target);
     }
+    this.stillIn('conductor'); // turned off while the control POST was out: send nothing
     const commandId = this.newId();
     const envelope = { commandId, sessionId: state.sessionId, expectedRevision: state.revision, source: 'midi',
       controllerId: this.o.clientId, command };

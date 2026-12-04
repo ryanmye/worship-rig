@@ -325,15 +325,16 @@ test('Rig\'s state comes after the act\'s answer (the app): the key and the sect
     clean(w);
   });
 
-test('a retry is not held back by a longer wait already set (a 300 ms retry during a 2 s switch settle)', async () => {
+test('a retry is not held back by a longer wait already set (a 260 ms retry during a 2 s switch settle)', async () => {
   const { Follower } = await import('../../../plugins/setflow/lib/follower.js');
   const { RigError } = await import('../../../plugins/setflow/rig-plugin.js');
   const sent = [];
+  // not following songs: the sections apply to what Rig plays (a SetFlow song with no Rig song moves nothing)
   const f = new Follower({ act: async (name, args) => {
     sent.push([Date.now(), name, ...args]);
     if (sent.length === 1) throw new RigError('rate-limited', 'slow down');
     return true;
-  }, log: () => {}, changed: () => {} }, { sectionMap: { verse: 1 } });
+  }, log: () => {}, changed: () => {} }, { sectionMap: { verse: 1 }, followSong: false });
   f.onRig('song', { id: 'r', key: 'C' });
   f.onRig('snapshot', { songId: 'r', n: null, count: 3 });
   f.wake(2000); // e.g. a switch settle
@@ -341,7 +342,7 @@ test('a retry is not held back by a longer wait already set (a 300 ms retry duri
   f.sf.sections = new Map([['a', { type: 'verse', label: 'Verse 1' }]]);
   f.onStatus({ title: 'X', service: null, session: { id: 's1', revision: 1, songId: 'x', status: 'active',
     key: 'C', vamping: false, occurrenceId: 'o1', sectionId: 'a', sequence: [] } });
-  await until(() => sent.length === 2, 1200, 'the retry, 300 ms after the refusal');
+  await until(() => sent.length === 2, 1200, 'the retry, 260 ms after the refusal');
   assert.ok(sent[1][0] - sent[0][0] < 1000, `retried after ${sent[1][0] - sent[0][0]} ms`);
 });
 

@@ -60,7 +60,7 @@ test('clicker: asks the MD once, waits for approval, then sends NEXT / PREVIOUS 
 test('full conductor: takes control on the first press, then every command with the current revision', async () => {
   const w = await world({ songs: SET(), rigSongs: RIG_SONGS, current: 'r-way', settings: { control: 'conductor' } });
   await ready(w);
-  await until(() => /^FULL CONTROL of SetFlow · /.test(w.lastStatus().text), 500, 'visible before any press');
+  await until(() => /^FULL CONTROL \(the MD has it\) · /.test(w.lastStatus().text), 500, 'visible before any press');
   assert.equal(w.sf.urls.filter((u) => u.includes('/api/session/control')).length, 0, 'no takeover until a press');
   const r1 = await w.press('next');
   assert.equal(r1.ok, true, JSON.stringify(r1));

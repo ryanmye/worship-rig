@@ -4,7 +4,7 @@
   "name": "SetFlow",
   "version": "1.0.0",
   "author": "Ryan Ye",
-  "description": "Follows a SetFlow host on the local network: its song, performance key, sections (as snapshots), vamp, end and the setlist's next song. Optionally sends Next, Previous, Repeat, Vamp, End and Jump from a pedal or MIDI Learn.",
+  "description": "Follows SetFlow on your network (song, key, sections, vamp, end, next song); optional pedal control.",
   "kind": "integration",
   "minRig": "2.1.0",
   "entry": "main.js",
@@ -25,7 +25,8 @@
       { "name": "jump.verse", "label": "SetFlow: Jump to Verse" },
       { "name": "jump.chorus", "label": "SetFlow: Jump to Chorus" },
       { "name": "jump.bridge", "label": "SetFlow: Jump to Bridge" }
-    ]
+    ],
+    "notify": true
   },
   "integration": { "keepPlayingOnDisconnect": true },
   "settings": [
@@ -33,7 +34,8 @@
       "required": true },
     { "key": "followSong", "type": "bool", "label": "Follow the song", "default": true },
     { "key": "songLinks", "type": "map", "label": "Song links (SetFlow title = Worship Rig song name)" },
-    { "key": "followKey", "type": "bool", "label": "Follow the performance key", "default": true },
+    { "key": "followKey", "type": "bool", "label": "Follow the performance key (Rig keeps it as the song's key)",
+      "default": true },
     { "key": "sectionMap", "type": "map", "label": "Section → snapshot (verse = 1)",
       "default": { "verse": 1, "chorus": 2, "bridge": 3 } },
     { "key": "vamp", "type": "choice", "label": "On a vamp",

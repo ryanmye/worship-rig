@@ -144,6 +144,11 @@ test('package: only shippable files; the SDK is an exact copy; licences', () => 
     assert.match(t, /^\/\/ SPDX-License-Identifier: PolyForm-Noncommercial-1\.0\.0\n/, f);
     for (const [i, line] of t.split('\n').entries()) assert.ok(line.length <= 120, `${f}:${i + 1} is over 120`);
   }
+  // and the JSON beside it (review N2: the package test looked at .js only)
+  for (const f of [path.join(dir, 'manifest.json'), path.join(dir, '../package.json')]) {
+    const t = fs.readFileSync(f, 'utf8');
+    for (const [i, line] of t.split('\n').entries()) assert.ok(line.length <= 120, `${f}:${i + 1} is over 120`);
+  }
   assert.ok(fs.readFileSync(path.join(dir, 'LICENSE'), 'utf8').includes('PolyForm Noncommercial License 1.0.0'));
   const lic = fs.readFileSync(path.join(root, 'LICENSES.md'), 'utf8');
   assert.match(lic, /plugins\/setflow\/rig-plugin\.js/, 'LICENSES.md has the SDK copy\'s row');

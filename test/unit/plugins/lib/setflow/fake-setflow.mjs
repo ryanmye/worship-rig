@@ -55,7 +55,7 @@ export function fakeSetFlow({ songs, controllerId = 'md-control-view', extra = f
   /** Apply a command (as the conductor). Returns null or why it was refused. */
   function apply(cmd) {
     const s = sf.session;
-    if (!s) return 'No performance is running';
+    if (!s) return 'fake: nothing is loaded';
     const pos = s.sequence.findIndex((o) => o.id === s.currentOccurrenceId);
     if (s.status === 'ended' && cmd.type === 'NEXT' && sf.index + 1 < songs.length) {
       load(sf.index + 1);
@@ -65,7 +65,7 @@ export function fakeSetFlow({ songs, controllerId = 'md-control-view', extra = f
       load(sf.index - 1);
       return null;
     }
-    if (s.status === 'ended' && cmd.type !== 'PREVIOUS') return 'The performance has ended';
+    if (s.status === 'ended' && cmd.type !== 'PREVIOUS') return 'fake: that song already ended';
     s.revision++;
     switch (cmd.type) {
       case 'NEXT':
@@ -108,7 +108,7 @@ export function fakeSetFlow({ songs, controllerId = 'md-control-view', extra = f
       }
       default:
         s.revision--;
-        return 'invalid command';
+        return 'fake: unknown command';
     }
     return null;
   }
@@ -120,7 +120,7 @@ export function fakeSetFlow({ songs, controllerId = 'md-control-view', extra = f
 
   function content() {
     const s = sf.session;
-    if (!s) return { status: 409, body: { error: 'No performance is running' } };
+    if (!s) return { status: 409, body: { error: 'fake: nothing is loaded' } };
     const song = songs[sf.index];
     return { status: 200, body: X({ sessionId: s.sessionId, songId: song.id, title: song.title,
       sections: song.sections.map((x) => X({ id: x.id, token: x.label.slice(0, 2).toUpperCase(),
@@ -156,14 +156,14 @@ export function fakeSetFlow({ songs, controllerId = 'md-control-view', extra = f
       if (m.type === 'command') {
         const e = m.envelope;
         let why = null;
-        if (!sf.session || e.sessionId !== sf.session.sessionId) why = 'wrong-session';
-        else if (e.controllerId !== sf.controllerId) why = 'unauthorized';
-        else if (e.expectedRevision !== sf.session.revision) why = 'stale-revision';
+        if (!sf.session || e.sessionId !== sf.session.sessionId) why = 'fake-other-session';
+        else if (e.controllerId !== sf.controllerId) why = 'fake-not-conductor';
+        else if (e.expectedRevision !== sf.session.revision) why = 'fake-old-revision';
         const before = sf.session && sf.session.sessionId;
         const refused = why || apply(e.command);
         const ack = { commandId: e.commandId, accepted: !refused, duplicate: false,
           revision: sf.session.revision, state: derived(sf.session) };
-        if (refused) Object.assign(ack, { reason: why || 'invalid-command', message: refused });
+        if (refused) Object.assign(ack, { reason: why || 'fake-refused', message: refused });
         setImmediate(() => {
           wsSend({ type: 'ack', ack });
           if (!refused || before !== sf.session.sessionId) broadcast();
@@ -171,8 +171,8 @@ export function fakeSetFlow({ songs, controllerId = 'md-control-view', extra = f
       } else if (m.type === 'input') {
         const ok = inputs.approved.some((d) => d.clientId === lastHello());
         const clicker = ['NEXT', 'PREVIOUS'].includes(m.command && m.command.type);
-        const why = !ok ? 'This device is not an approved input; ask the MD to allow it'
-          : !clicker ? 'A paired input can only send NEXT or PREVIOUS' : apply(m.command);
+        const why = !ok ? 'fake: this client is not on the approved list'
+          : !clicker ? 'fake: approved clients send next and previous only' : apply(m.command);
         setImmediate(() => {
           wsSend({ type: 'inputResult', accepted: !why, message: why });
           if (!why) broadcast();
@@ -204,7 +204,7 @@ export function fakeSetFlow({ songs, controllerId = 'md-control-view', extra = f
         }
         setImmediate(() => wsSend({ type: 'inputs', inputs }));
         r = { status: 200, body: inputs };
-      } else r = { status: 404, body: { error: `No API route ${method} ${path}` } };
+      } else r = { status: 404, body: { error: `fake: nothing at ${method} ${path}` } };
       if (methods.httpHook) r = methods.httpHook(path, r) || r;
       return { status: r.status, headers: { 'content-type': 'application/json' }, body: JSON.stringify(r.body) };
     },

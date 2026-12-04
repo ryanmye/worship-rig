@@ -89,11 +89,16 @@ final class RigSelfTestSetFlow {
         var hooks = RigNetHooks()
         hooks.loopbackAsLan = true
         hooks.resolve = { name in name == "setflow.local" ? RigNetHost.v4("127.0.0.1").map { [$0] } : nil }
+        // an early stop still puts A back (restore does nothing before prepare has run) and reports the gate row,
+        // so a failed run never hides it (review N3, N4)
         let fail = { (why: String) in
             srv.stop()
             integ.selfTestNet(RigNetHooks())
-            self.report.check(Self.row, false, ms: self.ms(since: t), "not run: \(why)")
-            done()
+            self.page(Self.restore) { _ in
+                self.report.check(Self.row, false, ms: self.ms(since: t), "not run: \(why)")
+                self.report.check(Self.gateRow, false, required: false, ms: 0, "not run: \(Self.row) stopped early")
+                done()
+            }
         }
         guard integ.selfTestNet(hooks) else { return fail("selfTestNet was refused") }
         if let why = copyPlugin(from: URL(fileURLWithPath: dir), port: srv.port) { return fail(why) }
@@ -142,7 +147,8 @@ final class RigSelfTestSetFlow {
             // the sections come from GET /api/session/content, once per session: the gate needs them first
             poll(3, { srv.lines().contains { $0.hasPrefix("GET /api/session/content") } }) { [self] got in
                 if !got { bad.append("the plugin never read /api/session/content: \(srv.lines())") }
-                if !statusText().hasPrefix("FULL CONTROL of SetFlow") {
+                // "FULL CONTROL (the MD has it)" until the press takes control from the server's MD
+                if !statusText().hasPrefix("FULL CONTROL") {
                     bad.append("full conductor is not on the status line: \(statusText())")
                 }
                 // the switch's own work (the song's load, the cued song warming) is over before the first change
@@ -486,7 +492,8 @@ final class RigSelfTestSetFlow {
         };
         const scenes = Array.isArray(a.scenes) ? a.scenes.slice() : null;
         const heard = Number.isInteger(a.hearIn) ? a.hearIn : (Number.isInteger(a.playIn) ? a.playIn : 0);
-        window.__pl8restore = { a: a.id, scenes, back: cur.id };
+        // the key exactly as it was (store.js keeps both as integers), whatever the plugin did to it
+        window.__pl8restore = { a: a.id, scenes, back: cur.id, hearIn: a.hearIn, octave: a.transposeOctave };
         c.selectSong(a.id);
         if (!(await until(() => c.scenes.state().id === a.id, 6000))) return { ok: false, why: 'A did not load' };
         for (let n = c.scenes.state().count; n < 3; n++) {
@@ -499,11 +506,14 @@ final class RigSelfTestSetFlow {
           back: cur.id, scenesBefore: scenes ? scenes.length : 0 };
         """#
 
-    /// A's key back (the plugin moved it +1 with transposeBy) and its snapshots as they were; the song that played.
+    /// A's key back as `prepare` saved it (the plugin moved it +1 with transposeBy, or didn't), its snapshots as they
+    /// were, and the song that played. Run on every path after `prepare`; before it, it does nothing.
     static let restore = #"""
         const r = window.__pl8restore, s = window.__rig.store, c = window.__rig.controller;
         if (!r) return 'nothing';
-        if (s.currentSong() && s.currentSong().id === r.a) c.transposeBy(-1);
+        window.__pl8restore = null;
+        if (Number.isInteger(r.hearIn)) s.set('songs.' + r.a + '.hearIn', r.hearIn);
+        if (Number.isInteger(r.octave)) s.set('songs.' + r.a + '.transposeOctave', r.octave);
         if (r.scenes) s.set('songs.' + r.a + '.scenes', r.scenes);
         else s.set('songs.' + r.a + '.scenes', []);
         c.selectSong(r.back);

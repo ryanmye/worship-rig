@@ -22,6 +22,8 @@ const CLIENT_ID_KEY = 'clientId';
 /** A failed sections fetch is tried again this many times, this far apart. */
 const SECTIONS_TRIES = 3;
 const SECTIONS_RETRY_MS = 1500;
+/** How many sessions' fetches are remembered as done (so a status repeat doesn't fetch again); older ones go. */
+const SECTIONS_KEEP = 8;
 
 function randomId() {
   const b = new Uint8Array(9);
@@ -56,32 +58,76 @@ export async function run(rig, opts = {}) {
     rig.status(state, text);
   };
 
-  // the session's sections: fetched once per session (song), so a section change needs no request (the 50 ms gate)
-  const sectionsFor = new Set();
-  async function fetchSections(sessionId, songId, tries = SECTIONS_TRIES) {
-    if (sectionsFor.has(sessionId)) return;
-    sectionsFor.add(sessionId);
-    for (let i = 0; i < tries; i++) {
-      for (const path of [CONTENT_PATH, songId ? songPath(songId) : null]) {
-        if (!path) continue;
-        try {
-          const r = await link.http(path);
-          // the content answer names its session: a song that moved on meanwhile is not used for the new one
-          if (r.status === 200 && r.json && (path !== CONTENT_PATH || r.json.sessionId === sessionId)) {
-            const map = readSections(r.json);
-            if (map.size) return follower.onSections(sessionId, map);
-          }
-          if (r.status === 200 && path === CONTENT_PATH && r.json && r.json.sessionId !== sessionId) return;
-        } catch (e) {
-          // too-large (a long chart): the song's own detail is smaller, try it next
-          log('warn', `sections ${path}: ${e && e.code}`);
-        }
+  // the session's sections: fetched once per session (song), so a section change needs no request (the 50 ms gate).
+  // One fetch at a time, always for the session SetFlow plays now: when the MD skips songs, the sessions passed over
+  // are never fetched, so the current song's sections don't wait behind theirs (review S6)
+  const sectionsDone = []; // the last SECTIONS_KEEP sessions fetched (or given up on)
+  let sectionsWant = null; // {sessionId, songId, tries}: the session to fetch next
+  let fetching = false;
+  const isCurrent = (id) => !!follower.sf.session && follower.sf.session.id === id;
+  const doneWith = (id) => {
+    if (!sectionsDone.includes(id)) sectionsDone.push(id);
+    if (sectionsDone.length > SECTIONS_KEEP) sectionsDone.shift();
+  };
+  function fetchSections(sessionId, songId) {
+    if (sectionsDone.includes(sessionId) || (sectionsWant && sectionsWant.sessionId === sessionId)) return;
+    sectionsWant = { sessionId, songId, tries: 0 };
+    if (!fetching) fetchLoop();
+  }
+  async function fetchLoop() {
+    fetching = true;
+    while (sectionsWant) {
+      const w = sectionsWant;
+      if (sectionsDone.includes(w.sessionId) || !isCurrent(w.sessionId)) {
+        if (sectionsWant === w) sectionsWant = null;
+        continue;
       }
-      if (!follower.sf.session || follower.sf.session.id !== sessionId) return;
-      await new Promise((r) => (opts.setTimer || setTimeout)(r, SECTIONS_RETRY_MS));
+      const got = await fetchOnce(w);
+      if (sectionsWant !== w) continue; // SetFlow moved on meanwhile: fetch the new song's
+      if (got || ++w.tries >= SECTIONS_TRIES) {
+        if (!got) {
+          follower.sectionsFailed = w.sessionId;
+          follower.changedNow();
+          log('warn', 'could not read the song\'s sections: snapshots won\'t follow this song');
+        }
+        doneWith(w.sessionId);
+        sectionsWant = null;
+      } else {
+        await new Promise((r) => (opts.setTimer || setTimeout)(r, SECTIONS_RETRY_MS));
+      }
     }
-    follower.sectionsFailed = true;
-    log('warn', 'could not read the song\'s sections: snapshots won\'t follow this song');
+    fetching = false;
+  }
+  /** One try for `w`'s sections: the session's content, then the song's detail. Resolves whether it got them. */
+  async function fetchOnce(w) {
+    for (const path of [CONTENT_PATH, w.songId ? songPath(w.songId) : null]) {
+      // checked before each request (each waits its turn under Rig's 1-a-second limit)
+      if (!path || sectionsWant !== w || !isCurrent(w.sessionId)) continue;
+      try {
+        const r = await link.http(path);
+        if (r.status !== 200 || !r.json) continue;
+        if (path === CONTENT_PATH) {
+          // the content answer names its session: it is used for whichever session SetFlow plays now, never for
+          // one that has gone
+          const id = r.json.sessionId;
+          if (typeof id !== 'string' || !isCurrent(id)) return false;
+          const map = readSections(r.json);
+          if (!map.size) continue;
+          follower.onSections(id, map);
+          doneWith(id);
+          return id === w.sessionId;
+        }
+        const map = readSections(r.json);
+        if (map.size && isCurrent(w.sessionId)) {
+          follower.onSections(w.sessionId, map);
+          return true;
+        }
+      } catch (e) {
+        // too-large (a long chart): the song's own detail is smaller, try it next
+        log('warn', `sections ${path}: ${e && e.code}`);
+      }
+    }
+    return false;
   }
 
   const onSetFlow = (m) => {
@@ -107,12 +153,14 @@ export async function run(rig, opts = {}) {
   const handle = (name, data) => {
     if (name === 'net.ws.message') link.onWsMessage(data);
     else if (name === 'net.ws.closed') {
-      link.onWsClosed(data);
-      follower.onDisconnect(); // sends nothing: Rig keeps playing where it is (KEEP_PLAYING_ON_DISCONNECT)
+      // sends nothing: Rig keeps playing where it is (KEEP_PLAYING_ON_DISCONNECT)
+      if (link.onWsClosed(data)) follower.onDisconnect();
     } else if (name === 'settings.changed') {
       follower.setSettings(rig.settings);
-      if (link.host && link.wsUrl !== link.lastUrl) {
-        link.lastUrl = link.wsUrl;
+      // a new host connects there; no host closes the old socket and says so (connect does both; review N10)
+      const url = link.host ? link.wsUrl : null;
+      if (url !== link.lastUrl) {
+        link.lastUrl = url;
         link.connect();
       }
       if (conductor.mode === 'clicker') conductor.requestInput();
@@ -169,8 +217,10 @@ export async function run(rig, opts = {}) {
     clearTimer: opts.clearTimer,
     now: opts.now,
   });
+  // a toast is at most one per 10 s (the SDK refuses more): the status line says it anyway
+  const notify = (text) => rig.call('ui.notify', { text }).catch((e) => log('info', `ui.notify: ${e && e.code}`));
   conductor = new Conductor({ link, settings: () => rig.settings, clientId, sections: () => follower.sf.sections,
-    log, changed: () => showStatus(), setTimer: opts.setTimer });
+    log, changed: () => showStatus(), notify, setTimer: opts.setTimer });
 
   // Rig's state: subscribe gives each topic's current value once as state.<topic> (PL7)
   try {

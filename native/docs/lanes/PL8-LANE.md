@@ -77,22 +77,46 @@ Settings: `host` (lan-host, required), `followSong`, `songLinks` (map: SetFlow t
 - **Song**: `songLinks` first (Rig id or name), then the exact normalised title, then a loose one (brackets and a
   leading "the" dropped). Two Rig songs with the title count as no match, and the status says why. `selectSong`, not
   `go()` (with nothing cued, go steps to the next song). A library change re-matches only a song that had no match.
+  While following songs, a SetFlow song with no Rig song (or two) moves nothing at all: no key, no snapshot, since
+  those belong to a song Rig doesn't play (review S1). With `followSong` off, key and sections apply to what Rig
+  plays.
 - **Key**: `performanceKey` against the heard key Rig reports; `transposeBy` the shorter way (-5..+6), once the song
-  is current; a mid-song key change transposes again. The drone follows through Rig's own behaviour.
+  is current; a mid-song key change transposes again. The drone follows through Rig's own behaviour. **The mode
+  rule** (review S10): a minor key is compared as its relative major, on both sides (`music.js` `keyStep`). So Rig's
+  "G" against SetFlow's "Em" is no transpose (a minor song's chart is often stored in its relative major), "Em" to
+  "F#m" is +2, and "G" to "Am" is +5 (to C). A parallel change (G to Gm) is read as G to Bb, +3: whether SetFlow
+  ever means "same tonic, other mode" is unknown, and the relative reading never leaves the key signature. Following
+  the key writes Rig's `hearIn`, as Rig's own transpose does, so the song opens in that key next time (the setting's
+  label says so; review N6).
 - **Section → snapshot**: the section's type (or its label without a trailing number) through `sectionMap`; 1-based in
   the setting, `scenes.go(n - 1)`. A section that arrives while the song still loads waits for Rig's snapshot topic to
   name the song (scenes.go would answer false). Unmapped sections change nothing.
 - **Vamp**: `hold` sends nothing; `swell` sends `swell(true)` on the vamp and `swell(false)` when the band moves on,
-  the song ends, or a new session starts.
+  the song ends, a new session starts, or a status comes without a session. The lane is declarative (review S2):
+  every status sets the swell SetFlow wants, and the lane sends whatever differs from Rig's last answer. So a vamp
+  that ends while `swell(true)` is refused, waiting or in flight leaves no swell on.
 - **End**: `fadeOutAll(endFade)` when an *active* song ends (not END from Ready), never PANIC; the swell is let go.
+  The fade belongs to its session's end (review S3): it is dropped when a new session starts, it is not sent if
+  SetFlow is no longer ended in that session (PREVIOUS after END), and it is never sent again after a `timeout`.
+- **A status without a session** (review S4, N13): what still waited for the old session is dropped and the swell
+  lets go, but the session is remembered. If the same session comes back, it is not new: the keys player's own song,
+  key and snapshot stay. The gap is treated like a reconnect: no swell or fade for a transition seen across it.
 - **Next song**: the service's next item is cued (`cueSong`); when SetFlow moves on, the follower selects it.
 - **Never fights the keys player**: each lane acts only when SetFlow changes; a song or snapshot picked by hand stays.
 - **Disconnect** (`keepPlayingOnDisconnect`): nothing is sent to Rig; the status says "SetFlow lost (…); still
   playing. Retrying in N s"; backoff 1, 2, 5, 10 s; `system.wake` retries at once. After a reconnect, the first
   status is taken as the current state: no swell, fade or snapshot is fired for what happened while away.
 - **Pacing**: one intent per lane (scene, fade, swell, song, key, cue), newest wins; a token bucket of 10/s for all
-  acts and 4 burst / 2 per s for selectSong and cueSong (Rig's heavy bucket); `rate-limited`, `busy` and `timeout`
-  answers retry after 300 ms. A burst of 30 section changes ends on the last one.
+  acts and 4 burst / 2 per s for selectSong and cueSong (Rig's heavy bucket). `rate-limited` and `busy` answers retry
+  after 260 ms, just past the 250 ms remote-host's lag governor trusts a bad reading; a newer intent in the lane goes
+  at once, without the old one's wait (review S7). `timeout` (Rig's 10 s, while the act may still run on a stalled
+  page) is retried only for the absolute acts (scene, swell, cue); a transpose, a song switch or a fade is dropped and
+  the status says "no answer from Worship Rig; not sent again" (review S8). A burst of 30 section changes ends on the
+  last one.
+- **Sections** are fetched one session at a time, always for the session SetFlow plays now (review S6): when the MD
+  skips songs, the sessions passed over are never fetched, and a content answer is used for whichever session is
+  current. At most 4 HTTP requests wait (more are refused `busy`). Sections that can't be read show on the status
+  line (review N7).
 
 ### The controller
 
@@ -103,9 +127,17 @@ Settings: `host` (lan-host, required), `followSong`, `songLinks` (map: SetFlow t
   approves, presses are refused and the status says "Clicker: waiting for the MD"; then NEXT / PREVIOUS only, as
   inputs (SetFlow's MD stays the conductor). Other exports answer "needs the full conductor setting".
 - `conductor`: opt-in; the status line starts "FULL CONTROL of SetFlow · " the whole time it is on (SetFlow has no
-  auth). Control is taken only on a press (`POST /api/session/control`), then every command with the newest revision
-  (presses go one at a time, at most 4 waiting, 4 s for an ack). JUMP picks the next visit of that section type, else
-  the first section of the type.
+  auth), or "FULL CONTROL (the MD has it) · " while SetFlow's conductor is someone else. Control is taken only on a
+  press (`POST /api/session/control`), then every command with the newest revision (presses go one at a time, at most
+  4 waiting, 4 s for an ack). Taking control from someone else also shows a toast in Rig ("Worship Rig took control
+  of SetFlow", `ui.notify`, which integrations may use with `"notify": true`; review S9). JUMP picks the next visit
+  of that section type, else the first section of the type.
+- **Changing the mode** (review S5): a press runs only in the mode it was made in. Turning control off drops every
+  press still waiting, and a press whose control POST is answered after that sends nothing. **Off doesn't hand
+  control back.** SetFlow's protocol, as read at 741b972, has no release: only `POST /api/session/control` naming the
+  new conductor, and the plugin can't know who that should be (the MD's Control View id is not something it should
+  guess). The MD takes control back in SetFlow's Control View. This is from memory of the protocol read; the clone
+  was deleted, so it was not re-checked.
 
 ## Setlist import: design note (out of scope, not built)
 
@@ -126,7 +158,7 @@ own reviewed lane:
 
 ## Evidence
 
-### Node tests (`node --test test/unit/plugins/setflow-*.test.mjs`): 31 pass, 0 fail
+### Node tests (`node --test test/unit/plugins/setflow-*.test.mjs`): 55 pass, 0 fail
 
 Against the SDK's fake host (`test/unit/plugins/lib/setflow/fake-host.mjs`, a copy of worship-rig-plugins 5f49d30
 `test/lib/fake-host.mjs`, MIT, with a LICENSES.md row), a fake Rig (`fake-rig.mjs`, modelled on controller.js: a song
@@ -143,17 +175,19 @@ loads before its snapshots start, scenes.go answers false meanwhile or for a mis
 - `setflow-conductor.test.mjs` (5): the export list; off; clicker (approval, NEXT / PREVIOUS only, never control);
   conductor (takes control on the first press, revisions in order, JUMP by occurrence, END fades, NEXT after the end
   loads the next song); refused, disconnected, and more than 4 waiting (`busy`).
+- `setflow-review.test.mjs` (24): the skeptic review's findings (native/docs/reviews/pl8-skeptic.md), one or more
+  tests each; R1 to R7 are the reviewer's repros, ported. See "The review's fixes" below.
 - `setflow-units.test.mjs` (6): keys and titles; the protocol reader; the granted port; the manifest against the
   app's 1.0 schema and the host's lists (actions ⊂ PLUGIN_GRANTABLE, no panic, topics ⊂ plugin-topics); the package
   (exact file list, api.md path rule, SDK hash and equal to the plugins repo's copy when it sits beside, SPDX headers,
-  lines ≤ 120, the LICENSES.md row).
+  lines ≤ 120 in the .js and, since review N2, in manifest.json and plugins/package.json, the LICENSES.md row).
 
 Each fix has a test that fails without it (checked by hand on a scratch copy: restore the old line, the named test
 fails, the rest pass):
 
 | Fix | Test |
 |---|---|
-| a fade on END from Ready | "the end fades out …" |
+| a fade on END from Ready | "the setlist moves on" (review N1: this table named the wrong test) |
 | a reconnect started a swell or a fade (the `away` flag) | "a reconnect into a vamp or an ended song …" |
 | a library change re-applied the key over a manual transpose | "never fights the keys player …" |
 | the conductor used the old session after NEXT past the end (`newestState`) | "a refused command … more than 4" |
@@ -161,6 +195,64 @@ fails, the rest pass):
 | `state.song` still old after `selectSong` answered: the transpose dropped (app row) | "Rig's state comes after …" |
 | a wake already set (a 2 s settle) held back a sooner one (a 300 ms retry) | "a retry is not held back …" |
 | a late `state.snapshot` made the second verse "already playing" (app row) | "a late snapshot topic …" |
+
+### The review's fixes (native/docs/reviews/pl8-skeptic.md: fix first)
+
+The first 20 tests were run on eb2b72e4, before any fix: 19 failed, each for the reason named, and N8 passed. Four
+were added during the fixing (N7, N13, "S3: END, then PREVIOUS", "S5: a clicker press") and were checked by mutation
+only. Then each fix was reverted on its own with a script on the fixed tree (one mutation at a time, the whole
+`setflow-*.test.mjs` run), and the named test failed:
+
+- **S1** a song Rig lacks (or has twice) moved Rig's current song. Fix: no key or scene intent while following an
+  unmatched song (`targetKnown`). Test: "S1 (R1) …", "S1 (R1b) …".
+- (found by R1b) a song link set in Settings waited for Rig's next event. Fix: `setSettings` pumps. Test: "S1 (R1b) …".
+- **S2** swell(true) refused or in flight when the vamp ended. Fix: the lane is declarative (`swellWant` against
+  `swellOn`). Test: "S2 (R2) …", "S2: … in flight …".
+- **S2** a status with no state never let the swell go. Fix: `!s` sets the swell off. Test: "S2: a status with no state
+  …".
+- **S3** a waiting fade landed on the next song. Fix: cleared on a new session; plan checks its session is still ended.
+  Test: "S3 (R3) …", "S3: END, then PREVIOUS …".
+- **S3** a fade was sent again after `timeout`. Fix: `RETRY_TIMEOUT` is scene, swell, cue only. Test: "S3: a fade that
+  timed out …".
+- **S4** null state, then the same session, re-applied over the player. Fix: the session is held across the gap. Test:
+  "S4 (R4) …".
+- **S5** presses waiting when control went off still ran. Fix: the mode is checked when a press runs and before a
+  command is sent. Test: "S5 (R5) …", "S5: a clicker press …".
+- **S6** the current song's sections waited behind skipped sessions' fetches. Fix: one fetch at a time for the current
+  session; a content answer is used for the current session; 4 requests wait at most. Test: "S6 (R6) …" (3177 ms → under
+  1500).
+- **S7** a refused `scenes.go` held back the next, newer change. Fix: the retry wait belongs to its intent. Test: "S7
+  (R7) …" (102 ms → under 50).
+- **S7** retry after 300 ms. Fix: 260 ms. Test: "S7: … retried after about 260 ms".
+- **S8** transposeBy / selectSong retried after `timeout`. Fix: dropped, the status says "no answer from Worship Rig;
+  not sent again". Test: "S8: …".
+- **S9** taking control was silent. Fix: `ui.notify` (`"notify": true` in the manifest). Test: "S9: …".
+- **S9** the label didn't say who conducts. Fix: "FULL CONTROL (the MD has it)". Test: "S9: …", "full conductor: takes
+  control …".
+- **S10** keys compared by tonic only. Fix: `keyStep`: a minor key as its relative major. Test: "S10: keys compare by
+  mode …", "S10: SetFlow's Em …".
+- **N5** a stale socket's close set `away`. Fix: only the current socket's close counts. Test: "N5: …".
+- **N7** sections that couldn't be read were silent. Fix: the status line says so. Test: "N7: …".
+- **N9** any song-topic event ended the wait after a transpose. Fix: only one that shows another key (or song). Test:
+  "N9: …".
+- **N10** clearing the host left the socket open. Fix: connect() on any change of the URL, none included. Test: "N10:
+  …".
+- **N13** old intents survived a status without a session. Fix: dropped. Test: "N13: …".
+- **N2** JSON lines over 120. Fix: shortened; the package test checks them. Test: "the plugin package …" (units).
+
+Not changed, with the reason:
+
+- **N8** is not a bug: `normalize('NFKD')` already splits U+0130 into I and U+0307 before the marks are stripped, so
+  "İsa" and "isa" match. The test stays as a guard.
+- **S11**: the fake SetFlow's messages and reason codes are rewritten in our own words ("fake: …", `fake-…`); no test
+  matched on them except one on /ended/, which still holds.
+- **N3, N4** (the self-test row): `prepare` saves A's `hearIn` and `transposeOctave` and `restore` sets them back
+  exactly; `restore` runs from `fail()` too (it does nothing before `prepare`), and an early failure reports the gate
+  row as "not run". Checked by the app run, not by a node test.
+- **N6**: the follow-key setting's label says Rig keeps the key. **N11** (a "last heard" line), **N12** (a LICENSE
+  pointer for the SDK copy): not done; the review calls both optional.
+- The S2 fix first also re-planned the swell inside `answered()`. The mutation run showed nothing needed it, and it
+  could repeat `swell(true)` for as long as Rig answered false, so it was taken out.
 
 The two app-row findings: in the app, Rig's state events come after the act's answer (the node fakes had sent them
 before it; the fake Rig now has `topicMs` to model the delay). After a switch the key lane read the old song as "the
@@ -236,8 +328,12 @@ What the numbers say (measured), and what I think causes it (a guess, marked):
   (the self-test's existing `window-timers` row warns the same way on this macOS: a 100 ms timer ticks 6 times in
   2.1 s while hidden). Run 2's visible misses came in its first second, 1.5 s after the song switch (the row waits
   that long): another guess, the switch's own work (the song's samples, the cued song warming) still running.
-- **Not the plugin to fix.** The plugin can't make the main page run sooner, and retrying a lag refusal sooner would
-  be refused again (the reading stays fresh 250 ms) and count toward suspension (100 rate-limited in a minute). Host
+- **Correction (review S7).** An earlier version of this file said a sooner retry "would count toward suspension".
+  That was wrong: page refusals (the lag governor, SERIAL, the device budget) come back through
+  `RigPluginSession.actResult`, which does not call `limitedHit` (RigPluginPolicy.swift). Only Swift's own `rig.act`
+  bucket refusals and broker refusals count toward the 100-a-minute suspension. And part of the slow tail was the
+  plugin's: a refused `scenes.go` set a 300 ms wait that the *next*, newer change also waited out. Both are fixed
+  (260 ms; a newer intent goes at once); the numbers after the fix are below. Host
   options, each for its own review: keep the main page's process unthrottled while plugins run (or while the window is
   merely ordered out), or let remote-host's governor tell a stale scheduling delay from real main-thread load. The
   gate row is not required so it doesn't fail every self-test until then; flip `required` when it passes.
@@ -292,7 +388,8 @@ None in the host's behaviour (Swift or JS); PL7's net policy is untouched. Test 
 - **The self-test's "visible" window** is the self-test's transparent window, ordered in; not a window a person sees.
 - **Two new waits are judged, not tuned:** 2 s for Rig's song topic to show a switch, 1.5 s for its snapshot topic to
   catch up with the plugin's own `scenes.go`. The app's delays seen here were under 0.4 s.
-- **Mutation checks** were by hand; no script is kept.
+- **Mutation checks**: the first round was by hand; the review round used a scratch script (not kept in the
+  repo), one mutation at a time.
 
 ## Spec questions for PL1
 
