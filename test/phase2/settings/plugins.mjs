@@ -63,7 +63,7 @@ function installFakeNative(o) {
   window.rig.plugins = {
     list: () => {
       F.calls.push(['list']);
-      return later({ plugins: F.list, problems: F.problems, safeStart: F.safeStart, api: '1.0' });
+      return later({ plugins: F.list, problems: F.problems, safeStart: F.safeStart, api: '1.0', paused: !!F.paused });
     },
     install: async () => {
       F.calls.push(['install']);
@@ -108,6 +108,7 @@ function installFakeNative(o) {
       F.calls.push(['start', id]);
       const p = find(id);
       if (!p.enabled) return { ok: false, error: 'not enabled' };
+      if (F.paused && p.kind === 'integration') return { ok: false, error: 'Pause all plugins is on' };
       p.state = 'running';
       p.crashStopped = false;
       return { ok: true };
@@ -168,6 +169,17 @@ function installFakeNative(o) {
     onChange: (cb) => {
       subs.add(cb);
       return () => subs.delete(cb);
+    },
+    // lane PL7: RigPlugins.pauseAll (running integrations stop) and RigPluginIntegrations.invoke
+    pauseAll: async (on) => {
+      F.calls.push(['pauseAll', on]);
+      F.paused = on;
+      if (on) for (const p of F.list) if (p.kind === 'integration' && p.state === 'running') p.state = 'stopped';
+      return { ok: true, paused: on };
+    },
+    invoke: async (id, name) => {
+      F.calls.push(['invoke', id, name]);
+      return { ok: true };
     },
     watch: async (on) => {
       F.calls.push(['watch', on]);
@@ -591,6 +603,64 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         path: path.join(SHOTS, 'mac-plugins-safe-start.png') });
       await closeSettings();
     });
+    await T('Plugins (PL7): the connection line, an export learned to a key fires it, Pause all stops integrations',
+      async () => {
+        const id = 'org.example.stopped';
+        await show();
+        await ev((i) => {
+          const p = window.__pl.list.find((x) => x.id === i);
+          const ex = [{ name: 'next', label: 'Follow: Next' }, { name: 'bad name', label: 'skipped' }];
+          p.permissions = { ...p.permissions, exports: ex };
+          p.approved = { ...p.approved, exports: ex };
+          p.state = 'running';
+          p.net = { open: 1, connecting: 1, lastAddress: '192.168.1.20', lastError: 'net.ws.open: the host ‮x' };
+          window.__pl.change();
+        }, id);
+        await until((i) => !!document.querySelector(`[data-testid="pl-net-${i}"]`), id);
+        const net = await page.textContent(`[data-testid="pl-net-${id}"]`);
+        assert.match(net, /^Connections: 1 open · 1 connecting · last reached 192\.168\.1\.20 · last refused: /);
+        assert.doesNotMatch(net, /\u202e/u, 'cleaned');
+        const rows = await ev((i) => [...document.querySelectorAll(`[data-testid="pl-exports-${i}"] [data-control]`)]
+          .map((e) => e.dataset.control), id);
+        assert.deepEqual(rows, [`plugin:${id}:next`], 'only a valid export name has a row');
+        assert.equal(await page.textContent(`[data-testid="pl-map-${id}-next"]`), '—');
+        // Learn, then a key: the mapping is stored as a button on plugin:<id>:next
+        await page.click(`[data-testid="pl-learn-${id}-next"]`);
+        await until((i) => /Press a pedal/.test(document.querySelector(`[data-testid="pl-map-${i}-next"]`)
+          .textContent), id);
+        await ev(() => window.__rig.midi._inject([0x90, 61, 100]));
+        await until((i) => !!(window.__rig.store.get().settings.midiLearn || {})[`plugin:${i}:next`], id);
+        assert.deepEqual(await ev((i) => window.__rig.store.get().settings.midiLearn[`plugin:${i}:next`], id),
+          { note: 61, channel: 0 });
+        await until((i) => /Note/.test(document.querySelector(`[data-testid="pl-map-${i}-next"]`).textContent), id);
+        // the key now fires the export once per press (a release fires nothing)
+        await ev(() => {
+          window.__rig.midi._inject([0x90, 61, 100]);
+          window.__rig.midi._inject([0x80, 61, 0]);
+          window.__rig.midi._inject([0x90, 61, 90]);
+        });
+        await until(() => window.__pl.calls.filter((c) => c[0] === 'invoke').length >= 2);
+        await page.waitForTimeout(100);
+        assert.deepEqual(await calls('invoke'), [[id, 'next'], [id, 'next']]);
+        // Clear removes the mapping
+        await page.click(`[data-testid="pl-unlearn-${id}-next"]`);
+        await until((i) => !(window.__rig.store.get().settings.midiLearn || {})[`plugin:${i}:next`], id);
+        // Pause all: the running integration stops; Run is off until Resume
+        assert.equal(await page.isHidden('[data-testid="pl-paused"]'), true);
+        await page.click('[data-testid="pl-pause"]');
+        await until(() => !document.querySelector('[data-testid="pl-paused"]').hidden);
+        assert.deepEqual(await calls('pauseAll'), [[true]]);
+        assert.equal(await rowState(id), 'stopped');
+        assert.equal(await page.textContent('[data-testid="pl-pause"]'), 'Resume plugins');
+        assert.equal(await page.isDisabled(`[data-testid="pl-run-${id}"]`), true, 'Run waits for Resume');
+        await page.locator('[data-testid="settings-panel-plugins"]').screenshot({
+          path: path.join(SHOTS, 'mac-plugins-paused.png') });
+        await page.click('[data-testid="pl-pause"]');
+        await until(() => document.querySelector('[data-testid="pl-paused"]').hidden);
+        assert.deepEqual(await calls('pauseAll'), [[true], [false]]);
+        assert.equal(await page.isDisabled(`[data-testid="pl-run-${id}"]`), false);
+        await closeSettings();
+      });
     await on.context.close();
   } finally {
     await T('Plugins: zero console.error', async () => {

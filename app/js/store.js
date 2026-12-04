@@ -64,7 +64,7 @@ import {
 import { normalizeClick, validTimeSig } from './shared/click-math.js';
 import { normalizeScenes } from './shared/scenes.js';
 import { validPackEntry, packModeOf, songFingerprint, PACK_ID_RE, PACK_ID_MAX } from './shared/patch-packs.js';
-import { learnFields, isLearnablePath } from './shared/learn.js';
+import { learnFields, isLearnablePath, isPluginControl } from './shared/learn.js';
 import {
   FACTORY_SONGS, FACTORY_VERSION, FACTORY_SINCE, CATEGORIES, WHEEL_TARGETS, BEND_MODES, DRONE_MODES, defaultFx, defaultDrone, defaultRouting,
   blankSong, factoryById,
@@ -3803,7 +3803,8 @@ export function createStore(opts = {}) {
         warn('setMidiLearn: CC64 is the sustain pedal and cannot be mapped');
         return false;
       }
-      if (mapping && !isLearnable(controlId) && !isLearnablePath(controlId)) {
+      // lane PL7 step 4: `plugin:<id>:<export>` is a button (a note or a CC), like the fixed button rows
+      if (mapping && !isLearnable(controlId) && !isLearnablePath(controlId) && !isPluginControl(controlId)) {
         warn(`setMidiLearn: "${controlId}" is not a learnable control or a continuous parameter`);
         return false;
       }

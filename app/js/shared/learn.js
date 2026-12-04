@@ -21,6 +21,27 @@ export function isLearnablePath(path) {
 }
 
 /**
+ * Lane PL7 step 4 (plugins permissions.md `exports`, api.md §9.4): a plugin export as a learned button,
+ * `plugin:<plugin id>:<export name>`. The id and name follow the manifest's patterns (RigPluginManifest idPattern,
+ * exportNamePattern). Pressing it asks the Mac host to send the plugin `action.invoke {name}`; the host checks the
+ * name against the manifest, so a mapping can only fire what that plugin exports.
+ */
+const PLUGIN_ID_SRC = '[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+';
+export const PLUGIN_CONTROL_RE = new RegExp(`^plugin:(${PLUGIN_ID_SRC}):([A-Za-z][A-Za-z0-9.-]{0,63})$`);
+
+/**
+ * @param {string} id
+ * @returns {{plugin:string, name:string}|null} the parts of a plugin export control id (plugin id at most 64)
+ */
+export function pluginControl(id) {
+  const m = typeof id === 'string' ? PLUGIN_CONTROL_RE.exec(id) : null;
+  return m && m[1].length <= 64 ? { plugin: m[1], name: m[2] } : null;
+}
+
+/** @param {string} id @returns {boolean} true for `plugin:<id>:<export>` (a button) */
+export const isPluginControl = (id) => pluginControl(id) !== null;
+
+/**
  * A learnable path that is not one of the fixed 1.x / UIA Learn rows (params.isLearnable): Settings lists these as
  * custom mappings, with Remove.
  * @param {string} id

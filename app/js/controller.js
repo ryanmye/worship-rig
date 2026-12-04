@@ -45,7 +45,7 @@ import { transposeSemis, mod12, keyName } from './shared/music.js';
 import {
   PARAMS, isValidPath, isLearnButton, isLearnable, parsePath, describe, SLOT_COUNT, MAX_SLOTS, slotGainIndex,
 } from './shared/params.js';
-import { isLearnablePath, ccToValue, valueToCc } from './shared/learn.js';
+import { isLearnablePath, ccToValue, valueToCc, pluginControl, isPluginControl } from './shared/learn.js';
 import { detectKeyFromName } from './shared/keydetect.js';
 import { createBus, commandError } from './shared/bus.js';
 import { clickSettingsOf } from './shared/click-math.js';
@@ -1774,7 +1774,22 @@ export function createController(o) {
     return out;
   }
 
-  const isButtonControl = (id) => BUTTON_CONTROLS.includes(id) || isLearnButton(id);
+  const isButtonControl = (id) => BUTTON_CONTROLS.includes(id) || isLearnButton(id) || isPluginControl(id);
+
+  /**
+   * Lane PL7 step 4: a learned plugin export fired (a press, never a release). The Mac host (rig.plugins.invoke,
+   * there only with the developer switch on) checks the export, the plugin's state, Pause all and its 5/s, and sends
+   * the plugin `action.invoke {name}`. Anywhere else (Chrome, Electron, the switch off) it is a no-op. Under Perform
+   * Lock it still fires: a plugin's declared actions keep working (DECISIONS Q3 (a)).
+   */
+  function invokePlugin(id) {
+    const c = pluginControl(id);
+    const inv = rig && rig.plugins && typeof rig.plugins.invoke === 'function' ? rig.plugins.invoke : null;
+    if (!c || !inv) return;
+    Promise.resolve().then(() => inv(c.plugin, c.name)).then((r) => {
+      if (r && r.ok === false) console.warn('[rig] plugin export not sent', id, r.error || r.code);
+    }, (err) => console.warn('[rig] plugin export failed', id, err));
+  }
 
   function triggerButton(id, pressed) {
     const prev = buttonState.get(id) || false;
@@ -1784,7 +1799,8 @@ export function createController(o) {
       return;
     }
     if (!pressed || prev) return;
-    if (id === 'nextSong') nextSong();
+    if (isPluginControl(id)) invokePlugin(id);
+    else if (id === 'nextSong') nextSong();
     else if (id === 'prevSong') prevSong();
     else if (id === 'go') go(); // Lane S (D6): a footswitch
     else if (id === 'cueNext') cueStep(1);
@@ -4570,7 +4586,9 @@ export function createController(o) {
     const { heard, ...lo } = o || {};
     if (!heard && (!midi || typeof midi.learn !== 'function')) return null;
     if (settings().performLock) return { error: 'perform-locked' };
-    if (!isLearnable(controlId) && !isLearnablePath(controlId)) return { error: 'not-learnable' };
+    if (!isLearnable(controlId) && !isLearnablePath(controlId) && !isPluginControl(controlId)) {
+      return { error: 'not-learnable' };
+    }
     const accept = isButtonControl(controlId) ? 'button' : 'fader';
     // UI v6 U7c (MIDI Learn on Perform): the knob can come first. `heard` = a control learnCapture() already took;
     // it is checked as midi.learn would have checked it for this kind of target, then stored the same way

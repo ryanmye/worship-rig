@@ -17,6 +17,13 @@
 //                 packs stays (§5 flow 4).
 //   Logs          the plugin's recent log lines, cleaned and redacted by the host, cleaned again here.
 //   Safe start    (⌥ at launch, or RigPluginsOff) a line saying plugins were not started automatically.
+//   Lane PL7 (the integration kind):
+//   Pause all     stops every running integration; none starts and no export fires until Resume (RigPlugins
+//                 pauseAll; kept for this launch only).
+//   Connections   a running integration's line: sockets open and connecting, the last address it reached (the
+//                 checked one: pl7-security-midway S4), and the broker's last refusal.
+//   Pedal & MIDI  an integration's `exports`, each with Learn / Clear: a learned note or CC on
+//                 `plugin:<id>:<name>` (shared/learn.js) makes controller.js ask the host for action.invoke.
 // The overlay (sheet, form, logs, confirm) sets data-gb-import on <html> while open: the flag settings.js, main.js and
 // the v6 Settings read as "a panel over Settings owns Esc", so Esc closes the overlay only.
 import { cleanPluginName, cleanPluginText } from '../shared/plugin-text.js';
@@ -32,15 +39,18 @@ const clock = (ms) => {
 };
 
 /**
- * @param {{plugins: object, h: Function, btn: Function, host: HTMLElement, toast?: Function}} d  plugins:
- *   window.rig.plugins; host: the Settings dialog (the overlay covers it)
+ * @param {{plugins: object, h: Function, btn: Function, host: HTMLElement, toast?: Function, learn?: object}} d
+ *   plugins: window.rig.plugins; host: the Settings dialog (the overlay covers it); learn (lane PL7, from
+ *   settings.js): {start(id), cancel(), clear(id), mapping(id), text(m), subscribe(cb), messages}
  * @returns {{el: HTMLElement, refresh: Function, shown: Function, hidden: Function, close: Function,
  *   destroy: Function}}
  */
 export function mountPlugins(d) {
   const { plugins: api, h, btn, host } = d;
   const toast = typeof d.toast === 'function' ? d.toast : () => {};
-  let data = { plugins: [], problems: {}, safeStart: false };
+  const learn = isObj(d.learn) && typeof d.learn.start === 'function' ? d.learn : null;
+  let data = { plugins: [], problems: {}, safeStart: false, paused: false };
+  let learning = null; // the export control id waiting for a note / CC
   let busy = false;
   let destroyed = false;
   let loadSeq = 0;
@@ -51,6 +61,11 @@ export function mountPlugins(d) {
   };
   const installBtn = btn('Install from folder…', () => install(), { 'data-testid': 'pl-install',
     title: 'Copy a plugin folder (it has a manifest.json) into Worship Rig' });
+  // lane PL7: Pause all plugins (PLUGINS-PROPOSAL §4.1, Q3): the integrations stop, and stay stopped until Resume
+  const pauseBtn = btn('Pause all plugins', () => pauseAll(), { 'data-testid': 'pl-pause',
+    title: 'Stop every running integration; none starts and no pedal fires one until you resume' });
+  const pausedLine = h('p.st-pl-safe', { 'data-testid': 'pl-paused', hidden: true,
+    text: 'Paused: no integration runs and no pedal or MIDI button reaches one until you resume.' });
   const safe = h('p.st-pl-safe', { 'data-testid': 'pl-safe-start', hidden: true,
     text: 'Safe start: plugins were not started automatically this time (⌥ was held at launch, or RigPluginsOff is '
       + 'set). Run starts one.' });
@@ -61,7 +76,8 @@ export function mountPlugins(d) {
   h('p.st-hint', { text: 'The developer switch is on. Each plugin runs in its own sandbox and can do only what you '
     + 'allowed on its permission sheet. Audio never depends on a plugin.' }),
   safe,
-  h('div.st-inline.st-pl-actions', {}, installBtn),
+  pausedLine,
+  h('div.st-inline.st-pl-actions', {}, installBtn, typeof api.pauseAll === 'function' ? pauseBtn : null),
   status,
   listEl);
 
@@ -149,7 +165,8 @@ export function mountPlugins(d) {
       say(`Plugins could not be listed: ${errText(r)}.`);
       return;
     }
-    data = { plugins: r.plugins, problems: isObj(r.problems) ? r.problems : {}, safeStart: r.safeStart === true };
+    data = { plugins: r.plugins, problems: isObj(r.problems) ? r.problems : {}, safeStart: r.safeStart === true,
+      paused: r.paused === true };
     render();
     if (overlayKind === 'logs' && overlayId) showLogs(overlayId, true);
   }
@@ -181,6 +198,83 @@ export function mountPlugins(d) {
     await refresh();
     return r;
   }
+
+  // ------------------------------------------------------------------------------------------------ lane PL7
+  async function pauseAll() {
+    const on = !data.paused;
+    await act(() => api.pauseAll(on), (r) => say(!r.ok ? `Not changed: ${errText(r)}.` : on
+      ? 'Plugins paused: the integrations stopped. Run starts one again once you resume.'
+      : 'Plugins resumed. Nothing restarted by itself: Run starts an integration.'));
+  }
+
+  /** A running integration's connection line (RigPlugins.list `net`), or null. */
+  function netLine(p) {
+    const n = isObj(p.net) && p.state === 'running' ? p.net : null;
+    if (!n) return null;
+    const count = (v) => (Number.isInteger(v) && v > 0 ? v : 0);
+    const parts = [`${count(n.open)} open`];
+    if (count(n.connecting)) parts.push(`${count(n.connecting)} connecting`);
+    const addr = cleanPluginText(n.lastAddress, 64);
+    if (addr) parts.push(`last reached ${addr}`);
+    const err = cleanPluginText(n.lastError, 200);
+    return h('div.st-pl-net', { 'data-testid': `pl-net-${p.id}` },
+      h('span', { text: `Connections: ${parts.join(' · ')}` }),
+      err ? h('span.st-pl-error', { text: ` · last refused: ${err}` }) : null);
+  }
+
+  const exportsOf = (p) => (p.kind === 'integration' && isObj(p.permissions) && Array.isArray(p.permissions.exports)
+    ? p.permissions.exports.filter((e) => isObj(e) && typeof e.name === 'string' && /^[A-Za-z][A-Za-z0-9.-]{0,63}$/
+      .test(e.name)) : []);
+
+  /** An integration's exports with Learn / Clear (MIDI Learn and pedals, permissions.md `exports`). */
+  function exportRows(p) {
+    const ex = exportsOf(p);
+    if (!ex.length || !learn) return null;
+    return h('div.st-pl-exports', { 'data-testid': `pl-exports-${p.id}` },
+      h('div.st-pl-sub', { text: 'Pedal and MIDI buttons' }),
+      ...ex.map((e) => {
+        const id = `plugin:${p.id}:${e.name}`;
+        const label = cleanPluginText(e.label, 200) || e.name;
+        const m = learn.mapping(id);
+        const waiting = learning === id;
+        return h('div.st-inline.st-pl-export', { 'data-control': id },
+          h('span.st-pl-xlabel', { text: label }),
+          h('span.st-map', { 'data-testid': `pl-map-${p.id}-${e.name}`,
+            text: waiting ? 'Press a pedal, key or pad…' : learn.text(m, id) }),
+          btn(waiting ? 'Cancel' : 'Learn', () => learnExport(id, label), { 'data-testid':
+            `pl-learn-${p.id}-${e.name}`, 'aria-label': `Learn ${label}`, disabled: busy || (!!learning && !waiting) }),
+          btn('Clear', () => learn.clear(id), { 'data-testid': `pl-unlearn-${p.id}-${e.name}`,
+            'aria-label': `Clear ${label}`, disabled: !m || waiting }));
+      }));
+  }
+
+  async function learnExport(id, label) {
+    if (learning === id) {
+      learning = null;
+      learn.cancel();
+      render();
+      return;
+    }
+    learning = id;
+    render();
+    let r = null;
+    try {
+      r = await learn.start(id);
+    } catch (err) {
+      r = { error: String((err && err.message) || err) };
+    }
+    if (destroyed || learning !== id) return;
+    learning = null;
+    const msgs = isObj(learn.messages) ? learn.messages : {};
+    if (r && r.error) say(msgs[r.error] || `Not learned: ${cleanPluginText(r.error, 80)}.`);
+    else if (r) say(`${label} → ${learn.text(r, id)}`);
+    else say('Nothing was received. Press Learn and try again.');
+    render();
+  }
+  // a mapping changed (learned, cleared, or taken by another learn): the rows show it
+  const unlearn = learn && typeof learn.subscribe === 'function' ? learn.subscribe(() => {
+    if (!destroyed && !learning) render();
+  }) : () => {};
 
   // ------------------------------------------------------------------------------------------------ install
   /** Install (or Reload: the same from the folder it came from), then the sheet: everything for a first install,
@@ -466,8 +560,10 @@ export function mountPlugins(d) {
       ? b('Stop', () => act(() => api.stop(p.id), (r) => say(r.ok ? `${nameOf(p)} stopped.`
         : `Not stopped: ${errText(r)}.`)), 'stop')
       : b('Run', () => act(() => api.start(p.id), (r) => say(r.ok ? `Starting ${nameOf(p)}…`
-        : `Not started: ${errText(r)}.`)), 'run', { disabled: busy || !p.enabled || missing.length > 0,
-        title: !p.enabled ? 'Enable it first' : missing.length ? 'Fill in its settings first' : null });
+        : `Not started: ${errText(r)}.`)), 'run', { disabled: busy || !p.enabled || missing.length > 0
+        || (data.paused && p.kind === 'integration'),
+      title: !p.enabled ? 'Enable it first' : missing.length ? 'Fill in its settings first'
+        : data.paused && p.kind === 'integration' ? 'Plugins are paused: resume them first' : null });
     const hasFields = Array.isArray(p.settings) && p.settings.length > 0;
     return h('div.st-pl-row', { role: 'listitem', 'data-id': p.id, 'data-state': st.state,
       'data-testid': `pl-row-${p.id}` },
@@ -483,6 +579,8 @@ export function mountPlugins(d) {
     err ? h('div.st-pl-error', { 'data-testid': `pl-error-${p.id}`, text: `Last error: ${err}` }) : null,
     missing.length ? h('div.st-pl-error', { 'data-testid': `pl-missing-${p.id}`,
       text: `Needs settings before it can run: ${missing.join(', ')}.` }) : null,
+    netLine(p),
+    exportRows(p),
     h('div.st-inline.st-pl-buttons', {},
       enable, run,
       p.canReload ? b('Reload', () => install(p.id), 'reload', { title: 'Copy it again from its folder' }) : null,
@@ -496,6 +594,10 @@ export function mountPlugins(d) {
     if (destroyed) return;
     safe.hidden = !data.safeStart;
     installBtn.disabled = busy;
+    pausedLine.hidden = !data.paused;
+    pauseBtn.disabled = busy;
+    pauseBtn.textContent = data.paused ? 'Resume plugins' : 'Pause all plugins';
+    pauseBtn.setAttribute('aria-pressed', String(data.paused));
     const rows = data.plugins.map(row);
     for (const [id, why] of Object.entries(data.problems)) {
       rows.push(h('div.st-pl-row', { role: 'listitem', 'data-id': id, 'data-state': 'broken',
@@ -530,6 +632,8 @@ export function mountPlugins(d) {
       destroyed = true;
       watch(false);
       unsub();
+      unlearn();
+      if (learning && learn) learn.cancel();
       window.removeEventListener('keydown', onKey);
       if (ownsFlag) document.documentElement.removeAttribute('data-gb-import');
       overlay.remove();

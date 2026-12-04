@@ -507,6 +507,11 @@
 .st-pl-light[data-light="error"], .st-pl-light[data-light="bad-config"],
   .st-pl-light[data-light="warning"] { color: var(--warn, #ffb020); }
 .st-pl-error { font-size: 12.5px; color: var(--warn, #ffb020); overflow-wrap: anywhere; }
+/* lane PL7: an integration's connection line and its pedal / MIDI exports */
+.st-pl-net { font-size: 12.5px; color: var(--muted, #a3acb8); overflow-wrap: anywhere; }
+.st-pl-exports { display: grid; gap: 4px; }
+.st-pl-sub { font-size: 12.5px; color: var(--muted, #a3acb8); }
+.st-pl-xlabel { min-width: 10em; overflow-wrap: anywhere; }
 .st-pl-buttons { flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .st-plugins .ed-btn.danger, .st-pl-overlay .ed-btn.danger { border-color: var(--danger, #ff5a5f);
   color: var(--danger, #ff5a5f); }

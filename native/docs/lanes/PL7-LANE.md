@@ -6,8 +6,12 @@ PLUGINS-PROPOSAL row PL7. Everything here is behind the developer switch: `RigHo
 `RigPluginIntegrations` only when `RigPlugins` exists, so with the switch off none of it exists, registers or loads
 (`plugin-topics.js` is imported only by `plugin-actions.js`, which main.js loads only when Swift calls it).
 
-**Status: MIDPOINT.** Steps 1 to 3 are built: state, `rig.act` (checked, unchanged), and the net broker. Steps 4
-(`exports` → `action.invoke`, Pause all) and 5 (Settings › Plugins status line) wait for the security review.
+**Status: DONE (steps 1 to 5), after the midway security review.** Steps 1 to 3 (state, `rig.act` checked and
+unchanged, the net broker) were reviewed at the midpoint (`native/docs/reviews/pl7-security-midway.md`, verdict: fix
+S1 to S3 first). Every finding the coordinator asked for is fixed with a test that fails without it (see "Review
+fixes"). Step 4 (`exports` → `action.invoke` from MIDI Learn and pedals, Pause all) and step 5 (Settings › Plugins:
+the connection line) followed. Commits: ce11e470 (midpoint), 801b12ae (the review fixes), and the steps 4 to 5
+commit after it.
 
 ## Threat model
 
@@ -49,6 +53,10 @@ devices it talks to (a hostile LAN server, or a DNS answer it controls). What it
 8. **Act beyond its `actions`.** `rig.act` is PL2's path, unchanged: manifest `actions` ∩ `RigPluginActions.grantable`
    in Swift, the same allowlist again in `plugin-ops.js`, PANIC on its own 5 a second bucket. The allowlist is not
    widened.
+9. **Be fired beyond its `exports`, or keep running when paused.** A learned button can only make Rig send
+   `action.invoke {name}` for a name the manifest's `exports` lists, to a running integration, never while Pause all is
+   on (RigInvokeGate). A press is the user's, so the plugin gets nothing it couldn't already ask for; the gate only
+   bounds how often (5 a second, 4 unanswered) so a stuck key can't flood it.
 
 Out of scope: a compromised WebKit process (PL2's model: its sandbox is WebKit's), TLS interception (the system's trust
 store decides), and what a hostile LAN device does with the data the user let the plugin send it.
@@ -93,6 +101,40 @@ PL2 built it for every kind; PL7 checked it against §9.4 and changed nothing. T
   not ::1) counted as a LAN address that isn't the Mac's own. `RigPluginIntegrations.selfTestNet` takes it only when
   `host.selfTest != nil`; the app never sets it.
 
+### Exports → `action.invoke` (step 4)
+
+- A plugin export is a MIDI Learn button with the id `plugin:<plugin id>:<export name>` (`shared/learn.js`
+  `PLUGIN_CONTROL_RE`: the manifest's id and export-name patterns, so no other id can pass). The store keeps it like the
+  fixed button rows (a note or a CC; CC 64 stays the sustain pedal); `controller.learn` learns it as a button
+  (conflicts clear as for any button); `triggerButton` on a press (not a release; a CC footswitch's retrigger rule as
+  for any learned CC button) calls `window.rig.plugins.invoke(id, name)` if it exists. "Pedal" means a footswitch
+  learned this way: the sustain pedal is never remapped.
+- Under Perform Lock it still fires: learned buttons work under the lock, and DECISIONS Q3 (a) is "a plugin's declared
+  actions keep working, as does Pause all".
+- `rig.plugins.invoke` → rigShell `pluginInvoke` → `RigPluginIntegrations.invoke`: Pause all off, a running
+  integration, then `RigInvokeGate` (the name is in `exports`; at most 4 unanswered; 5 a second, burst 5) → the
+  session's host call `action.invoke {name}`. The answer only frees the gate (an unanswered press frees itself after
+  the act timeout, 10 s). No `args`: a press has none.
+- The Learn UI is in Settings › Plugins (each integration's exports, Learn / Clear), not in Settings › MIDI's Learn
+  table: the plugin view is the one place that exists only with the switch on. Nothing in `app/js/engine` was needed.
+
+### Pause all
+
+`RigPlugins.pauseAll(on)` (rigShell `pluginPauseAll`, Settings › Plugins' "Pause all plugins" / "Resume plugins"):
+on stops every integration's runner (reason `user`; a pending crash restart is voided by the stop), and while on a
+start of an integration (Run, a stop-then-start, a restart) is refused ("Pause all plugins is on") and no export fires.
+Off restarts nothing. Kept for this launch only. Importers are not paused (an import the user started finishes or is
+cancelled from its own sheet). It is a rigShell call from the main page, so Perform Lock (a page setting) doesn't touch
+it. The proposal puts it in "the popover"; it is in Settings › Plugins only.
+
+### Settings › Plugins (step 5)
+
+The status line was already PL4's (the plugin's own `ui.status`, shown while it runs). PL7 adds, for a running
+integration, `list()`'s `net` {open, connecting, lastAddress, lastError} as one line: "Connections: 1 open · 1
+connecting · last reached 192.168.1.20 · last refused: …" (cleaned like every plugin text). The last address is the
+checked IP the broker connected to (the review's S4 suggestion: the user sees where a `$setting:` or `.local` name
+led). Plus the Pause all button and line, and the exports' Learn / Clear rows.
+
 ### Files
 
 | File | What |
@@ -105,6 +147,9 @@ PL2 built it for every kind; PL7 checked it against §9.4 and changed nothing. T
 | `app/js/shared/plugin-topics.js`, `app/js/plugin-actions.js`, `app/js/main.js` | the topics; the feed mirror and `state()`; `__rigShell.pluginState` |
 | `native/apple/Sources/Shared/RigSelfTestIntegrations.swift` | the `plugins-integration` row and its fake LAN server |
 | `native/apple/tests/plugins/net.swift`, `test/unit/plugins/topics.test.mjs` | the unit tests |
+| `app/js/shared/learn.js`, `app/js/store.js`, `app/js/controller.js` | step 4: `plugin:` control ids, stored, learned, fired |
+| `app/js/plugin-host/rig-plugins.js`, `app/js/views/settings-plugins.js`, `app/js/views/settings.js`, `app/styles-settings.css` | `invoke`, `pauseAll`; the Settings › Plugins rows |
+| `test/unit/plugins/exports.test.mjs`, `test/unit/plugins/settings-ui.test.mjs`, `test/phase2/settings/plugins.mjs` | step 4 / 5 tests |
 
 ## Evidence
 
@@ -194,7 +239,7 @@ required and not passing, as on the base: `window-visible`, `window-timers`.
 `plugins-integration`: welcome's grants `read: ["song","lock"]` and the three net entries; `rig.get song` = the main
 page's current song; `rig.get setlist` → `no-permission`; `rig.subscribe` → `state.lock` and `state.song` once each,
 then `state.lock {locked: true}` and `{locked: false}` as the main page locked and unlocked; `net.ws.open` /
-`net.ws.send` to `lan.test` → the echo as `net.ws.message`; `net.http` → 200 `ok`; `public.test` → `scope`; another
+`net.ws.send` to `lan.local` → the echo as `net.ws.message`; `net.http` → 200 `ok`; `public.local` → `scope`; another
 port → `no-permission`. The page's own probes: `fetch` to 127.0.0.1 and to `localhost` → TypeError, `WebSocket` →
 SecurityError, `sendBeacon` → queued (the page can't tell), an iframe, a top-level navigation. The server saw exactly
 two connections, `GET /b/ws` and `GET /b/ok` (the broker's), and the page logged `still here` after its navigation.
@@ -208,6 +253,78 @@ check for the beacon and the iframe.
 `test/unit/native-shell`, `test/unit/selftest`, `test/unit/remote`, `test/unit/shared`: 57 + 319 + 327 tests, all
 pass (`full-page` / `full-views` need `acorn`: run with `node_modules` linked from the main checkout, then unlinked).
 The native core is not touched, so no ctest. Fixtures: `git status` shows only this lane's files.
+
+## Review fixes and steps 4 to 5 (after the midpoint)
+
+Each fix below has a test that fails without it. Every probe the reviewer reproduced (main.swift, flood.swift in the
+review's scratchpad) is now a test in `net.swift` (`testReviewPure`, `testMigratePinned`, `testReviewBroker`), run
+against `FakeNetServer` (our code). **Mutation run** on the final tree: a scratch copy per mutation, the unit build
+run on it (`run2.py`, scratchpad, not in the repo). The baseline passes; every mutation fails:
+
+| Finding | Mutation | Result |
+|---|---|---|
+| S1 | chunk size: any `Int(radix: 16)` (signs allowed) | 1 failing ("-0" accepted) |
+| S1 | that, and `take` unclamped (the reviewer's trap) | the test binary traps: "Can't take a prefix of negative length" |
+| S2 | no fragment cap | 3 failing (100 000 empty continuations, 130 fragments, the broker path) |
+| S2 | no cap, and recursion again | the binary dies (bus error: the stack) |
+| S3 | no control-frame bucket | 2 (ping flood, pong flood) |
+| S3 | more than one pong outstanding | 2 |
+| S3 | Rig's own frames not counted in `sendQueueMax` | 1 |
+| S4 | the manifest's lan-host rule | 3 vectors (`mixer.example.com`, `mixer.lan`, `localhost` accepted) |
+| S4 | migrate may move a pinned host | 3 |
+| S5 | stop doesn't cancel an http in flight | 1 ("no answer") |
+| S5 | that, and no `closed` check after the resolve | 2 (a late resolve connected after the stop) |
+| S6 | no resolution cap | 4 |
+| S7 | `wire` drops what it can't encode (both paths) | 2; the JS `str()` cut without the surrogate rule: topics.test fails 1 |
+| S8 | default (escaping) encoding in `wire`; in the inbound size check | 1; 1 |
+| S9 | no metadata class | 6 |
+| N1 | `drop` cancels a closing socket at once | 1 (the server never gets the close frame) |
+| N2 | the decoder not marked closed | 2 |
+| N3 | no trailer cap; no interim cap | 2; 2 |
+| N5 | the refusal names the address again | 2 |
+| N7 | a leading-zero port | 2 |
+| step 4 | each RigInvokeGate check (paused, exports, running, 4 pending, 5/s) | 3, 3, 3, 2, 1 |
+
+JavaScript, by hand (revert one line, run the test, restore): the store refusing `plugin:` ids fails 3 of
+`exports.test.mjs`; `learn()` refusing them 1; `isButtonControl` without them 2; `triggerButton` not invoking 2.
+
+Not shown by a failing test (said plainly):
+- **S1's `take` clamp alone and S5's resolve guard alone** are defence in depth. With the hex check (or the stop's
+  cancel) in place, no input reaches them, so only the combined mutations above fail.
+- **N6** (calls answer `stopped` unless the view is running): the session already refuses calls once `stop` is
+  sent, so removing the guard changes no observable answer.
+- **N1's test** needs a backlog. With an empty send queue, loopback wrote the close frame even when the connection
+  was cancelled at once, so the original test passed with the mutation; it now sends 240 KiB first, with the server's
+  echo off (240 KiB of echoes that Rig no longer reads stalled the writes past the 2 s grace). If the backlog drains
+  before the close, the run prints a note.
+- **N4** (optional): not done.
+
+**S3, measured.** The reviewer's ping flood (their probe, `-O`, against the fixed sources): RSS went from 9 to 10 MB
+over 12 s, and the socket closed with 1008 `rate-limited`. The reviewer saw 1438 MB. With the control bucket off
+(the 1-pong rule and the queue accounting still on), RSS stayed at 11 MB while the server sent 7.4 GB of pings. The
+unit test (`-Onone`) prints `S3 ping flood, control bucket off, 4 s: RSS 64 → 64 MB (peak)` and fails over 100 MB.
+
+**N8**: the claim was that the broker can't reach the Mac's own LAN address. Checked: an `NWConnection` to the own
+IPv4 (192.168.0.252 here) with `prohibitedInterfaceTypes = [.loopback]` stays `waiting`, while the same connection
+without it is `ready`. The guard refuses own addresses before connecting anyway (`scope` in the escape table).
+
+### Counts (final tree)
+
+- `tools/plugins/swift-unit.sh`: `ok 1539` (1461 at the midpoint), `net escapes: 47 of 47 refused as expected`.
+- `node --test test/unit/plugins/*.test.mjs`: 64 pass, including `swift-unit.test.mjs` and the new
+  `exports.test.mjs` (4). Also native-shell 102, selftest 23, remote 205, shared 327, phase1/shell 510: all pass
+  (`node_modules` linked from the main checkout for the run, then removed).
+- `SETTINGS_MODES=mac node test/phase2/settings/run.mjs`: every test passes, including the new "Plugins (PL7): the
+  connection line, an export learned to a key fires it, Pause all stops integrations" (a real `MidiInput._inject`
+  learns a note and fires `rig.plugins.invoke` once per press), and 0 console errors.
+- `tools/mac/check.sh --src <wt-pl7> --stage apple-mac,selftest --jobs 3`: apple-mac PASS (30 s; 1 warning, in
+  RigApp.swift:423 `#ImplicitStrongCapture`, a file this lane doesn't touch: new with Swift 6.4.2). selftest PASS,
+  78 checks, every required one passed, 70.9 s (budget 90 s; the plugin rows 32.8 s of their 75 s, unchanged).
+  `plugins-integration` 1.30 s: as before, plus `list()`'s `net` {open 1, connecting 0, lastAddress 127.0.0.1}; an
+  export learned to a note on the main page (`__rig.midi._inject`) sent `action.invoke {name: "next"}` twice and the
+  plugin answered both; `panic` (not exported) → `no-permission`; Pause all stopped it and closed the socket, a start
+  and a press were refused, and Resume restarted nothing. Not required and failing, as on the base: `window-visible`,
+  `window-timers`.
 
 ## Local Network permission (NSLocalNetworkUsageDescription): a gap
 
@@ -244,6 +361,15 @@ connections don't trigger it, and the unit tests run from Terminal).
 - **Memory under 4 busy sockets** for a long time was not measured. Each socket's buffers are capped (64 KiB message,
   1 MiB send queue, a 16 KiB head).
 - **Mutation testing** was by hand on a scratch copy (above); the script is not kept in the repo.
+- **A real pedal or MIDI device** was not used: MIDI is injected through `MidiInput._inject` (the parser and dispatch
+  are the real ones). A press's round trip to a real integration such as SetFlow (PL8) is not run.
+- **The popover's Pause all.** PLUGINS-PROPOSAL puts it in "the popover"; it is only in Settings › Plugins. Pause all
+  is not kept across launches (a guess; see the questions).
+- **Settings › MIDI's Learn table** doesn't list plugin exports; they are learned and cleared in Settings › Plugins.
+  A mapping whose plugin was removed stays in `settings.midiLearn` and fires nothing (the host answers `stopped`).
+- **The connection line** is shown only while the integration runs; after a stop, its sockets and last refusal are
+  gone with the run.
+- **TLS, real DNS, a real LAN device**: as above, still not run.
 
 ## Spec questions for PL1
 
@@ -271,3 +397,25 @@ connections don't trigger it, and the unit tests run from Terminal).
   suspension, as the session's own. Only for integrations: should importer handlers (PL3) count too?
 - **The WebSocket `Host` header** carries the name from the URL (the connection goes to the checked IP).
 - **`net.http` body** is text (UTF-8, lossy). No binary bodies, no streaming.
+
+Added after the review (the coordinator's rulings S4 and S9, and the limits the fixes introduced):
+
+- **The lan host rule (S4).** Under `scope: "lan"`, a manifest's literal host must be an IP literal, a `<name>.local`,
+  a single-label name, or `$setting:<key>`. A name such as `mixer.example.com` can be pointed at any address by
+  whoever controls its DNS, and is refused at install. Should permissions.md say so?
+- **migrate can't move a host (S4).** `settings.migrate` can't change a `lan-host` field or a field a `$setting:`
+  host names. Rig keeps the old value and refuses that key (`no-permission`), like the other migrate refusals. The
+  user's choice of device is the user's.
+- **Metadata addresses (S9).** Under `lan`, 169.254.169.254, 169.254.170.2 and fd00:ec2::254 are refused, though
+  they are link-local / ULA. Should the spec list them?
+- **Control frames.** Pings and pongs from the server have their own limit: 10 a second per socket, and over it the
+  socket closes with 1008. Rig answers only the latest ping while a pong is still waiting (RFC 6455 §5.5.3).
+- **Fragments.** At most 128 fragments a message; over it the socket closes with 1009.
+- **HTTP.** At most 5 interim (1xx) responses before the final one, and 100 trailer lines; over either → `failed`.
+- **DNS.** At most 2 names resolving at once per plugin and 8 in all; over it → `rate-limited`.
+- **`action.invoke` (step 4).** Rig sends `{name}` and no `args` (a press has none); at most 5 a second and 4
+  unanswered per run, after which presses are refused until answers come (or 10 s pass). The answer is not shown to
+  anyone. Should a press that finds the plugin stopped start it? Rig doesn't.
+- **Pause all.** Rig pauses integrations only (not importers), stops them with reason `user` (no `paused` reason in
+  §6), restarts nothing on Resume, and keeps the pause only until Rig quits. Should it persist, and should it cover
+  importers?

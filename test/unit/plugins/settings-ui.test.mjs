@@ -173,7 +173,8 @@ test('rig.plugins: defined on the Mac only, after the shell script; each member 
     return { ok: true, m: b.m };
   };
   const methods = ['pluginList', 'pluginInstallFromFolder', 'pluginReload', 'pluginApprove', 'pluginSetEnabled',
-    'pluginStart', 'pluginStop', 'pluginRemove', 'pluginSettings', 'pluginSetSettings', 'pluginLogs', 'pluginWatch'];
+    'pluginStart', 'pluginStop', 'pluginRemove', 'pluginSettings', 'pluginSetSettings', 'pluginLogs', 'pluginWatch',
+    'pluginInvoke', 'pluginPauseAll'];
   const { win } = loadShell({ handlers: Object.fromEntries(methods.map((m) => [m, answer])) });
   assert.equal(win.rig.plugins, undefined, 'the shell alone has no rig.plugins');
   vm.runInContext(API, win);
@@ -192,6 +193,10 @@ test('rig.plugins: defined on the Mac only, after the shell script; each member 
   await P.logs(7);
   await P.watch(true);
   await P.watch('yes');
+  await P.invoke('a.b', 'next'); // lane PL7
+  await P.invoke(3, { x: 1 });
+  await P.pauseAll(true);
+  await P.pauseAll(1);
   assert.deepEqual(calls, [
     { m: 'pluginList' }, { m: 'pluginInstallFromFolder' }, { id: 'a.b', m: 'pluginReload' },
     { id: 'a.b', version: '1.0.0', permissions: { notify: true }, m: 'pluginApprove' },
@@ -201,6 +206,8 @@ test('rig.plugins: defined on the Mac only, after the shell script; each member 
     { id: 'a.b', values: { n: 1 }, secrets: { token: 's' }, unset: ['host'], m: 'pluginSetSettings' },
     { id: 'a.b', values: {}, secrets: {}, unset: [], m: 'pluginSetSettings' }, { id: '', m: 'pluginLogs' },
     { on: true, m: 'pluginWatch' }, { on: false, m: 'pluginWatch' },
+    { id: 'a.b', name: 'next', m: 'pluginInvoke' }, { id: '', name: '', m: 'pluginInvoke' },
+    { on: true, m: 'pluginPauseAll' }, { on: false, m: 'pluginPauseAll' },
   ]);
   let n = 0;
   const off = P.onChange(() => { n += 1; });

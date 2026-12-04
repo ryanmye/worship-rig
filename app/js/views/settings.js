@@ -2191,7 +2191,30 @@ export function mountSettings(el, ctx) {
     if (pluginsView) return pluginsView.shown();
     pluginsLoading ||= import('./settings-plugins.js').then((m) => {
       if (destroyed) return;
-      pluginsView = m.mountPlugins({ plugins: rig.plugins, h, btn, host: dialog, toast });
+      // lane PL7: an integration's exports are learned like the Learn table's buttons (controller.learn)
+      const learn = {
+        start: (id) => (typeof controller.learn === 'function' ? controller.learn(id) : null),
+        cancel: () => controller.cancelLearn?.(),
+        clear: (id) => (typeof controller.clearLearn === 'function' ? controller.clearLearn(id)
+          : store.setMidiLearn(id, null)),
+        mapping: (id) => (store.get().settings.midiLearn || {})[id] || null,
+        text: mappingText,
+        // only when a plugin mapping changed (the store notifies for every change, live levels included)
+        subscribe: (cb) => {
+          const key = () => JSON.stringify(Object.entries(store.get().settings.midiLearn || {})
+            .filter(([k]) => k.startsWith('plugin:')));
+          let last = key();
+          return store.subscribe(() => {
+            const k = key();
+            if (k !== last) {
+              last = k;
+              cb();
+            }
+          });
+        },
+        messages: LEARN_MESSAGES,
+      };
+      pluginsView = m.mountPlugins({ plugins: rig.plugins, h, btn, host: dialog, toast, learn });
       place('plugins', pluginsView.el);
       if (current !== 'plugins' || !isOpen) pluginsView.hidden(); // left (or closed) while the module loaded
       cleanups.push(() => pluginsView.destroy());

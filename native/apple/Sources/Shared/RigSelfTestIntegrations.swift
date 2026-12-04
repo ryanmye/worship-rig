@@ -13,8 +13,13 @@
 //                           top-level navigation to the same server, by address and by `localhost`; the server
 //                           must see only the broker's connections (each one's first line is the broker's path) and
 //                           the page must still be there after its navigation
-//                         after the stop: the broker's socket is closed (the server sees its end) and the run's
-//                           broker is gone
+//                         step 5: list()'s `net` while it runs (a socket open, the last address 127.0.0.1)
+//                         step 4: an export learned to a key: the main page's controller (a note through
+//                           __rig.midi) → rig.plugins.invoke → action.invoke {name: next} reaches the plugin, which
+//                           answers; a name it doesn't export is refused (no-permission)
+//                         Pause all (instead of a plain stop): the integration stops, the broker's socket is closed
+//                           (the server sees its end) and the run's broker is gone; a start and a press are refused
+//                           while paused; Resume, and nothing restarts by itself
 // The `pluginIntegrations` section of the JSON has the row's milliseconds, the server's lines and the broker's stats.
 #if os(macOS)
 import Foundation
@@ -104,7 +109,7 @@ final class RigSelfTestIntegrations {
                             poll(2, { [self] in log("still here") != nil }) { [self] _ in
                                 page("return window.__rig.store.currentSong().name;") { [self] name in
                                     judge(integ, srv, name as? String, &bad)
-                                    finish(t, integ, srv, bad, done)
+                                    invokeRow(integ) { [self] more in finish(t, integ, srv, bad + more, done) }
                                 }
                             }
                         }
@@ -171,16 +176,62 @@ final class RigSelfTestIntegrations {
         section["stats"] = integ.net(Self.id)?.stats ?? [:]
     }
 
+    /// Steps 4 and 5 while it runs: the connection line, then an export through the host and through MIDI Learn.
+    private func invokeRow(_ integ: RigPluginIntegrations, _ then: @escaping ([String]) -> Void) {
+        var b: [String] = []
+        let row = (plugins.list()["plugins"] as? [[String: Any]])?.first { $0["id"] as? String == Self.id }
+        let net = row?["net"] as? [String: Any]
+        if (net?["open"] as? Int ?? 0) < 1 || net?["lastAddress"] as? String != "127.0.0.1" {
+            b.append("step 5: list()'s net while running: \(String(describing: net))")
+        }
+        section["net"] = net ?? [:]
+        let r1 = integ.invoke(Self.id, "panic")
+        if r1["code"] as? String != "no-permission" { b.append("invoke of a name not exported: \(r1)") }
+        // the whole chain: a note learned to plugin:<id>:next on the main page fires it (twice: two presses)
+        let control = "plugin:\(Self.id):next"
+        page("""
+            const s = window.__rig.store, m = window.__rig.midi;
+            if (!window.rig.plugins || typeof window.rig.plugins.invoke !== 'function') return 'no rig.plugins.invoke';
+            if (!s.setMidiLearn('\(control)', { note: 100, channel: null })) return 'not stored';
+            for (let i = 0; i < 2; i++) { m._inject([0x90, 100, 100]); m._inject([0x80, 100, 0]); }
+            return 'ok';
+            """) { [self] v in
+            if v as? String != "ok" { b.append("step 4 page: \(String(describing: v))") }
+            poll(3, { [self] in logs().filter { $0 == "invoked next" }.count >= 2 }) { [self] ok in
+                if !ok {
+                    b.append("step 4: the learned key's action.invoke: \(logs().filter { $0.hasPrefix("invoked") })")
+                }
+                page("window.__rig.store.setMidiLearn('\(control)', null); return 'ok';") { [self] _ in
+                    poll(1, { (integ.stats["invokeOk"] ?? 0) >= 2 }) { answered in
+                        if !answered { b.append("step 4: the plugin's answers: \(integ.stats)") }
+                        then(b)
+                    }
+                }
+            }
+        }
+    }
+
     private func finish(_ t: Date, _ integ: RigPluginIntegrations, _ srv: RigSelfTestLanServer, _ bad0: [String],
                         _ done: @escaping () -> Void) {
         var bad = bad0
         let open0 = srv.openConnections
-        plugins.stop(Self.id, reason: RigPluginStopReason.user) { [self] in
+        plugins.pauseAll(true) { [self] in
             // api.md §6: the stop closes the run's sockets (the server sees the WebSocket end)
             poll(2, { srv.openConnections == 0 }) { [self] closed in
                 if open0 == 0 { bad.append("the broker's WebSocket was not open before the stop") }
                 if !closed { bad.append("\(srv.openConnections) connection(s) still open after the stop") }
                 if integ.net(Self.id) != nil { bad.append("the run's broker is still there after the stop") }
+                // Pause all: nothing starts, nothing fires; Resume restarts nothing
+                if plugins.runner(Self.id)?.state != .stopped {
+                    bad.append("Pause all: the integration is \(String(describing: plugins.runner(Self.id)?.state))")
+                }
+                if plugins.list()["paused"] as? Bool != true { bad.append("Pause all: list() says not paused") }
+                let st = plugins.start(Self.id, user: true)
+                if st != "Pause all plugins is on" { bad.append("Pause all: a start was \(String(describing: st))") }
+                let inv = integ.invoke(Self.id, "next")
+                if inv["code"] as? String != "stopped" { bad.append("Pause all: a press was \(inv)") }
+                plugins.pauseAll(false)
+                if plugins.runner(Self.id)?.state != .stopped { bad.append("Resume restarted the integration") }
                 srv.stop()
                 integ.selfTestNet(RigNetHooks()) // the hooks end with the row
                 section["ms"] = ms(since: t)
@@ -190,7 +241,9 @@ final class RigSelfTestIntegrations {
                         + "then the main page's lock; ws echo and http 200 to lan.local through the broker, "
                         + "public.local refused after DNS; the page's fetch / WebSocket / beacon / iframe / "
                         + "navigation reached nothing (the server saw only the broker's \(srv.lines().count)); "
-                        + "the stop closed the socket"
+                        + "list() showed the socket and 127.0.0.1; a key learned to the export sent action.invoke "
+                        + "twice (a name not exported: no-permission); Pause all stopped it and closed the socket, "
+                        + "refused a start and a press, and Resume restarted nothing"
                     : bad.joined(separator: "; "))
                 done()
             }
@@ -230,7 +283,8 @@ final class RigSelfTestIntegrations {
         let m: [String: Any] = ["api": "1.0", "id": Self.id, "name": "Selftest Integration", "version": "1.0.0",
                                 "kind": "integration", "minRig": "1.0.0", "entry": "main.js",
                                 "author": "Worship Rig self-test", "license": "MIT",
-                                "permissions": ["read": ["song", "lock"], "net": net],
+                                "permissions": ["read": ["song", "lock"], "net": net,
+                                                "exports": [["name": "next", "label": "Selftest: Next"]]],
                                 "integration": [String: Any]()]
         let js = (RigSelfTestPlugins.prelude + Self.body)
             .replacingOccurrences(of: "@ID@", with: Self.id).replacingOccurrences(of: "@VERSION@", with: "1.0.0")
@@ -256,6 +310,12 @@ final class RigSelfTestIntegrations {
         window.__rigPlugin.receive = (text) => {
           const m = JSON.parse(text);
           if (m.t === 'event') log('event ' + m.name + ' ' + JSON.stringify(m.data).slice(0, 300));
+          // step 4: a pedal or MIDI Learn press (api.md §9.4)
+          if (m.t === 'call' && m.method === 'action.invoke') {
+            log('invoked ' + m.args.name);
+            send({ t: 'result', id: m.id, ok: true, value: null });
+            return undefined;
+          }
           return base.call(window.__rigPlugin, text);
         };
         const probe = async (name, f) => {

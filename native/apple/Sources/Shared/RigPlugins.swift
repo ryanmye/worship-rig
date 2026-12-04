@@ -25,7 +25,8 @@
 //       `changed()` → __rigShell.pluginChanged (the list redraws), RigPluginGrants (the sheet's approval),
 //       RigPluginForm (the form; secrets never reach the page), an install staged off the main thread (N7).
 //   2.1 signing (PL6): RigPluginStore.reservedIdPolicy (ruling (k): today every id installs under the switch).
-//   PL7 integration kind: `extraMethods` for rig.get / rig.subscribe / net.*.
+//   PL7 integration kind: `extraMethods` for rig.get / rig.subscribe / net.*, `runInfo` (list's connection line),
+//       Pause all (`pluginPauseAll`: running integrations stop, none starts until it is off).
 #if os(macOS)
 import AppKit
 import Foundation
@@ -39,7 +40,9 @@ final class RigPlugins: NSObject, RigShellFeature {
                              "pluginRemove",
                              // lane PL4 (Settings › Plugins): the permission sheet, Reload, the form, the logs
                              "pluginApprove", "pluginReload", "pluginSettings", "pluginSetSettings", "pluginLogs",
-                             "pluginWatch"]
+                             "pluginWatch",
+                             // lane PL7: Pause all plugins (PLUGINS-PROPOSAL §4.1, Q3)
+                             "pluginPauseAll"]
     weak var host: RigHost?
     let store: RigPluginStore
     var limits: RigPluginLimits
@@ -63,6 +66,12 @@ final class RigPlugins: NSObject, RigShellFeature {
     var stopFile: ((RigPluginRunner, any WKURLSchemeTask) -> Void)?
     /// (plugin id, event, detail) for the self-test and PL4's status light.
     var onEvent: ((String, String, [String: Any]) -> Void)?
+    /// Lane PL7: a running integration's connection line for `list()` (RigPluginIntegrations.netStatus).
+    var runInfo: ((String) -> [String: Any]?)?
+    /// Lane PL7 (PLUGINS-PROPOSAL §4.1, Q3 (a)): Pause all plugins. While on, running integrations are stopped and
+    /// none starts (Run, launch, a crash restart's next start), and no export fires. Kept for this launch only: a
+    /// relaunch starts the enabled integrations as before [guess: the spec doesn't say; LANE.md asks].
+    private(set) var paused = false
 
     private(set) var runners: [String: RigPluginRunner] = [:]
     private var rules: [String: WKContentRuleList] = [:]
@@ -128,7 +137,9 @@ final class RigPlugins: NSObject, RigShellFeature {
     @discardableResult
     func start(_ id: String, user: Bool) -> String? {
         // PL2 review S6: a plugin that was disabled after it ran keeps its runner; the store decides, every time
+        let pausedWhy = "Pause all plugins is on"
         if let r = runners[id] {
+            if paused, r.plugin.manifest.kind == .integration { return pausedWhy }
             guard store.isEnabled(id) else { return "not enabled" }
             if let why = notApproved(r.plugin) { return why }
             if let why = needsSettings(r.plugin) { return why }
@@ -147,6 +158,7 @@ final class RigPlugins: NSObject, RigShellFeature {
         case .success(let p):
             guard p.enabled else { return "not enabled" }
             guard p.manifest.kind != .content else { return "a content pack runs no code" }
+            if paused, p.manifest.kind == .integration { return pausedWhy }
             if let why = notApproved(p) { return why }
             if let why = needsSettings(p) { return why }
             let r = RigPluginRunner(plugin: p, limits: limits)
@@ -169,6 +181,23 @@ final class RigPlugins: NSObject, RigShellFeature {
         for r in runners.values {
             if now { r.stopNow() } else { r.stop(reason: RigPluginStopReason.quit) }
         }
+    }
+
+    /// Pause all plugins on or off. On: every integration's runner stops (`user`: the stop api.md §6 names for a
+    /// person's Stop); `done` once all have. Importers keep running: an import the user started finishes or is
+    /// cancelled from its own sheet. Off: nothing restarts by itself; Run starts one.
+    func pauseAll(_ on: Bool, done: (() -> Void)? = nil) {
+        paused = on
+        let integ = on ? runners.values.filter { $0.plugin.manifest.kind == .integration } : []
+        var left = integ.count
+        if left == 0 { done?() }
+        for r in integ {
+            r.stop(reason: RigPluginStopReason.user) {
+                left -= 1
+                if left == 0 { done?() }
+            }
+        }
+        changed()
     }
 
     func setEnabled(_ id: String, _ on: Bool) {
@@ -241,9 +270,12 @@ final class RigPlugins: NSObject, RigShellFeature {
                     // required settings still empty, the plugin's own status light, how many log lines there are
                     "approved": store.approved(p.id) ?? NSNull(),
                     "canReload": store.source(p.id) != nil, "crashStopped": r?.crashStopped ?? false,
-                    "missing": missingSettings(p), "status": statusOf(r), "logs": r?.recentLogs.count ?? 0]
+                    "missing": missingSettings(p), "status": statusOf(r), "logs": r?.recentLogs.count ?? 0,
+                    // lane PL7 step 5: a running integration's sockets, last address and last refusal
+                    "net": r?.state == .running ? (runInfo?(p.id) ?? NSNull()) : NSNull()]
         }
-        return ["plugins": items, "problems": store.problems, "safeStart": !autoStart, "api": RigPluginAPI.version]
+        return ["plugins": items, "problems": store.problems, "safeStart": !autoStart, "api": RigPluginAPI.version,
+                "paused": paused]
     }
 
     // MARK: rigShell (PL4's Settings › Plugins calls these; registered only while the switch is on)
@@ -280,6 +312,9 @@ final class RigPlugins: NSObject, RigShellFeature {
             reply(saveSettings(id, values: body["values"] as? [String: Any] ?? [:],
                                secrets: body["secrets"] as? [String: Any] ?? [:],
                                unset: (body["unset"] as? [Any] ?? []).compactMap { $0 as? String }), nil)
+        case "pluginPauseAll":
+            pauseAll(body["on"] as? Bool == true)
+            reply(["ok": true, "paused": paused], nil)
         case "pluginWatch":
             // PL4 review N9: Settings › Plugins is on show (or not); only then is the page told of changes
             pageWatching = body["on"] as? Bool == true

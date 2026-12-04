@@ -15636,3 +15636,34 @@ content rule list and CSP unchanged. Details and evidence: `native/docs/lanes/PL
   watched.
 - **Session:** a handler's `no-permission` / `rate-limited` (the broker's) counts toward probing (20/min) and
   suspension (100/min), integrations only. `RigPluginCallError` moved to RigPluginPolicy.swift (unit build).
+
+## PL7: review fixes, exports, Pause all, the connection line (shared/learn.js, store.js, controller.js, views/settings-plugins.js, views/settings.js, plugin-host/rig-plugins.js; RigPlugins.swift, RigPluginIntegrations.swift, RigPluginNetPolicy.swift, RigPluginManifest.swift, RigPluginPolicy.swift)
+
+Lane PL7, after the midway security review (`native/docs/reviews/pl7-security-midway.md`). Still behind the
+developer switch, except the store and controller rule for `plugin:` ids below, which is inert without it. No op,
+schema or remote-ops change; `app/js/engine` untouched; the plugin page's rule list and CSP unchanged.
+
+- **Manifest (S4):** under `scope: "lan"`, a `net` entry's `host` must be an IP literal, a `<name>.local`, a
+  single-label name or `$setting:<key>`; `mixer.example.com`, `mixer.lan` and `localhost` are refused at install.
+- **settings.migrate (S4):** a plugin's migrate cannot change a `lan-host` field or a field a `$setting:` host names;
+  the old value is kept and the refusal is counted (`migratePinned`, refused `no-permission`), as the other migrate
+  refusals.
+- **Broker limits (S2, S3, S6, N3):** at most 128 fragments a message (1009); pings and pongs 10 a second per socket
+  (over it: 1008 `rate-limited`), one pong waiting at a time, Rig's own frames count toward the 1 MiB send queue
+  (1008 `busy`); at most 2 DNS resolutions in flight per plugin and 8 in all (`rate-limited`); at most 5 interim (1xx)
+  responses and 100 trailer lines. Under `lan`, 169.254.169.254, 169.254.170.2 and fd00:ec2::254 are refused (S9).
+- **Results (S7, S8):** a result that can't be encoded is answered `failed` (logged); one over 64 KiB `too-large`;
+  messages are encoded without escaping `/`.
+- **New plugin call (step 4):** Rig calls `action.invoke {name}` on a running integration when a learned pedal or MIDI
+  button on one of its `exports` fires (≤ 5 a second, ≤ 4 unanswered; never while paused). Its answer is not shown.
+- **MIDI Learn ids (step 4):** `settings.midiLearn` may hold `plugin:<plugin id>:<export name>` (shared/learn.js
+  `PLUGIN_CONTROL_RE`, the manifest's id and export-name patterns) as a button (a note or a CC). `store.setMidiLearn`
+  takes it; `controller.learn` learns it as a button; a press calls `window.rig.plugins.invoke(id, name)` when it
+  exists (else nothing). Learned plugin buttons fire under Perform Lock, as learned buttons do (DECISIONS Q3 (a)).
+- **rig.plugins (Mac, switch on):** `invoke(id, name)` → rigShell `pluginInvoke {id, name}` → `{ok}` or
+  `{ok: false, code, error}`; `pauseAll(on)` → `pluginPauseAll {on}` → `{ok, paused}`. `list()` adds top-level
+  `paused` and, per running integration, `net {open, connecting, lastAddress, lastError}`.
+- **Pause all:** stops every running integration (stop reason `user`), refuses their starts and presses until it is
+  off, restarts nothing when it goes off, and is kept for this launch only. Importers are not paused.
+- **Settings › Plugins:** a Pause all / Resume button and line, a running integration's connection line, and each
+  export with Learn / Clear (through `controller.learn`, passed in by settings.js).

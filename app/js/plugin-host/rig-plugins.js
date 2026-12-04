@@ -32,6 +32,12 @@
 //   rig.plugins.importItems(id, keys)  → {ok, imported, failed, installed, error}
 //   rig.plugins.cancelImport(id)       → {ok}
 //   rig.plugins.importState(id)        → {state, items, installed, bytes, files, aborted}
+// Lane PL7 (the integration kind; RigPluginIntegrations / RigPlugins):
+//   rig.plugins.invoke(id, name)       → {ok} | {ok:false, code, error}   a learned pedal or MIDI button on
+//                                        `plugin:<id>:<name>` (controller.js): the host sends action.invoke if
+//                                        `name` is one of the running integration's exports (5/s, not paused)
+//   rig.plugins.pauseAll(on)           → {ok, paused}   Pause all plugins: running integrations stop, none starts
+//   list(): `paused`, and each running integration's `net` {open, connecting, lastAddress, lastError}
 (function () {
   'use strict';
   var w = window;
@@ -84,6 +90,8 @@
     },
     cancelImport: byId('pluginImportCancel'),
     importState: byId('pluginImportState'),
+    invoke: function (id, name) { return shell.call('pluginInvoke', { id: str(id), name: str(name) }); },
+    pauseAll: function (on) { return shell.call('pluginPauseAll', { on: on === true }); },
     onChange: function (cb) {
       if (typeof cb !== 'function') return function () {};
       cbs.push(cb);

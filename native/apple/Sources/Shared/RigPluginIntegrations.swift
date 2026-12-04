@@ -12,6 +12,11 @@
 //   net.ws.* / net.http    ─▶ the session (50/s, 1/s) ─▶ the run's RigPluginNet (the broker: entries, DNS,
 //                             scope)
 //   rig.act                PL2's path, unchanged (the session's `actions` grant and buckets, then remote-host)
+//   action.invoke {name}   step 4, host → plugin: a pedal or MIDI Learn press on `plugin:<id>:<name>` (controller.js)
+//                             ─▶ rigShell `pluginInvoke` ─▶ RigInvokeGate (an `exports` name, running, not paused,
+//                             5/s, 4 unanswered) ─▶ the session's host call; the answer comes back as hostResult
+//   Settings › Plugins     step 5: RigPlugins.list's `net` for a running integration (sockets open and connecting,
+//                             the last address it connected to, the last refusal) through `runInfo`
 //
 // A run is one view of one plugin (its runSession): when it ends (stopped, failed, suspended, restarting) its sockets
 // close and its topics are dropped from the watch. welcome's `grants` for an integration: `read` is its topics, and
@@ -21,7 +26,7 @@ import Foundation
 import WebKit
 
 final class RigPluginIntegrations: NSObject, RigShellFeature {
-    let methods: [String] = ["pluginStateEvent"]
+    let methods: [String] = ["pluginStateEvent", "pluginInvoke"]
     weak var plugins: RigPlugins?
     var netLimits = RigNetLimits()
     /// The self-test's seams (a fake DNS, loopback standing in for the LAN); set only through `selfTestNet`.
@@ -34,6 +39,9 @@ final class RigPluginIntegrations: NSObject, RigShellFeature {
         let net: RigPluginNet
         var topics = Set<String>()
         var coalescer = RigTopicCoalescer()
+        /// Step 4: this run's action.invoke gate and the ids of its unanswered calls.
+        var gate = RigInvokeGate()
+        var invokes = Set<String>()
         init(session: Int, net: RigPluginNet) {
             self.session = session
             self.net = net
@@ -85,6 +93,12 @@ final class RigPluginIntegrations: NSObject, RigShellFeature {
             events?(r, name)
             self?.runEvent(r, name)
         }
+        let results = p.hostResult
+        p.hostResult = { [weak self] r, id, method, ok, value, error in
+            guard method == "action.invoke" else { return results?(r, id, method, ok, value, error) ?? () }
+            self?.invoked(r, id, ok, error)
+        }
+        p.runInfo = { [weak self] id in self?.netStatus(id) }
     }
 
     /// welcome.grants for an integration: `read` = its topics, the other keys as the manifest asks (api.md §8.2).
@@ -134,6 +148,58 @@ final class RigPluginIntegrations: NSObject, RigShellFeature {
 
     /// The broker of a plugin's current run (the self-test and Settings › Plugins read it).
     func net(_ id: String) -> RigPluginNet? { runs[id]?.net }
+
+    /// Step 5: Settings › Plugins' connection line for a running integration; nil when it has no run. The last
+    /// address is the checked one the broker connected to (pl7-security-midway S4: the user can see where a
+    /// `$setting:` or `.local` name led).
+    func netStatus(_ id: String) -> [String: Any]? {
+        guard let n = runs[id]?.net else { return nil }
+        return ["open": n.openSockets, "connecting": n.connectingSockets,
+                "lastAddress": n.connectedTo.last ?? NSNull(), "lastError": n.lastError ?? NSNull()]
+    }
+
+    // MARK: action.invoke (step 4)
+
+    /// A pedal or MIDI Learn press on one of `id`'s exports: {ok: true} once `action.invoke {name}` is sent, else
+    /// {ok: false, code, error}. The plugin's answer only frees the gate (a press has no one to show a result to).
+    func invoke(_ id: String, _ name: String) -> [String: Any] {
+        func no(_ code: String, _ why: String) -> [String: Any] {
+            bump("invokeRefused.\(code)")
+            return ["ok": false, "code": code, "error": why]
+        }
+        guard let pl = plugins else { return no("failed", "not ready") }
+        if pl.paused { return no("stopped", "Pause all plugins is on") }
+        guard let r = pl.runner(id), r.plugin.manifest.kind == .integration, r.state == .running,
+              let s = r.session else { return no("stopped", "the plugin is not running") }
+        let x = run(r)
+        switch x.gate.check(name, exports: RigInvokeGate.exports(r.plugin.manifest.permissions), running: true,
+                            paused: pl.paused, now: now) {
+        case .refused(let code, let why):
+            return no(code, why)
+        case .send:
+            break
+        }
+        let msg = s.call("action.invoke", ["name": name])
+        guard let cid = msg["id"] as? String else { return no("failed", "no call id") }
+        x.invokes.insert(cid)
+        r.deliver(msg)
+        bump("invokes")
+        // an unanswered press frees its place after the act timeout (a plugin that never answers can't block
+        // every later press: the gate holds 4)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (pl.limits.actTimeout)) { [weak x] in
+            guard let x, x.invokes.remove(cid) != nil else { return }
+            x.gate.answered()
+        }
+        return ["ok": true]
+    }
+
+    private func invoked(_ r: RigPluginRunner, _ id: Any, _ ok: Bool, _ error: [String: Any]?) {
+        guard let x = runs[r.id], x.session == r.runSession, let k = id as? String, x.invokes.remove(k) != nil else {
+            return
+        }
+        x.gate.answered()
+        bump(ok ? "invokeOk" : "invokeFailed")
+    }
 
     /// An event to the plugin, if `r` still runs the view it came from.
     private func send(_ r: RigPluginRunner, _ name: String, _ data: Any) {
@@ -266,6 +332,8 @@ final class RigPluginIntegrations: NSObject, RigShellFeature {
             bump("pushes")
             fanOut(t)
             reply(["ok": true], nil)
+        case "pluginInvoke":
+            reply(invoke(body["id"] as? String ?? "", body["name"] as? String ?? ""), nil)
         default:
             reply(["error": "unknown method \(m)"], nil)
         }

@@ -935,4 +935,40 @@ struct RigTopicCoalescer {
     }
 }
 
+/// PL7 step 4: whether a pedal or MIDI Learn press may become `action.invoke {name}` (api.md §9.4, permissions.md
+/// `exports`). One gate per run. Only a name the manifest's `exports` lists, only to a running integration, never
+/// while Pause all is on; at most `rate` a second (a bouncing footswitch or a stuck note can't flood the plugin) and
+/// `maxPending` unanswered (a plugin that never answers holds at most that many host calls).
+struct RigInvokeGate {
+    static let rate = 5.0, burst = 5.0, maxPending = 4
+    enum Verdict: Equatable {
+        case send
+        case refused(code: String, why: String)
+    }
+    private var bucket = RigTokenBucket(rate: RigInvokeGate.rate, burst: RigInvokeGate.burst)
+    private(set) var pending = 0
+
+    /// The names a manifest's `exports` lists (already checked by RigPluginManifestChecker).
+    static func exports(_ permissions: [String: Any]) -> [String] {
+        (permissions["exports"] as? [Any] ?? []).compactMap { ($0 as? [String: Any])?["name"] as? String }
+    }
+
+    /// `send` counts the call as pending (answered() takes it back).
+    mutating func check(_ name: String, exports: [String], running: Bool, paused: Bool,
+                        now: TimeInterval) -> Verdict {
+        if paused { return .refused(code: "stopped", why: "Pause all plugins is on") }
+        guard exports.contains(name) else {
+            return .refused(code: "no-permission", why: "\(name) is not one of the plugin's exports")
+        }
+        guard running else { return .refused(code: "stopped", why: "the plugin is not running") }
+        guard pending < Self.maxPending else {
+            return .refused(code: "rate-limited", why: "the plugin has not answered its last presses")
+        }
+        guard bucket.take(now) else { return .refused(code: "rate-limited", why: "too many presses") }
+        pending += 1
+        return .send
+    }
+
+    mutating func answered() { pending = max(0, pending - 1) }
+}
 #endif

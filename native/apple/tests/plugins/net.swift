@@ -940,6 +940,34 @@ func testMigratePinned() {
     expect(!r2.contains { if case .refused = $0 { return true }; return false }, "S4: an unchanged host is fine")
 }
 
+/// Step 4: RigInvokeGate (a pedal or MIDI Learn press → action.invoke).
+func testInvokeGate() {
+    let perms: [String: Any] = ["exports": [["name": "next", "label": "N"], ["name": "prev", "label": "P"], "junk"]]
+    let ex = RigInvokeGate.exports(perms)
+    expect(ex == ["next", "prev"], "invoke: the manifest's export names: \(ex)")
+    var g = RigInvokeGate()
+    func v(_ name: String, running: Bool = true, paused: Bool = false, _ t: TimeInterval) -> String {
+        switch g.check(name, exports: ex, running: running, paused: paused, now: t) {
+        case .send: return "send"
+        case .refused(let code, _): return code
+        }
+    }
+    expect(v("next", paused: true, 0) == "stopped", "PL7 invoke: nothing fires while Pause all is on")
+    expect(v("panic", 0) == "no-permission", "PL7 invoke: only a name the manifest exports")
+    expect(v("next", running: false, 0) == "stopped", "PL7 invoke: only to a running integration")
+    expect(g.pending == 0, "invoke: refusals hold nothing")
+    let four = (0..<5).map { _ in v("next", 0) }
+    expect(four == ["send", "send", "send", "send", "rate-limited"], "PL7 invoke: 4 unanswered at most: \(four)")
+    for _ in 0..<4 { g.answered() }
+    expect(v("prev", 0.01) == "send", "invoke: answers free the gate (the bucket still had 1)")
+    g.answered()
+    expect(v("prev", 0.02) == "rate-limited", "PL7 invoke: 5 a second (a bouncing footswitch)")
+    expect(v("prev", 0.25) == "send", "invoke: the bucket refills (5/s)")
+    g.answered()
+    g.answered()
+    expect(g.pending == 0, "invoke: answered() never goes below 0")
+}
+
 /// The broker against the fake server: S3, S5, S6, S8, N1, N8.
 func testReviewBroker() {
     guard let srv = FakeNetServer() else { return expect(false, "the fake server did not start") }
@@ -1221,6 +1249,7 @@ func testNet() {
     testReviewPure()
     testMigratePinned()
     testReviewBroker()
+    testInvokeGate()
     let passedEscapes = netEscapes.filter { $0.1 != $0.2 }
     print("net escapes: \(netEscapes.count - passedEscapes.count) of \(netEscapes.count) refused as expected")
     for e in passedEscapes { print("  NOT REFUSED AS EXPECTED: \(e.0): \(e.1 ?? "passed") (want \(e.2))") }
