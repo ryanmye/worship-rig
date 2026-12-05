@@ -1207,6 +1207,31 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     the Chrome version says **could not load** or **partly loaded**. Just check that nothing else goes wrong: the
     notes that did load play, and Cancel brings the old sound back.
   - Paired iPad (optional): the iPad keeps showing the old sound while the Mac previews (by design).
+- [ ] 38. **The drone plays a pad instrument** (lane DRONEPAD, D62; native/docs/lanes/DRONEPAD-LANE.md). About 10
+  minutes, with a converted pad in My Samples (any of your converted Sunday Keys pads), on speakers or good
+  headphones.
+  - New layout on, Edit › Drone › My Pads: choose **Pad instrument**. The chooser shows pads only and says "for the
+    drone". Pick your converted pad and press **Use**: within about a second the drone glides from the synth to the
+    pad, with no click. Cancel instead: nothing changes.
+  - **Hold it 2 minutes** without touching anything: listen for any seam, bump, gap, swell or fade. It should sound
+    like one long held pad. Note anything you hear and roughly when.
+  - **Change the song key** while it plays (Song › Key), then **Easy Transpose** up and down: each time the pad
+    glides to the new key over the drone's Key fade, with no restart and no click.
+  - **Change scene** (or the next song with "Keep across songs" on): the drone carries on or glides, never restarts.
+  - Brightness past about 60 %: a 9th joins. It crossfades over the drone's Key fade (`drone.fade`, 4 s by default),
+    as a key change does. Level and Width act as for the synth drone; Chord follow is greyed out.
+  - **Low-resource mode** on (Settings): the pad keeps playing (a pad drone is never frozen). Switch back to Synth:
+    the synth drone returns and freezes as before.
+  - Back to **Synth** in Edit › Drone: the pad goes away with a glide. Old layout (new layout off): the Drone panel
+    names the pad and its **Use the synth drone** button clears it.
+  - Compare the level with the synth drone: about the same (within ~1 dB on the pads measured).
+  - A **built-in pad** (Warm Pad, Glass Pad, Strings, Supersaw Pad, Juno Pad or Shimmer Pad): choose it the same way.
+    It takes a moment longer to start (it is rendered first, about a quarter of a second here), then holds like the
+    converted pad. Hold one for a minute and listen for a seam, as above.
+  - Press **Esc** while the pad chooser is open: the first Esc empties the search box, the next one closes it with
+    nothing changed. A click outside the chooser (the top bar) closes it the same way.
+  - If the drone ever cannot play the chosen pad (its My Samples folder gone, say), a **toast** names the pad, or says
+    it is no longer among your instruments, and the synth drone plays instead. Note the wording if you see one.
 
 ### Step 5: iPad install (Ryan; needs his Apple ID)
 

@@ -15896,3 +15896,193 @@ Verdict on 417fe3d6: the code can merge; fix the docs first. The changes:
   - preview.test.mjs: 23/23;
   - shell unit: 542/542;
   - ui-v6-edit: 61/61.
+
+## DRONEPAD (D62)
+
+Files: native/core/src/drone/drone_pad.{h,cpp} (new), drone_core.{h,cpp}, drone_service.{h,cpp}, drone_unit.{h,cpp},
+drone_freeze.cpp; native/core/tests/test_drone_pad.cpp (new), test_model_util.h; app/js/store.js,
+app/js/controller.js, app/js/views/v6/edit/chooser.js, app/js/views/v6/edit/drone.js, app/js/views/edit/panels/drone.js;
+test/phase1/shell/dronepad.test.mjs (new), test/phase1/engine/suites.mjs (`dronePadFallback`),
+test/phase1/shell/controller.test.mjs and panic2.test.mjs (the configure payload),
+test/phase2/ui-v6-edit/dronepad.tests.mjs (new, run.mjs), test/phase2/edit-v2/panels/drone.test.mjs;
+native/docs/lanes/DRONEPAD-LANE.md,
+native/docs/DECISIONS.md (D62), native/docs/ENGINE_CONTRACT.md (`drone.configure`), native/docs/MAC_CHECK.md (Step 4
+item 38), native/docs/reviews/dronepad-midway.md (the midway review).
+
+Issue #1, comment 7421832252: the key drone can hold a pad instrument. Design, numbers and what is known are in
+DRONEPAD-LANE.md.
+
+- **Store (additive, no SCHEMA bump):** `song.drone.instrument = {type: 'sampler' | 'synth', id}`, absent unless set.
+  - `normalizeDrone` keeps only `type` and `id`, and drops anything else.
+  - `store.set('…drone.instrument', null)` removes it; anything that is not a ref is refused.
+  - An id over 256 UTF-8 bytes is refused (`DRONE_INSTRUMENT_MAX`, review M6).
+  - `migrate()` stays idempotent and keeps unknown drone fields.
+  - New export `droneInstrument(v)`.
+- **Controller:** `applyDrone` reconfigures when the instrument changes, and every `drone.configure` carries
+  `instrument` (`null` = none). The expectations in controller.test.mjs and panic2.test.mjs gain `instrument: null`.
+- **Engine contract (`drone.configure`):** new optional key `instrument`.
+  - Native core: absent keeps it; `null`, anything that is not `{type, id}` of non-empty strings, or a string over
+    256 bytes (`kPadRefMaxLen`) clears it. `stateJson` carries `instrument` when set.
+  - Web engine (frozen): ignores it and plays the synth drone, never throwing (engine suite `dronePadFallback`).
+  - No hello protocol bump.
+- **Chooser (`openChooser`, backward compatible):** new optional `filter(it)` (the current sound always shows),
+  `place` (in place of "the Nth instrument") and `keepText`. The drone passes no `preview`, so PREVIEW's tile preview
+  stays off for it.
+- **Edit:**
+  - v6 › Drone › My Pads gets the choice Synth / My Pads / **Pad instrument**: a pads-only chooser, a "Pad: name"
+    row with "Change pad…", and a browser note on the web engine.
+  - The layout from before v6 names the pad and has **Use the synth drone**.
+  - Both disable Chord follow while a pad plays.
+- **Core:**
+  - Per-note seamless loops are baked on the drone worker and played as one set (`AudioBuf::parts`).
+  - Pad mode is never frozen.
+  - Failures warn once per instrument and play the synth drone.
+  - `renderDroneLoop` heap-allocates its `DroneUnit`: a worker stack overflow (SIGBUS in `unit.drone_freeze`) once
+    the unit passed 512 KB.
+
+### Midway review fixes (native/docs/reviews/dronepad-midway.md, verdict CONTINUE)
+
+| Finding | Fix | Test (fails without the fix: mutation-checked) |
+|---|---|---|
+| M1 the race test had no bake in flight | `DeferredHost` / `Deferred` in the tests: a DroneCore + DroneUnit whose bakes wait on a FIFO | "review M1": C→G→D in flight ends on D; G landing after D's request; off / cleared while baking start nothing; 40 keys, pool ≤ 6. Removing padTo's pending release fails it |
+| M2 loops kept the whole part's capacity | exact-size copy before `seal` | capacity == size, `sb.bytes` == held bytes |
+| M3 a whole-body copy per note; no decode limit | parts capped at `padPartFrames` (loop + seam, 21.5 s); a file over 64 MiB is not read; only the first 60 s is kept | part sizes, a 70 s file (`maxSrcFrames`), `maxFileBytes`. Each of the three removed fails |
+| M4 seam choice untested, ignored correlation | `padPickLoop`: smallest seam error within 0.05 of the best correlation | `padPickLoop` cases; no margin or no seam level fails |
+| M5 set sources on the frozen-loop players | `more` points into `padMore_[kMaxPads]`; DroneUnit 860 → 681 KB | `sizeof(DroneUnit) < 720 KB` |
+| M6 no length limit on the ref | core `kPadRefMaxLen` 256 (clears); store refuses | core and JS cases |
+| M7 cache key without the rate | `padBakeKey(inst, notes, sampleRate)` | a bake landing after `rateChanged` is not reused (bakes again at 44.1 kHz) |
+| M8 a missing sample failed the key | `PadBakeNote::alts`, nearest first, as the sampler's zone table | nearest missing → next nearest plays; none → "could not decode" |
+| M9 stale bakes ran to the end | `PadBakeRequest::gen/genAt`; `padStale` before each file and note | C→G→D: 2 bakes "superseded", no warning |
+| M11 silent file said "too short" | "the samples are silent" | the silent case |
+| M10, M11 (others) | documented (lane doc, D62, this section, ENGINE_CONTRACT) | — |
+
+**Numbers:**
+
+- **Bit-identical audio (M2, M3):** every key of 11 real converted pads plus generated 30 s and 180 s files, 134
+  bakes, was hashed before and after M2 and M3: identical. M4 changes the loop of 26 of 396 notes (18 keys), with the
+  worst seam error unchanged at 14.7 dB.
+- **Real pads in the engine after the fixes:** seam step minus body step ≤ +0.19 dB; lowest seam window against the
+  body's 1st percentile ≥ −2.92 dB; seam blends within ±0.70 dB; level against the synth drone −1.1 .. +0.9 dB.
+- **AAC through the Apple decoder** (84 bakes): mean 110 ms, worst 131 ms (before the fixes 114 / 140 ms).
+- **Fixtures:** 118/118 renders `cmp`-identical to the base.
+- **Gates on 382f9af0's tree:**
+  - ctest 126/126 on Apple clang Release (0 warnings), on llvm@20 with `-Werror` (0 warnings), and on ASan+UBSan run
+    alone (0 sanitizer lines);
+  - the `drone_pad` suite 20/20;
+  - JS: shell unit 547/547, ui-v6-edit 62/62, edit-v2 drone 8/8.
+
+## DRONEPAD (D62): ruling 1, the built-in synth pads
+
+Files: native/core/src/drone/drone_pad.{h,cpp}, drone_core.cpp, drone_service.cpp; native/core/tests/test_drone_pad.cpp;
+native/docs/lanes/DRONEPAD-LANE.md, native/docs/DECISIONS.md (D62), native/docs/MAC_CHECK.md (item 38).
+
+Coordinator ruling 1: the built-in pads are synth instruments (Warm Pad, Glass Pad, Strings, Supersaw Pad, Juno Pad,
+Shimmer Pad), so the drone bakes them by offline render and then runs the same loop path.
+
+- **Engine contract:** `drone.configure`'s `instrument` now also takes `{type: 'synth', id}` for a visible synth.js
+  patch or a synth-extra.js patch. drone-osc and unknown ids still warn once and play the synth drone. The store and
+  the UI are unchanged: the pads-only chooser already offered these six.
+- **Core:**
+  - `PadInst::synthId` and `PadBakeRequest::synthId` / `seed` are new.
+  - `padNotes` plays each note at its own pitch for a synth.
+  - New `padRenderSynthNote(id, note, sr, seed, sec, out, err)`: the engine's `inst.synth` factory as slot 0 of a
+    one-slot patch, the rng stream `inst|0|synth|<id>|<note>`, the note held 26 s (`kPadSynthSec`) at velocity 102,
+    gain .8, rendered under `rt::RenderScope`, and the garbage freed outside the scope.
+  - `padParts` takes that render where it would take a decoded file.
+- **Tests:**
+  - The fallbacks case now uses drone-osc as its refused synth; it used warm-pad.
+  - New: the render is deterministic, stereo and at pitch, and makes no allocation in the render scope; a warm-pad
+    key bakes.
+  - New: each of the six pads glides in from the synth drone and holds 60 s. It is checked for seam step against
+    body step (+0.5 dB at most), seam blends, seam minimum, no fade, level against the synth drone (±1.5 dB),
+    voicing at pitch, click hits per second no more than the synth's own note, and a key glide.
+- **Mutations** (each restored afterwards; mutate.py checks the file hash):
+
+  | Mutation | Result |
+  |---|---|
+  | the service refuses synth | caught |
+  | padNotes ignores synth | caught |
+  | padParts reads files for a synth | caught |
+  | the core does not pass `synthId` | caught |
+  | the render drops the right channel | caught |
+  | drone-osc allowed | caught by the fallbacks case |
+- **Numbers:** for each of the six built-in pads, held 60 s in key D:
+  - the seam step is at most 0.22 dB above the body step;
+  - seam blends are within ±0.93 dB;
+  - the level against the synth drone is −0.29 .. +0.83 dB;
+  - a bake, rendering included, takes 204–296 ms on this Mac.
+
+  Table: DRONEPAD-LANE.md.
+- **Gates on b5632045's tree:** fixtures 118/118 `cmp`-identical to 334910ce; ctest 126/126 on Apple clang Release
+  (0 warnings) and on llvm@20 with `-Werror` (0 warnings); ASan+UBSan 126/126 with 0 sanitizer lines, run alone (no
+  other build, ctest or render process seen by a ps poll during the run; the two earlier runs overlapped the
+  skeptic's build and are not counted).
+
+## DRONEPAD (D62): the skeptic review, S1–S9
+
+Files: app/js/views/v6/edit/{drone.js,chooser.js}, app/js/shared/song-diff.js;
+native/core/src/drone/{drone_core.h,drone_core.cpp,drone_service.h,drone_service.cpp,drone_pad.h,drone_pad.cpp};
+native/core/tests/test_drone_pad.cpp; test/phase1/shell/dronepad.test.mjs, test/unit/shared/song-diff.test.mjs,
+test/phase2/ui-v6-edit/dronepad.tests.mjs; native/docs/lanes/DRONEPAD-LANE.md, native/docs/MAC_CHECK.md (item 38),
+native/docs/DECISIONS.md (D62), native/docs/reviews/dronepad-skeptic.md (the review, MERGE AFTER FIXES).
+
+- **S1, Esc and a click outside:** the drone's pad chooser registers `ctx.onEscape` while it is open (the first Esc
+  empties the search box, the next is Cancel; the handler goes when it closes), as the instrument panel's does.
+  `openChooser` gets one more opt-in option, `outsideCancels`: a click outside the dialog is Cancel without a
+  preview too. PREVIEW's choosers are unchanged; without the option a chooser with no preview keeps today's
+  behaviour (preview-skeptic P5's test still passes).
+- **S2, the built-in synth pads:** with ruling 1 all six play as pads in the app (the `drone_pad` case "the six
+  built-in synth pads hold as drones" holds each 60 s), so the chooser keeps offering them. The fallback warning
+  (a toast) now names the instrument and gives the reason, never its raw id: new `DroneHost::instrumentName(type, id)`
+  (the service: synth.js and synth-extra patches, hidden ones included, and the sampler catalogue). "<name> cannot
+  be the drone's pad instrument; using the synth drone." for one the engine has (drone-osc), "The drone's pad
+  instrument is no longer among your instruments; using the synth drone." for an unknown id. The UI test asserts
+  the row reads "Pad: <the engine's name>".
+- **S3, personal names:** no test, doc or commit of the lane names an individual converted pad. The tests use
+  `user:test-pad`; the audition case reads its list from `<RIG_DRONEPAD_REAL>/audition.txt` outside the repo; the
+  lane doc says "pad A..F"; MAC_CHECK 38 says "a converted pad". The lane, not yet on origin, was squashed so that
+  no commit in `origin/v2-native..HEAD` adds one.
+- **S4:** the "Pad: name / Change pad…" row and the browser note show only while the pad is the sound, not with My
+  Pads or Off (which keep `drone.instrument` for a later Synth).
+- **S5:** the browser note shows only with the browser's own engine (`browserEngine`, exported from v6 drone.js): not
+  the native bridge, and not the full remote's engine stub (`remote: true`), whose Mac plays the pad. Tested in node
+  against the real `createRemoteEngine()`; not run on a remote page.
+- **S6:** `DIFF_WATCH` has `drone.instrument` (absent and null compare equal), so Revert's count and the v6 Perform
+  marks count a pad change.
+- **S7:** two new `drone_pad` cases. A realtime `DeferredHost` (`live`: freeze and its 0.25 s poll run, the bakes
+  wait) freezes a synth drone, switches it to a pad, and steps the poll 1.5 s with the bake in flight: no synth
+  layer. Drone off or a cleared instrument with a bake in flight: the bake stops as superseded.
+- **S8, memory:** `padParts` renders each note's part as soon as its source is there, and frees a source after the
+  last note that can use it (as its sample or an alternative). A key whose notes come from different files holds one
+  file at a time; before, every distinct file was held at once (about 92 MB for a 4-file key, an estimate from the
+  code). New `PadParts::peakSrcSamples`. Decoding is not capped: the 64 MiB limit is on file bytes, and dr_mp3,
+  dr_wav and the host hook decode the whole file before the 60 s cut. The host hook has no length argument, so this
+  is documented (lane doc, Memory) and left as a follow-up. All 134 bakes of the 11 real pads (WAV copies) hash
+  bit-identical before and after the change.
+- **S9:** MAC_CHECK 38 says the 9th crossfades over `drone.fade` (4 s by default) and that a fallback shows a toast;
+  it also gains the Esc and click-outside step.
+- **Mutations** (each restored afterwards; the scripts check the file hash):
+
+  | Mutation | Result |
+  |---|---|
+  | S1: no Esc handler | caught (ui-v6-edit DRONEPAD) |
+  | S1: the first Esc closes (no search step) | caught |
+  | S1: no `outsideCancels` | caught |
+  | S2: the warning shows the raw id | caught (fallbacks) |
+  | S2: the service names no synth.js patch | caught (fallbacks) |
+  | S2: the row shows the raw id | caught (ui-v6-edit DRONEPAD) |
+  | S4: the row shows for any kept pad | caught |
+  | S5: the remote stub counted as a browser engine | caught (shell dronepad) |
+  | S6: `drone.instrument` not watched | caught (song-diff) |
+  | S7: the thaw guard removed | caught |
+  | S7: `releaseEl`'s generation bump removed | caught |
+  | S8: sources never freed | caught |
+  | S8: a source freed although a later note uses it | caught |
+- **Gates on the squashed lane** (the code of 42baa15b; this section's figures are the only change after it):
+  - fixtures 118/118 `cmp`-identical to 334910ce;
+  - ctest 126/126 on Apple clang Release (0 warnings), on llvm@20 with `-Werror` (0 warnings), and on ASan+UBSan
+    run alone (0 sanitizer lines; a ps poll every 2 s saw only this run's own ctest and test processes);
+  - the `drone_pad` suite 25/25 (the env-gated audition case also run once against the real pads, reading its
+    list from outside the repo);
+  - JS: shell unit 548/548; preview, dronepad and song-diff node tests 41/41; ui-v6-edit 63/63 (PREVIEW's 10
+    included); edit-v2 drone 8/8.

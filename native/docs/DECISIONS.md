@@ -1106,3 +1106,22 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
   until it ends), builds `-j3`, ctest `-j2`, ASan alone, and at least 30% memory free before a heavy step.
 - The plugins repo (`ryanmye/worship-rig-plugins`) starts as a local git repo. Creating it on GitHub waits for Ryan's
   OK. Making it public stays tier 1 (D58).
+
+## D62: The drone can play a pad instrument (issue #1 comment 7421832252; coordinator rulings, 2026-12-04)
+- `song.drone.instrument = {type, id}` (absent unless set) makes the key drone hold a pad instrument instead of the
+  synth drone, while `drone.mode` is `'synth'`. Key and Easy Transpose follow the song as the synth drone's do.
+- How it sustains: one seamless loop per held note, baked on the drone worker from the instrument's own samples
+  (the sustained body, a correlation-chosen loop length, the frozen drone's matched crossfade), all notes playing as
+  one set with no re-trigger. Key, sound and brightness changes bake while the old sound plays, then glide over
+  `drone.fade`. Design and numbers: native/docs/lanes/DRONEPAD-LANE.md.
+- Rulings (coordinator, after the midway check-in):
+  1. Built-in pads are synth-type: they get an offline-render bake (each held note rendered from the synth patch on
+     the drone worker, then the same loop path). Done after the review fixes, in its own commit.
+  2. The ~2 dB dip of a note both keys share, mid-glide, is accepted for now (lane doc, "Known").
+  3. AAC decode + bake through the Apple host decoder is measured on converted Sunday Keys pads (worst 131 ms on
+     the Mac mini after the review fixes).
+  4. Audition renders go to `tier2/archive/dronepad-audition/` for Ryan or the coordinator to hear.
+- The web engine (`app/js/engine`, frozen) ignores the field and plays the synth drone; the UI says so.
+- No SCHEMA bump and no bridge hello bump: the field is additive, and the native core keeps an absent one.
+- The skeptic review (native/docs/reviews/dronepad-skeptic.md, MERGE AFTER FIXES) is fixed: S1–S9, with the lane's
+  history rewritten so that no commit names an individual converted pad (S3: the repo is public).
