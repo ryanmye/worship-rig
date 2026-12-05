@@ -83,6 +83,11 @@ export function chooserKinds(list) {
  * @param {((value:string) => void)|null} [o.onFavorite]  star / unstar one; null: the stars only show (a phone)
  * @param {() => (Map<string,string>|Promise<Map<string,string>>|null)} [o.packs]  user instrument id → pack folder
  *   (controller.userSamplePacks: the source tag's last resort)
+ * @param {(it:object) => boolean} [o.filter]  DRONEPAD (D62): only these sounds (the drone's pads); the current one
+ *   always shows
+ * @param {string} [o.place]  DRONEPAD: what the sound is for, in place of "the 2nd instrument" (e.g. 'the drone')
+ * @param {string} [o.keepText]  DRONEPAD: the note on what is kept, in place of the instrument's
+ * @param {boolean} [o.outsideCancels]  DRONEPAD (skeptic S1): a click outside is Cancel without a preview too
  * @returns {{el:HTMLElement, close(reason?:string):boolean, clearSearch():boolean, refresh():void, _debug:object}}
  */
 export function openChooser(o) {
@@ -105,8 +110,8 @@ export function openChooser(o) {
 
   const title = h('h3.v6e-ch-title', { id: `${uid}-t`, text: o.current ? 'Change instrument' : 'Choose a sound' });
   const sub = h('span.v6e-ch-sub', {
-    text: o.current ? `for the ${ordinal(o.slot + 1)} instrument, now ${o.currentName || ''}`
-      : `for the ${ordinal(o.slot + 1)} instrument, empty now`,
+    text: o.current ? `for ${o.place || `the ${ordinal(o.slot + 1)} instrument`}, now ${o.currentName || ''}`
+      : `for ${o.place || `the ${ordinal(o.slot + 1)} instrument`}, empty now`,
   });
   const search = h('input.v6e-ch-search', {
     type: 'search', placeholder: 'Search sounds', 'aria-label': 'Search sounds', autocomplete: 'off',
@@ -115,7 +120,7 @@ export function openChooser(o) {
   const cats = h('div.v6e-ch-cats', { role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': 'Kinds of sound',
     'data-testid': 'v6e-ch-cats' });
   const tiles = h('div.v6e-ch-tiles', { role: 'tabpanel', id: `${uid}-tiles`, 'data-testid': 'v6e-ch-tiles' });
-  const KEEP_TEXT = o.current
+  const KEEP_TEXT = o.keepText ? o.keepText : o.current
     ? 'Keeps its level, Space and Echo, range and Sustain; its own sound settings start fresh.'
     : 'It takes this place with the usual settings for it.';
   // PREVIEW: the same line says how the preview is going (role=status), so the footer keeps its height
@@ -145,7 +150,7 @@ export function openChooser(o) {
 
   const list = () => o.instruments().filter((it) => {
     const v = refKey(it.ref);
-    return (!HIDDEN.has(v) && !it.hidden) || v === cur;
+    return (!HIDDEN.has(v) && !it.hidden && (!o.filter || o.filter(it))) || v === cur;
   });
   const nameOf = (v) => list().find((it) => refKey(it.ref) === v)?.name || '';
 
@@ -643,8 +648,11 @@ export function openChooser(o) {
     if (!(t instanceof Element) || back.contains(t) || t.closest(OUTSIDE_KEEPS)) return;
     close('cancel');
   }
-  // preview-skeptic P5: only with a preview, so a chooser without one (the full remote) is today's
-  if (typeof o.preview === 'function') document.addEventListener('pointerdown', outside, true);
+  // preview-skeptic P5: only with a preview, so a chooser without one (the full remote) is today's; DRONEPAD (skeptic
+  // S1): the drone's pad chooser asks for it (o.outsideCancels) and has no preview
+  if (typeof o.preview === 'function' || o.outsideCancels === true) {
+    document.addEventListener('pointerdown', outside, true);
+  }
   // arrows move through the tiles (and the kinds), Enter on a chosen tile uses it; Tab stays inside the dialog
   dlg.addEventListener('keydown', (e) => {
     // MENU900 type-to-search: a letter typed on a tile or a kind goes to the search box

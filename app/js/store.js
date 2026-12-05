@@ -1189,8 +1189,29 @@ export function normalizeDrone(raw) {
     if (o === null || o === undefined) delete out.output;
     else out.output = o;
   }
+  if (hasOwn(out, 'instrument')) { // DRONEPAD (D62): optional, the synth drone = absent
+    const r = droneInstrument(out.instrument);
+    if (r) out.instrument = r;
+    else delete out.instrument;
+  }
   return out;
 }
+
+/**
+ * DRONEPAD (D62): the pad instrument the drone plays (`drone.instrument`, used while drone.mode is 'synth'): a
+ * sampler or synth {type, id} (only those two fields kept), else null (= the synth drone; stored as absent).
+ * @param {*} v
+ * @returns {{type:string, id:string}|null}
+ */
+export function droneInstrument(v) {
+  if (!isInstrumentRef(v) || (v.type !== 'sampler' && v.type !== 'synth')) return null;
+  // review M6: an id past DRONE_INSTRUMENT_MAX UTF-8 bytes is refused (the native core's kPadRefMaxLen clears it)
+  if (utf8Len(v.id) > DRONE_INSTRUMENT_MAX) return null;
+  return { type: v.type, id: v.id };
+}
+/** DRONEPAD (review M6): the longest drone instrument id, in UTF-8 bytes (native drone_core.h kPadRefMaxLen). */
+export const DRONE_INSTRUMENT_MAX = 256;
+const utf8Len = (s) => new TextEncoder().encode(String(s)).length;
 
 /**
  * @param {*} raw
@@ -2582,6 +2603,11 @@ export function createStore(opts = {}) {
         if (k === 'output') { // OUT (D42): 2..8; null / 1 = Main = absent; anything else is refused
           const o = validOutputPair(value);
           return o === undefined ? null : { segs, value: o === null ? undefined : o };
+        }
+        if (k === 'instrument') { // DRONEPAD (D62): a sampler / synth ref; null = the synth drone = absent
+          if (value === null || value === undefined) return { segs, value: undefined };
+          const r = droneInstrument(value);
+          return r ? { segs, value: r } : null;
         }
         if (['chordFollow', 'continueAcrossSongs', 'minorUsesRelativeMajorFile'].includes(k)) return typeof value === 'boolean' ? { segs, value } : null;
         if (isValidPath(`drone.${k}`)) {

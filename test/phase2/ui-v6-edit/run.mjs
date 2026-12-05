@@ -31,6 +31,7 @@ import { layoutFu2Tests } from './layout-fu2.tests.mjs';
 import { kbdEditTests } from './kbd.tests.mjs';
 import { touch2EditTests } from './touch2.tests.mjs';
 import { previewTests } from './preview.tests.mjs';
+import { dronePadEditTests } from './dronepad.tests.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1179,6 +1180,8 @@ try {
   await kbdEditTests({ T, page, ev, until, tid, toEdit, assert, settled });
   // ---------------------------------------------------------------- TOUCH2 (touch2.tests.mjs, D48): Fixed's value
   await touch2EditTests({ T, page, ev, until, tid, toEdit, assert, settled });
+  // ---------------------------------------------------------------- DRONEPAD (dronepad.tests.mjs, D62): the pad choice
+  await dronePadEditTests({ T, page, ev, until, tid, toEdit, assert, settled });
   await snapresEditTests({ T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors });
   await layoutFu2Tests({ T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors });
 

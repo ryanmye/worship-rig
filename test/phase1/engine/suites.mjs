@@ -462,6 +462,31 @@ export const offline = {
     return { pass: w.min > -60 && cl.length === 0 && noop === false && layers === 1 && fC > 0 && fG > 0, minWindowDb: w.min, clicks: cl.slice(0, 3), layersAfter: layers, noop };
   },
 
+  // DRONEPAD (D62): the web engine has no pad drone. A song's drone.instrument (the controller sends it with every
+  // drone configure, null = none) is ignored: no throw, and the synth drone plays the key as without it.
+  async dronePadFallback() {
+    const ctx = mkCtx(3.5);
+    const e = await mkEngine(ctx);
+    let threw = null;
+    try {
+      e.drone.configure({ mode: 'synth', gain: 1, instrument: { type: 'sampler', id: 'user:sk-pad' } }, { when: 0 });
+      e.drone.setKey(0, { when: 0 });
+      e.drone.configure({ mode: 'synth', instrument: { type: 'synth', id: 'warm-pad' } }, { when: 1 });
+      e.drone.configure({ mode: 'synth', instrument: null }, { when: 1.5 });
+      e.drone.configure({ instrument: 'nonsense' }, { when: 2 });
+    } catch (err) {
+      threw = String(err && err.message);
+    }
+    const d = mono(await ctx.startRendering());
+    await settle();
+    const w = minWindowDb(d, SR, 2.2, 3.4);
+    const fC = bandMag(d, SR, 2.2, 3.4, 130.81);
+    const fCs = bandMag(d, SR, 2.2, 3.4, 138.59);
+    const layers = e.drone.layers.length;
+    return { pass: threw === null && e.drone.cfg.mode === 'synth' && layers === 1 && w.min > -60 && fC > 4 * fCs,
+      threw, layers, minWindowDb: w.min, c3: fC, cs3: fCs };
+  },
+
   async droneChordFollow() {
     const ctx = mkCtx(3.2);
     const e = await mkEngine(ctx);

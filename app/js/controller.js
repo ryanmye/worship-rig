@@ -103,6 +103,8 @@ const getIn = (o, segs) => segs.reduce((v, k) => (v === null || v === undefined 
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 const DRONE_NUM = ['gain', 'brightness', 'movement', 'width', 'fade'];
 const DRONE_OPTS = ['chordFollow', 'continueAcrossSongs', 'minorUsesRelativeMajorFile'];
+/** DRONEPAD (D62): a drone's pad instrument as 'type:id' ('' = the synth drone), for change detection. */
+const droneInstKey = (d) => (d && d.instrument ? `${d.instrument.type}:${d.instrument.id}` : '');
 const DRONE_MODES = ['off', 'synth', 'files']; // drone.js setMode: anything else is 'off'
 const ROUTING_KEYS = ['modWheel', 'expression', 'volume', 'bend', 'swell'];
 const KB_VELOCITY = 100;
@@ -631,8 +633,12 @@ export function createController(o) {
         lastDroneKey = key;
       }
     }
-    if (force || !pd || d.mode !== pd.mode || DRONE_OPTS.some((k) => d[k] !== pd[k])) {
-      droneCall('configure', { ...d }); // mode + options + params in one go (same mode → no restart)
+    if (force || !pd || d.mode !== pd.mode || DRONE_OPTS.some((k) => d[k] !== pd[k])
+      || droneInstKey(d) !== droneInstKey(pd)) {
+      // mode + options + params in one go (same mode → no restart). DRONEPAD (D62): the pad instrument always goes
+      // with it, null = the synth drone (the native core keeps an absent one; the web engine ignores the field and
+      // plays the synth drone)
+      droneCall('configure', { ...d, instrument: d.instrument || null });
     } else {
       for (const k of DRONE_NUM) if (d[k] !== pd[k]) call('setParam', `drone.${k}`, d[k]);
     }

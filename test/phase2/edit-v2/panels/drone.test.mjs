@@ -237,3 +237,28 @@ test('drone: sentence title, key token → song {focus:key}, changed dots + chan
     await t.close();
   }
 });
+
+test('drone: DRONEPAD (D62) — a pad instrument set in the new Edit is named; "Use the synth drone" clears it',
+  async () => {
+    const t = await mountA();
+    const note = `${t.host} .ev2-drone-note`;
+    const off = `${t.host} [data-testid="ev2-drone-padoff"]`;
+    const follow = `${t.host} [data-bind="song.drone.chordFollow"]`;
+    assert.equal(await t.setParam('song.drone.mode', 'synth'), true);
+    await t.until((sel) => document.querySelector(sel).hidden === true, off);
+    assert.equal(await t.setParam('song.drone.instrument', { type: 'synth', id: 'warm-pad' }), true);
+    await t.until((sel) => document.querySelector(sel).hidden === false, off);
+    const name = await t.ev(() => window.__rig.engine.listInstruments()
+      .find((it) => it.ref.type === 'synth' && it.ref.id === 'warm-pad')?.name || 'warm-pad');
+    const text = await t.page.textContent(note);
+    assert.ok(text.startsWith(`Plays the pad instrument ${name} in C`), text);
+    assert.match(await t.page.textContent(TITLE), /Pad/);
+    assert.equal(await t.ev((sel) => document.querySelector(sel).classList.contains('disabled'), follow), true);
+    // the web engine ignores the field and keeps the synth drone (never throws)
+    assert.equal(await t.ev(() => window.__rig.engine.drone.cfg.mode), 'synth');
+    await t.click(off);
+    await t.until(() => !window.__rig.store.currentSong().drone.instrument);
+    await t.until((sel) => document.querySelector(sel).hidden === true, off);
+    assert.match(await t.page.textContent(note), /^Synth drone in C/);
+    t.assertNoConsoleErrors();
+  });

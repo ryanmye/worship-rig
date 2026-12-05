@@ -9,6 +9,7 @@ import { h, setText, wordSlider } from '../../edit/lib.js';
 import { formatValue } from '../../../shared/params.js';
 import droneModule, { droneKeyLabel } from '../sidebar/drone.js';
 import { catPanel, relsDiffer } from './catpanel.js';
+import { openChooser } from './chooser.js';
 
 /** A shell that rescans a pad folder itself: Electron, and the native app since lane N4 (its rig.listPads). */
 const shellPads = (rig) => !!(rig
@@ -27,10 +28,56 @@ export const DRONE_CATS = Object.freeze([
  */
 const DOT_RELS = Object.freeze({
   sound: ['hearIn', 'playIn', 'minor', 'drone.brightness', 'drone.movement', 'drone.width'],
-  pads: ['drone.minorUsesRelativeMajorFile'],
+  pads: ['drone.minorUsesRelativeMajorFile', 'drone.instrument'],
   behave: ['drone.fade', 'drone.continueAcrossSongs', 'drone.chordFollow'],
 });
 const SOURCE = { synth: 'Synth', files: 'My Pads' };
+/**
+ * DRONEPAD (D62): the engine is the native core's bridge (engine-bridge/native-recorder.js isBridgeEngine, duck-typed
+ * the same way; not imported: the remote's full page never serves js/engine-bridge/). Only it plays a pad drone.
+ */
+const nativeEngine = (engine) => {
+  try {
+    const link = engine && typeof engine._req === 'function' && engine._link;
+    return !!(link && typeof link.request === 'function');
+  } catch {
+    return false;
+  }
+};
+/**
+ * DRONEPAD (skeptic S5): the browser's own engine, which plays the synth drone in place of a pad. Not the native
+ * bridge, and not the full remote's stub (remote-engine.js, `remote: true`): the Mac it drives plays the pad.
+ * @param {object|null|undefined} engine  ctx.engine
+ * @returns {boolean} true: Edit says the pad plays in the app only
+ */
+export function browserEngine(engine) {
+  return !!engine && engine.remote !== true && !nativeEngine(engine);
+}
+/** DRONEPAD (D62): words that make a sound a pad (its kind or its name: "Synth Pads", "Sunday Keys / Pads"). */
+const PAD_WORDS = /\bpads?\b/i;
+/**
+ * DRONEPAD (D62): a sound the drone can play as its pad instrument: a sampled or synth pad of the engine's list (the
+ * chooser's pads-only filter). The drone's own oscillator is not one.
+ * @param {object} it  a listInstruments() entry
+ * @returns {boolean}
+ */
+export function isDronePad(it) {
+  const ref = it && it.ref;
+  if (!ref || (ref.type !== 'sampler' && ref.type !== 'synth') || ref.id === 'drone-osc') return false;
+  return PAD_WORDS.test(String(it.group || '')) || PAD_WORDS.test(String(it.name || ''));
+}
+/**
+ * DRONEPAD (D62): the drone's sound as the Edit choice shows it: 'synth' (the built-in synth drone), 'files' (My
+ * Pads), 'pad' (a pad instrument: drone.instrument while the mode is synth), null (off).
+ * @param {string} mode  the drone's mode as it plays
+ * @param {object|null|undefined} instrument  song.drone.instrument
+ * @returns {'synth'|'files'|'pad'|null}
+ */
+export function droneSound(mode, instrument) {
+  if (mode === 'off' || !mode) return null;
+  if (mode === 'files') return 'files';
+  return instrument ? 'pad' : 'synth';
+}
 /** Today's Drone panel words (views/edit/panels/drone.js). */
 const widthWord = (v) => (v < 0.1 ? 'Centred' : v < 0.45 ? 'Narrow' : v < 0.8 ? 'Wide' : 'Very wide');
 const fadeWord = (v) => (v < 2.5 ? 'Quick' : v < 8 ? 'Smooth' : 'Slow');
@@ -76,6 +123,12 @@ export function mountDrone(host, ctx, opts, env) {
       return null;
     }
   };
+  /** DRONEPAD (D62): a pad instrument's name (the engine's list), or "<id> (not available)". */
+  const padLabel = (ref) => {
+    if (!ref) return '';
+    const it = (ctx.instruments?.() || []).find((x) => x.ref && x.ref.type === ref.type && x.ref.id === ref.id);
+    return it ? it.name : `${ref.id} (not available)`;
+  };
   const padsText = (s) => {
     const p = padCount();
     const folder = ctx.store.get().settings.padFolder;
@@ -105,17 +158,72 @@ export function mountDrone(host, ctx, opts, env) {
       return h('div.v6e-dsound', {}, modHost, h('div.v6e-row.v6e-dwide', {}, width.el));
     }
     if (id === 'pads') {
-      const source = binder.ctl('song.drone.mode', (onChange) => C.segmented({
+      // DRONEPAD (D62): Synth / My Pads / Pad instrument. A pad instrument is drone.instrument with the mode synth;
+      // choosing it opens the instrument chooser filtered to pads (nothing is written until Use)
+      const instName = padLabel;
+      let chooser = null;
+      let source = null;
+      const shown = (s) => droneSound(((ctx.view && ctx.view()) || s).drone.mode, s.drone.instrument);
+      let offEsc = null;
+      const choosePad = () => {
+        if (chooser) return;
+        const s = ctx.song();
+        if (!s) return;
+        const cur = s.drone.instrument || null;
+        let used = false;
+        // skeptic S1 (as instrument.js): the first Esc empties the search box, the next one is Cancel
+        offEsc = ctx.onEscape?.(() => {
+          if (!chooser) return false;
+          if (chooser.clearSearch()) return true;
+          chooser.close('escape');
+          return true;
+        }) || null;
+        chooser = openChooser({
+          host,
+          instruments: () => ctx.instruments?.() || [],
+          slot: 0,
+          current: cur ? { instrument: cur } : null,
+          currentName: instName(cur),
+          color: 'var(--drone)',
+          filter: isDronePad,
+          place: 'the drone',
+          keepText: 'The drone holds the song’s key with it (root, fifth, octave) and glides to a new key.',
+          onUse: (value) => {
+            const k = value.indexOf(':');
+            used = true;
+            ctx.set('song.drone.instrument', { type: value.slice(0, k), id: value.slice(k + 1) });
+            if (ctx.song()?.drone.mode !== 'synth') ctx.set('song.drone.mode', 'synth');
+          },
+          markDialog: (open) => ctx.markDialog?.(open, 'v6-chooser'),
+          outsideCancels: true,
+          onClose: () => {
+            chooser = null;
+            offEsc?.();
+            offEsc = null;
+            // Cancel (or the same pad again): the choice shows the sound as it is
+            const now = ctx.song();
+            if (!used && now && source) source.set?.(shown(now));
+          },
+        });
+      };
+      pane.offs.push(() => chooser?.close('api'));
+      source = binder.ctl('song.drone.mode', (onChange) => C.segmented({
         label: 'Drone sound',
         options: [
           { value: 'synth', label: 'Synth', title: 'The built-in synth drone' },
           { value: 'files', label: 'My Pads', title: 'Pad files from your My Pads folder (Settings)' },
+          { value: 'pad', label: 'Pad instrument', title: 'A pad from your instruments (e.g. Sunday Keys / Pads)' },
         ],
         onChange,
-      }), { read: (own) => { // D26.1: the drone as it plays (a snapshot may hold its sound)
-        const s = (ctx.view && ctx.view()) || own;
-        return s.drone.mode === 'off' ? null : s.drone.mode;
-      } });
+      }), {
+        rels: ['drone.mode', 'drone.instrument'],
+        read: (own) => shown(own), // D26.1: the drone as it plays (a snapshot may hold its sound)
+        write: (v) => {
+          if (v === 'pad') return choosePad();
+          if (v === 'synth' && ctx.song()?.drone.instrument) ctx.set('song.drone.instrument', null);
+          return ctx.set('song.drone.mode', v);
+        },
+      });
       source.el.dataset.testid = 'v6e-drone-source';
       const minorPad = binder.ctl('song.drone.minorUsesRelativeMajorFile', (onChange) => C.toggle({
         label: 'Minor keys use the major pad', title: 'For a minor key with no pad file, use the relative-major pad',
@@ -123,6 +231,12 @@ export function mountDrone(host, ctx, opts, env) {
       }));
       minorPad.el.dataset.testid = 'v6e-drone-minorpad';
       const status = h('p.v6e-hint.v6e-padstat', { 'aria-live': 'polite', 'data-testid': 'v6e-drone-padstat' });
+      const padName = h('span.v6e-padname', { 'data-testid': 'v6e-drone-padname' });
+      const padBtn = h('button.btn.v6e-padpick', { type: 'button', text: 'Change pad…',
+        'data-testid': 'v6e-drone-padpick' });
+      padBtn.addEventListener('click', () => choosePad());
+      const padRow = h('div.v6e-row.v6e-padrow', { 'data-testid': 'v6e-drone-padrow' }, padName, padBtn);
+      const padNote = h('p.v6e-hint.v6e-padnote', { role: 'note', 'data-testid': 'v6e-drone-padnote' });
       const folderBtn = h('button.btn.v6e-padbtn', { type: 'button', 'data-testid': 'v6e-drone-folder' });
       // the sidebar module's button: Rescan in the Mac app once a folder has pads, else Settings › My Pads
       folderBtn.addEventListener('click', () => {
@@ -137,6 +251,15 @@ export function mountDrone(host, ctx, opts, env) {
         } else ctx.openSettings?.({ section: 'pads' });
       });
       const paint = (s) => {
+        // DRONEPAD (D62): the chosen pad instrument, and what the web engine plays instead (it has no pad drone)
+        // (skeptic S4: only while the pad instrument is the sound; My Pads and Off keep drone.instrument unshown)
+        const inst = shown(s) === 'pad' ? s.drone.instrument : null;
+        padRow.hidden = !inst;
+        setText(padName, inst ? `Pad: ${instName(inst)}` : '');
+        const web = !!inst && browserEngine(ctx.engine);
+        padNote.hidden = !web;
+        setText(padNote, web ? 'In this browser the drone plays the built-in synth drone; the pad instrument plays '
+          + 'in the Worship Rig app.' : '');
         const p = padCount();
         const folder = ctx.store.get().settings.padFolder;
         const files = s.drone.mode === 'files';
@@ -157,6 +280,8 @@ export function mountDrone(host, ctx, opts, env) {
       };
       return h('div.v6e-dpads', {},
         h('div.v6e-row', {}, h('span.v6e-cap', { text: 'This song plays' }), source.el),
+        padRow,
+        padNote,
         status,
         h('div.v6e-row', {}, folderBtn),
         h('p.v6e-hint', { text: 'Put the key in each file name, e.g. “Pad - Eb.mp3” or “Warm Pad F#m.wav”. '
@@ -180,7 +305,8 @@ export function mountDrone(host, ctx, opts, env) {
     follow.el.dataset.testid = 'v6e-drone-follow';
     const note = h('p.v6e-hint', { 'aria-live': 'polite' });
     binder.fn(['drone'], (s) => {
-      const files = s.drone.mode === 'files';
+      // DRONEPAD (D62, review M11): a pad instrument does not follow chords either
+      const files = s.drone.mode === 'files' || droneSound(s.drone.mode, s.drone.instrument) === 'pad';
       follow.setDisabled?.(files);
       follow.el.classList.toggle('disabled', files);
       setText(note, files ? 'Chord follow only works with the synth drone.'
@@ -199,7 +325,9 @@ export function mountDrone(host, ctx, opts, env) {
     summary(id, s) {
       const d = s.drone;
       if (id === 'sound') {
-        return `${droneKeyLabel(s.hearIn, s.minor)} · ${d.mode === 'off' ? 'off' : SOURCE[d.mode] || 'Synth'}`;
+        const pad = droneSound(d.mode, d.instrument) === 'pad';
+        return `${droneKeyLabel(s.hearIn, s.minor)} · ${d.mode === 'off' ? 'off' : pad ? 'Pad'
+          : SOURCE[d.mode] || 'Synth'}`;
       }
       if (id === 'pads') return padsText(s);
       return `${d.continueAcrossSongs ? 'keeps across songs' : 'stops between songs'} · ${secText(d.fade ?? 4)} fade`;
@@ -213,8 +341,10 @@ export function mountDrone(host, ctx, opts, env) {
           { text: 'off', cat: 'sound', focus: '.v6-d-on' }, ' for this song.'];
       }
       return ['A ', { text: key, cat: 'sound', focus: '.v6-d-keys' }, ' drone from ',
-        { text: d.mode === 'files' ? 'My Pads' : 'the synth', cat: d.mode === 'files' ? 'pads' : 'sound',
-          focus: d.mode === 'files' ? '.v6e-padbtn' : '.v6-d-sound' },
+        droneSound(d.mode, d.instrument) === 'pad' // DRONEPAD (D62)
+          ? { text: padLabel(d.instrument), cat: 'pads', focus: '.v6e-padpick' }
+          : { text: d.mode === 'files' ? 'My Pads' : 'the synth', cat: d.mode === 'files' ? 'pads' : 'sound',
+            focus: d.mode === 'files' ? '.v6e-padbtn' : '.v6-d-sound' },
         ' at ', { text: formatValue('drone.gain', d.gain), cat: 'sound', focus: '.v6-d-sl' },
         ', ', { text: d.continueAcrossSongs ? 'kept across songs' : 'not kept across songs', cat: 'behave',
           focus: '[data-testid="v6e-drone-keep"]' }, '.'];
