@@ -228,7 +228,9 @@ read from `<RIG_DRONEPAD_REAL>/audition.txt` outside the repo (skeptic S3): one 
   - on an iPad, or on Ryan's Mac with a live audio device: the real-time worker path is covered by the deferred-bake
     tests and the existing freeze tests only;
   - corrupt or truncated m4a/caf through AudioToolbox (not fuzzed);
-  - the seam quality by ear: the auditions wait for a listener.
+  - the seam quality by ear: **checked by Ryan on 6 converted pads (2026-12-05): the seams were clean.** The only
+    click he heard was the audition page's own "Loop around seam" button, not the loops (noted in lane DRONESPEED,
+    D63).
 
 ## Tests
 

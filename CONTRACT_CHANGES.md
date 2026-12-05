@@ -16110,3 +16110,61 @@ native/docs/DECISIONS.md (D62), native/docs/reviews/dronepad-skeptic.md (the rev
   repo (plugin #1, PL5). Older commits still hold the names; only Ryan can rewrite history.
 - Checked: instrument-catalog and remote delete-sounds unit tests 8/8; Settings `mac` mode (delete-sounds) 39/39;
   core ctest 126/126 on Apple clang Release, 0 warnings (test_sample_delete.cpp).
+
+## DRONESPEED (D63)
+
+Files: native/core/src/drone/drone_stretch.{h,cpp} (new), drone_pad.{h,cpp}, drone_core.{h,cpp}, drone_service.cpp;
+native/core/tests/test_drone_speed.cpp (new), test_drone_pad_util.h (new: drone_pad's helpers, moved unchanged),
+test_drone_pad.cpp (the helpers moved out, its cases unchanged); app/js/store.js, app/js/controller.js,
+app/js/views/v6/edit/drone.js, app/js/views/edit/panels/drone.js; test/phase1/shell/dronespeed.test.mjs (new),
+controller.test.mjs and panic2.test.mjs (the configure payload), test/phase1/engine/suites.mjs
+(`dronePadSpeedIgnored`), test/phase2/ui-v6-edit/dronepad.tests.mjs and u5b.tests.mjs (the bind guard),
+test/phase2/edit-v2/panels/drone.test.mjs; native/docs/lanes/DRONESPEED-LANE.md (new), DRONEPAD-LANE.md ("Not
+verified": the seams by ear), DECISIONS.md (D63), ENGINE_CONTRACT.md (`drone.configure`), MAC_CHECK.md (Step 4
+item 39).
+
+Issue #1, comment 7446484776: a pad instrument's own motion plays faster or slower while the pitch stays. Design,
+numbers and what is known are in DRONESPEED-LANE.md.
+
+- **Store (additive, no SCHEMA bump):** `song.drone.padSpeed`, a number 0.5 .. 2, absent = 1×.
+  - New exports `dronePadSpeed(v)`, `DRONE_PAD_SPEED_MIN` (0.5) and `DRONE_PAD_SPEED_MAX` (2).
+  - A write is clamped and rounded to 1/1000; 1× and `null` remove the key; anything that is not a finite number is
+    refused. `normalizeDrone` applies the same rule and drops a non-number.
+  - `migrate()` stays idempotent and keeps unknown drone fields.
+- **Controller:** every `drone.configure` carries `padSpeed` (1 when absent), and a change of it reconfigures (never a
+  `setParam`). The expectations in controller.test.mjs and panic2.test.mjs gain `padSpeed: 1`.
+- **Engine contract (`drone.configure`):** new optional key `padSpeed`.
+  - Native core: a number is clamped to 0.5 .. 2 and rounded to 1/1000; `null` or anything that is not a number is 1;
+    an absent key keeps the speed. `stateJson` carries `padSpeed` when it is not 1. A change while a pad plays
+    re-bakes the key and glides over `drone.fade`; otherwise it is only stored.
+  - Web engine (frozen): ignores it (engine suite `dronePadSpeedIgnored`). No hello protocol bump.
+- **Core:** the pad's part at pitch is time-stretched at bake time on the drone worker by our own WSOLA
+  (`padStretch`, no third-party code), then looped as in D62. Speed 1 takes D62's path exactly (no stretch, the same
+  cache key and synth render length). The cache key adds `|x<speed × 1000>` for other speeds. Stale bakes are dropped
+  as key changes are (seq and generation), and the stretch itself checks the generation every 64 segments.
+- **Edit:**
+  - v6 › Drone › My Pads: a **Speed** row (log slider 0.5×–2×, double-click and a **1×** button reset), shown only
+    while a pad instrument is the sound. A change dots My Pads and the Drone tab.
+  - The layout from before v6: "Pad speed: 1.5× (set in the new Edit)." read-only, while a pad plays.
+  - U5b's guard (v6 binds no address today's panels don't) names `drone.padSpeed` as the v6 Edit's one extra.
+- **Numbers** (Apple clang Release on the Mac mini; DRONESPEED-LANE.md "Measurements"):
+
+  | | 0.5× | 1× | 2× |
+  | - | ---- | -- | -- |
+  | Synthetic LFO pad: LFO rate / fundamental | 0.400 Hz / 196.00 Hz | 0.800 Hz / 196.00 Hz | 1.600 Hz / 196.00 Hz |
+  | Generated pad, bake (keys C / D) | 206 / 228 ms | 167 / 191 ms | 182 / 206 ms |
+  | Built-in synth pads, bake | 175–224 ms | 194–261 ms | 335–463 ms |
+  | Real converted pads (11 × 12 keys), slowest bake | 163 ms | 93 ms | 116 ms |
+  | Extra memory while a note is stretched | 11.8 MiB | — | up to 23.6 MiB |
+  | seamCheck failures, real pads | 0 | 0 | 0 |
+
+  The 64 MiB file and 60 s caps are unchanged. The audio thread allocates nothing (the 120 s holds at 0.5× and 2×).
+- **Gates so far:**
+  - core (7fc80ecb, Apple clang Release): 0 warnings, ctest 127/127; drone_pad 25/25 (237,981 assertions, as
+    before); drone_speed 13/13; fixtures 118/118 `cmp`-identical to a10871af; 18/18 core mutations caught;
+  - JS: shell unit 554/554; ui-v6-edit 64/64; edit-v2 drone 8/8; dronepad + preview + dronespeed + song-diff node
+    tests 47/47; engine suite `dronePadSpeedIgnored` 1/1; 13/13 JS mutations caught.
+  - Still to run on the final head (after the core review): llvm@20 `-Werror`, ASan+UBSan alone, and the core gates
+    again.
+- **Follow-up, not in this lane:** "follow the song tempo" (a pad has no reference tempo, so 1× needs a meaning
+  first), and speed for keyboard instruments.

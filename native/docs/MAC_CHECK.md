@@ -1237,6 +1237,27 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     nothing changed. A click outside the chooser (the top bar) closes it the same way.
   - If the drone ever cannot play the chosen pad (its My Samples folder gone, say), a **toast** names the pad, or says
     it is no longer among your instruments, and the synth drone plays instead. Note the wording if you see one.
+- [ ] 39. **The pad drone's Speed** (lane DRONESPEED, D63; native/docs/lanes/DRONESPEED-LANE.md). About 10 minutes,
+  after item 38, with the same converted pad, on speakers or good headphones.
+  - New layout on, Edit › Drone › My Pads with the pad instrument playing: a **Speed** row shows under the pad's name
+    (slider 0.5×–2×, a **1×** button). Choose Synth or My Pads: the row goes. Back to the pad: it is back.
+  - Drag Speed to **2×** and let go: within about a second (a little longer for a built-in pad) the pad glides over
+    the Key fade into a faster version of itself, at the **same pitch** (hum along or check with a tuner app). The
+    pulse, swell or shimmer runs twice as fast. No click, no gap at the change.
+  - **Hold 2× for 2 minutes** without touching anything: listen for seams, bumps, gaps, a hollow or "phasey" sound,
+    flutter or a metallic edge that 1× does not have. Note anything you hear and roughly when. The loops are shorter
+    at 2×, so a seam comes about every 5–10 s.
+  - Do the same at **0.5×** (the motion half as fast, the pitch the same) and hold it 2 minutes.
+  - Change the song key while at 2×: the pad glides to the new key at the same speed. Press **1×**: it glides back to
+    the pad as recorded (quickly: that speed is still baked).
+  - Drag the slider back and forth for a few seconds, then let go: the drone settles on the last speed, nothing
+    stutters or stops, and the app stays responsive.
+  - Old layout (new layout off): the Drone panel says "Pad speed: 2× (set in the new Edit)." with no control.
+  - If you can, also try a **built-in pad** (Strings or Supersaw Pad are the likeliest to sound phasey when stretched)
+    at 2×, and say whether it is acceptable.
+  - Optional, at the desk: the 12 audition renders in `tier2/archive/dronespeed-audition/` (`index.txt` lists them:
+    the six DRONEPAD audition cases at 0.5× and 2×). One converted pad had more click-detector hits at 2×
+    (DRONESPEED-LANE.md, "Not verified"): note whether you hear anything in its 2× renders.
 - [ ] 40. **Plugins: plugin #1, the crash stop and safe start** (lanes PL2–PL5; PLUGINS-PROPOSAL §5
   "RELEASE-CHECKLIST-2.0 rows (cut C)", which item 35 doesn't repeat; CONTRACT_CHANGES "PL4"). Optional, like
   item 35, and needs the developer switch on (item 35's command). About 20 minutes, plus the import's own time.

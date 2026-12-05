@@ -62,6 +62,24 @@ thread plays the stretched loops exactly as it plays any baked pad loop.
   an absent key keeps the speed. `stateJson` carries `padSpeed` when it is not 1, and a rebuilt drone unit (a rate
   change) keeps it, as it keeps the instrument.
 
+## The store, the controller and the Edit
+
+- **Store (app/js/store.js):** `dronePadSpeed` clamps to 0.5 .. 2 and rounds to 1/1000, as the native core does.
+  1× and `null` are absent; anything that is not a finite number is dropped by `normalizeDrone` and refused as a
+  write (`songs.<id>.drone.padSpeed` and the `song.drone.padSpeed` alias). No schema bump; `migrate()` stays
+  idempotent and keeps unknown drone fields.
+- **Controller (app/js/controller.js):** every `drone.configure` carries `padSpeed` (1 when absent, so the native core
+  drops a speed it had), and a change of it reconfigures. It never goes through `setParam`. The browser engine
+  ignores the key (engine suite `dronePadSpeedIgnored`).
+- **v6 Edit › Drone › My Pads:** a **Speed** row under the pad's name: a log slider 0.5× .. 2× (1× mid-track, steps
+  of 0.05, double-click resets) and a **1×** button, with a hint. It shows only while a pad instrument is the sound
+  (not Synth, My Pads or Off, even with a pad kept in `drone.instrument`). 1× writes `null` (absent). A speed changed
+  since the song began dots My Pads and the Drone tab; the Perform page's change count does not watch it, like the
+  drone's Movement and Width.
+- **Pre-v6 Edit › Drone:** a read-only line under the note while a pad plays: "Pad speed: 1.5× (set in the new
+  Edit)." No control.
+- **Not changed:** the synth drone, My Pads, the sidebar Drone module, the browser engine (`app/js/engine` is frozen).
+
 ## Measurements
 
 Run on this Mac mini (Apple clang Release, the engine at 48 kHz unless noted). Memory figures are counted from the
@@ -143,8 +161,8 @@ buffers the bake holds (`PadParts::peakSrcSamples`, `peakStretchSamples`, the se
   stretched into 21.5 s (7.9 MiB), one note at a time: about 16 MiB more than 1× at the peak, 24 MiB for a synth
   pad (its 47.6 s render). At 0.5× the part at pitch is 10.8 s, so the peak is about 4 MiB above 1×. The baked set
   is the same size or smaller (shorter loops at 2× when the body runs out).
-- **Note on the brief:** it says "at 0.5× more source is read". It is the other way round: 0.5× reads (loop + seam)
-  × 0.5 = 10.75 s of each note's body, 2× reads 43 s (or all there is). Both are measured above.
+- **Source read:** as D63 says, more source above 1× and less below: 0.5× reads (loop + seam) × 0.5 = 10.75 s of
+  each note's body, 2× reads 43 s (or all there is). Both are measured above.
 - **Auditions:** 12 renders (the six DRONEPAD audition cases at 0.5× and 2×, 40 s each, +12 dB) are in
   `tier2/archive/dronespeed-audition/`, with `index.txt`. Not listened to yet.
 
@@ -195,6 +213,34 @@ buffers the bake holds (`PadParts::peakSrcSamples`, `peakStretchSamples`, the se
   | `stateJson` without `padSpeed` | configure |
   | a rebuilt unit drops the speed | the rebuild case |
   | no seam on stretched loops | the 2× hold |
+
+- **JS (node):** test/phase1/shell/dronespeed.test.mjs (6): `dronePadSpeed`, `normalizeDrone`, `migrate` idempotent
+  with no schema bump, the writes (clamp, 1× / `null` remove it, non-numbers refused, the `song.` alias), the
+  controller's configure (1 when absent, a change reconfigures, never a `setParam`) and the My Pads dot.
+  controller.test.mjs and panic2.test.mjs expect `padSpeed: 1` in their configure payloads.
+- **Browser engine:** test/phase1/engine suite `dronePadSpeedIgnored`: the synth drone renders the same with and
+  without `padSpeed` (any value), never throws.
+- **v6 Edit:** test/phase2/ui-v6-edit/dronepad.tests.mjs "DRONESPEED (D63)": the row hidden for Synth, My Pads (a pad
+  kept) and Off, shown for the pad instrument; the slider's ends write 0.5 and 2, mid-track removes the key, three
+  quarters is about 1.41× (log); double-click and the 1× button remove it; an outside write shows. U5b's guard (the
+  v6 binds no address today's panels don't) names `drone.padSpeed` as the one extra, compared exactly.
+- **Pre-v6 Edit:** test/phase2/edit-v2/panels/drone.test.mjs, the DRONEPAD case: the label at 1× and 1.5×, no control
+  in it, hidden once the pad goes.
+- **JS mutations** (the worktree, each restored after its run; the named test fails with it): 13/13 caught.
+
+  | Mutation | Caught by |
+  | -------- | --------- |
+  | the store does not clamp | dronespeed (node) |
+  | a write stores the raw value | dronespeed (node) |
+  | `normalizeDrone` keeps a non-number | dronespeed (node) |
+  | a Speed change does not reconfigure | dronespeed (node) |
+  | configure without `padSpeed` | dronespeed (node) |
+  | the dot does not watch `padSpeed` | dronespeed (node) |
+  | the Speed row always shown / never shown | ui-v6-edit DRONESPEED (two mutations) |
+  | the slider writes nothing | ui-v6-edit DRONESPEED |
+  | the 1× button does nothing | ui-v6-edit DRONESPEED |
+  | a linear slider | ui-v6-edit DRONESPEED |
+  | the pre-v6 label hidden / always 1× | edit-v2 drone (two mutations) |
 
 ## Known, not fixed
 
