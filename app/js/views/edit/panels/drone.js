@@ -12,6 +12,11 @@ const SOURCE_LABEL = { synth: 'Synth', files: 'My Pads' };
 // DRONEPAD (D62): a pad instrument is chosen in the new Edit (views/v6/edit/drone.js); this panel only names it and
 // can go back to the synth drone (song.drone.instrument applies while the mode is 'synth')
 const hasPad = (s) => s.drone?.mode === 'synth' && !!s.drone?.instrument;
+/** DRONESPEED (D63): the pad's Speed as text ("1×" when absent; the store keeps 0.5..2). */
+const padSpeedText = (s) => {
+  const v = typeof s.drone?.padSpeed === 'number' ? s.drone.padSpeed : 1;
+  return `${Math.round(v * 100) / 100}×${v === 1 ? ' (as recorded)' : ''}`;
+};
 const sourceLabel = (s) => (hasPad(s) ? 'Pad' : SOURCE_LABEL[s.drone?.mode] || s.drone?.mode || 'Synth');
 
 // droneKeyText lives in lib.js (hv2-edit-integrate: the shell's default drone tab uses it too); re-exported.
@@ -159,6 +164,8 @@ export default {
       type: 'button', text: 'Use the synth drone', 'data-testid': 'ev2-drone-padoff', hidden: true,
     });
     padOff.addEventListener('click', () => ctx.set('song.drone.instrument', null));
+    // DRONESPEED (D63): the pad's Speed, read-only here (set in the new Edit › Drone › My Pads)
+    const speed = h('p.ev2-hint.ev2-drone-speed', { 'data-testid': 'ev2-drone-speed', hidden: true });
 
     binder.fn(['drone', 'hearIn', 'minor'], (s) => {
       const files = s.drone.mode === 'files' || hasPad(s); // DRONEPAD: a pad instrument does not follow chords
@@ -169,6 +176,8 @@ export default {
         : 'The synth drone follows the chords you play';
       setText(note, noteText(s, padName));
       padOff.hidden = !hasPad(s);
+      speed.hidden = !hasPad(s);
+      setText(speed, hasPad(s) ? `Pad speed: ${padSpeedText(s)} (set in the new Edit).` : '');
     });
 
     // ---- footer
@@ -188,7 +197,7 @@ export default {
           level.el, outPick.el),
         col('The sound itself', 'A held chord in the song key under everything you play.', 'sound',
           h('div.ev2-drone-sliders', {}, ...sliders.map((x) => x.el))),
-        col('Options', null, 'options', follow.row, cont.row, minorPad.row, note, padOff)),
+        col('Options', null, 'options', follow.row, cont.row, minorPad.row, note, speed, padOff)),
       foot);
     el.replaceChildren(root);
     // OFF: the sound controls stay editable (you can shape it before turning it on) but read as resting
