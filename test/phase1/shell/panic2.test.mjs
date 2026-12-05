@@ -48,8 +48,9 @@ test('PANIC2: a single PANIC is today\'s; a second within the window also stops 
     engine.clear();
     ctl.panic();
     assert.deepEqual(engine.calls.map((c) => c[0]), ['allNotesOff', 'drone.configure'], 'PANIC first, then the drone');
-    // DRONEPAD (D62): applyDrone's configure carries the pad instrument (null = none)
-    assert.deepEqual(engine.calls[1][1], { ...song.drone, mode: 'off', instrument: null },
+    // DRONEPAD (D62): applyDrone's configure carries the pad instrument (null = none); DRONESPEED (D63): and the pad
+    // Speed (1 = none)
+    assert.deepEqual(engine.calls[1][1], { ...song.drone, mode: 'off', instrument: null, padSpeed: 1 },
       'the ON tile\'s path: the drone\'s own fade');
     assert.deepEqual(actions.at(-1), { type: 'panic', drone: 'stopped', id: song.id, mode: 'synth' });
     assert.equal(store.currentSong().drone.mode, 'synth', 'transient: the song is not edited');

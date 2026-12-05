@@ -487,6 +487,37 @@ export const offline = {
       threw, layers, minWindowDb: w.min, c3: fC, cs3: fCs };
   },
 
+  // DRONESPEED (D63): the frozen web engine ignores drone.padSpeed (any value, with or without a pad instrument): the
+  // synth drone plays on, nothing throws, and its render is the render without the key
+  async dronePadSpeedIgnored() {
+    const render = async (withSpeed) => {
+      const ctx = mkCtx(3.5);
+      const e = await mkEngine(ctx);
+      let threw = null;
+      try {
+        const sp = (v) => (withSpeed ? { padSpeed: v } : {});
+        e.drone.configure({ mode: 'synth', gain: 1, ...sp(2) }, { when: 0 });
+        e.drone.setKey(0, { when: 0 });
+        e.drone.configure({ mode: 'synth', instrument: { type: 'synth', id: 'warm-pad' }, ...sp(0.5) }, { when: 1 });
+        e.drone.configure({ mode: 'synth', instrument: null, ...sp('fast') }, { when: 1.5 });
+        e.drone.configure({ ...sp(null) }, { when: 2 });
+      } catch (err) {
+        threw = String(err && err.message);
+      }
+      const d = mono(await ctx.startRendering());
+      await settle();
+      return { d, threw, layers: e.drone.layers.length, mode: e.drone.cfg.mode };
+    };
+    const a = await render(true);
+    const b = await render(false);
+    let diff = 0;
+    for (let i = 0; i < a.d.length; i++) diff = Math.max(diff, Math.abs(a.d[i] - b.d[i]));
+    const w = minWindowDb(a.d, SR, 2.2, 3.4);
+    // Chromium sums inputs in hash-set order: two renders differ by ~1e-6 (CLAUDE.md)
+    return { pass: a.threw === null && a.mode === 'synth' && a.layers === 1 && w.min > -60 && diff < 1e-4,
+      threw: a.threw, layers: a.layers, minWindowDb: w.min, maxDiff: diff };
+  },
+
   async droneChordFollow() {
     const ctx = mkCtx(3.2);
     const e = await mkEngine(ctx);

@@ -33,7 +33,8 @@ test('start(): engine.start then selectSong sequence: prepare → commit → tra
   assert.deepEqual(engine.of('setRouting')[0][1], { modWheel: song.patch.modWheel, expression: song.patch.expression, volume: song.patch.volume, bend: song.patch.bend, swell: song.patch.swell });
   assert.deepEqual(engine.of('drone.setKey')[0].slice(1), [song.hearIn, { minor: false }]);
   // DRONEPAD (D62): + the pad instrument, null = none (the native core keeps an absent one)
-  assert.deepEqual(engine.of('drone.configure')[0][1], { ...song.drone, instrument: null }, 'mode + options + params');
+  assert.deepEqual(engine.of('drone.configure')[0][1], { ...song.drone, instrument: null, padSpeed: 1 },
+    'mode + options + params (DRONEPAD instrument, DRONESPEED padSpeed)');
   assert.equal(engine.of('drone.configure')[0][1].mode, 'synth');
   const preloads = engine.of('preload');
   assert.ok(preloads.some((c) => c[1].length === 1), 'neighbour preload (first song has only a next)');

@@ -1194,7 +1194,29 @@ export function normalizeDrone(raw) {
     if (r) out.instrument = r;
     else delete out.instrument;
   }
+  if (hasOwn(out, 'padSpeed')) { // DRONESPEED (D63): optional, 1x = absent; clamped; not a number = absent
+    const v = dronePadSpeed(out.padSpeed);
+    if (v === undefined || v === null) delete out.padSpeed;
+    else out.padSpeed = v;
+  }
   return out;
+}
+
+/** DRONESPEED (D63): song.drone.padSpeed's range (the native core's kPadSpeedMin / kPadSpeedMax). */
+export const DRONE_PAD_SPEED_MIN = 0.5;
+export const DRONE_PAD_SPEED_MAX = 2;
+/**
+ * DRONESPEED (D63): the pad drone's Speed as stored (`drone.padSpeed`, used while the drone plays a pad instrument):
+ * a number clamped to 0.5..2 and rounded to 1/1000 (the native core's resolution, drone_stretch.cpp padSpeedOf).
+ * @param {*} v
+ * @returns {number|null|undefined} the speed; null = 1x (absent: null, undefined, or 1 after rounding); undefined =
+ *   not a number (refused as a write, dropped by normalizeDrone)
+ */
+export function dronePadSpeed(v) {
+  if (v === null || v === undefined) return null;
+  if (typeof v !== 'number' || !Number.isFinite(v)) return undefined;
+  const r = Math.round(Math.min(DRONE_PAD_SPEED_MAX, Math.max(DRONE_PAD_SPEED_MIN, v)) * 1000) / 1000;
+  return r === 1 ? null : r;
 }
 
 /**
@@ -2608,6 +2630,11 @@ export function createStore(opts = {}) {
           if (value === null || value === undefined) return { segs, value: undefined };
           const r = droneInstrument(value);
           return r ? { segs, value: r } : null;
+        }
+        if (k === 'padSpeed') { // DRONESPEED (D63): a number, clamped; null / 1 = absent; anything else is refused
+          const v = dronePadSpeed(value);
+          if (v === undefined) return null;
+          return { segs, value: v === null ? undefined : v };
         }
         if (['chordFollow', 'continueAcrossSongs', 'minorUsesRelativeMajorFile'].includes(k)) return typeof value === 'boolean' ? { segs, value } : null;
         if (isValidPath(`drone.${k}`)) {
