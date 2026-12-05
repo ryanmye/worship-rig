@@ -126,6 +126,18 @@ CONTRACT_CHANGES "MONO: mono line after a stolen voice").
 - [ ] **Tooling / orchestrator:** mackit O4 (`check.sh` lock), CORE1 open 4 (`probe.null.cold`), T15 note 7 (idle
       organ rotary skip), T17-style fixtures (pedalHold with a live pedal-up, T02 #3, T05 R3).
 
+### 2.0.x: deferred by default (Ryan, 2026-12-05: "use defaults")
+
+- [ ] **Full-window instrument picker:** after 2.0. The v6 chooser stays a dialog.
+- [ ] **Preview on the iPad remote's chooser:** after 2.0. PREVIEW (WALKTHROUGH item 2) is Mac and browser only;
+      the remote's chooser applies at once, as before.
+- [ ] **Sunday Keys drones (Tonic maps):** none converted for 2.0. Options for later: the "Mid" voicing of all 111
+      (about 4 GB, a guess), a shortlist, or all (25–30 GB). The pad drone (D62) already plays converted pads.
+- Also kept as they are: the Local Network prompt text; TAPGO's merged defaults (lock still switches, one
+  library-wide setting under Perform view, the brief "cued" flash on the iPad); A2 stays preview; the plugins repo
+  stays local (not on GitHub); PL8 stays held until Ryan releases it; tier 2 is reattached by hand after a reboot
+  (no login item).
+
 ### 2.0.x: remote-lane nits (NITS triage, 2026-12-02; reasons in native/docs/reviews/nits-triage.md)
 
 The full remote stays off by default; none of these is reachable with it off.
