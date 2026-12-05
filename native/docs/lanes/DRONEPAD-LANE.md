@@ -217,6 +217,13 @@ read from `<RIG_DRONEPAD_REAL>/audition.txt` outside the repo (skeptic S3): one 
 - **A key change during a synth → pad bake** (review M11): the old synth stays in the old key until the new bake
   lands, about 0.1 s here (longer on an iPad).
 - After pad → synth, the files bus stays open with nothing on it. This is harmless (review M11).
+- **The six-pad click check is weak on Strings and Supersaw** (skeptic R2-1): their own notes click-count far above
+  the held pad, so `loopRate <= rawRate + 1` would not see a tick at each wrap. The seam-step check is the real guard
+  and the wraps are continuous today. A follow-up: count clicks near wraps against as many windows away from them.
+- **A built-in pad bake takes 0.2–0.4 s on the Mac mini** (skeptic R2-2), and the old key sounds until it lands. An
+  iPad is unmeasured (a guess: 1–2 s). MAC_CHECK 38 asks for the Mac timing.
+- **The service accepts any visible synth**, not only the six pads (skeptic R2-3): a hand-edited song naming a decaying
+  patch fails its bake with "too short to sustain", a toast and the synth drone. Safe.
 - **Not verified:**
   - on an iPad, or on Ryan's Mac with a live audio device: the real-time worker path is covered by the deferred-bake
     tests and the existing freeze tests only;

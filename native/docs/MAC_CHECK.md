@@ -498,7 +498,11 @@ a warning above 400 MB); the app inside the zip and inside the mounted dmg verif
   exactly those (checked by `test/unit/release/release-workflows.test.mjs`). There is no `x64` file (the core is
   built arm64 only), so an Intel 1.1 install is shown the release page, not a download.
 - [ ] Copy the `.zip` to another account or Mac through AirDrop and do the first-open steps (macOS 15+: Done › System
-  Settings › Privacy & Security › Open Anyway). The README's wording must match what macOS 26 shows.
+  Settings › Privacy & Security › Open Anyway). The README's wording must match what macOS 26 shows. (issue #1
+  WALKTHROUGH item 5: this needs a real quarantined copy; a copy built or unzipped on the same Mac has no
+  quarantine flag and opens at once, so it proves nothing. Check `xattr -l` on the copy shows
+  `com.apple.quarantine` first.) Note the exact alert text, whether **Open Anyway** appears under Privacy &
+  Security, and that the README's `xattr -dr` line also works.
 
 ### Step 3: the release workflow (cloud prepares, Ryan approves)
 
@@ -1226,8 +1230,9 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     names the pad and its **Use the synth drone** button clears it.
   - Compare the level with the synth drone: about the same (within ~1 dB on the pads measured).
   - A **built-in pad** (Warm Pad, Glass Pad, Strings, Supersaw Pad, Juno Pad or Shimmer Pad): choose it the same way.
-    It takes a moment longer to start (it is rendered first, about a quarter of a second here), then holds like the
-    converted pad. Hold one for a minute and listen for a seam, as above.
+    It takes a moment longer to start (it is rendered first, 0.2–0.4 s on the Mac mini), then holds like the
+    converted pad. Hold one for a minute and listen for a seam, as above. Change the key once with a built-in pad
+    on: note roughly how long before the glide starts (Mac timing only; the iPad is unmeasured, skeptic R2-2).
   - Press **Esc** while the pad chooser is open: the first Esc empties the search box, the next one closes it with
     nothing changed. A click outside the chooser (the top bar) closes it the same way.
   - If the drone ever cannot play the chosen pad (its My Samples folder gone, say), a **toast** names the pad, or says

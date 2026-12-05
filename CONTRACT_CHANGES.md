@@ -15965,7 +15965,7 @@ DRONEPAD-LANE.md.
   body's 1st percentile ≥ −2.92 dB; seam blends within ±0.70 dB; level against the synth drone −1.1 .. +0.9 dB.
 - **AAC through the Apple decoder** (84 bakes): mean 110 ms, worst 131 ms (before the fixes 114 / 140 ms).
 - **Fixtures:** 118/118 renders `cmp`-identical to the base.
-- **Gates on 382f9af0's tree:**
+- **Gates on the tree after the midway fixes** (a lane commit since squashed; skeptic R2-4):
   - ctest 126/126 on Apple clang Release (0 warnings), on llvm@20 with `-Werror` (0 warnings), and on ASan+UBSan run
     alone (0 sanitizer lines);
   - the `drone_pad` suite 20/20;
@@ -16013,7 +16013,8 @@ Shimmer Pad), so the drone bakes them by offline render and then runs the same l
   - a bake, rendering included, takes 204–296 ms on this Mac.
 
   Table: DRONEPAD-LANE.md.
-- **Gates on b5632045's tree:** fixtures 118/118 `cmp`-identical to 334910ce; ctest 126/126 on Apple clang Release
+- **Gates on the tree with ruling 1** (a lane commit since squashed; skeptic R2-4): fixtures 118/118
+  `cmp`-identical to 334910ce; ctest 126/126 on Apple clang Release
   (0 warnings) and on llvm@20 with `-Werror` (0 warnings); ASan+UBSan 126/126 with 0 sanitizer lines, run alone (no
   other build, ctest or render process seen by a ps poll during the run; the two earlier runs overlapped the
   skeptic's build and are not counted).
@@ -16086,3 +16087,17 @@ native/docs/DECISIONS.md (D62), native/docs/reviews/dronepad-skeptic.md (the rev
     list from outside the repo);
   - JS: shell unit 548/548; preview, dronepad and song-diff node tests 41/41; ui-v6-edit 63/63 (PREVIEW's 10
     included); edit-v2 drone 8/8.
+
+## DRONEPAD (D62): skeptic round 2
+
+- **Verdict: MERGE** on e80328a8 (review: native/docs/reviews/dronepad-skeptic.md, "Round 2"). S1–S9 are fixed and
+  tested; ruling 1's offline-render bake runs on the drone worker, is deterministic, and its level is within
+  −0.29 .. +0.83 dB of the synth drone. Nothing from the earlier lane head was lost in the squash.
+- **New findings, none blocking:** R2-1 (the six-pad click check is weak on Strings and Supersaw), R2-2 (built-in pad
+  bake 0.2–0.4 s on the Mac mini, iPad unmeasured), R2-3 (any visible synth is accepted; a decaying one falls back
+  safely). All three are listed under "Known, not fixed" in DRONEPAD-LANE.md. R2-4: the gate notes above no longer
+  name squashed commits.
+- **Gates re-run by the skeptic** (e80328a8, Apple clang): Release 0 warnings, ctest 126/126; ASan+UBSan alone
+  126/126, 0 sanitizer lines; drone_pad 25/25; fixtures 118/118 `cmp`-identical; shell unit 548/548; ui-v6-edit
+  63/63; edit-v2 drone 8/8; song-diff 12/12; dronepad + preview 29/29.
+- This commit is docs only (no code change since e80328a8).

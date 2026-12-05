@@ -231,3 +231,162 @@ Each mutation below was made in an exported copy, then the `drone_pad` suite was
 - **S8:** the peak memory figures are estimates from the code.
 - **llvm@20 `-Werror`:** not run (the author reports it clean).
 - **The pre-v6 Edit:** checked through its edit-v2 test and by reading the code only; not by hand.
+
+## Round 2 (334910ce..e80328a8, the squashed lane)
+
+Scope: `git diff f4ddc575 e80328a8` (18 files, +1012/−80) and the squash itself. The lane is now 3 commits on
+334910ce: bfc7642c (core), 42baa15b (JS) and e80328a8 (docs; Round 1 above is byte-identical to what I wrote).
+Scratch work is outside the repo, as in Round 1. Spot-check mutations ran in an exported copy.
+
+### Verdict: MERGE
+
+Every Round 1 finding is fixed, and each fix has a test that fails when the fix is removed. Ruling 1 bakes on the
+worker, never in the audio callback. It is deterministic, matched in level, and leaves the fixtures unchanged. I
+found no use-after-free in the S8 change, and no path in S7 that drops a current bake. The findings below are
+minor or nits, and none blocks the merge.
+
+### Findings
+
+#### R2-1 (minor, test strength): the six-pad click check cannot see a seam click on Strings or Supersaw
+
+`test_drone_pad.cpp:1223` checks `loopRate <= rawRate + 1`. The raw rate is the synth's own note's click hits per
+second. In my Release run it was 102/s for Strings and 28.9/s for Supersaw, against 16.4/s and 9.8/s held. So a
+seam could add dozens of click hits per second on those two pads and still pass. The seam-step check (seam step at
+most +0.5 dB above body step) is the real guard here. My probe below shows the wraps are continuous today.
+
+Failure scenario: a later change to `makeSeamlessLoop` or `padChooseLoop` puts an audible tick at each wrap on
+Strings. The seam step would still need to stay within +0.5 dB of the body step, but the click metric would not
+help. Suggested: count click hits within ±20 ms of a wrap against the same number of windows away from wraps,
+which is what my probe did.
+
+#### R2-2 (minor, a guess, not measured): synth-pad bake latency on an iPad
+
+A synth-pad key bake renders 3–4 notes of 26 s each. This took 204–385 ms on this Mac (Release; 264 ms for Warm, 3
+notes, key D; 268–385 ms for 4-note keys). While a bake runs, the old key keeps sounding. That is the designed
+behaviour, and file pads do the same. My guess is that an iPad takes several times longer, about 1–2 s. Not
+measured.
+
+Failure scenario: a leader changes key mid-song on an iPad with a synth pad. The pad stays in the old key for a
+second or two before it glides. The cache of 3 keys hides this for a key used before. Suggested: add an iPad
+timing line to MAC_CHECK 38, or a note in the lane doc that the number is Mac-only.
+
+#### R2-3 (nit): `drone.configure` accepts any visible synth, not only the six pads
+
+`drone_service.cpp:430-437` accepts any synth.js patch that is not hidden, and any synth-extra patch. The UI offers
+only pads, but a hand-edited or imported song can name a plucked or decaying patch. I traced this in the code: the
+bake fails the loop search ("too short") and the drone warns and plays the synth drone. That is safe.
+
+Failure scenario: a song file names a decaying synth patch. The user hears the synth drone and sees a toast. There
+is no crash and no silence. Noted only so the contract text ("a visible synth.js patch") is read as intended.
+
+#### R2-4 (nit, docs): CONTRACT_CHANGES names pre-squash commits
+
+CONTRACT_CHANGES.md cites `382f9af0's tree` (line 15968) and `b5632045's tree` (line 16016). Neither commit is on
+any branch, and neither will reach origin. The first 8 lines of Round 1 above also name the old SHAs, which is
+expected for a review of them.
+
+Failure scenario: a later reader runs `git show b5632045` on a fresh clone and gets "bad object". Suggested: say
+"the pre-squash tree (code identical to 42baa15b for this section)", or cite bfc7642c and 42baa15b.
+
+### Ruling 1: the built-in synth pads (checked)
+
+- **Where it runs:** `padRenderSynthNote` is called from `padParts`, inside `bakePad` on the `DroneWorker`. It never
+  runs on the audio thread. `rt::RenderScope` is thread_local, so it marks only the worker's render calls, and the
+  test checks that the scope makes no allocation. Garbage from the render is freed after each quantum, outside the
+  scope.
+- **Shared state:** `WaveBank::get` and `XWaveBank::get` take their mutex for lookup and insert, and build outside
+  it. The worker asks for the engine's own rate, so it normally hits the cache.
+- **Level match:** held 60 s in key D, the level against the synth drone was Warm +0.80, Glass −0.29, Strings +0.83,
+  Supersaw +0.11, Juno +0.61 and Shimmer +0.75 dB (within the test's ±1.5 dB). Early and late in the hold differ by
+  0.2 dB or less.
+- **Determinism:** the seed is `h_.seed()` and the rng stream is `inst|0|synth|<id>|<note>`. In my probe two bakes
+  of the same key were bit-identical for every pad.
+- **Seams (my probe, 4-note keys, brightness 0.8):** the wrap step divided by the body's 99.9th-percentile step was
+  0.30–0.73, so every wrap is continuous. Strings had 7 and Supersaw 4 click hits within 20 ms of a wrap. The other
+  pads had none. The synth's own notes trip the detector at the same rate (R2-1). One baked key took 17.6–22.6 MiB as
+  float. The engine converts to int16 above 20 MiB; the probe did not.
+- **Fixtures:** `native/golden/manifest.json` is identical. All 118 renders are `cmp`-identical to my 334910ce build.
+- **Patch params:** the slot carries no params, so each pad plays at its patch defaults. The drone's brightness and
+  movement do not change a pad's tone. The lane doc says so. Edits a user made to that patch in a song slot are not
+  carried over either. I read this as intended.
+
+### Round 1 findings (each re-checked)
+
+- **S1, fixed:**
+  - `choosePad` registers `ctx.onEscape` and removes it in `onClose`. The first Esc clears the search, the next
+    cancels.
+  - `outsideCancels` adds the same capture-phase `pointerdown` listener that PREVIEW's choosers use, and only while
+    the chooser is open. `OUTSIDE_KEEPS` still spares the bottom bar, notes and toasts. A click on another popover's
+    trigger cancels the chooser first and then reaches its target, as with PREVIEW. I checked that last point by
+    reading the code only.
+  - My browser probe: Esc closes the chooser and the choice returns to Synth, with no console errors.
+- **S2, fixed:** the toast is built from `instrumentName` and never shows the raw id. The wording matches the
+  contract text. The fallbacks case covers drone-osc and an unknown id.
+- **S3, fixed:** see "Names and the squash" below.
+- **S4, fixed:** `paint` reads `drone.instrument` only when `shown(s) === 'pad'`. My probe found the row hidden for
+  My Pads and for Off.
+- **S5, fixed:** `browserEngine` excludes the native bridge and `remote: true`. The full remote's stub sets
+  `remote: true` (`remote-engine.js:30`). Not run on a remote page.
+- **S6, fixed:** `drone.instrument` is in `DIFF_WATCH`, and `SAME` treats absent as null. The song-diff test
+  covers both.
+- **S7, fixed:**
+  - The `live` DeferredHost case and the off/clear "superseded" case both exist.
+  - Can a current bake be dropped? The generation is bumped only when a pending pad element is released. `padTo`
+    releases those before it reads its own `genAt`, so a bake started by the current `padTo` is never stale.
+  - Both mutations (thaw guard, `releaseEl` bump) are now caught.
+- **S8, fixed:**
+  - `padParts` frees a source only when `laterUse(i, key)` is false. That means no later note uses it as its path
+    or as an alternative.
+  - The reference `s` is not used after the erase, so there is no use-after-free when two notes share a file. The
+    shared-source test covers this, and ASan is clean.
+  - Decoding is still uncapped, and the docs say so.
+- **S9, fixed:** MAC_CHECK 38 now says "crossfades over `drone.fade`" and has the Esc and click-outside step.
+
+### Names and the squash
+
+- The coordinator's name grep over `git log -p 334910ce..e80328a8` gives 0. A broader grep finds only the
+  generic `user:sk-pad` in a UI suite.
+- The tests use `user:test-pad`. The audition list is read from `<RIG_DRONEPAD_REAL>/audition.txt`, outside the
+  repo.
+- `origin/v2-native` is still 334910ce. The GitHub API answers 422 ("No commit found") for all five old lane SHAs,
+  so none of them was ever pushed. They remain in local objects (no branch holds them) until gc.
+- Squash: every line that `git diff f4ddc575 e80328a8` removes is part of an intended change (the S1–S9 fixes, the
+  doc rewording, the test-name changes). Nothing from f4ddc575 was dropped by mistake.
+
+### Mutation spot-checks (exported copy of e80328a8)
+
+| Mutation | Result |
+|---|---|
+| S7: the thaw guard removed | caught |
+| S7: `releaseEl`'s generation bump removed | caught |
+| S8: sources never freed | caught (`peakSrcSamples`) |
+| S8: a source freed right after its first note | caught |
+| Ruling 1: the service refuses synth | caught |
+
+I did not re-run the author's other 8 mutations.
+
+### Gates I re-ran (e80328a8, Apple clang)
+
+- **Release:** 0 warnings. `ctest -j2`: 126/126. `rig_tests -ts=drone_pad`: 25/25, 237,981 assertions.
+- **ASan+UBSan:** RelWithDebInfo, `RIG_SANITIZE=address;undefined`, built from `git archive e80328a8` with 0
+  warnings. `ctest -j2` was run alone (a ps check before it found no other build or test job; 79 % of memory
+  free): 126/126 pass, with 0 `runtime error`, AddressSanitizer or LeakSanitizer lines in `LastTest.log`.
+- **Fixtures:** 118/118 `cmp`-identical to 334910ce, and the manifest is identical.
+- **JS:**
+  - song-diff 12/12;
+  - dronepad and preview 29/29;
+  - shell unit 548/548;
+  - ui-v6-edit 63/63 (ports 8437 and 8438 free before the run);
+  - edit-v2 drone 8/8;
+  - `test/unit`: 1285 pass and 2 fail. Both failures are environment issues outside the lane: no ffmpeg for the
+    EXS convert-vectors test, and the EXS core-parity importer.
+
+### Not verified (Round 2)
+
+- **iPad:** bake timing and the glide on an iPad (R2-2 is a guess).
+- **Real pads:** the converted pads, and the author's claim that all 134 real bakes hash identical before and
+  after S8. These use personal audio, and I did not run the env-gated cases.
+- **llvm@20 `-Werror`:** not run.
+- **By hand:** the seams and the synth pads' level by ear, and `outsideCancels` against every other popover. The
+  popover point is from reading the code.
+- **S5 on a real remote page:** not run.
