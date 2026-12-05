@@ -21,8 +21,8 @@ struct Eng {
   std::vector<std::string> msgs;
   std::vector<float> L, R;  // everything rendered so far
 
-  /** `app` = the app dir (samples/manifest.json) or empty (no sampler catalogue). */
-  explicit Eng(bool start = true, double sr = kSR, const std::string &app = "") {
+  /** `app` = the app dir (samples/manifest.json) or empty (no sampler catalogue); `user` = a My Samples manifest. */
+  explicit Eng(bool start = true, double sr = kSR, const std::string &app = "", const std::string &user = "") {
     rig_config cfg;
     rig_config_init(&cfg);
     cfg.mode = RIG_MODE_OFFLINE;
@@ -30,6 +30,7 @@ struct Eng {
     cfg.sample_rate = sr;
     cfg.seed = 7;  // suites.mjs mkEngine
     cfg.app_dir = app.empty() ? nullptr : app.c_str();
+    cfg.user_manifest = user.empty() ? nullptr : user.c_str();  // DRONEPAD tests: a pad instrument
     cfg.on_event = [](void *u, const char *j, size_t n) { static_cast<Eng *>(u)->msgs.emplace_back(j, n); };
     cfg.event_user = this;
     e = rig_create(&cfg, nullptr);

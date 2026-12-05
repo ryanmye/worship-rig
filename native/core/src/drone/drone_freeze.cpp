@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <memory>
 #include <vector>
 
 #include "drone/drone_core.h"
@@ -152,7 +153,9 @@ LoopResult renderDroneLoop(const LoopRequest &req) {
     std::string name = "drone-freeze|" + std::to_string(req.pc) + "|" + (req.minor ? "1" : "0");
     DroneCore d(host, rngFor(req.seed, name));
     // the same Drone class at unit level (gain 1, no wheel / swell); d.setTrim(o.trimDb) at 0
-    DroneUnit unit(sr, d.unitInit(req.trimDb));
+    // on the heap: a DroneUnit is ~0.86 MB (DRONEPAD's part sources), past a worker thread's 512 KB stack on macOS
+    const auto unitP = std::make_unique<DroneUnit>(sr, d.unitInit(req.trimDb));
+    DroneUnit &unit = *unitP;
     DroneCore::Config cfg;
     cfg.gain = 1;
     cfg.brightness = req.brightness;

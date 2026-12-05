@@ -33,6 +33,7 @@ namespace rig::drone {
 inline constexpr unsigned kMaxInst = 24;  // drone-osc instruments (layers, follow voices, idle A/B, fading ones)
 inline constexpr unsigned kMaxPads = 6;   // drone.js POOL_MAX
 inline constexpr unsigned kMaxLoops = 4;  // frozen loop + the ones fading out of a swap
+inline constexpr unsigned kMaxPadParts = 4;  // DRONEPAD: a pad player's notes (staticVoicing holds 3 or 4)
 
 /** Param indices (Unit::param, DroneOp::Param). 0..3 are drone.h DroneParam (frozen). */
 enum : std::uint32_t {
@@ -60,6 +61,9 @@ struct AudioBuf {
   std::vector<float> data[2];
   std::vector<std::int16_t> i16[2];  // HALFMEM: a large pad kept as int16 (sealInt16); `data` is then empty
   SampleBuffer sb;
+  /** DRONEPAD: a set of buffers that play together, each looping on its own (a pad instrument's held notes,
+   *  drone_pad.h); `data` / the frames of `sb` are then empty. At most kMaxPadParts play. */
+  std::vector<std::shared_ptr<const AudioBuf>> parts;
   /** Wrap `data` (1 or 2 channels, equal length) into `sb`. */
   void seal(double sampleRate);
   /** HALFMEM: as seal, but quantise `data` to int16 (round to nearest, scale 1/32768 unless the peak passes full
@@ -85,6 +89,8 @@ class DroneUnit final : public Unit {
   /** Control thread; the time-0 automation of `init` is scheduled here (before the unit is attached). */
   DroneUnit(double sampleRate, const DroneInit &init);
   ~DroneUnit() override;
+  DroneUnit(const DroneUnit &) = delete;  // pads_[k].more points into this unit's padMore_
+  DroneUnit &operator=(const DroneUnit &) = delete;
 
   void process(const RenderContext &ctx, UnitIO &io) override;
   void apply(const Command &c) override;
@@ -110,6 +116,10 @@ class DroneUnit final : public Unit {
   struct Player {
     BufRef *ref = nullptr;
     wa::BufferSource src;
+    // DRONEPAD: a set's other parts (src plays the first): padMore_[k] for pad player k; null on the frozen-loop
+    // players, which never play a set (review M5: their extra sources were 162 KB of the unit)
+    wa::BufferSource *more = nullptr;
+    unsigned parts = 0;  // a set's parts playing (0 = src plays an ordinary buffer)
     wa::Gain gain{0.0};
   };
   /** RenderContext handed to the instruments: Garbage goes on, their VoiceEnded (slot = Drone) stays here. */
@@ -128,6 +138,7 @@ class DroneUnit final : public Unit {
   std::int64_t nextFrame_ = 0;  // first frame of the next quantum (context time of the param insertions)
   InstSlot inst_[kMaxInst];
   Player pads_[kMaxPads], loops_[kMaxLoops];
+  wa::BufferSource padMore_[kMaxPads][kMaxPadParts - 1];  // DRONEPAD: pads_[k].more
   wa::Gain synthBus_, synthMode_{1.0}, filesMode_{0.0}, widthA_, widthB_, level_, wheel_{1.0}, bend_{1.0},
       sendGate_{0.4};
   wa::BiquadFilter hpf_;

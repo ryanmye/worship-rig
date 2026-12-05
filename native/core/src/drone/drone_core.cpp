@@ -291,7 +291,14 @@ bool DroneCore::setParam(std::string_view key, double value, double when, double
   } else if (key == "brightness" || key == "movement") {
     for (const LayerP &L : layers_) applyInstParams(L->pe, tt);
     for (const LayerP &fv : follow_.voices) applyInstParams(fv->pe, tt);
-    if (key == "brightness" && (prevBright > 0.6) != (v > 0.6)) revoice(tt);
+    if (key == "brightness" && (prevBright > 0.6) != (v > 0.6)) {
+      revoice(tt);
+      // DRONEPAD: a pad loop holds staticVoicing's notes too: the 9th comes and goes with a new bake (crossfaded)
+      if (effectiveMode_ == "pad" && sounding_ && !parked_ && key_) {
+        if (inConfigure_) padRestart_ = true;  // once, after configure's other changes
+        else start(*key_, p_.fade, tt, false);
+      }
+    }
   }
   return true;
 }
@@ -349,6 +356,19 @@ void DroneCore::configure(const yyjson_val *dv, double when) {
   num("width", c.width);
   num("fade", c.fade);
   if (yyjson_val *m = yyjson_obj_get(d, "mode")) c.mode = yyjson_is_str(m) ? yyjson_get_str(m) : "";
+  // DRONEPAD: instrument {type, id} sets the drone's pad instrument; null (or anything else) clears it; absent keeps it
+  if (yyjson_val *in = yyjson_obj_get(d, "instrument")) {
+    yyjson_val *ty = yyjson_is_obj(in) ? yyjson_obj_get(in, "type") : nullptr;
+    yyjson_val *id = yyjson_is_obj(in) ? yyjson_obj_get(in, "id") : nullptr;
+    // review M6: a type or id longer than kPadRefMaxLen clears it too (warnings, state and warned_ stay small)
+    const auto okStr = [](yyjson_val *v) {
+      return v && yyjson_is_str(v) && yyjson_get_len(v) > 0 && yyjson_get_len(v) <= kPadRefMaxLen;
+    };
+    if (okStr(ty) && okStr(id))
+      c.instrument = PadRef{yyjson_get_str(ty), yyjson_get_str(id)};
+    else
+      c.instrument = std::optional<PadRef>();
+  }
   configure(c, when);
 }
 
@@ -358,14 +378,28 @@ void DroneCore::configure(const Config &d, double when) {
   if (d.chordFollow) cfg_.chordFollow = *d.chordFollow;
   if (d.continueAcrossSongs) cfg_.continueAcrossSongs = *d.continueAcrossSongs;
   if (d.minorUsesRelativeMajorFile) cfg_.minorUsesRelativeMajorFile = *d.minorUsesRelativeMajorFile;
+  bool padChanged = false;  // DRONEPAD
+  if (d.instrument) {
+    padChanged = !(*d.instrument == cfg_.inst);
+    cfg_.inst = *d.instrument;
+  }
   // for (const k of Object.keys(this.p)): gain, brightness, movement, width, fade
+  inConfigure_ = true;
+  padRestart_ = false;
   if (d.gain) setParam("gain", *d.gain, tt);
   if (d.brightness) setParam("brightness", *d.brightness, tt);
   if (d.movement) setParam("movement", *d.movement, tt);
   if (d.width) setParam("width", *d.width, tt);
   if (d.fade) setParam("fade", *d.fade, tt);
+  inConfigure_ = false;
   if (!cfg_.chordFollow && !follow_.voices.empty()) endFollow(tt);
+  const unsigned starts0 = starts_;
   if (d.mode) setMode(*d.mode, tt);
+  // DRONEPAD: another sound for a drone that keeps its mode (setMode did not start it): over to it with drone.fade,
+  // the old sound gliding out as the new one comes in (a pad loop waits for its bake first)
+  if ((padChanged || padRestart_) && starts_ == starts0 && cfg_.mode == "synth" && sounding_ && !parked_ && key_)
+    start(*key_, p_.fade, tt, false);
+  padRestart_ = false;
 }
 
 void DroneCore::songChanged(double when) {
@@ -409,6 +443,7 @@ bool DroneCore::setKey(int pc, bool minor, double fade, double when) {
 }
 
 void DroneCore::start(const Key &key, double fade, double tt, bool modeSwitch) {
+  ++starts_;
   // lowres2-critic R5: something already sounds: voices attack in XFADE_ATTACK_SEC under a shorter song fade
   bool hadSound = !follow_.voices.empty() || frozen_ || !activeEls_.empty();
   for (const LayerP &L : layers_) hadSound = hadSound || !L->dead;
@@ -424,19 +459,35 @@ void DroneCore::start(const Key &key, double fade, double tt, bool modeSwitch) {
                "No pad file for " + kn + "; using the synth drone.");
     }
   }
-  const std::string mode = file ? "files" : "synth";
+  // DRONEPAD (D62): mode 'synth' with song.drone.instrument set plays that pad instrument ('pad')
+  std::optional<PadInst> pad;
+  if (cfg_.mode == "synth" && cfg_.inst) pad = padSource();
+  const std::string mode = file ? "files" : pad ? "pad" : "synth";
   if (mode != effectiveMode_ || modeSwitch) {
-    const std::string was = effectiveMode_;
     PRef sm = prm(kParamSynthMode), fm = prm(kParamFilesMode), sg = prm(kDroneSendGate);
-    wa::linFrom(sm, was == "files" ? 0 : 1, mode == "synth" ? 1 : 0, tt, 0.05);
-    wa::linFrom(fm, was == "files" ? 1 : 0, mode == "files" ? 1 : 0, tt, 0.05);
-    wa::rampTo(sg, mode == "synth" ? 0.4 : 0, tt, fade / 4);
+    // the synth bus is open for 'synth' and 'pad' (a synth sound gliding out under a pad coming in), the files bus
+    // for 'files' and 'pad' (a pad loop plays from a pad player), and stays open while a pad loop glides out under
+    // the synth: every glide is the players' and layers' own fades. Without 'pad' these are drone.js's values.
+    const double smTo = mode == "files" ? 0 : 1;
+    const double fmTo = mode == "synth" && !padSounding() ? 0 : 1;
+    wa::linFrom(sm, smG_, smTo, tt, 0.05);
+    wa::linFrom(fm, fmG_, fmTo, tt, 0.05);
+    smG_ = smTo;
+    fmG_ = fmTo;
+    if (mode != "pad") wa::rampTo(sg, mode == "synth" ? 0.4 : 0, tt, fade / 4);  // a pad: when its loop starts
   } else if (sendMuted_ && mode == "synth") {
     PRef sg = prm(kDroneSendGate);
     wa::rampTo(sg, 0.4, tt, fade / 4);  // lowres2: the live synth comes back after a frozen loop
   }
   sendMuted_ = false;
   freezeInvalidate();  // lowres2: a render in flight is for the old key / mode
+  if (mode == "pad") {  // what sounds now glides out when the new loop comes in (padTo), not before it is baked
+    effectiveMode_ = mode;
+    sounding_ = true;  // before padTo: an inline bake that fails falls back to the synth at once (padFailed)
+    padTo(*pad, key, fade, tt);
+    if (!(p_.gain > 0)) gainChanged(tt);
+    return;
+  }
   fadeOutAll(tt, fade);
   effectiveMode_ = mode;
   if (mode == "files") filesTo(file, fade, tt);
@@ -766,6 +817,7 @@ std::pair<DroneCore::ElP, double> DroneCore::grab() {
 
 void DroneCore::releaseEl(const ElP &e) {
   if (e->busy && e->started && elLevel(*e, h_.now()) > 0.05) ++hardCuts_;  // an audible element cut (REVIEW #3)
+  if (e->pad && e->pending) padGen_->fetch_add(1, std::memory_order_relaxed);  // review M9: its bake stops early
   e->seq++;
   op(DroneOp::PadStop, e->idx);
   PRef g = prm(kParamPadGain0 + e->idx);
@@ -800,9 +852,12 @@ std::shared_ptr<const AudioBuf> DroneCore::padBuffer(const std::string &path) co
 }
 
 DroneCore::ElP DroneCore::play(const PadFile *file, double fade, double tt, std::optional<double> offset,
-                               OnStarted onStarted, std::optional<double> startAt) {
+                               OnStarted onStarted, std::optional<double> startAt,
+                               std::shared_ptr<const PadBakeRequest> bake) {
   auto [e, delay] = grab();
   e->busy = true;
+  e->pad = static_cast<bool>(bake);
+  e->bake = std::move(bake);
   const unsigned seq = ++e->seq;
   e->fadingOut = false;
   e->pending = true;
@@ -826,7 +881,8 @@ DroneCore::ElP DroneCore::play(const PadFile *file, double fade, double tt, std:
         padLru_.erase(padLru_.begin());
       }
     }
-    const LoopRegion r = loopRegion(buf->seconds());
+    // DRONEPAD: a baked pad loop is seamless as a whole: it loops the whole buffer, never re-triggered
+    const LoopRegion r = e->pad ? LoopRegion{true, 0, 0, 0} : loopRegion(buf->seconds());
     e->region = Region{r.loop, r.ls, r.le, r.xf};
     double pos;
     if (offset) {
@@ -858,6 +914,16 @@ DroneCore::ElP DroneCore::play(const PadFile *file, double fade, double tt, std:
     e->fade.reset();
     if (auto cached = padBuffer(e->fileCopy.path)) {
       begin(cached);
+      return;
+    }
+    if (e->bake) {
+      h_.bakePad(*e->bake, [this, alive, e, seq, begin](PadBakeResult r) {
+        if (alive.expired() || e->seq != seq) return;
+        std::shared_ptr<const AudioBuf> buf = std::move(r.buffer);
+        lastPadBake_ = std::move(r);
+        if (!buf) return padFailed(e, lastPadBake_->error);
+        begin(buf);
+      });
       return;
     }
     h_.decodePad(e->fileCopy.path, begin);
@@ -907,6 +973,81 @@ void DroneCore::scheduleLoop(const ElP &e, double tt) {
 void DroneCore::filesTo(const PadFile *file, double fade, double tt) {
   h_.wake();
   play(file, fade, tt, std::nullopt, nullptr);
+}
+
+// ---- pad instrument (DRONEPAD, D62) ---------------------------------------------------------------------------------
+
+std::optional<PadInst> DroneCore::padSource() {
+  std::optional<PadInst> p = h_.padInstrument(cfg_.inst->type, cfg_.inst->id);
+  if (!p) {
+    // skeptic S2: the instrument's name and the real reason, not its raw id and "not available" for one that is there
+    const std::string name = h_.instrumentName(cfg_.inst->type, cfg_.inst->id);
+    warnOnce("padinst|" + cfg_.inst->type + "|" + cfg_.inst->id,
+             name.empty() ? std::string("The drone's pad instrument is no longer among your instruments; using the "
+                                        "synth drone.")
+                          : name + " cannot be the drone's pad instrument; using the synth drone.");
+  }
+  return p;
+}
+
+bool DroneCore::padSounding() const {
+  for (const ElP &e : pool_)
+    if (e->busy && e->pad) return true;
+  return false;
+}
+
+void DroneCore::padTo(const PadInst &inst, const Key &key, double fade, double tt) {
+  h_.wake();
+  // a loop still baking for an older key is dropped; what sounds keeps sounding until the new loop is ready
+  for (const ElP &e : std::vector<ElP>(activeEls_))
+    if (e->pending) releaseEl(e);
+  const std::vector<int> notes = staticVoicing(key.pc, p_.brightness);
+  auto req = std::make_shared<PadBakeRequest>();
+  req->notes = padNotes(inst, notes);
+  req->sampleRate = h_.sampleRate();
+  req->synthId = inst.synthId;  // ruling 1: a built-in synth pad is rendered on the worker
+  req->seed = h_.seed();
+  req->gen = padGen_;  // review M9: the latest request; an older one still on the worker stops early
+  req->genAt = padGen_->fetch_add(1, std::memory_order_relaxed) + 1;
+  const PadFile f{inst.name + " " + keyName(key.pc, key.minor), padBakeKey(inst, notes, req->sampleRate)};
+  if (req->notes.empty()) {  // a sampler with no samples at all
+    warnOnce("padempty|" + inst.id,
+             "The drone's pad instrument " + inst.name + " has no samples; using the synth drone.");
+    effectiveMode_ = "synth";
+    fadeOutAll(tt, fade);
+    synthTo(key, fade, tt, std::nullopt);
+    PRef sg = prm(kDroneSendGate);
+    wa::rampTo(sg, 0.4, tt, fade / 4);
+    return;
+  }
+  play(
+      &f, fade, tt, 0.0,
+      [this, fade, tt](const ElP &inc, double now) {
+        // the glide: everything else (the previous key's loop, synth layers, a frozen loop, My Pads) fades out over
+        // drone.fade exactly as the new loop fades in (equal power), from when the loop is ready
+        const double at = std::max(now, tt);
+        activeEls_.erase(std::remove(activeEls_.begin(), activeEls_.end(), inc), activeEls_.end());
+        fadeOutAll(at, fade);
+        PRef sg = prm(kDroneSendGate);
+        wa::rampTo(sg, 0.4, at, fade / 4);  // a dry instrument: the synth drone's reverb send
+        fadeInEl(inc, at, fade);
+      },
+      std::nullopt, req);
+}
+
+void DroneCore::padFailed(const ElP &e, const std::string &why) {
+  // the bake failed (a file missing or undecodable, samples too short): the synth drone takes over, gliding
+  const std::string name = e->fileCopy.name;
+  releaseEl(e);
+  warnOnce("padfail|" + (cfg_.inst ? cfg_.inst->type + "|" + cfg_.inst->id : std::string()),
+           "The drone could not play " + name + " (" + why + "); using the synth drone.");
+  if (effectiveMode_ != "pad" || !sounding_ || !key_) return;
+  const double tt = h_.now();
+  effectiveMode_ = "synth";
+  fadeOutAll(tt, p_.fade);
+  synthTo(*key_, p_.fade, tt, std::nullopt);
+  PRef sg = prm(kDroneSendGate);
+  wa::rampTo(sg, 0.4, tt, p_.fade / 4);
 }
 
 // ---- frozen loop (low-resource mode; lowres2) -----------------------------------------------------------------------
@@ -983,7 +1124,8 @@ void DroneCore::freezeUpdate(double tt) {
   if (!freezable()) {
     if (fz_.pendingSig) freezeInvalidate();
     // low-resource ended / chord-follow turned on while frozen: back to the live synth
-    if (frozen_ && sounding_ && !parked_ && cfg_.mode != "off") thaw(tt);
+    // DRONEPAD: a pad loop still baking leaves the frozen loop playing until it fades it (padTo): no synth layer
+    if (frozen_ && sounding_ && !parked_ && cfg_.mode != "off" && effectiveMode_ != "pad") thaw(tt);
     return;
   }
   const Sig sig = freezeSig();
@@ -1290,6 +1432,7 @@ std::string DroneCore::stateJson() const {
   j.kvBool("chordFollow", cfg_.chordFollow);
   j.kvBool("continueAcrossSongs", cfg_.continueAcrossSongs);
   j.kvBool("minorUsesRelativeMajorFile", cfg_.minorUsesRelativeMajorFile);
+  if (cfg_.inst) j.key("instrument").begin().kv("type", cfg_.inst->type).kv("id", cfg_.inst->id).end();  // DRONEPAD
   if (key_) {
     j.key("key").begin().kv("pc", key_->pc).kvBool("minor", key_->minor).end();
   } else {

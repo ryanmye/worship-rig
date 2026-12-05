@@ -8,8 +8,11 @@
 #include "api/registry.h"
 #include "fx/ir_gen.h"
 #include "fx/reverb.h"
+#include "inst/synth_extra_voices.h"
+#include "inst/synth_patches.h"
 #include "model/model.h"
 #include "model/song.h"
+#include "samples/cache_service.h"
 #include "samples/decode.h"
 #include "samples/manifest.h"
 #include "samples/resampler.h"
@@ -170,7 +173,9 @@ Unit *DroneServiceImpl::buildUnit(const UnitEnv &env, const UnitSpec &) {
   bool hadKey = false, prevMinor = false;
   int prevPc = 0;
   std::string prevMode;
+  std::optional<PadRef> prevInst;  // DRONEPAD
   if (core_) {
+    prevInst = core_->instrument();
     prevCfg = core_->stateJson();
     hadKey = core_->hasKey();
     prevPc = core_->keyPc();
@@ -182,7 +187,7 @@ Unit *DroneServiceImpl::buildUnit(const UnitEnv &env, const UnitSpec &) {
   unit_ = u;
   if (!prevCfg.empty()) {
     std::weak_ptr<bool> alive = alive_;
-    at(now(), [this, alive, prevCfg, hadKey, prevPc, prevMinor, prevMode](double t) {
+    at(now(), [this, alive, prevCfg, hadKey, prevPc, prevMinor, prevMode, prevInst](double t) {
       if (alive.expired() || !core_) return;
       yyjson_doc *d = yyjson_read(prevCfg.data(), prevCfg.size(), 0);
       if (!d) return;
@@ -198,6 +203,7 @@ Unit *DroneServiceImpl::buildUnit(const UnitEnv &env, const UnitSpec &) {
       c.chordFollow = yyjson_is_true(yyjson_obj_get(root, "chordFollow"));
       c.continueAcrossSongs = yyjson_is_true(yyjson_obj_get(root, "continueAcrossSongs"));
       c.minorUsesRelativeMajorFile = yyjson_is_true(yyjson_obj_get(root, "minorUsesRelativeMajorFile"));
+      if (prevInst) c.instrument = prevInst;  // DRONEPAD
       yyjson_doc_free(d);
       core_->configure(c, t);
       if (hadKey) core_->setKey(prevPc, prevMinor, NAN, t);
@@ -412,6 +418,67 @@ void DroneServiceImpl::renderLoop(const LoopRequest &req, std::function<void(Loo
   worker_->post([req, done]() -> std::function<void()> {
     LoopResult r = renderDroneLoop(req);  // never on the audio thread (ARCHITECTURE 3.1: IR worker class)
     return [done, r] { done(r); };
+  });
+  armPoll();
+}
+
+std::optional<PadInst> DroneServiceImpl::padInstrument(const std::string &type, const std::string &id) {
+  // DRONEPAD (D62): a sampler of the engine's catalogue (factory or My Samples `user:`), as the slot would load it;
+  // ruling 1: or a built-in synth patch (synth.js / synth-extra.js; not drone-osc, the synth drone itself), whose
+  // notes the bake renders
+  if (type == "synth") {
+    const inst::PatchDef *pd = inst::findPatch(id);
+    const inst::XPatchDef *xd = pd ? nullptr : inst::findXPatch(id);
+    if (pd ? pd->hidden : !xd) return std::nullopt;
+    PadInst p;
+    p.type = type;
+    p.id = id;
+    p.name = pd ? pd->name : xd->name;
+    p.synthId = id;
+    return p;
+  }
+  if (type != "sampler") return std::nullopt;
+  auto *cs = dynamic_cast<samples::CacheServiceImpl *>(m_.service(CacheService::kName));
+  const samples::SamplerDef *def = cs ? cs->registry().find(id) : nullptr;
+  if (!def) return std::nullopt;
+  PadInst p;
+  p.type = type;
+  p.id = def->id;
+  p.name = def->name.empty() ? def->id : def->name;
+  for (const samples::Layer &l : def->layers) {
+    PadInst::Layer L;
+    L.lo = l.lo;
+    L.hi = l.hi;
+    for (const samples::SampleRef &r : l.samples) L.samples.push_back(PadInst::Sample{r.midi, r.url});
+    p.layers.push_back(std::move(L));
+  }
+  return p;
+}
+
+std::string DroneServiceImpl::instrumentName(const std::string &type, const std::string &id) {
+  if (type == "synth") {
+    if (const inst::PatchDef *pd = inst::findPatch(id)) return pd->name;  // hidden ones too (the drone-osc)
+    if (const inst::XPatchDef *xd = inst::findXPatch(id)) return xd->name;
+    return {};
+  }
+  if (type != "sampler") return {};
+  auto *cs = dynamic_cast<samples::CacheServiceImpl *>(m_.service(CacheService::kName));
+  const samples::SamplerDef *def = cs ? cs->registry().find(id) : nullptr;
+  return def ? (def->name.empty() ? def->id : def->name) : std::string();
+}
+
+void DroneServiceImpl::bakePad(const PadBakeRequest &req, std::function<void(PadBakeResult)> done) {
+  samples::HostDecodeFn host = hostDecoder(m_.env().config);
+  PadBakeRequest r0 = req;
+  r0.int16MinBytes = padInt16Min_;  // HALFMEM: the pads' rule (and its rig_config sample_storage overrides)
+  if (!realtimeJobs()) {
+    done(bakePadLoop(r0, host));
+    return;
+  }
+  if (!worker_) worker_ = std::make_unique<DroneWorker>();
+  worker_->post([req = std::move(r0), host, done]() -> std::function<void()> {
+    auto r = std::make_shared<PadBakeResult>(bakePadLoop(req, host));  // never on the audio thread
+    return [done, r] { done(std::move(*r)); };
   });
   armPoll();
 }

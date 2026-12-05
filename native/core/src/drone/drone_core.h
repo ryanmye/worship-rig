@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "drone/drone_pad.h"
 #include "drone/drone_unit.h"
 #include "drone/drone_voicing.h"
 #include "num/prng.h"
@@ -98,6 +99,33 @@ class DroneHost {
   }
   /** renderDroneLoop on a worker (inline offline): `done` on the control thread. */
   virtual void renderLoop(const LoopRequest &req, std::function<void(LoopResult)> done);
+  /** DRONEPAD (D62): song.drone.instrument -> a pad instrument the drone can bake (control thread); nullopt = not
+   *  one (unknown id, or not a sampler). */
+  virtual std::optional<PadInst> padInstrument(const std::string &type, const std::string &id) {
+    (void)type;
+    (void)id;
+    return std::nullopt;
+  }
+  /** DRONEPAD (skeptic S2): the display name of an instrument the engine has, whether or not the drone can play it
+   *  (the fallback's warning names it, never its raw id); "" = not one of the engine's. */
+  virtual std::string instrumentName(const std::string &type, const std::string &id) {
+    (void)type;
+    (void)id;
+    return {};
+  }
+  /** DRONEPAD: bakePadLoop on a worker (inline offline): `done` on the control thread. */
+  virtual void bakePad(const PadBakeRequest &req, std::function<void(PadBakeResult)> done) {
+    done(bakePadLoop(req, nullptr));
+  }
+};
+
+/** DRONEPAD (D62): song.drone.instrument, an instrument ref {type, id} (absent = the synth drone's drone-osc). */
+/** review M6: song.drone.instrument's type and id are at most this long (bytes); longer clears it. The store's
+ *  droneInstrument (app/js/store.js) has the same limit. */
+inline constexpr std::size_t kPadRefMaxLen = 256;
+struct PadRef {
+  std::string type, id;
+  bool operator==(const PadRef &o) const { return type == o.type && id == o.id; }
 };
 
 /** Pad file attached with attachFiles: {name, path}. */
@@ -125,6 +153,8 @@ class DroneCore {
     std::optional<std::string> mode;
     std::optional<bool> chordFollow, continueAcrossSongs, minorUsesRelativeMajorFile;
     std::optional<double> gain, brightness, movement, width, fade;
+    // DRONEPAD: present = set (a ref) or clear (nullopt: the JSON's null or anything that is not a ref)
+    std::optional<std::optional<PadRef>> instrument;
   };
   void configure(const Config &d, double when);
   void songChanged(double when);
@@ -153,6 +183,10 @@ class DroneCore {
   int keyPc() const { return key_ ? key_->pc : -1; }
   bool keyMinor() const { return key_ && key_->minor; }
   bool chordFollow() const { return cfg_.chordFollow; }
+  /** DRONEPAD: song.drone.instrument as configured (whether it plays: effectiveMode() == "pad"). */
+  const std::optional<PadRef> &instrument() const { return cfg_.inst; }
+  /** DRONEPAD: the last pad bake's figures (its buffer dropped); tests and the lane's measurements. */
+  const std::optional<PadBakeResult> &lastPadBake() const { return lastPadBake_; }
   std::size_t layerCount() const { return layers_.size(); }
   std::size_t followCount() const { return follow_.voices.size(); }
   std::size_t idleCount() const { return idle_.size(); }
@@ -214,6 +248,8 @@ class DroneCore {
   struct El {  // a pool element (drone.js `<audio>` + its gain)
     unsigned idx = 0;
     bool busy = false, pending = false, started = false, fadingOut = false, stealing = false;
+    bool pad = false;  // DRONEPAD: plays a baked pad loop (`bake`), not a pad file
+    std::shared_ptr<const PadBakeRequest> bake;
     unsigned seq = 0;
     std::optional<Fade> fade;
     const PadFile *file = nullptr;
@@ -307,10 +343,15 @@ class DroneCore {
   void fadeOutEl(const ElP &e, double t, double fade);
   using OnStarted = std::function<void(const ElP &, double)>;
   ElP play(const PadFile *file, double fade, double t, std::optional<double> offset, OnStarted onStarted,
-           std::optional<double> startAt = std::nullopt);
+           std::optional<double> startAt = std::nullopt, std::shared_ptr<const PadBakeRequest> bake = nullptr);
   void fadeInEl(const ElP &e, double t, double fade);
   void scheduleLoop(const ElP &e, double t);
   std::shared_ptr<const AudioBuf> padBuffer(const std::string &path) const;
+  // pad instrument (DRONEPAD)
+  std::optional<PadInst> padSource();
+  void padTo(const PadInst &inst, const Key &key, double fade, double t);
+  void padFailed(const ElP &e, const std::string &why);
+  bool padSounding() const;
   // freeze
   bool freezable() const;
   Sig freezeSig();
@@ -336,6 +377,7 @@ class DroneCore {
   struct Cfg {
     std::string mode = "off";
     bool chordFollow = false, continueAcrossSongs = true, minorUsesRelativeMajorFile = true;
+    std::optional<PadRef> inst;  // DRONEPAD
   } cfg_;
   double trimDb_ = 0;
   std::optional<Key> key_;
@@ -369,6 +411,14 @@ class DroneCore {
   std::vector<ElP> activeEls_;
   std::map<std::string, std::shared_ptr<const AudioBuf>> padCache_;  // decoded pads (the playing ones + 1)
   std::vector<std::string> padLru_;
+  // DRONEPAD: the unit's synthMode / filesMode gains as last set (start() ramps from them; drone.js derived the start
+  // value from the previous mode, which is the same value while only 'synth' and 'files' exist)
+  double smG_ = 1, fmG_ = 0;
+  unsigned starts_ = 0;                       // start() calls (configure: did setMode start the drone already?)
+  bool inConfigure_ = false, padRestart_ = false;  // a brightness change inside configure restarts the pad once
+  std::optional<PadBakeResult> lastPadBake_;
+  /** review M9: bumped by each pad request and each pending pad dropped (PadBakeRequest::gen). */
+  std::shared_ptr<std::atomic<std::uint64_t>> padGen_ = std::make_shared<std::atomic<std::uint64_t>>(0);
   // freeze
   FrozenP frozen_;
   std::vector<FrozenP> fzOut_;

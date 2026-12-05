@@ -96,6 +96,9 @@ class DroneServiceImpl final : public DroneService, public PerformDrone, public 
   FreezeEnv freezeEnv() override;
   void decodePad(const std::string &path, std::function<void(std::shared_ptr<const AudioBuf>)> done) override;
   void renderLoop(const LoopRequest &req, std::function<void(LoopResult)> done) override;
+  std::optional<PadInst> padInstrument(const std::string &type, const std::string &id) override;  // DRONEPAD
+  std::string instrumentName(const std::string &type, const std::string &id) override;  // DRONEPAD skeptic S2
+  void bakePad(const PadBakeRequest &req, std::function<void(PadBakeResult)> done) override;    // DRONEPAD
 
   /** config {droneFreeze}: true (default) = freeze whenever low-resource is on, false = always the live drone. */
   bool setFreezeConfig(bool on);

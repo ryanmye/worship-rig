@@ -73,6 +73,7 @@ DroneUnit::DroneUnit(double sampleRate, const DroneInit &init)
   wa::rampTo(widthA_.gain(), (1 + w) / 2, 0, 0.02);  // wLL, wRR
   wa::rampTo(widthB_.gain(), (1 - w) / 2, 0, 0.02);  // wLR, wRL
   wa::setNow(synthBus_.gain(), init.trimGain, 0);    // _afterRegistry -> setTrim(droneTrim)
+  for (unsigned k = 0; k < kMaxPads; ++k) pads_[k].more = padMore_[k];
 }
 
 DroneUnit::~DroneUnit() {
@@ -118,6 +119,8 @@ void DroneUnit::stopPlayer(Player &p) {
   later(p.ref);
   p.ref = nullptr;
   p.src = wa::BufferSource();
+  for (unsigned k = 0; k + 1 < p.parts; ++k) p.more[k] = wa::BufferSource();
+  p.parts = 0;
 }
 
 void DroneUnit::apply(const Command &c) {
@@ -196,7 +199,19 @@ void DroneUnit::apply(const Command &c) {
       stopPlayer(p);
       p.ref = static_cast<BufRef *>(payload);
       if (!isPad) p.gain = wa::Gain(0.0);  // drone.js _freezeSwap: a new source and a new GainNode(gain 0)
-      p.src.setBuffer(p.ref->buf ? &p.ref->buf->sb : nullptr);
+      const AudioBuf *buf = p.ref->buf.get();
+      if (buf && !buf->parts.empty()) {
+        // DRONEPAD: a set (a pad instrument's notes): every part loops its whole buffer, all from the same start
+        p.parts = static_cast<unsigned>(std::min<std::size_t>(buf->parts.size(), p.more ? kMaxPadParts : 1));
+        for (unsigned k = 0; k < p.parts; ++k) {
+          wa::BufferSource &s = k == 0 ? p.src : p.more[k - 1];
+          s.setBuffer(&buf->parts[k]->sb);
+          s.setLoop(true, 0, 0);
+          s.start(u2d(c.p.u0), 0);
+        }
+        return;
+      }
+      p.src.setBuffer(buf ? &buf->sb : nullptr);
       const bool loop = isPad ? u2d(c.p.u2) > 0.5 : true;
       p.src.setLoop(loop, 0, 0);
       p.src.start(u2d(c.p.u0), std::max(0.0, u2d(c.p.u1)));
@@ -232,6 +247,16 @@ void DroneUnit::renderPlayer(Player &p, std::int64_t f0, double sr, float *l, fl
   float *o[2] = {x[0], x[1]};
   p.src.process(f0, sr, o, kQ);
   if (p.src.channels() == 1) std::memcpy(x[1], x[0], sizeof x[0]);  // mono pad: 'speakers' up-mix downstream
+  for (unsigned k = 0; k + 1 < p.parts; ++k) {  // DRONEPAD: a set's other notes, summed (stereo parts)
+    float y[2][kQ];
+    float *q[2] = {y[0], y[1]};
+    p.more[k].process(f0, sr, q, kQ);
+    if (p.more[k].channels() == 1) std::memcpy(y[1], y[0], sizeof y[0]);
+    for (std::size_t i = 0; i < kQ; ++i) {
+      x[0][i] += y[0][i];
+      x[1][i] += y[1][i];
+    }
+  }
   p.gain.process(o, o, 2, kQ, f0, sr);
   for (std::size_t i = 0; i < kQ; ++i) {
     l[i] += x[0][i];
