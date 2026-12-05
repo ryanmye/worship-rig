@@ -1,13 +1,15 @@
 // DRONESPEED (D63): the pad drone's Speed. The store field (song.drone.padSpeed: optional, 0.5..2, absent = 1x;
 // clamped and rounded to 1/1000 as the native core does; not a number = absent / refused; migrate idempotent, unknown
 // fields kept) and the controller (every drone configure carries it, 1 when absent; a change of it reconfigures). The
-// engine side is native/core/tests/test_drone_speed.cpp; the Edit row, test/phase2/ui-v6-edit/dronepad.tests.mjs.
+// engine side is native/core/tests/test_drone_speed.cpp; the Edit row, test/phase2/ui-v6-edit/dronepad.tests.mjs
+// (its My Pads dot, the last test here).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createController } from '../../../app/js/controller.js';
 import {
   normalizeDrone, normalizeSong, dronePadSpeed, migrate, DRONE_PAD_SPEED_MIN, DRONE_PAD_SPEED_MAX,
 } from '../../../app/js/store.js';
+import { droneChanges } from '../../../app/js/views/v6/edit/drone.js';
 import { makeStore, fakeEngine, fakeTimers, fakeDoc, tick } from './helpers.mjs';
 
 const PAD = { type: 'sampler', id: 'user:test-pad' };
@@ -109,4 +111,12 @@ test('controller: drone configure carries padSpeed (1 when absent); a change of 
   assert.equal(cfgs().length, n0 + 2);
   assert.equal(cfgs()[n0 + 1].padSpeed, 1);
   ctl.stop?.();
+});
+
+test('v6 Edit: a pad Speed changed since the song began dots My Pads (and so the Drone tab), nothing else', () => {
+  const base = { drone: { mode: 'synth', instrument: PAD } };
+  assert.deepEqual([...droneChanges({ drone: { mode: 'synth', instrument: PAD, padSpeed: 1.5 } }, base)], ['pads']);
+  assert.deepEqual([...droneChanges({ drone: { mode: 'synth', instrument: PAD } }, base)], []);
+  assert.deepEqual([...droneChanges({ drone: { mode: 'synth', instrument: PAD } },
+    { drone: { mode: 'synth', instrument: PAD, padSpeed: 0.5 } })], ['pads'], 'set back to 1x');
 });

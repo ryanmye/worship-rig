@@ -28,7 +28,7 @@ export const DRONE_CATS = Object.freeze([
  */
 const DOT_RELS = Object.freeze({
   sound: ['hearIn', 'playIn', 'minor', 'drone.brightness', 'drone.movement', 'drone.width'],
-  pads: ['drone.minorUsesRelativeMajorFile', 'drone.instrument'],
+  pads: ['drone.minorUsesRelativeMajorFile', 'drone.instrument', 'drone.padSpeed'],
   behave: ['drone.fade', 'drone.continueAcrossSongs', 'drone.chordFollow'],
 });
 const SOURCE = { synth: 'Synth', files: 'My Pads' };
@@ -83,6 +83,10 @@ const widthWord = (v) => (v < 0.1 ? 'Centred' : v < 0.45 ? 'Narrow' : v < 0.8 ? 
 const fadeWord = (v) => (v < 2.5 ? 'Quick' : v < 8 ? 'Smooth' : 'Slow');
 const pctText = (v) => `${Math.round(Number(v) * 100)}%`;
 const secText = (v) => `${Number(v).toFixed(v < 10 ? 1 : 0)} s`;
+/** DRONESPEED (D63): the pad's Speed, absent = 1x (the store keeps 0.5..2, rounded to 1/1000). */
+const padSpeedOf = (d) => (d && typeof d.padSpeed === 'number' ? d.padSpeed : 1);
+const speedWord = (v) => (v < 0.97 ? 'Slower' : v > 1.03 ? 'Faster' : 'As recorded');
+const speedText = (v) => `${Math.round(Number(v) * 100) / 100}×`;
 const srcChanged = (a, b) => !!a && !!b && a !== 'off' && b !== 'off' && a !== b;
 
 /**
@@ -237,6 +241,20 @@ export function mountDrone(host, ctx, opts, env) {
       padBtn.addEventListener('click', () => choosePad());
       const padRow = h('div.v6e-row.v6e-padrow', { 'data-testid': 'v6e-drone-padrow' }, padName, padBtn);
       const padNote = h('p.v6e-hint.v6e-padnote', { role: 'note', 'data-testid': 'v6e-drone-padnote' });
+      // DRONESPEED (D63): the pad's own motion faster or slower, at the same pitch (the native core time-stretches the
+      // loop when it bakes it). Only while the pad instrument is the sound: the synth drone and My Pads have no Speed.
+      const speed = binder.ctl('song.drone.padSpeed', (onChange) => wordSlider({
+        label: 'Speed', min: 0.5, max: 2, curve: 'log', step: 0.05, default: 1, word: speedWord, format: speedText,
+        ends: ['0.5×', '2×'], color: 'var(--drone)', onChange,
+      }), { read: (own) => padSpeedOf(own.drone), write: (v) => ctx.set('song.drone.padSpeed', v === 1 ? null : v) });
+      speed.el.dataset.testid = 'v6e-drone-speed';
+      const speedReset = h('button.btn.v6e-padbtn', { type: 'button', text: '1×', title: 'Back to the recorded speed',
+        'data-testid': 'v6e-drone-speedreset' });
+      speedReset.addEventListener('click', () => ctx.set('song.drone.padSpeed', null));
+      const speedRow = h('div.v6e-row.v6e-dwide.v6e-speedrow', { 'data-testid': 'v6e-drone-speedrow' }, speed.el,
+        speedReset);
+      const speedHint = h('p.v6e-hint', { 'data-testid': 'v6e-drone-speedhint', text: 'Plays the pad’s own movement '
+        + 'slower or faster; the pitch stays. A change glides in over the key fade.' });
       const folderBtn = h('button.btn.v6e-padbtn', { type: 'button', 'data-testid': 'v6e-drone-folder' });
       // the sidebar module's button: Rescan in the Mac app once a folder has pads, else Settings › My Pads
       folderBtn.addEventListener('click', () => {
@@ -255,6 +273,9 @@ export function mountDrone(host, ctx, opts, env) {
         // (skeptic S4: only while the pad instrument is the sound; My Pads and Off keep drone.instrument unshown)
         const inst = shown(s) === 'pad' ? s.drone.instrument : null;
         padRow.hidden = !inst;
+        speedRow.hidden = !inst;
+        speedHint.hidden = !inst;
+        speedReset.disabled = padSpeedOf(s.drone) === 1;
         setText(padName, inst ? `Pad: ${instName(inst)}` : '');
         const web = !!inst && browserEngine(ctx.engine);
         padNote.hidden = !web;
@@ -281,6 +302,8 @@ export function mountDrone(host, ctx, opts, env) {
       return h('div.v6e-dpads', {},
         h('div.v6e-row', {}, h('span.v6e-cap', { text: 'This song plays' }), source.el),
         padRow,
+        speedRow,
+        speedHint,
         padNote,
         status,
         h('div.v6e-row', {}, folderBtn),

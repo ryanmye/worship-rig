@@ -3,6 +3,7 @@
 // `filter`, `place` and `keepText` options); Cancel writes nothing and the choice shows the sound as it was; Use
 // writes song.drone.instrument ({type, id}) with the mode synth. This suite runs the web engine, which has no pad
 // drone: the panel says so (the synth drone plays; the pad plays in the app). Synth removes the instrument.
+// DRONESPEED (D63): the pad's Speed row (song.drone.padSpeed), shown only while the pad instrument is the sound.
 
 /**
  * @param {object} x  run.mjs's helpers: {T, page, ev, until, tid, toEdit, assert, settled}
@@ -136,5 +137,78 @@ export async function dronePadEditTests(x) {
     assert.deepEqual(await shows(), { row: true, note: true }, 'the pad plays (in the app; the note in a browser)');
     await ev((i) => window.__rig.store.set(`songs.${i}.drone.instrument`, null), id);
     await until(() => document.querySelector('[data-testid="v6e-drone-padrow"]').hidden);
+  });
+  await T('DRONESPEED (D63): the Speed row shows only while a pad instrument is the sound; the slider writes '
+    + 'song.drone.padSpeed (log 0.5x..2x), double-click and 1x put it back to absent', async () => {
+    const id = await ev(() => window.__rig.store.currentSong().id);
+    const speedOf = () => ev(() => {
+      const d = window.__rig.store.currentSong().drone;
+      return 'padSpeed' in d ? d.padSpeed : 'absent';
+    });
+    const rowShown = () => ev(() => ({
+      row: !document.querySelector('[data-testid="v6e-drone-speedrow"]').hidden,
+      hint: !document.querySelector('[data-testid="v6e-drone-speedhint"]').hidden,
+    }));
+    const slider = '[data-testid="v6e-drone-speed"] input[type="range"]';
+    const slide = (pos) => ev(({ sel, p }) => {
+      const el = document.querySelector(sel);
+      el.value = String(p);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }, { sel: slider, p: pos });
+    const text = () => ev((sel) => document.querySelector(sel).getAttribute('aria-valuetext'), slider);
+    // Synth (no instrument), My Pads and Off: no Speed row
+    await ev((i) => {
+      window.__rig.store.set(`songs.${i}.drone.instrument`, null);
+      window.__rig.store.set(`songs.${i}.drone.mode`, 'synth');
+    }, id);
+    await until((s) => document.querySelector(`${s} [aria-checked="true"]`)?.dataset.value === 'synth', src);
+    assert.deepEqual(await rowShown(), { row: false, hint: false }, 'Synth');
+    await ev((i) => {
+      window.__rig.store.set(`songs.${i}.drone.instrument`, { type: 'sampler', id: 'user:test-pad' });
+      window.__rig.store.set(`songs.${i}.drone.mode`, 'files');
+    }, id);
+    await until((s) => document.querySelector(`${s} [aria-checked="true"]`)?.dataset.value === 'files', src);
+    assert.deepEqual(await rowShown(), { row: false, hint: false }, 'My Pads (a pad kept unshown)');
+    await ev((i) => window.__rig.store.set(`songs.${i}.drone.mode`, 'off'), id);
+    await page.waitForTimeout(100);
+    assert.deepEqual(await rowShown(), { row: false, hint: false }, 'Off');
+    // the pad instrument plays: the row, at 1x, its reset disabled
+    await ev((i) => window.__rig.store.set(`songs.${i}.drone.mode`, 'synth'), id);
+    await until((s) => document.querySelector(`${s} [aria-checked="true"]`)?.dataset.value === 'pad', src);
+    assert.deepEqual(await rowShown(), { row: true, hint: true }, 'Pad instrument');
+    assert.equal(await speedOf(), 'absent');
+    assert.match(await text(), /As recorded 1×/);
+    assert.equal(await ev(() => document.querySelector('[data-testid="v6e-drone-speedreset"]').disabled), true);
+    // the slider writes the store: its ends are 0.5x and 2x, the middle of the (log) track is 1x
+    await slide(1000);
+    await until(() => window.__rig.store.currentSong().drone.padSpeed === 2);
+    assert.match(await text(), /Faster 2×/);
+    await slide(0);
+    await until(() => window.__rig.store.currentSong().drone.padSpeed === 0.5);
+    assert.match(await text(), /Slower 0.5×/);
+    await slide(500);
+    await until(() => !('padSpeed' in window.__rig.store.currentSong().drone));
+    await slide(750);
+    await until(() => window.__rig.store.currentSong().drone.padSpeed > 1);
+    const mid = await speedOf();
+    assert.ok(Math.abs(mid - Math.SQRT2) < 0.03, `three quarters of the track is about 1.41x: ${mid}`);
+    // the web engine ignores it: its synth drone keeps playing
+    assert.equal(await ev(() => window.__rig.engine.drone.cfg.mode), 'synth');
+    // double-click: back to 1x (absent). Dispatched: a real one lands mid-track, which is 1x already
+    await ev((sel) => document.querySelector(sel).dispatchEvent(new MouseEvent('dblclick', { bubbles: true })), slider);
+    await until(() => !('padSpeed' in window.__rig.store.currentSong().drone));
+    // an outside write shows; the 1x button removes it
+    await ev((i) => window.__rig.store.set(`songs.${i}.drone.padSpeed`, 1.5), id);
+    await until((sel) => /1.5×/.test(document.querySelector(sel).getAttribute('aria-valuetext')), slider);
+    assert.equal(await ev(() => document.querySelector('[data-testid="v6e-drone-speedreset"]').disabled), false);
+    await page.click(tid('v6e-drone-speedreset'));
+    await until(() => !('padSpeed' in window.__rig.store.currentSong().drone));
+    assert.match(await text(), /As recorded 1×/);
+    // a speed kept with Synth chosen: the row goes (the native core ignores it without a pad)
+    await ev((i) => window.__rig.store.set(`songs.${i}.drone.padSpeed`, 0.75), id);
+    await page.click(`${src} button[data-value="synth"]`);
+    await until(() => !window.__rig.store.currentSong().drone.instrument);
+    assert.deepEqual(await rowShown(), { row: false, hint: false }, 'Synth again');
+    await ev((i) => window.__rig.store.set(`songs.${i}.drone.padSpeed`, null), id);
   });
 }
