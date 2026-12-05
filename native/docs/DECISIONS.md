@@ -1125,3 +1125,24 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - No SCHEMA bump and no bridge hello bump: the field is additive, and the native core keeps an absent one.
 - The skeptic review (native/docs/reviews/dronepad-skeptic.md, MERGE AFTER FIXES) is fixed: S1–S9, with the lane's
   history rewritten so that no commit names an individual converted pad (S3: the repo is public).
+
+## D63: Pad drone Speed (issue #1 comment 7446484776; Ryan, 2026-12-05)
+- Ryan's notes on the pad drone auditions (6 converted pads, final DRONEPAD code): five takes sound clean, take 4 is
+  fine in normal playback. The only noise he heard came from the audition page's own "Loop around seam" button (the
+  player jumps back 8 s instantly, and that jump clicks); it is not in the render. The seams on real pads are now
+  checked by ear.
+- His ask: "the pad itself has a certain speed. Allow fast/slower playing of instruments."
+- **New setting:** `song.drone.padSpeed`, a number from 0.5 to 2.0. The key stays absent by default, which means 1×.
+  It is additive, with no schema bump. The frozen JS engine ignores it.
+- **What it does:** it plays the pad's own motion faster or slower while keeping the pitch. Movement such as a pulse,
+  swell or shimmer runs at that speed.
+- **How it works:** the time-stretch happens when the loop is baked, on the drone worker, never on the audio thread.
+  The stretch is our own WSOLA code, with no third-party code. The seamless-loop search then runs on the stretched
+  audio. A speed change re-bakes and crossfades over the Key fade, like a key change.
+- **Where you set it:** Edit › Drone gets a **Speed** row (0.5×–2×, plus a reset to 1×), shown only while the sound
+  is a pad instrument. The synth drone and My Pads are unchanged.
+- **Not in this lane:** "Follow the song tempo" (a pad has no reference tempo, so this needs a choice of what 1×
+  means; it can come later if Ryan wants it), and speed for ordinary keyboard instruments.
+- Process: midway review, separate skeptic review, the full core gates (fixtures `cmp`-identical; ctest with Apple
+  clang, llvm@20 `-Werror` and ASan+UBSan), a new MAC_CHECK item and CONTRACT_CHANGES. Lane doc:
+  native/docs/lanes/DRONESPEED-LANE.md.

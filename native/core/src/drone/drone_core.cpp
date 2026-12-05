@@ -369,6 +369,9 @@ void DroneCore::configure(const yyjson_val *dv, double when) {
     else
       c.instrument = std::optional<PadRef>();
   }
+  // DRONESPEED (D63): padSpeed, a number (clamped); null or anything else is 1 (the default); absent keeps it
+  if (yyjson_val *sp = yyjson_obj_get(d, "padSpeed"))
+    c.padSpeed = yyjson_is_num(sp) ? yyjson_get_num(sp) : std::numeric_limits<double>::quiet_NaN();
   configure(c, when);
 }
 
@@ -383,6 +386,12 @@ void DroneCore::configure(const Config &d, double when) {
     padChanged = !(*d.instrument == cfg_.inst);
     cfg_.inst = *d.instrument;
   }
+  bool speedChanged = false;  // DRONESPEED
+  if (d.padSpeed) {
+    const double sp = padSpeedOf(*d.padSpeed);
+    speedChanged = sp != cfg_.padSpeed;
+    cfg_.padSpeed = sp;
+  }
   // for (const k of Object.keys(this.p)): gain, brightness, movement, width, fade
   inConfigure_ = true;
   padRestart_ = false;
@@ -396,8 +405,12 @@ void DroneCore::configure(const Config &d, double when) {
   const unsigned starts0 = starts_;
   if (d.mode) setMode(*d.mode, tt);
   // DRONEPAD: another sound for a drone that keeps its mode (setMode did not start it): over to it with drone.fade,
-  // the old sound gliding out as the new one comes in (a pad loop waits for its bake first)
-  if ((padChanged || padRestart_) && starts_ == starts0 && cfg_.mode == "synth" && sounding_ && !parked_ && key_)
+  // the old sound gliding out as the new one comes in (a pad loop waits for its bake first). DRONESPEED: a new speed
+  // re-bakes the pad and glides to it the same way (a key change's path); it changes nothing for the synth drone,
+  // My Pads, or a pad that fell back to the synth drone
+  const bool speedRestart = speedChanged && effectiveMode_ == "pad";
+  if ((padChanged || padRestart_ || speedRestart) && starts_ == starts0 && cfg_.mode == "synth" && sounding_ &&
+      !parked_ && key_)
     start(*key_, p_.fade, tt, false);
   padRestart_ = false;
 }
@@ -1007,9 +1020,10 @@ void DroneCore::padTo(const PadInst &inst, const Key &key, double fade, double t
   req->sampleRate = h_.sampleRate();
   req->synthId = inst.synthId;  // ruling 1: a built-in synth pad is rendered on the worker
   req->seed = h_.seed();
+  req->speed = cfg_.padSpeed;  // DRONESPEED (D63): in the bake and in its cache key
   req->gen = padGen_;  // review M9: the latest request; an older one still on the worker stops early
   req->genAt = padGen_->fetch_add(1, std::memory_order_relaxed) + 1;
-  const PadFile f{inst.name + " " + keyName(key.pc, key.minor), padBakeKey(inst, notes, req->sampleRate)};
+  const PadFile f{inst.name + " " + keyName(key.pc, key.minor), padBakeKey(inst, notes, req->sampleRate, req->speed)};
   if (req->notes.empty()) {  // a sampler with no samples at all
     warnOnce("padempty|" + inst.id,
              "The drone's pad instrument " + inst.name + " has no samples; using the synth drone.");
@@ -1433,6 +1447,7 @@ std::string DroneCore::stateJson() const {
   j.kvBool("continueAcrossSongs", cfg_.continueAcrossSongs);
   j.kvBool("minorUsesRelativeMajorFile", cfg_.minorUsesRelativeMajorFile);
   if (cfg_.inst) j.key("instrument").begin().kv("type", cfg_.inst->type).kv("id", cfg_.inst->id).end();  // DRONEPAD
+  if (cfg_.padSpeed != 1) j.kv("padSpeed", cfg_.padSpeed);  // DRONESPEED: absent at 1, as in the store
   if (key_) {
     j.key("key").begin().kv("pc", key_->pc).kvBool("minor", key_->minor).end();
   } else {

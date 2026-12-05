@@ -88,10 +88,23 @@ PadBody padBody(const float *const *ch, int nch, std::size_t frames, double sr) 
   return b;
 }
 
-std::string padBakeKey(const PadInst &inst, const std::vector<int> &notes, double sampleRate) {
+std::string padBakeKey(const PadInst &inst, const std::vector<int> &notes, double sampleRate, double speed) {
   std::string k = "pad|" + inst.type + "|" + inst.id + "|";
   for (std::size_t i = 0; i < notes.size(); ++i) k += (i ? "," : "") + std::to_string(notes[i]);
-  return k + "|" + std::to_string(std::llround(sampleRate));
+  k += "|" + std::to_string(std::llround(sampleRate));
+  // DRONESPEED: the speed is in the key (a speed change is another bake, as a key change is); 1 keeps D62's key
+  const double sp = padSpeedOf(speed);
+  if (sp != 1) k += "|x" + std::to_string(std::llround(sp * 1000));
+  return k;
+}
+
+double padSynthSec(double speed, double loopSec, double seamSec, double sr) {
+  const double sp = padSpeedOf(speed);
+  if (sp == 1) return kPadSynthSec;  // D62's render, exactly
+  // the lead before the body (the attack: kPadSynthSec - loop - seam at 1) stays; the body the stretch reads is
+  // (loop + seam) x speed, plus the stretch's own margin (its search window, its last segment and a hop)
+  const double margin = static_cast<double>(padStretchInputFrames(1, sp, sr)) / sr + kPadStretchHopSec;
+  return kPadSynthSec + (loopSec + seamSec) * (sp - 1) + margin;
 }
 
 namespace {
@@ -187,6 +200,11 @@ PadParts padParts(const PadBakeRequest &req, const samples::HostDecodeFn &host) 
     out.error = "no notes";
     return out;
   }
+  // DRONESPEED (D63): a speed other than 1 renders (loop + seam) x speed of each note's body at its pitch, then
+  // stretches it to the loop and its seam; 1 is D62's path exactly
+  const double speed = padSpeedOf(req.speed);
+  const bool stretch = speed != 1;
+  const double synthSec = padSynthSec(speed, req.loopSec, req.seamSec, sr);
   // each file once, at the engine rate (decodeAudioData's resample, as the sampler hears it), with its body
   std::map<std::string, Src> srcs;
   std::map<std::string, std::string> failed;  // path -> why
@@ -197,7 +215,7 @@ PadParts padParts(const PadBakeRequest &req, const samples::HostDecodeFn &host) 
     if (failed.count(key)) return nullptr;
     std::vector<float> ch[2];
     std::string why;
-    if (!padRenderSynthNote(req.synthId, note, sr, req.seed, kPadSynthSec, ch, &why)) {
+    if (!padRenderSynthNote(req.synthId, note, sr, req.seed, synthSec, ch, &why)) {
       failed[key] = why;
       return nullptr;
     }
@@ -305,18 +323,25 @@ PadParts padParts(const PadBakeRequest &req, const samples::HostDecodeFn &host) 
     const double r = js::pow(2, (n.note - sampleMidi) / 12.0);
     const double span = s.body.end > s.body.start + 1 ? static_cast<double>(s.body.end - s.body.start - 1) : 0;
     const double avail = std::floor(span / r);
-    if (!(avail >= 1.5 * kPadMinLoopSec * sr)) {
+    // DRONESPEED: the body as it plays at this speed (what the stretch can make of it)
+    const double availOut =
+        stretch ? static_cast<double>(padStretchOutputFrames(static_cast<std::size_t>(avail), speed, sr)) : avail;
+    if (!(availOut >= 1.5 * kPadMinLoopSec * sr)) {
       out.parts.clear();
       out.error = s.silent ? "the samples are silent" : "the samples are too short to sustain";  // review M11
       return out;
     }
     PadPart part;
     part.note = n.note;
-    part.bodyStartSec = static_cast<double>(s.body.start) / r / sr;
-    part.bodySec = avail / sr;
+    part.bodyStartSec = static_cast<double>(s.body.start) / r / sr / speed;
+    part.bodySec = availOut / sr;
     // review M3: only the longest loop and its seam are ever read (padLoopFrames: loopLen + xf <= this), so the note
-    // is rendered that far and no further; a long body gives the same loop as before
-    const auto len = std::min(static_cast<std::size_t>(avail), padPartFrames(sr, req.loopSec, req.seamSec));
+    // is rendered that far and no further; a long body gives the same loop as before. DRONESPEED: that many frames
+    // after the stretch, so (loop + seam) x speed of the body before it (more source above 1, less below)
+    const std::size_t outLen =
+        std::min(static_cast<std::size_t>(availOut), padPartFrames(sr, req.loopSec, req.seamSec));
+    const std::size_t len =
+        stretch ? std::min(static_cast<std::size_t>(avail), padStretchInputFrames(outLen, speed, sr)) : outLen;
     const double st = static_cast<double>(s.body.start);
     for (int c = 0; c < 2; ++c) {
       const std::vector<float> &in = s.ch[std::min(c, s.nch - 1)];
@@ -329,6 +354,18 @@ PadParts padParts(const PadBakeRequest &req, const samples::HostDecodeFn &host) 
         const double a = in[j], b = in[j + 1];
         part.ch[c][k] = static_cast<float>(a + (b - a) * f);
       }
+    }
+    if (stretch) {  // DRONESPEED: the motion at `speed`, the pitch kept (WSOLA, drone_stretch.cpp)
+      std::vector<float> sv[2];
+      PadStretchStats stats;
+      if (!padStretch(part.ch, speed, sr, outLen, sv, [&req] { return padStale(req); }, &stats)) {
+        out.parts.clear();
+        out.error = "superseded";
+        return out;
+      }
+      out.peakStretchSamples = std::max(out.peakStretchSamples, 2 * (len + sv[0].size()));
+      for (int c = 0; c < 2; ++c) part.ch[c] = std::move(sv[c]);
+      out.stretch.push_back(stats);
     }
     out.parts.push_back(std::move(part));
     if (!laterUse(i, key)) {  // skeptic S8: its last use (a synth note's render is its note's only)
@@ -526,10 +563,13 @@ PadBakeResult bakePadLoop(const PadBakeRequest &req, const samples::HostDecodeFn
   const auto t0 = std::chrono::steady_clock::now();
   PadBakeResult res;
   PadParts pp = padParts(req, host);
+  res.speed = padSpeedOf(req.speed);
   if (!pp.error.empty()) {
     res.error = pp.error;
     return res;
   }
+  res.stretch = std::move(pp.stretch);
+  res.peakStretchSamples = pp.peakStretchSamples;
   const double sr = req.sampleRate;
   double power = 0, peakSum = 0;
   std::vector<std::vector<float>> loops[2];

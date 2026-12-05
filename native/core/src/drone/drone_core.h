@@ -155,6 +155,9 @@ class DroneCore {
     std::optional<double> gain, brightness, movement, width, fade;
     // DRONEPAD: present = set (a ref) or clear (nullopt: the JSON's null or anything that is not a ref)
     std::optional<std::optional<PadRef>> instrument;
+    // DRONESPEED (D63): song.drone.padSpeed; present = set (padSpeedOf: a number clamped to 0.5 .. 2, anything else
+    // = 1); absent = kept
+    std::optional<double> padSpeed;
   };
   void configure(const Config &d, double when);
   void songChanged(double when);
@@ -185,6 +188,8 @@ class DroneCore {
   bool chordFollow() const { return cfg_.chordFollow; }
   /** DRONEPAD: song.drone.instrument as configured (whether it plays: effectiveMode() == "pad"). */
   const std::optional<PadRef> &instrument() const { return cfg_.inst; }
+  /** DRONESPEED (D63): song.drone.padSpeed as configured (padSpeedOf; 1 = absent). */
+  double padSpeed() const { return cfg_.padSpeed; }
   /** DRONEPAD: the last pad bake's figures (its buffer dropped); tests and the lane's measurements. */
   const std::optional<PadBakeResult> &lastPadBake() const { return lastPadBake_; }
   std::size_t layerCount() const { return layers_.size(); }
@@ -378,6 +383,7 @@ class DroneCore {
     std::string mode = "off";
     bool chordFollow = false, continueAcrossSongs = true, minorUsesRelativeMajorFile = true;
     std::optional<PadRef> inst;  // DRONEPAD
+    double padSpeed = 1;         // DRONESPEED
   } cfg_;
   double trimDb_ = 0;
   std::optional<Key> key_;

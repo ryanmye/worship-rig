@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include "drone/drone_stretch.h"
 #include "drone/drone_unit.h"
 #include "samples/decode.h"
 
@@ -91,6 +92,11 @@ struct PadBakeRequest {
    *  its next file or note (a fast C -> G -> D bakes D alone, not C and G first). Null: never stale. */
   std::shared_ptr<const std::atomic<std::uint64_t>> gen;
   std::uint64_t genAt = 0;
+  /** DRONESPEED (D63): song.drone.padSpeed (padSpeedOf: 0.5 .. 2). Each note is rendered at its pitch over
+   *  (loopSec + seamSec) x speed of its body (a synth's render is that much longer or shorter, kPadSynthSec at 1),
+   *  then stretched by padStretch to the loop and its seam; the loop search runs on the stretched audio. 1: no
+   *  stretch at all (the bake is bit-identical to one without the field). */
+  double speed = 1;
 };
 /** Whether `req` was superseded (review M9; any thread). */
 inline bool padStale(const PadBakeRequest &req) {
@@ -115,6 +121,9 @@ struct PadBakeResult {
   double renderMs = 0;
   bool seamOk = true;  // every note's
   std::string error;
+  double speed = 1;                      // DRONESPEED: the speed it was baked at (padSpeedOf)
+  std::vector<PadStretchStats> stretch;  // DRONESPEED: per note (empty at speed 1)
+  std::size_t peakStretchSamples = 0;    // DRONESPEED: PadParts::peakStretchSamples
 };
 
 /** Ruling 1: one note of synth patch `synthId` held for `sec` from frame 0 (velocity kPadSynthVel, gain kPadVelocity),
@@ -148,6 +157,10 @@ struct PadParts {
   std::string error;             // non-empty: no parts
   std::size_t maxSrcFrames = 0;  // review M3: the longest file as held (engine rate, at most kPadMaxFileSec of it)
   std::size_t peakSrcSamples = 0;  // skeptic S8: the most source samples (all channels) held at once
+  /** DRONESPEED: the most samples (all channels) a note held at once while it was stretched (its render at pitch
+   *  plus the stretched copy); 0 at speed 1. Its stretches' figures, per note. */
+  std::size_t peakStretchSamples = 0;
+  std::vector<PadStretchStats> stretch;
 };
 PadParts padParts(const PadBakeRequest &req, const samples::HostDecodeFn &host);
 
@@ -189,7 +202,11 @@ PadLoopChoice padChooseLoop(const PadPart &part, double sampleRate, double loopS
 PadBakeResult bakePadLoop(const PadBakeRequest &req, const samples::HostDecodeFn &host);
 
 /** The cache key of a bake: instrument, voicing and the engine rate ("pad|<type>|<id>|<notes>|<rate>"; review M7: a
- *  bake at an older rate is never found again). */
-std::string padBakeKey(const PadInst &inst, const std::vector<int> &notes, double sampleRate);
+ *  bake at an older rate is never found again); DRONESPEED: a speed other than 1 adds "|x<speed x 1000>" (speed 1
+ *  keeps the key it always had). */
+std::string padBakeKey(const PadInst &inst, const std::vector<int> &notes, double sampleRate, double speed = 1);
+/** DRONESPEED: the seconds a synth pad's note is rendered at `speed`: kPadSynthSec at 1, plus or minus the source
+ *  the loop and its seam take ((loopSec + seamSec) (speed - 1)) and the stretch's margin. */
+double padSynthSec(double speed, double loopSec, double seamSec, double sampleRate);
 
 }  // namespace rig::drone

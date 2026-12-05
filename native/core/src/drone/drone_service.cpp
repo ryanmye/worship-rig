@@ -174,8 +174,10 @@ Unit *DroneServiceImpl::buildUnit(const UnitEnv &env, const UnitSpec &) {
   int prevPc = 0;
   std::string prevMode;
   std::optional<PadRef> prevInst;  // DRONEPAD
+  double prevSpeed = 1;            // DRONESPEED
   if (core_) {
     prevInst = core_->instrument();
+    prevSpeed = core_->padSpeed();
     prevCfg = core_->stateJson();
     hadKey = core_->hasKey();
     prevPc = core_->keyPc();
@@ -187,7 +189,7 @@ Unit *DroneServiceImpl::buildUnit(const UnitEnv &env, const UnitSpec &) {
   unit_ = u;
   if (!prevCfg.empty()) {
     std::weak_ptr<bool> alive = alive_;
-    at(now(), [this, alive, prevCfg, hadKey, prevPc, prevMinor, prevMode, prevInst](double t) {
+    at(now(), [this, alive, prevCfg, hadKey, prevPc, prevMinor, prevMode, prevInst, prevSpeed](double t) {
       if (alive.expired() || !core_) return;
       yyjson_doc *d = yyjson_read(prevCfg.data(), prevCfg.size(), 0);
       if (!d) return;
@@ -204,6 +206,7 @@ Unit *DroneServiceImpl::buildUnit(const UnitEnv &env, const UnitSpec &) {
       c.continueAcrossSongs = yyjson_is_true(yyjson_obj_get(root, "continueAcrossSongs"));
       c.minorUsesRelativeMajorFile = yyjson_is_true(yyjson_obj_get(root, "minorUsesRelativeMajorFile"));
       if (prevInst) c.instrument = prevInst;  // DRONEPAD
+      c.padSpeed = prevSpeed;                 // DRONESPEED
       yyjson_doc_free(d);
       core_->configure(c, t);
       if (hadKey) core_->setKey(prevPc, prevMinor, NAN, t);
