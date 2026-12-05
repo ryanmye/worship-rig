@@ -13,8 +13,8 @@ const built = (id, name, group) => ({ ref: { type: 'synth', id }, name, group })
 test('library: "<Library> / <Category>" (or ›) in the group, else My Samples (Ryan: no name suffix makes one)', () => {
   const list = [
     built('warm-pad', 'Warm Pad', 'Synth Pads'),
-    user('a', 'Church Grand (Sunday Keys)'), // no group: My Samples, tagged by its suffix
-    user('b', 'Juno Saw Pad (Sunday Keys)', 'Pads'), // a plain group is its category
+    user('a', 'Demo Grand (Sunday Keys)'), // no group: My Samples, tagged by its suffix
+    user('b', 'Demo Pad (Sunday Keys)', 'Pads'), // a plain group is its category
     user('c', 'Air Pad', 'Sunday Keys / Pads'),
     user('d', 'Deep Bass', 'Other Lib › Bass'),
     user('e', 'Pad (Warm)'), // not a known source: part of the name
@@ -23,9 +23,9 @@ test('library: "<Library> / <Category>" (or ›) in the group, else My Samples (
   const p = libraryPlaces(list);
   assert.equal(p.has('synth:warm-pad'), false, 'built-ins keep their engine groups');
   assert.deepEqual(p.get('sampler:user:a'),
-    { library: USER_LIBRARY, category: null, short: 'Church Grand', source: 'Sunday Keys' });
+    { library: USER_LIBRARY, category: null, short: 'Demo Grand', source: 'Sunday Keys' });
   assert.deepEqual(p.get('sampler:user:b'),
-    { library: USER_LIBRARY, category: 'Pads', short: 'Juno Saw Pad', source: 'Sunday Keys' });
+    { library: USER_LIBRARY, category: 'Pads', short: 'Demo Pad', source: 'Sunday Keys' });
   assert.deepEqual(p.get('sampler:user:c'),
     { library: 'Sunday Keys', category: 'Pads', short: 'Air Pad', source: 'Sunday Keys' });
   assert.deepEqual(p.get('sampler:user:d'),

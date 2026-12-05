@@ -98,8 +98,8 @@ No S findings.
 
 - **N1: the lane's premise no longer matches the trial packs on disk.**
   `~/Music/Worship Rig/Samples` (mtime 2026-12-02 20:15 local, after the lane's measurements) now holds two
-  **category** packs. `sunday-keys-piano/manifest.json` lists `sk-church-grand` with `dir: "sk-church-grand/v0-74"`,
-  2 velocity layers [0-74][75-127] and `maxSec: 15`. `sunday-keys-pad/` holds `sk-juno-saw-pad` with `maxSec: 30`.
+  **category** packs. `sunday-keys-piano/manifest.json` lists `sk-demo-grand` with `dir: "sk-demo-grand/v0-74"`,
+  2 velocity layers [0-74][75-127] and `maxSec: 15`. `sunday-keys-pad/` holds `sk-demo-pad` with `maxSec: 30`.
   The nested `<pack>/sk-*/manifest.json` files are never read: the scan is one level deep.
   - LANE.md:3-4 and :17-25 describe one pack per instrument (`sk-*/manifest.json`), 3 layers and maxSec 20.
   - With the category layout, ~900 instruments are a handful of packs, so the 500 cap would never have been hit. The
@@ -110,7 +110,7 @@ No S findings.
     that are no longer there.
 - **N2: in the category layout, `--validate` fails on size** (outside this lane's diff, but next to its goal).
   tools/exs/validate-pack.mjs:111 defaults `maxMb = 120` for the **whole pack**, and :162 enforces it. On disk,
-  sk-church-grand is 11 MB and sk-juno-saw-pad is 12 MB. A category pack with more than ~10 instruments therefore fails
+  sk-demo-grand is 11 MB and sk-demo-pad is 12 MB. A category pack with more than ~10 instruments therefore fails
   `pack is N MB > 120 MB` unless it is run with `--max-mb 0`. A per-instrument size check would fit both layouts.
 - **N3: `packs-cap.test.mjs` doesn't check "once" for the patch scan.** In test/unit/server/packs-cap.test.mjs:60,
   `scanUserPatches([root])` uses a single root and `includes(line)`. With `listPackDirs` adding the line for each root,

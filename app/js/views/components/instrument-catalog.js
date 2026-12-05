@@ -75,7 +75,7 @@ export function libraryPlaces(list, packOf = null) {
     const sfx = m ? m[1].trim() : '';
     const source = (SOURCES.includes(sfx) && sfx) || (library !== USER_LIBRARY ? library : null)
       || (packOf && packOf.get(id)) || null;
-    // the tag shows the origin: "Church Grand (Sunday Keys)" reads "Church Grand" + "Sunday Keys"
+    // the tag shows the origin: "Demo Grand (Sunday Keys)" reads "Demo Grand" + "Sunday Keys"
     const short = m && sfx === source ? name.slice(0, m.index).trim() || name : name;
     out.set(refKey(it.ref), { library, category, short, source });
   }

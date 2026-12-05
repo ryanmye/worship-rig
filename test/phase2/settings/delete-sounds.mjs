@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
  *  whose two sounds share a folder, a GarageBand import, and one the app can't delete (its pack folder is a link). */
 export const FAKE_DELETABLE = {
   instruments: [
-    { id: 'user:sk-church-grand', name: 'Church Grand (Sunday Keys)', pack: 'sunday-keys-piano', alone: true,
+    { id: 'user:sk-demo-grand', name: 'Demo Grand (Sunday Keys)', pack: 'sunday-keys-piano', alone: true,
       blocked: null },
     { id: 'user:sk-felt', name: 'Felt Piano (Sunday Keys)', pack: 'sunday-keys-piano', alone: true, blocked: null },
     { id: 'user:sk-gone', name: 'Old Upright (Sunday Keys)', pack: 'sunday-keys-piano', alone: true, missing: true,
@@ -48,8 +48,8 @@ export async function runDeleteSoundsTests({ page, T, ev, until, openSettings, c
       await ev(() => {
         const s = window.__rig.store;
         const [, b, c] = s.get().songOrder;
-        s.set(`songs.${b}.patch.slots.2`, { instrument: { type: 'sampler', id: 'user:sk-church-grand' }, gain: 0.8 });
-        s.set(`songs.${c}.patch.slots.3`, { instrument: { type: 'sampler', id: 'user:sk-church-grand' }, gain: 0.8 });
+        s.set(`songs.${b}.patch.slots.2`, { instrument: { type: 'sampler', id: 'user:sk-demo-grand' }, gain: 0.8 });
+        s.set(`songs.${c}.patch.slots.3`, { instrument: { type: 'sampler', id: 'user:sk-demo-grand' }, gain: 0.8 });
         s.set(`songs.${c}.patch.slots.2`, { instrument: { type: 'sampler', id: 'user:twin-a' }, gain: 0.8 });
       });
       await openSettings();
@@ -64,7 +64,7 @@ export async function runDeleteSoundsTests({ page, T, ev, until, openSettings, c
       await until(() => !!document.querySelector('[data-testid="del-list"]'));
       assert.equal((await calls('deletableSamples')).length, 1);
       assert.deepEqual(await rows(), [
-        { id: 'user:sk-church-grand', name: 'Church Grand (Sunday Keys)', flag: '', checked: false, disabled: false },
+        { id: 'user:sk-demo-grand', name: 'Demo Grand (Sunday Keys)', flag: '', checked: false, disabled: false },
         { id: 'user:sk-felt', name: 'Felt Piano (Sunday Keys)', flag: '', checked: false, disabled: false },
         { id: 'user:sk-gone', name: 'Old Upright (Sunday Keys)',
           flag: 'Its files are already gone: only its entry leaves the pack’s list.', checked: false, disabled: false },
@@ -93,11 +93,11 @@ export async function runDeleteSoundsTests({ page, T, ev, until, openSettings, c
     assert.deepEqual(r.filter((x) => x.checked).map((x) => x.id), []);
     await page.fill('[data-testid="del-filter"]', 'grand');
     await until(() => document.querySelectorAll('.st-del-row').length === 2);
-    await pick('user:sk-church-grand');
+    await pick('user:sk-demo-grand');
     await page.fill('[data-testid="del-filter"]', '');
     await until(() => document.querySelectorAll('.st-del-row').length === 7);
     r = await rows();
-    assert.deepEqual(r.filter((x) => x.checked).map((x) => x.id), ['user:sk-church-grand'], 'its pack mate stays');
+    assert.deepEqual(r.filter((x) => x.checked).map((x) => x.id), ['user:sk-demo-grand'], 'its pack mate stays');
     assert.equal(await text('[data-testid="del-summary"]'), '1 sound ticked.');
     assert.equal(await page.isDisabled('[data-testid="del-next"]'), false);
   });
@@ -111,7 +111,7 @@ export async function runDeleteSoundsTests({ page, T, ev, until, openSettings, c
     assert.equal(await text('[data-testid="del-ask"]'), 'Move 4 sounds to the Trash?');
     const names = await ev(() => window.__rig.store.get().songOrder.slice(1, 3)
       .map((id) => window.__rig.store.get().songs[id].name));
-    assert.equal(await text('[data-testid="del-used-user:sk-church-grand"]'),
+    assert.equal(await text('[data-testid="del-used-user:sk-demo-grand"]'),
       `Used in “${names[0]}” and “${names[1]}”.`);
     assert.equal(await text('[data-testid="del-used-user:twin-a"]'), `Used in “${names[1]}”.`);
     assert.equal(await text('[data-testid="del-used-user:twin-b"]'), 'Not used in any song.');
@@ -145,7 +145,7 @@ export async function runDeleteSoundsTests({ page, T, ev, until, openSettings, c
       await page.click('[data-testid="del-open"]');
       await until(() => !!document.querySelector('[data-testid="del-list"]'));
       assert.equal((await rows()).filter((x) => x.checked).length, 0, 'a new opening starts with nothing ticked');
-      await pick('user:sk-church-grand');
+      await pick('user:sk-demo-grand');
       await pick('user:twin-b');
       await page.click('[data-testid="del-next"]');
       await page.click('[data-testid="del-confirm"]');
@@ -153,7 +153,7 @@ export async function runDeleteSoundsTests({ page, T, ev, until, openSettings, c
         || !!document.querySelector('[data-testid="del-result"]'));
       await until(() => !!document.querySelector('[data-testid="del-result"]'));
       assert.deepEqual(await calls('trashUserSamples'),
-        [['user:sk-church-grand', 'user:twin-a', 'user:twin-b']], 'the ids, never a path');
+        [['user:sk-demo-grand', 'user:twin-a', 'user:twin-b']], 'the ids, never a path');
       await until((n) => window.__fake.calls.filter((c) => c[0] === 'rescanUserSamples').length > n, rescans);
       assert.equal(await text('[data-testid="del-result"]'), 'Moved 3 sounds to the Trash.');
       assert.deepEqual((await rows()).map((x) => x.id), ['user:sk-felt', 'user:sk-gone', 'user:yamaha-grand-piano',

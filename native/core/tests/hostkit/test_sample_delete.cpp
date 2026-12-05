@@ -270,41 +270,41 @@ std::vector<std::string> strs(const JVal &arr, const char *key) {
 TEST_SUITE("hostkit-sample-delete") {
   TEST_CASE("the list: each sound, its pack, whether it can go alone") {
     Lib L;
-    skPack(L.t, "Samples", "sunday-keys-piano", {"sk-church-grand", "sk-felt"});
-    skPack(L.t, "Samples", "sunday-keys-pad", {"sk-warm-pad"});
+    skPack(L.t, "Samples", "sunday-keys-piano", {"sk-demo-grand", "sk-felt"});
+    skPack(L.t, "Samples", "sunday-keys-pad", {"sk-demo-pad"});
     gbPack(L.t, "Samples", "yamaha-grand-piano");
     const JVal l = L.list();
     REQUIRE(l.get("instruments")->arr.size() == 4);
-    const JVal *grand = inst(l, "user:sk-church-grand");
+    const JVal *grand = inst(l, "user:sk-demo-grand");
     REQUIRE(grand);
     CHECK(grand->get("pack")->str == "sunday-keys-piano");
-    CHECK(grand->get("name")->str == "sk-church-grand (Sunday Keys)");
+    CHECK(grand->get("name")->str == "sk-demo-grand (Sunday Keys)");
     CHECK(grand->get("alone")->b);
     CHECK(grand->get("blocked")->type == JVal::Null);
     CHECK(inst(l, "user:yamaha-grand-piano")->get("alone")->b);
-    CHECK(inst(l, "user:sk-warm-pad")->get("alone")->b);
+    CHECK(inst(l, "user:sk-demo-pad")->get("alone")->b);
     for (const JVal &p : l.get("packs")->arr) CHECK_MESSAGE(p.get("whole")->b, p.get("slug")->str);
     CHECK(L.trash.calls.empty());
   }
 
   TEST_CASE("one sound inside a category pack: its folder to the Trash, the pack list rewritten without it") {
     Lib L;
-    skPack(L.t, "Samples", "sunday-keys-piano", {"sk-church-grand", "sk-felt"});
+    skPack(L.t, "Samples", "sunday-keys-piano", {"sk-demo-grand", "sk-felt"});
     const std::string pack = L.root + "/sunday-keys-piano";
     const std::string before = slurp(pack + "/manifest.json");
-    const JVal r = L.del(R"(["user:sk-church-grand"])");
+    const JVal r = L.del(R"(["user:sk-demo-grand"])");
     CHECK(r.get("ok")->b);
     REQUIRE(r.get("trashed")->arr.size() == 1);
     CHECK(nth(r.get("trashed"), 0).get("what")->str == "folder");
-    CHECK(nth(r.get("trashed"), 0).get("path")->str == pack + "/sk-church-grand");
+    CHECK(nth(r.get("trashed"), 0).get("path")->str == pack + "/sk-demo-grand");
     // the folder (its manifest, .done.json, audio) and then the old pack manifest, in that order
     REQUIRE(L.trash.calls.size() == 2);
-    CHECK(L.trash.calls[0] == pack + "/sk-church-grand");
+    CHECK(L.trash.calls[0] == pack + "/sk-demo-grand");
     CHECK(L.trash.calls[1] == pack + "/manifest.json");
-    CHECK(isThere(L.trash.dir + "/0 sk-church-grand/.done.json"));
-    CHECK(isThere(L.trash.dir + "/0 sk-church-grand/v0-127/C4.m4a"));
+    CHECK(isThere(L.trash.dir + "/0 sk-demo-grand/.done.json"));
+    CHECK(isThere(L.trash.dir + "/0 sk-demo-grand/v0-127/C4.m4a"));
     CHECK(slurp(L.trash.dir + "/1 manifest.json") == before);  // Put Back + Replace restores the old list
-    CHECK_FALSE(isThere(pack + "/sk-church-grand"));
+    CHECK_FALSE(isThere(pack + "/sk-demo-grand"));
     CHECK(isThere(pack + "/sk-felt/v0-127/C4.m4a"));
     // the new list: the same form and keys, the other sound unchanged, pretty-printed; no temp file left
     const JVal m = parse(slurp(pack + "/manifest.json"));
@@ -326,9 +326,9 @@ TEST_SUITE("hostkit-sample-delete") {
 
   TEST_CASE("the last sound of a pack, or all of them at once, takes the pack folder") {
     Lib L;
-    skPack(L.t, "Samples", "sunday-keys-piano", {"sk-church-grand", "sk-felt"});
+    skPack(L.t, "Samples", "sunday-keys-piano", {"sk-demo-grand", "sk-felt"});
     skPack(L.t, "Samples", "sunday-keys-organ", {"sk-b3", "sk-pipe"});
-    CHECK(L.del(R"(["sk-church-grand"])").get("ok")->b);
+    CHECK(L.del(R"(["sk-demo-grand"])").get("ok")->b);
     const JVal r = L.del(R"(["sk-felt"])");
     CHECK(r.get("ok")->b);
     CHECK(nth(r.get("trashed"), 0).get("what")->str == "pack");
@@ -345,8 +345,8 @@ TEST_SUITE("hostkit-sample-delete") {
   TEST_CASE("a GarageBand import and a plain one-instrument pack delete their pack folder") {
     Lib L;
     gbPack(L.t, "Samples", "yamaha-grand-piano");
-    skPack(L.t, "Samples", "sunday-keys-pad", {"sk-warm-pad"});
-    const JVal r = L.del(R"(["user:yamaha-grand-piano","sk-warm-pad"])");
+    skPack(L.t, "Samples", "sunday-keys-pad", {"sk-demo-pad"});
+    const JVal r = L.del(R"(["user:yamaha-grand-piano","sk-demo-pad"])");
     CHECK(r.get("ok")->b);
     CHECK(L.trash.calls == std::vector<std::string>{L.root + "/yamaha-grand-piano", L.root + "/sunday-keys-pad"});
     CHECK(isThere(L.trash.dir + "/0 yamaha-grand-piano/v65-127/C4.mp3"));

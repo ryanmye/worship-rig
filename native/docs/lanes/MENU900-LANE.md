@@ -17,7 +17,7 @@ measured, no memory growth, on the Mac, iPad and phone widths and the phone remo
 
 - Synthetic packs only (a 0.25 s generated sine per note, hardlinked; manifests shaped like the converter's, 1–3
   velocity layers of 17–22 notes): N = 3, 300, 900, 1500, with and without a `"Sunday Keys / <Category>"` group.
-  The real library was only read (2 packs when I looked: `sk-church-grand`, `sk-juno-saw-pad`).
+  The real library was only read (2 packs when I looked: `sk-demo-grand`, `sk-demo-pad`).
 - Scan: `rig-hostkit samples` (the native app's scanner) and `server.js scanUserSamples` (Electron / Chrome).
 - App: `rig-devhost --user-samples <dir>` (the native core, null audio backend) + the real UI in headless Chromium
   141, Playwright; core RSS by `ps`, `get stats` for decodedMB, JS heap by CDP after 2 GCs.
@@ -55,7 +55,7 @@ measured, no memory growth, on the Mac, iPad and phone widths and the phone remo
    On a phone (390 px) its tiles area was a few pixels high and the footer wrapped one word per line (already true
    with no My Samples).
 6. **Manifest `group` on user packs:** a pack's `group` became a top-level picker group ("Pads" from
-   `sk-juno-saw-pad` merged with the built-in Synth Pads in the v6 chooser's "Pads" kind). With 900 the built-in
+   `sk-demo-pad` merged with the built-in Synth Pads in the v6 chooser's "Pads" kind). With 900 the built-in
    groups would drown.
 7. Other caps checked: the merged manifest has no size cap (670 KB at 900, 1.1 MB at 1500; per-pack manifest cap
    4 MiB is fine); snapshotMax 4 MB on the native server (inst ~400 KB at 900 leaves room); localStorage is not used

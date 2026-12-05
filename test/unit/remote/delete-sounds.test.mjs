@@ -65,13 +65,13 @@ test('every tier: op / act / cmd / get / set forms of the delete are refused and
       const from = { device: `d-${tier}`, tier, name: tier, session: 1 };
       for (const name of NAMES) {
         const msgs = [
-          { t: 'op', op: name, args: [['user:sk-church-grand']] },
+          { t: 'op', op: name, args: [['user:sk-demo-grand']] },
           { t: 'op', op: name, args: [] },
-          { t: 'act', fn: name, args: [['user:sk-church-grand']] },
+          { t: 'act', fn: name, args: [['user:sk-demo-grand']] },
           { t: 'act', fn: name, args: [] },
           { t: 'cmd', cmd: name },
           { t: 'get', what: name },
-          { t: 'op', op: 'set', path: `settings.${name}`, value: ['user:sk-church-grand'] },
+          { t: 'op', op: 'set', path: `settings.${name}`, value: ['user:sk-demo-grand'] },
         ];
         for (const m of msgs) {
           const a = await host.receive(from, { ...m, id: `x${n++}` });

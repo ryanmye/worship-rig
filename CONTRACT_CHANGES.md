@@ -16101,3 +16101,12 @@ native/docs/DECISIONS.md (D62), native/docs/reviews/dronepad-skeptic.md (the rev
   126/126, 0 sanitizer lines; drone_pad 25/25; fixtures 118/118 `cmp`-identical; shell unit 548/548; ui-v6-edit
   63/63; edit-v2 drone 8/8; song-diff 12/12; dronepad + preview 29/29.
 - This commit is docs only (no code change since e80328a8).
+
+## SCRUB: no individual Sunday Keys instrument names in the public repo
+
+- Ryan (2026-12-05): remove them. Tests and docs now use made-up ids and names: `sk-demo-grand` / "Demo Grand",
+  `sk-demo-pad` / "Demo Pad". The "(Sunday Keys)" suffix, the `sunday-keys-*` category folders and the `sk-` prefix
+  stay, since the code reads them. No interface or behaviour change; the converter stays in the private conversion
+  repo (plugin #1, PL5). Older commits still hold the names; only Ryan can rewrite history.
+- Checked: instrument-catalog and remote delete-sounds unit tests 8/8; Settings `mac` mode (delete-sounds) 39/39;
+  core ctest 126/126 on Apple clang Release, 0 warnings (test_sample_delete.cpp).

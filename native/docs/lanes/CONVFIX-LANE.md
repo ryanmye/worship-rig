@@ -45,7 +45,7 @@ Interface notes: CONTRACT_CHANGES.md `## CONVFIX`.
   cache does), so the same file under maxSec 30 and under no maxSec plays 30 s for both once the long one is in.
 - **AAC .m4a in the native app**: `decode.cpp` sends .m4a straight to `rig_host.decode_file`
   (`rig_apple_decode_file`, ExtAudioFile). A scratch harness (not committed) decoded the trial packs read-only:
-  `sk-church-grand/v0-59/A0.m4a` 960000 frames, `v90-127/Bb7.m4a` 137301, `sk-juno-saw-pad/v0-127/C4.m4a` 1440000,
+  `sk-demo-grand/v0-59/A0.m4a` 960000 frames, `v90-127/Bb7.m4a` 137301, `sk-demo-pad/v0-127/C4.m4a` 1440000,
   all exactly afinfo's "valid frames" (priming and remainder dropped), 48000 Hz, 2 ch, signal from frame 0–2. The
   whole church grand (66 files, 1008 s) decodes in 0.42 s on 2 threads. The pad's last 0.1 s peaks at 0.0018 (the
   converter rendered a fade into the 30 s loop, so the uncapped end does not click).
