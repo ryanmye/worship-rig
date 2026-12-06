@@ -1247,15 +1247,18 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   - **Run** it and import one library you own, following plugin #1's own notes. When it ends, its instruments are in
     the instrument picker (a Rescan if they aren't) and play.
   - **Remove…** › **Remove**: the plugin leaves the list, and what it imported stays in My Samples and still plays.
-  - **Three crashes stop it.** Install and run any small integration plugin, then end its process three times within
-    10 minutes (Activity Monitor › its web content process › Force Quit; which process is the plugin's was not
-    checked by hand). After the first two it restarts by itself (after about 1 s, then 5 s). After the third its
-    row says **Stopped after crashing**, and it stays stopped until you press Run. Keep a pad chord held the whole
-    time: the sound never drops out or clicks. If you can't tell which process is the plugin's, skip this step and
-    say so.
-  - **Safe start.** With a plugin enabled and running, quit, then hold **⌥** while you open Worship Rig until the
-    window shows. Settings › Plugins says "Safe start: plugins were not started automatically this time …", the
-    plugin is listed but not running, and **Run** starts it.
+  - **Three crashes stop it.** Install and run any small integration plugin (none ships with the app; ask for one
+    if you have none), then end its process three times within 10 minutes (Activity Monitor › its web content
+    process › Force Quit; which process is the plugin's was not checked by hand). After the first two it restarts
+    by itself (after about 1 s, then 5 s). After the third its row says **Stopped after crashing**, and it stays
+    stopped until you press Run. Keep a pad chord held the whole time: the sound never drops out or clicks. If you
+    can't tell which process is the plugin's, skip this step and say so. If Worship Rig's own window goes blank,
+    that was the app's page: relaunch and skip this step.
+  - **Safe start.** Use the integration plugin from the crash step (plugin #1 is an importer, which only ever starts
+    on Run, so it can't show this). With it enabled and running, quit and open Worship Rig normally: it is running
+    again by itself. Quit again, then hold **⌥** while you open Worship Rig until the window shows. Settings ›
+    Plugins says "Safe start: plugins were not started automatically this time …", the plugin is listed but not
+    running, and **Run** starts it.
   - Say which steps passed, any wording that read oddly, and how long the import took.
 - [ ] 41. **Favorite sounds** (lane MENU900; CONTRACT_CHANGES "MENU900", "Favorites"). About 10 minutes. The
   release notes' "(Favorites not yet tried on a real Mac.)" comes off with this item.
