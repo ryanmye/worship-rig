@@ -426,8 +426,9 @@ works only on your local network. **Settings › About › Privacy policy** open
 (<https://ryanmye.github.io/worship-rig/privacy.html>).
 
 That holds as long as the hidden plugin developer switch is off, as it is unless you turn it on in Terminal. With it
-on, a plugin you install and approve can connect to the addresses its permission list names, on your local network
-or on the internet. The install sheet shows that list before you approve it, and a plugin can't reach anything else.
+on, a plugin you install and approve can connect to the addresses its permission list names, or that you type into
+its settings, on your local network or on the internet. The install sheet shows that list before you approve it, and
+Worship Rig refuses its connections to anything else.
 
 ### Bringing your 1.x library over
 
@@ -569,12 +570,12 @@ Required Notice: Copyright Ryan Ye (https://github.com/ryanmye)
 - **New layout:** in Change instrument, a My Samples sound whose files are missing still says **playing now** in the
   Mac and iPad app (only the Chrome version says **could not load**). The notes that did load play, and Cancel works.
 
-**Only partly tried on a real Mac, not yet on an iPad.** The engine was measured on Ryan's MacBook Pro (M2 Pro;
-buffer sizes, the cost per voice), and the Mac app starts, loads and plays a note in its self-test on GitHub's Mac machines. On
+**Only partly tried on a real Mac, not yet on an iPad.** The engine was measured on Ryan's MacBook Pro (M2 Pro; buffer
+sizes, the cost per voice), and the Mac app starts, loads and plays a note in its self-test on GitHub's Mac machines. On
 2026-12-04 Ryan played a Release build on his MacBook Pro for the first time: a MIDI keyboard with its pedal and MIDI
 Learn, the first-launch import of his 1.x library with its 1.1.1 device settings (it came over; not checked item by
-item), song changes while holding notes (cue, Go and "loading"), and library and song export and import all
-worked. The rest is still to be checked by hand:
+item), song changes while holding notes (cue, Go and "loading"), and library and song export and import all worked. The
+rest is still to be checked by hand:
 
 - a footswitch on Next Song, the rest of export and import (during a recording, very long names), and how 2.0 sounds
   next to 1.x on the same songs;

@@ -70,11 +70,13 @@ the GitHub release.
        the imported content. A plugin that keeps crashing stops after three crashes (3 in 10 minutes) and the audio
        carries on. Holding ⌥ at launch starts no plugins.
      - Release commit: the reviews have passed: the PL1–PL4 and PL7 skeptic reviews (PL7's:
-       `native/docs/reviews/pl7-skeptic.md`, round 2 "OK to merge"), the PL2 mid-way review, and the PL3 and PL7
-       mid-way security reviews (`native/docs/reviews/pl3-security-midway.md`, "CONTINUE AFTER FIXES", fixed in
-       a267b19b; `native/docs/reviews/pl7-security-midway.md`, "stop here until S1–S3 are fixed", fixed in a834cc93;
-       neither file records a second look at its fixes, the skeptic reviews came after). The plugins repo is
-       tagged `api-1.0` (making it public is tier 1). LICENSES.md has no new rows.
+       `native/docs/reviews/pl7-skeptic.md`, round 2 "OK to merge"), the PL2 mid-way review (the plugin proposal's
+       wording; no separate file in `native/docs/reviews/`, see `pl2-skeptic.md`), and the PL3 and PL7 mid-way security
+       reviews (`native/docs/reviews/pl3-security-midway.md`, "CONTINUE AFTER FIXES", fixed in a267b19b;
+       `native/docs/reviews/pl7-security-midway.md`, "stop here until S1–S3 are fixed", fixed in a834cc93; neither file
+       records a second look at its fixes; the skeptic reviews after them re-checked them: `pl3-skeptic.md`,
+       `pl7-skeptic.md`). The plugins repo is tagged `api-1.0` (making it public is tier 1). LICENSES.md has no new
+       rows.
      - Privacy: the proposal's "plugins make no network requests in 2.0" is no longer true. PL7 is in 2.0 behind the
        developer switch: with the switch on, an approved plugin may connect to the hosts and ports its manifest
        lists, with `scope` `lan` or `internet` (RigPluginManifest.swift, RigPluginNetPolicy.swift), and the
