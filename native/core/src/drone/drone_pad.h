@@ -158,7 +158,8 @@ struct PadParts {
   std::size_t maxSrcFrames = 0;  // review M3: the longest file as held (engine rate, at most kPadMaxFileSec of it)
   std::size_t peakSrcSamples = 0;  // skeptic S8: the most source samples (all channels) held at once
   /** DRONESPEED: the most samples (all channels) a note held at once while it was stretched (its render at pitch
-   *  plus the stretched copy); 0 at speed 1. Its stretches' figures, per note. */
+   *  plus all the stretch holds: its output and work buffers, PadStretchStats::heldSamples, review M1); 0 at speed 1.
+   *  A synth pad's note render is held besides (peakSrcSamples). Its stretches' figures, per note. */
   std::size_t peakStretchSamples = 0;
   std::vector<PadStretchStats> stretch;
 };

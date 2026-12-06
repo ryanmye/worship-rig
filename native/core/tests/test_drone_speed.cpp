@@ -212,7 +212,9 @@ void holdAt(double speed) {
                                           << "window " << at.low << " dB in the blends, " << ctl.low
                                           << " in the controls");
   CHECK(h.wraps >= 15);
-  CHECK(at.step <= ctl.step + 0.25);  // a seam's click or gap steps by many dB
+  // review M8: this guards slow level steps at the wraps; clicks are the click detector's (above) and seamCheck's,
+  // and a slow +-2 dB bump over 300 ms passes it, as it passes drone_pad's 1x figure (the midway review's claim 3)
+  CHECK(at.step <= ctl.step + 0.25);
   CHECK(std::fabs(h.seamVsBody) < 0.5);
   CHECK(at.low > ctl.low - 1);
   CHECK(std::fabs(late - early) < 0.5);
@@ -348,7 +350,7 @@ TEST_SUITE("drone_speed") {
         double lo = 1e9;  // the lowest 15 ms window (half a hop) against the whole
         for (double t = 0.1; t + 0.015 < 3.9; t += 0.015) lo = std::min(lo, t13::db(rmsSr(ns[0], 48000, t, t + 0.015)));
         MESSAGE("noise at " << sp << "x: " << inDb << " dB in, " << outDb << " dB out; lowest 15 ms window " << lo);
-        CHECK(std::fabs(outDb - inDb) < 0.3);
+        CHECK(std::fabs(outDb - inDb) < 0.1);  // review M8: the lane doc's figure is what this guards (measured ~0.02)
         CHECK(lo > outDb - 1.5);
       }
     }
@@ -365,6 +367,91 @@ TEST_SUITE("drone_speed") {
     const dp::PadBakeResult stale = dp::bakePadLoop(req, nullptr);
     CHECK_FALSE(stale.buffer);
     CHECK(stale.error == "superseded");
+  }
+
+  TEST_CASE("review M1: padStretch holds its output and small work buffers only, and counts exactly what it holds") {
+    const auto ch = lfoNote(45, 48000);
+    const std::vector<float> in[2] = {ch[0], ch[1]};
+    for (double sp : {0.5, 2.0}) {
+      const std::size_t outFrames = dp::padPartFrames(48000, dp::kPadLoopSec, dp::kPadSeamSec);
+      std::vector<float> out[2];
+      dp::PadStretchStats st;
+      rigtest::g_tlBytes = 0;
+      rigtest::g_tlTrackBytes = true;
+      const bool ok = dp::padStretch(in, sp, 48000, outFrames, out, {}, &st);
+      rigtest::g_tlTrackBytes = false;
+      REQUIRE(ok);
+      const std::size_t got = out[0].size();
+      const std::size_t work = st.heldSamples - 2 * got;  // besides the output
+      MESSAGE(sp << "x: " << in[0].size() << " frames in, " << got << " out; asked operator new for "
+                 << rigtest::g_tlBytes << " bytes; counted " << st.heldSamples * 4 << " (work " << work * 4 << ")");
+      CHECK(out[0].capacity() == got);  // exactly its frames (no slack, no shrink_to_fit copy)
+      CHECK(st.heldSamples >= 2 * got);
+      // everything it allocated is counted, and nothing else: the count is what it held at its peak
+      CHECK(rigtest::g_tlBytes == st.heldSamples * sizeof(float));
+      CHECK(work < 4 * 1440);  // a few hops' worth at any length: no copy of the input (the old mono, dm, pre: 1.75 n)
+    }
+    // the bake's figure: each note's part at pitch plus all its stretch held
+    dp::PadBakeRequest req;
+    req.sampleRate = 48000;
+    req.notes = {{55, 55, lfoPath(), {}}};
+    req.speed = 2;
+    const dp::PadParts pp = dp::padParts(req, nullptr);
+    REQUIRE(pp.parts.size() == 1);
+    REQUIRE(pp.stretch.size() == 1);
+    const std::size_t outLen = pp.parts[0].ch[0].size();
+    const std::size_t len = dp::padStretchInputFrames(outLen, 2, 48000);
+    CHECK(pp.peakStretchSamples == 2 * len + pp.stretch[0].heldSamples);
+    CHECK(pp.peakStretchSamples > 2 * (len + outLen));  // the work buffers are in it
+  }
+
+  TEST_CASE("review M5: an out-of-phase pair (R = -L) is aligned as well as L alone, and keeps its level") {
+    const auto ch = lfoNote(30, 48000);
+    const std::vector<float> same[2] = {ch[0], ch[0]};
+    std::vector<float> anti[2] = {ch[0], ch[0]};
+    for (float &x : anti[1]) x = -x;
+    for (double sp : {0.5, 2.0}) {
+      std::vector<float> a[2], b[2];
+      dp::PadStretchStats sa, sb;
+      REQUIRE(dp::padStretch(anti, sp, 48000, 20 * 48000, a, {}, &sa));
+      REQUIRE(dp::padStretch(same, sp, 48000, 20 * 48000, b, {}, &sb));
+      const double inDb = t13::db(rmsSr(ch[0], 48000, 1, 29));
+      const double l = t13::db(rmsSr(a[0], 48000, 1, 19)), r = t13::db(rmsSr(a[1], 48000, 1, 19));
+      MESSAGE(sp << "x, R = -L: L " << l - inDb << " dB, R " << r - inDb << " dB; corr mean " << sa.meanCorr
+                 << " min " << sa.minCorr << " (R = L: " << sb.meanCorr << ")");
+      CHECK(sa.meanCorr > 0.99);
+      CHECK(sa.meanCorr == doctest::Approx(sb.meanCorr).epsilon(1e-9));
+      CHECK(std::fabs(l - inDb) < 0.25);  // the LFO's own cycles differ over the two spans (the mono sum: -1.1 dB)
+      CHECK(std::fabs(r - inDb) < 0.25);
+      CHECK(rigtest::maxAbsDiff(a[0], b[0]) == 0.0);  // the same positions as for L alone
+      double sum = 0;
+      for (std::size_t i = 0; i < a[0].size(); ++i)
+        sum = std::max(sum, std::fabs(static_cast<double>(a[0][i]) + a[1][i]));
+      CHECK(sum == 0.0);  // R stays -L
+    }
+  }
+
+  TEST_CASE("review M7: the refine is centred on the coarse match: a looped noise splices exactly in step") {
+    // a noise burst of 997 frames repeated (different in each channel): it matches itself only at whole periods, and
+    // there exactly (corr 1); a frame off is uncorrelated. The coarse search's box averages place the match within
+    // +-2 frames and the +-4 refine finds it; a refine window off-centre by the template's grid (up to 3 frames)
+    // misses it at some hops
+    constexpr std::size_t kP = 997;
+    std::vector<float> in[2];
+    rig::Mulberry32 rng(11);
+    for (std::vector<float> &v : in) {
+      std::vector<float> burst(kP);
+      for (float &x : burst) x = static_cast<float>(0.4 * (rng.next() - 0.5));
+      v.resize(10 * 48000);
+      for (std::size_t i = 0; i < v.size(); ++i) v[i] = burst[i % kP];
+    }
+    for (double sp : {0.5, 0.73, 1.37, 2.0}) {
+      std::vector<float> out[2];
+      dp::PadStretchStats st;
+      REQUIRE(dp::padStretch(in, sp, 48000, 4 * 48000, out, {}, &st));
+      MESSAGE("looped noise at " << sp << "x: corr mean " << st.meanCorr << ", min " << st.minCorr);
+      CHECK(st.minCorr > 0.9999);
+    }
   }
 
   TEST_CASE("the seams stay clean at 0.5x: 120 s held (the drone_pad hold figures), no audio-thread allocation") {
@@ -586,6 +673,79 @@ TEST_SUITE("drone_speed") {
                                 << "stretching " << r.peakStretchSamples * 4 / 1048576.0 << " MiB; the set "
                                 << r.buffer->sb.bytes / 1048576.0 << " MiB");
       }
+  }
+
+  // review M3: chorus-heavy synth pads are where WSOLA is weakest: drone_pad's synth-pad hold (ruling 1) at 0.5x and
+  // 2x, with its click rate against the synth's own note and its level against the synth drone; the two
+  // coverage-bound extremes wrap by wrap against equal-coverage controls, as holdAt
+  TEST_CASE("review M3: stretched built-in synth pads hold as drones at 0.5x and 2x (Strings, Supersaw, Warm)") {
+    Pack &pk = pack();
+    for (const char *id : {"strings", "supersaw-pad", "warm-pad"}) {
+      std::vector<float> raw[2];
+      std::string err;
+      REQUIRE(dp::padRenderSynthNote(id, 50, kSr, 1, 20, raw, &err));
+      const double rawRate = static_cast<double>(rigtest::clicks(raw[0], kSr, 2, 20).size()) / 18;
+      for (double sp : {0.5, 2.0}) {
+        t13::Eng e(true, kSr, kApp, pk.manifest());
+        droneConfig(e, R"({"mode":"synth","gain":1,"fade":2})", 0);
+        droneKey(e, 2, false, 0);
+        e.until(8);
+        auto *s = service(e);
+        const std::string ref = std::string(R"({"type":"synth","id":")") + id + R"("})";
+        char sb[48];
+        std::snprintf(sb, sizeof sb, "\"padSpeed\":%.3f", sp);
+        droneConfig(e, padCfg(ref.c_str(), sb), 8);
+        const std::string warns = allMsgs(e);
+        CHECK_MESSAGE(s->core()->effectiveMode() == "pad", id);
+        CHECK_MESSAGE(!rigtest::contains(warns, "synth drone"), id << ": " << warns);
+        REQUIRE(s->core()->lastPadBake());
+        const dp::PadBakeResult bk = *s->core()->lastPadBake();
+        CHECK(bk.speed == sp);
+        CHECK_MESSAGE(bk.seamOk, id);
+        REQUIRE(bk.loops.size() == 3);
+        const long alloc0 = rigtest::g_rtAllocs;
+        e.until(70);
+        CHECK(rigtest::g_rtAllocs == alloc0);
+        const std::vector<float> d = mono(e);
+        const double synthDb = stereoDb(e, 4, 8), padDb = stereoDb(e, 12, 70);
+        const HoldFigures h = holdFigures(d, bk.loops, 8, 12, 70);
+        const double early = t13::db(t13::rms(d, 12, 30)), late = t13::db(t13::rms(d, 52, 70));
+        const double d3 = bandMag(d, 40, 50, 146.83), a3 = bandMag(d, 40, 50, 220.0);
+        const double off = bandMag(d, 40, 50, 155.56);
+        const double loopRate = static_cast<double>(rigtest::clicks(d, kSr, 12, 70).size()) / 58;
+        const WrapFigures at = wrapFigures(d, bk.loops, 8, 12, 70, 0);
+        WrapFigures ctl;
+        for (int k = 1; k <= 9; ++k) {
+          const WrapFigures w = wrapFigures(d, bk.loops, 8, 12, 70, 0.1 * k);
+          ctl.step = std::max(ctl.step, w.step);
+          ctl.low = std::min(ctl.low, w.low);
+        }
+        std::string corr;
+        for (const dp::PadStretchStats &x : bk.stretch) corr += std::to_string(x.meanCorr).substr(0, 5) + " ";
+        MESSAGE(std::string(id) << " at " << sp << "x: " << h.str() << "; wraps: step " << at.step << " (controls "
+                                << ctl.step << "), low " << at.low << " (controls " << ctl.low << "); pad "
+                                << padDb - synthDb << " dB against the synth drone; 12-30 s " << early
+                                << ", 52-70 s " << late << " dB; click hits " << loopRate << " /s held, " << rawRate
+                                << " /s in the synth's own D3; stretch corr " << corr << "; bake " << bk.renderMs
+                                << " ms");
+        CHECK(loopRate <= rawRate + 1);  // the seams and the stretch add none of their own
+        CHECK(h.wraps >= 3);
+        CHECK(at.step <= ctl.step + 0.5);
+        CHECK(at.low > ctl.low - 3);
+        CHECK(std::fabs(h.seamVsBody) < 1);
+        // no fade: the loops repeat exactly, so the level only wanders with the three notes' loops (Supersaw at 0.5x:
+        // 4 s windows within 1.5 dB, 12-30 s against 52-70 s 1.02 dB; drone_pad's 1 dB is its 1x figure)
+        CHECK(std::fabs(late - early) < 1.5);
+        CHECK(std::fabs(padDb - synthDb) < 1.5);
+        CHECK(d3 > 10 * off);
+        CHECK(a3 > 10 * off);
+        // the glide's ends (as drone_pad's): only where the pad's own hit rate leaves a 20 ms window meaningful
+        // (Strings trips the detector 15 times a second held, 100 in its raw note: a hit there is chance)
+        if (loopRate < 5) CHECK_MESSAGE(clicksAt(d, 7, 12, {8, 10}).empty(), clicksAt(d, 7, 12, {8, 10}));
+        CHECK(s->core()->hardCuts() == 0);
+        CHECK(audible(*s).size() == 1);
+      }
+    }
   }
 
   TEST_CASE("measurements: bake time and memory at 0.5x, 1x and 2x (generated pad, key C and D)") {

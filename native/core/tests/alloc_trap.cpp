@@ -8,9 +8,14 @@
 
 namespace rigtest {
 long g_rtAllocs = 0;
+// DRONESPEED review M1: the bytes this thread asked operator new for while g_tlTrackBytes is set (an upper bound of
+// what it held at once: a test compares a worker function's own memory count with it)
+thread_local bool g_tlTrackBytes = false;
+thread_local std::size_t g_tlBytes = 0;
 }
 
 static void *trapAlloc(std::size_t n) {
+  if (rigtest::g_tlTrackBytes) rigtest::g_tlBytes += n;
   if (rig::rt::inRender()) {
     ++rigtest::g_rtAllocs;
     if (std::getenv("RIG_ALLOC_ABORT")) {

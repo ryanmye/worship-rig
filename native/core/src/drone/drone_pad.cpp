@@ -363,7 +363,8 @@ PadParts padParts(const PadBakeRequest &req, const samples::HostDecodeFn &host) 
         out.error = "superseded";
         return out;
       }
-      out.peakStretchSamples = std::max(out.peakStretchSamples, 2 * (len + sv[0].size()));
+      // review M1: the part at pitch and all the stretch holds (its output and work buffers)
+      out.peakStretchSamples = std::max(out.peakStretchSamples, 2 * len + stats.heldSamples);
       for (int c = 0; c < 2; ++c) part.ch[c] = std::move(sv[c]);
       out.stretch.push_back(stats);
     }

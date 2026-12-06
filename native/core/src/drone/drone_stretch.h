@@ -19,7 +19,7 @@ inline constexpr double kPadStretchHopSec = 0.03;
 /** How far a segment may move from its nominal place to line up with the sound it continues (one period of 67 Hz:
  *  every note of the voicing, G2 and up, finds an in-phase position). */
 inline constexpr double kPadStretchTolSec = 0.015;
-/** The coarse search's decimation (box-averaged mono), then refined at full rate within +-this many frames. */
+/** The coarse search's decimation (box-averaged, per channel), then refined at full rate within +-this many frames. */
 inline constexpr unsigned kPadStretchDecim = 4;
 
 /** song.drone.padSpeed as the drone plays it: clamped to [kPadSpeedMin, kPadSpeedMax] and rounded to 1/1000 (the
@@ -34,8 +34,11 @@ std::size_t padStretchOutputFrames(std::size_t inFrames, double speed, double sr
 /** Figures of one stretch (tests and the lane doc). */
 struct PadStretchStats {
   std::size_t segments = 0;
-  double meanCorr = 0;  // the chosen segments' normalized correlation with the sound they continue (mono)
+  double meanCorr = 0;  // the chosen segments' normalized correlation with the sound they continue (both channels)
   double minCorr = 1;
+  /** review M1: the float samples padStretch holds besides its input, at its peak: its output (two channels) and its
+   *  work buffers (a double counts two). The bake adds the input (PadParts::peakStretchSamples). */
+  std::size_t heldSamples = 0;
 };
 
 /** WSOLA: `in` (two channels of equal length; the second may be a copy of the first) played `speed` times as fast at
