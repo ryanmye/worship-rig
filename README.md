@@ -26,6 +26,11 @@ It runs three ways, with the same screens:
 - **In Google Chrome**: double-click `Start Worship Rig.command`. Chrome plays through the browser's own audio
   engine, which plays the first four sounds of a song.
 
+**The old Electron Mac app stops at 1.x.** Worship Rig 2.0 is only the new Mac app (and the iPad app); there is no
+2.0 version of the Electron app. Worship Rig 1.1.2 stays on the
+[Releases page](https://github.com/ryanmye/worship-rig/releases/tag/v1.1.2) for Intel Macs and older macOS, under
+the GNU GPL v3 like every 1.x release (source: the `v1.*` tags).
+
 Nothing is downloaded while you play. Everything, the sounds included, lives on your Mac (or iPad). The Mac app's
 only trip online is a once-a-day check for a newer version, which you can switch off (Settings › Mac › Updates in
 2.0, Settings › About in 1.x). The phone remote (2.0, off by default) works only on your local network.
@@ -63,6 +68,11 @@ Release build has not been run yet.)
 
 `npm start` and `npm run build:mac` still run and build the Electron app from this folder: the 1.x shell with the
 browser's engine (it plays the first four sounds of a song). The steps below are for it.
+
+This build is for testing from source only. It is never released: 2.0 has no Electron release, and the build still
+calls itself 1.1.2 (`package.json`). For the real 1.x app, download
+[1.1.2](https://github.com/ryanmye/worship-rig/releases/tag/v1.1.2), or build it from the `v1.1.2` tag, whose code is
+under the GNU GPL v3 (`LICENSE-1.x.md`). Code built from this branch is under this branch's licence (`LICENSE`).
 
 You need an Apple Silicon Mac (M1 or newer) and **Node.js** from <https://nodejs.org> (the "LTS" installer).
 
@@ -477,7 +487,9 @@ you'd rather unzip it. It isn't notarized, so the first open needs the Gatekeepe
 macOS 12 to 14.4, the [1.1.2 release](https://github.com/ryanmye/worship-rig/releases/tag/v1.1.2) has four files
 (**arm64** and **x64**, each as .dmg and .zip, about 200 MB each, about 370 MB installed).
 
-**Building the 1.x (Electron) app.** After `npm install`, `npm run build:mac` takes about half a minute on an M-series
+**Building the 1.x (Electron) app** (from source, for testing; 2.0 has no Electron release, see
+[The 1.x app (Electron)](#the-1x-app-electron-from-this-folder)). After `npm install`, `npm run build:mac` takes
+about half a minute on an M-series
 Mac. It makes
 `dist/mac-arm64/Worship Rig.app` (about 365 MB) plus `dist/Worship-Rig-arm64.zip` and `.dmg` (about
 190 MB each). For Intel: `npx electron-builder --mac dir zip dmg --x64 --publish never` (app in `dist/mac/`).
@@ -631,7 +643,8 @@ test/                            node:test + Playwright + Electron suites (test/
 docs/                            developer and user docs (below)
 ```
 
-- `npm start` runs the Electron app from source; `npm run serve` runs the Chrome version.
+- `npm start` runs the 1.x Electron shell from source (for testing; it is not released in 2.0); `npm run serve` runs
+  the Chrome version.
 - `npm test` runs every suite except the 20-minute soak; `node test/run-all.mjs --fast` also skips the Electron
   suites. `node test/phase1/shell/run.mjs` runs the shell suite alone. See `test/README.md`.
 - Electron serves `app/` from a small built-in web server on `http://127.0.0.1:8438/` (Chrome version: `:8437`).

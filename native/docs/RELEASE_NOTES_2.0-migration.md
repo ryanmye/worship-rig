@@ -3,6 +3,9 @@
 The player-facing version of this is merged into `docs/release-notes-2.0.md` ("Bringing your 1.x library over",
 Lane R, 2026-11-27). This file keeps the detail: what was verified how, and what still needs the Mac or the iPad.
 
+The move is one way, from the Electron app to the native app: 2.0 has no Electron build (D59, U9 #4), and 1.x stays
+at 1.1.2 (GPL, the `v1.*` tags). A 1.x user moves by installing the 2.0 app, not by updating the old one.
+
 This is a draft for the Lane R release notes. Everything marked *verified* was run in JS against libraries made by
 the real 1.1.0 and 1.0.0 apps (`test/phase2/migration-1x`). Everything marked *not yet run* still needs the Mac or the
 iPad.
@@ -139,7 +142,10 @@ backup can always be restored.
 ## Not yet verified (needs the Mac or the iPad)
 
 - The native first-launch prompt itself (NSAlert, the remembered answer) and its scan of `~/Library/Application
-  Support/*/backups/`. The Electron folder name is still to be checked on the Mac.
+  Support/*/backups/`. **Checked on Ryan's MacBook Pro (2026-12-04, walkthrough item 2, thread comment 7421779837):**
+  the Electron app's folder is `~/Library/Application Support/Worship Rig/backups`, and the import prompt brought the
+  library over (Ryan: "yes, think so"; not checked song by song). Still open: other apps' folders also match
+  `*/backups` there (for example VS Code's `Code/backups`); that the scan ignores them is not checked.
 - The iPad Files picker and AirDrop / "Open in" on a real iPad.
 - The `via` tag the Mac app adds to each backup it hands over (1.1.1 settings), and the settings themselves on a real
   Mac with a real keyboard, audio interface and pad folder.
