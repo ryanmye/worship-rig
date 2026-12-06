@@ -84,7 +84,8 @@ You need an Apple Silicon Mac (M1 or newer) and **Node.js** from <https://nodejs
    ```
 4. The app is now in `dist/mac-arm64/Worship Rig.app`. Open it from there. **Don't drag it into Applications if you
    have the 2.0 app:** both are called "Worship Rig.app", so it would replace 2.0.
-   (A `.zip` and a `.dmg`, `dist/Worship-Rig-arm64.zip`/`.dmg`, are made too, for moving it to another Mac.)
+   (A `.zip` and a `.dmg`, `dist/Worship-Rig-arm64.zip`/`.dmg`, are made too, for moving it to another Mac; the same
+   caution applies there.)
 
 **First launch:** double-click the app. It isn't from the App Store, but the build signs it for this Mac,
 so it just opens. A copy moved to *another* Mac through a browser, AirDrop or Messages needs one extra step the
