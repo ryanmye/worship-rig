@@ -105,6 +105,61 @@ const mk = (page) => {
  * `leave` puts it back. `group` picks the contact sheet's tile.
  * @type {Array<{id:string, enter:(p:object, x:object)=>Promise<void>, leave?:(p:object, x:object)=>Promise<void>}>}
  */
+/**
+ * IPADFIX: Edit's chooser with some favourites. The tour starred nothing, so a ★ (once a literal #f5c542, 1.1–1.5:1
+ * on the day themes' tiles) was never measured. Opens the chooser and stars the selected tile's star and the next
+ * ones (real buttons: onFavorite → settings.favoriteInstruments), leaving some ☆ too; closeChooser puts the
+ * favourites back.
+ */
+const STARS = 3;
+let favsBefore = [];
+async function openChooser(p, x) {
+  await x.editCat('sound');
+  await p.click(tid('v6e-change'));
+  await x.until(() => !!document.querySelector('[data-testid="v6e-chooser"]'));
+  favsBefore = await x.ev(() => window.__rig.store.get().settings.favoriteInstruments || []);
+  await x.ev((n) => {
+    const tiles = document.querySelector('.v6e-ch-tiles');
+    const sel = tiles.querySelector('.v6e-ch-tile.sel')?.parentElement.querySelector('button.v6e-ch-star');
+    const pick = [...new Set([sel, ...tiles.querySelectorAll('button.v6e-ch-star')])].filter(Boolean).slice(0, n);
+    for (const b of pick) if (b.getAttribute('aria-pressed') === 'false') b.click();
+  }, STARS);
+  const [on, off] = await x.ev(() => ['true', 'false'].map((v) => document
+    .querySelectorAll(`.v6e-ch-tiles button.v6e-ch-star[aria-pressed="${v}"]`).length));
+  if (on < 1 || off < 1) throw new Error(`stars: ${on} on, ${off} off (want both)`);
+}
+async function closeChooser(p, x) {
+  await x.ev((f) => window.__rig.store.set('settings.favoriteInstruments', f), favsBefore);
+  await x.esc();
+  await x.until(() => !document.querySelector('[data-testid="v6e-chooser"]'));
+}
+/**
+ * The chooser stars' :hover look on every star at once (the tour moves the pointer away before each shot): the app's
+ * own `button.v6e-ch-star:hover` rules, copied onto [data-audit-hover], so the audit measures what the stylesheet
+ * says. Returns how many rules it copied (0 = the state is not reached).
+ */
+function forceStarHover() {
+  const found = [];
+  const walk = (rules) => {
+    for (const r of rules) {
+      if (r.styleSheet) walk(r.styleSheet.cssRules); // @import
+      else if (r.selectorText?.includes('.v6e-ch-star:hover')) found.push(r.cssText);
+      else if (r.cssRules && !r.selectorText) walk(r.cssRules); // @media / @supports
+    }
+  };
+  for (const s of document.styleSheets) {
+    try {
+      walk(s.cssRules);
+    } catch { /* a cross-origin sheet */ }
+  }
+  const st = document.createElement('style');
+  st.id = 'audit-star-hover';
+  st.textContent = found.map((c) => c.replaceAll(':hover', '[data-audit-hover]')).join('\n');
+  document.head.append(st);
+  for (const b of document.querySelectorAll('.v6e-ch-tiles button.v6e-ch-star')) b.dataset.auditHover = '';
+  return found.length;
+}
+
 /** C-SHIP skeptic: the chart module request 'chart-loading' holds back, and how it lets it go. */
 const CHART_MODULE_URL = '**/js/views/v6/chart/chart.js';
 let chartGate = null;
@@ -206,13 +261,14 @@ export const STATES = [
     await p.waitForSelector('#view-edit .eqk', { timeout: 20000 });
     await p.waitForTimeout(400);
   } },
-  { id: 'edit-chooser', enter: async (p, x) => {
-    await x.editCat('sound');
-    await p.click(tid('v6e-change'));
-    await x.until(() => !!document.querySelector('[data-testid="v6e-chooser"]'));
+  // IPADFIX: with favourites (★ and ☆), then their hover look (the Mac only: a touch screen has no hover)
+  { id: 'edit-chooser', enter: openChooser, leave: closeChooser },
+  { id: 'edit-chooser-hover', enter: async (p, x) => {
+    await openChooser(p, x);
+    if (!(await x.ev(forceStarHover))) throw new Error('no .v6e-ch-star:hover rule found');
   }, leave: async (p, x) => {
-    await x.esc();
-    await x.until(() => !document.querySelector('[data-testid="v6e-chooser"]'));
+    await x.ev(() => document.getElementById('audit-star-hover')?.remove());
+    await closeChooser(p, x);
   } },
   { id: 'edit-drone', enter: async (p, x) => x.toEdit('drone') },
   { id: 'edit-sends', enter: async (p, x) => {

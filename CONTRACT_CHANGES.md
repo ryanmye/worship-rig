@@ -16228,14 +16228,20 @@ numbers and what is known are in DRONESPEED-LANE.md.
 
 ## IPADFIX
 
-Files: app/styles-v6.css, app/styles-v6-edit.css, app/styles-v6-ipad.css.
+Files: app/styles-v6.css, app/styles-v6-edit.css, app/styles-v6-ipad.css; tools/themes/v6-tour.mjs,
+test/phase2/ui-v6-themes/run.mjs (header).
 
 Issue #1, comment 7463850661: two UI-suite failures on 01cdb1d9 (ui-v6-ipad and ui-v6-themes are not in CI).
 
 - **New v6 token `--v6-star`** (on `:is(.v6, .v6-st)`, beside `--v6-danger`): a favourite's ★ in Edit's chooser,
   `color-mix(in oklab, var(--warn) var(--v6-cmix), var(--text))`. Themes may set it; none has to. The ★ was a literal
-  `#f5c542`: 1.07–1.45:1 on Daylight Day's and Sanctuary Day's tiles (a scratch audit with stars on).
+  `#f5c542`: 1.05–1.45:1 on Daylight Day's and Sanctuary Day's tiles, rest and hover.
 - The ☆ is `--muted` at full strength (it was `--muted` at opacity .6: 2.55–4.22:1, 150 fails over the 30 runs).
   Hover keeps its tint and no longer changes the opacity.
 - iPad (`pointer: coarse`) only: Settings › About's Privacy policy link is an `inline-flex` 44 px line box (it was
   84 × 15 at 820 × 1180). The Mac's fine pointer keeps today's look.
+- **ui-v6-themes (v6-tour.mjs):** `edit-chooser` now stars three instruments (the selected tile's first) before the
+  audit, so ★ and ☆ are both measured in every theme and size, and restores the favourites on leave. A new Mac-only
+  state, `edit-chooser-hover`, copies the stylesheet's own `.v6e-ch-star:hover` rules onto every star (the tour moves
+  the pointer away before each shot); with no such rule it is reported as not reached. With the ★ set back to
+  `#f5c542` the suite fails on Daylight Day and Sanctuary Day at every size (24 text fails over the 6 runs).

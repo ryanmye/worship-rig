@@ -4,8 +4,9 @@
 // tools/themes/shoot.mjs for today's screens). 1280 × 800, one fresh context per theme, settings.uiV6 on, a temp
 // My Samples bank pack. Per theme, over Perform (2 / 7 instruments, the sidebar's modules, the rail, scrolled to the
 // end with one muted), Quick, range pick, ⋯, Space, + Add song, Arrange, MIDI Learn, Save snapshot, the song menu,
-// Lock, the Song bank (browse, trying), Edit (Sound, Range, Tone EQ, the chooser, Drone, Effects › Sends, Master),
-// Settings (every category, search) and the chart (stage, sidebar, Edit chart):
+// Lock, the Song bank (browse, trying), Edit (Sound, Range, Tone EQ, the chooser with ★ and ☆ favourites and, on the
+// Mac, their hover look (IPADFIX), Drone, Effects › Sends, Master), Settings (every category, search) and the chart
+// (stage, sidebar, Edit chart):
 //   text            0 runs under 4.5 : 1 (3 : 1 large); disabled controls and runs under the strips' edge fade exempt
 //   focus rings     0 under 3 : 1 against what is behind them, 0 controls whose focus shows nothing
 //   boundaries      0 text fields / selects / v6 switches whose edge (or thumb vs track) is under 3 : 1
