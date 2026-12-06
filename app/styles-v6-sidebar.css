@@ -295,8 +295,9 @@ html[data-mode="light"] .v6 .v6-sw:not(.on)::before { background: color-mix(in s
   .v6 .v6-side.rail .v6-rb { flex: 1 1 0; min-height: 48px; flex-direction: row; gap: 8px; font-size: 13px; }
   .v6 .v6-side.rail .v6-rb.v6-rb-open { flex: 0 0 56px; }
   .v6 .v6-side .v6-slist { max-height: 200px; }
-  /* PORTRAIT: the band is wide and short, so the setlist's rows go side by side (three at 744 px, four at 1024)
-     and it shows nine songs or more instead of two; they read across, then down */
+  /* PORTRAIT: the band is wide and short, so the setlist's rows go side by side (three at 820 px, four at 1024)
+     and it shows nine songs or more instead of two; they read across, then down. Short portrait (≤ 1160 px tall,
+     styles-v6-ipad.css) puts the list beside Prev / Up next, one across */
   .v6 .v6-side .v6-slist { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
     align-content: start; }
 }

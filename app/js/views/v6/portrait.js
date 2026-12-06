@@ -12,6 +12,7 @@ export const PORTRAIT_MQ = '(orientation: portrait) and (max-width: 1024px), '
   + '(orientation: portrait) and (max-width: 1100px) and (pointer: coarse)';
 /**
  * Inside PORTRAIT_MQ, a screen this tall or shorter is "short portrait" (skeptic F1: the 9.7" / 10.2" iPads and the
- * mini, 1024–1133 px): the band gives the faders room (styles-v6-ipad.css, nested `@media (max-height: …)`).
+ * mini, 1024–1133 px): the band gives the faders room (styles-v6-ipad.css, nested `@media (max-height: …)`). No
+ * module reads it today; the unit test holds every such nested query to it (skeptic R2-5).
  */
 export const SHORT_PORTRAIT_MAX_H = 1160;

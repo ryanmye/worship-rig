@@ -107,16 +107,48 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
    rows (top bar, the two-row song bar, snapshots, the band, the keyboard and button rows) take about 1020 px, so on
    the 9.7" / 10.2" iPads and the mini (1024–1133 px tall) the 300 px band left the faders 0 / 60 / 69 px of track
    (13 px in Arrange at 744 × 1133; the thumbs over Space / Echo). There the band is 180 px (its tabs and a body
-   that scrolls), 120 px under the Learn / Arrange bar or the Start here card; while arranging, the strips' Space /
-   Echo / Octave / Sustain grid steps aside, as in short landscape windows below (68 → 96+ px at 768 × 1024). */
+   that scrolls), 124 px under the Learn / Arrange bar or the Start here card (a 45 px body: one 44 px row; 120 left
+   41); while arranging, the strips' Space / Echo / Octave / Sustain grid steps aside, as in short landscape windows
+   below (68 → 96+ px at 768 × 1024). The 1160 is SHORT_PORTRAIT_MAX_H (test/unit/v6/portrait-mq.test.mjs). */
 @media (orientation: portrait) and (max-width: 1024px),
   (orientation: portrait) and (max-width: 1100px) and (pointer: coarse) {
   @media (max-height: 1160px) {
     .v6.v6-perform .v6-board > .v6-side.v6-side { max-height: 180px; }
     .v6.v6-perform:is(.learning, .arranging) .v6-board > .v6-side.v6-side,
-    .v6.v6-perform:has(> :is(.v6-start, .v6-trybar):not([hidden])) .v6-board > .v6-side.v6-side { max-height: 120px; }
+    .v6.v6-perform:has(> :is(.v6-start, .v6-trybar):not([hidden])) .v6-board > .v6-side.v6-side { max-height: 124px; }
     .v6.v6-perform.arranging .v6-strip .v6-mods { display: none; }
+    /* skeptic R2-1: in the 101 px body "My Set" + Add song (44) and Prev / Up next (52) left the song list 0 px, and
+       the body's 11 px scroll cut Up next (45 px under Learn / Arrange / Start here). The tab names the module, so
+       the title goes, and the list, Prev / Up next and + Add song share one row: the list gets the body's height
+       (two songs at 101 px, one at 45; it scrolls), the buttons 44 px at its right */
+    .v6.v6-perform .v6-side .v6-setlist { display: grid; align-items: start; gap: 8px;
+      grid-template-columns: minmax(200px, 1fr) minmax(0, 300px) auto; grid-template-rows: minmax(44px, 1fr); }
+    .v6.v6-perform .v6-side .v6-sl-head { display: contents; }
+    .v6.v6-perform .v6-side .v6-sl-title { display: none; }
+    .v6.v6-perform .v6-side .v6-setlist .v6-slist { grid-column: 1; grid-row: 1; align-self: stretch; }
+    .v6.v6-perform .v6-side .v6-setlist .v6-prow { grid-column: 2; grid-row: 1; }
+    .v6.v6-perform .v6-side .v6-setlist .v6-sl-add { grid-column: 3; grid-row: 1; min-height: 44px; }
+    .v6.v6-perform .v6-side .v6-setlist .v6-go { min-height: 44px; padding-block: 2px; }
+    /* skeptic R2-4: four key columns put Ab–B under the fold of the 101 px body. Six columns of 44 px (two rows)
+       show all twelve keys; the keys column takes 294 px and the column gap 12, which still fits the ON and sound
+       columns' minimums in the mini's 694 px body */
+    .v6.v6-perform .v6-side .v6-drone { column-gap: 12px;
+      grid-template-columns: minmax(150px, .9fr) minmax(294px, 1.2fr) minmax(220px, 1.3fr); }
+    .v6.v6-perform .v6-side .v6-d-keys .key-grid { grid-template-columns: repeat(6, minmax(44px, 1fr)); }
+    /* skeptic R2-2: the first-run Start here card's three lines (~90 px) took the faders to 90 px at 768 × 1024; it
+       folds to one line (its tips side by side; the line scrolls sideways) */
+    .v6.v6-perform > .v6-start .sc-list { flex-direction: row; flex-wrap: nowrap; gap: 22px; overflow: auto hidden;
+      white-space: nowrap; scrollbar-width: none; }
+    .v6.v6-perform > .v6-start .sc-list > li { flex: none; }
   }
+}
+/* skeptic R2-2: the first-run Start here card's three lines (~90 px at ≤ 900 px) took the faders to 90 px at
+   768 × 1024 upright (short portrait, above) and 91 px at 1024 × 768 turned. On a touch screen ≤ 810 px tall it
+   folds to one line too; the Mac's short windows keep it as it was */
+@media (max-height: 810px) and (pointer: coarse) {
+  .v6.v6-perform > .v6-start .sc-list { flex-direction: row; flex-wrap: nowrap; gap: 22px; overflow: auto hidden;
+    white-space: nowrap; scrollbar-width: none; }
+  .v6.v6-perform > .v6-start .sc-list > li { flex: none; }
 }
 /* skeptic UI6-U8b F3: the Start here card and a Learn / Arrange bar together (a first run that opens Learn) left a
    61 px fader track at 820 × 1180 with 4 instruments and none with 7 (the thumb over the dB: the contrast audit's

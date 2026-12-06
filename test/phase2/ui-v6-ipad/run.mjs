@@ -194,6 +194,7 @@ function layoutReport(exempt) {
   };
   const out = [];
   const small = [];
+  const tiny = new Set();
   const controls = [...document.querySelectorAll('button, select, input, textarea, [role="button"], [role="tab"], '
     + '[role="slider"], a[href]')].filter((el) => shown(el) && !el.closest('#toasts'));
   for (const el of controls) {
@@ -208,6 +209,15 @@ function layoutReport(exempt) {
       if (scrolls(p)) {
         scroller = true;
         const pr = p.getBoundingClientRect();
+        // PORTRAIT (skeptic R2-1): a scroller that shows less than one 44 px row of what it holds is not "fine to
+        // judge later": the short-portrait band left the setlist's list 0 px tall, so no song could be scrolled to
+        const tinyY = /(auto|scroll)/.test(s.overflowY) && p.clientHeight < Math.min(44, p.scrollHeight) - 0.5;
+        const tinyX = /(auto|scroll)/.test(s.overflowX) && p.clientWidth < Math.min(44, p.scrollWidth) - 0.5;
+        if ((tinyY || tinyX) && !tiny.has(p)) {
+          tiny.add(p);
+          out.push(`${name(p)} scrolls but shows ${p.clientWidth}×${p.clientHeight} of ${p.scrollWidth}×`
+            + `${p.scrollHeight}`);
+        }
         // PORTRAIT: a box that scrolls only up and down still cuts what runs past its sides (the sidebar panel's
         // body, overflow-x hidden, cut the Drone module's "My Pads" at 744 × 1133 and was never judged)
         if (!/(auto|scroll)/.test(s.overflowX) && (r.left < pr.left - 1 || r.right > pr.right + 1)) {
@@ -504,6 +514,7 @@ const fit = (page) => page.evaluate(() => {
   const s = [...document.querySelectorAll('.v6-strip:not([hidden])')];
   return {
     pills: !document.querySelector('.v6-pills').hidden,
+    edge: document.querySelector('.v6.v6-perform .v6-stripsarea').classList.contains('overflow'),
     rowScroll: strips.scrollWidth - strips.clientWidth,
     track: Math.min(...s.map((x) => x.querySelector('.fader-track').getBoundingClientRect().height)),
     stripW: Math.min(...s.map((x) => x.getBoundingClientRect().width)),
@@ -867,6 +878,8 @@ try {
           let f = await fit(page);
           if (f.track < 96) bad.push(`${tag} drone: track ${f.track}`);
           if (f.pills) bad.push(`${tag}: 4 instruments put up the scroll pills`);
+          // skeptic R2-3: + Add past the edge (744 / 768 upright) keeps the soft right edge, without the pills
+          if (f.edge !== f.rowScroll > 4) bad.push(`${tag}: row scrolls ${f.rowScroll} px, soft edge ${f.edge}`);
           for (const mode of ['learn', 'arrange']) {
             await ev((m) => window.__rig.views.v6[m].enter(), mode);
             await until((m) => window.__rig.views.v6[m].active, mode);
@@ -880,6 +893,23 @@ try {
           }
         }
       }
+      // skeptic R2-2: a first run, with the Start here card up (768 × 1024 had 90 px, 1024 × 768 91)
+      await ev(() => {
+        const st = window.__rig.views.v6.start;
+        if (!st.shown) st.card.reset();
+      });
+      await until(() => !!document.querySelector('[data-testid="start-card"]:not([hidden])'));
+      for (const vp of IPADS) {
+        for (const v of [vp, turned(vp)]) {
+          await rotate(page, v);
+          const tag = `${v.width}×${v.height} + Start here`;
+          const f = await fit(page);
+          if (f.track < 96) bad.push(`${tag}: track ${f.track}`);
+          await checkLayout(page, tag, { exempt: SWEEP_EXEMPT });
+          if (v.height < 1170) await shot(page, `portrait-start-${v.width}x${v.height}.png`);
+        }
+      }
+      await ev(() => window.__rig.views.v6.start.card.dismiss('x'));
       assert.deepEqual(bad, []);
     });
 
@@ -902,13 +932,41 @@ try {
             const m = await ev(performShape);
             if (m.cut.length) bad.push(`${tag} ${mod}: cut at the band's sides: ${m.cut.slice(0, 6).join(', ')}`);
             if (m.tabsOut.length) bad.push(`${tag} ${mod}: sidebar tabs out of the band: ${m.tabsOut.join(', ')}`);
+            // skeptic R2-4: all twelve keys in sight without scrolling the band (Ab–B were under its fold)
+            if (mod === 'drone' && v.height > v.width) { // (turned, the column is older: see CONTRACT_CHANGES)
+              const keys = await ev(() => {
+                const body = document.querySelector('.v6.v6-perform .v6-sb-body').getBoundingClientRect();
+                return [...document.querySelectorAll('.v6-side .v6-d-keys .key-btn')].filter((k) => {
+                  const r = k.getBoundingClientRect();
+                  return r.height > 0 && r.top >= body.top - 1 && r.bottom <= body.bottom + 1;
+                }).length;
+              });
+              if (keys !== 12) bad.push(`${tag}: ${keys} of the Drone's 12 keys in sight`);
+            }
             if (mod !== 'setlist') continue;
+            // skeptic R2-1: the 180 px short-portrait band left the list 0 px (no song to pick) and cut Up next
+            const sl = await ev(() => {
+              const side = document.querySelector('.v6.v6-perform .v6-side').getBoundingClientRect();
+              const body = document.querySelector('.v6.v6-perform .v6-sb-body').getBoundingClientRect();
+              const inside = (sel) => {
+                const r = document.querySelector(`.v6-side ${sel}`).getBoundingClientRect();
+                return r.height > 0 && r.top >= body.top - 1 && r.bottom <= body.bottom + 1 && r.left >= side.left - 1
+                  && r.right <= side.right + 1;
+              };
+              return { list: document.querySelector('.v6-side .v6-slist').clientHeight, go: inside('.v6-go'),
+                prev: inside('.v6-prev'), add: inside('.v6-sl-add') };
+            });
+            if (sl.list < 44) bad.push(`${tag}: the setlist's song list is ${sl.list} px tall`);
+            for (const k of ['go', 'prev', 'add']) {
+              if (!sl[k]) bad.push(`${tag}: the setlist's ${k} is not in the band`);
+            }
             // the band lays its content out across: the setlist's rows side by side upright, one column turned
             const across = await ev(() => {
               const rows = [...document.querySelectorAll('.v6-side .v6-slist .v6-sl')].map((x) => x.offsetTop);
               return rows.filter((t) => t === rows[0]).length;
             });
-            if (v.height > v.width ? across < 3 : across !== 1) bad.push(`${tag}: ${across} setlist rows side by side`);
+            // (short portrait, ≤ 1160 px tall: the list shares its row with Prev / Up next / + Add, one across)
+            if (v.height > 1160 ? across < 3 : across !== 1) bad.push(`${tag}: ${across} setlist rows side by side`);
           }
           await page.click(tid('v6-quick'));
           await until(() => window.__rig.views.v6.quickOpen);

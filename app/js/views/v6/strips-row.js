@@ -199,12 +199,14 @@ export function stripsRow(v) {
     el.classList.toggle('atend', b >= row.scrollWidth - 4);
     // U3: a wide sidebar can leave less room than the strips' 150 px minimum with ≤ 5 instruments too; the row then
     // scrolls, so it gets the same soft edge and name pills as the > 5 case
-    // lane PORTRAIT (skeptic F1): only an instrument past the edge counts. At 744 px upright four strips fit and
-    // only the slim + Add tile ran 54 px over, which put up the name pills (~36 px the faders need there)
-    const last = n > 0 ? strips[n - 1].el : null;
-    const over = !!last && last.offsetLeft - row.offsetLeft + last.offsetWidth > row.clientWidth + 4;
+    const over = n > 0 && row.scrollWidth > row.clientWidth + 4;
     if (el.classList.contains('overflow') !== over) el.classList.toggle('overflow', over);
-    const hide = !(n > STRIPS_ACROSS || over);
+    // lane PORTRAIT (skeptic F1, R2-3): the soft edge follows the row's scroll width (+ Add past the edge still gets
+    // it), but only an instrument past the edge puts up the name pills. At 744 px upright four strips fit and only
+    // the slim + Add tile ran 54 px over, which put up the pills (~36 px the faders need there)
+    const last = n > 0 ? strips[n - 1].el : null;
+    const stripOver = !!last && last.offsetLeft - row.offsetLeft + last.offsetWidth > row.clientWidth + 4;
+    const hide = !(n > STRIPS_ACROSS || stripOver);
     if (pillsEl.hidden !== hide) pillsEl.hidden = hide;
   });
   d.add(() => visible.cancel());
