@@ -21,7 +21,9 @@
                         dark, 40 % on paper (the mockup's lime and pink were 1.8:1 as text on Daylight Day)
    --v6-tint-text       the accent as text on an accent-tinted fill (4.3:1 on Sanctuary Day as plain --accent-text)
    --v6-field-line      text fields' and selects' border: ≥ 3:1 on the panel they sit on (WCAG 1.4.11; --line-2 is
-                        1.5–2:1 in every theme) */
+                        1.5–2:1 in every theme)
+   --v6-star            a favourite's ★ (Edit's chooser): the theme's amber (--warn) mixed toward the text as --v6-cmix
+                        does a position colour (IPADFIX: a literal #f5c542 was 1.1–1.5:1 on the day themes' tiles) */
 :is(.v6, .v6-st) {
   --v6-sh: var(--sh, #000c);
   --v6-scrim: color-mix(in srgb, #000 45%, transparent);
@@ -30,6 +32,7 @@
   --v6-cmix: 70%;
   --v6-tint-text: color-mix(in oklab, var(--accent-text, var(--accent)) 78%, var(--text));
   --v6-field-line: color-mix(in oklab, var(--muted) 58%, var(--line-2));
+  --v6-star: color-mix(in oklab, var(--warn) var(--v6-cmix), var(--text));
   /* skeptic UI6-U8b F2: a popover's / the Quick sheet's drop shadow darkens the words beside it, ink and background
      alike. On the dark themes the builder's 0 8px 20px at 55 % of #000c took a strip's "Octave normal" beside Space /
      ⋯ to 3.2–4.2:1 (Classic, Sanctuary, Ember, Nave; 1280 and 1180 × 820) and the keys' labels beside Quick to

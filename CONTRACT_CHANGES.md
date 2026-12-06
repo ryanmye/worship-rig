@@ -16225,3 +16225,17 @@ numbers and what is known are in DRONESPEED-LANE.md.
 - **Follow-up, not in this lane:** "follow the song tempo" (a pad has no reference tempo, so 1× needs a meaning
   first), speed for keyboard instruments, and (review M4, not tried) rendering a built-in synth pad with its own LFO
   and chorus rates × speed instead of stretching it.
+
+## IPADFIX
+
+Files: app/styles-v6.css, app/styles-v6-edit.css, app/styles-v6-ipad.css.
+
+Issue #1, comment 7463850661: two UI-suite failures on 01cdb1d9 (ui-v6-ipad and ui-v6-themes are not in CI).
+
+- **New v6 token `--v6-star`** (on `:is(.v6, .v6-st)`, beside `--v6-danger`): a favourite's ★ in Edit's chooser,
+  `color-mix(in oklab, var(--warn) var(--v6-cmix), var(--text))`. Themes may set it; none has to. The ★ was a literal
+  `#f5c542`: 1.07–1.45:1 on Daylight Day's and Sanctuary Day's tiles (a scratch audit with stars on).
+- The ☆ is `--muted` at full strength (it was `--muted` at opacity .6: 2.55–4.22:1, 150 fails over the 30 runs).
+  Hover keeps its tint and no longer changes the opacity.
+- iPad (`pointer: coarse`) only: Settings › About's Privacy policy link is an `inline-flex` 44 px line box (it was
+  84 × 15 at 820 × 1180). The Mac's fine pointer keeps today's look.

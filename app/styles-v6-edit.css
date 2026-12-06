@@ -326,12 +326,15 @@
 .v6.v6-edit .v6e-ch-src { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--muted);
   background: color-mix(in srgb, var(--text) 8%, transparent); }
+/* IPADFIX: the ☆ in the theme's --muted at full strength, as the tile's own small words (≥ 4.5:1 in every theme by
+   the themes' own definition); --muted at opacity .6 was 2.6–4.2:1 in all 30 ui-v6-themes runs. The ★ reads
+   --v6-star (styles-v6.css) */
 .v6.v6-edit .v6e-ch-star { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; padding: 0;
   display: grid; place-items: center; border: 0; border-radius: 8px; background: none; color: var(--muted);
-  font-size: 16px; line-height: 1; opacity: .6; }
+  font-size: 16px; line-height: 1; }
 .v6.v6-edit button.v6e-ch-star { cursor: pointer; }
-.v6.v6-edit .v6e-ch-star[aria-pressed="true"], .v6.v6-edit span.v6e-ch-star { color: #f5c542; opacity: 1; }
-.v6.v6-edit button.v6e-ch-star:hover { opacity: 1; background: color-mix(in srgb, var(--text) 10%, transparent); }
+.v6.v6-edit .v6e-ch-star[aria-pressed="true"], .v6.v6-edit span.v6e-ch-star { color: var(--v6-star); }
+.v6.v6-edit button.v6e-ch-star:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
 @media (pointer: coarse) { /* a finger-sized star (44 px, the touch rule) */
   .v6.v6-edit .v6e-ch-star { top: 0; right: 0; width: 44px; height: 44px; min-height: 44px; }
   .v6.v6-edit .v6e-ch-cell > .v6e-ch-tile { padding-right: 44px; }
