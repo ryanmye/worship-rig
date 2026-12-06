@@ -139,7 +139,8 @@ export async function dronePadEditTests(x) {
     await until(() => document.querySelector('[data-testid="v6e-drone-padrow"]').hidden);
   });
   await T('DRONESPEED (D63): the Speed row shows only while a pad instrument is the sound; the slider writes '
-    + 'song.drone.padSpeed (log 0.5x..2x), double-click and 1x put it back to absent', async () => {
+    + 'song.drone.padSpeed (log 0.5x..2x), a key press steps 0.05, double-click and 1x put it back to absent',
+  async () => {
     const id = await ev(() => window.__rig.store.currentSong().id);
     const speedOf = () => ev(() => {
       const d = window.__rig.store.currentSong().drone;
@@ -204,6 +205,36 @@ export async function dronePadEditTests(x) {
     await page.click(tid('v6e-drone-speedreset'));
     await until(() => !('padSpeed' in window.__rig.store.currentSong().drone));
     assert.match(await text(), /As recorded 1×/);
+    // skeptic N1: the keyboard: one press is one 0.05 step (Page Up / Down five, Home / End the ends), announced
+    const key = async (k, want, words) => {
+      await page.keyboard.press(k);
+      await until((w) => {
+        const d = window.__rig.store.currentSong().drone;
+        return Math.abs(('padSpeed' in d ? d.padSpeed : 1) - w) < 1e-9;
+      }, want);
+      assert.match(await text(), words, `${k} to ${want}`);
+    };
+    await page.focus(slider);
+    await key('ArrowRight', 1.05, /Faster 1.05×/);
+    await key('ArrowUp', 1.1, /Faster 1.1×/);
+    await key('ArrowLeft', 1.05, /Faster 1.05×/);
+    await key('ArrowDown', 1, /As recorded 1×/);
+    assert.equal(await speedOf(), 'absent');
+    await key('ArrowLeft', 0.95, /Slower 0.95×/);
+    await key('PageDown', 0.7, /Slower 0.7×/);
+    await key('Home', 0.5, /Slower 0.5×/);
+    await key('ArrowLeft', 0.5, /Slower 0.5×/);
+    await key('End', 2, /Faster 2×/);
+    await key('ArrowRight', 2, /Faster 2×/);
+    await key('PageUp', 2, /Faster 2×/);
+    await ev((i) => window.__rig.store.set(`songs.${i}.drone.padSpeed`, 1.37), id);  // between two steps
+    await until((sel) => /1.37×/.test(document.querySelector(sel).getAttribute('aria-valuetext')), slider);
+    await key('ArrowLeft', 1.35, /Faster 1.35×/);
+    await ev((i) => window.__rig.store.set(`songs.${i}.drone.padSpeed`, 1.37), id);
+    await until((sel) => /1.37×/.test(document.querySelector(sel).getAttribute('aria-valuetext')), slider);
+    await key('ArrowRight', 1.4, /Faster 1.4×/);
+    await page.click(tid('v6e-drone-speedreset'));
+    await until(() => !('padSpeed' in window.__rig.store.currentSong().drone));
     // a speed kept with Synth chosen: the row goes (the native core ignores it without a pad)
     await ev((i) => window.__rig.store.set(`songs.${i}.drone.padSpeed`, 0.75), id);
     await page.click(`${src} button[data-value="synth"]`);

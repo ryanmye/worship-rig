@@ -87,6 +87,27 @@ const secText = (v) => `${Number(v).toFixed(v < 10 ? 1 : 0)} s`;
 const padSpeedOf = (d) => (d && typeof d.padSpeed === 'number' ? d.padSpeed : 1);
 const speedWord = (v) => (v < 0.97 ? 'Slower' : v > 1.03 ? 'Faster' : 'As recorded');
 const speedText = (v) => `${Math.round(Number(v) * 100) / 100}×`;
+// DRONESPEED skeptic N1: the Speed track is log over 1000 positions, so a native arrow press (one position) moved
+// less than its 0.05 quantum and nothing changed for 10-36 presses. One press is one quantum here (Page Up / Down
+// five, Home / End the ends); set() repaints aria-valuetext at once (the binder repaints it again from the store).
+const SPEED_KEYS = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 5, PageDown: -5 };
+const speedKeys = (ws, onChange) => {
+  ws.input.addEventListener('keydown', (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const k = e.key === 'Home' ? -Infinity : e.key === 'End' ? Infinity : SPEED_KEYS[e.key];
+    if (!k) return;
+    e.preventDefault();
+    const cur = ws.get();
+    const q = cur / 0.05;  // the next quantum that way (a value between two, written elsewhere, goes to the nearer)
+    const base = k > 0 ? Math.floor(q + 1e-6) : Math.ceil(q - 1e-6);
+    const to = Math.min(2, Math.max(0.5, Number.isFinite(k) ? (base + k) * 0.05 : k));
+    const v = Math.round(to * 1000) / 1000;
+    if (v === cur) return;
+    ws.set(v);
+    onChange(v);
+  });
+  return ws;
+};
 const srcChanged = (a, b) => !!a && !!b && a !== 'off' && b !== 'off' && a !== b;
 
 /**
@@ -243,10 +264,12 @@ export function mountDrone(host, ctx, opts, env) {
       const padNote = h('p.v6e-hint.v6e-padnote', { role: 'note', 'data-testid': 'v6e-drone-padnote' });
       // DRONESPEED (D63): the pad's own motion faster or slower, at the same pitch (the native core time-stretches the
       // loop when it bakes it). Only while the pad instrument is the sound: the synth drone and My Pads have no Speed.
-      const speed = binder.ctl('song.drone.padSpeed', (onChange) => wordSlider({
+      const speed = binder.ctl('song.drone.padSpeed', (onChange) => speedKeys(wordSlider({
         label: 'Speed', min: 0.5, max: 2, curve: 'log', step: 0.05, default: 1, word: speedWord, format: speedText,
         ends: ['0.5×', '2×'], color: 'var(--drone)', onChange,
-      }), { read: (own) => padSpeedOf(own.drone), write: (v) => ctx.set('song.drone.padSpeed', v === 1 ? null : v) });
+      }), onChange), {
+        read: (own) => padSpeedOf(own.drone), write: (v) => ctx.set('song.drone.padSpeed', v === 1 ? null : v),
+      });
       speed.el.dataset.testid = 'v6e-drone-speed';
       const speedReset = h('button.btn.v6e-padbtn', { type: 'button', text: '1×', title: 'Back to the recorded speed',
         'data-testid': 'v6e-drone-speedreset' });

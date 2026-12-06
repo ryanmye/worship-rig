@@ -259,7 +259,7 @@ test('drone: DRONEPAD (D62) — a pad instrument set in the new Edit is named; "
     // DRONESPEED (D63): the pad's Speed, read-only (no control: it is set in the new Edit)
     const speed = `${t.host} [data-testid="ev2-drone-speed"]`;
     await t.until((sel) => document.querySelector(sel).hidden === false, speed);
-    assert.equal(await t.page.textContent(speed), 'Pad speed: 1× (as recorded) (set in the new Edit).');
+    assert.equal(await t.page.textContent(speed), 'Pad speed: 1× (set in the new Edit).');  // skeptic N2
     assert.equal(await t.ev((sel) => document.querySelector(sel).querySelectorAll('input, button, select').length,
       speed), 0, 'read-only');
     assert.equal(await t.setParam('song.drone.padSpeed', 1.5), true);

@@ -12,10 +12,11 @@ const SOURCE_LABEL = { synth: 'Synth', files: 'My Pads' };
 // DRONEPAD (D62): a pad instrument is chosen in the new Edit (views/v6/edit/drone.js); this panel only names it and
 // can go back to the synth drone (song.drone.instrument applies while the mode is 'synth')
 const hasPad = (s) => s.drone?.mode === 'synth' && !!s.drone?.instrument;
-/** DRONESPEED (D63): the pad's Speed as text ("1×" when absent; the store keeps 0.5..2). */
+/** DRONESPEED (D63): the pad's Speed as text ("1×" when absent; the store keeps 0.5..2). Skeptic N2: no "(as
+ *  recorded)" here, the label's own bracket follows it. */
 const padSpeedText = (s) => {
   const v = typeof s.drone?.padSpeed === 'number' ? s.drone.padSpeed : 1;
-  return `${Math.round(v * 100) / 100}×${v === 1 ? ' (as recorded)' : ''}`;
+  return `${Math.round(v * 100) / 100}×`;
 };
 const sourceLabel = (s) => (hasPad(s) ? 'Pad' : SOURCE_LABEL[s.drone?.mode] || s.drone?.mode || 'Synth');
 
