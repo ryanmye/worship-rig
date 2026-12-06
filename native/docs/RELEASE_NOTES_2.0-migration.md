@@ -144,8 +144,9 @@ backup can always be restored.
 - The native first-launch prompt itself (NSAlert, the remembered answer) and its scan of `~/Library/Application
   Support/*/backups/`. **Checked on Ryan's MacBook Pro (2026-12-04, walkthrough item 2, thread comment 7421779837):**
   the Electron app's folder is `~/Library/Application Support/Worship Rig/backups`, and the import prompt brought the
-  library over (songs, setlists, MIDI Learn and theme; Ryan didn't check them one by one). Still open: other apps' folders also match
-  `*/backups` there (for example VS Code's `Code/backups`); that the scan ignores them is not checked.
+  library over (songs, setlists, MIDI Learn and theme; Ryan didn't check them one by one). Still open: other apps'
+  folders also match `*/backups` there (for example VS Code's `Code/backups`); that the scan ignores them is not
+  checked.
 - The iPad Files picker and AirDrop / "Open in" on a real iPad.
 - The `via` tag the Mac app adds to each backup it hands over (1.1.1 settings), and the settings themselves on a real
   Mac with a real keyboard, audio interface and pad folder.
