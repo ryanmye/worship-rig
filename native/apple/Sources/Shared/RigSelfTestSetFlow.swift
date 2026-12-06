@@ -13,11 +13,14 @@
 //                       keepPlayingOnDisconnect: the server drops the socket; the page keeps its song and snapshot
 //                         (no scene event), the status says it still plays, and the plugin reconnects by itself
 //                       an export press (step 4's action.invoke): `next` reaches SetFlow as a NEXT command from Rig
-//   plugins-setflow-gate  (not required) the gate (D39, PL8 brief): with the main window ordered out and the page
-//                     `document.hidden`, each of the 40 changes timed from the server's send to the main page
+//   plugins-setflow-gate  (required with RIG_SETFLOW_DIR, since lane PL8's host fix) the gate (D39, PL8 brief): with
+//                     the main window ordered out and the page `document.hidden`, each of the 40 changes timed from
+//                     the server's send to the main page
 //                     controller's `scene` event, the right snapshot of the right song: p95 <= 50 ms, a change that
-//                     never arrived counting as slower than any. The 15 visible changes are the control. Not required:
-//                     what fails it is the hidden main page's scheduling, not the plugin (PL8-LANE.md, "The gate")
+//                     never arrived counting as slower than any. The 15 changes before it are reported (the window is
+//                     ordered in at alpha 0, so the page reads hidden there too: not a visible control). Required since
+//                     the host fix kept the hidden page out of WebKit's process suppression and three check.sh runs
+//                     passed (PL8-LANE.md "The gate", "Host fix: as built")
 // Clock: the server's send time and the page's Date.now() are the same machine's wall clock (ms). The `pluginSetFlow`
 // section of the JSON has every latency, the server's request lines and the plugin's status lines.
 #if os(macOS)
@@ -96,7 +99,7 @@ final class RigSelfTestSetFlow {
             integ.selfTestNet(RigNetHooks())
             self.page(Self.restore) { _ in
                 self.report.check(Self.row, false, ms: self.ms(since: t), "not run: \(why)")
-                self.report.check(Self.gateRow, false, required: false, ms: 0, "not run: \(Self.row) stopped early")
+                self.report.check(Self.gateRow, false, ms: 0, "not run: \(Self.row) stopped early")
                 done()
             }
         }
@@ -401,8 +404,8 @@ final class RigSelfTestSetFlow {
                         + "kept Rig where it was and reconnected; a press sent NEXT (the sections: "
                         + "\(Self.gateRow))"
                     : bad.joined(separator: "; "))
-                // the gate (D39) on its own row, not required: what it measures is mostly the main page's (WebKit's)
-                // scheduling with the window ordered out, which the plugin can't change (PL8-LANE.md)
+                // the gate (D39) on its own row: what it measures is mostly the main page's scheduling with the window
+                // ordered out; required since lane PL8's host fix (PL8-LANE.md "Host fix: as built")
                 let g = section["gate"] as? [String: Any] ?? [:], v = section["visible"] as? [String: Any] ?? [:]
                 let fmt = { (x: Any?) in x is Double ? "\(x!) ms" : "\(x ?? "?")" }
                 // lane PL8 (phase 2a): the self-test's window has alpha 0, so the page reads hidden in this span too
@@ -411,7 +414,7 @@ final class RigSelfTestSetFlow {
                     + "\(fmt(g["p95"])), max \(fmt(g["max"])) (gate p95 <= \(Int(Self.gateMs)) ms; of those that "
                     + "arrived: p95 \(fmt(g["arrivedP95"]))); before it, the window ordered in (alpha 0, so not a "
                     + "visible control: document.hidden \(shownHidden)): p95 \(fmt(v["p95"])) of \(v["n"] ?? 0)"
-                report.check(Self.gateRow, gateBad.isEmpty, required: false, ms: 0,
+                report.check(Self.gateRow, gateBad.isEmpty, ms: 0,
                              gateBad.isEmpty ? numbers : gateBad.joined(separator: "; ") + "; " + numbers)
                 done()
             }
