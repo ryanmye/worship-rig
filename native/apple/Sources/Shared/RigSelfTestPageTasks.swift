@@ -338,6 +338,17 @@ final class RigSelfTestPageTasks {
             return r && r.ok ? 'ok' : String((r && r.error) || 'failed');
           },
           lag: async () => (window.__rigShell.pluginLag ? await window.__rigShell.pluginLag() : null),
+          // page tasks for up to `ms` until `until()` holds (timers are throttled hidden; tasks are not)
+          spin: async (ms, until) => {
+            const t0 = performance.now();
+            while (performance.now() - t0 < ms) { await G.task(); if (until && await until()) return true; }
+            return false;
+          },
+          // until the governor's reading is over LAG_TICK_MS (100 ms) old with no probe out: the next act probes
+          stale: () => G.spin(1000, async () => {
+            const l = await G.lag();
+            return l && l.outMs === null && l.ageMs > 120;
+          }),
           busy: (ms) => { const end = performance.now() + ms; while (performance.now() < end) { /* the load */ } },
           task: () => new Promise((res) => {
             const m = new MessageChannel();
@@ -373,18 +384,13 @@ final class RigSelfTestPageTasks {
     /// (page tasks, not timers: those are throttled hidden); up to 3 tries, in case remote-host's own tick probed.
     static let shapeTask = #"""
         const G = window.__pl8gov;
-        const spin = async (ms, until) => {
-          const t0 = performance.now();
-          while (performance.now() - t0 < ms) { await G.task(); if (until && await until()) return true; }
-          return false;
-        };
         let a1 = null, seen = null, tries = 0;
         while (!seen && tries < 3) {
           tries++;
-          await spin(1000, async () => { const l = await G.lag(); return l && l.outMs === null && l.ageMs > 120; });
+          await G.stale();
           G.post(BUSY);
           a1 = await G.act(); // its probe queues behind the busy task
-          await spin(600, async () => {
+          await G.spin(600, async () => {
             const l = await G.lag();
             if (l && l.outMs === null && l.ms > 50 && l.ageMs < 200) seen = l;
             return !!seen;
@@ -431,18 +437,36 @@ final class RigSelfTestPageTasks {
         }
     }
 
-    /// Shape 2: a heavy act by IPC: a script acts then works busyMs; a second script, sent at once, acts.
+    /// Shape 2: a heavy act by IPC: a script acts (its probe goes out: the reading was made stale first, and the script
+    /// checks) then works busyMs; a second script, sent at once, acts while that probe is starved. Up to 3 tries, in
+    /// case remote-host's own tick probed between the two scripts. [the heavy act, the second act, tries]
     private func shapeIPC(_ done: @escaping ([String]) -> Void) {
-        var r: [String] = ["?", "?"]
-        var n = 0
-        let finish = { (i: Int, v: Any?) in
-            r[i] = v as? String ?? "error: \(String(describing: v))"
-            n += 1
-            if n == 2 { done(r) }
+        func attempt(_ k: Int) {
+            page("await window.__pl8gov.stale(); return 0;") { [self] _ in
+                var r: [String] = ["?", "?"]
+                var probed = false
+                var n = 0
+                let finish = { (i: Int, v: Any?) in
+                    if i == 0, let a = v as? [Any] {
+                        r[0] = a.first as? String ?? "?"
+                        probed = (a.last as? Bool) == true
+                    } else {
+                        r[i] = v as? String ?? "error: \(String(describing: v))"
+                    }
+                    n += 1
+                    guard n == 2 else { return }
+                    if !probed && k < 3 {
+                        return DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { attempt(k + 1) }
+                    }
+                    done(r + [probed ? "\(k)" : "no probe in \(k)"])
+                }
+                let heavy = "const G = window.__pl8gov; const a = await G.act(); const l = await G.lag(); "
+                    + "G.busy(\(Self.busyMs)); return [a, !!l && l.outMs !== null];"
+                page(heavy) { finish(0, $0) }
+                page("return await window.__pl8gov.act();") { finish(1, $0) }
+            }
         }
-        let heavy = "const a = await window.__pl8gov.act(); window.__pl8gov.busy(\(Self.busyMs)); return a;"
-        page(heavy) { finish(0, $0) }
-        page("return await window.__pl8gov.act();") { finish(1, $0) }
+        attempt(1)
     }
 
     /// Shape 3: page tasks back to back for loadMs with an act every loadActGap; acts once it is over.
@@ -484,7 +508,7 @@ final class RigSelfTestPageTasks {
         let d1 = s1 as? [String: Any] ?? [:]
         let seen = d1["seen"] as? [String: Any]
         let ok1 = d1["a2"] as? String == "rate-limited" && seen != nil && s1after == "ok"
-        let ok2 = s2.count == 2 && s2[1] == "rate-limited" && s2after == "ok"
+        let ok2 = s2.count == 3 && Int(s2[2]) != nil && s2[1] == "rate-limited" && s2after == "ok"
         let rest = during.dropFirst()
         let ok3 = rest.count >= 5 && rest.allSatisfy { $0.1 == "rate-limited" } && after.allSatisfy { $0 == "ok" }
         section["governor"] = ["warm": warm, "task": d1, "taskAfter": s1after, "ipc": s2, "ipcAfter": s2after,
@@ -494,8 +518,9 @@ final class RigSelfTestPageTasks {
         var d = "hidden \(hidden), suppression reads \(suppression()); (1) \(Self.busyMs) ms page task: act "
         d += "\(d1["a1"] ?? "?"), the reading \(read) (try \(d1["tries"] ?? "?") of 3), then an act "
         d += "\(d1["a2"] ?? "?") (want rate-limited), 0.4 s "
-        d += "later \(s1after); (2) a heavy act by IPC \(s2.first ?? "?"), the next one \(s2.last ?? "?") (want "
-        d += "rate-limited), 0.4 s later \(s2after); (3) \(Self.loadMs) ms of \(Self.loadTaskMs) ms tasks "
+        d += "later \(s1after); (2) a heavy act by IPC \(s2.first ?? "?"), the next one \(s2.count > 1 ? s2[1] : "?") "
+        d += "(want rate-limited; try \(s2.count > 2 ? s2[2] : "?") of 3), 0.4 s later \(s2after); (3) "
+        d += "\(Self.loadMs) ms of \(Self.loadTaskMs) ms tasks "
         d += "(\(tasks ?? "?")): \(during.count) acts, the first \(during.first?.1 ?? "none"), then "
         d += "\(rest.filter { $0.1 == "rate-limited" }.count) of \(rest.count) rate-limited (want all, >= 5); after "
         d += "it \(after.joined(separator: ", ")) (want ok)"
@@ -561,7 +586,7 @@ final class RigSelfTestPageTasks {
                     }
                     func end() {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
-                            page(Self.floodEnd) { [self] v in
+                            page(Self.floodEnd) { v in
                                 if visible, let w { w.alphaValue = 0 }
                                 let f = v as? [String: Any] ?? [:]
                                 let busy = (f["busyMs"] as? NSNumber)?.doubleValue ?? -1
