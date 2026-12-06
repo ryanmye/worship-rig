@@ -865,6 +865,13 @@ try {
             const m = await ev(performShape);
             if (m.cut.length) bad.push(`${tag} ${mod}: cut at the band's sides: ${m.cut.slice(0, 6).join(', ')}`);
             if (m.tabsOut.length) bad.push(`${tag} ${mod}: sidebar tabs out of the band: ${m.tabsOut.join(', ')}`);
+            if (mod !== 'setlist') continue;
+            // the band lays its content out across: the setlist's rows side by side upright, one column turned
+            const across = await ev(() => {
+              const rows = [...document.querySelectorAll('.v6-side .v6-slist .v6-sl')].map((x) => x.offsetTop);
+              return rows.filter((t) => t === rows[0]).length;
+            });
+            if (v.height > v.width ? across < 3 : across !== 1) bad.push(`${tag}: ${across} setlist rows side by side`);
           }
           await page.click(tid('v6-quick'));
           await until(() => window.__rig.views.v6.quickOpen);
@@ -900,7 +907,8 @@ try {
     async () => {
       await clean(page);
       await page.click('#view-switch [data-value="edit"]');
-      await until(() => document.body.dataset.view === 'edit' && !!document.querySelector('[data-testid="v6e-inst"]'));
+      // (Edit comes back on the block it was left on: Master after the Edit test above)
+      await until(() => document.body.dataset.view === 'edit' && !!document.querySelector('[data-testid^="v6e-tab-"]'));
       const bad = [];
       for (const vp of IPADS) {
         for (const v of [vp, turned(vp)]) {
