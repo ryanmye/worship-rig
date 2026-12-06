@@ -1237,6 +1237,39 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     nothing changed. A click outside the chooser (the top bar) closes it the same way.
   - If the drone ever cannot play the chosen pad (its My Samples folder gone, say), a **toast** names the pad, or says
     it is no longer among your instruments, and the synth drone plays instead. Note the wording if you see one.
+- [ ] 40. **Plugins: plugin #1, the crash stop and safe start** (lanes PL2–PL5; PLUGINS-PROPOSAL §5
+  "RELEASE-CHECKLIST-2.0 rows (cut C)", which item 35 doesn't repeat; CONTRACT_CHANGES "PL4"). Optional, like
+  item 35, and needs the developer switch on (item 35's command). About 20 minutes, plus the import's own time.
+  (39 is DRONESPEED's.)
+  - Switch off first: Settings has no **Plugins** category, and nothing of a plugin shows anywhere.
+  - Switch on, relaunch. Settings › Plugins › **Install from folder…**: pick plugin #1's folder (from the private
+    conversion repo). The sheet says "If you allow it, it can:" and lists what it asks for; **Allow and enable**.
+  - **Run** it and import one library you own, following plugin #1's own notes. When it ends, its instruments are in
+    the instrument picker (a Rescan if they aren't) and play.
+  - **Remove…** › **Remove**: the plugin leaves the list, and what it imported stays in My Samples and still plays.
+  - **Three crashes stop it.** Install and run any small integration plugin, then end its process three times within
+    10 minutes (Activity Monitor › its web content process › Force Quit; which process is the plugin's was not
+    checked by hand). After the first two it restarts by itself (after about 1 s, then 5 s). After the third its
+    row says **Stopped after crashing**, and it stays stopped until you press Run. Keep a pad chord held the whole
+    time: the sound never drops out or clicks. If you can't tell which process is the plugin's, skip this step and
+    say so.
+  - **Safe start.** With a plugin enabled and running, quit, then hold **⌥** while you open Worship Rig until the
+    window shows. Settings › Plugins says "Safe start: plugins were not started automatically this time …", the
+    plugin is listed but not running, and **Run** starts it.
+  - Say which steps passed, any wording that read oddly, and how long the import took.
+- [ ] 41. **Favorite sounds** (lane MENU900; CONTRACT_CHANGES "MENU900", "Favorites"). About 10 minutes. The
+  release notes' "(Favorites not yet tried on a real Mac.)" comes off with this item.
+  - Today's Edit: open a sound's instrument menu and click the **☆** next to two sounds (one built-in, one from My
+    Samples). Each turns to **★** at once; the list re-sorts when the mouse leaves the menu. A **Favorites** group is
+    now at the top, and each starred sound is first in its own group.
+  - New layout on: Edit › an instrument › **Change instrument**. The **Favorites** row is first, with the same two
+    sounds, and the ★ marks match. Star a third there, Cancel, and check it is starred in today's Edit menu too.
+  - Search for a word that matches a starred and an unstarred sound equally: the starred one comes first.
+  - Quit and reopen: the stars are still there. Settings › Export library, open the file in TextEdit and find
+    `favoriteInstruments`: it lists the three sounds. Unstar one in the app afterwards to tidy up.
+  - Paired phone on the full remote with **Full access**: Edit › an instrument › Change instrument shows the
+    Favorites row and the ★ marks, but has no star buttons, so the phone can't change them.
+  - Say whether anything didn't stick, sorted oddly, or jumped under the mouse when you starred.
 
 ### Step 5: iPad install (Ryan; needs his Apple ID)
 
