@@ -227,6 +227,12 @@ export async function dronePadEditTests(x) {
     await key('End', 2, /Faster 2×/);
     await key('ArrowRight', 2, /Faster 2×/);
     await key('PageUp', 2, /Faster 2×/);
+    // skeptic R2-N3: a modifier held changes nothing (the native one-position step never runs)
+    await key('Alt+ArrowLeft', 1.95, /Faster 1.95×/);
+    await key('Control+ArrowLeft', 1.9, /Faster 1.9×/);
+    await key('Meta+ArrowLeft', 1.85, /Faster 1.85×/);
+    await key('Shift+ArrowRight', 1.9, /Faster 1.9×/);
+    await key('Alt+End', 2, /Faster 2×/);
     await ev((i) => window.__rig.store.set(`songs.${i}.drone.padSpeed`, 1.37), id);  // between two steps
     await until((sel) => /1.37×/.test(document.querySelector(sel).getAttribute('aria-valuetext')), slider);
     await key('ArrowLeft', 1.35, /Faster 1.35×/);

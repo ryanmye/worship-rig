@@ -90,10 +90,11 @@ const speedText = (v) => `${Math.round(Number(v) * 100) / 100}×`;
 // DRONESPEED skeptic N1: the Speed track is log over 1000 positions, so a native arrow press (one position) moved
 // less than its 0.05 quantum and nothing changed for 10-36 presses. One press is one quantum here (Page Up / Down
 // five, Home / End the ends); set() repaints aria-valuetext at once (the binder repaints it again from the store).
+// Skeptic R2-N3: with Alt / Ctrl / Cmd / Shift held a key steps the same, not the native one-position step (the
+// other v6 sliders have no handler: their native step is their only one, modifier or not).
 const SPEED_KEYS = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 5, PageDown: -5 };
 const speedKeys = (ws, onChange) => {
   ws.input.addEventListener('keydown', (e) => {
-    if (e.altKey || e.ctrlKey || e.metaKey) return;
     const k = e.key === 'Home' ? -Infinity : e.key === 'End' ? Infinity : SPEED_KEYS[e.key];
     if (!k) return;
     e.preventDefault();
