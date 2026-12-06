@@ -29,6 +29,8 @@ namespace rig::drone {
 inline constexpr double kPadLoopSec = 20;       // the longest loop of a note (the frozen loop's 20 s)
 inline constexpr double kPadSeamSec = 1.5;      // the seam crossfade (the frozen loop's kFreezeSeamSec)
 inline constexpr double kPadMinLoopSec = 1;     // a shorter body fails (the drone falls back to the synth)
+/** The bake error for a body too short to loop (DRONESPEED skeptic R2-1: the one failure another speed can change). */
+inline constexpr const char *kPadTooShort = "the samples are too short to sustain";
 inline constexpr double kPadVelocity = 0.8;     // the velocity the drone's layers play at (drone.js newLayer vel .8)
 inline constexpr double kPadBlockSec = 0.05;    // body detection: RMS in 50 ms blocks
 inline constexpr double kPadBodyDb = -1.5;      // a block within 1.5 dB of the file's median level is body

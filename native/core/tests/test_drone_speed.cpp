@@ -658,6 +658,76 @@ TEST_SUITE("drone_speed") {
     CHECK(s->core()->effectiveMode() == "synth");
     e.until(38);
     CHECK(audible(*s, 1e-4).empty());
+    // R2-1: the pad back while the synth drone still glides out (its layer fading), then too short again: that
+    // fading layer is not a synth drone that holds, so the fallback glides in a new one and the pad goes
+    droneConfig(e, padCfg(mid, ""), 38);
+    CHECK(s->core()->effectiveMode() == "pad");
+    e.until(38.5);
+    const std::size_t layers2 = s->core()->layerCount();
+    droneConfig(e, R"({"padSpeed":2})", 38.5);
+    CHECK(s->core()->effectiveMode() == "synth");
+    CHECK(s->core()->layerCount() == layers2 + 1);
+    e.until(42);
+    CHECK(audible(*s, 1e-4).empty());
+    CHECK(s->core()->hardCuts() == 0);
+  }
+
+  TEST_CASE("skeptic R2-1: a pad that fails at every speed keeps its synth drone through Speed moves (no glide)") {
+    // a missing file never bakes again on a speed change (R2-1 a); a body too short at every speed bakes again and
+    // fails again, and the synth drone that took over plays on untouched (R2-1 b). Each against the same fallback
+    // held without a speed change: the 1 s windows within 1 dB (before the fix: -3.5 to -4.8 dB at each move)
+    Pack &pk = pack();
+    for (const char *id : {"missing-pad", "short-pad"}) {
+      std::vector<float> ctl;
+      for (int run = 0; run < 3; ++run) {  // the control; 2x then 0.8x; a 10-step drag then 0.8x
+        t13::Eng e(true, kSr, kApp, pk.manifest());
+        const std::string ref = std::string(R"({"type":"sampler","id":"user:)") + id + "\"}";
+        droneConfig(e, padCfg(ref.c_str(), R"("gain":1,"fade":2)"), 0);
+        droneKey(e, 0, false, 0);
+        auto *s = service(e);
+        e.until(8);
+        REQUIRE(s->core()->effectiveMode() == "synth");
+        REQUIRE(s->core()->lastPadBake());
+        const std::size_t layers = s->core()->layerCount();
+        std::vector<std::pair<double, double>> moves;  // (when, speed)
+        if (run == 1) moves = {{10, 2}, {16, 0.8}};
+        if (run == 2) {
+          for (int k = 1; k <= 10; ++k) moves.push_back({10 + 0.05 * k, 1 + 0.1 * k});
+          moves.push_back({16, 0.8});
+        }
+        for (const auto &[at, sp] : moves) {
+          e.until(at);
+          char c[40];
+          std::snprintf(c, sizeof c, R"({"padSpeed":%.2f})", sp);
+          droneConfig(e, c, at);
+          CHECK_MESSAGE(s->core()->effectiveMode() == "synth", id << " at " << sp);
+          CHECK_MESSAGE(s->core()->layerCount() == layers, id << " at " << sp);  // no new synth layer, no glide
+        }
+        e.until(24);
+        const dp::PadBakeResult &bk = *s->core()->lastPadBake();
+        const std::vector<float> d = mono(e);
+        CHECK(s->core()->hardCuts() == 0);
+        CHECK(audible(*s, 1e-4).empty());
+        if (run == 0) {
+          ctl = d;
+          CHECK(bk.speed == 1);
+          // another key is not the synth drone that sounds: its fallback glides to the synth drone in that key
+          droneKey(e, 2, false, 24);
+          CHECK(s->core()->effectiveMode() == "synth");
+          CHECK(s->core()->layerCount() == layers + 1);
+          continue;
+        }
+        // R2-1 (a): the missing pad's last bake is still the one at 1x; the short pad baked again at the last speed
+        CHECK_MESSAGE(bk.speed == (std::string(id) == "missing-pad" ? 1 : 0.8), id << ": " << bk.speed);
+        double worst = 0;
+        for (double t = 8; t + 1 <= 24; t += 0.5)
+          worst = std::max(worst, std::fabs(t13::db(t13::rms(d, t, t + 1)) - t13::db(t13::rms(ctl, t, t + 1))));
+        MESSAGE(std::string(id) << (run == 1 ? ", 2x then 0.8x" : ", a 10-step drag then 0.8x")
+                                << ": 1 s windows within " << worst << " dB of the control; max sample difference "
+                                << rigtest::maxAbsDiff(d, ctl));
+        CHECK(worst < 1);
+      }
+    }
   }
 
   TEST_CASE("stale bakes are dropped: 1x -> 2x -> 0.5x in flight ends on 0.5x alone; superseded bakes stop") {

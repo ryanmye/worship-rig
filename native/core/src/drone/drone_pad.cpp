@@ -328,7 +328,7 @@ PadParts padParts(const PadBakeRequest &req, const samples::HostDecodeFn &host) 
         stretch ? static_cast<double>(padStretchOutputFrames(static_cast<std::size_t>(avail), speed, sr)) : avail;
     if (!(availOut >= 1.5 * kPadMinLoopSec * sr)) {
       out.parts.clear();
-      out.error = s.silent ? "the samples are silent" : "the samples are too short to sustain";  // review M11
+      out.error = s.silent ? "the samples are silent" : kPadTooShort;  // review M11
       return out;
     }
     PadPart part;

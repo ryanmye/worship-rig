@@ -356,6 +356,9 @@ class DroneCore {
   std::optional<PadInst> padSource();
   void padTo(const PadInst &inst, const Key &key, double fade, double t);
   void padFailed(const ElP &e, const std::string &why);
+  /** DRONESPEED skeptic R2-1: the synth drone sounds in `key`, in full (a static layer not fading out): a pad bake
+   *  that fails again leaves it as it is. */
+  bool synthHolds(const Key &key) const;
   bool padSounding() const;
   // freeze
   bool freezable() const;
@@ -422,8 +425,9 @@ class DroneCore {
   double smG_ = 1, fmG_ = 0;
   unsigned starts_ = 0;                       // start() calls (configure: did setMode start the drone already?)
   bool inConfigure_ = false, padRestart_ = false;  // a brightness change inside configure restarts the pad once
-  // DRONESPEED skeptic S1: the last pad bake failed and the synth drone took over: a new speed bakes again (a
-  // body too short at 2x may be long enough at 1x)
+  // DRONESPEED skeptic S1: the last pad bake failed because a body was too short to loop and the synth drone took
+  // over: a new speed bakes again (a body too short at 2x may be long enough at 1x). Skeptic R2-1: only that failure
+  // (a missing or undecodable file or a silent one fails at every speed)
   bool padFellBack_ = false;
   std::optional<PadBakeResult> lastPadBake_;
   /** review M9: bumped by each pad request and each pending pad dropped (PadBakeRequest::gen). */

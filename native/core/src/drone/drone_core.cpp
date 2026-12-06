@@ -1060,11 +1060,23 @@ void DroneCore::padFailed(const ElP &e, const std::string &why) {
   if (effectiveMode_ != "pad" || !sounding_ || !key_) return;
   const double tt = h_.now();
   effectiveMode_ = "synth";
-  padFellBack_ = true;  // skeptic S1
+  // skeptic S1 / R2-1 (a): a speed change bakes again only after a body too short to loop (the stretch changes its
+  // length); a missing, undecodable or silent file fails at every speed
+  padFellBack_ = why == kPadTooShort;
+  // skeptic R2-1 (b): the synth drone that took over before (a retry at another speed failed again) or that was
+  // playing anyway stays as it is: no glide into itself (a 3-5 dB dip at each Speed move)
+  if (synthHolds(*key_)) return;
   fadeOutAll(tt, p_.fade);
   synthTo(*key_, p_.fade, tt, std::nullopt);
   PRef sg = prm(kDroneSendGate);
   wa::rampTo(sg, 0.4, tt, p_.fade / 4);
+}
+
+bool DroneCore::synthHolds(const Key &key) const {
+  // a pad loop that comes in fades every synth layer out (padTo's glide), so a live layer means no pad plays
+  for (const LayerP &L : layers_)
+    if (!L->dead && L->hasKey && L->key.pc == key.pc && L->key.minor == key.minor) return true;
+  return false;
 }
 
 // ---- frozen loop (low-resource mode; lowres2) -----------------------------------------------------------------------
