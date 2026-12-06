@@ -113,6 +113,43 @@ test('controller: drone configure carries padSpeed (1 when absent); a change of 
   ctl.stop?.();
 });
 
+test('controller (review M2): 2x then reset (the key deleted) sends 1; a song with no padSpeed after one at 2x sends 1',
+  async () => {
+    const { store, engine, ctl } = await setup();
+    const ids = store.navIds();
+    assert.ok(ids.length >= 2, 'the default library has two songs');
+    for (const i of ids.slice(0, 2)) {
+      store.set(`songs.${i}.drone.mode`, 'synth');
+      store.set(`songs.${i}.drone.instrument`, PAD);
+    }
+    await tick();
+    const last = () => engine.of('drone.configure').at(-1)?.[1];
+    // a Speed change alone reconfigures; the reset deletes the key and sends 1 (absent would keep 2x in the core)
+    store.set(`songs.${ids[0]}.drone.padSpeed`, 2);
+    await tick();
+    assert.equal(last().padSpeed, 2);
+    const n = engine.of('drone.configure').length;
+    store.set(`songs.${ids[0]}.drone.padSpeed`, 1);
+    await tick();
+    assert.equal('padSpeed' in store.get().songs[ids[0]].drone, false, 'the store deleted the key');
+    assert.equal(engine.of('drone.configure').length, n + 1, 'the reset reconfigures');
+    assert.equal(last().padSpeed, 1);
+    // song A at 2x, then song B (same pad, no padSpeed): B's configure says 1
+    store.set(`songs.${ids[0]}.drone.padSpeed`, 2);
+    await tick();
+    assert.equal(last().padSpeed, 2);
+    assert.equal('padSpeed' in store.get().songs[ids[1]].drone, false);
+    assert.ok(await ctl.selectSong(ids[1], { index: 1 }));
+    await tick();
+    assert.equal(ctl._debug().appliedId, ids[1]);
+    assert.equal(last().padSpeed, 1, 'song B plays at 1x');
+    // and back to A: 2x again
+    assert.ok(await ctl.selectSong(ids[0], { index: 0 }));
+    await tick();
+    assert.equal(last().padSpeed, 2);
+    ctl.stop?.();
+  });
+
 test('v6 Edit: a pad Speed changed since the song began dots My Pads (and so the Drone tab), nothing else', () => {
   const base = { drone: { mode: 'synth', instrument: PAD } };
   assert.deepEqual([...droneChanges({ drone: { mode: 'synth', instrument: PAD, padSpeed: 1.5 } }, base)], ['pads']);
