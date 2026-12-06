@@ -29,7 +29,8 @@
       <li>Worship Rig has no accounts, no telemetry, no analytics, no ads and no crash reporting. The app sends its
         maker, Ryan Ye, nothing at all.</li>
       <li>Your songs, setlists, chord charts, notes, recordings, backups, sounds and settings stay on your Mac or
-        iPad.</li>
+        iPad, unless you turn on plugins and approve one that sends them somewhere (see
+        <a href="#plugins">Plugins</a>).</li>
       <li>The only thing the Mac app sends over the internet by itself is a once-a-day check for a new version, to
         GitHub. You can turn it off. Plugins can connect too, but only with a hidden developer switch turned on and
         only to the addresses you approve (see <a href="#plugins">Plugins</a>).</li>
@@ -37,7 +38,8 @@
     </ul>
 
     <h2>What stays on your device</h2>
-    <p>Everything you make in Worship Rig is kept on the device you made it on, in these places (Mac app 2.0):</p>
+    <p>Everything you make in Worship Rig is kept on the device you made it on, unless you approve a plugin that sends
+      it somewhere (see <a href="#plugins">Plugins</a>). It is kept in these places (Mac app 2.0):</p>
     <ul>
       <li><strong>Your library</strong> (songs, setlists, charts, notes and settings): in the app's own storage.</li>
       <li><strong>Backups</strong>: <code>~/Library/Application Support/Worship Rig Native/backups/</code> (the newest
@@ -120,11 +122,14 @@
         reaches only addresses on your local network; an internet entry reaches only public internet addresses.
         Worship Rig refuses every other connection, and a plugin can never connect to the Mac itself.</li>
       <li><strong>What it can send.</strong> A plugin can send those addresses what its list lets it read in
-        Worship Rig, such as the current song, the setlist or your charts. What happens to it there is up to that
-        server and the plugin's author, not Worship Rig.</li>
-      <li><strong>On your Mac.</strong> Installed plugins are kept in
+        Worship Rig, such as the current song, the setlist or your charts, and anything you type into its settings,
+        passwords included. What happens to it there is up to that server and the plugin's author, not Worship
+        Rig. Only plugins that connect to other devices or services can ask for this; a plugin that imports sounds
+        can't connect at all.</li>
+      <li><strong>On your Mac.</strong> Installed plugins and their own data are kept in
         <code>~/Library/Application Support/Worship Rig Native/Plugins/</code>, their settings in the app's
-        preferences, and a password a plugin asks for in the Mac's Keychain.</li>
+        preferences, and a password a plugin asks for in the Mac's Keychain. What a plugin imports goes into My
+        Samples, My Pads or your patch packs, and stays there if you remove the plugin.</li>
     </ul>
 
     <h2>Links you click</h2>

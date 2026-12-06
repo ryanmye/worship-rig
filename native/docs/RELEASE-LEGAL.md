@@ -8,8 +8,9 @@ linked page on 2026-11-29; **[U]** not verified (from memory: check before actin
 
 - [ ] **Privacy policy URL** is live: https://ryanmye.github.io/worship-rig/privacy.html (`docs/site/privacy.html`,
   deployed by `pages.yml` with the rest of `docs/site/`, **from `main` only**: until v2-native's `docs/site` reaches
-  main, the URL is a 404 and the in-app link with it). Effective date 2026-11-29. Re-read it against §3 if the
-  update check, the remote or what is stored changes; a change gets a new effective date.
+  main, the URL is a 404 and the in-app link with it). Effective date 2026-12-06 (was 2026-11-29; the plugins
+  section). Re-read it against §3 if the update check, the remote or what is stored changes; a change gets a new
+  effective date. If `main` moves later than that date, set the effective date to the day it moves (Ryan's call).
 - [ ] **The update-check text follows N9 as merged** (129fd9e): GitHub's releases API, at most once a day (the
   first check on a new Mac 5 minutes after launch), at most 1 request a minute and 10 an hour, the "Check for
   updates" switch in Settings › Mac › Updates enforced in the page and in Swift. Re-read privacy.html "The update
