@@ -14,6 +14,12 @@ linked page on 2026-11-29; **[U]** not verified (from memory: check before actin
   first check on a new Mac 5 minutes after launch), at most 1 request a minute and 10 an hour, the "Check for
   updates" switch in Settings › Mac › Updates enforced in the page and in Swift. Re-read privacy.html "The update
   check" if any of that changes.
+- [ ] **The plugins text follows PL7 as merged** **[C]** (5dfced5b, read from the code, not run on a Mac):
+  privacy.html "Plugins (hidden developer switch)" and its line in "The short version" (effective date moved to
+  2026-12-06). By default (switch off) the update check stays the only internet call. With the switch on, an
+  approved integration plugin may connect only to the hosts and ports its manifest lists (`lan` or `internet`),
+  shown on the install sheet first; §3 "Plugins" has the file:line facts. Re-read the page if PL6 (catalogue,
+  signing) or the `net` rules change, or if plugins stop needing the switch.
 - [ ] **In-app link**: Settings › About, the last row "Privacy" › "Privacy policy" (`app/js/views/settings.js`
   `PRIVACY_URL`; today's and the v6 Settings share the node, and the v6 search finds "privacy"). A target=_blank
   link: the native shell opens http(s) in the browser (`RigNavigation.swift` decidePolicyFor / createWebViewWith),
@@ -88,6 +94,26 @@ Network, Mac app 2.0:
   (`main.js:983, 1428`).
 - The iPad app: no update check (`70-update.js:38`), no remote (`app/js/native-shell/40-bus.js:52`), no request of its
   own.
+
+Plugins (Mac only; checked 2026-12-06 at 5dfced5b, read from the code, not run):
+- The hidden developer switch: `defaults write com.ryanmye.worshiprig.native RigPluginDeveloper -bool true`, read
+  once at launch; off, RigHost makes no RigPlugins, so nothing is listed, loaded or started
+  (`native/apple/Sources/Shared/RigPluginPolicy.swift:289-296`).
+- Only the integration kind may ask for `net` (`RigPluginManifest.swift:147-151`, `permissionsByKind`). Each entry
+  is `{proto, host, port, scope}`, proto ws / wss / http / https, scope `lan` or `internet` (`:600-625`); under
+  `lan` a literal host must be an address, a `.local` or a single-label name, else a `$setting:` field the user
+  fills in (`:621`).
+- After DNS, every address must be in the entry's scope: `lan` = private, link-local or ULA; `internet` = public
+  unicast only (`RigPluginNetPolicy.swift:160-166`); the Mac's own addresses are never a target (`:406-420`).
+- The install sheet lists each entry: "Connect to <host or the setting's address>, port <n>, on your local network /
+  the internet" (`app/js/shared/plugin-sheet.js:104-118`), and a plugin starts only once everything it asks for is
+  approved (`RigPlugins.swift:370`, "needs approval").
+- What a plugin may read and so send: the `read` topics song, setlist, snapshot, transport, lock, library.index and
+  library.charts (`RigPluginManifest.swift:142-143`). Storage: plugins under
+  `~/Library/Application Support/Worship Rig Native/Plugins` (`RigPluginStore.swift:4`), settings in UserDefaults
+  `rigPlugins.<id>`, secrets in the Keychain (`RigPlugins.swift:392, 422`).
+- An outgoing connection to a local address can show macOS's Local Network prompt (TN3179, below); MAC_CHECK 35
+  notes its text.
 
 The remote (Mac only):
 - Off by default; on/off, "Full remote (beta)" and "Phones can approve requests" are the only remote values saved
