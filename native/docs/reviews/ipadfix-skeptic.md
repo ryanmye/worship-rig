@@ -110,3 +110,75 @@ cleanly. The only conflict is CONTRACT_CHANGES.md, where both lanes append a sec
 - `--ipad-all` runs of the new hover state.
 - ui-v6 (with the known U7c flake) and the rest of `npm test`.
 - PORTRAIT's own ipad tests run on top of the merged CSS.
+
+## Round 2 (head 048d4e81, rebased onto d4d5c3b6)
+
+### Verdict: MERGE
+
+F1, F2 and F4 are fixed and tested. F3 is recorded in CONTRACT_CHANGES, which is what I asked for. One new
+observation, R2-1, is optional.
+
+### What I checked
+
+- **Rebase.** `git range-diff 01cdb1d9..706ad1fd d4d5c3b6..a0d9eb28` shows all three commits as `=`. The new base
+  adds only `native/docs/MAC_CHECK.md`. 3cdcbb7c is my review, byte-identical to my local copy. I removed my local
+  copy before the checkout.
+- **Suites at 048d4e81.**
+  - ui-v6-ipad: 32/32 passed. The new "IPADFIX F1" test passes, and WebKit was skipped as before.
+  - ui-v6-themes `--only edit-chooser` (a prefix, so the hover state too): 30/30 themes clean, 339 s. Both chooser
+    states were shot in every run.
+  - The lowest ★ on hover is the same as in round 1: 4.63:1 on Studio + cvd-by, 4.66:1 on Daylight Day. On
+    today's CSS the real forced hover measures the same colours as the old rule copy did.
+- **F1 test against the old CSS.** I ran 706ad1fd's `styles-v6-ipad.css` on a 048d4e81 copy with
+  `U8A_ONLY='IPADFIX F1'`. It fails with `"Privacy" at y=367, its link at y=380`.
+- **F2 against my mutation 4.** I ran the 048d4e81 copy plus `.v6e-ch-cell:hover > button.v6e-ch-star
+  { color:#ddd }` on Daylight Day, Mac only. The suite now fails with 5 text fails (★ and ☆ at 1.0–1.13:1). Round 1
+  wrongly passed this.
+- **No hover is left behind** (`probe/hoverleak.mjs`, which uses the tour's own `edit-chooser-hover` enter and
+  leave).
+  - While the state is entered, all 5 stars and 5 cells match `:hover`.
+  - After leave the chooser is gone. On reopening, 0 stars and 0 cells match `:hover`, and the star backgrounds
+    are back to `rgba(0, 0, 0, 0)`.
+  - The favourites go from absent, to 3 while entered, to absent again after leave (F4).
+  - The leave clears the forced state, then detaches the session. Every forced node lives inside the chooser, and
+    the chooser is removed on close, so nothing can survive into later states.
+  - If an audit throws, the whole run aborts, so a stale module-global `hoverCdp` can't reach another context.
+  - The other way to fail is an enter that throws after the session was created. The leave on the not-reached
+    path still clears and detaches.
+- **Padding overlap.** Probe `probe/privacy2.cjs`, touch, measured at 820×1180 (1180×820 is the same):
+
+| box | top | bottom |
+|---|---|---|
+| "127.0.0.1:…" words (row above) | 345.5 | 360.5 |
+| link hit area (padding included) | 352.6 | 396.6 |
+| link words | 367.1 | 382.1 |
+| Diagnostics card | 408.6 | |
+
+  The bottom is clear by 12 px. The top overlaps the row above by 8 px; see R2-1. The Mac at 1280×800 has 0 px
+  padding and the link stays 15 px tall. No ancestor clips the padding: the nearest scroller is `.st-body`, which
+  contains the whole box.
+- **Docs.** The CONTRACT_CHANGES IPADFIX additions (F1–F4, the new ipad test) and all added lines are ≤ 120
+  characters. The F3 note names Sanctuary, Sanctuary v2 and Studio. Studio's `--warn` comment does say "lock / hold
+  only".
+- **Screenshot.** `ipad-shots-r2/u8a-settings-about-820.png`: "Privacy" and "Privacy policy" now sit on one line.
+
+### Findings
+
+1. **R2-1 (low, optional):** the link's 14.5 px top padding reaches 8 px into the "Local server" row above, at
+   both iPad sizes. A tap on the lower half of "127.0.0.1:…" within the link's 83 px opens the privacy policy;
+   elementFromPoint at 1, 4 and 7 px above the address's bottom edge all return the link. That row is plain text
+   in every build (`renderAbout` rows are `dd` text), so no control loses taps. WCAG 2.5.8 allows a target to
+   overlap non-target text.
+   - If wanted, uneven padding avoids it: `padding-block: 6px 23px` keeps 44 px and clears both neighbours. The
+     6.6 px gap above and the 26.5 px gap below give room for it.
+   - Re-run "IPADFIX F1" after that change; the test only checks taps on the link's own edges.
+2. **R2-2 (info):** the tour's resting pointer, at (640, 2), lands on the chooser's full-screen backdrop
+   (`.v6e-ch-back`). So the backdrop and its ancestors are really hovered in both chooser states, and the
+   forced set (star, cell, tiles, chooser) completes the hover chain. A future chooser without a full-screen
+   backdrop would lose those ancestors. Nothing hangs on that today.
+
+### Not verified (round 2)
+
+The same list as round 1. I also did not run the full ui-v6-themes suite or ui-v6-edit at 048d4e81. The commit
+changes only `styles-v6-ipad.css`, the tour, the ipad test and the docs. The author reports edit 64/64 and themes
+30/30.
