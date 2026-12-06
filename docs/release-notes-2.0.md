@@ -1,7 +1,8 @@
 > **Draft, not released** (Lane R, 2026-11-27; brought up to date by RELPREP, 2026-12-02, and by ELECDOCS,
-> 2026-12-06, with everything merged on `v2-native` up to ac89caea). Since edbead5c that adds MONO, PANIC2, TOUCH3B,
-> MAINMERGE, MENU900, DELSOUNDS, TAPGO, PREVIEW, DRONEPAD and ELECDOCS. The other lanes since then (CONVFIX,
-> HALFMEM, METER, LAMPS, the plugin lanes behind the developer switch, and fixes) need no line here. Ryan publishes
+> 2026-12-06, with everything merged on `v2-native` up to ac89caea). Since edbead5c, the notes cover MONO, PANIC2,
+> TOUCH3B, MAINMERGE, MENU900, DELSOUNDS, TAPGO, PREVIEW, DRONEPAD and ELECDOCS. The other lanes since then
+> (CONVFIX, HALFMEM, METER, LAMPS, the plugin lanes behind the developer switch, fixes and tooling) need no line
+> here, apart from the plugins' line under Privacy. Ryan publishes
 > it after his Mac checks (`native/docs/RELEASE-CHECKLIST-2.0.md`).
 > Everything marked **New layout** is only there with **Settings › Look › Perform view › Try the new layout
 > (preview)** turned on, until Ryan makes the new layout the default. Things marked *(not yet tried on a real Mac /
@@ -78,7 +79,8 @@ as in 1.x.
 A scene used to keep the faders, the ON switches, the drone level and the mod wheel. It now also keeps:
 
 - each sound's Space and Echo amounts, and the song's Space room and Echo choice;
-- whether the drone is on, and its sound (Synth or My Pads).
+- whether the drone is on, and its sound (Synth or My Pads). A pad instrument chosen for the drone is the song's,
+  not the scene's: a scene on Synth plays it.
 
 The drone plays in the key the song is played in, so Easy Transpose or a new song key moves every scene's drone with
 it. **New layout:** the **Save snapshot** dialog can also give a scene a key of its own, counted from the song's key
@@ -220,9 +222,9 @@ your own My Samples instruments plays them too. *(Not yet tried with real packs 
 Sample packs you made with Worship Rig 1.x (**Import from GarageBand / Logic…**) or the command line play in the 2.0
 app as they are, with no import: they are read from the same folder, `~/Music/Worship Rig/Samples` on the Mac and
 **Files › On My iPad › Worship Rig › Samples** on the iPad, and show up under **My Samples** in the instrument picker
-(a pack whose manifest `group` reads "Library / Category", e.g. "Sunday Keys / Pads", goes under that library
+(a pack whose manifest `group` reads "Library / Category", e.g. "My Library / Pads", goes under that library
 instead, folded until you open it or search). Each of your instruments shows where it came from in a small tag
-(**GarageBand**, **Logic**, **Sunday Keys** or the pack's folder name), and you can search by it.
+(**GarageBand**, **Logic**, another sound library's name or the pack's folder name), and you can search by it.
 Add or remove a pack, then press **Settings › Sounds & Samples › Rescan**: the picker changes at once, with no
 restart. **Open folder** shows the folder in Finder (on the iPad, in Files), and the folder gets a short README the
 first time. The sample files never leave your computer and are never copied into the app. *(Not yet tried with
@@ -267,9 +269,9 @@ drive is unplugged, Rig says so and plays the synth drone until you plug it back
 
 **New layout:** the drone can now hold a pad sound from your instruments instead of the synth drone. In **Edit ›
 Drone › My Pads**, set **This song plays** to **Pad instrument**. A chooser opens with pad sounds only: the built-in
-pads (Warm Pad, Glass Pad, Strings, Supersaw Pad, Juno Pad, Shimmer Pad) and the pads in your My Samples. Pick one
-and press **Use**: the drone glides from the synth to the pad. **Change pad…** picks another, and **Synth** goes
-back.
+pads (Warm Pad, Glass Pad, Strings, Supersaw Pad, Juno Pad, Shimmer Pad) and My Samples sounds filed or named as
+pads (a sound with "pad" in neither its name nor its category isn't offered). Pick one and press **Use**: the drone
+glides from the synth to the pad. **Change pad…** picks another, and **Synth** goes back.
 
 - It follows the song key and Easy Transpose like the synth drone, and a key or scene change glides over the
   drone's **Key fade** with no restart and no click.
@@ -354,10 +356,10 @@ and everything in this section is a preview.
 - **Hear a sound before you pick it:** in **Change instrument**, a click on a tile plays that sound at once, so you
   can try it on your keyboard; the tile says **playing now**. A sound that has to load says **loading…**, and you
   hear the old one until it is ready. Notes you hold or pedal ring on with the old sound. **Use** keeps the new sound
-  (with the usual Undo). **Cancel**, **Esc** or a click outside the chooser brings the old sound back exactly, with
-  its own settings, and nothing in the song changes. On the full remote the chooser still only selects until Use.
-  (Today's Edit menu already switches the sound as soon as you pick a row, with Undo.) *(Not yet tried on a real
-  Mac.)*
+  (with the usual Undo). **Cancel**, **Esc** (a second one if the search box has text) or a click outside the
+  chooser brings the old sound back exactly, with its own settings, and nothing in the song changes. On the full
+  remote the chooser still only selects until Use. (Today's Edit menu already switches the sound as soon as you pick
+  a row, with Undo.) *(Not yet tried on a real Mac.)*
 - **Settings:** each category shows its current state, a search box finds any setting, and there are **MIDI Learn**
   and **Perform layout** categories and theme previews.
 - **Arrange** (from the snapshots row) moves strips and sidebar modules.
@@ -422,6 +424,10 @@ No accounts and no tracking. Your songs, recordings and sounds stay on your Mac 
 call is the once-a-day update check with GitHub, which you can switch off, and the phone remote is off by default and
 works only on your local network. **Settings › About › Privacy policy** opens the full policy
 (<https://ryanmye.github.io/worship-rig/privacy.html>).
+
+That holds as long as the hidden plugin developer switch is off, as it is unless you turn it on in Terminal. With it
+on, a plugin you install and approve can connect to the addresses its permission list names, on your local network
+or on the internet. The install sheet shows that list before you approve it, and a plugin can't reach anything else.
 
 ### Bringing your 1.x library over
 
@@ -566,8 +572,9 @@ Required Notice: Copyright Ryan Ye (https://github.com/ryanmye)
 **Only partly tried on a real Mac, not yet on an iPad.** The engine was measured on Ryan's M2 Pro (buffer sizes, the
 cost per voice), and the Mac app starts, loads and plays a note in its self-test on GitHub's Mac machines. On
 2026-12-04 Ryan played a Release build on his MacBook Pro for the first time: a MIDI keyboard with its pedal and MIDI
-Learn, the first-launch import of his 1.x library with its 1.1.1 device settings, song changes while holding notes
-(cue, Go and "loading"), and library and song export and import all worked. The rest is still to be checked by hand:
+Learn, the first-launch import of his 1.x library with its 1.1.1 device settings (it came over; not checked item by
+item), song changes while holding notes (cue, Go and "loading"), and library and song export and import all
+worked. The rest is still to be checked by hand:
 
 - a footswitch on Next Song, the rest of export and import (during a recording, very long names), and how 2.0 sounds
   next to 1.x on the same songs;
