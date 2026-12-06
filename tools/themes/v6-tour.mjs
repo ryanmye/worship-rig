@@ -112,8 +112,11 @@ const mk = (page) => {
  * favourites back.
  */
 const STARS = 3;
-let favsBefore = [];
+/** The favourites as they were when this context's chooser opened; null until read (skeptic F4: a failed entry
+ * before the read must not restore an earlier context's list). */
+let favsBefore = null;
 async function openChooser(p, x) {
+  favsBefore = null;
   await x.editCat('sound');
   await p.click(tid('v6e-change'));
   await x.until(() => !!document.querySelector('[data-testid="v6e-chooser"]'));
@@ -129,35 +132,41 @@ async function openChooser(p, x) {
   if (on < 1 || off < 1) throw new Error(`stars: ${on} on, ${off} off (want both)`);
 }
 async function closeChooser(p, x) {
-  await x.ev((f) => window.__rig.store.set('settings.favoriteInstruments', f), favsBefore);
+  if (favsBefore) await x.ev((f) => window.__rig.store.set('settings.favoriteInstruments', f), favsBefore);
+  favsBefore = null;
   await x.esc();
   await x.until(() => !document.querySelector('[data-testid="v6e-chooser"]'));
 }
+let hoverCdp = null;
 /**
- * The chooser stars' :hover look on every star at once (the tour moves the pointer away before each shot): the app's
- * own `button.v6e-ch-star:hover` rules, copied onto [data-audit-hover], so the audit measures what the stylesheet
- * says. Returns how many rules it copied (0 = the state is not reached).
+ * The chooser stars' :hover look on every star at once (the tour moves the pointer away before each shot). Skeptic F2:
+ * a real :hover, forced through the DevTools protocol (Chromium, the tour's browser) on each star and on the boxes a
+ * pointer over it is also over (its cell, the tiles, the chooser), so every rule a hover reaches applies in the real
+ * cascade: a theme's, a cell's, a generic button's. Copying the `.v6e-ch-star:hover` rules missed those.
+ * @param {import('playwright').Page} p
+ * @param {boolean} on
+ * @returns {Promise<number>} the stars forced (0 = the state is not reached)
  */
-function forceStarHover() {
-  const found = [];
-  const walk = (rules) => {
-    for (const r of rules) {
-      if (r.styleSheet) walk(r.styleSheet.cssRules); // @import
-      else if (r.selectorText?.includes('.v6e-ch-star:hover')) found.push(r.cssText);
-      else if (r.cssRules && !r.selectorText) walk(r.cssRules); // @media / @supports
-    }
-  };
-  for (const s of document.styleSheets) {
-    try {
-      walk(s.cssRules);
-    } catch { /* a cross-origin sheet */ }
+async function forceStarHover(p, on) {
+  if (on && !hoverCdp) {
+    hoverCdp = await p.context().newCDPSession(p);
+    await hoverCdp.send('DOM.enable');
+    await hoverCdp.send('CSS.enable');
   }
-  const st = document.createElement('style');
-  st.id = 'audit-star-hover';
-  st.textContent = found.map((c) => c.replaceAll(':hover', '[data-audit-hover]')).join('\n');
-  document.head.append(st);
-  for (const b of document.querySelectorAll('.v6e-ch-tiles button.v6e-ch-star')) b.dataset.auditHover = '';
-  return found.length;
+  if (!hoverCdp) return 0;
+  const { root } = await hoverCdp.send('DOM.getDocument');
+  const q = (selector) => hoverCdp.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector });
+  const stars = (await q('.v6e-ch-tiles button.v6e-ch-star')).nodeIds;
+  const around = (await q('[data-testid="v6e-chooser"], .v6e-ch-tiles, .v6e-ch-cell:has(> button.v6e-ch-star)'))
+    .nodeIds;
+  for (const nodeId of [...stars, ...around]) {
+    await hoverCdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: on ? ['hover'] : [] });
+  }
+  if (!on) {
+    await hoverCdp.detach().catch(() => {});
+    hoverCdp = null;
+  }
+  return stars.length;
 }
 
 /** C-SHIP skeptic: the chart module request 'chart-loading' holds back, and how it lets it go. */
@@ -265,9 +274,9 @@ export const STATES = [
   { id: 'edit-chooser', enter: openChooser, leave: closeChooser },
   { id: 'edit-chooser-hover', enter: async (p, x) => {
     await openChooser(p, x);
-    if (!(await x.ev(forceStarHover))) throw new Error('no .v6e-ch-star:hover rule found');
+    if (!(await forceStarHover(p, true))) throw new Error('no star to hover');
   }, leave: async (p, x) => {
-    await x.ev(() => document.getElementById('audit-star-hover')?.remove());
+    await forceStarHover(p, false);
     await closeChooser(p, x);
   } },
   { id: 'edit-drone', enter: async (p, x) => x.toEdit('drone') },

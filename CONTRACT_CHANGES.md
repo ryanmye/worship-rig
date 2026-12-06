@@ -16229,19 +16229,31 @@ numbers and what is known are in DRONESPEED-LANE.md.
 ## IPADFIX
 
 Files: app/styles-v6.css, app/styles-v6-edit.css, app/styles-v6-ipad.css; tools/themes/v6-tour.mjs,
-test/phase2/ui-v6-themes/run.mjs (header).
+test/phase2/ui-v6-themes/run.mjs (header), test/phase2/ui-v6-ipad/run.mjs.
 
 Issue #1, comment 7463850661: two UI-suite failures on 01cdb1d9 (ui-v6-ipad and ui-v6-themes are not in CI).
 
 - **New v6 token `--v6-star`** (on `:is(.v6, .v6-st)`, beside `--v6-danger`): a favourite's ★ in Edit's chooser,
   `color-mix(in oklab, var(--warn) var(--v6-cmix), var(--text))`. Themes may set it; none has to. The ★ was a literal
   `#f5c542`: 1.05–1.45:1 on Daylight Day's and Sanctuary Day's tiles, rest and hover.
+  - It borrows `--warn` on purpose (skeptic F3). That breaks the "amber (`--warn`) is lock / hold only" rule in the
+    Sanctuary, Sanctuary v2 and Studio headers: on the dark themes the ★ is close to the hold / lock amber, on Ember
+    close to the accent orange, and on the day themes it is a dark brown or maroon. Nothing on the chooser is a
+    warning. A theme that wants its own star colour sets `--v6-star`. ★ and ☆ always differ by shape too (filled or
+    outline), so colour is never the only cue.
 - The ☆ is `--muted` at full strength (it was `--muted` at opacity .6: 2.55–4.22:1, 150 fails over the 30 runs).
   Hover keeps its tint and no longer changes the opacity.
-- iPad (`pointer: coarse`) only: Settings › About's Privacy policy link is an `inline-flex` 44 px line box (it was
-  84 × 15 at 820 × 1180). The Mac's fine pointer keeps today's look.
+- iPad (`pointer: coarse`) only: Settings › About's Privacy policy link stays inline with `padding-block: 14.5px`,
+  a 44 px tap area that doesn't grow the line (it was 84 × 15 at 820 × 1180). Skeptic F1: a 44 px `inline-flex` box,
+  the first fix, set the "Privacy" label 13 px above its value. The Mac's fine pointer keeps today's look.
+- **ui-v6-ipad:** new test "IPADFIX F1": at 820 × 1180 the label's and the link's words start within 2 px of each
+  other, the link is ≥ 44 × 44, and a tap at its hit area's top and bottom edges reaches it. On the inline-flex box
+  it fails (367 vs 380).
 - **ui-v6-themes (v6-tour.mjs):** `edit-chooser` now stars three instruments (the selected tile's first) before the
   audit, so ★ and ☆ are both measured in every theme and size, and restores the favourites on leave. A new Mac-only
-  state, `edit-chooser-hover`, copies the stylesheet's own `.v6e-ch-star:hover` rules onto every star (the tour moves
-  the pointer away before each shot); with no such rule it is reported as not reached. With the ★ set back to
-  `#f5c542` the suite fails on Daylight Day and Sanctuary Day at every size (24 text fails over the 6 runs).
+  state, `edit-chooser-hover`, forces a real `:hover` through the DevTools protocol (`CSS.forcePseudoState`) on every
+  star and on its cell, the tiles and the chooser (the tour moves the pointer away before each shot). Skeptic F2: the
+  first version copied the `.v6e-ch-star:hover` rules and passed a `.v6e-ch-cell:hover` star colour of `#ddd`; this
+  version fails it (5 text fails on Daylight Day). Skeptic F4: the favourites saved on entry start as null, so a
+  failed entry never restores another context's list. With the ★ set back to `#f5c542` the suite fails on Daylight
+  Day and Sanctuary Day at every size, rest and hover (24 text fails over the 6 runs).

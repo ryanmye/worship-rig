@@ -699,6 +699,34 @@ try {
     await ev(() => window.__rig.ctx.closeSettings());
   });
 
+  // IPADFIX skeptic F1: the Privacy policy link's 44 px tap area must not grow its line. As a 44 px inline-flex box
+  // it set About's "Privacy" label 13 px above its value at 820 × 1180.
+  await T('IPADFIX F1: About › Privacy: the label and the link on one line; the link a 44 × 44 target', async () => {
+    await clean(page);
+    await rotate(page, PORTRAIT);
+    await ev(() => window.__rig.ctx.openSettings({ section: 'about' }));
+    await until(() => !!document.querySelector('[data-testid="about-privacy"]')?.getClientRects().length);
+    const r = await ev(() => {
+      const a = document.querySelector('[data-testid="about-privacy"]');
+      a.scrollIntoView({ block: 'center' });
+      const dt = a.closest('dd').previousElementSibling;
+      const textTop = (el) => { // the words' own box (a range), not the element's padding
+        const rg = document.createRange();
+        rg.selectNodeContents(el);
+        return rg.getBoundingClientRect().top;
+      };
+      const b = a.getBoundingClientRect();
+      const x = b.left + b.width / 2;
+      const hits = [b.top + 1, b.bottom - 1].map((y) => document.elementFromPoint(x, y)?.closest('a') === a);
+      return { label: dt.textContent.trim(), dt: textTop(dt), link: textTop(a), w: b.width, h: b.height, hits };
+    });
+    assert.equal(r.label, 'Privacy');
+    assert.ok(Math.abs(r.dt - r.link) <= 2, `"Privacy" at y=${Math.round(r.dt)}, its link at y=${Math.round(r.link)}`);
+    assert.ok(r.w >= 43.5 && r.h >= 43.5, `the link is ${Math.round(r.w)}×${Math.round(r.h)}`);
+    assert.deepEqual(r.hits, [true, true], 'a tap at the hit area\'s top and bottom edges reaches the link');
+    await ev(() => window.__rig.ctx.closeSettings());
+  });
+
   // ================================================================ rotation keeps state
   await T('rotation keeps the open Quick sheet (on its button), the sidebar tab and a range pick', async () => {
     await clean(page);
