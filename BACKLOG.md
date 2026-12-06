@@ -131,6 +131,14 @@ CONTRACT_CHANGES "MONO: mono line after a stolen voice").
       must set it again or the next thaw leaves the live synth without its reverb send. (2) Chord follow on the
       fallback: hold when `follow_.voices` is non-empty and the key is unchanged. Core only, a drone_speed test
       each. **S**
+- [ ] **iPad narrow windows: Split View, Slide Over and Stage Manager (lane PORTRAIT skeptic F2; U9 item 41).** 2.0
+      keeps `UIRequiresFullScreen` with all four orientations, so the iPad app is always full screen. iPadOS 26
+      says the key is deprecated and will be ignored. Before that happens, give the iPad window a minimum size
+      (`.frame(minWidth:minHeight:)` with `.windowResizability(.contentMinSize)` is macOS-only in
+      `WorshipRigApp.swift` today; whether iPadOS 26 honours it is unverified) and a narrow layout for what is
+      left. Measured in Chromium at 2025f830: portrait-shaped windows under about 1110 pt tall gave the faders
+      0 px of track (585 × 820, 678 × 1024, 507 × 694), and at 375 px the page scrolled both ways. Then drop the
+      key. **M**
 - [ ] **Tooling / orchestrator:** mackit O4 (`check.sh` lock), CORE1 open 4 (`probe.null.cold`), T15 note 7 (idle
       organ rotary skip), T17-style fixtures (pedalHold with a live pedal-up, T02 #3, T05 R3).
 

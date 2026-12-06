@@ -4,10 +4,11 @@
    lays out portrait (820 × 1180, 1024 × 1366). Imported by styles-v6.css, so linked only while settings.uiV6 is on;
    the flag-off app never sees a rule here.
    Two queries, as the rest of v6: the width (≤ 900 px: the top bar and the song bar, which only a portrait iPad makes
-   that narrow; the Mac window's minimum is 1024) and PORTRAIT_MQ (sidebar.js; portrait ≤ 1100 px: the bottom row and
-   the panels stacked under the strips). The top bar is today's (index.html): its rules here need a mounted v6
-   Perform, which is there (shown or hidden behind Edit) the whole time the flag is on. styles-v6.css's own rules come
-   after its imports, so the rules here are one class more specific where they must win. */
+   that narrow; the Mac window's minimum is 1024) and PORTRAIT_MQ (views/v6/portrait.js: portrait ≤ 1024 px, or
+   ≤ 1100 px with a touch pointer: the bottom row and the panels stacked under the strips). The top bar is today's
+   (index.html): its rules here need a mounted v6 Perform, which is there (shown or hidden behind Edit) the whole time
+   the flag is on. styles-v6.css's own rules come after its imports, so the rules here are one class more specific
+   where they must win. */
 
 /* ---- top bar, every width (UI6-U5a O7, UI6-U4 O2, UI6-U7c O1): the MIDI lamp may give way (it is the only flexible
    one, styles.css), but its words ran on over the Sound lamp ("Not allowed yet" under "Sound OK" at 820 and 1024 px;

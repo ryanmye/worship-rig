@@ -381,7 +381,8 @@ and everything in this section is a preview.
   and **Perform layout** categories and theme previews.
 - **Arrange** (from the snapshots row) moves strips and sidebar modules.
 - **iPad:** landscape looks like the Mac, and the iPad app turns upright too: in portrait the sidebar is a band under
-  the instruments and the keyboard gets its own row. (Not yet tried on a real iPad.)
+  the instruments and the keyboard gets its own row. The app stays full screen (no Split View or Stage Manager
+  windows yet). (Portrait checked in a browser at seven iPad sizes, not yet on a real iPad.)
 - **First run and empty states:** a "Start here" band under the song bar; with no songs, a card with New song, Song
   bank and Restore a backup.
 

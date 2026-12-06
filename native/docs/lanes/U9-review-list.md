@@ -164,13 +164,15 @@ plus the release-scope questions in section 1.
     Split View / Stage Manager don't apply. Options: (a) landscape-only for 2.0 (as built); (b) add the portrait
     orientations (and drop `UIRequiresFullScreen` for Split View, which brings item 41 in). (project.yml; WEBKIT_AUDIT
     §7 B item 1 "Orientation decision"; D14 "iPad mirrors the Mac in landscape and portrait")
-    **Answered (Ryan, 2026-12-06): (b)**, "fix the portrait mode issues. use new ui". Lane PORTRAIT: all four
-    orientations, no `UIRequiresFullScreen`, the v6 layout fixed upright (CONTRACT_CHANGES "PORTRAIT"). Items 35 and
-    41 apply now.
+    **Answered (Ryan, 2026-12-06): portrait yes, full screen kept**, "fix the portrait mode issues. use new ui".
+    Lane PORTRAIT: all four orientations, `UIRequiresFullScreen` kept for 2.0, the v6 layout fixed upright
+    (CONTRACT_CHANGES "PORTRAIT"). Item 35 applies now. Item 41 stays open: narrow windows (Split View, Slide Over,
+    Stage Manager) are a 2.0.x BACKLOG row, since the portrait layout gives the faders 0 px in a window that shape.
 39. **iPad layout choices** (built; Start here under the song bar and the portrait top bar already answered by D26.5):
     Quick becomes an icon at ≤ 900 px; New song from the empty-library card plays it; Arrange on windows ≤ 790 px tall
-    hides the Space / Echo / Octave / Sustain grid; 44 px sizing on touch only (the Mac keeps today's sizes); the
-    Edit sentence's words are exempt from 44 px; with a MIDI problem at ≤ 900 px the ready words go. (UI6-U8a O5)
+    (810 since lane PORTRAIT, and upright ≤ 1160 px) hides the Space / Echo / Octave / Sustain grid; 44 px sizing on
+    touch only (the Mac keeps today's sizes); the Edit sentence's words are exempt from 44 px; with a MIDI problem at
+    ≤ 900 px the ready words go. (UI6-U8a O5)
 40. **iPad wording** still comes from today's screens: "No keyboard yet? Play A S D F G H J K on your computer (Space =
     sustain)" and "click "Restart sound"". Want iPad-specific words? (UI6-U8a O4)
 41. **(Only if item 51 drops full screen.) Split View / Stage Manager windows narrower than tall** turn on the

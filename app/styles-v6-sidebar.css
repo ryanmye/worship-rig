@@ -183,7 +183,8 @@
 }
 /* PORTRAIT: the iPad portrait panel's body is 690–980 px wide (744 × 1133 … 1032 × 1376). The three columns above
    need 712 px at their minimums, so at 744 px the sound column ran 22 px past the body, whose overflow cut "My Pads".
-   Under 900 px the keys take four columns (three 44 px rows), which lets all three columns fit from 600 px. */
+   Under 900 px the keys take four columns (three 44 px rows), which lets all three columns fit from 600 px. A Mac
+   sidebar dragged to 600–899 px gets the same (it had six key columns of 52 px rows); 44 px is the touch minimum. */
 @container v6sb (min-width: 600px) and (max-width: 899px) {
   .v6 .v6-drone { grid-template-columns: minmax(150px, .9fr) minmax(200px, 1fr) minmax(220px, 1.3fr); }
   .v6 .v6-d-keys .key-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }

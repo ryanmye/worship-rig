@@ -437,7 +437,8 @@ async function lampsWhole(b, label) {
 const IPADS = [[820, 1180], [834, 1194], [1024, 1366], [744, 1133], [1032, 1376], [810, 1080], [768, 1024]]
   .map(([width, height]) => ({ width, height }));
 const turned = (vp) => ({ width: vp.height, height: vp.width });
-/** Settings › About's privacy link (84 × 15 on a touch screen): the IPADFIX lane gives it its 44 px, not this one. */
+/** Settings › About's privacy link (84 × 15 on a touch screen): the IPADFIX lane gives it its 44 px, not this
+ *  one. */
 const SWEEP_EXEMPT = `${EXEMPT}, [data-testid="about-privacy"]`;
 /**
  * In-page (PORTRAIT): Perform's shape. Boxes rounded to px; `cut`: what in the sidebar's body runs past its sides
@@ -839,7 +840,9 @@ try {
         if (m.strips.length !== 4) bad.push(`${tag}: ${m.strips.length} strips`);
         for (const [i, s] of m.strips.entries()) {
           if (s.w < 150) bad.push(`${tag}: strip ${i} is ${s.w} px wide`);
-          if (s.l < m.view.l - 1 || s.r > m.view.r + 1) bad.push(`${tag}: strip ${i} is out of sight (${s.l}–${s.r})`);
+          if (s.l < m.view.l - 1 || s.r > m.view.r + 1) {
+            bad.push(`${tag}: strip ${i} is out of sight (${s.l}–${s.r})`);
+          }
         }
         if (m.cut.length) bad.push(`${tag}: cut at the band's sides: ${m.cut.slice(0, 6).join(', ')}`);
         if (m.values.length) bad.push(`${tag}: values cut: ${m.values.join(', ')}`);
@@ -1537,7 +1540,8 @@ try {
   // skeptic F3: the 1025–1100 px portrait half is touch only. A Mac window that wide and taller than wide keeps the
   // landscape board (the sidebar a column, 482 px of track at 1060 × 1080; the band left 60); at ≤ 1024 px a tall
   // Mac window is upright as before, and its faders keep ≥ 96 px (the short-portrait band)
-  await T('PORTRAIT: Mac windows (mouse) 1060 × 1080 keep the landscape board; 1024 × 1100 keeps ≥ 96 px', async () => {
+  await T('PORTRAIT: Mac windows (mouse) 1060 × 1080 keep the landscape board; 1024 × 1100 keeps ≥ 96 px',
+    async () => {
     const { context, page: p } = await open({ viewport: { width: 1060, height: 1080 }, ipad: false });
     await boot(p);
     await p.evaluate(() => window.__rig.views.v6.sidebar.open('drone'));

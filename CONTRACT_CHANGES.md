@@ -16261,24 +16261,32 @@ Issue #1, comment 7463850661: two UI-suite failures on 01cdb1d9 (ui-v6-ipad and 
 ## PORTRAIT
 
 Files: native/apple/project.yml; app/styles-v6-ipad.css, styles-v6-sidebar.css, styles-v6-edit.css,
-styles-v6-bank.css, styles-v6-chart.css, styles-v6-states.css; app/js/views/v6/sidebar/sidebar.js,
-views/v6/edit/edit.js, instrument.js, catpanel.js (the portrait query only); test/phase2/ui-v6-ipad/run.mjs;
-native/docs/MAC_CHECK.md (step 5, step 4 item 42), native/docs/lanes/U9-review-list.md (item 51 answered),
-docs/release-notes-2.0.md.
+styles-v6-bank.css, styles-v6-chart.css, styles-v6-states.css; app/js/views/v6/portrait.js (new), perform.js,
+strips-row.js, chart/chart.js, sidebar/sidebar.js, edit/edit.js, instrument.js, catpanel.js (the portrait query
+only); test/phase2/ui-v6-ipad/run.mjs, test/unit/v6/portrait-mq.test.mjs (new); native/docs/MAC_CHECK.md (step 5,
+step 4 item 42), native/docs/lanes/U9-review-list.md (items 51, 39), docs/release-notes-2.0.md, BACKLOG.md (2.0.x
+narrow windows); native/docs/reviews/portrait-skeptic.md (round 1, verbatim).
 
 U9 item 51, Ryan 2026-12-06: "fix the portrait mode issues. use new ui", and "sidebar would be below or above
 instead of on the right". No store, PARAMS, controller or engine change; no view forked. The iPad app's default
 layout is left to lane V6ONLY (D64: v6 only); the tests turn v6 on with `?ui6=1` as the other v6 suites do.
 
-- **Info-iPad:** `UISupportedInterfaceOrientations~ipad` lists all four orientations, and `UIRequiresFullScreen` is
-  gone (iPadOS 26 says it will soon be ignored and asks for every orientation). check.sh `apple-sim` builds
-  WorshipRig-iPad for the simulator with no warning, and the built Info.plist has the four orientations and no
-  `UIRequiresFullScreen`. This Mac has no iOS simulator runtime, so the app was not launched or rotated here, and
-  the launch log was not seen.
-- **The portrait query** (`PORTRAIT_MQ` in sidebar.js and its three copies in views/v6/edit/, and the CSS's
-  `@media (orientation: portrait) and (max-width: …)`) is ≤ 1100 px, not ≤ 1024. The 13" iPad Pro (M4) is
-  1032 × 1376 upright: it kept the landscape layout, with the sidebar a 220 px column on the right and the keyboard
-  beside the four buttons. The Mac's narrowest window is 1024 × 700, landscape, so the Mac is unchanged.
+- **Info-iPad:** `UISupportedInterfaceOrientations~ipad` lists all four orientations, and `UIRequiresFullScreen:
+  true` stays (skeptic F2): the app is always full screen, so no Split View, Slide Over or Stage Manager window. In
+  Chromium the portrait layout gave the faders 0 px of track in portrait-shaped windows under about 1110 px tall
+  (585 × 820, 678 × 1024, 507 × 694), and at 375 px the page scrolled both ways; a minimum window size and a narrow
+  layout are a 2.0.x BACKLOG row, which then drops the key. iPadOS 26 says the key is deprecated, so Xcode's console
+  may warn. U9 item 51 reads "portrait yes, full screen kept"; item 41 stays open. check.sh `apple-sim` builds
+  WorshipRig-iPad for the simulator; this Mac has no iOS simulator runtime, so the app was not launched or rotated
+  here.
+- **One portrait query** (skeptic F3, F4): `PORTRAIT_MQ` lives in `views/v6/portrait.js` and perform, chart, sidebar,
+  edit, instrument and catpanel import it. It is `(orientation: portrait) and (max-width: 1024px), (orientation:
+  portrait) and (max-width: 1100px) and (pointer: coarse)`. The second half takes in the 13" iPad Pro (M4), 1032 ×
+  1376 upright, which kept the landscape layout (the sidebar a 220 px column on the right). It is touch-only so a Mac
+  window 1025–1100 px wide and taller than wide keeps the landscape board: at 1060 × 1080 the band had left the
+  faders 60 px, the column leaves 482. A Mac window ≤ 1024 px wide and taller than wide took the portrait layout
+  before this lane too (1024 × 1100: 200 px of track). Every portrait `@media` in app/styles-v6*.css lists the same
+  two members; `test/unit/v6/portrait-mq.test.mjs` fails if a copy drifts or a v6 module spells its own.
 - **Perform's sidebar upright is a band under the strips** (U8a built that; it now covers every iPad). Below,
   not above: the song, the strips and the faders stay where the hands go first; the band holds what is looked at
   less often (Drone, Setlist, Notes, Click, Chart), right above the keyboard row. It is the board's full width and at
@@ -16287,39 +16295,54 @@ layout is left to lane V6ONLY (D64: v6 only); the tests turn v6 on with `?ui6=1`
   Settings is a dialog that drills in to one category. The band lays its modules out across: Drone and Click already
   had wide layouts (`@container v6sb (min-width: 600px)`), and the Setlist's rows now go side by side upright
   (`minmax(220px, 1fr)` columns: three at 744 and 820 px, four at 1024), nine songs in sight instead of two.
+- **Short portrait** (skeptic F1; ≤ 1160 px tall: the 9.7" and 10.2" iPads and the mini): the band is at most 180 px
+  (120 px with Learn / Arrange or the Start here card), and while arranging the strips' Space / Echo / Octave /
+  Sustain grid steps aside, as it does on short landscape windows. Faders' track before → after: 768 × 1024 0 → 124
+  (Learn 120, Arrange 170), 810 × 1080 60 → 180, 744 × 1133 69 → 233 (Arrange 13 → 279). The taller iPads keep
+  the 340 px band (820 × 1180: 170, Learn 156, Arrange 104).
+- **Scroll pills:** only an instrument past the row's edge puts up the strips' name pills (`strips-row.js`). At
+  744 px four strips fit and only the slim + Add tile ran 54 px over, which put up the pills and took the ~36 px the
+  faders needed.
 - **The Drone module in the band:** the three wide columns needed 712 px at their minimums; the band's body is
-  694 px at 744 × 1133 (iPad mini), so "My Pads" and "Choose folder…" were cut by its overflow. Under 900 px the
-  keys take four columns (three 44 px rows) and the columns are `minmax(150px, .9fr) minmax(200px, 1fr)
-  minmax(220px, 1.3fr)`, which fit from 600 px. The Level / Bright / Move values had a fixed 5.6em, which cut
-  "Gentle · 30%" (74 px in 70) in the portrait band and the landscape column alike; they keep their words now (the
-  landscape track 57 → 54 px).
+  694 px at 744 × 1133 (iPad mini), so "My Pads" and "Choose folder…" were cut by its overflow. When the sidebar is
+  600–899 px wide the keys take four columns (three 44 px rows) and the columns are `minmax(150px, .9fr)
+  minmax(200px, 1fr) minmax(220px, 1.3fr)`, which fit from 600 px. **This reaches the Mac too** (skeptic F6): a Mac
+  sidebar dragged to 600–899 px had six key columns of 52 px rows and now has four of 44 px. The Level / Bright /
+  Move values had a fixed 5.6em, which cut "Gentle · 30%" (74 px in 70) in the portrait band and the landscape
+  column alike; they keep their words now (the landscape track 57 → 54 px, Mac included).
 - **The song bar** takes two rows on every portrait iPad, not only ≤ 900 px: at 1024 and 1032 px the name read
   "Sunday Pad + Pi…".
-- **The top bar at 744 px:** the lamp row had 227 px for 266 px of words; "Sound OK" showed as "Sound (", and the
-  ready lamp was 0 px wide. At ≤ 760 px REC shows only its dot (44 px; "REC" stays its accessible name, and the ✕ of an
-  unavailable recorder still shows), and the master volume is 112 px, not 140.
+- **The top bar at 744 and 768 px:** the lamp row had 227 px for 266 px of words; "Sound OK" showed as "Sound (",
+  and the ready lamp was 0 px wide. At ≤ 800 px REC shows only its dot (44 px; "REC" stays its accessible name, and
+  the ✕ of an unavailable recorder still shows), and the master volume is 112 px, not 140.
+- **Arrange on short landscape windows** hides the strips' chip grid up to 810 px tall (was 790), so the 10.2" iPad
+  turned (1080 × 810) keeps 96 px of track while arranging (it had 95.75).
 - **Edit's rig row upright wraps instead of scrolling:** the instruments and + Add come first (each 140–220 px), and
   Drone · Effects · Master share a row of their own (the separator is the line break). In one scrolling row, the
-  touch screen's 44 px minimum had squeezed those three to "D…" "E…" "M…" (44 px) at 744 and 820 px. With 16 sounds
-  it is four rows of instruments.
+  touch screen's 44 px minimum had squeezed those three to "D…" "E…" "M…" (44 px) at 744 and 820 px. With 16
+  sounds it is four rows of instruments.
 - **Touch, short windows** (the mini turned, 1133 × 744): a strip's name row keeps 24 px, so its hit area is 44 px,
   not 40. **Edit's library column on touch:** a hovered or focused row's Rename · Duplicate · Remove (3 × 44 px) ran
   16 px past the 200 px column at 1180 × 820; the row's number steps aside meanwhile.
 - **Strips upright:** they stay upright strips at ≥ 150 px. Two to a row was looked at and rejected: a strip is a
   vertical fader with its chips and needs about 355 px of height, and the board upright has about 400 px. All four
   show side by side at every size; at 744 px only the slim + Add tile is past the edge and the row scrolls to it.
-- **Tests (ui-v6-ipad, 4 new):** 820 × 1180, 834 × 1194, 1024 × 1366, 744 × 1133 and 1032 × 1376, upright and
-  turned. Perform: the sidebar band (full width, below the strips and the wheel column, ≤ 340 px), a column beside the
-  strips in landscape, 4 strips ≥ 150 px and in sight, nothing in the band cut at its sides, values whole, the song
-  name whole, the three lamps drawn. The sidebar modules (the setlist's rows ≥ 3 across upright, one column turned),
-  Quick, the song menu, Save snapshot, the Song bank. Edit:
-  each of the 7 block tabs, Change instrument, ☰ Songs; the rig tabs ≥ 100 px, upright in sight with no sideways
-  scroll. Settings: the list and every category. Each screen gets the suite's layout check: no sideways page scroll,
-  nothing off the screen or cut, 44 px targets, no top-bar overlap. `layoutReport` now also counts what a box that
-  scrolls only vertically (overflow-x hidden) cuts at its sides; before, any scroller was skipped. Settings ›
-  About's privacy link is exempt in the new sweeps only: lane IPADFIX fixes its target.
-  - On 01cdb1d9 the four fail (744 × 1133 "My Pads" cut; the top bar's lamps under REC; 1133 × 744 strip names
-    40 px). Reverting each fix alone fails its test (9 mutations).
-- **Split View / Stage Manager** (U9 item 41) are possible now but not laid out for: a window narrower than it is tall
-  takes the portrait layout, and at 585 × 820 (half of an 11" iPad turned) the band leaves the strips almost no
-  height. That needs its own lane.
+- **Tests (ui-v6-ipad, 6 new; one unit file):** 820 × 1180, 834 × 1194, 1024 × 1366, 744 × 1133, 1032 × 1376,
+  810 × 1080 and 768 × 1024, upright and turned. Perform: the sidebar band (full width, below the strips and the
+  wheel column, ≤ 340 px), a column beside the strips in landscape, 4 strips ≥ 150 px and in sight, nothing in the
+  band cut at its sides, values whole, the song name whole, the three lamps drawn. The faders: ≥ 96 px of track at
+  every size both ways with the Drone open, in Learn and in Arrange, and no scroll pills with four instruments. Mac
+  windows (mouse): 1060 × 1080 keeps the column and ≥ 400 px of track, 1024 × 1100 ≥ 96 px. The sidebar modules
+  (the setlist's rows ≥ 3 across upright, one column turned), Quick, the song menu, Save snapshot, the Song bank.
+  Edit: each of the 7 block tabs, Change instrument, ☰ Songs; the rig tabs ≥ 90 px (turned at 1080 px they share
+  ~99 px each, names ellipsized; 44 px was the defect), upright in sight with no sideways scroll. Settings: the list
+  and every category. Each screen gets the suite's layout check: no sideways page scroll, nothing off the screen or
+  cut, 44 px targets, no top-bar overlap. `layoutReport` now also counts what a box that scrolls only vertically
+  (overflow-x hidden) cuts at its sides; before, any scroller was skipped. Settings › About's privacy link is exempt
+  in the new sweeps only: lane IPADFIX fixes its target.
+  - On 01cdb1d9 the first four fail (744 × 1133 "My Pads" cut; the top bar's lamps under REC; 1133 × 744 strip
+    names 40 px). On 2025f830 (before round 1) the faders test fails (768 × 1024 Learn overlap; 0–69 px tracks), the
+    Mac test fails (1060 × 1080: 59.75 px) and the unit test cannot load portrait.js.
+  - Reverting each fix alone fails its test: 9 mutations in the first round; in round 1 the 180 px short-portrait
+    cap, the Arrange chip grid, the pills rule, the 800 px top bar, the 810 px Arrange rule, dropping `(pointer:
+    coarse)` from every copy (the Mac test), one CSS copy drifted and a module's own portrait query (the unit test).
