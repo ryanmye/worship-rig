@@ -16408,3 +16408,42 @@ screens' code stays for now (removing it is 2.0.x and needs Ryan's go; BACKLOG "
   one helper, `test/classic-ui.mjs` (`CLASSIC_Q`, `classic(url)`); the list is in BACKLOG. The v6 suites' flag-off
   checks (ui-v6, ui-v6-edit purity) now mean "`?ui6=0` loads nothing of v6", both sides booted with `?ui6=0`; the one
   new request there is `/js/ui-layout.js`.
+
+## PL8: the D39 gate's host fix (the hidden main page's process suppression)
+
+Files: RigPower.swift, RigHost.swift, RigPlugins.swift, RigPluginRunner.swift, RigSelfTest.swift,
+RigSelfTestPageTasks.swift (new); app/js/remote-host.js, plugin-actions.js, main.js; tools/mac/check.sh,
+tools/plugins/swift-unit.sh, native/apple/tests/plugins/power.swift (new), .github/workflows/native-core.yml.
+
+Lane PL8, phase 2b (native/docs/lanes/PL8-LANE.md "Host fix design" and "Host fix: as built"; the midway review
+native/docs/reviews/pl8-hostfix-midway.md). No op, store field, schema, remote op or plugin method changes;
+`app/js/engine` untouched; the remote's thresholds, budgets and tiers unchanged.
+
+- **RigPower** (shared; the hold is macOS only): a new reason `plugins` (counted like the others; no IOPM assertion,
+  no change to `system`/`display`), and a derived `page` hold, on while `remote` or `plugins` is held. `pageHeld`,
+  `pageEdges` (changes since launch), `onPageAwake: ((Bool) -> Void)?` (told the state when set, then on each change
+  only), `static pageAwake(remote:plugins:)`. `snapshot()` adds `pageAwake` and `pageEdges`.
+- **RigHost** (macOS): subscribes `onPageAwake` and sets the main web view's WebKit SPI
+  `_setPageVisibilityBasedProcessSuppressionEnabled:` to `!held` (a respond-check; logged once and skipped when a
+  WebKit lacks it). Private WebKit API, like RigPluginRunner's switches: a Mac App Store build would have to drop or
+  replace it (D37). Its reach is wider than the page: with it off WebKit also stops suppressing the Network process
+  (the pool-wide `processSuppressionDisabledForPageCount`, read in WebKit's source by the midway reviewer).
+- **RigPlugins / RigPluginRunner**: `RigPluginRunner.state` has a `didSet` that calls the owner's `runnersLive()`.
+  RigPlugins takes `plugins` once while any runner is `starting`, `running` or `restarting` and lets it go
+  `pageReleaseDelay` (3 s) after none is, re-checked then (no flapping on a restart). Stopped, disabled, failed and
+  suspended runners stay in `runners` but no longer hold anything. `holdsPageForTest` (read-only).
+- **remote-host.js: the lag governor fails closed** (midway review M3). A probe still out longer than the tier's
+  threshold (LAG_MAX_MS trusted, LAG_CONTROL_MS control and charts) counts as lag; before, a reading older than
+  LAG_FRESH_MS counted as none, so a probe starved by a burst of IPC acts read as "not lagging". PANIC still always
+  passes. New read-only `lag()` → `{ms, ageMs, outMs}` (`outMs` null when no probe is out).
+- **plugin-actions.js**: the returned object gains `lag()` (the instance's `lag()`, or null before one exists).
+- **main.js**: `__rigShell.pluginLag()` → a promise of plugin-actions' `lag()`, or null when plugin-actions was
+  never loaded. Read-only, for the self-test.
+- **Self-test** (macOS): new rows after the plugin rows, inside a new `pageBudget` of 75 s, so the watchdog
+  `hardLimit` is 240 s (90 + 75 + 75): `page-hold-plugins`, `page-hidden-tasks`, `page-hidden-governor`,
+  `page-hidden-flood`, `page-hidden-reload` (required), `page-hidden-reload-release` (reported only; PL8-LANE.md says
+  what each checks). **`plugins-setflow-gate` is required** (with `RIG_SETFLOW_DIR`, as `plugins-setflow`) after three
+  passing check.sh runs; its "visible" span is relabelled (the self-test's window has alpha 0, so it reads hidden). The
+  `webcontent` check now expects exactly the WebContent exits the self-test caused (`page-hidden-reload` kills one).
+  New report key `pageHidden`. check.sh's selftest timeout is 275 s (was 200); native-core.yml's job timeout is
+  unchanged (8 min).

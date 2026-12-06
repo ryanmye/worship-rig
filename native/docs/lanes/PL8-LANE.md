@@ -360,13 +360,13 @@ Two rows, after `plugins-integration` (RigSelfTestSetFlow.swift; a fake SetFlow 
   playing", and the plugin reconnects; a `next` press through `integ.invoke` reaches SetFlow as a NEXT command after
   `POST /api/session/control`. **Passes** (4 runs before the review; in the review round 7 of 8 app runs, the
   other failed on a race in the row itself, fixed in afe3cd49: see below).
-- **`plugins-setflow-gate`** (not required, so it shows as a `warn`): 15 section changes with the window on screen
-  (the control), then the window ordered out (`document.hidden` true at both ends) and 40 changes, 200 ms apart,
-  verse / chorus / bridge in turn → snapshots 1 / 2 / 3. Each is timed from the fake server's send (Swift, wall
-  clock) to the main page controller's `scene` event for the right snapshot of the right song (`Date.now()`, same
-  clock). A change that never reached its snapshot counts as slower than any. The page also records when each
-  `scenes.go` reached it (a wrapper on `__rigShell.pluginAct`, put back after) and how long that act's task held the
-  page (a MessageChannel post, as remote-host's lag governor reads it).
+- **`plugins-setflow-gate`** (required since the host fix, 8ccfacb9; before it, a `warn`): 15 section changes with the
+  window ordered in (meant as the control; it reads hidden too, see the host fix), then the window ordered out
+  (`document.hidden` true at both ends) and 40 changes, 200 ms apart, verse / chorus / bridge in turn → snapshots 1 / 2
+  / 3. Each is timed from the fake server's send (Swift, wall clock) to the main page controller's `scene` event for the
+  right snapshot of the right song (`Date.now()`, same clock). A change that never reached its snapshot counts as slower
+  than any. The page also records when each `scenes.go` reached it (a wrapper on `__rigShell.pluginAct`, put back after)
+  and how long that act's task held the page (a MessageChannel post, as remote-host's lag governor reads it).
 
 **The gate is not met.** Measured on the mini (M4, macOS 27, nothing else heavy running), 3 runs of the app built from
 this tree (Debug, as check.sh builds it):
@@ -397,10 +397,11 @@ What the numbers say (measured), and what I think causes it (a guess, marked):
   4 to 8 acts a run; the plugin retries after 300 ms, by which time the next change (200 ms apart here) has replaced
   it. So "never" here means "refused, then superseded"; with real songs (sections seconds apart) the retry would land,
   about 300 to 450 ms late.
-- **Guess:** WebKit throttles the hidden main page's WebContent process even with `inactiveSchedulingPolicy = .none`
-  (the self-test's existing `window-timers` row warns the same way on this macOS: a 100 ms timer ticks 6 times in
-  2.1 s while hidden). Run 2's visible misses came in its first second, 1.5 s after the song switch (the row waits
-  that long): another guess, the switch's own work (the song's samples, the cued song warming) still running.
+- **Was a guess, since found (phase 2b, "Host fix: as built"):** WebKit's page-visibility process suppression
+  holds every task the hidden page queues for 100 to 200 ms, even with `inactiveSchedulingPolicy = .none`. Turning
+  it off removes the misses. (The self-test's `window-timers` row is a separate switch, DOM timer throttling, and
+  stays on.) Run 2's visible misses came in its first second, 1.5 s after the song switch (the row waits that long).
+  Phase 2b found why: on the mini the screen is locked, so the "visible" span is hidden too.
 - **Correction (review S7).** An earlier version of this file said a sooner retry "would count toward suspension".
   That was wrong: page refusals (the lag governor, SERIAL, the device budget) come back through
   `RigPluginSession.actResult`, which does not call `limitedHit` (RigPluginPolicy.swift). Only Swift's own `rig.act`
@@ -409,7 +410,8 @@ What the numbers say (measured), and what I think causes it (a guess, marked):
   (260 ms; a newer intent goes at once); the numbers after the fix are below. Host
   options, each for its own review: keep the main page's process unthrottled while plugins run (or while the window is
   merely ordered out), or let remote-host's governor tell a stale scheduling delay from real main-thread load. The
-  gate row is not required so it doesn't fail every self-test until then; flip `required` when it passes.
+  gate row was not required until then; it is required since the host fix passed it in three check.sh runs
+  (8ccfacb9, "Host fix: as built").
 
 The row takes about 15.5 s; the plugin rows now take about 48 s of their 75 s budget (33 s before). The whole
 self-test passed in 84 to 85 s each run.
@@ -475,6 +477,10 @@ check.sh run is one visible change that arrived late with none missed; not looke
 
 ## Host fix design (phase 2a, for the midway review; not built)
 
+Kept as written for the review. Where it differs, "Host fix: as built" below is what was built: the plugin hold (only
+live runners), the security text (acts arrive by IPC; fail closed), T1 judged by waits, T2's order, and the tests
+the review added.
+
 The gate's two host options ("The gate" above): (a) keep the main page's process unthrottled, (b) let remote-host's
 governor tell a stale scheduling delay from load. Before choosing, three scratch builds of ddc8117f (the rebased
 lane) measured where the hidden page's time goes. They are diagnostics only, never committed: the gate row also posts
@@ -486,7 +492,7 @@ each, 2026-12-06:
 |---|---|---|---|---|
 | as today | 103 / 180, 98 / 176, 101 / 176 ms (32 of 55 over 50) | 0.4 ms | 14 of 40 | 11.3 ms |
 | suppression off at launch | 0 / 1 ms, all three | 0.4 ms | 0 of 40 (p95 7.0 ms) | 7.0 ms |
-| off mid-span, at runtime | first 20: 102 / 176 ms; last 20: 0 / 1 ms | n/a | 5, all in the first 20 | 7.1 ms |
+| off mid-span (change 20) | fail ×3 | 9, 7, 9 | halves: 29-54 / 196-201, then 0 / 1 ms ×3 | misses all before |
 
 What this shows (measured):
 
@@ -501,8 +507,9 @@ What this shows (measured):
   works at once (third build). Turning it back on reads back true; its effect then was not measured.
 - **Hidden-page DOM timer throttling is a separate switch, and it stays on**: `window-timers` read 7 of 20 ticks
   with suppression off, as before.
-- **Guess, not read in WebKit's source:** suppression lets App Nap coalesce the WebContent process's run-loop timers,
-  which WebKit's event loop runs on. IPC arrives on a Mach port and is not coalesced.
+- **Guess, not read in WebKit's source** (phase 2a; replaced in "Host fix: as built", "What WebKit's source
+  shows"): suppression lets App Nap coalesce the WebContent process's run-loop timers, which WebKit's event loop runs
+  on. IPC arrives on a Mach port and is not coalesced.
 - **check.sh's "visible" span is hidden too.** The self-test's window has alpha 0, and `shownAtStart` reads hidden
   in all three runs. The gate row's visible column is therefore not a control; 2b relabels it.
 
@@ -581,9 +588,247 @@ For the review:
   same governor, the same hidden page) but is unmeasured for phones.
 - **Unmeasured cases**: the screen lock, and a real window closed by menu-bar mode on Ryan's Mac (MAC_CHECK 42).
 
+## Host fix: as built (phase 2b, after the midway review)
+
+Ryan: "just fix it". Design (a), scoped to the remote or a running plugin, with every change the midway review asked
+for (native/docs/reviews/pl8-hostfix-midway.md, M1 to M8). CONTRACT_CHANGES "PL8: the D39 gate's host fix" has the
+interfaces.
+
+### What was built
+
+- **RigPower** gets a `plugins` reason and a derived `page` hold: on while `remote` or `plugins` is held, macOS only
+  (compiled out of the iPad build, where the `plugins` reason is counted and does nothing). It changes on edges only
+  and tells a subscriber the state the moment it subscribes, so a remote restored at launch (RigBus, before the page
+  loads) turns the suppression off from the first load (T6).
+- **RigHost** sets `_setPageVisibilityBasedProcessSuppressionEnabled:` on the main web view's preferences to the
+  opposite of the hold. A WebKit without the selector is logged once and left as it is: the governor then
+  over-refuses, as before the fix (the safe side). The SPI's readback is never trusted as evidence (M5): every test
+  judges by measured waits.
+- **RigPlugins** holds `plugins` only while a runner is `starting`, `running` or `restarting` (M2), recomputed from a
+  `didSet` on `RigPluginRunner.state`, taken once (an idempotent bool, as RigBus.setPowerHeld) and let go 3 s after
+  the last live runner stops (re-checked then, so a crash restart doesn't flap the hold). Stopped, disabled, failed
+  and suspended runners stay listed and hold nothing. An enabled integration auto-starts, so with one enabled the
+  hold is on all session (review M2's scope note).
+- **remote-host.js fails closed** (M3): a probe still out past the tier's threshold counts as lag. Before, a probe
+  starved by acts arriving by IPC read as "no reading" once 250 ms passed, which let a burst through on a stale
+  reading. Its node test fails without the change. Four existing tests had passed only because of the fail-open
+  (their fake probe never answered); their setup now answers the probe at once, as an idle page does.
+- **Not touched**: the menu-bar mini page (still throttled by design), the plugin runner views, DOM timer throttling
+  (`window-timers` still warns), app/js/engine.
+
+### Security, corrected (M3)
+
+- Acts arrive by IPC (`evaluateJavaScript` / `callAsyncJavaScript`) and run ahead of a probe the page already queued
+  (the reviewer measured 40 queued IPC calls all running before one posted task). So **a burst that has already
+  arrived runs on the reading taken before it**. What bounds it is the ms budgets: per device 100 ms a second (burst
+  200), the trusted pool 200 ms a second (burst 400), control 50, charts 50 (burst 100), plus SERIAL and the plugin
+  rates (10 a second, heavy 2). The governor's job is the next acts after a reading shows load, and it now also
+  refuses while its probe is starved (fail closed).
+- **A trusted flooder does get more through while hidden than before the fix, by design**: today's refusals were
+  noise that broke D49 (trusted works under the screen lock). It gets what the visible window's page already
+  allowed; T5 measures that hidden (below).
+- Not frozen: remote-host.js changed (the fail-closed rule and a read-only `lag()`); its thresholds, budgets, tiers
+  and the PANIC rule did not.
+
+### What WebKit's source shows (read, not tested; M1)
+
+Read by the midway reviewer in WebKit's main branch, not this macOS's WebKit (line numbers from that checkout); I
+did not read it again myself:
+
+- With the SPI off, the page takes a near-suspended process assertion and never drops it (WebProcessProxy.cpp
+  1133-1143); App Nap is turned on for the WebContent run loop (WebProcessCocoa.mm 602). So this SPI is WebKit's
+  own opt-out of App Nap for the page: the fix removes the cause rather than masking it.
+- The page's "suppression off" is a pool-wide `processSuppressionDisabledForPageCount` token (WebPageProxy.cpp
+  4161-4162), which the pool also applies to every Network process (WebProcessPoolCocoa.mm
+  `updateProcessSuppressionState`). So **while held, the Network process isn't suppressed either**. Effect on other
+  WebContent processes (plugin runners, the mini page): per process in the source; not measured.
+- The phase-2a guess ("App Nap coalesces the run-loop timers; IPC on a Mach port is not coalesced") matches what was
+  measured (Swift's script runs at once, queued tasks wait) but its mechanism was not read line by line.
+
+What the ProcessSuspension log showed (measured, today-1 and midback-1 below): nothing at the moments the SPI was turned
+off or on, beyond the per-call lines that follow (within 250 ms either side). Each Swift `evaluateJavaScript` /
+`callAsyncJavaScript` starts a foreground activity ("WebPageProxy::runJavaScript"), so three of the app's WebKit
+processes flip between a background and a foreground assertion around every call (1,500 to 1,950 changes each in a run).
+That would explain why script from Swift runs at once on a suppressed page (my reading of the log, not proven). The log
+never showed the main page's process being suspended; the suppression itself is not in this category.
+
+### The diagnostics, 3 runs each (M1)
+
+Scratch builds of the fixed tree with the hold disabled and env switches (never committed;
+`tier2/rigbuild/pl8/diag3-src`), launched as check.sh's selftest does, the mini, 2026-12-06. The gate row ran with
+the hidden span's idle probe (Swift's script posts a MessageChannel task 100 ms after each change) and an onset series
+(a probe every 50 ms for 3 s from the hide).
+
+| Variant | Gate | Missed (of 40) | Hidden idle wait p50 / p95 | Note |
+|---|---|---|---|---|
+| as today (suppression on) | fail ×3 | 16, 15, 22 | 20 / 186, 20 / 161, 13 / 186 ms | |
+| off at launch | **PASS ×3** | 0, 0, 0 | 0 / 1 ms ×3 | gate p95 6.8, 7.8, 6.8 ms |
+| off mid-span (change 20) | fail ×3 | 9, 7, 9 | halves: 29-54 / 196-201, then 0 / 1 ms ×3 | misses all before |
+| off at change 13, on at 26 | fail ×3 | 4, 7, 5 | thirds: 24-66 / 160-190, 0 / 1, 0 / 1 ms ×3 | misses all before |
+
+- **The switch is the cause**, in 12 of 12 runs: misses only while it was on; none in the 9 spans where it was off.
+- **Turning it back on while hidden had no effect within the ~2.8 s left in the span** (3 of 3). WebKit then only stops
+  opting out of App Nap (the source reading above); when the OS naps the process again is up to it. This is why T9 below
+  measures the release over a longer window.
+- **Onset can't be measured on this mini**: the screen is locked (`CGSSessionScreenIsLocked` 1; the session is on the
+  console with Screen Sharing attached), so the page reads hidden from launch, the "visible" span included (pre-hide
+  idle p50 26 to 140 ms in the 9 runs with it on). In those 9 runs the first wait ≥ 50 ms came 0 to 257 ms after
+  the hide: it was already napped. The reviewer's minimal page (not Rig) saw no onset in its first 26 s.
+- **The screen lock (M8)** is therefore what every run here measured: under the lock, without the hold, the gate
+  fails; with it, it passes. A person's screen lock on a laptop is MAC_CHECK 42's job.
+
+### A closed-window song switch, the pedal's way (M7)
+
+The same scratch build, 3 runs: a song switch sent as a pedal's is (a script from Swift that returns at once; the
+switch's own awaits and timers run after it), timed in the page until `switchPromise()` settles. Four switches each:
+the window closed with the suppression on, then off. Before the "on" switches the row waited until two idle probes
+in a row waited ≥ 50 ms, so the page was napped (it was, after 10.6, 12.8 and 10.7 s).
+
+| | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| closed, suppression on (napped) | 14, 21, 19, 17 ms | 19, 18, 17, 19 ms | 17, 28, 19, 16 ms |
+| closed, suppression off | 15, 16, 15, 15 ms | 16, 18, 21, 19 ms | 14, 18, 18, 18 ms |
+
+**No 100 to 200 ms steps**: a switch the Mac itself starts takes 14 to 28 ms either way, so menu-bar mode needs no
+hold of its own and `menubar` stays out of it (T4). Why, a guess: the script from Swift takes a foreground activity
+while it runs, and the switch's few later steps follow within it or just after. An earlier version of this diag
+awaited the switch inside the script (14 to 27 ms on, 14 to 24 ms off), but its "on" page was not shown to be
+napped, so it is not counted.
+
+The same probes measured how long WebKit takes to nap the page again once the suppression is back on (the release):
+the first wait ≥ 50 ms came 5.0, 5.0 and 9.5 s after it (probes 0.5 s apart). Hence T9's window below.
+
+### Tests
+
+Self-test rows (RigSelfTestPageTasks.swift, macOS, after the plugin rows, in a 75 s budget of their own) and unit
+tests. Each was seen to fail first: T1 against the tree before the fix (ordered out p95 145 ms, closed 160 ms), T2's
+first version on its own timing (below), the others by their mutation (next section), except T7 (it can't fail;
+below).
+
+- **T1**, `page-hidden-tasks` (required with the SPI there): remote on: 20 idle probes ordered out, 20 closed (the web
+  view in no window, as menu-bar mode), p95 ≤ 10 ms; judged by the waits, the SPI's readback only reported
+- **T9**, same row: then the remote off: a probe 0.5 s apart waits ≥ 50 ms within 25 s (the release takes effect)
+- **T2**, `page-hidden-governor` (required): hidden and held, three shapes, a trusted plugin act each: (1) an 80 ms page
+  task, act 1, then act 2 in the same turn as a > 50 ms reading seen through `__rigShell.pluginLag` → rate-limited, 0.4
+  s later ok; (2) a heavy act by IPC, the next act → rate-limited (the probe is starved: fail closed), later ok; (3) 60
+  ms tasks back to back for 2 s, an act every 150 ms: all after the first rate-limited (≥ 5), after it ok
+- **T5**, `page-hidden-flood` (required): a trusted plugin floods heavy acts (20 ms each, 20 a second, 6 s), hidden and
+  held, then with the window on screen: main-thread share ≤ 16 % (the device budget plus burst) and hidden ≤ on screen +
+  10 %, the Mac's own input (script from Swift) and a page task p95 ≤ 50 ms
+- **T7**, `page-hidden-reload` (required): closed and held, the main WebContent killed: after RigHost's reload, idle
+  probes p95 ≤ 10 ms. **It can't tell the fix from no fix**: a freshly started WebContent process is not napped for
+  its first 20 s or more here (the no-SPI mutation passes it too), so it shows only that the page comes back and
+  works while held. Proving the hold survives a reload would need a wait past the first nap (the reviewer's page: none
+  in its first 26 s, some by 61 s), longer than the row's budget.
+- `page-hidden-reload-release` (not required, reported): after T7, the remote off: is the reloaded process napped
+  within 15 s? Never so far, with the fix or without it (the same reason: a new process isn't napped that soon).
+- **T8**, `page-hold-plugins` (required): after the plugin rows (12 runners kept: stopped and suspended): `plugins` 0
+  and the hold off within 3 + 2 s, ≤ 30 hold changes since launch, the remote 0
+- **T3**, `plugins-setflow-gate`: the D39 gate, p95 ≤ 50 ms hidden (required only after three passing check.sh runs)
+- **T4, T6**, swift-unit (power.swift): the hold's rule (remote or plugins; display and menubar don't; counted; extra
+  releases ignored; edges only); a hold taken before RigHost subscribes is applied on subscribe (a remote restored at
+  launch)
+- **M3**, node (remote-host.test.mjs): a probe starved past the threshold reads as lag, control at 25 ms, trusted at 50,
+  past 250 ms too; PANIC passes; `lag()`
+- **T10**, check.sh `apple-sim`: the iPad target compiles (RigPower is shared; the hold is macOS only)
+
+T2's first version (one shape, an act 250 ms after the busy task) passed or failed on timing, as the review said
+(M4): remote-host's own tick could probe just before, so act 1 asked for no new reading. The row now waits until
+the governor's reading is over 100 ms old before the busy task, and acts in the same turn as the reading it saw.
+
+### Mutations (one at a time, each built and self-tested by check.sh `--src` from a copy; scratch, not committed)
+
+The tree unmutated passed every row first (below). Then:
+
+| Mutation | Caught by |
+|---|---|
+| RigHost never calls the SPI | T1 (ordered out p95 158, closed 197 ms), T5 (page task p95 183), the gate (14 missed) |
+| RigPlugins never takes `plugins` | the gate (18 missed: the remote is off then); page rows pass (the remote holds) |
+| `plugins` never let go | T8 (`plugins` 1, the hold on after 5 s), T9 (no wait ≥ 50 ms in 25 s) |
+| the hold reads `!runners.isEmpty` (review M2) | T8 (the same), T9 (the same) |
+| remote-host `lagging()` always false | T2, all three shapes (the acts ok; 0 of 10 refused under load) |
+| the fail-closed rule removed (M3) | the node test; T2 shape 2 (the act after a heavy IPC act ok) |
+| RigPower doesn't tell a new subscriber the state (T6) | swift-unit: 3 failures in power.swift |
+| the ms budgets off (`spend` charges 0) | T5 (main-thread share 32.4 %, 109 of 117 acts ran) |
+
+Not caught by any row: T7 (the reload) passes with no SPI call at all, as "Tests" says.
+
+### Not verified (said plainly)
+
+- **macOS 14.5** (the deployment target): not checked that WebKit there has the selector (no 14.x SDK or Mac here).
+  Without it RigHost logs once and changes nothing: the behaviour before the fix.
+- **A person's screen lock, a visible window, a laptop on battery**: the mini's screen was locked through every run
+  (a Screen Sharing session), so the self-test's "on screen" flood was compared only when its alpha-1 window read
+  visible (some runs) and nothing ran unlocked. MAC_CHECK 42.
+- **Other WebContent processes** (plugin runners, the menu-bar mini page): the source says the SPI is per page and
+  its token pool-wide for the Network process only; their napping was not measured.
+- **The hold surviving a WebContent reload**: T7 can't show it (above). A reloaded process was never napped within
+  15 to 20 s of letting go, with the fix or without it; past that, not measured.
+- **WebKit's mechanism**: read in its main branch by the reviewer, not this macOS's WebKit; the ProcessSuspension
+  log doesn't show the suppression itself.
+- **A Mac App Store build** would have to drop or replace the SPI (D37: none is planned).
+
+### The gate and the rows, measured (check.sh, the mini, screen locked)
+
+Every run below passed every required row unless it says otherwise. "Re-nap" is T9: the first idle wait ≥ 50 ms
+after the remote went off.
+
+| Run | Gate p50 / p95 / max (missed) | T1 ordered out / closed p95 | T9 re-nap | T5 hidden share, page task p95 |
+|---|---|---|---|---|
+| `--rev` 21cba7c6 #1 | 6.4 / 7.1 / 7.3 ms (0) | 0 / 1 ms | 6.0 s | 12.5 %, 20 ms |
+| `--rev` 21cba7c6 #2 | 2.1 / 4.5 / 8.3 ms (0) | 1 / 1 ms | 6.4 s | 12.3 %, 20 ms |
+| `--rev` 21cba7c6 #3 | 1.8 / 2.8 / 4.5 ms (0) | 1 / 1 ms | 5.9 s | 12.2 %, 20 ms |
+| `--rev` d2664c85 #1 | 2.1 / 11.4 / 46.9 ms (0) | 0 / 1 ms | 6.4 s | 12.2 %, 20 ms |
+| `--rev` d2664c85 #2 | 6.4 / 7.0 / 7.4 ms (0) | 1 / 1 ms | 6.0 s | 12.5 %, 21 ms |
+| `--rev` d2664c85 #3 | 2.5 / 7.2 / 8.6 ms (0) | 1 / 1 ms | 6.4 s | 12.2 %, 20 ms |
+
+- **The gate passes in all six** (before the fix: 4 to 22 of 40 missed in every run). 21cba7c6 #2 failed one
+  required row: `page-hidden-governor`'s IPC shape passed its second act, because the first act had asked for no new
+  reading (remote-host's own tick had just probed). d2664c85 fixed the shape (it makes the reading stale first,
+  checks a probe went out, and tries up to 3 times); the fail-closed mutation still fails it. The three runs of
+  d2664c85 are the three passing runs that made the gate required (8ccfacb9).
+- **T2** refused in every run: the act after an 80 ms reading, the act after a heavy act by IPC, and 10 of 10 acts
+  during the 2 s load; every act 0.4 s later ran.
+- **T5**: 40 to 42 of 116 to 117 heavy acts ran hidden (the device budget refused the rest), a 12.2 to 12.5 %
+  main-thread share against 16 % allowed; the Mac's own input (script from Swift) p95 at most 0.6 ms. The window "on
+  screen" read visible in one run (share 12.6 % hidden 11.6 %, a run of the uncommitted tree); in the others it read
+  hidden (the screen lock) and the row said it didn't compare.
+- **T8**: the hold went off 2.98 to 3.08 s after the plugin rows (the 3 s debounce), after 10 changes since launch;
+  12 runners stayed listed (9 stopped, 3 suspended).
+- **T7**: the page back about 3.1 s after the kill, probes p95 ≤ 1 ms; and the reloaded process was never napped
+  within 15 s of letting go (`page-hidden-reload-release`, 6 of 6), as "Tests" explains.
+- The self-test took 138 to 139 s (was 85 s before the page rows), inside the 240 s watchdog.
+
+### CPU and wakeups, 10 minutes each (M6; the mini, screen locked, the window closed, no phones)
+
+A scratch build (the fixed tree plus a power step at the end of the self-test), `ps` CPU time at each edge and
+`top -stats pid,cpu,idlew,time` every 30 s for the app, the main page's WebContent process and the Network process
+the app started (that one is the one the pool-wide token reaches).
+
+| 10 min each | WebContent CPU, wakeups | Network CPU, wakeups | the app CPU, wakeups |
+|---|---|---|---|
+| A: remote on, the hold (SPI off) | 2.34 s, 4.0 a second | 0.00 s, 14 in all | 28.0 s, 426 a second |
+| A: remote on, SPI back on (as before the fix) | 2.38 s, 2.5 a second | 0.00 s, 1 in all | 27.1 s, 465 a second |
+| B: remote on, the hold | 2.48 s, 8 in all | 0.00 s, 0 | 45.6 s, 4.7 a second |
+| B: remote off | 1.78 s, 1.4 a second | 0.00 s, 1 | 36.4 s, 562 a second |
+
+- **A is the fix alone** (the remote on throughout; only the SPI changes): the main page's WebContent process used
+  the same CPU (0.35 % against 0.40 % of a core) and woke from idle 1.5 more times a second; the Network process
+  14 times in 10 minutes against once. That is the measured cost of the hold on this mini, idle and hidden.
+- **B changes the remote too** (its own keep-awake assertion), so it doesn't isolate the fix; it is reported because
+  it ran. Its WebContent wakeups went *up* once the remote was off, the opposite of A: something besides the SPI
+  moves them (a guess: the remote's own system assertion changes how idle the CPU gets; not looked into).
+- **The app's own numbers vary run to run** (5 to 562 idle wakeups a second in the four halves, unrelated to the
+  hold in A). They are the self-test app's, which keeps its own activity and a null audio output running; a guess
+  as to which part, not looked into. They say nothing about the fix.
+- One run of each, held first and released second, on a locked desktop Mac on mains power. A laptop on battery
+  (Energy Impact) is MAC_CHECK 42.
+
 ## Host changes (each for its own review)
 
-None in the host's behaviour (Swift or JS); PL7's net policy is untouched. Test and tooling changes only:
+Phase 1 changed none of the host's behaviour (Swift or JS); PL7's net policy is untouched. Phase 2b's host fix is
+its own section above ("Host fix: as built"; CONTRACT_CHANGES "PL8: the D39 gate's host fix"). Phase 1's test and
+tooling changes:
 
 1. `native/apple/Sources/Shared/RigSelfTestSetFlow.swift` (new): the `plugins-setflow` and `plugins-setflow-gate`
    self-test rows and a fake SetFlow server (NWListener on 127.0.0.1, our code). It uses the self-test's
@@ -624,8 +869,9 @@ None in the host's behaviour (Swift or JS); PL7's net policy is untouched. Test 
 - **In the app, only part of the follower ran.** The app row covers the song, key, cue, sections, a drop and a
   conductor press. Vamp, the end fade, the setlist's next song and the clicker path ran against real SetFlow with the
   fake Rig (interop) and in the node tests, not in the app.
-- **Why the hidden page is slow** is a guess (WebKit throttling the hidden page's process); what is measured is
-  where the time goes (see "The gate").
+- **Why the hidden page is slow** is now measured: the switch is WebKit's page-visibility process suppression. Off,
+  the waits go away (12 diagnostic runs, "Host fix: as built"). How WebKit does it was read in WebKit's source by
+  the midway reviewer, not tested on this macOS's WebKit.
 - **The self-test's "visible" window** is the self-test's transparent window, ordered in; not a window a person sees.
 - **Two new waits are judged, not tuned:** 2 s for Rig's song topic to show a switch, 1.5 s for its snapshot topic to
   catch up with the plugin's own `scenes.go`. The app's delays seen here were under 0.4 s.
@@ -648,8 +894,7 @@ None in the host's behaviour (Swift or JS); PL7's net policy is untouched. Test 
 
 For the host (not the spec), from the gate:
 
-- **A hidden main page is slow to run plugin acts.** With the window ordered out, the main page's tasks wait up to
-  ~190 ms at times, and remote-host's lag governor then refuses a trusted plugin's next act for 250 ms. Should
-  plugins (or D49's trusted devices) keep the main page's WebContent process unthrottled while the window is merely
-  ordered out? Should the governor tell a scheduling delay from main-thread load? Until then the gate can't be met
-  from the plugin side.
+- **A hidden main page was slow to run plugin acts** (answered by phase 2b's host fix, "Host fix: as built"): with
+  the window ordered out, the main page's tasks waited up to ~190 ms, and remote-host's lag governor then refused a
+  trusted plugin's next act for 250 ms. The main page is now kept out of WebKit's process suppression while the
+  remote is on or a plugin runs.

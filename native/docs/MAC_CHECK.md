@@ -787,6 +787,9 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     (Settings › Mac › Remote), lock the Mac's screen (⌃⌘Q) and leave it locked 15 minutes. Then from the phone move a
     fader and rename a song. Look for: both apply (the phone shows no "busy" / rate-limited), and on unlock the Mac
     shows the change and an "Edited from" toast. A control phone's Next / PANIC work too; its edits stay refused.
+    Since lane PL8's host fix (item 42) the remote keeps the locked Mac's page on time, so a trusted phone's edits
+    should never be refused as busy here. Before it, the same governor refused the SetFlow plugin's acts on a locked
+    Mac (PL8's gate); phones were not measured.
   - **Full remote: Mac wiring** (REMOTE-FULL §9 step 8; CONTRACT_CHANGES "Full remote: Mac wiring (step 8)"; once the
     full page exists, step 5). Settings › Mac › Remote:
     - **Full remote (beta)** is off on a fresh install. Remote on, then Full remote on: phones already paired have to
@@ -1297,6 +1300,29 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   - Paired phone on the full remote with **Full access**: Edit › an instrument › Change instrument shows the
     Favorites row and the ★ marks, but has no star buttons, so the phone can't change them.
   - Say whether anything didn't stick, sorted oddly, or jumped under the mouse when you starred.
+- [ ] 42. **The hidden page keeps time while the remote or a plugin is on** (lane PL8's host fix; PL8-LANE.md "Host
+  fix: as built"; CONTRACT_CHANGES "PL8: the D39 gate's host fix"). About 30 minutes, on a Mac that is not locked
+  (the mini that ran the self-tests was locked, so none of this was seen there). The developer switch on (item 35's
+  command) for the plugin part.
+  - **Menu-bar mode, window closed.** Remote on, a trusted phone on the full page. Close the window (menu-bar mode).
+    From the phone: Next song five times, then move a fader. Look for: each step lands within about a tenth of a
+    second, as with the window open, and the phone never shows "busy" or rate-limited. Then switch the remote off,
+    wait a minute, switch it on again and repeat: the same.
+  - **A plugin with the window closed.** With an integration plugin running (item 40's) and the remote off, close
+    the window and drive it from its own side (for SetFlow: change the section on the SetFlow device). The Mac
+    follows within about a tenth of a second.
+  - **The self-test's flood with the window on screen** (the mini could only run it hidden): run
+    `Worship Rig --self-test` with the screen unlocked and the Mac left alone for the 3 minutes or so it takes; in its
+    JSON, `pageHidden.flood.visible.hidden` should read `false` and the `page-hidden-flood` row should compare the two
+    shares (its text says "on screen … ran, share"). Paste the row's text.
+  - **Battery** (MacBook only, on battery, menu-bar mode, the window closed, no phones connected): remote on for 10
+    minutes, then off for 10. Activity Monitor › Energy, "Worship Rig" and its "Worship Rig Web Content" and
+    "Networking" rows: note the Energy Impact and Idle Wake Ups in each half. The fix should cost little next to
+    the remote's own keep-awake; say if the remote-on half is clearly worse.
+  - **The screen lock with a phone** (MAC_CHECK 19b's 15 minutes trusted under the lock): with the remote on, lock
+    the screen (⌃⌘Q) for 15 minutes, then Next song and a fader from the phone. They apply at once and are never
+    refused as busy. That is what the hold is for; under the lock the page always reads hidden.
+  - Say which parts were slow or refused, and the battery numbers.
 - [ ] 43. **The iPad upright and turning** (lane PORTRAIT; U9 item 51; CONTRACT_CHANGES "PORTRAIT"; 42 is lane
   PL8's). Needs the iPad install (step 5). About 10 minutes, with the new layout on. If you can, use a 10.2" or
   9.7" iPad (or the mini) as well as a big one: their short upright screens are where the faders were squeezed.
