@@ -232,8 +232,8 @@ buffers the bake holds (`PadParts::peakSrcSamples`, `peakStretchSamples`, the se
 - **Source read:** as D63 says, more source above 1× and less below: 0.5× reads (loop + seam) × 0.5 = 10.75 s of
   each note's body, 2× reads 43 s (or all there is). Both are measured above.
 - **Auditions:** 12 renders (the six DRONEPAD audition cases at 0.5× and 2×, 40 s each, +12 dB) are in
-  `tier2/archive/dronespeed-audition/`, with `index.txt`, rendered again after the review fixes. Not listened to
-  yet.
+  `tier2/archive/dronespeed-audition/`, with `index.txt`, rendered again after the midway review's fixes (the
+  skeptic's change no bake). Not listened to yet.
 
 ## Tests
 
@@ -276,8 +276,8 @@ buffers the bake holds (`PadParts::peakSrcSamples`, `peakStretchSamples`, the se
     70 s, no gap in the glide; the level against the synth drone, the wraps against equal-coverage controls, the
     voicing, no hard cut, no audio-thread allocation);
   - measurements (bake time, memory) and the env-gated real-pad case with its audition renders.
-- **drone_speed**: 17 cases, 271,771 assertions. **drone_pad** (25 cases) is unchanged and passes: 237,981
-  assertions, as before.
+- **drone_speed**: 18 cases, 358,427 assertions (skeptic S1's case is new; the M3 hold runs each pad at 1× too).
+  **drone_pad** (25 cases) is unchanged and passes: 237,981 assertions, as before.
 - **Mutations** (each in a copy of native/core under tier2, never the worktree; the named case fails with it), 34/34
   caught, all re-run on the code after the skeptic review's fixes (the two restart mutations rewritten for the new
   condition):

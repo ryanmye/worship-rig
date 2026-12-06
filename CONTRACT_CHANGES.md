@@ -16194,17 +16194,21 @@ numbers and what is known are in DRONESPEED-LANE.md.
   | N4: the alloc tally missed over-aligned `operator new` | alloc_trap.cpp replaces the aligned forms (and their deletes) | "review M1": explicit aligned calls are counted |
   | N5: stretched Supersaw wanders ±0.65 dB over about a minute (1×: ±0.1) | Documented (lane doc "Known", MAC_CHECK 39) | — |
 
-- **Gates** on the code after the midway review's fixes (46f6c7af; the docs commit after it changes no code):
+- **Gates** on the code after the skeptic review's fixes (1dd281e2; the docs commit after it changes no code), each
+  heavy job alone:
   - Fixtures: `rig_render` of native/golden/manifest.json, 118/118 `cmp`-identical to a10871af.
   - ctest 127/127 on Apple clang Release (fresh build, 0 warnings), on llvm@20 20.1.8 with `-Werror` (fresh build,
     `CMAKE_OSX_SYSROOT` MacOSX26.5.sdk, 0 warnings) and on ASan+UBSan (RelWithDebInfo, `-fno-sanitize-recover=all`,
     run alone: 0 reports). Each run skips the same 13 `golden.*` comparisons as the base; the fixtures gate covers
     them.
-  - drone_pad 25/25 (237,981 assertions, as before); drone_speed 17/17 (271,771).
-  - Core mutations 25/25 caught (18 from the first half, re-run on this code, and 7 for the review fixes).
+  - drone_pad 25/25 (237,981 assertions, as before); drone_speed 18/18 (358,427).
+  - Core mutations 34/34 caught (the 25 before, re-run, and 9 for the skeptic's findings).
   - JS: shell unit 555/555; ui-v6-edit 64/64; edit-v2 drone 8/8; dronepad + preview + dronespeed + song-diff node
-    tests 48/48; engine suite `dronePadSpeedIgnored` 1/1; JS mutations 15/15 caught.
-  - The real-pad case (`RIG_DRONEPAD_REAL`, outside the repo) passes, and its 12 audition renders were made again.
+    tests 48/48; engine suite `dronePadSpeedIgnored` 1/1; JS mutations 20 of 21 caught (one equivalent; lane doc),
+    each test run unmutated first. The earlier 15/15 ran the v6 test filtered to the DRONESPEED case alone, which
+    fails without the DRONEPAD case before it, so its five v6 catches were not meaningful; they are real now.
+  - The real-pad case (`RIG_DRONEPAD_REAL`, outside the repo) passes and now prints the wraps against controls. The
+    skeptic's fixes change no bake, so the 12 audition renders were not made again.
 - **Follow-up, not in this lane:** "follow the song tempo" (a pad has no reference tempo, so 1× needs a meaning
   first), speed for keyboard instruments, and (review M4, not tried) rendering a built-in synth pad with its own LFO
   and chorus rates × speed instead of stretching it.
