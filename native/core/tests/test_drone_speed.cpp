@@ -9,9 +9,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <new>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -64,6 +66,33 @@ const std::string &lfoPath() {
     rig::io::writeWavPcm16(path, lfoNote(60, kSr), kSr);
     return path;
   }();
+  return p;
+}
+
+/** Skeptic S1's pack (once per process, its own manifest): "mid-pad", one 6 s C3 note. Key C's voicing plays its
+ *  C4 an octave up, so that note's body is about 2.5 s at 1x and half that at 2x: long enough up to about 1.6x and
+ *  too short above it (padParts' floor, 1.5 kPadMinLoopSec). */
+struct MidPack {
+  std::filesystem::path dir;
+  MidPack() {
+    dir = std::filesystem::temp_directory_path() / ("rig-dronespeed-mid-" + std::to_string(::getpid()));
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir / "mid-pad");
+    rig::io::writeWavPcm16((dir / "mid-pad" / "C3.wav").string(), padNote(48, 6, kSr, 0.5, 0.5), kSr);
+    std::ofstream(dir / "manifest.json") << R"({"instruments":[
+      {"id":"mid-pad","name":"Mid Pad","category":"pad","ext":"wav","layers":[{"dir":"mid-pad","notes":["C3"]}]}
+    ]})";
+  }
+  ~MidPack() {
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+  }
+  std::string manifest() const { return (dir / "manifest.json").string(); }
+  std::string note() const { return (dir / "mid-pad" / "C3.wav").string(); }
+};
+
+MidPack &midPack() {
+  static MidPack p;
   return p;
 }
 
@@ -150,6 +179,15 @@ std::string speedCfg(double speed, const std::string &rest) {
  *  extremes of the windows at any seam with those of the others; at 2x three notes' seams cover ~3/4 of the time,
  *  so its "elsewhere" is the smaller sample and its extremes are lower whatever the seams do (shifting every seam
  *  by 0.5 .. 9.5 s gives the same 2.15 dB step and -34.86 dB window as the real seams: the music's). */
+/** The gains (their params now) of the pool's playing pad elements: skeptic S2 reads the loop's own gain. */
+std::vector<double> padGains(dp::DroneServiceImpl &s) {
+  std::vector<double> out;
+  auto *u = const_cast<dp::DroneUnit *>(s.unitForTests());
+  for (const auto &el : s.core()->pool())
+    if (u->padPlaying(el.idx)) out.push_back(u->param(dp::kParamPadGain0 + el.idx)->intrinsic());
+  return out;
+}
+
 struct WrapFigures {
   double step = 0, low = 1e9;
 };
@@ -391,6 +429,19 @@ TEST_SUITE("drone_speed") {
       CHECK(rigtest::g_tlBytes == st.heldSamples * sizeof(float));
       CHECK(work < 4 * 1440);  // a few hops' worth at any length: no copy of the input (the old mono, dm, pre: 1.75 n)
     }
+    {  // skeptic N4: the tally sees the over-aligned operator new as well (explicit calls: a new-expression may be
+       // elided)
+      rigtest::g_tlBytes = 0;
+      rigtest::g_tlTrackBytes = true;
+      void *p = ::operator new(1000, std::align_val_t(64));
+      void *q = ::operator new[](24, std::align_val_t(128), std::nothrow);
+      rigtest::g_tlTrackBytes = false;
+      CHECK(rigtest::g_tlBytes == 1024);
+      CHECK(reinterpret_cast<std::uintptr_t>(p) % 64 == 0);
+      CHECK(reinterpret_cast<std::uintptr_t>(q) % 128 == 0);
+      ::operator delete(p, std::align_val_t(64));
+      ::operator delete[](q, std::align_val_t(128));
+    }
     // the bake's figure: each note's part at pitch plus all its stretch held
     dp::PadBakeRequest req;
     req.sampleRate = 48000;
@@ -538,6 +589,77 @@ TEST_SUITE("drone_speed") {
     CHECK(s->core()->pool().size() == pool);
   }
 
+  TEST_CASE("skeptic S1: a pad that fell back at one speed bakes again at the next (1x -> 2x -> 1x, and a drag)") {
+    MidPack &mp = midPack();
+    {  // the pack does what it says: its C4 is long enough at 1x .. 1.4x, too short at 1.8x and 2x
+      dp::PadBakeRequest req;
+      req.sampleRate = kSr;
+      req.notes = {{60, 48, mp.note(), {}}};
+      for (double sp : {1.0, 1.2, 1.3, 1.4, 1.8, 2.0}) {
+        req.speed = sp;
+        const dp::PadParts pp = dp::padParts(req, nullptr);
+        if (sp < 1.6) CHECK_MESSAGE(pp.error.empty(), sp << ": " << pp.error);
+        else CHECK_MESSAGE(rigtest::contains(pp.error, "too short"), sp << ": " << pp.error);
+      }
+    }
+    const char *mid = R"({"type":"sampler","id":"user:mid-pad"})";
+    t13::Eng e(true, kSr, kApp, mp.manifest());
+    droneConfig(e, padCfg(mid, R"("gain":1,"fade":2)"), 0);
+    droneKey(e, 0, false, 0);
+    auto *s = service(e);
+    e.until(8);
+    CHECK(s->core()->effectiveMode() == "pad");
+    droneConfig(e, R"({"padSpeed":2})", 8);  // too short at 2x: the synth drone takes over, gliding
+    CHECK(s->core()->effectiveMode() == "synth");
+    CHECK(rigtest::contains(allMsgs(e), "too short"));
+    e.until(14);
+    CHECK(audible(*s, 1e-4).empty());
+    droneConfig(e, R"({"padSpeed":1})", 14);  // back to 1x: the pad again (the cached 1x bake), gliding
+    CHECK(s->core()->effectiveMode() == "pad");
+    e.until(22);
+    CHECK(audible(*s).size() == 1);
+    CHECK(s->core()->hardCuts() == 0);
+    // the drone_pad suite's checks for a synth <-> pad glide (the synth drone's own patches trip the click detector,
+    // so it is checked at the glide ends, and the pad held alone throughout)
+    const std::vector<float> d = mono(e);
+    const double steady =
+        std::min({t13::minWindowDb(d, 4, 8), t13::minWindowDb(d, 11, 14), t13::minWindowDb(d, 17, 22)});
+    CHECK(t13::minWindowDb(d, 8, 11) > steady - 3);  // no gap
+    CHECK(t13::minWindowDb(d, 14, 17) > steady - 3);
+    CHECK(clicksAt(d, 7, 17, {8, 10, 14, 16}).empty());
+    CHECK_MESSAGE(rigtest::clicks(d, kSr, 16.5, 22).empty(), clickList(d, 16.5, 22));  // the pad alone
+    // a drag across the edge: 1.4 (pad), 2 and 1.8 (too short: the synth drone), 1.3 and 1.2 (the pad again)
+    double at = 22;
+    for (double sp : {1.4, 2.0, 1.8, 1.3, 1.2}) {
+      char c[32];
+      std::snprintf(c, sizeof c, R"({"padSpeed":%.1f})", sp);
+      droneConfig(e, c, at);
+      CHECK_MESSAGE(s->core()->effectiveMode() == std::string(sp < 1.6 ? "pad" : "synth"), sp);
+      at += 0.25;
+      e.until(at);
+    }
+    e.until(32);
+    CHECK(s->core()->effectiveMode() == "pad");
+    REQUIRE(s->core()->lastPadBake());
+    CHECK(s->core()->lastPadBake()->speed == 1.2);
+    CHECK(audible(*s).size() == 1);
+    CHECK(s->core()->hardCuts() == 0);
+    const std::vector<float> d2 = mono(e);
+    CHECK(t13::minWindowDb(d2, 22, 25.5) > steady - 3);
+    CHECK_MESSAGE(rigtest::clicks(d2, kSr, 25.5, 32).empty(), clickList(d2, 25.5, 32));  // the pad alone
+    // the instrument removed while fallen back: the synth drone, and a speed change then keeps it
+    droneConfig(e, R"({"padSpeed":2})", 32);
+    CHECK(s->core()->effectiveMode() == "synth");
+    droneConfig(e, R"({"instrument":null})", 33);
+    CHECK(s->core()->effectiveMode() == "synth");
+    const std::size_t layers = s->core()->layerCount();
+    droneConfig(e, R"({"padSpeed":1})", 34);  // no restart (it would glide the synth drone into itself)
+    CHECK(s->core()->layerCount() == layers);
+    CHECK(s->core()->effectiveMode() == "synth");
+    e.until(38);
+    CHECK(audible(*s, 1e-4).empty());
+  }
+
   TEST_CASE("stale bakes are dropped: 1x -> 2x -> 0.5x in flight ends on 0.5x alone; superseded bakes stop") {
     for (int keepGen = 0; keepGen < 2; ++keepGen) {
       Deferred x(keepGen != 0);
@@ -679,13 +801,18 @@ TEST_SUITE("drone_speed") {
   // 2x, with its click rate against the synth's own note and its level against the synth drone; the two
   // coverage-bound extremes wrap by wrap against equal-coverage controls, as holdAt
   TEST_CASE("review M3: stretched built-in synth pads hold as drones at 0.5x and 2x (Strings, Supersaw, Warm)") {
+    // skeptic S2: each pad is also held at 1x in the same way, and that run is the reference for the click rate, the
+    // glide's ends and the glide's shape; the pad's own gain is read directly (its loops' level wander cannot hide a
+    // fade there), the acoustic early / late figure stays as a backstop
     Pack &pk = pack();
     for (const char *id : {"strings", "supersaw-pad", "warm-pad"}) {
       std::vector<float> raw[2];
       std::string err;
       REQUIRE(dp::padRenderSynthNote(id, 50, kSr, 1, 20, raw, &err));
       const double rawRate = static_cast<double>(rigtest::clicks(raw[0], kSr, 2, 20).size()) / 18;
-      for (double sp : {0.5, 2.0}) {
+      double rate1x = 0, mid1x = 0;
+      std::size_t ends1x = 0;
+      for (double sp : {1.0, 0.5, 2.0}) {
         t13::Eng e(true, kSr, kApp, pk.manifest());
         droneConfig(e, R"({"mode":"synth","gain":1,"fade":2})", 0);
         droneKey(e, 2, false, 0);
@@ -704,7 +831,16 @@ TEST_SUITE("drone_speed") {
         CHECK_MESSAGE(bk.seamOk, id);
         REQUIRE(bk.loops.size() == 3);
         const long alloc0 = rigtest::g_rtAllocs;
-        e.until(70);
+        e.until(9);  // half way through the glide: the incoming loop's gain (equal power from 0 to 1)
+        const std::vector<double> gm = padGains(*s);
+        REQUIRE(gm.size() == 1);
+        double gainOff = 0;  // the loop's gain from the glide's end to 70 s: 1 throughout
+        for (double t = 10.5; t <= 70; t += 0.5) {
+          e.until(t);
+          const std::vector<double> g = padGains(*s);
+          REQUIRE(g.size() == 1);
+          gainOff = std::max(gainOff, std::fabs(g[0] - 1));
+        }
         CHECK(rigtest::g_rtAllocs == alloc0);
         const std::vector<float> d = mono(e);
         const double synthDb = stereoDb(e, 4, 8), padDb = stereoDb(e, 12, 70);
@@ -713,6 +849,11 @@ TEST_SUITE("drone_speed") {
         const double d3 = bandMag(d, 40, 50, 146.83), a3 = bandMag(d, 40, 50, 220.0);
         const double off = bandMag(d, 40, 50, 155.56);
         const double loopRate = static_cast<double>(rigtest::clicks(d, kSr, 12, 70).size()) / 58;
+        std::size_t ends = 0;  // detector hits within 20 ms of the glide's start and end
+        for (const auto &c : rigtest::clicks(d, kSr, 7, 12))
+          ends += std::fabs(c.t - 8) <= 0.02 || std::fabs(c.t - 10) <= 0.02;
+        const double steady = std::min(t13::minWindowDb(d, 4, 8), t13::minWindowDb(d, 12, 70));
+        const double gap = t13::minWindowDb(d, 7.5, 10.5);
         const WrapFigures at = wrapFigures(d, bk.loops, 8, 12, 70, 0);
         WrapFigures ctl;
         for (int k = 1; k <= 9; ++k) {
@@ -725,28 +866,45 @@ TEST_SUITE("drone_speed") {
         MESSAGE(std::string(id) << " at " << sp << "x: " << h.str() << "; wraps: step " << at.step << " (controls "
                                 << ctl.step << "), low " << at.low << " (controls " << ctl.low << "); pad "
                                 << padDb - synthDb << " dB against the synth drone; 12-30 s " << early
-                                << ", 52-70 s " << late << " dB; click hits " << loopRate << " /s held, " << rawRate
-                                << " /s in the synth's own D3; stretch corr " << corr << "; bake " << bk.renderMs
-                                << " ms");
-        CHECK(loopRate <= rawRate + 1);  // the seams and the stretch add none of their own
+                                << ", 52-70 s " << late << " dB; gain half way " << gm[0]
+                                << ", after the glide off 1 by " << gainOff << "; lowest 50 ms in the glide "
+                                << gap - steady << " dB against held; "
+                                << "click hits " << loopRate << " /s held (1x " << rate1x << ", the synth's own D3 "
+                                << rawRate << "), " << ends << " at the glide's ends (1x " << ends1x
+                                << "); stretch corr " << corr << "; bake " << bk.renderMs << " ms");
+        CHECK(gainOff < 0.01);  // 0.09 dB: no fade at all, whatever the loops' level does
+        CHECK(gap > steady - 3);  // no gap in the glide (drone_pad's bound)
         CHECK(h.wraps >= 3);
         CHECK(at.step <= ctl.step + 0.5);
         CHECK(at.low > ctl.low - 3);
         CHECK(std::fabs(h.seamVsBody) < 1);
-        // no fade: the loops repeat exactly, so the level only wanders with the three notes' loops (Supersaw at 0.5x:
-        // 4 s windows within 1.5 dB, 12-30 s against 52-70 s 1.02 dB; drone_pad's 1 dB is its 1x figure)
+        // the backstop: the loops repeat exactly, so the level only wanders with the three notes' loops (Supersaw at
+        // 0.5x: 12-30 s against 52-70 s 1.02 dB, a +-0.65 dB wander of about a minute, N5)
         CHECK(std::fabs(late - early) < 1.5);
         CHECK(std::fabs(padDb - synthDb) < 1.5);
         CHECK(d3 > 10 * off);
         CHECK(a3 > 10 * off);
-        // the glide's ends (as drone_pad's): only where the pad's own hit rate leaves a 20 ms window meaningful
-        // (Strings trips the detector 15 times a second held, 100 in its raw note: a hit there is chance)
-        if (loopRate < 5) CHECK_MESSAGE(clicksAt(d, 7, 12, {8, 10}).empty(), clicksAt(d, 7, 12, {8, 10}));
         CHECK(s->core()->hardCuts() == 0);
         CHECK(audible(*s).size() == 1);
+        if (sp == 1) {
+          rate1x = loopRate;
+          mid1x = gm[0];
+          ends1x = ends;
+          continue;
+        }
+        // against the same pad at 1x: the stretch adds no clicks of its own (Strings trips the detector ~16 times a
+        // second held at 1x, ~100 in its raw note: the raw note is no reference for the stretch)
+        CHECK(loopRate <= rate1x * 1.25 + 1);
+        // the glide's ends: the hits two 40 ms windows would hold by chance at the 1x held rate (Poisson, mean + two
+        // standard deviations), no more
+        const double lambda = rate1x * 0.08;
+        const double endsMax = std::max(static_cast<double>(ends1x), lambda + 2 * std::sqrt(lambda));
+        CHECK_MESSAGE(static_cast<double>(ends) <= endsMax, clicksAt(d, 7, 12, {8, 10}));
+        CHECK(std::fabs(gm[0] - mid1x) < 0.01);  // the glide's shape is 1x's
       }
     }
   }
+
 
   TEST_CASE("measurements: bake time and memory at 0.5x, 1x and 2x (generated pad, key C and D)") {
     Pack &pk = pack();
@@ -800,7 +958,8 @@ TEST_SUITE("drone_speed") {
     for (double sp : {0.5, 1.0, 2.0}) {
       double maxMs = 0, maxStretchMiB = 0, maxSrcMiB = 0, worstStep = -1e9, worstMin = 1e9, worstMean = 0;
       double minCorr = 1, minLoop = 1e9;
-      unsigned keys = 0, notOk = 0, pads = 0;
+      unsigned keys = 0, notOk = 0, pads = 0, held = 0, beatsAll = 0;
+      double excess = 0;
       for (const std::string &id : cs->registry().userOrder()) {
         const auto inst = s->padInstrument("sampler", id);
         REQUIRE(inst);
@@ -826,28 +985,46 @@ TEST_SUITE("drone_speed") {
             minLoop = std::min(minLoop, l.loopSec);
           }
         }
-        t13::Eng le(true, kSr, kApp, manifest);  // a minute held in D
-        const std::string ref = R"({"type":"sampler","id":")" + id + "\"}";
-        char extra[64];
-        std::snprintf(extra, sizeof extra, R"("padSpeed":%.3f,"gain":1,"fade":1)", sp);
-        droneConfig(le, padCfg(ref.c_str(), extra), 0);
-        droneKey(le, 2, false, 0);
-        le.until(64);
-        const std::vector<float> d = mono(le);
-        const double t0 = onset(d, kSr, 0);
-        const HoldFigures h = holdFigures(d, service(le)->core()->lastPadBake()->loops, t0, 4, 64);
-        std::printf("REALSPEED pad %u at %.1fx held: %s; clicks %zu\n", pads, sp, h.str().c_str(),
-                    rigtest::clicks(d, kSr, 4, 64).size());
-        worstStep = std::max(worstStep, h.seamStep - h.bodyStep);
-        worstMin = std::min(worstMin, h.seamMin - h.bodyLow);
-        worstMean = std::max(worstMean, std::fabs(h.seamVsBody));
+        for (int hk : {2, 9}) {  // a minute held in D, and in A
+          t13::Eng le(true, kSr, kApp, manifest);
+          const std::string ref = R"({"type":"sampler","id":")" + id + "\"}";
+          char extra[64];
+          std::snprintf(extra, sizeof extra, R"("padSpeed":%.3f,"gain":1,"fade":1)", sp);
+          droneConfig(le, padCfg(ref.c_str(), extra), 0);
+          droneKey(le, hk, false, 0);
+          le.until(64);
+          const std::vector<float> d = mono(le);
+          const double t0 = onset(d, kSr, 0);
+          const auto &loops = service(le)->core()->lastPadBake()->loops;
+          const HoldFigures h = holdFigures(d, loops, t0, 4, 64);
+          // skeptic S3: the wraps against nine controls of equal coverage (holdAt's metric), wrap by wrap
+          const WrapFigures at = wrapFigures(d, loops, t0, 4, 64, 0);
+          double ctlMean = 0, ctlMax = -1e9;
+          for (int k = 1; k <= 9; ++k) {
+            const WrapFigures w = wrapFigures(d, loops, t0, 4, 64, 0.1 * k);
+            ctlMean += w.step / 9;
+            ctlMax = std::max(ctlMax, w.step);
+          }
+          beatsAll += at.step > ctlMax ? 1 : 0;
+          excess += at.step - ctlMean;
+          ++held;
+          std::printf("REALSPEED pad %u key %s at %.1fx held: %s; clicks %zu; wraps: step %.2f dB, controls mean "
+                      "%.2f max %.2f (%+.2f against the mean%s)\n",
+                      pads, hk == 2 ? "D" : "A", sp, h.str().c_str(), rigtest::clicks(d, kSr, 4, 64).size(), at.step,
+                      ctlMean, ctlMax, at.step - ctlMean, at.step > ctlMax ? ", above every control" : "");
+          worstStep = std::max(worstStep, h.seamStep - h.bodyStep);
+          worstMin = std::min(worstMin, h.seamMin - h.bodyLow);
+          worstMean = std::max(worstMean, std::fabs(h.seamVsBody));
+        }
       }
       std::printf(
           "REALSPEED %.1fx: %u pads, %u keys; seamCheck failures %u; loop corr >= %.3f; shortest loop %.2f s; "
-          "slowest bake %.0f ms; sources held <= %.1f MiB; a note while stretching <= %.1f MiB; held a minute: seam "
-          "step - body step <= %+.2f dB, lowest seam window - body 1st percentile >= %+.2f dB, |seam blends vs "
-          "body| <= %.2f dB\n",
-          sp, pads, keys, notOk, minCorr, minLoop, maxMs, maxSrcMiB, maxStretchMiB, worstStep, worstMin, worstMean);
+          "slowest bake %.0f ms; sources held <= %.1f MiB; a note while stretching <= %.1f MiB; held a minute in D "
+          "and A: seam step - body step <= %+.2f dB, lowest seam window - body 1st percentile >= %+.2f dB, |seam "
+          "blends vs body| <= %.2f dB; wraps above every control on %u of %u pad-keys (chance %.1f), %+.2f dB "
+          "against the mean control on average\n",
+          sp, pads, keys, notOk, minCorr, minLoop, maxMs, maxSrcMiB, maxStretchMiB, worstStep, worstMin, worstMean,
+          beatsAll, held, held / 10.0, held ? excess / held : 0.0);
     }
     const char *out = std::getenv("RIG_DRONESPEED_AUDITION");
     if (!out || !*out) return;

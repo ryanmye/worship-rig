@@ -422,6 +422,9 @@ class DroneCore {
   double smG_ = 1, fmG_ = 0;
   unsigned starts_ = 0;                       // start() calls (configure: did setMode start the drone already?)
   bool inConfigure_ = false, padRestart_ = false;  // a brightness change inside configure restarts the pad once
+  // DRONESPEED skeptic S1: the last pad bake failed and the synth drone took over: a new speed bakes again (a
+  // body too short at 2x may be long enough at 1x)
+  bool padFellBack_ = false;
   std::optional<PadBakeResult> lastPadBake_;
   /** review M9: bumped by each pad request and each pending pad dropped (PadBakeRequest::gen). */
   std::shared_ptr<std::atomic<std::uint64_t>> padGen_ = std::make_shared<std::atomic<std::uint64_t>>(0);

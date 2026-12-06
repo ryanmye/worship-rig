@@ -407,8 +407,9 @@ void DroneCore::configure(const Config &d, double when) {
   // DRONEPAD: another sound for a drone that keeps its mode (setMode did not start it): over to it with drone.fade,
   // the old sound gliding out as the new one comes in (a pad loop waits for its bake first). DRONESPEED: a new speed
   // re-bakes the pad and glides to it the same way (a key change's path); it changes nothing for the synth drone,
-  // My Pads, or a pad that fell back to the synth drone
-  const bool speedRestart = speedChanged && effectiveMode_ == "pad";
+  // My Pads. A pad that fell back to the synth drone tries its bake again at the new speed (skeptic S1: one that
+  // was too short at 2x would otherwise stay on the synth at every speed)
+  const bool speedRestart = speedChanged && (effectiveMode_ == "pad" || padFellBack_);
   if ((padChanged || padRestart_ || speedRestart) && starts_ == starts0 && cfg_.mode == "synth" && sounding_ &&
       !parked_ && key_)
     start(*key_, p_.fade, tt, false);
@@ -457,6 +458,7 @@ bool DroneCore::setKey(int pc, bool minor, double fade, double when) {
 
 void DroneCore::start(const Key &key, double fade, double tt, bool modeSwitch) {
   ++starts_;
+  padFellBack_ = false;  // skeptic S1: set again if this start's pad bake fails
   // lowres2-critic R5: something already sounds: voices attack in XFADE_ATTACK_SEC under a shorter song fade
   bool hadSound = !follow_.voices.empty() || frozen_ || !activeEls_.empty();
   for (const LayerP &L : layers_) hadSound = hadSound || !L->dead;
@@ -1058,6 +1060,7 @@ void DroneCore::padFailed(const ElP &e, const std::string &why) {
   if (effectiveMode_ != "pad" || !sounding_ || !key_) return;
   const double tt = h_.now();
   effectiveMode_ = "synth";
+  padFellBack_ = true;  // skeptic S1
   fadeOutAll(tt, p_.fade);
   synthTo(*key_, p_.fade, tt, std::nullopt);
   PRef sg = prm(kDroneSendGate);
