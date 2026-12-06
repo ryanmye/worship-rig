@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>  // SIZE_MAX: libstdc++ (Linux CI) doesn't pull it in through <algorithm>/<cmath> (RED a8f0958d)
 
 #include "num/js_math.h"
 
