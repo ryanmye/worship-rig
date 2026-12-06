@@ -51,10 +51,11 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
   body:has(.v6-perform) .tb-rec .rec-time:not(.on):not(.saving) { display: none; }
   body:has(.v6-perform) .tb-master { width: 140px; }
 }
-/* PORTRAIT: the iPad mini upright (744 px): the lamp row had 227 px for 266 px of words, so "Sound OK" was cut to
-   "Sound (" and the ready lamp to 0 px. REC keeps its red dot (its word is still its accessible name, and the ✕ of
-   an unavailable recorder still shows) and the master volume gives 28 px; the three lamps then show whole. */
-@media (max-width: 760px) {
+/* PORTRAIT: the iPad mini upright (744 px; 768 px, the 9.7" iPad / mini 5, too): the lamp row had 227 px for
+   266 px of words, so "Sound OK" was cut to "Sound (" and the ready lamp to 0 px. REC keeps its red dot (its word
+   is still its accessible name, and the ✕ of an unavailable recorder still shows) and the master volume gives
+   28 px; the three lamps then show whole. */
+@media (max-width: 800px) {
   body:has(.v6-perform) .rec-btn:not(.unavailable) { min-width: 44px; justify-content: center; padding: 0; }
   body:has(.v6-perform) .rec-btn:not(.unavailable) .rec-label { position: absolute; width: 1px; height: 1px;
     overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -66,7 +67,8 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
    folded snapshot chip · the chord. The ::before is the line break (a flex item 100 % wide, ordered between them).
    PORTRAIT: every portrait iPad too (PORTRAIT_MQ), not only ≤ 900 px: at 1024 / 1032 px the one row still cut the
    name to "Sunday Pad + Pi…", and a portrait screen has the height for the second row. */
-@media (max-width: 900px), (orientation: portrait) and (max-width: 1100px) {
+@media (max-width: 900px), (orientation: portrait) and (max-width: 1024px),
+  (orientation: portrait) and (max-width: 1100px) and (pointer: coarse) {
   .v6.v6-perform .v6-songbar { flex-wrap: wrap; row-gap: 4px; column-gap: 8px; padding: 4px 10px; }
   .v6.v6-perform .v6-songbar::before { content: ''; order: 3; flex: 1 0 100%; height: 0; }
   .v6.v6-perform .v6-songbar > * { order: 4; }
@@ -79,7 +81,8 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
 /* ---- bottom row, iPad portrait (mockup "iPad portrait · 3": .port .bottom): the keyboard takes the whole width on
    its own row (it was ~260 px wide beside the four buttons, UI6-U5b known), Revert · Fade out · PANIC · Lock share
    the row under it. Perform's row and the v6 Edit's (the same bottom.js row, UI6-U5b) alike. */
-@media (orientation: portrait) and (max-width: 1100px) {
+@media (orientation: portrait) and (max-width: 1024px),
+  (orientation: portrait) and (max-width: 1100px) and (pointer: coarse) {
   .v6 .v6-bottom.v6-bottom { height: auto; grid-template-columns: repeat(4, minmax(0, 1fr));
     grid-template-rows: 96px 56px; }
   .v6 .v6-bottom.v6-bottom > .v6-keys { grid-column: 1 / -1; }
@@ -90,13 +93,29 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
    strips under a Learn / Arrange bar (+52 px, + the strips' 44 px ◀ ▶ ✕ row) left the fader no track at all (its
    thumb sat over the dB and the Space / Echo row). The panel under the strips gives some back (U3 had 340 px), and
    the faders keep a 96 px track (strip-fit check in test/phase2/ui-v6-ipad). */
-@media (orientation: portrait) and (max-width: 1100px) {
+@media (orientation: portrait) and (max-width: 1024px),
+  (orientation: portrait) and (max-width: 1100px) and (pointer: coarse) {
   .v6.v6-perform .v6-side { max-height: 300px; }
   .v6.v6-perform:is(.learning, .arranging) .v6-side { max-height: 240px; }
   /* skeptic UI6-U8a F3: the first-run Start here card (~90 px, three lines) and the Trying banner (two rows) sit in
      the same slot as the Learn / Arrange bars, and left the faders a 66 / 77 px track (under their 80 px input) at
      820 × 1180 */
   .v6.v6-perform:has(> :is(.v6-start, .v6-trybar):not([hidden])) .v6-side { max-height: 240px; }
+}
+/* ---- short portrait (lane PORTRAIT, skeptic F1; views/v6/portrait.js SHORT_PORTRAIT_MAX_H): upright, the fixed
+   rows (top bar, the two-row song bar, snapshots, the band, the keyboard and button rows) take about 1020 px, so on
+   the 9.7" / 10.2" iPads and the mini (1024–1133 px tall) the 300 px band left the faders 0 / 60 / 69 px of track
+   (13 px in Arrange at 744 × 1133; the thumbs over Space / Echo). There the band is 180 px (its tabs and a body
+   that scrolls), 120 px under the Learn / Arrange bar or the Start here card; while arranging, the strips' Space /
+   Echo / Octave / Sustain grid steps aside, as in short landscape windows below (68 → 96+ px at 768 × 1024). */
+@media (orientation: portrait) and (max-width: 1024px),
+  (orientation: portrait) and (max-width: 1100px) and (pointer: coarse) {
+  @media (max-height: 1160px) {
+    .v6.v6-perform .v6-board > .v6-side.v6-side { max-height: 180px; }
+    .v6.v6-perform:is(.learning, .arranging) .v6-board > .v6-side.v6-side,
+    .v6.v6-perform:has(> :is(.v6-start, .v6-trybar):not([hidden])) .v6-board > .v6-side.v6-side { max-height: 120px; }
+    .v6.v6-perform.arranging .v6-strip .v6-mods { display: none; }
+  }
 }
 /* skeptic UI6-U8b F3: the Start here card and a Learn / Arrange bar together (a first run that opens Learn) left a
    61 px fader track at 820 × 1180 with 4 instruments and none with 7 (the thumb over the dB: the contrast audit's
@@ -107,8 +126,9 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
 /* ---- Arrange in short landscape windows (1024 × 768 iPad, the Mac's 1024 × 700 minimum): the strips' ◀ ▶ ✕ row and
    the Arrange bar left the fader a 51–58 px track, under its 80 px input, so the thumb sat over the dB and the Space /
    Echo row. While arranging there, the Space / Echo / Octave / Sustain grid steps aside (arranging moves instruments;
-   it is back on Done). */
-@media (max-height: 790px) {
+   it is back on Done). PORTRAIT sweep: up to 810 px, so the 10.2" iPad turned (1080 × 810) too, where the track
+   was 95.75 px while arranging. */
+@media (max-height: 810px) {
   .v6.v6-perform.arranging .v6-strip .v6-mods { display: none; }
 }
 
@@ -168,7 +188,8 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
 
 /* ---- the chart on the stage at iPad portrait (music stand): the mini faders' row put the name beside a 60 px track
    and broke it mid-word ("War / m"). There the name goes on a line of its own above ON · fader · dB. */
-@media (orientation: portrait) and (max-width: 1100px) {
+@media (orientation: portrait) and (max-width: 1024px),
+  (orientation: portrait) and (max-width: 1100px) and (pointer: coarse) {
   .v6.v6-perform .v6-minis.row .v6-mini { display: grid; grid-template-columns: auto minmax(0, 1fr);
     grid-template-rows: auto 44px; align-items: center; column-gap: 8px; row-gap: 3px; padding: 5px 10px 7px;
     flex-basis: 200px; }

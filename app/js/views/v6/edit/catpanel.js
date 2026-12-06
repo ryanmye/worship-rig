@@ -11,9 +11,8 @@
 import { h, setText, getIn, createBinder, sentence } from '../../edit/lib.js';
 import { describe } from '../../../shared/params.js';
 import { sameValue } from '../../../shared/song-diff.js';
+import { PORTRAIT_MQ } from '../portrait.js'; // iPad portrait: the category list is a row of tabs
 
-/** iPad portrait, where the category list is a row of tabs (styles-v6-edit.css; instrument.js PORTRAIT_MQ). */
-const PORTRAIT_MQ = '(orientation: portrait) and (max-width: 1100px)';
 const FOCUSABLE = 'input:not([disabled]), select:not([disabled]), textarea, button:not([disabled]), [tabindex]';
 let mountSeq = 0;
 

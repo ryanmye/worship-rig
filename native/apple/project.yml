@@ -148,8 +148,10 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         # PORTRAIT (U9 item 51, Ryan 2026-12-06): every orientation; the v6 layout lays itself out upright
-        # (app/styles-v6-*.css, PORTRAIT_MQ). No UIRequiresFullScreen: iPadOS 26 warns it will soon be ignored and
-        # asks for all four orientations; without it the app may also run in Split View and Stage Manager windows.
+        # (app/styles-v6-*.css, views/v6/portrait.js). Full screen is kept for 2.0 (skeptic F2): in Split View and
+        # Stage Manager windows the faders had no room (0 px of track in portrait-shaped windows under ~1110 pt).
+        # iPadOS 26 says the key is deprecated; the narrow-window lane (BACKLOG 2.0.x) drops it.
+        UIRequiresFullScreen: true
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationPortraitUpsideDown

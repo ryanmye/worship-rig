@@ -430,8 +430,11 @@ async function lampsWhole(b, label) {
 }
 
 // ---------------------------------------------------------------- PORTRAIT (U9 item 51): sizes and in-page shapes
-/** The iPads upright: Air 11" / 10.9", Pro 11", 12.9" / Air 13", mini, Pro 13" (M4, 1032 px: wider than 1024). */
-const IPADS = [[820, 1180], [834, 1194], [1024, 1366], [744, 1133], [1032, 1376]]
+/**
+ * The iPads upright: Air 11" / 10.9", Pro 11", 12.9" / Air 13", mini 6 / 7, Pro 13" (M4, 1032 px: wider than 1024),
+ * and (skeptic F1) the short ones the 17.5 floor still runs: 10.2" (7th–9th gen) and 9.7" / mini 5.
+ */
+const IPADS = [[820, 1180], [834, 1194], [1024, 1366], [744, 1133], [1032, 1376], [810, 1080], [768, 1024]]
   .map(([width, height]) => ({ width, height }));
 const turned = (vp) => ({ width: vp.height, height: vp.width });
 /** Settings › About's privacy link (84 × 15 on a touch screen): the IPADFIX lane gives it its 44 px, not this one. */
@@ -499,6 +502,7 @@ const fit = (page) => page.evaluate(() => {
   const strips = document.querySelector('.v6-strips');
   const s = [...document.querySelectorAll('.v6-strip:not([hidden])')];
   return {
+    pills: !document.querySelector('.v6-pills').hidden,
     rowScroll: strips.scrollWidth - strips.clientWidth,
     track: Math.min(...s.map((x) => x.querySelector('.fader-track').getBoundingClientRect().height)),
     stripW: Math.min(...s.map((x) => x.getBoundingClientRect().width)),
@@ -846,6 +850,36 @@ try {
     assert.deepEqual(bad, []);
   });
 
+  // skeptic F1: upright, the fixed rows take ~1020 px, and the 300 px band left the faders 0 px at 768 × 1024,
+  // 60 at 810 × 1080, 69 at 744 × 1133 (13 in Arrange). The suite's floor (96 px) at every size, both ways
+  await T('PORTRAIT: the faders keep ≥ 96 px of track at every size, both ways: Drone open, Learn, Arrange; no pills',
+    async () => {
+      await clean(page);
+      await ev(() => window.__rig.views.v6.sidebar.open('drone'));
+      const bad = [];
+      for (const vp of IPADS) {
+        for (const v of [vp, turned(vp)]) {
+          await rotate(page, v);
+          const tag = `${v.width}×${v.height}`;
+          let f = await fit(page);
+          if (f.track < 96) bad.push(`${tag} drone: track ${f.track}`);
+          if (f.pills) bad.push(`${tag}: 4 instruments put up the scroll pills`);
+          for (const mode of ['learn', 'arrange']) {
+            await ev((m) => window.__rig.views.v6[m].enter(), mode);
+            await until((m) => window.__rig.views.v6[m].active, mode);
+            await page.waitForTimeout(200);
+            f = await fit(page);
+            if (f.track < 96) bad.push(`${tag} ${mode}: track ${f.track}`);
+            await checkLayout(page, `${mode} ${tag}`, { exempt: SWEEP_EXEMPT });
+            if (mode === 'arrange') await shot(page, `portrait-arrange-${v.width}x${v.height}.png`);
+            await ev((m) => window.__rig.views.v6[m].exit(), mode);
+            await until((m) => !window.__rig.views.v6[m].active, mode);
+          }
+        }
+      }
+      assert.deepEqual(bad, []);
+    });
+
   await T('PORTRAIT: the sidebar modules, Quick, the song menu, Save snapshot and the Song bank at every size',
     async () => {
       await clean(page);
@@ -922,7 +956,8 @@ try {
             const r = await ev(editRig);
             if (portrait && r.scroll > 1) bad.push(`${tag} ${b}: the rig tabs scroll sideways by ${r.scroll} px`);
             for (const t of r.tabs) {
-              if (t.w < 100) bad.push(`${tag} ${b}: ${t.id} squeezed to ${t.w} px`);
+              // 44 px ("D…") was the defect; turned at 1080 px the row shares ~99 px a tab, names ellipsized
+              if (t.w < 90) bad.push(`${tag} ${b}: ${t.id} squeezed to ${t.w} px`);
               if (portrait && (t.l < r.rig.l - 1 || t.r > r.rig.r + 1)) bad.push(`${tag} ${b}: ${t.id} out of sight`);
             }
             if (b === 'drone' || b === 'effects' || b === 'master') continue;
@@ -1496,6 +1531,28 @@ try {
     await p.waitForFunction(() => !!window.__rig.store.currentSong());
     await p.waitForSelector(tid('v6-empty'), { state: 'hidden' });
     assert.equal(await p.evaluate(() => window.__rig.store.get().songOrder.length), 1);
+    await close(context);
+  });
+
+  // skeptic F3: the 1025–1100 px portrait half is touch only. A Mac window that wide and taller than wide keeps the
+  // landscape board (the sidebar a column, 482 px of track at 1060 × 1080; the band left 60); at ≤ 1024 px a tall
+  // Mac window is upright as before, and its faders keep ≥ 96 px (the short-portrait band)
+  await T('PORTRAIT: Mac windows (mouse) 1060 × 1080 keep the landscape board; 1024 × 1100 keeps ≥ 96 px', async () => {
+    const { context, page: p } = await open({ viewport: { width: 1060, height: 1080 }, ipad: false });
+    await boot(p);
+    await p.evaluate(() => window.__rig.views.v6.sidebar.open('drone'));
+    for (const vp of [{ width: 1060, height: 1080 }, { width: 1024, height: 1100 }]) {
+      await rotate(p, vp);
+      const tag = `${vp.width}×${vp.height}`;
+      const m = await p.evaluate(performShape);
+      const f = await fit(p);
+      assert.ok(f.track >= 96, `${tag}: track ${f.track}`);
+      if (vp.width > 1024) {
+        assert.ok(m.side.l >= m.area.r - 1 && m.side.t < m.area.b, `${tag}: sidebar not a column ${JSON.stringify(m)}`);
+        assert.ok(f.track >= 400, `${tag}: the landscape board's track (${f.track})`);
+      }
+      await checkLayout(p, `mac ${tag}`);
+    }
     await close(context);
   });
 

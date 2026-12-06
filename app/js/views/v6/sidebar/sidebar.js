@@ -16,6 +16,7 @@ import { h, setText, disposer, nextId } from '../../components/util.js';
 import { say, onVoiceChange } from '../../components/voice.js';
 import { button, popover } from '../lib.js';
 import { SIDEBAR_MODULES } from './modules.js';
+import { PORTRAIT_MQ } from '../portrait.js';
 
 /** localStorage key of the per-device sidebar layout (never exported with the library). */
 export const SIDEBAR_KEY = 'worship-rig.v6.sidebar';
@@ -37,12 +38,8 @@ export const sidebarDefaultWidth = () => (typeof window !== 'undefined' && windo
  */
 export const SMALL_WINDOW = 1100;
 const isSmallWindow = () => typeof window !== 'undefined' && window.innerWidth <= SMALL_WINDOW;
-/**
- * iPad portrait: the sidebar becomes a wide panel under the strips. styles-v6-sidebar.css uses the same query.
- * PORTRAIT (2026-12): ≤ 1100 px, not 1024, so the 13" iPad Pro (1032 × 1376 portrait) gets it too; it kept the
- * landscape right column there. The Mac's narrowest window is 1024 × 700, landscape, so the Mac is unchanged.
- */
-export const PORTRAIT_MQ = '(orientation: portrait) and (max-width: 1100px)';
+/** iPad portrait: the sidebar becomes a wide panel under the strips (views/v6/portrait.js; the CSS spells the same). */
+export { PORTRAIT_MQ };
 /** ←/→ on the grip: px per press (Shift: BIG_STEP). */
 const STEP = 16;
 const BIG_STEP = 64;

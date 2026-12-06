@@ -22,6 +22,7 @@ import { TIME_SIGS, DEFAULT_TIME_SIG } from '../../../shared/click-math.js';
 import { slotMuteState } from '../../perform.js';
 import { V6_DIFF_WATCH, loadV6Css } from '../perform.js';
 import { slotColor, instrumentNames } from '../lib.js';
+import { PORTRAIT_MQ } from '../portrait.js'; // iPad portrait
 import { mountInstrument, CATEGORY_IDS, instCatChanges } from './instrument.js';
 import { mountDrone, droneChanges, DRONE_CATS } from './drone.js';
 import { mountEffects, effectsChanges, EFFECTS_CATS } from './effects.js';
@@ -35,8 +36,6 @@ export const V6_EDIT_CSS_HREF = './styles-v6-edit.css';
  * master}: each shared panel's chosen category (U5b)}. Never in the library.
  */
 export const V6_EDIT_KEY = 'worship-rig.v6.edit';
-/** iPad portrait (the sidebar's query, views/v6/sidebar/sidebar.js PORTRAIT_MQ). */
-const PORTRAIT_MQ = '(orientation: portrait) and (max-width: 1100px)';
 
 /**
  * Link styles-v6-edit.css (once) and wait for it, plus styles-v6.css (the strip's look; U1's loader).

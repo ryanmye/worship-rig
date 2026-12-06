@@ -146,7 +146,8 @@
 .v6 .v6-sb-tab[data-id="chart"] .v6-live { background: var(--accent); }
 
 /* ---- iPad portrait (sidebar.js PORTRAIT_MQ): the music stand takes the board; no wheel column, no sidebar panel */
-@media (orientation: portrait) and (max-width: 1100px) {
+@media (orientation: portrait) and (max-width: 1024px),
+  (orientation: portrait) and (max-width: 1100px) and (pointer: coarse) {
   .v6.v6-perform .v6-board.v6-chart-on { display: flex; flex-direction: column; }
   .v6 .v6-board.v6-chart-on > :is(.v6-left, .v6-side) { display: none; }
   .v6 .v6-chstage { flex-direction: column; }
@@ -205,6 +206,7 @@
   background: linear-gradient(var(--plate-top, var(--accent)), var(--plate-bot, var(--accent)));
   color: var(--accent-ink); }
 .v6 .v6-ce-save:disabled { opacity: .5; }
-@media (orientation: portrait) and (max-width: 1100px) {
+@media (orientation: portrait) and (max-width: 1024px),
+  (orientation: portrait) and (max-width: 1100px) and (pointer: coarse) {
   .v6 .v6-ce-b { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; height: 70vh; }
 }

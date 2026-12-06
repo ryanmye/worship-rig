@@ -282,7 +282,8 @@ html[data-mode="light"] .v6 .v6-sw:not(.on)::before { background: color-mix(in s
 .v6 .v6-stripsarea.overflow.atend .v6-sfade::after { opacity: 0; }
 
 /* ---- iPad portrait (sidebar.js PORTRAIT_MQ): a wide panel under the strips, no grip (mockup "iPad portrait") */
-@media (orientation: portrait) and (max-width: 1100px) {
+@media (orientation: portrait) and (max-width: 1024px),
+  (orientation: portrait) and (max-width: 1100px) and (pointer: coarse) {
   /* (.v6-perform: outranks styles-v6.css's .v6 .v6-board, which comes after this imported sheet) */
   .v6.v6-perform .v6-board { display: grid; grid-template-columns: auto minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto; }

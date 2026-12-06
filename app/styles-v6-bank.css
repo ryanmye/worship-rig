@@ -142,7 +142,8 @@
 }
 
 /* ---- iPad portrait (mockup "iPad portrait"): filters on top (search, key, packs), the list, the detail under */
-@media (orientation: portrait) and (max-width: 1100px) {
+@media (orientation: portrait) and (max-width: 1024px),
+  (orientation: portrait) and (max-width: 1100px) and (pointer: coarse) {
   .v6 .v6-bank-b { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(120px, 1fr) auto; }
   .v6 .v6-bank-fil { border-right: 0; border-bottom: 1px solid var(--line); display: grid; overflow: visible;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }

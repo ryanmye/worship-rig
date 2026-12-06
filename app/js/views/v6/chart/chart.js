@@ -20,7 +20,7 @@ import {
   CHART_FONT_STEPS, CHART_SPEED_STEPS, CHART_SPEED_DEFAULT, CHART_MODES, CHART_PCT_DEFAULT, CHART_SIDE_PCT,
   pctFromPx, validPct,
 } from '../../chart/logic.js';
-import { PORTRAIT_MQ } from '../sidebar/sidebar.js';
+import { PORTRAIT_MQ } from '../portrait.js';
 import { CHART_MODULE } from '../sidebar/modules.js';
 import { chartPanel } from './panel.js';
 import { miniFaders } from './minis.js';

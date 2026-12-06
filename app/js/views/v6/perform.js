@@ -24,7 +24,7 @@ import { chartPlaceholder } from './sidebar/modules.js';
 import { leftPanel } from './left.js';
 import { songBank } from './bank/bank.js';
 import { trialBanner } from './bank/banner.js';
-import { PORTRAIT_MQ } from './sidebar/sidebar.js';
+import { PORTRAIT_MQ } from './portrait.js';
 import { learnMode } from './learn-mode.js';
 import { arrangeMode } from './arrange.js';
 import { startBand, emptyLibrary } from './start.js';
