@@ -16137,8 +16137,10 @@ numbers and what is known are in DRONESPEED-LANE.md.
 - **Engine contract (`drone.configure`):** new optional key `padSpeed`.
   - Native core: a number is clamped to 0.5 .. 2 and rounded to 1/1000; `null` or anything that is not a number is 1;
     an absent key keeps the speed. `stateJson` carries `padSpeed` when it is not 1. A change while a pad plays
-    re-bakes the key and glides over `drone.fade`, and so does a change after a pad bake failed and the synth drone
-    took over (skeptic S1: a body too short at 2× may sustain at 1×); otherwise it is only stored.
+    re-bakes the key and glides over `drone.fade`, and so does a change after a pad bake failed because a body was
+    too short to loop and the synth drone took over (skeptic S1: a body too short at 2× may sustain at 1×; R2-1: not
+    after a missing or undecodable file, and a retry that fails again leaves the synth drone as it is); otherwise it
+    is only stored.
   - Web engine (frozen): ignores it (engine suite `dronePadSpeedIgnored`). No hello protocol bump.
 - **Core:** the pad's part at pitch is time-stretched at bake time on the drone worker by our own WSOLA
   (`padStretch`, no third-party code), then looped as in D62. Speed 1 takes D62's path exactly (no stretch, the same
@@ -16193,6 +16195,16 @@ numbers and what is known are in DRONESPEED-LANE.md.
   | N3: the whole bake's peak not stated | Lane doc and the table above: about 47 MiB at 1×, 59–60 MiB at 2× | — |
   | N4: the alloc tally missed over-aligned `operator new` | alloc_trap.cpp replaces the aligned forms (and their deletes) | "review M1": explicit aligned calls are counted |
   | N5: stretched Supersaw wanders ±0.65 dB over about a minute (1×: ±0.1) | Documented (lane doc "Known", MAC_CHECK 39) | — |
+
+- **Skeptic review, round 2** (the same file, "Round 2 (9b7f62d4..8947f07d)", verdict MERGE AFTER FIXES; round 1's
+  fixes confirmed):
+
+  | Finding | Fix | Test |
+  | ------- | --- | ---- |
+  | R2-1: every bake failure set `padFellBack_`, so a pad missing, undecodable or too short at every speed re-baked on each Speed move and glided the synth drone into itself (3–5 dB dips) | (a) only a body too short to loop (`kPadTooShort`) sets it; (b) `padFailed` keeps the synth drone that already sounds in that key in full (`synthHolds`) instead of gliding it into itself | "skeptic R2-1": the missing pad and the short pad, 2× then 0.8× and a 10-step drag: no new synth layer, 1 s windows within 1 dB of the held fallback (sample-identical); the missing pad never bakes again |
+  | R2-N3: Alt / Ctrl / Cmd + arrow took the native one-position step | The key handler steps the same with any modifier | ui-v6-edit DRONESPEED |
+  | R2-N4: two lane-doc lines over 120 characters | Wrapped | — |
+  | R2-N1, R2-N2: thin margins in the M3 hold (the Strings splice bound; the gain check reads the loop element only) | Recorded under "Known, not fixed" in the lane doc | — |
 
 - **Gates** on the code after the skeptic review's fixes (1dd281e2; the docs commit after it changes no code), each
   heavy job alone:

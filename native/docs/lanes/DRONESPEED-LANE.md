@@ -67,6 +67,15 @@ thread plays the stretched loops exactly as it plays any baked pad loop.
   shorter loop instead of the fallback was not taken: the floor is 1×'s own (a loop under 1 s with its seam is what
   `kPadMinLoopSec` refuses at every speed), and playing that note at 1× inside a 2× chord would mix two motions in
   one sound. The fallback at 2× stays; the warning says why.
+- **Only that failure retries, and a retry that fails again changes nothing (skeptic R2-1):** `padFellBack_` is set only
+  when the bake failed because a body was too short to loop (`kPadTooShort`, the one failure the stretch's length can
+  change); a missing, undecodable or silent file never bakes again on a speed change. And when a pad bake fails while
+  the synth drone already sounds in that key in full (a static layer in that key not fading out: `synthHolds`; a key
+  change bakes for the new key and, failing, glides to the synth drone in it), `padFailed` leaves it as it is instead of
+  gliding it into itself. Before this, a pad that fails at every speed re-baked on each Speed move and glided the synth
+  drone into itself: a 3–5 dB dip in 1 s windows at each move (the skeptic's probe). The same rule keeps the synth
+  drone when a pad chosen over it fails at once. In low-resource mode, once the synth drone is frozen into a loop, its
+  layers are gone and a failed retry glides as before (the frozen loop's state is the freeze's own; not changed here).
 - **Cache key:** `padBakeKey` adds `|x<speed × 1000>` for a speed other than 1, so 1× keeps D62's key. Going back to a
   speed baked before (among the last 3 keys) is a cache hit: no bake, just the glide.
 - **Stale bakes:** dropped exactly as key changes are: `padTo` releases a pending loop (the control thread's seq
@@ -84,12 +93,12 @@ thread plays the stretched loops exactly as it plays any baked pad loop.
 - **Controller (app/js/controller.js):** every `drone.configure` carries `padSpeed` (1 when absent, so the native core
   drops a speed it had), and a change of it reconfigures. It never goes through `setParam`. The browser engine
   ignores the key (engine suite `dronePadSpeedIgnored`).
-- **v6 Edit › Drone › My Pads:** a **Speed** row under the pad's name: a log slider 0.5× .. 2× (1× mid-track, steps
-  of 0.05, double-click resets; one arrow-key press is one step, Page Up / Down five, Home / End the ends: skeptic
-  N1, the track's 1000 log positions made a native press move less than a step) and a **1×** button, with a hint. It shows only while a pad instrument is the sound
-  (not Synth, My Pads or Off, even with a pad kept in `drone.instrument`). 1× writes `null` (absent). A speed changed
-  since the song began dots My Pads and the Drone tab; the Perform page's change count does not watch it, like the
-  drone's Movement and Width.
+- **v6 Edit › Drone › My Pads:** a **Speed** row under the pad's name: a log slider 0.5× .. 2× (1× mid-track,
+  steps of 0.05, double-click resets; one arrow-key press is one step, Page Up / Down five, Home / End the ends, with or
+  without a modifier held: skeptic N1 and R2-N3, the track's 1000 log positions made a native press move less than a
+  step) and a **1×** button, with a hint. It shows only while a pad instrument is the sound (not Synth, My Pads or Off,
+  even with a pad kept in `drone.instrument`). 1× writes `null` (absent). A speed changed since the song began dots My
+  Pads and the Drone tab; the Perform page's change count does not watch it, like the drone's Movement and Width.
 - **Pre-v6 Edit › Drone:** a read-only line under the note while a pad plays: "Pad speed: 1.5× (set in the new
   Edit)." No control.
 - **Not changed:** the synth drone, My Pads, the sidebar Drone module, the browser engine (`app/js/engine` is frozen).
@@ -259,10 +268,17 @@ buffers the bake holds (`PadParts::peakSrcSamples`, `peakStretchSamples`, the se
   - 1× bit-identical: padSpeed absent, 1, null, 1.0004 and "x" render the same samples; a bake at 1 is D62's;
   - a speed change mid-hold: two loops during the glide, one after, no hard cut, no click, the dip within 3 dB of
     held, the level within 1 dB; back to 1× is a cache hit; the same speed again does nothing;
-  - skeptic S1: a 6 s single-sample pad (its own manifest; key C plays its C4 an octave up, about 2.5 s of body at
-    1×) at 1× → 2× (too short: the synth drone, warned) → 1×: the pad again, one loop audible, no gap, no click at
+  - skeptic S1: a 6 s single-sample pad (its own manifest; key C plays its C4 an octave up, about 2.5 s of body at 1×)
+    at 1× → 2× (too short: the synth drone, warned) → 1×: the pad again, one loop audible, no gap, no click at
     the glide ends or in the pad held; a drag 1.4 → 2 → 1.8 → 1.3 → 1.2 ends on the pad at 1.2×; with the
-    instrument removed while fallen back a speed change restarts nothing;
+    instrument removed while fallen back a speed change restarts nothing; the pad back while that synth drone still
+    glides out, then too short again, glides in a new synth drone and the pad goes (R2-1: a fading layer does not
+    hold);
+  - skeptic R2-1: the pack's missing pad and short pad (too short at every speed), each fallen back to the synth
+    drone, then 2× and 0.8×, and a 10-step drag (50 ms apart) then 0.8×: no new synth layer at any move, the 1 s
+    windows within 1 dB of the same fallback held without a speed change (measured: sample-identical); the missing
+    pad's last bake is still its 1× one (no retry), the short pad's is at 0.8× (a retry that failed); a key change
+    while fallen back glides to the synth drone in the new key;
   - stale bakes: 1× → 2× → 0.5× with both bakes in flight ends on the 0.5× loop alone, on the control thread's drop
     alone and with the worker's generation check (the 2× bake stops before its files); a speed change with no pad
     starts no bake, and the next pad bakes at the speed set;
@@ -310,7 +326,6 @@ buffers the bake holds (`PadParts::peakSrcSamples`, `peakStretchSamples`, the se
   | review M7: the template averaged on the input's grid | review M7 (the looped noise misses its step) |
   | review M3: no similarity search | review M3 (the synth-pad holds) |
   | skeptic S1: a speed change after a fallback restarts nothing (the old condition) | skeptic S1 |
-  | skeptic S1: the fallback is never remembered | skeptic S1 |
   | skeptic S1: the memory never cleared by a start | skeptic S1 (a restart after the instrument is gone) |
   | skeptic S2: the old sound cut in 4 ms at the glide's start, at speeds other than 1 | review M3 |
   | skeptic S2: the incoming loop faded in over 4 ms, at speeds other than 1 | review M3 |
@@ -318,6 +333,11 @@ buffers the bake holds (`PadParts::peakSrcSamples`, `peakStretchSamples`, the se
   | skeptic S2: the same decaying 0.5 dB (inside the old 1.5 dB bound) | review M3 |
   | skeptic S2: a hard splice where a hop's match is under 0.9 | review M3 |
   | skeptic N4: the aligned `operator new` not counted | review M1 |
+  | skeptic R2-1 (a): every bake failure retries on a speed change | skeptic R2-1 (the missing pad bakes again) |
+  | skeptic R2-1 (a): no failure retries | skeptic S1 |
+  | skeptic R2-1 (b): a failed retry glides the synth drone into itself | skeptic R2-1 (a new layer at each move; the 1 s windows) |
+  | skeptic R2-1 (b): the synth drone in another key counts as holding | skeptic R2-1 (the key change) |
+  | skeptic R2-1 (b): a fading synth layer counts as holding | skeptic S1 (the pad back, then too short again) |
 
 - **JS (node):** test/phase1/shell/dronespeed.test.mjs (7): `dronePadSpeed`, `normalizeDrone`, `migrate` idempotent
   with no schema bump, the writes (clamp, 1× / `null` remove it, non-numbers refused, the `song.` alias), the
@@ -331,7 +351,8 @@ buffers the bake holds (`PadParts::peakSrcSamples`, `peakStretchSamples`, the se
   kept) and Off, shown for the pad instrument; the slider's ends write 0.5 and 2, mid-track removes the key, three
   quarters is about 1.41× (log); double-click and the 1× button remove it; an outside write shows; the keyboard
   (skeptic N1): one arrow press is one 0.05 step and `aria-valuetext` follows, Page Up / Down five, Home / End the
-  ends, a value between two steps (1.37×) goes to the next step that way (1.35× / 1.4×). U5b's guard (the
+  ends, a value between two steps (1.37×) goes to the next step that way (1.35× / 1.4×), and with Alt, Ctrl, Cmd or
+  Shift held a press steps the same (skeptic R2-N3). U5b's guard (the
   v6 binds no address today's panels don't) names `drone.padSpeed` as the one extra, compared exactly.
 - **Pre-v6 Edit:** test/phase2/edit-v2/panels/drone.test.mjs, the DRONEPAD case: the label at 1× ("Pad speed: 1× (set
   in the new Edit).", one bracket: skeptic N2) and 1.5×, no control in it, hidden once the pad goes.
@@ -363,10 +384,17 @@ buffers the bake holds (`PadParts::peakSrcSamples`, `peakStretchSamples`, the se
   | skeptic N1: no clamp at the ends | ui-v6-edit DRONESPEED |
   | skeptic N1: no immediate repaint (equivalent: the binder repaints) | survives |
   | skeptic N2: "(as recorded)" back in the pre-v6 label | edit-v2 drone |
+  | skeptic R2-N3: a modifier held lets the native one-position step through | ui-v6-edit DRONESPEED |
 
 ## Known, not fixed
 
 - **Follow the song tempo** is a follow-up (D63): a pad has no reference tempo, so 1× would need a meaning first.
+- **Thin margins in the M3 hold (skeptic R2-N1, R2-N2):** the splice fault on Strings at 2× fails the click-rate
+  bound by only 0.29 hits a second (21.81 against 21.52): that bound sits near Strings' own noise, so loosening it
+  would let a milder splice fault through on Strings (Supersaw and Warm Pad still catch it). And the "gain exactly 1"
+  check reads the loop element's gain only: a fade elsewhere in the drone's path (its own level) is left to the
+  acoustic 1.5 dB backstop. Nothing speed-specific touches that level, and the synth drone's level is tested
+  elsewhere.
 - **Stretched Supersaw Pad wanders in level (skeptic N5):** at 0.5× and 2× it swells and sinks about ±0.65 dB with a
   period of about a minute, where 1× wanders about ±0.1 dB: its three stretched loops' levels drifting against each
   other. Probably inaudible; MAC_CHECK 39 asks.
