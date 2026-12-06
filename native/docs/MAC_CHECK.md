@@ -1249,12 +1249,15 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     at 2×, so a seam comes about every 5–10 s.
   - Do the same at **0.5×** (the motion half as fast, the pitch the same) and hold it 2 minutes.
   - Change the song key while at 2×: the pad glides to the new key at the same speed. Press **1×**: it glides back to
-    the pad as recorded (quickly: that speed is still baked).
+    the pad as recorded (a fresh bake, as at 2×: 1× was never baked in the new key, so allow the same second).
+  - Click the slider, then press the right arrow a few times: each press moves Speed 0.05× (1.05×, 1.1×, ...) and the
+    pad glides each time; Home and End go to 0.5× and 2×. Press **1×** to finish.
   - Drag the slider back and forth for a few seconds, then let go: the drone settles on the last speed, nothing
     stutters or stops, and the app stays responsive.
   - Old layout (new layout off): the Drone panel says "Pad speed: 2× (set in the new Edit)." with no control.
   - If you can, also try a **built-in pad** (Strings or Supersaw Pad are the likeliest to sound phasey when stretched)
-    at 2×, and say whether it is acceptable.
+    at 2×, and say whether it is acceptable. Supersaw Pad at 0.5× or 2× also swells and sinks very slowly, about
+    ±0.65 dB over roughly a minute (at 1× about ±0.1 dB; skeptic N5): hold it a minute and say whether you notice.
   - Optional, at the desk: the 12 audition renders in `tier2/archive/dronespeed-audition/` (`index.txt` lists them:
     the six DRONEPAD audition cases at 0.5× and 2×). One converted pad had more click-detector hits at 2×
     (DRONESPEED-LANE.md, "Not verified"): note whether you hear anything in its 2× renders.

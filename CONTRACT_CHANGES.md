@@ -16115,13 +16115,14 @@ native/docs/DECISIONS.md (D62), native/docs/reviews/dronepad-skeptic.md (the rev
 
 Files: native/core/src/drone/drone_stretch.{h,cpp} (new), drone_pad.{h,cpp}, drone_core.{h,cpp}, drone_service.cpp;
 native/core/tests/test_drone_speed.cpp (new), test_drone_pad_util.h (new: drone_pad's helpers, moved unchanged),
+alloc_trap.cpp (a per-thread byte tally; the over-aligned forms replaced too),
 test_drone_pad.cpp (the helpers moved out, its cases unchanged); app/js/store.js, app/js/controller.js,
 app/js/views/v6/edit/drone.js, app/js/views/edit/panels/drone.js; test/phase1/shell/dronespeed.test.mjs (new),
 controller.test.mjs and panic2.test.mjs (the configure payload), test/phase1/engine/suites.mjs
 (`dronePadSpeedIgnored`), test/phase2/ui-v6-edit/dronepad.tests.mjs and u5b.tests.mjs (the bind guard),
 test/phase2/edit-v2/panels/drone.test.mjs; native/docs/lanes/DRONESPEED-LANE.md (new), DRONEPAD-LANE.md ("Not
 verified": the seams by ear), DECISIONS.md (D63), ENGINE_CONTRACT.md (`drone.configure`), MAC_CHECK.md (Step 4
-item 39).
+item 39); native/docs/reviews/dronespeed-midway.md and dronespeed-skeptic.md (the reviews).
 
 Issue #1, comment 7446484776: a pad instrument's own motion plays faster or slower while the pitch stays. Design,
 numbers and what is known are in DRONESPEED-LANE.md.
@@ -16136,15 +16137,16 @@ numbers and what is known are in DRONESPEED-LANE.md.
 - **Engine contract (`drone.configure`):** new optional key `padSpeed`.
   - Native core: a number is clamped to 0.5 .. 2 and rounded to 1/1000; `null` or anything that is not a number is 1;
     an absent key keeps the speed. `stateJson` carries `padSpeed` when it is not 1. A change while a pad plays
-    re-bakes the key and glides over `drone.fade`; otherwise it is only stored.
+    re-bakes the key and glides over `drone.fade`, and so does a change after a pad bake failed and the synth drone
+    took over (skeptic S1: a body too short at 2× may sustain at 1×); otherwise it is only stored.
   - Web engine (frozen): ignores it (engine suite `dronePadSpeedIgnored`). No hello protocol bump.
 - **Core:** the pad's part at pitch is time-stretched at bake time on the drone worker by our own WSOLA
   (`padStretch`, no third-party code), then looped as in D62. Speed 1 takes D62's path exactly (no stretch, the same
   cache key and synth render length). The cache key adds `|x<speed × 1000>` for other speeds. Stale bakes are dropped
   as key changes are (seq and generation), and the stretch itself checks the generation every 64 segments.
 - **Edit:**
-  - v6 › Drone › My Pads: a **Speed** row (log slider 0.5×–2×, double-click and a **1×** button reset), shown only
-    while a pad instrument is the sound. A change dots My Pads and the Drone tab.
+  - v6 › Drone › My Pads: a **Speed** row (log slider 0.5×–2×, double-click and a **1×** button reset, one arrow-key
+    press per 0.05 step), shown only while a pad instrument is the sound. A change dots My Pads and the Drone tab.
   - The layout from before v6: "Pad speed: 1.5× (set in the new Edit)." read-only, while a pad plays.
   - U5b's guard (v6 binds no address today's panels don't) names `drone.padSpeed` as the v6 Edit's one extra.
 - **Numbers** (Apple clang Release on the Mac mini; DRONESPEED-LANE.md "Measurements"):
@@ -16154,9 +16156,10 @@ numbers and what is known are in DRONESPEED-LANE.md.
   | Synthetic LFO pad: LFO rate / fundamental | 0.400 Hz / 196.00 Hz | 0.800 Hz / 196.00 Hz | 1.600 Hz / 196.00 Hz |
   | Generated pad, bake (keys C / D) | 234 / 258 ms | 168 / 191 ms | 195 / 219 ms |
   | Built-in synth pads, bake | 195–232 ms | 193–261 ms | 355–481 ms |
-  | Real converted pads (11 × 12 keys), slowest bake | 156 ms | 85 ms | 134 ms |
+  | Real converted pads (11 × 12 keys), slowest bake | 163 ms | 87 ms | 133 ms |
   | Held while a note is stretched (part at pitch, output, work) | 11.9 MiB | — | up to 23.7 MiB |
   | Peak over 1×: sampler pad / built-in synth pad | about +4 MiB / about 0 | — | +15.8 / +23.7 MiB |
+  | Whole bake's peak, one thread (skeptic's measure) | 37–48 MiB | about 47 MiB | 59–60 MiB |
   | seamCheck failures, real pads | 0 | 0 | 0 |
 
   The 64 MiB file and 60 s caps are unchanged. The audio thread allocates nothing (the 120 s holds at 0.5× and 2×,
@@ -16176,7 +16179,21 @@ numbers and what is known are in DRONESPEED-LANE.md.
 
   Scoring both channels lifted Strings' worst 2× loop corr from 0.43 to 0.71. On the real pads the worst seam step
   at 2× is now +1.39 dB against 1×'s +1.27 (+1.08 before the fixes, on another pad; the pads' own 50 ms steps are
-  4–9 dB): not verified by ear.
+  4–9 dB): not verified by ear. The skeptic review below revises the reading of it.
+- **Skeptic review** (native/docs/reviews/dronespeed-skeptic.md, on 9b7f62d4, verdict MERGE AFTER FIXES). Each fix
+  has a test that fails without it (mutation-checked):
+
+  | Finding | Fix | Test |
+  | ------- | --- | ---- |
+  | S1 (major): a pad too short at 2× fell back to the synth drone and no speed change brought it back | The core remembers that its last pad bake failed (`padFellBack_`, cleared by every start); a speed change then bakes the pad again. No shorter loop below the 1× floor (lane doc) | "skeptic S1": a 6 s single-sample pad, 1× → 2× (synth drone, warned) → 1× is the pad again; a drag across the edge ends on the pad; no restart once the instrument is gone |
+  | S2: the M3 hold guarded less than it read (the glide's ends checked on Warm Pad only, a click rate against the raw note, a 1.3 dB fade inside the 1.5 dB bound) | Test only | "review M3": each pad held at 1× too, as the reference for the click rate (≤ 1.25 × 1× + 1 /s), the glide's ends (Poisson mean + 2 sd at 1×'s rate) and the glide's shape; the loop's own gain exactly 1 after the glide; no gap in the glide; 1.5 dB kept as a backstop |
+  | S3: the real-pad reading stated as a diagnosis; two wrong sentences | The real-pad case prints the wraps against nine controls for each pad-key (now in D and A). The lane doc says what they show: at 2× the wraps beat every control on 6 of 22 pad-keys (chance 2.2; binomial p ≈ 0.02, per pad t = 2.4, p ≈ 0.04; the skeptic's longer A hold: 5 of 22, p ≈ 0.06), +0.49 dB against the mean control; 0.5× and 1× show nothing. A few tenths of a dB at the edge of chance, not a click, not M5 or M7; no longer called "not a seam fault". MAC_CHECK 39: 1× after a key change is a fresh bake | — |
+  | N1: an arrow press moved less than a 0.05 step (10–36 presses) | One press is one step (Page Up / Down five, Home / End), `aria-valuetext` follows | ui-v6-edit DRONESPEED |
+  | N2: "1× (as recorded) (set in the new Edit)." | "1× (set in the new Edit)." | edit-v2 drone |
+  | N3: the whole bake's peak not stated | Lane doc and the table above: about 47 MiB at 1×, 59–60 MiB at 2× | — |
+  | N4: the alloc tally missed over-aligned `operator new` | alloc_trap.cpp replaces the aligned forms (and their deletes) | "review M1": explicit aligned calls are counted |
+  | N5: stretched Supersaw wanders ±0.65 dB over about a minute (1×: ±0.1) | Documented (lane doc "Known", MAC_CHECK 39) | — |
+
 - **Gates** on the code after the midway review's fixes (46f6c7af; the docs commit after it changes no code):
   - Fixtures: `rig_render` of native/golden/manifest.json, 118/118 `cmp`-identical to a10871af.
   - ctest 127/127 on Apple clang Release (fresh build, 0 warnings), on llvm@20 20.1.8 with `-Werror` (fresh build,

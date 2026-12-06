@@ -58,7 +58,15 @@ thread plays the stretched loops exactly as it plays any baked pad loop.
 
 - **Speed change:** `drone.configure {padSpeed}` re-bakes the playing key and glides to it over `drone.fade`, the key
   change's path (`start` → `padTo`). The old loop plays on until the new one is baked. It does nothing for the synth
-  drone, My Pads, a drone that is off, or a pad that fell back to the synth drone (`effectiveMode` must be `'pad'`).
+  drone, My Pads or a drone that is off.
+- **A pad too short at a speed (skeptic S1):** a body that sustains at 1× can be under the loop floor at 2× (the
+  stretched body must hold 1.5 × `kPadMinLoopSec`, 1.5 s); that bake fails and the synth drone takes over, as for
+  any failed bake, with the warning once. The drone remembers that its last pad bake failed (`padFellBack_`, cleared
+  by every start), so the next speed change bakes the pad again: back at 1× (or any speed it is long enough for) the
+  pad glides back in. Before the fix it stayed on the synth drone at every speed until a key or song change. A
+  shorter loop instead of the fallback was not taken: the floor is 1×'s own (a loop under 1 s with its seam is what
+  `kPadMinLoopSec` refuses at every speed), and playing that note at 1× inside a 2× chord would mix two motions in
+  one sound. The fallback at 2× stays; the warning says why.
 - **Cache key:** `padBakeKey` adds `|x<speed × 1000>` for a speed other than 1, so 1× keeps D62's key. Going back to a
   speed baked before (among the last 3 keys) is a cache hit: no bake, just the glide.
 - **Stale bakes:** dropped exactly as key changes are: `padTo` releases a pending loop (the control thread's seq
@@ -77,7 +85,8 @@ thread plays the stretched loops exactly as it plays any baked pad loop.
   drops a speed it had), and a change of it reconfigures. It never goes through `setParam`. The browser engine
   ignores the key (engine suite `dronePadSpeedIgnored`).
 - **v6 Edit › Drone › My Pads:** a **Speed** row under the pad's name: a log slider 0.5× .. 2× (1× mid-track, steps
-  of 0.05, double-click resets) and a **1×** button, with a hint. It shows only while a pad instrument is the sound
+  of 0.05, double-click resets; one arrow-key press is one step, Page Up / Down five, Home / End the ends: skeptic
+  N1, the track's 1000 log positions made a native press move less than a step) and a **1×** button, with a hint. It shows only while a pad instrument is the sound
   (not Synth, My Pads or Off, even with a pad kept in `drone.instrument`). 1× writes `null` (absent). A speed changed
   since the song began dots My Pads and the Drone tab; the Perform page's change count does not watch it, like the
   drone's Movement and Width.
@@ -146,45 +155,59 @@ buffers the bake holds (`PadParts::peakSrcSamples`, `peakStretchSamples`, the se
   output and the work buffers (11.9 MiB at 0.5×, 23.7 MiB at 2×).
 - **Stretched synth pads held in the engine** (review M3; drone_pad's synth-pad hold, key D, 58 s, at 0.5× and 2×):
 
-  | Pad | Speed | Wrap step (controls) | Seam blends vs body | Level vs synth drone | Click hits /s held (raw note) |
-  | --- | ----- | -------------------- | ------------------- | -------------------- | ----------------------------- |
-  | Strings | 0.5× | 1.60 dB (2.43) | +0.40 dB | +1.39 dB | 15.5 (102) |
-  | Strings | 2× | 4.39 dB (6.35) | +0.11 dB | +0.80 dB | 15.5 (102) |
-  | Supersaw Pad | 0.5× | 1.92 dB (2.09) | +0.22 dB | +0.45 dB | 11.3 (28.9) |
-  | Supersaw Pad | 2× | 3.30 dB (4.80) | +0.25 dB | +0.61 dB | 12.3 (28.9) |
-  | Warm Pad | 0.5× | 1.72 dB (2.23) | −0.03 dB | +0.87 dB | 0.7 (5.7) |
-  | Warm Pad | 2× | 3.58 dB (4.73) | +0.25 dB | +0.41 dB | 1.9 (5.7) |
+  | Pad | Speed | Wrap step (controls) | Seam blends vs body | Level vs synth drone | Clicks /s held (1×) |
+  | --- | ----- | -------------------- | ------------------- | -------------------- | ------------------- |
+  | Strings | 0.5× | 1.60 dB (2.43) | +0.40 dB | +1.39 dB | 15.5 (16.4) |
+  | Strings | 2× | 4.39 dB (6.35) | +0.11 dB | +0.80 dB | 15.5 (16.4) |
+  | Supersaw Pad | 0.5× | 1.92 dB (2.09) | +0.22 dB | +0.45 dB | 11.3 (9.8) |
+  | Supersaw Pad | 2× | 3.30 dB (4.80) | +0.25 dB | +0.61 dB | 12.3 (9.8) |
+  | Warm Pad | 0.5× | 1.72 dB (2.23) | −0.03 dB | +0.87 dB | 0.7 (1.2) |
+  | Warm Pad | 2× | 3.58 dB (4.73) | +0.25 dB | +0.41 dB | 1.9 (1.2) |
 
   No audio-thread allocation, no hard cut, the voicing at pitch. The 50 ms steps are the patches' own movement
-  (larger at 2×, where it runs twice as fast), and the wraps sit below their controls. Supersaw at 0.5× wanders
-  1.0 dB between 12–30 s and 52–70 s (4 s windows within 1.5 dB): its three loops' levels, not a fade, so this case
-  bounds early against late at 1.5 dB (drone_pad's 1 dB is its 1× figure). Strings trips the click detector 15
-  times a second held, so the glide's ends are checked only where the pad's own rate is under 5 a second.
+  (larger at 2×, where it runs twice as fast), and the wraps sit below their controls. The case holds each pad at
+  1× the same way first (skeptic S2) and compares with that, not with the raw note: the click rate held at most
+  1.25 × 1×'s + 1 a second (1×: Strings 16.4, Supersaw 9.8, Warm 1.2 a second); hits within 20 ms of the glide's
+  two ends no more than two 40 ms windows hold by chance at 1×'s rate (Poisson mean + 2 sd; Strings 2× has 1 where
+  1.3 are expected, the others 0); the incoming loop's gain half way through the glide equal to 1×'s (0.706, equal
+  power); no gap in the glide (its lowest 50 ms within 3 dB of held). A fade is checked on the loop's own gain,
+  which reads exactly 1 from the glide's end to 70 s in all nine runs. Supersaw at 0.5× wanders 1.0 dB between
+  12–30 s and 52–70 s: its three loops' levels, not a fade (the skeptic held it 190 s: about ±0.65 dB with a period
+  of about a minute, ±0.1 dB at 1×; N5), so the acoustic early / late bound stays at 1.5 dB as a backstop
+  (drone_pad's 1 dB is its 1× figure).
 - **Real converted pads** (`RIG_DRONEPAD_REAL`, the DRONEPAD lane's 11 pads × 12 keys, outside the repo; each pad also
-  held a minute in D in the engine):
+  held a minute in D and in A in the engine; rerun after the skeptic's fixes, which do not change a bake):
 
   | Speed | seamCheck failures | Loop corr ≥ | Shortest loop | Slowest bake | Sources held ≤ | Stretching ≤ |
   | ----- | ------------------ | ----------- | ------------- | ------------ | -------------- | ------------ |
-  | 0.5× | 0 | 0.313 | 10.0 s | 156 ms | 33.0 MiB | 11.9 MiB |
-  | 1× | 0 | 0.397 | 9.4 s | 85 ms | 33.0 MiB | — |
-  | 2× | 0 | 0.220 | 4.4 s | 134 ms | 33.0 MiB | 23.7 MiB |
+  | 0.5× | 0 | 0.313 | 10.0 s | 163 ms | 33.0 MiB | 11.9 MiB |
+  | 1× | 0 | 0.397 | 9.4 s | 87 ms | 33.0 MiB | — |
+  | 2× | 0 | 0.220 | 4.4 s | 133 ms | 33.0 MiB | 23.7 MiB |
 
-  Held a minute (the worst pad of the 11 for each figure):
+  Held a minute (the worst of the 22 pad-keys for each figure; the last two columns are the wraps against nine
+  controls of equal coverage, `wrapFigures` as in the generated pad's hold, which the case now prints wrap by wrap
+  for each pad-key, skeptic S3):
 
-  | Speed | Seam step − body step ≤ | Lowest seam window − body 1st percentile ≥ | Seam blends vs body (abs) ≤ |
-  | ----- | ----------------------- | ------------------------------------------ | --------------------------- |
-  | 0.5× | +1.26 dB | −2.04 dB | 1.28 dB |
-  | 1× | +1.27 dB | −2.89 dB | 0.68 dB |
-  | 2× | +1.39 dB | −2.62 dB | 0.61 dB |
+  | Speed | Seam − body step | Seam low − body 1st pct | Blends vs body | Wraps > all controls | − mean control |
+  | ----- | ---------------- | ----------------------- | -------------- | -------------------- | -------------- |
+  | 0.5× | +1.26 dB | −2.36 dB | 1.28 dB | 2 of 22 | +0.05 dB on average |
+  | 1× | +1.27 dB | −2.98 dB | 1.76 dB | 2 of 22 | −0.07 dB |
+  | 2× | +1.39 dB | −2.62 dB | 0.61 dB | 6 of 22 | +0.49 dB (D +0.57, A +0.40) |
 
-  - This is the run after the midway review's fixes (both channels scored, M5; the refine centred, M7). The run
-    before them gave +0.46 / +1.08 dB for the steps at 0.5× / 2× and −2.01 / −2.30 dB for the lowest windows.
-  - The 1× row is D62's code (this run's 60 s hold at 48 kHz, fade 1 s; DRONEPAD's own figures were taken
-    differently). The lowest windows stay inside 1×'s at both speeds. The worst step at 2× is 0.12 dB above 1×'s,
-    on a different pad from the run before (pad by pad the step at the seams moves by up to ±1.3 dB between the two
-    runs, with the pads' own 50 ms steps of 4–9 dB elsewhere): the hold figure's coverage limit (claim 3 of the
-    review), not a seam fault that the detector or `seamCheck` sees. Not verified by ear. The seam blends sit 0.6 dB
-    further from the body at 0.5× (one pad, +1.28 dB: the blends a little louder than the body).
+  - The 1× row is D62's code (60 s held at 48 kHz, fade 1 s; DRONEPAD's own figures were taken differently). The
+    lowest seam windows stay inside 1×'s at both speeds.
+  - **The wraps at 2× are a little steppier than chance would make them, at the edge of what 11 pads can show.**
+    By chance a pad-key's wraps beat all nine controls 2.2 times in 22; at 2× they do 6 times (binomial p ≈ 0.02;
+    taking the 11 pads as the units, their mean excess +0.49 dB gives t = 2.4, p ≈ 0.04). The skeptic's run (key A
+    held 124 s instead of 64 s) gave 5 of 22 and +0.29 dB in A (p ≈ 0.06). At 0.5× and 1× there is nothing (2 of
+    22, ±0.07 dB). So: a few tenths of a dB of extra 50 ms step at the 2× wraps on some pads, against the pads' own
+    4–9 dB steps; not a click (no detector hit within 20 ms of a wrap); not caused by the midway review's M5 or M7
+    (the skeptic reverted each). Earlier versions of this doc called it "not a seam fault"; that was too strong:
+    it is not separated clearly enough from chance to call it a fault, nor small enough to dismiss. Not verified
+    by ear (MAC_CHECK 39 holds a pad 2 minutes at 2×).
+  - The pad-keys whose 2× wraps beat every control (pad numbers are the lane's anonymous order): pad 3 in D
+    (+1.61 dB against the mean control), pad 4 in A (+1.11), pad 6 in A (+1.65; at 1× its wraps are as steppy,
+    +0.63 in D and +1.27 in A: D62's), pad 8 in D (+1.63), pad 9 in A (+1.26), pad 11 in A (+2.07).
   - Click-detector hits per minute held: none on 6 pads at any speed. One pad goes from 1 (1×) to 12 (2×) and 0
     (0.5×); the midway review traced its 2× hits to the stretch, not a seam (M6, "Not verified" below). Four pads
     trip the detector by themselves at every speed (one at about 3000 a minute), as in DRONEPAD (R2-1); one of them
@@ -197,10 +220,15 @@ buffers the bake holds (`PadParts::peakSrcSamples`, `peakStretchSamples`, the se
   and stretched into 21.5 s (7.9 MiB), one note at a time, with about 20 KB of work buffers: 23.7 MiB while a note
   is stretched, against 7.9 MiB for 1×'s part, so **+15.8 MiB** at the peak for a sampler pad. A built-in synth pad
   also holds its 47.6 s render (17.4 MiB against 9.5 MiB): **+23.7 MiB**, a peak of about 41 MiB for the note
-  (render, part, output). The midway review counted +29.6 / +37.4 MiB (a peak of ~55 MiB) for the first version,
-  whose full-rate mono copy, quarter-rate copy and double prefix energies were not in the figure; they are gone. At
-  0.5× the part at pitch is 10.8 s, so the peak is about 4 MiB above 1× (and a synth pad's render is smaller). The
-  baked set is the same size or smaller (shorter loops at 2× when the body runs out).
+  (render, part, output). These are the stretch's own holdings; the **whole bake** peaks higher (skeptic N3, its
+  live heap measured on the bake's thread): about 47 MiB at 1× and 59–60 MiB at 2× for a built-in pad or a 60 s
+  sampler note (37–48 MiB at 0.5×), one bake on one thread; a pad whose sources are many files holds those too (the
+  generated pad, seven 26 s files: 84 MiB at 1×, 82 MiB at 2×). The figures above are upper bounds of 2×'s extra
+  over 1× (the 1× bake peaks elsewhere): measured, +12 to +18 MiB. The midway review counted +29.6 / +37.4 MiB (a
+  peak of ~55 MiB) for the first version, whose full-rate mono copy, quarter-rate copy and double prefix energies were
+  not in the figure; they are gone. At 0.5× the part at pitch is 10.8 s, so the peak is about 4 MiB above 1× (and a
+  synth pad's render is smaller). The baked set is the same size or smaller (shorter loops at 2× when the body runs
+  out).
 - **Source read:** as D63 says, more source above 1× and less below: 0.5× reads (loop + seam) × 0.5 = 10.75 s of
   each note's body, 2× reads 43 s (or all there is). Both are measured above.
 - **Auditions:** 12 renders (the six DRONEPAD audition cases at 0.5× and 2×, 40 s each, +12 dB) are in
@@ -218,8 +246,9 @@ buffers the bake holds (`PadParts::peakSrcSamples`, `peakStretchSamples`, the se
   - `padStretch`: a stale bake stops mid-stretch, a short input gives what it can, deterministic; noise keeps its
     level within 0.1 dB (the correlation-matched crossfade);
   - review M1: the stretch's own count (`heldSamples`) equals the bytes it asks operator new for (the test
-    allocator's per-thread tally, tests/alloc_trap.cpp), its output has no slack, its work buffers are under 4 hops
-    at any length, and the bake's `peakStretchSamples` is the part at pitch plus that count;
+    allocator's per-thread tally, tests/alloc_trap.cpp, which counts the over-aligned `operator new` forms too:
+    skeptic N4), its output has no slack, its work buffers are under 4 hops at any length, and the bake's
+    `peakStretchSamples` is the part at pitch plus that count;
   - review M5: an out-of-phase pair (R = −L) splices exactly where L alone does, keeps R = −L, corr ≥ 0.99, the
     level within 0.25 dB (the mono sum: corr 0, −1.1 dB);
   - review M7: a looped noise (997 frames, a match only at whole periods) splices exactly in step at 0.5×, 0.73×,
@@ -230,6 +259,10 @@ buffers the bake holds (`PadParts::peakSrcSamples`, `peakStretchSamples`, the se
   - 1× bit-identical: padSpeed absent, 1, null, 1.0004 and "x" render the same samples; a bake at 1 is D62's;
   - a speed change mid-hold: two loops during the glide, one after, no hard cut, no click, the dip within 3 dB of
     held, the level within 1 dB; back to 1× is a cache hit; the same speed again does nothing;
+  - skeptic S1: a 6 s single-sample pad (its own manifest; key C plays its C4 an octave up, about 2.5 s of body at
+    1×) at 1× → 2× (too short: the synth drone, warned) → 1×: the pad again, one loop audible, no gap, no click at
+    the glide ends or in the pad held; a drag 1.4 → 2 → 1.8 → 1.3 → 1.2 ends on the pad at 1.2×; with the
+    instrument removed while fallen back a speed change restarts nothing;
   - stale bakes: 1× → 2× → 0.5× with both bakes in flight ends on the 0.5× loop alone, on the control thread's drop
     alone and with the worker's generation check (the 2× bake stops before its files); a speed change with no pad
     starts no bake, and the next pad bakes at the speed set;
@@ -237,14 +270,17 @@ buffers the bake holds (`PadParts::peakSrcSamples`, `peakStretchSamples`, the se
     drone's render is sample-identical with and without speed changes;
   - a rebuilt drone unit keeps the speed;
   - the six built-in synth pads at 0.5×, 1× and 2× (seams, loops ≥ 10 s);
-  - review M3: Strings, Supersaw Pad and Warm Pad held 58 s in the engine at 0.5× and 2× (drone_pad's synth-pad
-    hold: click rate against the synth's own note, the level against the synth drone, the wraps against
-    equal-coverage controls, no fade, the voicing, no hard cut, no audio-thread allocation);
+  - review M3: Strings, Supersaw Pad and Warm Pad held 58 s in the engine at 1×, 0.5× and 2× (drone_pad's
+    synth-pad hold; skeptic S2: the click rate held and the hits at the glide's ends against the same pad at 1×,
+    the incoming loop's gain half way through the glide equal to 1×'s, its gain exactly 1 from the glide's end to
+    70 s, no gap in the glide; the level against the synth drone, the wraps against equal-coverage controls, the
+    voicing, no hard cut, no audio-thread allocation);
   - measurements (bake time, memory) and the env-gated real-pad case with its audition renders.
 - **drone_speed**: 17 cases, 271,771 assertions. **drone_pad** (25 cases) is unchanged and passes: 237,981
   assertions, as before.
-- **Mutations** (each in a copy of native/core under tier2, never the worktree; the named case fails with it), 25/25
-  caught, all re-run on the code after the midway review's fixes:
+- **Mutations** (each in a copy of native/core under tier2, never the worktree; the named case fails with it), 34/34
+  caught, all re-run on the code after the skeptic review's fixes (the two restart mutations rewritten for the new
+  condition):
 
   | Mutation | Caught by |
   | -------- | --------- |
@@ -273,6 +309,15 @@ buffers the bake holds (`PadParts::peakSrcSamples`, `peakStretchSamples`, the se
   | review M5: candidates scored on the mono sum | review M5 (R = −L: corr 0, the level drops) |
   | review M7: the template averaged on the input's grid | review M7 (the looped noise misses its step) |
   | review M3: no similarity search | review M3 (the synth-pad holds) |
+  | skeptic S1: a speed change after a fallback restarts nothing (the old condition) | skeptic S1 |
+  | skeptic S1: the fallback is never remembered | skeptic S1 |
+  | skeptic S1: the memory never cleared by a start | skeptic S1 (a restart after the instrument is gone) |
+  | skeptic S2: the old sound cut in 4 ms at the glide's start, at speeds other than 1 | review M3 |
+  | skeptic S2: the incoming loop faded in over 4 ms, at speeds other than 1 | review M3 |
+  | skeptic S2: the loop's gain decays 2 dB after the glide (time constant 20 s), at speeds other than 1 | review M3 |
+  | skeptic S2: the same decaying 0.5 dB (inside the old 1.5 dB bound) | review M3 |
+  | skeptic S2: a hard splice where a hop's match is under 0.9 | review M3 |
+  | skeptic N4: the aligned `operator new` not counted | review M1 |
 
 - **JS (node):** test/phase1/shell/dronespeed.test.mjs (7): `dronePadSpeed`, `normalizeDrone`, `migrate` idempotent
   with no schema bump, the writes (clamp, 1× / `null` remove it, non-numbers refused, the `song.` alias), the
@@ -284,11 +329,18 @@ buffers the bake holds (`PadParts::peakSrcSamples`, `peakStretchSamples`, the se
   without `padSpeed` (any value), never throws.
 - **v6 Edit:** test/phase2/ui-v6-edit/dronepad.tests.mjs "DRONESPEED (D63)": the row hidden for Synth, My Pads (a pad
   kept) and Off, shown for the pad instrument; the slider's ends write 0.5 and 2, mid-track removes the key, three
-  quarters is about 1.41× (log); double-click and the 1× button remove it; an outside write shows. U5b's guard (the
+  quarters is about 1.41× (log); double-click and the 1× button remove it; an outside write shows; the keyboard
+  (skeptic N1): one arrow press is one 0.05 step and `aria-valuetext` follows, Page Up / Down five, Home / End the
+  ends, a value between two steps (1.37×) goes to the next step that way (1.35× / 1.4×). U5b's guard (the
   v6 binds no address today's panels don't) names `drone.padSpeed` as the one extra, compared exactly.
-- **Pre-v6 Edit:** test/phase2/edit-v2/panels/drone.test.mjs, the DRONEPAD case: the label at 1× and 1.5×, no control
-  in it, hidden once the pad goes.
-- **JS mutations** (the worktree, each restored after its run; the named test fails with it): 15/15 caught.
+- **Pre-v6 Edit:** test/phase2/edit-v2/panels/drone.test.mjs, the DRONEPAD case: the label at 1× ("Pad speed: 1× (set
+  in the new Edit).", one bracket: skeptic N2) and 1.5×, no control in it, hidden once the pad goes.
+- **JS mutations** (the worktree, each restored after its run; the named test fails with it): 20 of 21 caught, re-run
+  on the code after the skeptic review's fixes, each test first run unmutated and passing. The earlier 15/15 had
+  run the v6 test filtered to "DRONESPEED" alone, which skips the DRONEPAD case it builds on, so the five v6
+  catches then were not meaningful; filtered to "DRONE" they are real now. The one survivor is equivalent: the
+  keyboard handler repaints the slider at once and the binder repaints it again from the store, so dropping the
+  first repaint changes nothing the test can see (it is kept so a held arrow key steps from the shown value).
 
   | Mutation | Caught by |
   | -------- | --------- |
@@ -305,10 +357,19 @@ buffers the bake holds (`PadParts::peakSrcSamples`, `peakStretchSamples`, the se
   | the 1× button does nothing | ui-v6-edit DRONESPEED |
   | a linear slider | ui-v6-edit DRONESPEED |
   | the pre-v6 label hidden / always 1× | edit-v2 drone (two mutations) |
+  | skeptic N1: the keyboard handler off (native one-position steps) | ui-v6-edit DRONESPEED |
+  | skeptic N1: a key press repaints but writes nothing | ui-v6-edit DRONESPEED |
+  | skeptic N1: a value between steps goes to the nearest, not the next that way | ui-v6-edit DRONESPEED |
+  | skeptic N1: no clamp at the ends | ui-v6-edit DRONESPEED |
+  | skeptic N1: no immediate repaint (equivalent: the binder repaints) | survives |
+  | skeptic N2: "(as recorded)" back in the pre-v6 label | edit-v2 drone |
 
 ## Known, not fixed
 
 - **Follow the song tempo** is a follow-up (D63): a pad has no reference tempo, so 1× would need a meaning first.
+- **Stretched Supersaw Pad wanders in level (skeptic N5):** at 0.5× and 2× it swells and sinks about ±0.65 dB with a
+  period of about a minute, where 1× wanders about ±0.1 dB: its three stretched loops' levels drifting against each
+  other. Probably inaudible; MAC_CHECK 39 asks.
 - **Chorus-heavy synth pads at 2× (review M4):** WSOLA splices every 30 ms hop on the strongest common periodicity,
   so detuned voices change their relative phases at each splice and the chorus beating no longer repeats; the loop
   search then finds weaker repeats. Every seam passes `seamCheck` and the holds above pass, so it stays; the ear
