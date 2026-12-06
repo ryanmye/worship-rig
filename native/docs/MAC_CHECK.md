@@ -1607,3 +1607,42 @@ Not verified: anything that needs the Swift compiler, AppKit or WebKit.
 | CoreMIDI timestamps, real sound, themes, Electron localStorage migration, GarageBand content, iPad install and AVAudioSession | 2 |
 | App launch, `rig://` load, bridge `hello`, boot on the native core, library schema, first-launch migration against a fixture, zero console errors / 404s | 0 (`mac-check` `selftest`, E4) and 1 (`selftest`) |
 | iPad CPU per voice (D4 iPad profile) | open: needs an iPad build of the probe (no iOS test target yet) |
+
+## IPAD1: Step 5 (iPad install) in the iPad simulator (MacBook, 2026-12-06, `01cdb1d9`)
+
+This is a simulator run, not a real iPad check. It only shows that the iPad app builds, launches and loads its page.
+No iPad was available that day. None of the Step 5 boxes above are ticked by this. Findings are on issue #1 (comment
+7463850661); lane IPADFIX took the privacy-link size and the star-contrast failures.
+
+**Built and run:**
+- Xcode 26.6, iOS 26.5 simulator, iPad Pro 11-inch (M5), Debug.
+- `./scripts/build-core.sh` (device slice), then `--sim`, `xcodegen`, `xcodebuild WorshipRig-iPad`: BUILD SUCCEEDED,
+  one warning (not examined). Xcode 26 needs the iOS 26.5 platform installed (`xcodebuild -downloadPlatform iOS`,
+  8.5 GB) before any iOS build, even for an older simulator.
+- The app launches into Perform: Sound OK, ALL 19 READY, MIDI "No device". It opened in the classic layout, so the
+  new layout was never run in the iPad app. D64 makes v6 the only layout.
+
+**Not checked in the app:** sound, touch, any tap or key, or any screen other than Perform. Keystrokes sent to the
+Simulator didn't reach the app's page.
+
+**Seen in the log:**
+- iPadOS 26 says: "`UIRequiresFullScreen` will soon be ignored. Support for all orientations will soon be
+  required." Lane PORTRAIT takes this. A local test build with portrait allowed (Info.plist only, not committed)
+  started in portrait, and the classic Perform screen looked right by eye in one screenshot.
+- One `receive failed: A JavaScript exception occurred` during start-up. The page loaded anyway. IPADFIX traces it.
+- The first page took about 20 s, during the simulator's cold start (WebContent took about 4 s to launch). Check the
+  time on a real iPad.
+
+**New layout suites.** These ran in desktop browsers (Playwright Chromium, plus WebKit where the suite uses it), one
+at a time, not in the iPad app:
+- ui-v6-edit 64/64 and ui-v6-bank 24/24.
+- ui-v6 98/99. U7c song menu timed out once and passed 3/3 on a rerun: a flake.
+- ui-v6-ipad 30/31. The Settings › About "Privacy policy" link is 84×15 at 820×1180, under 44×44 (IPADFIX).
+- ui-v6-themes: 0 of 30 theme runs clean. All 150 failures are one element, the unstarred favourites star
+  `.v6e-ch-star`, at contrast 2.69 to 4.22 against 4.5 (IPADFIX).
+
+**Still for the real iPad:**
+- every box in Step 5;
+- sound, touch, background audio and the AVAudioSession list;
+- AirDrop import and Files;
+- the free-account limits.
