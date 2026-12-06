@@ -164,10 +164,11 @@ plus the release-scope questions in section 1.
     Split View / Stage Manager don't apply. Options: (a) landscape-only for 2.0 (as built); (b) add the portrait
     orientations (and drop `UIRequiresFullScreen` for Split View, which brings item 41 in). (project.yml; WEBKIT_AUDIT
     §7 B item 1 "Orientation decision"; D14 "iPad mirrors the Mac in landscape and portrait")
-    **Answered (Ryan, 2026-12-06): portrait yes, full screen kept**, "fix the portrait mode issues. use new ui".
-    Lane PORTRAIT: all four orientations, `UIRequiresFullScreen` kept for 2.0, the v6 layout fixed upright
-    (CONTRACT_CHANGES "PORTRAIT"). Item 35 applies now. Item 41 stays open: narrow windows (Split View, Slide Over,
-    Stage Manager) are a 2.0.x BACKLOG row, since the portrait layout gives the faders 0 px in a window that shape.
+    **Answered (Ryan, 2026-12-06): portrait yes**, "fix the portrait mode issues. use new ui". Lane PORTRAIT: all
+    four orientations, the v6 layout fixed upright (CONTRACT_CHANGES "PORTRAIT"). **Full screen kept for 2.0**
+    (`UIRequiresFullScreen` stays) is the coordinator's call from the PORTRAIT review's F2, pending Ryan's OK: the
+    portrait layout gives the faders 0 px in a narrow window. Item 35 applies now. Item 41 stays open: narrow windows
+    (Split View, Slide Over, Stage Manager) are a 2.0.x BACKLOG row.
 39. **iPad layout choices** (built; Start here under the song bar and the portrait top bar already answered by D26.5):
     Quick becomes an icon at ≤ 900 px; New song from the empty-library card plays it; Arrange on windows ≤ 790 px tall
     (810 since lane PORTRAIT, and upright ≤ 1160 px) hides the Space / Echo / Octave / Sustain grid; 44 px sizing on

@@ -1306,7 +1306,8 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     and mini at most 180 px tall; it scrolls). The keyboard has its own row, with Revert · Fade out · PANIC · Lock
     under it. Four instruments show side by side, nothing is cut at the right edge (the Drone's My Pads, its Level /
     Bright / Move values), and each fader has room to drag (at least about 100 px of track). Try Learn and Arrange
-    upright too: the faders still have room.
+    upright too: the faders still have room. On the smaller iPads, open Setlist in the band: the songs, Prev, Up
+    next and + Add song share one row, and you can scroll to a song and tap it; Drone shows all twelve keys.
   - Edit upright: the rig row shows your instruments and + Add on one row and Drone · Effects · Master on a second,
     none cut to "D…". Open each tab, Change instrument, and ☰ Songs. Settings: open three categories and Back.
   - Turn the iPad while playing: hold a pad chord and turn to landscape and back, and upside down. The sound keeps

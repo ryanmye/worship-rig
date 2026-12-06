@@ -16265,7 +16265,7 @@ styles-v6-bank.css, styles-v6-chart.css, styles-v6-states.css; app/js/views/v6/p
 strips-row.js, chart/chart.js, sidebar/sidebar.js, edit/edit.js, instrument.js, catpanel.js (the portrait query
 only); test/phase2/ui-v6-ipad/run.mjs, test/unit/v6/portrait-mq.test.mjs (new); native/docs/MAC_CHECK.md (step 5,
 step 4 item 42), native/docs/lanes/U9-review-list.md (items 51, 39), docs/release-notes-2.0.md, BACKLOG.md (2.0.x
-narrow windows); native/docs/reviews/portrait-skeptic.md (round 1, verbatim).
+narrow windows); native/docs/reviews/portrait-skeptic.md (rounds 1 and 2, verbatim).
 
 U9 item 51, Ryan 2026-12-06: "fix the portrait mode issues. use new ui", and "sidebar would be below or above
 instead of on the right". No store, PARAMS, controller or engine change; no view forked. The iPad app's default
@@ -16276,7 +16276,8 @@ layout is left to lane V6ONLY (D64: v6 only); the tests turn v6 on with `?ui6=1`
   Chromium the portrait layout gave the faders 0 px of track in portrait-shaped windows under about 1110 px tall
   (585 × 820, 678 × 1024, 507 × 694), and at 375 px the page scrolled both ways; a minimum window size and a narrow
   layout are a 2.0.x BACKLOG row, which then drops the key. iPadOS 26 says the key is deprecated, so Xcode's console
-  may warn. U9 item 51 reads "portrait yes, full screen kept"; item 41 stays open. check.sh `apple-sim` builds
+  may warn. Ryan chose portrait (U9 item 51); keeping full screen for 2.0 is the coordinator's call from the
+  review's F2, pending Ryan's OK. Item 41 stays open. check.sh `apple-sim` builds
   WorshipRig-iPad for the simulator; this Mac has no iOS simulator runtime, so the app was not launched or rotated
   here.
 - **One portrait query** (skeptic F3, F4): `PORTRAIT_MQ` lives in `views/v6/portrait.js` and perform, chart, sidebar,
@@ -16294,15 +16295,30 @@ layout is left to lane V6ONLY (D64: v6 only); the tests turn v6 on with `?ui6=1`
   have no right column: Edit's library (a left column turned) is the ☰ Songs drawer upright, as U8a built it, and
   Settings is a dialog that drills in to one category. The band lays its modules out across: Drone and Click already
   had wide layouts (`@container v6sb (min-width: 600px)`), and the Setlist's rows now go side by side upright
-  (`minmax(220px, 1fr)` columns: three at 744 and 820 px, four at 1024), nine songs in sight instead of two.
-- **Short portrait** (skeptic F1; ≤ 1160 px tall: the 9.7" and 10.2" iPads and the mini): the band is at most 180 px
-  (120 px with Learn / Arrange or the Start here card), and while arranging the strips' Space / Echo / Octave /
-  Sustain grid steps aside, as it does on short landscape windows. Faders' track before → after: 768 × 1024 0 → 124
-  (Learn 120, Arrange 170), 810 × 1080 60 → 180, 744 × 1133 69 → 233 (Arrange 13 → 279). The taller iPads keep
-  the 340 px band (820 × 1180: 170, Learn 156, Arrange 104).
+  (`minmax(220px, 1fr)` columns: three at 820 px, four at 1024), nine songs in sight instead of two (short
+  portrait: below).
+- **Short portrait** (skeptic F1; ≤ 1160 px tall, `SHORT_PORTRAIT_MAX_H`: the 9.7" and 10.2" iPads and the mini):
+  the band is at most 180 px (a 101 px body; 124 px, a 45 px body, with Learn / Arrange or the Start here card),
+  and while arranging the strips' Space / Echo / Octave / Sustain grid steps aside, as it does on short landscape
+  windows. Faders' track before → after: 768 × 1024 0 → 116 (Learn 108, Arrange 158), 810 × 1080 60 → 180,
+  744 × 1133 69 → 225 (Arrange 13 → 267). The taller iPads keep the 340 px band (820 × 1180: 160 with Setlist open,
+  the band's full 300 px, as the round 2 review measured; 170 with Drone, whose content is 290 px; Learn 156,
+  Arrange 104). In that band (skeptic R2-1, R2-4):
+  - **Setlist:** "My Set" and + Add song (44 px) over the list, then Prev / Up next (52), left the list 0 px and
+    the body's 11 px scroll cut Up next. The title goes (the tab names it) and the list, Prev / Up next (44 px) and
+    + Add song share one row: the list is the body's height (101 px, two songs; 45 px, one, under Learn / Arrange /
+    Start here) and scrolls, one across.
+  - **Drone:** six key columns of 44 px (two rows) instead of four, so all 12 keys show (Ab–B were under the fold);
+    the keys column is 294 px and the column gap 12, which fits the mini's 694 px body.
+- **The Start here card folds to one line** (skeptic R2-2) on short portrait and on touch screens ≤ 810 px tall:
+  its three tips side by side, the line scrolling sideways (the Mac's short windows keep it as it was). With the card
+  up the faders had 90 px at 768 × 1024 and 91 at 1024 × 768 turned; now 108 and 106 (744 × 1133 217, 810 × 1080
+  172).
 - **Scroll pills:** only an instrument past the row's edge puts up the strips' name pills (`strips-row.js`). At
   744 px four strips fit and only the slim + Add tile ran 54 px over, which put up the pills and took the ~36 px the
-  faders needed.
+  faders needed. The soft right edge still follows the row's scroll width (skeptic R2-3): with only + Add past the
+  edge (744 and 768 px upright, or a Mac sidebar that leaves the strips their room but not the tile) it shows, with
+  its 8 px under the row.
 - **The Drone module in the band:** the three wide columns needed 712 px at their minimums; the band's body is
   694 px at 744 × 1133 (iPad mini), so "My Pads" and "Choose folder…" were cut by its overflow. When the sidebar is
   600–899 px wide the keys take four columns (three 44 px rows) and the columns are `minmax(150px, .9fr)
@@ -16338,11 +16354,26 @@ layout is left to lane V6ONLY (D64: v6 only); the tests turn v6 on with `?ui6=1`
   ~99 px each, names ellipsized; 44 px was the defect), upright in sight with no sideways scroll. Settings: the list
   and every category. Each screen gets the suite's layout check: no sideways page scroll, nothing off the screen or
   cut, 44 px targets, no top-bar overlap. `layoutReport` now also counts what a box that scrolls only vertically
-  (overflow-x hidden) cuts at its sides; before, any scroller was skipped. Settings › About's privacy link is exempt
-  in the new sweeps only: lane IPADFIX fixes its target.
+  (overflow-x hidden) cuts at its sides; before, any scroller was skipped. It also fails a scroller that shows less
+  than one 44 px row of what it holds (skeptic R2-1: the 0 px song list passed). Settings › About's privacy link is
+  exempt in the new sweeps only: lane IPADFIX fixes its target. Round 2 added: the setlist's list ≥ 44 px with Prev,
+  Up next and + Add song inside the band, at every size; the Drone's 12 keys in sight upright; the soft edge
+  whenever the strips row scrolls; the faders ≥ 96 px with the Start here card up at every size both ways. The
+  setlist's rows go ≥ 3 across upright only above 1160 px now (one across beside the buttons in short portrait).
   - On 01cdb1d9 the first four fail (744 × 1133 "My Pads" cut; the top bar's lamps under REC; 1133 × 744 strip
     names 40 px). On 2025f830 (before round 1) the faders test fails (768 × 1024 Learn overlap; 0–69 px tracks), the
     Mac test fails (1060 × 1080: 59.75 px) and the unit test cannot load portrait.js.
   - Reverting each fix alone fails its test: 9 mutations in the first round; in round 1 the 180 px short-portrait
     cap, the Arrange chip grid, the pills rule, the 800 px top bar, the 810 px Arrange rule, dropping `(pointer:
     coarse)` from every copy (the Mac test), one CSS copy drifted and a module's own portrait query (the unit test).
+  - Round 2: on 1518a1d9 the sidebar test fails (744, 768 and 810 upright: list 0 px, Up next and Prev out of the
+    band) and the faders test fails (the Learn band's 41 px body; soft edge missing at 744 / 768; with Start here
+    89.6 and 91.1 px). Mutations, each alone: the setlist row, the 124 px cap (back to 120), the soft edge on the
+    last strip only, the card fold upright, the card fold turned, four Drone key columns (each fails its test), and
+    `SHORT_PORTRAIT_MAX_H` 1150 (the unit test, which now holds every max-height query nested in a portrait @media
+    to it).
+- **Known (round 2, not changed):** in the short-portrait band the Drone's Level / Bright / Move and its toggles are
+  under the 101 px body's fold (it scrolls); Arrange's module list in the band (↑ ↓, show / hide) is a 45 px body
+  showing its hint line, so upright on those iPads modules are reordered by dragging the tabs; the Start here line
+  scrolls sideways and is cut mid-tip at its right. Turned (744–834 px tall), the landscape sidebar column shows 6–9
+  of the Drone's 12 keys without scrolling (older than this lane).
