@@ -131,6 +131,9 @@
 .v6 .v6-d-sl .fader-track { flex: 1 1 auto; min-width: 0; }
 .v6 .v6-d-sl .fader.compact .fader-value { flex: none; width: 5.6em; text-align: right; font-size: 12.5px;
   color: var(--muted); white-space: nowrap; }
+/* PORTRAIT sweep: the fixed 5.6em cut "Gentle · 30%" (the body's overflow) in the landscape column and the portrait
+   panel alike; the value keeps its words and the track gives way */
+.v6 .v6-d-sl .fader.compact .fader-value { width: auto; min-width: 5.6em; }
 .v6 .v6-d-sl .fader.horizontal .fader-input { height: 30px; }
 .v6 .v6-d-tg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .v6 .v6-d-tg .toggle { min-height: 44px; padding: 0 8px; font-size: 13px; justify-content: center; text-align: left;
@@ -177,6 +180,14 @@
   .v6 .v6-drone-lockline { grid-area: lock; }
   .v6 .v6-pads { grid-area: pads; margin-top: 0; }
   .v6 .v6-d-keys .key-btn { min-height: 52px; }
+}
+/* PORTRAIT: the iPad portrait panel's body is 690–980 px wide (744 × 1133 … 1032 × 1376). The three columns above
+   need 712 px at their minimums, so at 744 px the sound column ran 22 px past the body, whose overflow cut "My Pads".
+   Under 900 px the keys take four columns (three 44 px rows), which lets all three columns fit from 600 px. */
+@container v6sb (min-width: 600px) and (max-width: 899px) {
+  .v6 .v6-drone { grid-template-columns: minmax(150px, .9fr) minmax(200px, 1fr) minmax(220px, 1.3fr); }
+  .v6 .v6-d-keys .key-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .v6 .v6-d-keys .key-btn { min-height: 44px; }
 }
 
 /* ---- Setlist (mock_v6.py setlist_body()); the rows are U1's .v6-sl / .v6-go (styles-v6.css) */
@@ -271,7 +282,7 @@ html[data-mode="light"] .v6 .v6-sw:not(.on)::before { background: color-mix(in s
 .v6 .v6-stripsarea.overflow.atend .v6-sfade::after { opacity: 0; }
 
 /* ---- iPad portrait (sidebar.js PORTRAIT_MQ): a wide panel under the strips, no grip (mockup "iPad portrait") */
-@media (orientation: portrait) and (max-width: 1024px) {
+@media (orientation: portrait) and (max-width: 1100px) {
   /* (.v6-perform: outranks styles-v6.css's .v6 .v6-board, which comes after this imported sheet) */
   .v6.v6-perform .v6-board { display: grid; grid-template-columns: auto minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto; }

@@ -208,6 +208,14 @@ function layoutReport(exempt) {
       if (scrolls(p)) {
         scroller = true;
         const pr = p.getBoundingClientRect();
+        // PORTRAIT: a box that scrolls only up and down still cuts what runs past its sides (the sidebar panel's
+        // body, overflow-x hidden, cut the Drone module's "My Pads" at 744 × 1133 and was never judged)
+        if (!/(auto|scroll)/.test(s.overflowX) && (r.left < pr.left - 1 || r.right > pr.right + 1)) {
+          out.push(`${name(el)} cut at the sides by ${name(p)} (${Math.round(r.left)}–${Math.round(r.right)} in `
+            + `${Math.round(pr.left)}–${Math.round(pr.right)})`);
+          clipped = true;
+          break;
+        }
         // out of the scroller's view: nothing to judge until it is scrolled to
         if (r.right <= pr.left + 1 || r.left >= pr.right - 1 || r.bottom <= pr.top + 1 || r.top >= pr.bottom - 1) {
           clipped = true;
@@ -269,8 +277,8 @@ function layoutReport(exempt) {
     out, small, overlap,
   };
 }
-async function checkLayout(page, what, { allowScrollY = false } = {}) {
-  const r = await page.evaluate(layoutReport, EXEMPT);
+async function checkLayout(page, what, { allowScrollY = false, exempt = EXEMPT } = {}) {
+  const r = await page.evaluate(layoutReport, exempt);
   const msg = (k) => `${what}: ${k}\n        ${r[k].slice(0, 12).join('\n        ')}`;
   assert.equal(r.scrollX, 0, `${what}: the page scrolls sideways by ${r.scrollX} px`);
   if (!allowScrollY) assert.equal(r.scrollY, 0, `${what}: the page scrolls down by ${r.scrollY} px`);
@@ -419,6 +427,72 @@ async function lampsWhole(b, label) {
   console.log(`  # LAMPS ${label}: ${n('v6')} cut in v6, ${n('today')} in today's layout (${THEMES.length} themes × `
     + `${LAMP_SIZES.length} sizes × 3 lamps × 4 states each)`);
   return cuts;
+}
+
+// ---------------------------------------------------------------- PORTRAIT (U9 item 51): sizes and in-page shapes
+/** The iPads upright: Air 11" / 10.9", Pro 11", 12.9" / Air 13", mini, Pro 13" (M4, 1032 px: wider than 1024). */
+const IPADS = [[820, 1180], [834, 1194], [1024, 1366], [744, 1133], [1032, 1376]]
+  .map(([width, height]) => ({ width, height }));
+const turned = (vp) => ({ width: vp.height, height: vp.width });
+/** Settings › About's privacy link (84 × 15 on a touch screen): the IPADFIX lane gives it its 44 px, not this one. */
+const SWEEP_EXEMPT = `${EXEMPT}, [data-testid="about-privacy"]`;
+/**
+ * In-page (PORTRAIT): Perform's shape. Boxes rounded to px; `cut`: what in the sidebar's body runs past its sides
+ * (its overflow-x is hidden: cut, never scrolled to); `values`: a slider's value text wider than its box;
+ * `tabsOut`: sidebar tabs past the sidebar's sides.
+ */
+function performShape() {
+  const q = (s) => document.querySelector(s);
+  const box = (el) => {
+    const r = el.getBoundingClientRect();
+    return { l: Math.round(r.left), r: Math.round(r.right), t: Math.round(r.top), b: Math.round(r.bottom),
+      w: Math.round(r.width), h: Math.round(r.height) };
+  };
+  const shown = (el) => {
+    if (!el.getClientRects().length) return false;
+    for (let p = el; p; p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if (s.display === 'none' || s.visibility === 'hidden') return false;
+    }
+    return true;
+  };
+  const label = (el) => `${el.tagName.toLowerCase()}.${[...el.classList].slice(0, 2).join('.')} "${(el.textContent
+    || '').trim().replace(/\s+/g, ' ').slice(0, 18)}"`;
+  const side = q('.v6.v6-perform .v6-side');
+  const body = side.querySelector('.v6-sb-body');
+  const br = box(body);
+  const sr = box(side);
+  const name = q('[data-testid="v6-song-name"]');
+  return {
+    side: sr, board: box(q('.v6.v6-perform .v6-board')), area: box(q('.v6.v6-perform .v6-stripsarea')),
+    left: box(q('.v6.v6-perform .v6-left')), view: box(q('.v6.v6-perform .v6-strips')),
+    strips: [...document.querySelectorAll('.v6.v6-perform .v6-strip:not([hidden])')].map(box),
+    cut: [...body.querySelectorAll('*')].filter(shown).filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && (r.right > br.r + 1 || r.left < br.l - 1);
+    }).map(label),
+    values: [...body.querySelectorAll('.fader-value')].filter(shown)
+      .filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent.trim()),
+    tabsOut: [...side.querySelectorAll('.v6-sb-tab, .v6-sb-c, .v6-sb-x')].filter(shown).filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.right > sr.r + 1 || r.left < sr.l - 1;
+    }).map(label),
+    songFull: name.scrollWidth <= name.clientWidth,
+    lamps: ['#midi-led', '#audio-led', '#ready-led'].map((s) => Math.round(q(s).getBoundingClientRect().width)),
+  };
+}
+/** In-page (PORTRAIT): Edit's rig row: its sideways scroll, its box, and each block tab's box. */
+function editRig() {
+  const rig = document.querySelector('.v6.v6-edit .v6e-rig').getBoundingClientRect();
+  const row = document.querySelector('.v6.v6-edit .v6e-rtabs');
+  return {
+    scroll: row.scrollWidth - row.clientWidth,
+    rig: { l: Math.round(rig.left), r: Math.round(rig.right) },
+    tabs: [...document.querySelectorAll('.v6.v6-edit [data-testid^="v6e-tab-"]')].map((el) => {
+      const r = el.getBoundingClientRect();
+      return { id: el.dataset.testid, l: Math.round(r.left), r: Math.round(r.right), w: Math.round(r.width) };
+    }),
+  };
 }
 
 const fit = (page) => page.evaluate(() => {
@@ -725,6 +799,169 @@ try {
     assert.ok(r.w >= 43.5 && r.h >= 43.5, `the link is ${Math.round(r.w)}×${Math.round(r.h)}`);
     assert.deepEqual(r.hits, [true, true], 'a tap at the hit area\'s top and bottom edges reaches the link');
     await ev(() => window.__rig.ctx.closeSettings());
+  });
+
+  // ================================================================ PORTRAIT (U9 item 51)
+  // Ryan, 2026-12-06: "fix the portrait mode issues. use new ui"; "sidebar would be below or above instead of on the
+  // right". Every v6 screen at the iPads' sizes upright (820 × 1180 Air 11", 834 × 1194 Pro 11", 1024 × 1366 12.9",
+  // 744 × 1133 mini, 1032 × 1376 Pro 13" M4) and turned (landscape unchanged): the layout check (no sideways page
+  // scroll, nothing off the screen or cut, 44 px targets, no top-bar overlap) plus what portrait broke: the sidebar
+  // a full-width band under the strips (a column beside them in landscape), 4 strips ≥ 150 px all in sight, nothing
+  // in the band cut at its sides, the song's name whole, the three lamps drawn, Edit's rig tabs all in sight (no
+  // sideways scroll in portrait, none squeezed under 100 px).
+  await T('PORTRAIT: Perform at every iPad size both ways: the sidebar band, strips, band content, lamps', async () => {
+    await clean(page);
+    await ev(() => window.__rig.views.v6.sidebar.open('drone'));
+    const bad = [];
+    for (const vp of IPADS) {
+      for (const v of [vp, turned(vp)]) {
+        await rotate(page, v);
+        const tag = `${v.width}×${v.height}`;
+        const portrait = v.height > v.width;
+        await checkLayout(page, `perform ${tag}`, { exempt: SWEEP_EXEMPT });
+        const m = await ev(performShape);
+        const top = Math.max(m.area.b, m.left.b);
+        if (portrait) {
+          if (Math.abs(m.side.l - m.board.l) > 2 || Math.abs(m.side.r - m.board.r) > 2) {
+            bad.push(`${tag}: the sidebar is not the board's width (${m.side.l}–${m.side.r} of `
+              + `${m.board.l}–${m.board.r})`);
+          }
+          if (m.side.t < top - 1) bad.push(`${tag}: the sidebar starts at ${m.side.t}, above the strips (${top})`);
+          if (m.side.h > 340) bad.push(`${tag}: the sidebar band is ${m.side.h} px high`);
+          if (!m.songFull) bad.push(`${tag}: the song's name is cut`);
+        } else if (m.side.l < m.area.r - 1 || m.side.t > m.area.b) {
+          bad.push(`${tag}: landscape sidebar is not the column beside the strips (${JSON.stringify(m.side)})`);
+        }
+        if (m.strips.length !== 4) bad.push(`${tag}: ${m.strips.length} strips`);
+        for (const [i, s] of m.strips.entries()) {
+          if (s.w < 150) bad.push(`${tag}: strip ${i} is ${s.w} px wide`);
+          if (s.l < m.view.l - 1 || s.r > m.view.r + 1) bad.push(`${tag}: strip ${i} is out of sight (${s.l}–${s.r})`);
+        }
+        if (m.cut.length) bad.push(`${tag}: cut at the band's sides: ${m.cut.slice(0, 6).join(', ')}`);
+        if (m.values.length) bad.push(`${tag}: values cut: ${m.values.join(', ')}`);
+        if (m.lamps.some((w) => w < 11)) bad.push(`${tag}: lamps ${m.lamps}`);
+        await shot(page, `portrait-perform-${v.width}x${v.height}.png`);
+      }
+    }
+    assert.deepEqual(bad, []);
+  });
+
+  await T('PORTRAIT: the sidebar modules, Quick, the song menu, Save snapshot and the Song bank at every size',
+    async () => {
+      await clean(page);
+      await ev(() => {
+        const { store } = window.__rig;
+        store.set(`songs.${store.currentSong().id}.patch.slots.0.gain`, 0.6); // + Save is live
+      });
+      const bad = [];
+      for (const vp of IPADS) {
+        for (const v of [vp, turned(vp)]) {
+          await rotate(page, v);
+          const tag = `${v.width}×${v.height}`;
+          for (const mod of ['setlist', 'notes', 'metronome', 'drone']) {
+            await ev((id) => window.__rig.views.v6.sidebar.open(id), mod);
+            await page.waitForTimeout(120);
+            await checkLayout(page, `side-${mod} ${tag}`, { exempt: SWEEP_EXEMPT });
+            const m = await ev(performShape);
+            if (m.cut.length) bad.push(`${tag} ${mod}: cut at the band's sides: ${m.cut.slice(0, 6).join(', ')}`);
+            if (m.tabsOut.length) bad.push(`${tag} ${mod}: sidebar tabs out of the band: ${m.tabsOut.join(', ')}`);
+          }
+          await page.click(tid('v6-quick'));
+          await until(() => window.__rig.views.v6.quickOpen);
+          await page.waitForTimeout(250);
+          await checkLayout(page, `quick ${tag}`, { exempt: SWEEP_EXEMPT });
+          await page.keyboard.press('Escape');
+          await until(() => !window.__rig.views.v6.quickOpen);
+          await page.click(tid('v6-songmenu-btn'));
+          await until(() => !!document.querySelector('[data-testid="v6-songmenu"]'));
+          await checkLayout(page, `song menu ${tag}`, { exempt: SWEEP_EXEMPT });
+          await page.keyboard.press('Escape');
+          await until(() => !document.querySelector('[data-testid="v6-songmenu"]'));
+          await page.click(tid('v6-snap-save'));
+          await until(() => !!document.querySelector('.v6-snapdlg, [data-testid="v6-savesnap"]'));
+          await checkLayout(page, `save snapshot ${tag}`, { exempt: SWEEP_EXEMPT });
+          await page.keyboard.press('Escape');
+          await until(() => !document.querySelector('.v6-snapdlg, [data-testid="v6-savesnap"]'));
+          await ev(() => window.__rig.ctx.openBank({ mode: 'library' }));
+          await until(() => window.__rig.views.v6.bank?.isOpen === true);
+          await page.waitForTimeout(150);
+          await checkLayout(page, `bank ${tag}`, { exempt: SWEEP_EXEMPT });
+          await ev(() => window.__rig.views.v6.bank.close());
+        }
+      }
+      await ev(() => {
+        const { store } = window.__rig;
+        store.set(`songs.${store.currentSong().id}.patch.slots.0.gain`, 0.55);
+      });
+      assert.deepEqual(bad, []);
+    });
+
+  await T('PORTRAIT: Edit at every iPad size both ways: every block tab, Change instrument, the songs, the rig tabs',
+    async () => {
+      await clean(page);
+      await page.click('#view-switch [data-value="edit"]');
+      await until(() => document.body.dataset.view === 'edit' && !!document.querySelector('[data-testid="v6e-inst"]'));
+      const bad = [];
+      for (const vp of IPADS) {
+        for (const v of [vp, turned(vp)]) {
+          await rotate(page, v);
+          const tag = `${v.width}×${v.height}`;
+          const portrait = v.height > v.width;
+          for (const b of ['slot-0', 'slot-1', 'slot-2', 'slot-3', 'drone', 'effects', 'master']) {
+            await page.click(tid(`v6e-tab-${b}`));
+            await page.waitForTimeout(120);
+            await checkLayout(page, `edit-${b} ${tag}`, { exempt: SWEEP_EXEMPT });
+            const r = await ev(editRig);
+            if (portrait && r.scroll > 1) bad.push(`${tag} ${b}: the rig tabs scroll sideways by ${r.scroll} px`);
+            for (const t of r.tabs) {
+              if (t.w < 100) bad.push(`${tag} ${b}: ${t.id} squeezed to ${t.w} px`);
+              if (portrait && (t.l < r.rig.l - 1 || t.r > r.rig.r + 1)) bad.push(`${tag} ${b}: ${t.id} out of sight`);
+            }
+            if (b === 'drone' || b === 'effects' || b === 'master') continue;
+            await shot(page, `portrait-edit-${b}-${v.width}x${v.height}.png`);
+          }
+          await page.click(tid('v6e-tab-slot-0'));
+          await page.click(tid('v6e-change'));
+          await until(() => !!document.querySelector('[data-testid="v6e-chooser"]'));
+          await page.waitForTimeout(150);
+          await checkLayout(page, `edit chooser ${tag}`, { exempt: SWEEP_EXEMPT });
+          await page.click(tid('v6e-ch-cancel'));
+          await until(() => !document.querySelector('[data-testid="v6e-chooser"]'));
+          if (portrait) { // the songs: the ☰ Songs drawer upright, the library column turned (checked above)
+            await page.click('.v6.v6-edit .ev2-song-songsbtn');
+            await until(() => !!document.querySelector('.v6.v6-edit.drawer-open'));
+            await checkLayout(page, `edit songs drawer ${tag}`, { exempt: SWEEP_EXEMPT });
+            await page.keyboard.press('Escape');
+            await until(() => !document.querySelector('.v6.v6-edit.drawer-open'));
+          }
+        }
+      }
+      await page.click('#view-switch [data-value="perform"]');
+      await until(() => document.body.dataset.view === 'perform');
+      assert.deepEqual(bad, []);
+    });
+
+  await T('PORTRAIT: Settings, the list and every category, at every iPad size both ways', async () => {
+    await clean(page);
+    await ev(() => window.__rig.ctx.openSettings());
+    await until(() => !!window.__rig.views.settings?.isOpen);
+    const cats = await ev(() => [...document.querySelectorAll('[data-testid="settings-dialog"] [role="tab"]')]
+      .map((t) => t.id.replace(/^st-tab-/, '').replace(/-[^-]+$/, '')).filter(Boolean));
+    assert.ok(cats.length >= 8, `categories: ${cats}`);
+    for (const vp of IPADS) {
+      for (const v of [vp, turned(vp)]) {
+        await rotate(page, v);
+        const tag = `${v.width}×${v.height}`;
+        for (const id of cats) {
+          await ev((s) => window.__rig.ctx.openSettings({ section: s }), id);
+          await page.waitForTimeout(120);
+          await checkLayout(page, `settings-${id} ${tag}`, { exempt: SWEEP_EXEMPT });
+        }
+        await shot(page, `portrait-settings-${v.width}x${v.height}.png`);
+      }
+    }
+    await ev(() => window.__rig.ctx.closeSettings());
+    await rotate(page, PORTRAIT);
   });
 
   // ================================================================ rotation keeps state

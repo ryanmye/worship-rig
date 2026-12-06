@@ -37,8 +37,12 @@ export const sidebarDefaultWidth = () => (typeof window !== 'undefined' && windo
  */
 export const SMALL_WINDOW = 1100;
 const isSmallWindow = () => typeof window !== 'undefined' && window.innerWidth <= SMALL_WINDOW;
-/** iPad portrait: the sidebar becomes a wide panel under the strips. styles-v6-sidebar.css uses the same query. */
-export const PORTRAIT_MQ = '(orientation: portrait) and (max-width: 1024px)';
+/**
+ * iPad portrait: the sidebar becomes a wide panel under the strips. styles-v6-sidebar.css uses the same query.
+ * PORTRAIT (2026-12): ≤ 1100 px, not 1024, so the 13" iPad Pro (1032 × 1376 portrait) gets it too; it kept the
+ * landscape right column there. The Mac's narrowest window is 1024 × 700, landscape, so the Mac is unchanged.
+ */
+export const PORTRAIT_MQ = '(orientation: portrait) and (max-width: 1100px)';
 /** ←/→ on the grip: px per press (Shift: BIG_STEP). */
 const STEP = 16;
 const BIG_STEP = 64;

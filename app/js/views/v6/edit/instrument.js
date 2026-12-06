@@ -85,7 +85,7 @@ const HOLD_NATURAL = PEDAL_HOLD_TRACK.natural;
 /** Per-mount id prefix for the category tabs / pane (aria-controls / aria-labelledby). */
 let mountSeq = 0;
 /** iPad portrait, where the category list is a row of tabs (styles-v6-edit.css; edit.js PORTRAIT_MQ). */
-const PORTRAIT_MQ = '(orientation: portrait) and (max-width: 1024px)';
+const PORTRAIT_MQ = '(orientation: portrait) and (max-width: 1100px)';
 
 /**
  * dB of the EQ's highest high shelf / lowest low shelf (slot.js shelfDb; 0 when off or absent, round3-edit m1).

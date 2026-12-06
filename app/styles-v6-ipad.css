@@ -4,7 +4,7 @@
    lays out portrait (820 × 1180, 1024 × 1366). Imported by styles-v6.css, so linked only while settings.uiV6 is on;
    the flag-off app never sees a rule here.
    Two queries, as the rest of v6: the width (≤ 900 px: the top bar and the song bar, which only a portrait iPad makes
-   that narrow; the Mac window's minimum is 1024) and PORTRAIT_MQ (sidebar.js; portrait ≤ 1024 px: the bottom row and
+   that narrow; the Mac window's minimum is 1024) and PORTRAIT_MQ (sidebar.js; portrait ≤ 1100 px: the bottom row and
    the panels stacked under the strips). The top bar is today's (index.html): its rules here need a mounted v6
    Perform, which is there (shown or hidden behind Edit) the whole time the flag is on. styles-v6.css's own rules come
    after its imports, so the rules here are one class more specific where they must win. */
@@ -51,11 +51,22 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
   body:has(.v6-perform) .tb-rec .rec-time:not(.on):not(.saving) { display: none; }
   body:has(.v6-perform) .tb-master { width: 140px; }
 }
+/* PORTRAIT: the iPad mini upright (744 px): the lamp row had 227 px for 266 px of words, so "Sound OK" was cut to
+   "Sound (" and the ready lamp to 0 px. REC keeps its red dot (its word is still its accessible name, and the ✕ of
+   an unavailable recorder still shows) and the master volume gives 28 px; the three lamps then show whole. */
+@media (max-width: 760px) {
+  body:has(.v6-perform) .rec-btn:not(.unavailable) { min-width: 44px; justify-content: center; padding: 0; }
+  body:has(.v6-perform) .rec-btn:not(.unavailable) .rec-label { position: absolute; width: 1px; height: 1px;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  body:has(.v6-perform) .tb-master { width: 112px; }
+}
 
 /* ---- song bar at iPad portrait widths (UI6-U7c O1): two rows instead of a name cut to "Sun…" and a Setlist button
    cut at the edge. Row 1: the song (its full width) · ⋯ · Notes · Setlist; row 2: Key · Transpose · Space · the
-   folded snapshot chip · the chord. The ::before is the line break (a flex item 100 % wide, ordered between them). */
-@media (max-width: 900px) {
+   folded snapshot chip · the chord. The ::before is the line break (a flex item 100 % wide, ordered between them).
+   PORTRAIT: every portrait iPad too (PORTRAIT_MQ), not only ≤ 900 px: at 1024 / 1032 px the one row still cut the
+   name to "Sunday Pad + Pi…", and a portrait screen has the height for the second row. */
+@media (max-width: 900px), (orientation: portrait) and (max-width: 1100px) {
   .v6.v6-perform .v6-songbar { flex-wrap: wrap; row-gap: 4px; column-gap: 8px; padding: 4px 10px; }
   .v6.v6-perform .v6-songbar::before { content: ''; order: 3; flex: 1 0 100%; height: 0; }
   .v6.v6-perform .v6-songbar > * { order: 4; }
@@ -68,7 +79,7 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
 /* ---- bottom row, iPad portrait (mockup "iPad portrait · 3": .port .bottom): the keyboard takes the whole width on
    its own row (it was ~260 px wide beside the four buttons, UI6-U5b known), Revert · Fade out · PANIC · Lock share
    the row under it. Perform's row and the v6 Edit's (the same bottom.js row, UI6-U5b) alike. */
-@media (orientation: portrait) and (max-width: 1024px) {
+@media (orientation: portrait) and (max-width: 1100px) {
   .v6 .v6-bottom.v6-bottom { height: auto; grid-template-columns: repeat(4, minmax(0, 1fr));
     grid-template-rows: 96px 56px; }
   .v6 .v6-bottom.v6-bottom > .v6-keys { grid-column: 1 / -1; }
@@ -79,7 +90,7 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
    strips under a Learn / Arrange bar (+52 px, + the strips' 44 px ◀ ▶ ✕ row) left the fader no track at all (its
    thumb sat over the dB and the Space / Echo row). The panel under the strips gives some back (U3 had 340 px), and
    the faders keep a 96 px track (strip-fit check in test/phase2/ui-v6-ipad). */
-@media (orientation: portrait) and (max-width: 1024px) {
+@media (orientation: portrait) and (max-width: 1100px) {
   .v6.v6-perform .v6-side { max-height: 300px; }
   .v6.v6-perform:is(.learning, .arranging) .v6-side { max-height: 240px; }
   /* skeptic UI6-U8a F3: the first-run Start here card (~90 px, three lines) and the Trying banner (two rows) sit in
@@ -138,6 +149,11 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
      1180 × 820: the column scrolls instead of cutting it off */
   .v6.v6-edit .v6e-libmod { overflow: hidden auto; overscroll-behavior: contain; }
 }
+/* PORTRAIT sweep: the iPad mini turned (1133 × 744) is a short window, where the name row is 20 px (styles-v6.css),
+   so the hit area above made 40 px; on a touch screen it keeps its 24 px row there (44 px with the hit area) */
+@media (pointer: coarse) and (max-height: 760px) {
+  .v6 .v6-strip .v6-who { min-height: 24px; }
+}
 
 /* ---- the sidebar's tabs at its default 220 px (≤ 1240 px wide windows: iPad landscape, small Mac windows) with the
    chart view on: five 44 px tabs need ~234 px, so Chart ran out of the sidebar, off the screen (U7b). They wrap onto
@@ -148,7 +164,7 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
 
 /* ---- the chart on the stage at iPad portrait (music stand): the mini faders' row put the name beside a 60 px track
    and broke it mid-word ("War / m"). There the name goes on a line of its own above ON · fader · dB. */
-@media (orientation: portrait) and (max-width: 1024px) {
+@media (orientation: portrait) and (max-width: 1100px) {
   .v6.v6-perform .v6-minis.row .v6-mini { display: grid; grid-template-columns: auto minmax(0, 1fr);
     grid-template-rows: auto 44px; align-items: center; column-gap: 8px; row-gap: 3px; padding: 5px 10px 7px;
     flex-basis: 200px; }

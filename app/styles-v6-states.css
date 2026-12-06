@@ -30,7 +30,7 @@
 .v6 .v6-empty-row .btn[hidden] { display: none; }
 .v6 .v6-empty-lock { margin: 0; color: var(--warn); font-size: 13px; }
 .v6 .v6-empty-lock[hidden] { display: none; }
-@media (orientation: portrait) and (max-width: 1024px) {
+@media (orientation: portrait) and (max-width: 1100px) {
   .v6.v6-perform .v6-board > .v6-empty { grid-column: 2; grid-row: 1; }
 }
 

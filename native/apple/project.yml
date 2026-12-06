@@ -147,8 +147,12 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
-        UIRequiresFullScreen: true
+        # PORTRAIT (U9 item 51, Ryan 2026-12-06): every orientation; the v6 layout lays itself out upright
+        # (app/styles-v6-*.css, PORTRAIT_MQ). No UIRequiresFullScreen: iPadOS 26 warns it will soon be ignored and
+        # asks for all four orientations; without it the app may also run in Split View and Stage Manager windows.
         UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         # Background audio: keep sounding when another app or the Home screen is in front, and when the screen locks.

@@ -401,7 +401,7 @@
 
 /* ---- iPad portrait (820 × 1180, mockup "Instrument · iPad portrait"): no library column (the fold rail stays),
    the categories become a row of tabs, the strip is hidden; the page does not scroll sideways */
-@media (orientation: portrait) and (max-width: 1024px) {
+@media (orientation: portrait) and (max-width: 1100px) {
   body:has(> #views > #view-edit:not([hidden]) > .v6-edit) { min-width: 0; }
   .v6.v6-edit .v6e-body, .v6.v6-edit.lib-folded .v6e-body { grid-template-columns: minmax(0, 1fr); }
   .v6.v6-edit .v6e-librail { display: none !important; }
@@ -411,7 +411,15 @@
   .v6.v6-edit .v6e-head .ev2-song-songsbtn { display: inline-flex; }
   .v6.v6-edit .v6e-head { height: auto; padding: 8px 12px; }
   .v6.v6-edit .v6e-head .ev2-song-head { flex-wrap: wrap; row-gap: 6px; }
-  .v6.v6-edit .v6e-rt { flex: 0 0 150px; }
+  /* PORTRAIT: the rig row wraps instead of scrolling sideways: the instruments and + Add fill the first row(s),
+     Drone · Effects · Master share a row of their own (the separator is the line break). In one scrolling row
+     at 744 px they were squeezed to their 44 px minimum, "D…" "E…" "M…", and past four instruments the rest of
+     the rig was out of sight */
+  .v6.v6-edit .v6e-rtabs { flex-wrap: wrap; overflow-x: visible; row-gap: 6px; }
+  .v6.v6-edit .v6e-rt { flex: 1 1 140px; max-width: 220px; }
+  .v6.v6-edit .v6e-rt.gl { flex: 1 1 0; max-width: none; }
+  .v6.v6-edit .v6e-rsep { flex: 1 0 100%; width: auto; height: 0; margin: 0; }
+  .v6.v6-edit .v6e-rmore { display: none; }
   .v6.v6-edit .v6e-ihead { flex-wrap: wrap; }
   .v6.v6-edit .v6e-ncols, .v6.v6-edit .v6e-ncols.noright { grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr); }
