@@ -380,8 +380,8 @@ and everything in this section is a preview.
 - **Settings:** each category shows its current state, a search box finds any setting, and there are **MIDI Learn**
   and **Perform layout** categories and theme previews.
 - **Arrange** (from the snapshots row) moves strips and sidebar modules.
-- **iPad:** landscape looks like the Mac. (A portrait layout is built too, but the iPad app stays in landscape for
-  now.)
+- **iPad:** landscape looks like the Mac, and the iPad app turns upright too: in portrait the sidebar is a band under
+  the instruments and the keyboard gets its own row. (Not yet tried on a real iPad.)
 - **First run and empty states:** a "Start here" band under the song bar; with no songs, a card with New song, Song
   bank and Restore a backup.
 

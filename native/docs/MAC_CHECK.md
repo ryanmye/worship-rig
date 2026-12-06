@@ -1297,6 +1297,20 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   - Paired phone on the full remote with **Full access**: Edit › an instrument › Change instrument shows the
     Favorites row and the ★ marks, but has no star buttons, so the phone can't change them.
   - Say whether anything didn't stick, sorted oddly, or jumped under the mouse when you starred.
+- [ ] 42. **The iPad upright and turning** (lane PORTRAIT; U9 item 51; CONTRACT_CHANGES "PORTRAIT"). Needs the iPad
+  install (step 5). About 10 minutes, with the new layout on.
+  - Hold the iPad upright. Perform: the song bar takes two rows and shows the whole song name. The sidebar (Drone,
+    Setlist, Notes, Click, Chart) is a band under the instruments, the full width of the screen. The keyboard has its
+    own row, with Revert · Fade out · PANIC · Lock under it. Four instruments show side by side and nothing is cut at
+    the right edge (the Drone's My Pads, its Level / Bright / Move values).
+  - Edit upright: the rig row shows your instruments and + Add on one row and Drone · Effects · Master on a second,
+    none cut to "D…". Open each tab, Change instrument, and ☰ Songs. Settings: open three categories and Back.
+  - Turn the iPad while playing: hold a pad chord and turn to landscape and back, and upside down. The sound keeps
+    going, no note sticks, and an open Quick sheet, the sidebar tab and the Settings category stay as they were.
+  - Xcode's console at launch: there is no UIRequiresFullScreen / "all orientations" warning.
+  - Split View and Stage Manager are possible now. Try a half-screen Split View once and say what you see; narrow
+    windows (under about 700 px wide) were not laid out for and may look cramped.
+  - Say which iPad you used and anything cut, overlapping or too small to tap.
 
 ### Step 5: iPad install (Ryan; needs his Apple ID)
 
@@ -1314,8 +1328,9 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   Export afterwards opens the picker again (not refused as "busy"); Cancel shows no "exported" toast.
 - [ ] The README's verification list items 6–7 (memory warning, AVAudioSession: silent switch, screen lock, a call,
   headphones in and out).
-- [ ] Landscape in the new layout (U9 items 39–40). The app doesn't turn to portrait: Info-iPad allows landscape
-  only, full screen (`project.yml`); U9 item 51 decides whether it should (then items 35, 41 apply).
+- [ ] Landscape and portrait in the new layout (U9 items 39–40, 35, 41). U9 item 51 is answered: the app turns to
+  portrait. Info-iPad allows all four orientations and no longer sets UIRequiresFullScreen (`project.yml`, lane
+  PORTRAIT). Check rotation on the iPad itself in step 4 item 42.
 - [ ] Settings › About says `(iPad app)`; no Mac category; no Chrome wording (lane N0, as step 4 item 16).
 - [ ] **Screen and background** (lane N5): with the app in front and no touches for longer than Auto-Lock, the screen
   does not dim. A hardware keyboard: hold ⌘ to see the Rig commands; ⌘. / ⌘E / ⌘R act once (the page's own keys). Edit
@@ -1416,7 +1431,7 @@ shots, if wanted, from these (paths only; nothing over 1 MB goes into `docs/site
 existing ones):
 
 - 16 sounds, today's screens: `native/docs/reviews/UIA-shots/after-perform-16-1440x900.png`,
-  `after-edit-16-1440x900.png` (`*-820x1180.png` are Chromium's iPad-portrait emulation; the app is landscape-only).
+  `after-edit-16-1440x900.png` (`*-820x1180.png` are Chromium's iPad-portrait emulation; the iPad app turns upright since lane PORTRAIT).
 - Settings › Sound with the 2.0 choices: `native/docs/reviews/UIB-shots/after-sound-1440x900.png`,
   `after-sound-advanced-1440x900.png`; the categories: `native/docs/reviews/settings-shots/after-*-1440x900.png`.
 - Chord chart: `native/docs/reviews/chart-view-shots/classic-1280.png`, `sanctuary-day-1280.png`, `import-1024.png`.

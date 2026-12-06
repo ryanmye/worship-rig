@@ -164,6 +164,9 @@ plus the release-scope questions in section 1.
     Split View / Stage Manager don't apply. Options: (a) landscape-only for 2.0 (as built); (b) add the portrait
     orientations (and drop `UIRequiresFullScreen` for Split View, which brings item 41 in). (project.yml; WEBKIT_AUDIT
     §7 B item 1 "Orientation decision"; D14 "iPad mirrors the Mac in landscape and portrait")
+    **Answered (Ryan, 2026-12-06): (b)**, "fix the portrait mode issues. use new ui". Lane PORTRAIT: all four
+    orientations, no `UIRequiresFullScreen`, the v6 layout fixed upright (CONTRACT_CHANGES "PORTRAIT"). Items 35 and
+    41 apply now.
 39. **iPad layout choices** (built; Start here under the song bar and the portrait top bar already answered by D26.5):
     Quick becomes an icon at ≤ 900 px; New song from the empty-library card plays it; Arrange on windows ≤ 790 px tall
     hides the Space / Echo / Octave / Sustain grid; 44 px sizing on touch only (the Mac keeps today's sizes); the

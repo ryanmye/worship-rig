@@ -148,6 +148,10 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
   /* with 44 px rows the library column's foot (Library file › Export / Import) no longer fits under the song list at
      1180 × 820: the column scrolls instead of cutting it off */
   .v6.v6-edit .v6e-libmod { overflow: hidden auto; overscroll-behavior: contain; }
+  /* PORTRAIT sweep: a hovered or focused library row shows Rename · Duplicate · Remove, 3 × 44 px here, which ran
+     16 px past the 200 px column at 1180 × 820 (the list cuts its sides): the row's number steps aside meanwhile */
+  .v6.v6-edit .v6e-libmod .ev2-list-row:is(:hover, :focus-within) { gap: 6px; }
+  .v6.v6-edit .v6e-libmod .ev2-list-row:is(:hover, :focus-within) .ev2-list-num { display: none; }
 }
 /* PORTRAIT sweep: the iPad mini turned (1133 × 744) is a short window, where the name row is 20 px (styles-v6.css),
    so the hit area above made 40 px; on a touch screen it keeps its 24 px row there (44 px with the hit area) */
