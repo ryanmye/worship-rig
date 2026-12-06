@@ -292,11 +292,12 @@ buffers the bake holds (`PadParts::peakSrcSamples`, `peakStretchSamples`, the se
     70 s, no gap in the glide; the level against the synth drone, the wraps against equal-coverage controls, the
     voicing, no hard cut, no audio-thread allocation);
   - measurements (bake time, memory) and the env-gated real-pad case with its audition renders.
-- **drone_speed**: 18 cases, 358,427 assertions (skeptic S1's case is new; the M3 hold runs each pad at 1× too).
+- **drone_speed**: 19 cases, 409,520 assertions (skeptic S1's and R2-1's cases are new; the M3 hold runs each pad
+  at 1× too).
   **drone_pad** (25 cases) is unchanged and passes: 237,981 assertions, as before.
-- **Mutations** (each in a copy of native/core under tier2, never the worktree; the named case fails with it), 34/34
-  caught, all re-run on the code after the skeptic review's fixes (the two restart mutations rewritten for the new
-  condition):
+- **Mutations** (each in a copy of native/core under tier2, never the worktree; the named case fails with it), 38/38
+  caught, all re-run on the code after the skeptic's round 2 fixes, rebased onto ac89caea (the two restart mutations
+  rewritten for the new condition; "the fallback never remembered" is now R2-1 (a)'s "no failure retries"):
 
   | Mutation | Caught by |
   | -------- | --------- |
@@ -356,8 +357,8 @@ buffers the bake holds (`PadParts::peakSrcSamples`, `peakStretchSamples`, the se
   v6 binds no address today's panels don't) names `drone.padSpeed` as the one extra, compared exactly.
 - **Pre-v6 Edit:** test/phase2/edit-v2/panels/drone.test.mjs, the DRONEPAD case: the label at 1× ("Pad speed: 1× (set
   in the new Edit).", one bracket: skeptic N2) and 1.5×, no control in it, hidden once the pad goes.
-- **JS mutations** (the worktree, each restored after its run; the named test fails with it): 20 of 21 caught, re-run
-  on the code after the skeptic review's fixes, each test first run unmutated and passing. The earlier 15/15 had
+- **JS mutations** (the worktree, each restored after its run; the named test fails with it): 21 of 22 caught, re-run
+  on the code after the skeptic's round 2 fixes, each test first run unmutated and passing. The earlier 15/15 had
   run the v6 test filtered to "DRONESPEED" alone, which skips the DRONEPAD case it builds on, so the five v6
   catches then were not meaningful; filtered to "DRONE" they are real now. The one survivor is equivalent: the
   keyboard handler repaints the slider at once and the binder repaints it again from the store, so dropping the
