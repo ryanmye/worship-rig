@@ -11,8 +11,13 @@ namespace rigtest {
 long g_rtAllocs = 0;
 // DRONESPEED review M1: the bytes this thread asked operator new for while g_tlTrackBytes is set (an upper bound of
 // what it held at once: a test compares a worker function's own memory count with it)
-thread_local bool g_tlTrackBytes = false;
-thread_local std::size_t g_tlBytes = 0;
+// RED 1de5273a: file-local, reached only through the functions below. GCC 15's UBSan reported "store to null
+// pointer of type 'bool'" when test_drone_speed.cpp wrote the extern thread_local directly (Linux sanitizers job).
+static thread_local bool g_tlTrackBytes = false;
+static thread_local std::size_t g_tlBytes = 0;
+void trackBytes(bool on) { g_tlTrackBytes = on; }
+void resetTrackedBytes() { g_tlBytes = 0; }
+std::size_t trackedBytes() { return g_tlBytes; }
 }
 
 static void count(std::size_t n) {

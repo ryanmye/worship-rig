@@ -17,10 +17,11 @@ namespace rigtest {
 
 /** Allocation counter of the audio-thread trap (alloc_trap.cpp): allocations made while rt::inRender(). */
 extern long g_rtAllocs;
-/** DRONESPEED review M1 (alloc_trap.cpp): while set, this thread's operator new requests add their bytes to
- *  g_tlBytes. */
-extern thread_local bool g_tlTrackBytes;
-extern thread_local std::size_t g_tlBytes;
+/** DRONESPEED review M1 (alloc_trap.cpp): while on, this thread's operator new requests add their bytes to a
+ *  per-thread tally. Functions, not extern thread_locals: GCC 15 UBSan flagged the direct store (RED 1de5273a). */
+void trackBytes(bool on);
+void resetTrackedBytes();
+std::size_t trackedBytes();
 
 struct OfflineEngine {
   rig_engine *e = nullptr;

@@ -414,29 +414,30 @@ TEST_SUITE("drone_speed") {
       const std::size_t outFrames = dp::padPartFrames(48000, dp::kPadLoopSec, dp::kPadSeamSec);
       std::vector<float> out[2];
       dp::PadStretchStats st;
-      rigtest::g_tlBytes = 0;
-      rigtest::g_tlTrackBytes = true;
+      rigtest::resetTrackedBytes();
+      rigtest::trackBytes(true);
       const bool ok = dp::padStretch(in, sp, 48000, outFrames, out, {}, &st);
-      rigtest::g_tlTrackBytes = false;
+      rigtest::trackBytes(false);
       REQUIRE(ok);
       const std::size_t got = out[0].size();
       const std::size_t work = st.heldSamples - 2 * got;  // besides the output
       MESSAGE(sp << "x: " << in[0].size() << " frames in, " << got << " out; asked operator new for "
-                 << rigtest::g_tlBytes << " bytes; counted " << st.heldSamples * 4 << " (work " << work * 4 << ")");
+                 << rigtest::trackedBytes() << " bytes; counted " << st.heldSamples * 4 << " (work " << work * 4
+                 << ")");
       CHECK(out[0].capacity() == got);  // exactly its frames (no slack, no shrink_to_fit copy)
       CHECK(st.heldSamples >= 2 * got);
       // everything it allocated is counted, and nothing else: the count is what it held at its peak
-      CHECK(rigtest::g_tlBytes == st.heldSamples * sizeof(float));
+      CHECK(rigtest::trackedBytes() == st.heldSamples * sizeof(float));
       CHECK(work < 4 * 1440);  // a few hops' worth at any length: no copy of the input (the old mono, dm, pre: 1.75 n)
     }
     {  // skeptic N4: the tally sees the over-aligned operator new as well (explicit calls: a new-expression may be
        // elided)
-      rigtest::g_tlBytes = 0;
-      rigtest::g_tlTrackBytes = true;
+      rigtest::resetTrackedBytes();
+      rigtest::trackBytes(true);
       void *p = ::operator new(1000, std::align_val_t(64));
       void *q = ::operator new[](24, std::align_val_t(128), std::nothrow);
-      rigtest::g_tlTrackBytes = false;
-      CHECK(rigtest::g_tlBytes == 1024);
+      rigtest::trackBytes(false);
+      CHECK(rigtest::trackedBytes() == 1024);
       CHECK(reinterpret_cast<std::uintptr_t>(p) % 64 == 0);
       CHECK(reinterpret_cast<std::uintptr_t>(q) % 128 == 0);
       ::operator delete(p, std::align_val_t(64));
