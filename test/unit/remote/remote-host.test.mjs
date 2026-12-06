@@ -91,7 +91,10 @@ function setup(o = {}) {
     publish: (j) => out.push(JSON.parse(j)), reply: (d, j) => replies.push([d, JSON.parse(j)]),
     onEdited: (e) => edited.push(e), baseline: o.baseline, screenLocked: o.screenLocked, macVersion: '2.0.0-test',
     tierOf: o.tierOf || (() => 'trusted'), // the stamp decides (tierOf never raises it); round 2 N2-5: required
-    probe: o.probe ? o.probe(ck) : undefined, // round 4 S4-2: the governor's busy-time probe on this clock
+    // round 4 S4-2: the governor's busy-time probe on this clock. Lane PL8 M3: by default it is answered at once (an
+    // idle main thread), as in tapgo-remote; the real MessageChannel was never answered between these awaits, which
+    // read as "no reading" until the governor failed closed. The governor tests pass their own.
+    probe: o.probe ? o.probe(ck) : (cb) => cb(),
     pulse: o.pulse, // METER: the native core's ticks
     monoNow: o.monoNow ? o.monoNow(ck) : () => ck.now(), // meter-skeptic-2 N5: the meter gate's clock
   });
@@ -921,6 +924,51 @@ test('round 4 S4-2: timers 1 s late (a throttled, screen-locked page) with an id
     }
     assert.deepEqual([...new Set(r)], ['ok']);
   });
+
+// lane PL8, midway review M3: acts arrive by IPC (evaluateJavaScript / callAsyncJavaScript) and run ahead of a probe
+// the page already queued, so a probe can starve while work runs. A probe still out longer than the tier's threshold
+// is a lag of that age (fail closed); before, a reading older than LAG_FRESH_MS counted as none, so a probe starved
+// past it read as "not lagging". The probe here is held by the test (the main thread never reaches it) and let go.
+const heldProbe = (list) => () => (cb) => {
+  list.push(cb);
+};
+
+test('PL8 M3: a probe starved past the threshold reads as lag (fail closed), for the act burst that starves it',
+  async () => {
+    const held = [];
+    const { host, ck, trusted, control } = setup({ probe: heldProbe(held) });
+    assert.equal((await host.receive(trusted, { t: 'act', id: 'b1', fn: 'transposeUp' })).ok, true, 'no reading');
+    assert.equal(held.length, 1, 'its probe is out');
+    ck.skip(LAG_CONTROL_MS + 5); // 30 ms of IPC work ahead of the probe
+    assert.equal((await host.receive(control, { t: 'cmd', id: 'c1', cmd: 'droneOff' })).error, 'rate-limited',
+      'control: out past 25 ms');
+    assert.equal((await host.receive(trusted, { t: 'act', id: 'b2', fn: 'transposeUp' })).ok, true,
+      'trusted: not past 50 ms yet');
+    ck.skip(LAG_MAX_MS); // 80 ms
+    assert.equal((await host.receive(trusted, { t: 'act', id: 'b3', fn: 'transposeUp' })).error, 'rate-limited');
+    ck.skip(400); // starved past LAG_FRESH_MS: still no answer, still lag (it read as none before)
+    assert.equal((await host.receive(trusted, { t: 'act', id: 'b4', fn: 'transposeUp' })).error, 'rate-limited');
+    assert.equal((await host.receive(trusted, { t: 'cmd', id: 'p1', cmd: 'panic' })).ok, true, 'PANIC still runs');
+    assert.equal(held.length, 1, 'one probe at a time');
+    held.shift()(); // the main thread gets to it: a 480 ms reading, fresh for LAG_FRESH_MS
+    assert.equal((await host.receive(trusted, { t: 'act', id: 'b5', fn: 'transposeUp' })).error, 'rate-limited');
+    ck.skip(300); // the reading is stale; a new probe goes out with the next act and is answered at once
+    assert.equal((await host.receive(trusted, { t: 'act', id: 'b6', fn: 'transposeUp' })).ok, true, 'idle again');
+    held.shift()();
+    assert.equal((await host.receive(trusted, { t: 'act', id: 'b7', fn: 'transposeUp' })).ok, true);
+  });
+
+test('PL8 M4: lag() reads the governor: the last reading, its age, the probe out', async () => {
+  const held = [];
+  const { host, ck, trusted } = setup({ probe: heldProbe(held) });
+  assert.deepEqual(host.lag(), { ms: 0, ageMs: Infinity, outMs: null }, 'nothing measured yet');
+  await host.receive(trusted, { t: 'act', id: 'l1', fn: 'transposeUp' });
+  ck.skip(70);
+  assert.deepEqual(host.lag(), { ms: 0, ageMs: Infinity, outMs: 70 });
+  held.shift()();
+  ck.skip(10);
+  assert.deepEqual(host.lag(), { ms: 70, ageMs: 10, outMs: null });
+});
 
 test('round 3 S3-1: a control device\'s act panic runs, under Lock and the screen lock too', async () => {
   let screen = false;

@@ -72,6 +72,10 @@ export const BUDGET = Object.freeze({
  * timers are throttled while its main thread is idle (round 4 S4-2), and a trusted device must keep working then
  * (D49). Over LAG_CONTROL_MS a control device's non-PANIC work is refused, over LAG_MAX_MS a trusted one's too, so the
  * load band phones cause falls on band phones first (round 4 S4-1). A reading older than LAG_FRESH_MS counts as none.
+ * Lane PL8, midway review M3: fail closed. Remote and plugin acts arrive by IPC (evaluateJavaScript /
+ * callAsyncJavaScript) and run ahead of a probe the page already queued, so a burst can starve the probe; a probe
+ * still out longer than the tier's threshold is a lag of that age (it read as no reading once LAG_FRESH_MS passed).
+ * A burst that has already arrived runs on the reading before it: the ms budgets (BUDGET) bound that, not this.
  */
 export const LAG_TICK_MS = 100;
 export const LAG_MAX_MS = 50;
@@ -778,11 +782,13 @@ export function createRemoteHost(o) {
   let lagMs = 0; // the last reading: how long a posted task waited
   let lagAt = -Infinity; // when it was read
   let probing = false;
+  let probeSent = 0; // PL8 M3: when the probe now out was posted
   let lastRemoteAt = -Infinity;
   function measure() {
     if (probing || disposed) return;
     probing = true;
     const sent = now();
+    probeSent = sent;
     probe(() => {
       probing = false;
       lagMs = now() - sent;
@@ -801,8 +807,11 @@ export function createRemoteHost(o) {
     if (now() - lagAt > LAG_TICK_MS) measure(); // timers may be throttled: a message asks for a fresh reading
     if (lagTimer === null && !disposed) lagTimer = timers.setTimeout(lagTick, LAG_TICK_MS);
   }
-  const lagging = (tier) => now() - lagAt <= LAG_FRESH_MS
-    && lagMs > (tier === 'trusted' ? LAG_MAX_MS : LAG_CONTROL_MS); // N7-6: the charts level as control
+  const lagging = (tier) => {
+    const max = tier === 'trusted' ? LAG_MAX_MS : LAG_CONTROL_MS; // N7-6: the charts level as control
+    if (probing && now() - probeSent > max) return true; // PL8 M3: a starved probe is lag, not "no reading"
+    return now() - lagAt <= LAG_FRESH_MS && lagMs > max;
+  };
   let refusedWarned = false;
   function refill(b, perSec, burst) {
     const t = now();
@@ -1237,6 +1246,16 @@ export function createRemoteHost(o) {
     },
     get subs() {
       return { ...subs, slots: subs.slots.slice() };
+    },
+    /**
+     * Lane PL8 (midway review M4): the lag governor's state now, read-only, for the self-test's ordering (its act
+     * goes in within LAG_FRESH_MS of a reading it has seen) and for diagnostics.
+     * @returns {{ms:number, ageMs:number, outMs:(number|null)}} the last reading, how old it is, and how long the
+     *   probe now out has been out (null: none)
+     */
+    lag() {
+      const t = now();
+      return { ms: lagMs, ageMs: t - lagAt, outMs: probing ? t - probeSent : null };
     },
     dispose() {
       disposed = true;

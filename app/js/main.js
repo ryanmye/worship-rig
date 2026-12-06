@@ -1707,6 +1707,8 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
       pluginActions = null;
       return { ok: false, error: 'failed' };
     });
+  // lane PL8 (midway review M4): the plugin instance's lag governor, read-only, for the self-test (null: none yet)
+  globalThis.__rigShell.pluginLag = () => (pluginActions ? pluginActions.then((pa) => pa.lag(), () => null) : null);
   globalThis.__rigShell.pluginNotify = (name, text) => {
     import('./plugin-actions.js').then((m) => toast(`${m.cleanPluginName(name)}: ${m.cleanPluginText(text, 80)}`))
       .catch(() => {});

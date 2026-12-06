@@ -46,7 +46,7 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
  * @param {number} [o.idleMs]
  * @param {(topic:string, value:*) => void} [o.emit] lane PL7: a watched topic's new value (to Swift)
  * @returns {{act:(from:object, msg:object) => Promise<object>, state:(from:object, req:object) => Promise<object>,
- *   dispose:() => void, readonly live:boolean, readonly watched:Array<string>}}
+ *   lag:() => (object|null), dispose:() => void, readonly live:boolean, readonly watched:Array<string>}}
  */
 export function createPluginActions(o) {
   const make = o.createHost || createRemoteHost;
@@ -208,6 +208,8 @@ export function createPluginActions(o) {
   return {
     act,
     state,
+    /** Lane PL8 (M4): the instance's lag governor now (remote-host `lag()`), or null when there is none. */
+    lag: () => (host ? host.lag() : null),
     dispose: () => {
       watched = new Set();
       stop();
