@@ -142,3 +142,101 @@ screens under about 1160 px tall.
 - The split / windowed sizes are emulated viewports, not real multitasking windows. iPadOS 26 window minimums
   were not checked.
 - 7 of the 9 mutations were not re-run. ui-v6-themes and the WebKit cases were not run.
+
+## Round 2 (2025f830..d323252f)
+
+Commits a4b7e230 (round 1, verbatim: matches my local copy byte for byte), ef29e279 (F1, F3, F4), d323252f (F2,
+F5, F6). Reviewed read-only at d323252f. Scratch: `tier2/rigbuild/portrait-review/r2/`.
+
+### Verdict: MERGE AFTER FIXES
+
+F1, F2 and F3 hold, and the F4 test catches drift. One new player-facing loss: in short portrait the 180 px band
+leaves the Setlist's song list 0 px tall (R2-1). It is a small CSS fix plus one assertion. The rest is low.
+
+### What was run
+
+| Check | Result |
+| --- | --- |
+| ui-v6-ipad | 36/37, 1 WebKit skip. Only the old Settings test fails (privacy link, IPADFIX); 6 PORTRAIT pass. |
+| ui-v6 | 98/99. Only U7c fails (the known flake). The U3 drag test (pills) passes. |
+| test/unit/v6/portrait-mq.test.mjs | 3/3 |
+| Mutation: states.css copy back to `(max-width: 1100px)` alone | Killed by the unit test (names the file). |
+| Mutation: catpanel.js spells its own query (members swapped) | Killed by the unit test. |
+| Mutation: the 180 px short-portrait cap removed | Killed: 810×1080 track 70, 768×1024 track 14. |
+
+Probe (Chromium, touch; the smallest `.fader-track`, Drone open / Learn / Arrange):
+
+| Viewport | Drone | Learn | Arrange | With the Start card (first run), Drone |
+| --- | --- | --- | --- | --- |
+| 768×1024 | 124 | 120 | 170 | **90** |
+| 1024×768 (turned) | 170 | 106 | 156 | **91** |
+| 810×1080 | 180 | 176 | 226 | 146 |
+| 1080×810 | 212 | 148 | 198 | |
+| 744×1133 | 233 | 229 | 279 | 199 |
+| 1133×744 | 196 | 136 | 186 | |
+| 820×1180 | 160 | 156 | 104 | 126 |
+| 1024×1366 | 346 | 342 | 290 | |
+| 1366×1024 | 420 | 356 | 304 | |
+| 1032×1376 | 356 | 352 | 300 | |
+| Mac, mouse: 1060×1080 / 1024×1100 / 1100×1300 / 1024×700 | 482 / 200 / 702 / 156 | | | |
+
+F1 holds at every size, both ways, in Learn and Arrange (lowest 104 px, 820×1180 Arrange). F3 holds: 1060×1080 and
+1100×1300 with a mouse keep the column. Both sizes the coordinator asked about pass: 1024×1366 Arrange is 290,
+1024×768 turned is 106–170.
+
+### Findings
+
+1. **R2-1 MEDIUM: in short portrait the Setlist band shows no songs.** At 744×1133, 768×1024 and 810×1080, with
+   Setlist open, the band body is 101 px tall. "My Set" and "+ Add song" take the top of it, Prev and Up next the
+   bottom, and `.v6-slist` gets 0 px (19 rows, `clientHeight` 0, so it cannot be scrolled). The body itself scrolls
+   only 11 px (112 in 101), and that clips Up next. Shot: `r2/probe/ipad-768x1024-setlist.png`.
+   - The player can still go to the next song (Up next), but cannot pick a song out of order from the band, on
+     the iPads where round 1's three-across rows were meant to help.
+   - The tests miss it. `layoutReport` skips controls outside a scroller's view, and the "≥ 3 across" check reads
+     `offsetTop`, which a 0 px list still has.
+   - Fix: in the short-portrait block, hide the "My Set" header row (the tab already names it, and + Add song can
+     go beside Prev / Up next), or give `.v6-side .v6-slist` a `min-height` of one 44 px row and let Prev / Up next
+     share it.
+   - Assert, in short portrait with Setlist open: the list's `clientHeight` is at least 44 px and Up next sits
+     inside the band. Raising the cap for Setlist alone would not work, since 240 px leaves 64 px of fader at 768.
+2. **R2-2 LOW: the Start here card still takes the faders under 96 px.** The card is first run only. At 768×1024
+   upright the track is 90 px; at 1024×768 turned it is 91. Outside Arrange, no rule in this lane applies at
+   1024×768, so the landscape case is older (not measured on the base). The faders test boots with the card
+   dismissed. Fix: run that test once fresh at 768×1024 and 1024×768, and fold the card to one line in short
+   portrait, or accept and log it (it closes with ×).
+3. **R2-3 LOW: the scroll cue toward + Add is gone when only the tile is past the edge.**
+   - In `strips-row.js`, `over` now drives the stripsarea's `overflow` class as well as the pills. So at 744 and
+     768 upright (the row scrolls 54 / 30 px), and on a Mac whose sidebar leaves room for the strips but not the
+     tile, the soft right edge is gone too. The + Add tile sits half cut at the edge with no hint.
+   - Strips past the edge behave as before (ui-v6 U3 drag test).
+   - Fix: keep the `overflow` class on `row.scrollWidth > row.clientWidth + 4` and gate only `pillsEl.hidden` on
+     the last strip.
+4. **R2-4 LOW: the short-portrait band hides parts of Drone and Arrange.**
+   - Drone at 180 px shows ON, Major / Minor, keys C–G and Synth / My Pads. Keys Ab–B, Level / Bright / Move and
+     the toggles are below the fold of a 101 px scroller (264 px of content). They can be reached, but scrolling a
+     small box mid-song is fiddly. Suggest six key columns there (two 44 px rows), so all 12 keys show.
+   - Arrange at 120 px leaves the band's module list a 41 px body showing only the hint line. Reordering the
+     modules works by dragging the tabs. The ↑ ↓ and show / hide list cannot be seen upright on these iPads.
+   - Hiding the strips' Space / Echo / Octave / Sustain grid while arranging is fine for a player: arranging moves
+     instruments, the grid is back on Done, and short landscape windows already do the same (U9 item 39).
+5. **R2-5 LOW: docs.**
+   - U9 item 51 reads "**Answered (Ryan, 2026-12-06): portrait yes, full screen kept**". The owner chose portrait.
+     "Full screen kept" was this review's F2 recommendation, so mark it as that, pending the owner's OK.
+   - CONTRACT_CHANGES gives 820×1180 as "170"; I measure 160 with Drone open (156 Learn and 104 Arrange match).
+   - `SHORT_PORTRAIT_MAX_H` (1160) is exported but nothing imports it, and the unit test does not tie it to the
+     CSS's 1160. Drop it, or have the unit test check the nested `@media (max-height: …)` against it.
+   - BACKLOG, MAC_CHECK item 42 (with its renumber note), step 5, the release-notes line and project.yml now agree
+     with F2. The edited lines are all 120 characters or fewer.
+6. **INFO: the F4 test.** It catches a CSS copy that drifts (any `@media` naming `orientation: portrait` must list
+   exactly PORTRAIT_MQ's two members) and a v6 module that spells its own query. It would not catch portrait
+   written another way, such as an aspect-ratio query or `innerHeight > innerWidth` in JS; none exists today.
+7. **INFO: the Mac and landscape are otherwise unchanged.** The 800 px REC rule cannot reach the Mac, whose
+   minimum width is 1024. The 810 px Arrange rule reaches Mac windows 791–810 tall, and hides the chip grid there
+   only while arranging. ui-v6 is 98/99, with only the known U7c flake.
+
+### Not verified (round 2)
+
+- Still nothing on a real iPad, in the simulator or in the WKWebView Mac app.
+- 6 of the author's 8 new mutations (M10–M17) were not re-run.
+- Whether the Start card at 1024×768 is older than this lane.
+- ui-v6-edit, ui-v6-bank and ui-v6-themes were not re-run in round 2.
