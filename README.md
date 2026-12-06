@@ -26,10 +26,9 @@ It runs three ways, with the same screens:
 - **In Google Chrome**: double-click `Start Worship Rig.command`. Chrome plays through the browser's own audio
   engine, which plays the first four sounds of a song.
 
-**The old Electron Mac app stops at 1.x.** Worship Rig 2.0 is only the new Mac app (and the iPad app); there is no
-2.0 version of the Electron app. Worship Rig 1.1.2 stays on the
-[Releases page](https://github.com/ryanmye/worship-rig/releases/tag/v1.1.2) for Intel Macs and older macOS, under
-the GNU GPL v3 like every 1.x release (source: the `v1.*` tags).
+**The old 1.x Mac app (Electron) stops at 1.x.** On the Mac, 2.0 is only the new app above: there is no 2.0
+version of the old one. The latest 1.x, 1.1.2, stays on the Releases page (link above), under the GNU GPL v3 like
+every 1.x release (source: the `v1.*` tags).
 
 Nothing is downloaded while you play. Everything, the sounds included, lives on your Mac (or iPad). The Mac app's
 only trip online is a once-a-day check for a newer version, which you can switch off (Settings › Mac › Updates in
@@ -83,7 +82,8 @@ You need an Apple Silicon Mac (M1 or newer) and **Node.js** from <https://nodejs
    npm install
    npm run build:mac
    ```
-4. The app is now in `dist/mac-arm64/Worship Rig.app`. Drag it into your **Applications** folder.
+4. The app is now in `dist/mac-arm64/Worship Rig.app`. Open it from there. **Don't drag it into Applications if you
+   have the 2.0 app:** both are called "Worship Rig.app", so it would replace 2.0.
    (A `.zip` and a `.dmg`, `dist/Worship-Rig-arm64.zip`/`.dmg`, are made too, for moving it to another Mac.)
 
 **First launch:** double-click the app. It isn't from the App Store, but the build signs it for this Mac,
@@ -489,8 +489,7 @@ macOS 12 to 14.4, the [1.1.2 release](https://github.com/ryanmye/worship-rig/rel
 
 **Building the 1.x (Electron) app** (from source, for testing; 2.0 has no Electron release, see
 [The 1.x app (Electron)](#the-1x-app-electron-from-this-folder)). After `npm install`, `npm run build:mac` takes
-about half a minute on an M-series
-Mac. It makes
+about half a minute on an M-series Mac. It makes
 `dist/mac-arm64/Worship Rig.app` (about 365 MB) plus `dist/Worship-Rig-arm64.zip` and `.dmg` (about
 190 MB each). For Intel: `npx electron-builder --mac dir zip dmg --x64 --publish never` (app in `dist/mac/`).
 The app has to stay under 500 MB on disk (around 400 MB is fine). The build check (`build-lint`) fails above

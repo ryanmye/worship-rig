@@ -445,12 +445,13 @@ The full migration notes, with what was tested how, are in
 **Which Mac?** The 2.0 Mac app needs an **Apple Silicon Mac (M1 or later)** and **macOS 14.5** or later. On an Intel
 Mac, or on macOS 12 to 14.4, keep using [Worship Rig 1.1.2](https://github.com/ryanmye/worship-rig/releases/tag/v1.1.2).
 
-**2.0 is the new Mac app only.** The old Electron Mac app stops at 1.x: there is no 2.0 version of it. 1.1.2 stays
-on the Releases page, under the GNU GPL v3 like every 1.x release.
+**On the Mac, 2.0 is the new app only.** The old 1.x Mac app (Electron) stops at 1.x: there is no 2.0 version of
+it. The latest 1.x, 1.1.2, stays on the Releases page, under the GNU GPL v3 like every 1.x release.
 
-**On an Intel Mac with 1.1:** once 2.0 is out, Settings › About says "Version 2.0.0 is available". There is no 2.0
-file for an Intel Mac, so **Download** opens this page instead. Keep 1.1.2; it keeps working as it is. The message
-only shows in Settings › About; nothing pops up while you play.
+**On an Intel Mac, or a Mac older than macOS 14.5, with 1.1:** once 2.0 is the latest release, Settings › About
+says "Version 2.0.0 is available". 2.0 won't run on that Mac. On Intel, **Download** opens this page; on Apple
+Silicon it downloads the 2.0 app, which won't open there. Keep your 1.1 (or get 1.1.2); it keeps working as it is.
+The message only shows in Settings › About; nothing pops up while you play.
 
 **Which file?** `Worship-Rig-arm64.dmg`. The `.zip` holds the same app; use it if the .dmg won't open.
 <!-- Editor: add the measured sizes from the release run's summary (MAC_CHECK step 7). -->

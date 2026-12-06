@@ -25,12 +25,14 @@ the GitHub release.
    credits only files whose code was copied or ported line for line (R2, done by relprep-skeptic); the two-file
    version bump stays (R3).
 4. **The Electron app is retired** (D59, U9 #4; Ryan: "electron app is retired when 2.0 releases"). 2.0 ships only the
-   native app; there is no 2.0 Electron build. `release.yml` only builds on `v1.*` tags, so nothing has to change
-   there. 1.x stays at 1.1.2 (GPL, `v1.*` tags). The README, the release notes, the migration notes and the site say
-   so (lane ELECDOCS, 2026-12-06).
+   native app; there is no 2.0 Electron build. `release.yml` never builds on `v2.*` tags and only publishes from
+   `v1.*` tags, so nothing has to change there. The latest 1.x is 1.1.2 (GPL, `v1.*` tags); a later 1.1.x is still
+   possible (A.1). The README, the release notes, the migration notes and the site say so (lane ELECDOCS,
+   2026-12-06).
    - What a 1.1 install sees once 2.0 is latest (read from the `v1.1.2` code, not run): Settings › About says
      "Version 2.0.0 is available" and offers **Download**. On Apple Silicon that opens `Worship-Rig-arm64.dmg`, the
-     2.0 app; on Intel it opens the 2.0 release page (no x64 file). Nothing pops up outside Settings › About.
+     2.0 app, whatever the macOS version: on macOS older than 14.5 that app won't open (the release notes say to keep
+     1.1). On Intel it opens the 2.0 release page (no x64 file). Nothing pops up outside Settings › About.
    - 1.1's hint after Download says to drag Worship Rig over the old one, "Your songs stay". In 2.0 the songs come
      over through the first-launch import from 1.x's backups, which 1.x writes on every window close.
    - Turning **Updates** off in 1.1 stops the checks but keeps the last "is available" line in Settings › About.
