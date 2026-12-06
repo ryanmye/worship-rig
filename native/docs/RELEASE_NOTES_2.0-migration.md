@@ -1,4 +1,4 @@
-# Worship Rig 2.0: bringing your 1.x library over (DRAFT, Lane E5, 2026-11-25)
+# Worship Rig 2.0: bringing your 1.x library over (Lane E5, 2026-11-25)
 
 The player-facing version of this is merged into `docs/release-notes-2.0.md` ("Bringing your 1.x library over",
 Lane R, 2026-11-27). This file keeps the detail: what was verified how, and what still needs the Mac or the iPad.
@@ -6,7 +6,7 @@ Lane R, 2026-11-27). This file keeps the detail: what was verified how, and what
 There is no 2.0 Electron build (D59, U9 #4): a 1.x user moves by installing the 2.0 app, not by updating the old
 one. The latest 1.x is 1.1.2 (GPL, the `v1.*` tags). Going back to 1.x is covered below.
 
-This is a draft for the Lane R release notes. Everything marked *verified* was run in JS against libraries made by
+It was written for the Lane R release notes. Everything marked *verified* was run in JS against libraries made by
 the real 1.1.0 and 1.0.0 apps (`test/phase2/migration-1x`). Everything marked *not yet run* still needs the Mac or the
 iPad.
 
@@ -149,7 +149,9 @@ backup can always be restored.
   checked.
 - The iPad Files picker and AirDrop / "Open in" on a real iPad.
 - The `via` tag the Mac app adds to each backup it hands over (1.1.1 settings), and the settings themselves on a real
-  Mac with a real keyboard, audio interface and pad folder.
+  Mac with a real keyboard, audio interface and pad folder. **Partly checked** in the same walkthrough (item 3): the
+  touch curves, the click and the audio output came over from that Mac's 1.1.1 backups; Ryan didn't check them one
+  by one, and the `via` tag and a pad folder were not looked at.
 - WebKit's storage limit with a library near the 2 MB cap, and with kept copies next to it.
 - One known gap: if the newest 1.x backup is damaged, the first-launch import fails safely but does not fall back to
   the next older one (the Swift side picks only the newest). Use File › Import Library Backup… and pick an older
