@@ -46,11 +46,35 @@ the GitHub release.
    stat/statfs build error, fixed forward in e863ce29), and none has run since. The RELPREP push touches
    `release-native.yml`, so it starts one by itself.
 3. **The Release app on another account** (MAC_CHECK step 2): first open with Open Anyway.
-4. **Hands-on, about 40 minutes plus the hardware items** (MAC_CHECK step 4, items 1–30): at least 1 (MIDI), 2–3
+4. **Hands-on, about 40 minutes plus the hardware items** (MAC_CHECK step 4, items 1–38): at least 1 (MIDI), 2–3
    (your library and 1.1.x device settings), 4 (cue / Go), 5 (export / import), 6 (recording), 19 (menus,
    keep-awake) and 26 (privacy) before tagging. The hardware ones (17 / 23 touch on the FP-10, 20 two keyboards, 21
    outputs, 19a / 19b full remote, 22 menu bar, 24 shortcuts, 27 My Pads, 28 importer, 30 drawbars) can follow in
    2.0.x if you're short of time: the release notes mark each as not yet tried.
+   - **Done so far** (WALKTHROUGH, 2026-12-04, build 3a5afda4; issue #1 comment 7421779837): items 1–4 and the first
+     half of 5 passed (the footswitch in item 4 was not tried: no footswitch). Next: the rest of 5, then 6 onwards.
+   - **Items 31–38, added since this list was written** (lanes merged after RELPREP): 31 phone meters with the Mac
+     window hidden (METER), 32 Delete sounds (DELSOUNDS), 33 Tapping a song (TAPGO), 34 a large My Samples library
+     and a patch pack, 35 plugins with the developer switch (optional), 36 the status lamps drawn whole (LAMPS), 37
+     hearing a sound before you pick it (PREVIEW), 38 a pad instrument as the drone (DRONEPAD, D62). **Item 39**
+     comes with DRONESPEED (D63, in review) when it merges. The release notes mark 32, 33, 37 and 38 as not yet tried.
+   - **The plugin rows D58 promised** ("Its RELEASE-CHECKLIST-2.0 rows are added with the design"; the design,
+     PLUGINS-PROPOSAL §5 "RELEASE-CHECKLIST-2.0 rows (cut C)", was approved in D60):
+     - Mac: with the switch off there is no plugin UI and nothing loads. With it on, plugin #1 (the private
+       conversion plugin) installs from a folder, imports one real library, and its instruments play. Remove keeps
+       the imported content. A plugin that keeps crashing stops after three crashes (3 in 10 minutes) and the audio
+       carries on. Holding ⌥ at launch starts no plugins.
+     - Release commit: the PL1–PL4 skeptic reviews and the PL2 mid-way review have passed; the plugins repo is
+       tagged `api-1.0` (making it public is tier 1); LICENSES.md has no new rows; the privacy text says what
+       plugins may do on the network in 2.0. The proposal said "no network requests in 2.0", written before PL7's
+       integration kind (a network broker behind the developer switch) was built into 2.0, so that line needs
+       checking against what PL7 shipped.
+     - MAC_CHECK item 35 covers the switch on and off, Pause all, the connection line and MIDI Learn on a plugin's
+       export. It does not yet repeat plugin #1's install and import, the three-crash stop or the ⌥ safe start,
+       which the proposal asked it to.
+   - **Which of items 31–38 and which plugin rows must pass before the tag is Ryan's call**, not this checklist's.
+     The Mac mini's audit asked him (issue #1 comment 7458509283); until he answers, none of them is marked as
+     blocking here.
 5. **iPad** (MAC_CHECK step 5), if 2.0 claims the iPad on day one. Otherwise leave the "(Not yet installed on a real
    iPad)" mark in the notes.
 
