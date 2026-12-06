@@ -46,29 +46,27 @@ the GitHub release.
    stat/statfs build error, fixed forward in e863ce29), and none has run since. The RELPREP push touches
    `release-native.yml`, so it starts one by itself.
 3. **The Release app on another account** (MAC_CHECK step 2): first open with Open Anyway.
-4. **Hands-on, about 40 minutes for items 1–30, about 35 more for 31–38, plus the hardware items** (MAC_CHECK
-   step 4, items 1–38): at least 1 (MIDI), 2–3 (your library and 1.1.x device settings), 4 (cue / Go), 5 (export /
-   import), 6 (recording), 19 (menus, keep-awake) and 26 (privacy) before tagging. The hardware ones (17 / 23 touch
-   on the FP-10, 20 two keyboards, 21 outputs, 19a / 19b full remote, 22 menu bar, 24 shortcuts, 27 My Pads, 28
-   importer, 30 drawbars) can follow in 2.0.x if you're short of time: the release notes mark each as not yet tried.
+4. **Hands-on, about 40 minutes for items 1–30, about 35 more for 31–38 and about 30 for 40–41, plus the hardware
+   items** (MAC_CHECK step 4, items 1–41; 39 is DRONESPEED's): at least 1 (MIDI), 2–3 (your library and 1.1.x device
+   settings), 4 (cue / Go), 5 (export / import), 6 (recording), 19 (menus, keep-awake) and 26 (privacy) before
+   tagging. The hardware ones (17 / 23 touch on the FP-10, 20 two keyboards, 21 outputs, 19a / 19b full remote, 22
+   menu bar, 24 shortcuts, 27 My Pads, 28 importer, 30 drawbars) can follow in 2.0.x if you're short of time: the
+   release notes mark each as not yet tried.
    - **Done so far** (WALKTHROUGH, 2026-12-04, build 3a5afda4; issue #1 comment 7421779837): items 1–4 and the first
      half of 5 passed (the footswitch in item 4 was not tried: no footswitch). Next: the rest of 5, then 6 onwards.
    - **Items added since this list was written** (lanes merged after RELPREP): 20a mono bass under a busy pad
      (MONO), 31 phone meters with the Mac window hidden (METER), 32 Delete sounds (DELSOUNDS), 33 Tapping a song
      (TAPGO), 34 a large My Samples library and a patch pack, 35 plugins with the developer switch (optional), 36 the
      status lamps drawn whole (LAMPS), 37 hearing a sound before you pick it (PREVIEW), 38 a pad instrument as the
-     drone (DRONEPAD, D62). **Item 39**
-     comes with DRONESPEED when it merges (its decision, D63, is not on `v2-native` yet). The release notes mark 32,
-     33, 37 and 38 as not yet tried.
-   - **Favorites have no MAC_CHECK step yet**, so the notes' "(Favorites not yet tried on a real Mac.)" has nothing to
-     tick. Item 34 needs one: star a sound, see it re-sort and show under Favorites, see the stars kept after a
-     relaunch and through a backup, and see them read-only on a paired phone. Until then that mark stays.
+     drone (DRONEPAD, D62), 40 plugin #1, the three-crash stop and safe start (optional), 41 favorite sounds
+     (MENU900). **Item 39** comes with DRONESPEED when it merges (its decision, D63, is not on `v2-native` yet). The
+     release notes mark 32, 33, 37, 38 and the favorites (41) as not yet tried.
    - **The plugin rows D58 promised** ("Its RELEASE-CHECKLIST-2.0 rows are added with the design"; the design,
      PLUGINS-PROPOSAL §5 "RELEASE-CHECKLIST-2.0 rows (cut C)", was approved in D60):
-     - Mac: with the switch off there is no plugin UI and nothing loads. With it on, plugin #1 (the private
-       conversion plugin) installs from a folder, imports one real library, and its instruments play. Remove keeps
-       the imported content. A plugin that keeps crashing stops after three crashes (3 in 10 minutes) and the audio
-       carries on. Holding ⌥ at launch starts no plugins.
+     - Mac (MAC_CHECK items 35 and 40): with the switch off there is no plugin UI and nothing loads. With it on,
+       plugin #1 (the private conversion plugin) installs from a folder, imports one real library, and its
+       instruments play. Remove keeps the imported content. A plugin that keeps crashing stops after three crashes
+       (3 in 10 minutes) and the audio carries on. Holding ⌥ at launch starts no plugins.
      - Release commit: the reviews have passed: the PL1–PL4 and PL7 skeptic reviews (PL7's:
        `native/docs/reviews/pl7-skeptic.md`, round 2 "OK to merge"), the PL2 mid-way review (the plugin proposal's
        wording; no separate file in `native/docs/reviews/`, see `pl2-skeptic.md`), and the PL3 and PL7 mid-way security
@@ -80,13 +78,13 @@ the GitHub release.
      - Privacy: the proposal's "plugins make no network requests in 2.0" is no longer true. PL7 is in 2.0 behind the
        developer switch: with the switch on, an approved plugin may connect to the hosts and ports its manifest
        lists, with `scope` `lan` or `internet` (RigPluginManifest.swift, RigPluginNetPolicy.swift), and the
-       install sheet shows each one ("Connect to …, on the internet") before the user approves. Check both texts
-       against that: the privacy policy (`docs/site/privacy.html`, RELEASE-LEGAL.md §1; it says the only thing the
-       Mac app sends over the internet by itself is the update check) and the release notes' Privacy paragraph
-       (now: true with the switch off, and what changes with it on).
+       install sheet shows each one ("Connect to …, on the internet") before the user approves. Both texts now say
+       so (ELECDOCS, 2026-12-06): the privacy policy (`docs/site/privacy.html` "Plugins (hidden developer switch)",
+       effective 2026-12-06; RELEASE-LEGAL.md §1 and §3 "Plugins") and the release notes' Privacy paragraph. Still
+       to do: the live page changes only when `main` moves (RELEASE-LEGAL.md §1, first box).
      - MAC_CHECK item 35 covers the switch on and off, Pause all, the connection line and MIDI Learn on a plugin's
-       export. It does not yet repeat plugin #1's install and import, the three-crash stop or the ⌥ safe start,
-       which the proposal asked it to.
+       export. Item 40 adds what the proposal asked for and 35 lacked: plugin #1's install and import, the
+       three-crash stop and the ⌥ safe start.
    - **Which of the added items and which plugin rows must pass before the tag is Ryan's call**, not this checklist's.
      The Mac mini's audit asked him (issue #1 comment 7458509283); until he answers, none of them is marked as
      blocking here.

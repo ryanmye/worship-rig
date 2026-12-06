@@ -602,10 +602,10 @@ the wording above (`native/docs/RELEASE-CHECKLIST-2.0.md` has the order):
 1. **Every "(not yet tried …)" mark** comes off only with the matching MAC_CHECK step 4 / step 5 item ticked:
    MIDI (1), import (2, 3), recording (6), two keyboards (20), outputs (21), touch (17, 23), My Samples (18), menus
    (19), full remote (19a, 19b), menu bar (22), shortcuts (24), updates (25), privacy (26), My Pads (27), importer
-   (28), patch packs (29), drawbars (30), Delete sounds (32), Tapping a song (33), a big My Samples library (34;
-   favorites have no item of their own yet), hear a sound before you pick it (37), pad drone (38), and step 5 for
-   the iPad. Items 1–4 and the first half of 5 passed in Ryan's walkthrough on 2026-12-04 (build 3a5afda4); the
-   MIDI line's mark was narrowed to what that covered.
+   (28), patch packs (29), drawbars (30), Delete sounds (32), Tapping a song (33), a big My Samples library (34),
+   hear a sound before you pick it (37), pad drone (38), favorites (41), and step 5 for the iPad. Items 1–4 and the
+   first half of 5 passed in Ryan's walkthrough on 2026-12-04 (build 3a5afda4); the MIDI line's mark was narrowed
+   to what that covered.
 2. **The organ drawbar line** in Known gaps: if MAC_CHECK item 30 shows no lag you can feel, drop it; if it does,
    either fix it for 2.0 or keep the line.
 3. **"latest"**: decided, 2.0.0 is ticked "latest" (Ryan, D57), so every 1.1 install (Intel included) is offered
