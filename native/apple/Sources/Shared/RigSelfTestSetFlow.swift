@@ -405,9 +405,12 @@ final class RigSelfTestSetFlow {
                 // scheduling with the window ordered out, which the plugin can't change (PL8-LANE.md)
                 let g = section["gate"] as? [String: Any] ?? [:], v = section["visible"] as? [String: Any] ?? [:]
                 let fmt = { (x: Any?) in x is Double ? "\(x!) ms" : "\(x ?? "?")" }
+                // lane PL8 (phase 2a): the self-test's window has alpha 0, so the page reads hidden in this span too
+                let shownHidden = ((section["shownAtStart"] as? [String: Any])?["hidden"]).map { "\($0)" } ?? "?"
                 let numbers = "window hidden, \(g["n"] ?? 0) section changes → snapshots: p50 \(fmt(g["p50"])), p95 "
                     + "\(fmt(g["p95"])), max \(fmt(g["max"])) (gate p95 <= \(Int(Self.gateMs)) ms; of those that "
-                    + "arrived: p95 \(fmt(g["arrivedP95"]))); visible before it: p95 \(fmt(v["p95"])) of \(v["n"] ?? 0)"
+                    + "arrived: p95 \(fmt(g["arrivedP95"]))); before it, the window ordered in (alpha 0, so not a "
+                    + "visible control: document.hidden \(shownHidden)): p95 \(fmt(v["p95"])) of \(v["n"] ?? 0)"
                 report.check(Self.gateRow, gateBad.isEmpty, required: false, ms: 0,
                              gateBad.isEmpty ? numbers : gateBad.joined(separator: "; ") + "; " + numbers)
                 done()

@@ -972,8 +972,11 @@ enum RigSelfTest {
     /// 5.8, reload 5.2, watchdog 4.0); the 26 run's escape took 7.8 s against 6.2 here. 75 s is about twice the
     /// mini's rows plus the diagnostics' worst case (layer probe and crash reports, about 20 s).
     static let pluginBudget: TimeInterval = 75
-    /// The watchdog: no result by then is `timedOut`. check.sh's outer timeout (200 s) stays above it.
-    static var hardLimit: TimeInterval { budget + pluginBudget }
+    /// Lane PL8: the page rows after the plugin rows (RigSelfTestPageTasks: T8, T1, T2, T5, T7, T9), about 45 s on
+    /// the mini (the floods 2 x 6 s, a page reload, the release window: up to 25 s, 6 to 11 s measured).
+    static let pageBudget: TimeInterval = 75
+    /// The watchdog: no result by then is `timedOut`. check.sh's outer timeout (275 s) stays above it.
+    static var hardLimit: TimeInterval { budget + pluginBudget + pageBudget }
     /// The bridge minor the UI in app/js is written against (ENGINE_CONTRACT 6.2: 5 = CORE2B `get param`).
     static let requiredMinor = 5
     /// The fixture's marker song (native/apple/selftest/electron-backups); RIG_SELFTEST_IMPORT_MARKER overrides.
@@ -1211,6 +1214,7 @@ final class RigSelfTestRunner {
     private let hooks = RigSelfTestHooks()
     private var host: RigHost!
     private var window: NSWindow?
+    private var pageTasksStep: RigSelfTestPageTasks? // lane PL8: kept while it runs
     private var tempRoot: URL?
     /// Keeps App Nap off for the run: an .accessory app with no visible window is a prime App Nap candidate, which
     /// coalesces timers (the polls below, the null output's nanosleep pacing). E4 review E4.
@@ -1220,6 +1224,7 @@ final class RigSelfTestRunner {
     private var finishedURL: URL?
     private var loadError: String?
     private var terminated = 0
+    private var expectedKills = 0 // lane PL8: page-hidden-reload kills the main page's WebContent once, on purpose
     private var helloIds = Set<Int>()
     private var helloReply: [String: Any]?
     private var helloSentAt: Double?
@@ -3398,6 +3403,31 @@ final class RigSelfTestRunner {
         }
     }
 
+    /// Lane PL8: the hidden main page's tasks and the lag governor (RigSelfTestPageTasks.swift), then the end. After
+    /// the plugin rows: its acts load plugin-actions.js, which plugins-off checks the page never asked for before them;
+    /// and its "released" check then also shows no plugin runner was left holding the page.
+    private func stepPageTasks() {
+        let left = startedAt.addingTimeInterval(RigSelfTest.hardLimit).timeIntervalSinceNow
+        guard left > RigSelfTest.pageBudget - 5 else {
+            for r in [RigSelfTestPageTasks.holdRow, RigSelfTestPageTasks.row, RigSelfTestPageTasks.govRow,
+                      RigSelfTestPageTasks.floodRow, RigSelfTestPageTasks.reloadRow] {
+                report.check(r, false, "not run: \(Int(left)) s left before the hard limit, needs "
+                             + "\(Int(RigSelfTest.pageBudget - 5))")
+            }
+            return stepEnd()
+        }
+        let step = RigSelfTestPageTasks(host: host, report: report, window: { [weak self] in self?.window },
+                                        reopen: { [weak self] in
+                                            guard let self else { return }
+                                            self.window = self.makeHostWindow()
+                                        }, killed: { [weak self] in self?.expectedKills += 1 })
+        pageTasksStep = step
+        step.run { [self] in
+            pageTasksStep = nil
+            stepEnd()
+        }
+    }
+
     /// Lane PL2: the plugin host rows (RigSelfTestPlugins.swift), then the end. Lane PLCI: the rows have their own
     /// budget (RigSelfTest.pluginBudget, less 5 s for the end checks); the checks before them must have kept to
     /// theirs, or `budget` fails (the 90 s guard the watchdog used to be for them).
@@ -3416,7 +3446,7 @@ final class RigSelfTestRunner {
         pluginsStep = step
         step.run { [self] in
             pluginsStep = nil
-            stepEnd()
+            stepPageTasks()
         }
     }
 
@@ -3427,7 +3457,8 @@ final class RigSelfTestRunner {
             let srcs = MIDIGetNumberOfSources(), dsts = MIDIGetNumberOfDestinations()
             report.check("midi", st == 0, required: false,
                          "CoreMIDI client OSStatus \(st), \(srcs) sources, \(dsts) destinations")
-            report.check("webcontent", terminated == 0, "\(terminated) WebContent termination(s)")
+            report.check("webcontent", terminated == expectedKills, "\(terminated) WebContent termination(s), "
+                         + "\(expectedKills) of them on purpose (page-hidden-reload)")
             let page: [String: Any] = ["errors": pageErrors, "errorCount": pageErrorCount, "http": httpErrors,
                                        "httpResponses": httpCount]
             report.set("page", page)

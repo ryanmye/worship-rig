@@ -789,8 +789,8 @@ fi
 # ---- selftest (E4): the app's first launch, UI-less --------------------------------------------------------------
 # Runs the app apple-mac built (this run or an earlier one on the same revision: the build stays in the cache) as
 # `Worship Rig --self-test`. The app prints one JSON line (`"tool":"worship-rig-selftest"`) and exits 0/1 within its
-# own budget (RigSelfTest.hardLimit: 90 s, then 75 s for the plugin rows, lane PLCI); the stage adds an outer 200 s
-# timeout for a launch that never reaches its watchdog.
+# own budget (RigSelfTest.hardLimit: 90 s, then 75 s for the plugin rows, lane PLCI, then 75 s for the page rows,
+# lane PL8); the stage adds an outer 275 s timeout for a launch that never reaches its watchdog.
 # RIG_ELECTRON_BACKUPS points at the exported fixture, so the RigLibrary first-launch import runs too (answered Yes
 # without a dialog, into the self-test's non-persistent store).
 if want selftest; then
@@ -820,7 +820,7 @@ if want selftest; then
     echo "check.sh: $exe --self-test (RIG_ELECTRON_BACKUPS=$fixture RIG_EXS_DIR=$exs_dir" \
       "RIG_SETFLOW_DIR=$setflow_dir)" >> "$log"
     rc=0
-    tmo 200 env RIG_SELFTEST=1 RIG_ELECTRON_BACKUPS="$fixture" RIG_EXS_DIR="$exs_dir" \
+    tmo 275 env RIG_SELFTEST=1 RIG_ELECTRON_BACKUPS="$fixture" RIG_EXS_DIR="$exs_dir" \
       RIG_SETFLOW_DIR="$setflow_dir" "$exe" --self-test \
       > "$out/selftest.stdout" 2>> "$log" || rc=$?
     line="$(grep -F '"tool":"worship-rig-selftest"' "$out/selftest.stdout" | tail -n 1 || true)"
@@ -878,7 +878,7 @@ if want selftest; then
       [ -z "$warns" ] || det="$det; not required, did not pass: $warns"
       record selftest PASS $((SECONDS - t0)) "$det" "$errs" "$extra"
     else
-      if [ "$rc" -eq 124 ]; then det="no exit within 200 s (the app's own 165 s watchdog never fired)"
+      if [ "$rc" -eq 124 ]; then det="no exit within 275 s (the app's own 240 s watchdog never fired)"
       elif [ -z "$line" ] && [ "$rc" -gt 128 ]; then det="crashed (signal $((rc - 128))) before printing a result"
       elif [ -z "$line" ]; then det="exit $rc and no result line (stderr in selftest.log)"
       elif [ "$passed" -eq 1 ]; then det="every check passed, but the app exited $rc on the way out (a crash at quit?)"
