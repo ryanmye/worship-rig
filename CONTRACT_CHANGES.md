@@ -16152,19 +16152,42 @@ numbers and what is known are in DRONESPEED-LANE.md.
   | | 0.5× | 1× | 2× |
   | - | ---- | -- | -- |
   | Synthetic LFO pad: LFO rate / fundamental | 0.400 Hz / 196.00 Hz | 0.800 Hz / 196.00 Hz | 1.600 Hz / 196.00 Hz |
-  | Generated pad, bake (keys C / D) | 206 / 228 ms | 167 / 191 ms | 182 / 206 ms |
-  | Built-in synth pads, bake | 175–224 ms | 194–261 ms | 335–463 ms |
-  | Real converted pads (11 × 12 keys), slowest bake | 163 ms | 93 ms | 116 ms |
-  | Extra memory while a note is stretched | 11.8 MiB | — | up to 23.6 MiB |
+  | Generated pad, bake (keys C / D) | 234 / 258 ms | 168 / 191 ms | 195 / 219 ms |
+  | Built-in synth pads, bake | 195–232 ms | 193–261 ms | 355–481 ms |
+  | Real converted pads (11 × 12 keys), slowest bake | 156 ms | 85 ms | 134 ms |
+  | Held while a note is stretched (part at pitch, output, work) | 11.9 MiB | — | up to 23.7 MiB |
+  | Peak over 1×: sampler pad / built-in synth pad | about +4 MiB / about 0 | — | +15.8 / +23.7 MiB |
   | seamCheck failures, real pads | 0 | 0 | 0 |
 
-  The 64 MiB file and 60 s caps are unchanged. The audio thread allocates nothing (the 120 s holds at 0.5× and 2×).
-- **Gates so far:**
-  - core (7fc80ecb, Apple clang Release): 0 warnings, ctest 127/127; drone_pad 25/25 (237,981 assertions, as
-    before); drone_speed 13/13; fixtures 118/118 `cmp`-identical to a10871af; 18/18 core mutations caught;
-  - JS: shell unit 554/554; ui-v6-edit 64/64; edit-v2 drone 8/8; dronepad + preview + dronespeed + song-diff node
-    tests 47/47; engine suite `dronePadSpeedIgnored` 1/1; 13/13 JS mutations caught.
-  - Still to run on the final head (after the core review): llvm@20 `-Werror`, ASan+UBSan alone, and the core gates
-    again.
+  The 64 MiB file and 60 s caps are unchanged. The audio thread allocates nothing (the 120 s holds at 0.5× and 2×,
+  and the synth-pad holds). The figures are after the midway review's fixes below.
+- **Midway review** (native/docs/reviews/dronespeed-midway.md, on 7fc80ecb, verdict CONTINUE). Each fix has a test
+  that fails without it (mutation-checked):
+
+  | Finding | Fix | Test |
+  | ------- | --- | ---- |
+  | M1: the 2× memory figure left out the stretch's work buffers (a full-rate mono copy, a quarter-rate copy, double prefix energies: +29.6 / +37.4 MiB over 1×, not +16 / +24) | No copy of the input: each segment box-averages only its template and its candidates' span into ~20 KB of scratch (sliding energies). The output is exactly its frames (no `shrink_to_fit` copy). `PadStretchStats::heldSamples` counts what the stretch holds; the bake adds the part at pitch. Now +15.8 / +23.7 MiB at 2× | "review M1": the count equals the bytes the stretch asks operator new for (tests/alloc_trap.cpp's per-thread tally, new); the work stays under 4 hops; the bake's figure is part + count |
+  | M2: the controller must send `padSpeed` | Already in 70b7031e (1 when absent; a change reconfigures). ENGINE_CONTRACT now says how `null` / junk differ from `gain` | dronespeed.test.mjs: 2× then reset sends 1; a song without the key after one at 2× sends 1; a Speed change alone reconfigures |
+  | M3: no stretched synth pad held in the engine | Test only | "review M3": Strings, Supersaw Pad, Warm Pad held 58 s at 0.5× and 2× (click rate against the synth's own note, level against the synth drone, wraps against controls, no fade) |
+  | M5: candidates scored on the mono sum (R = −L is silent: −1.1 dB, no alignment) | Scored over both channels: products summed over energies summed (still one position) | "review M5": R = −L splices where L alone does, corr ≥ 0.99, level within 0.25 dB |
+  | M7: the refine window off-centre by up to 3 frames | Template and candidates averaged from their own first frames: candidate j is exactly lo + 4 j | "review M7": a looped noise splices exactly in step (min corr > 0.9999) at four speeds |
+  | M8: docs | The noise test bounds 0.1 dB (measured 0.01); the hold comment says what the step figure guards | — |
+  | M4, M6 | Documented (lane doc): WSOLA's chorus loss at 2× (follow-up: scale a synth pad's own LFO and chorus rates); the one real pad's extra 2× hits come from the stretch, not a seam | — |
+
+  Scoring both channels lifted Strings' worst 2× loop corr from 0.43 to 0.71. On the real pads the worst seam step
+  at 2× is now +1.39 dB against 1×'s +1.27 (+1.08 before the fixes, on another pad; the pads' own 50 ms steps are
+  4–9 dB): not verified by ear.
+- **Gates** on the code after the midway review's fixes (46f6c7af; the docs commit after it changes no code):
+  - Fixtures: `rig_render` of native/golden/manifest.json, 118/118 `cmp`-identical to a10871af.
+  - ctest 127/127 on Apple clang Release (fresh build, 0 warnings), on llvm@20 20.1.8 with `-Werror` (fresh build,
+    `CMAKE_OSX_SYSROOT` MacOSX26.5.sdk, 0 warnings) and on ASan+UBSan (RelWithDebInfo, `-fno-sanitize-recover=all`,
+    run alone: 0 reports). Each run skips the same 13 `golden.*` comparisons as the base; the fixtures gate covers
+    them.
+  - drone_pad 25/25 (237,981 assertions, as before); drone_speed 17/17 (271,771).
+  - Core mutations 25/25 caught (18 from the first half, re-run on this code, and 7 for the review fixes).
+  - JS: shell unit 555/555; ui-v6-edit 64/64; edit-v2 drone 8/8; dronepad + preview + dronespeed + song-diff node
+    tests 48/48; engine suite `dronePadSpeedIgnored` 1/1; JS mutations 15/15 caught.
+  - The real-pad case (`RIG_DRONEPAD_REAL`, outside the repo) passes, and its 12 audition renders were made again.
 - **Follow-up, not in this lane:** "follow the song tempo" (a pad has no reference tempo, so 1× needs a meaning
-  first), and speed for keyboard instruments.
+  first), speed for keyboard instruments, and (review M4, not tried) rendering a built-in synth pad with its own LFO
+  and chorus rates × speed instead of stretching it.
