@@ -700,8 +700,9 @@ TEST_SUITE("drone_speed") {
           char c[40];
           std::snprintf(c, sizeof c, R"({"padSpeed":%.2f})", sp);
           droneConfig(e, c, at);
-          CHECK_MESSAGE(s->core()->effectiveMode() == "synth", id << " at " << sp);
-          CHECK_MESSAGE(s->core()->layerCount() == layers, id << " at " << sp);  // no new synth layer, no glide
+          CHECK_MESSAGE(s->core()->effectiveMode() == "synth", std::string(id) << " at " << sp);
+          // no new synth layer, no glide
+          CHECK_MESSAGE(s->core()->layerCount() == layers, std::string(id) << " at " << sp);
         }
         e.until(24);
         const dp::PadBakeResult &bk = *s->core()->lastPadBake();
@@ -718,11 +719,13 @@ TEST_SUITE("drone_speed") {
           continue;
         }
         // R2-1 (a): the missing pad's last bake is still the one at 1x; the short pad baked again at the last speed
-        CHECK_MESSAGE(bk.speed == (std::string(id) == "missing-pad" ? 1 : 0.8), id << ": " << bk.speed);
+        CHECK_MESSAGE(bk.speed == (std::string(id) == "missing-pad" ? 1 : 0.8), std::string(id) << ": " << bk.speed);
         double worst = 0;
         for (double t = 8; t + 1 <= 24; t += 0.5)
           worst = std::max(worst, std::fabs(t13::db(t13::rms(d, t, t + 1)) - t13::db(t13::rms(ctl, t, t + 1))));
-        MESSAGE(std::string(id) << (run == 1 ? ", 2x then 0.8x" : ", a 10-step drag then 0.8x")
+        // skeptic R3-N6: one std::string label (a bare const char * streams into doctest's message as a pointer; so
+        // `std::string(id)` above too); the parentheses keep `+` from binding after MESSAGE's own `mb *`
+        MESSAGE((std::string(id) + (run == 1 ? ", 2x then 0.8x" : ", a 10-step drag then 0.8x"))
                                 << ": 1 s windows within " << worst << " dB of the control; max sample difference "
                                 << rigtest::maxAbsDiff(d, ctl));
         CHECK(worst < 1);
@@ -848,7 +851,7 @@ TEST_SUITE("drone_speed") {
         req.speed = sp;
         const dp::PadBakeResult r = dp::bakePadLoop(req, nullptr);
         REQUIRE(r.buffer);
-        CHECK_MESSAGE(r.seamOk, id << " " << sp);
+        CHECK_MESSAGE(r.seamOk, std::string(id) << " " << sp);
         REQUIRE(r.loops.size() == 3);
         double minCorr = 1, worstErr = 0, minLoop = 1e9;
         for (const dp::PadNoteLoop &l : r.loops) {
@@ -894,7 +897,7 @@ TEST_SUITE("drone_speed") {
         droneConfig(e, padCfg(ref.c_str(), sb), 8);
         const std::string warns = allMsgs(e);
         CHECK_MESSAGE(s->core()->effectiveMode() == "pad", id);
-        CHECK_MESSAGE(!rigtest::contains(warns, "synth drone"), id << ": " << warns);
+        CHECK_MESSAGE(!rigtest::contains(warns, "synth drone"), std::string(id) << ": " << warns);
         REQUIRE(s->core()->lastPadBake());
         const dp::PadBakeResult bk = *s->core()->lastPadBake();
         CHECK(bk.speed == sp);

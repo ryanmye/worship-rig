@@ -356,8 +356,9 @@ class DroneCore {
   std::optional<PadInst> padSource();
   void padTo(const PadInst &inst, const Key &key, double fade, double t);
   void padFailed(const ElP &e, const std::string &why);
-  /** DRONESPEED skeptic R2-1: the synth drone sounds in `key`, in full (a static layer not fading out): a pad bake
-   *  that fails again leaves it as it is. */
+  /** DRONESPEED skeptic R2-1: the synth drone sounds in `key` (a static layer not fading out; one still fading in
+   *  counts, skeptic R3-N2): a pad bake that fails again leaves it as it is. Chord-follow voices and a frozen loop
+   *  have no layer here, so they do not count (lane doc, Known: R3-N1 and the frozen fallback). */
   bool synthHolds(const Key &key) const;
   bool padSounding() const;
   // freeze

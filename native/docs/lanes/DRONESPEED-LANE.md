@@ -70,12 +70,13 @@ thread plays the stretched loops exactly as it plays any baked pad loop.
 - **Only that failure retries, and a retry that fails again changes nothing (skeptic R2-1):** `padFellBack_` is set only
   when the bake failed because a body was too short to loop (`kPadTooShort`, the one failure the stretch's length can
   change); a missing, undecodable or silent file never bakes again on a speed change. And when a pad bake fails while
-  the synth drone already sounds in that key in full (a static layer in that key not fading out: `synthHolds`; a key
-  change bakes for the new key and, failing, glides to the synth drone in it), `padFailed` leaves it as it is instead of
-  gliding it into itself. Before this, a pad that fails at every speed re-baked on each Speed move and glided the synth
-  drone into itself: a 3–5 dB dip in 1 s windows at each move (the skeptic's probe). The same rule keeps the synth
-  drone when a pad chosen over it fails at once. In low-resource mode, once the synth drone is frozen into a loop, its
-  layers are gone and a failed retry glides as before (the frozen loop's state is the freeze's own; not changed here).
+  the synth drone already sounds in that key (a static layer in that key not fading out, one still fading in included,
+  skeptic R3-N2: `synthHolds`; a key change bakes for the new key and, failing, glides to the synth drone in it),
+  `padFailed` leaves it as it is instead of gliding it into itself. Before this, a pad that fails at every speed
+  re-baked on each Speed move and glided the synth drone into itself: a 3–5 dB dip in 1 s windows at each move (the
+  skeptic's probe). The same rule keeps the synth drone when a pad chosen over it fails at once. In low-resource mode,
+  once the synth drone is frozen into a loop, its layers are gone and a failed retry glides as before (the frozen loop's
+  state is the freeze's own; not changed here; Known, below).
 - **Cache key:** `padBakeKey` adds `|x<speed × 1000>` for a speed other than 1, so 1× keeps D62's key. Going back to a
   speed baked before (among the last 3 keys) is a cache hit: no bake, just the glide.
 - **Stale bakes:** dropped exactly as key changes are: `padTo` releases a pending loop (the control thread's seq
@@ -390,6 +391,13 @@ buffers the bake holds (`PadParts::peakSrcSamples`, `peakStretchSamples`, the se
 ## Known, not fixed
 
 - **Follow the song tempo** is a follow-up (D63): a pad has no reference tempo, so 1× would need a meaning first.
+- **Two fallbacks `synthHolds` doesn't see (skeptic round 3, P7 and R3-N1; BACKLOG "2.0.x: engineering leftovers"):**
+  both need a pad too short at the new speed, and each Speed move then glides the synth drone into itself.
+  - A frozen fallback (low-resource mode): the frozen loop glides out and a live synth in, 2–3 dB dips in 1 s
+    windows for 1–2 s per move (P7: −0.7, −3.0, +0.1, −2.0 dB), then it freezes again. Acceptable as documented.
+  - Chord follow on the fallback (`chordFollow` still true in the song; the v6 toggle is only disabled while a pad
+    is the sound): `synthHolds` counts static layers only, so the follow voices give way to the static drone (P8:
+    1 s windows −0.6, −3.1, −1.1 dB), and the voicing differs from a run with no move until the next chord change.
 - **Thin margins in the M3 hold (skeptic R2-N1, R2-N2):** the splice fault on Strings at 2× fails the click-rate
   bound by only 0.29 hits a second (21.81 against 21.52): that bound sits near Strings' own noise, so loosening it
   would let a milder splice fault through on Strings (Supersaw and Warm Pad still catch it). And the "gain exactly 1"

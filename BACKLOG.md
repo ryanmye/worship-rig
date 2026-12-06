@@ -123,6 +123,14 @@ CONTRACT_CHANGES "MONO: mono line after a stolen voice").
 - [ ] **Engine comment (after the D13 freeze):** `app/js/engine/audio.js` `setDynamicRange` JSDoc still says
       `range 1..3`; the range is 1..6 since 1.1.2 / TOUCH (D43, D44). main's 5473b04 fixed it on 1.x; MAINMERGE
       kept the engine byte-identical (mainmerge-skeptic). Comment only, no behaviour.
+- [ ] **Drone: a failed pad retry at a new Speed still glides the fallback synth in two cases (DRONESPEED skeptic
+      round 3, P7 and R3-N1; native/docs/reviews/dronespeed-skeptic.md, lane doc "Known, not fixed").** Both need a
+      pad too short at the new speed; each Speed move then dips 2–3 dB for 1–2 s. (1) Low-resource mode with the
+      fallback frozen into a loop. Fix idea (the skeptic's, from reading the code, not built): let `synthHolds`
+      count a non-fading `frozen_` in the key; `start()` has already cleared `sendMuted_` by then, so that path
+      must set it again or the next thaw leaves the live synth without its reverb send. (2) Chord follow on the
+      fallback: hold when `follow_.voices` is non-empty and the key is unchanged. Core only, a drone_speed test
+      each. **S**
 - [ ] **Tooling / orchestrator:** mackit O4 (`check.sh` lock), CORE1 open 4 (`probe.null.cold`), T15 note 7 (idle
       organ rotary skip), T17-style fixtures (pedalHold with a live pedal-up, T02 #3, T05 R3).
 

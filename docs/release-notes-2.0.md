@@ -1,5 +1,5 @@
 > **Draft, not released** (Lane R, 2026-11-27; brought up to date by RELPREP, 2026-12-02, and by ELECDOCS,
-> 2026-12-06, with everything merged on `v2-native` up to ac89caea). Since edbead5c, the notes cover MONO, PANIC2,
+> 2026-12-06, with everything merged on `v2-native` up to DRONESPEED). Since edbead5c, the notes cover MONO, PANIC2,
 > TOUCH3B, MAINMERGE, MENU900, DELSOUNDS, TAPGO, PREVIEW, DRONEPAD, ELECDOCS and DRONESPEED. The other lanes since then
 > (CONVFIX, HALFMEM, METER, LAMPS, the plugin lanes behind the developer switch, fixes and tooling) need no line
 > here, apart from the plugins' line under Privacy. Ryan publishes
@@ -294,10 +294,10 @@ faster while its pitch stays the same. **1×**, in the middle, plays it as recor
 double-click puts it back there.
 
 - A change glides in over the drone's **Key fade**, as a key change does. Each arrow-key press moves it 0.05×.
-- It is the song's setting and only for a pad instrument: the synth drone and My Pads ignore it, and the row shows
-  only while a pad instrument plays.
-- At 2× a pad's loops are shorter, so they repeat more often. If a pad's notes are too short to loop at the speed
-  you chose, the synth drone plays instead, and a slower speed brings the pad back.
+- It is the song's setting and only for a pad instrument: the synth drone and your own pad files (the **My Pads**
+  sound) ignore it, and the row shows while a pad instrument is the drone's sound.
+- At 2× a pad whose notes are short gets shorter loops, which repeat more often. If a pad's notes are too short to
+  loop at the speed you chose, the synth drone plays instead, and a slower speed brings the pad back.
 - Today's Edit can't change it: its Drone panel shows it as a line, for example "Pad speed: 1.5× (set in the new
   Edit).". The Chrome version plays the synth drone and ignores the speed.
 
