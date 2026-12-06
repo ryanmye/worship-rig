@@ -362,3 +362,191 @@ with `free`: correct.
 - R2-1 through the realtime worker (the probe is offline; the glide is the same code).
 - The author's 34 core and 20 JS mutations (I ran my 4 fault switches and checked the survivor's equivalence by
   reading).
+
+## Round 3 (be752a09..367909cf)
+
+Five commits: 4447fad8 (my Round 2 section, byte-identical to my uncommitted copy; checked with `git diff` before
+the switch), 208075c6 (R2-1 core and tests), bf8e3030 (R2-N3), 14ff76cc (docs), 367909cf (gate figures). The lane
+was later rebased onto f6b1773b (head 9c7376dc): `git diff 367909cf 9c7376dc -- native/core app test` is empty, so
+the code checks below hold for 9c7376dc; 9c7376dc's own docs are reviewed at the end. Scratch: `r3-*` and the
+updated `r2-src`, `r2-rel`, `r2-asan`, `r2-probe` under the same tier2 folder.
+
+### Verdict, round 3: MERGE
+
+R2-1 is fixed, both halves. I could not fool `synthHolds` with a key change mid-glide, a mode switch or a stale
+bake. My P6 probe now matches its no-speed control in every figure it prints. The documented frozen-loop limit is
+real but small, and it is fine to merge with it as written. One more case like it (chord follow, R3-N1) should get
+a line in the docs. The rest are nits.
+
+### Gates I re-ran (367909cf, exported tree; at most two heavy jobs, ASan alone)
+
+| Gate | Result |
+| ---- | ------ |
+| Release build (incremental on round 2's tree, the changed files rebuilt) | 0 warnings |
+| Release ctest `-j2` | 127/127 (235 s); the 13 `golden.*` skipped, as on the base |
+| Fixtures (`rig_render`) | 118/118 `cmp`-identical to a10871af |
+| drone_pad / drone_speed (Release) | 25/25, 237,981 assertions / 19/19, 409,520 (as the lane doc says) |
+| ASan+UBSan build and ctest, run alone | 0 warnings; 127/127 (465 s); 0 sanitizer reports |
+| ui-v6-edit (ports free first) | 64/64, flag-off purity against a10871af included |
+| Shell phase-1 | all suites passed (unit 555/555) |
+
+### R2-1 (a): only "too short" retries
+
+- `padFellBack_ = why == kPadTooShort`. `kPadTooShort` is the only error `padParts` gives when the stretched body
+  is too short to loop (`drone_pad.cpp` 331). The other failures cannot change with speed:
+  - no notes;
+  - a decode failure, or a file too large (cached per path in `failed`);
+  - a synth render failure;
+  - silent samples.
+- "superseded" never reaches `padFailed`: the element's seq check drops it first.
+- The new test shows the missing pad's last bake is still its 1x one, and the short pad's is at 0.8x.
+
+### R2-1 (b): can `synthHolds` be fooled?
+
+`synthHolds` is true when a layer is not dead, has a key, and matches the current key's pc and minor flag. A layer is
+`dead` from the moment `fadeOutLayer` starts its fade. While a pad is still baking, `start()` fades nothing, and
+the pad's glide (`padTo`'s `onStarted`) runs `fadeOutAll`. So a live layer in the key means no pad loop has taken
+over since that layer started. Probe P9 (Deferred bakes, a 6 s single-sample pack that is long enough at 1x and too
+short at 2x):
+
+- **Side effect:** the pad picked at 2x over a same-key synth keeps the synth (1 layer before and after, no glide).
+  Then 1x: the pad glides in, so S1 still works with (b).
+- **In flight:** from the fallback at 2x, key C → D → C with both bakes in flight: synth C is kept, with no new
+  layer and no pad (keepGen on and off).
+- **Stale order:** pad C at 1.3x, then key D (fails at 1.3x) and C (ok), both in flight. The D failure is dropped by
+  seq and pad C stays: no layer, no hard cut (keepGen on and off).
+
+- **Key change mid-glide:** a fallback in D that fails glides to D. Going back to C before D's bake lands holds C
+  (P9, "In flight"), because C's layer is still live. If D's fallback has already run, C's layer is dead and C glides in
+  anew. Both are right.
+- **Mode switch:** Off, My Pads, or a mode change with a file all go through `fadeOutAll` in `start()`, so no live
+  layer survives into a later pad. Synth (no instrument) → pad instrument is the documented side effect.
+- **Minor flag:** a mutant that ignores the minor flag survives the suites. It is equivalent in sound
+  (`staticVoicing` uses the pitch class only, so the C and C minor synth drones are the same notes). The real check
+  is stricter than it needs to be (C → C minor while fallen back glides). That is harmless.
+
+**P6 re-run** (missing pad and short pad, a 10-step drag then one change, against the no-speed control): identical
+to the control in every printed figure. That covers 50 ms extremes (−5.31 / +3.32 dB), 29 detector hits and every
+1 s level. Round 2 had −4.8 dB 1 s dips. The new test prints max sample difference 0 for all four runs
+(sample-identical, as claimed).
+
+### The documented limit: a frozen fallback (P7)
+
+Low resource with `__freezeOptions.realtime`, the short pad fallen back and frozen, then one Speed move (2x) at 20 s,
+against the same run with no move:
+
+- The retry fails and glides the frozen loop out and a live synth in. 1 s windows: −0.7, −3.0, +0.1, −2.0 dB over
+  20–24 s.
+- It refreezes at 24.6 s, reusing the kept loop (renders 1). Its 4 s loop then sits at another phase than the
+  control's, so later windows differ by ±1.2 dB in a 4 s cycle: phase, not level.
+- Lowest 50 ms over 18–28 s: −36.33 vs −36.11 dB. Detector hits: 21 vs 22. Send gate back at 0. No hard cut.
+
+**Judgement:** acceptable as documented. It needs low-resource mode, a pad too short at the new speed, and a Speed
+move: a 2–3 dB dip for 1–2 s per move, about R2-1's size but far rarer. If it is ever fixed, letting
+`synthHolds` count a non-fading `frozen_` in the key is the obvious route. Note that `start()` has already cleared
+`sendMuted_` by then (without touching the gate), so that path would have to set it again or the next thaw leaves
+the live synth without its reverb send. (I did not build that fix; this is from reading the code.)
+
+### R3-N1: chord follow on the fallback glides at each Speed move (P8)
+
+`synthHolds` counts static layers only, and chord-follow voices have no key. A song with `chordFollow` still true (the
+v6 toggle is disabled while a pad is the sound, but it keeps its value) and a pad too short at every speed works
+like this:
+
+- The fallback synth follows chords; P8 holds C E G.
+- A Speed move retries, fails, and `fadeOutAll` + `synthTo` replace the follow voices with the static drone.
+  - P8: targets 4 → 0; 1 s windows −0.6, −3.1, −1.1 dB.
+  - The voicing then differs from the control (+1.2 to +2.1 dB) until the next chord change re-enters follow.
+
+This is the same size and rarity as the frozen limit. Suggested: one line next to the frozen-loop limit in the lane
+doc. A fix could hold when `follow_.voices` is non-empty and the key is unchanged, but a doc line is enough for this
+merge.
+
+### R2-N3
+
+The modifier early-return is gone, so Alt, Ctrl, Cmd and Shift + key take the same step. The v6 test presses each
+(Alt+End too) and passes. Taking Cmd+Left in a focused range is fine in the app's web view. In desktop Chrome,
+`preventDefault` keeps it from going Back while the slider has focus, which is the right outcome there. (Not tried
+with VoiceOver; its own keys are VO+arrow, which the page never sees.)
+
+### Mutations I ran (the probe copy; drone_speed + drone_pad suites)
+
+Seven mutants of my own on the R2-1 code (`drone_core.cpp`), in the probe copy, each built and run against the
+drone_speed and drone_pad suites, then the copy restored and rebuilt (`cmp` against the saved original):
+
+| Mutant | Result |
+| ------ | ------ |
+| every failure sets `padFellBack_` | killed: skeptic R2-1 |
+| no failure sets it | killed: skeptic S1, skeptic R2-1 |
+| the `synthHolds` early return removed | killed: skeptic R2-1 (15 checks) |
+| a dead (fading) layer counts as holding | killed: skeptic S1 (the new step) |
+| any key counts as holding | killed: skeptic R2-1 (the key change) |
+| the minor flag ignored | survived: equivalent in sound (`staticVoicing` takes the pitch class only) |
+| the `hasKey` test dropped | survived: equivalent (every push into `layers_` sets `hasKey`) |
+
+So the five the author lists for R2-1 match mine, and the two survivors are equivalent.
+
+### Docs (14ff76cc, 367909cf)
+
+Accurate against the code, with one nit:
+
+- The lane doc says `synthHolds` means the synth sounds "in full (a static layer not fading out)". The code also
+  counts a layer still fading in. That is the right behaviour (the fade-in just continues), but "in full" overstates
+  it (R3-N2).
+- No real pad names in the delta (0 hits against the real folder's file names).
+
+### 9c7376dc (release notes and checklist B4), as public text
+
+Checked against the code:
+
+| Claim | Status |
+| ----- | ------ |
+| 0.5x–2x | right |
+| Pitch kept | right |
+| 1x mid-track | right |
+| The 1× button and double-click reset | right |
+| A change glides over the Key fade | right |
+| 0.05x per arrow press | right |
+| Only for a pad instrument | right |
+| A slower speed brings a too-short pad back | right |
+| The pre-v6 line text ("Pad speed: 1.5× (set in the new Edit).") | right |
+| Chrome ignores it | right |
+| Banner line ≤120 characters | right |
+| Checklist B4 lists 39 and marks it not yet tried | right |
+
+Three wording issues:
+
+- **R3-N3, "My Pads" twice:** yes, reword. "In Edit › Drone › My Pads … the synth drone and My Pads ignore it"
+  reads as a contradiction in one paragraph. Suggest: "the synth drone and your own pad files (the My Pads sound)
+  ignore it", or name the source as in the DRONEPAD entry ("Synth / My Pads / Pad instrument": "...and **My Pads**
+  pad files ignore it").
+- **R3-N4, "the row shows only while a pad instrument plays":** the row shows while a pad instrument is the
+  song's drone sound, including while the synth stands in after a failed bake. The next bullet relies on that
+  ("a slower speed brings the pad back"). Suggest "while a pad instrument is the drone's sound".
+- **R3-N5, "At 2× a pad's loops are shorter, so they repeat more often":** true only when a pad's recorded notes
+  are short. A built-in pad is rendered longer at higher speeds (`padSynthSec`), and a long sample still gives the
+  full 20 s loop. The lane doc says it right ("A body too short for that at 2× gives shorter loops"). Suggest: "At 2×
+  a pad whose notes are short gets shorter loops, which repeat more often."
+- Banner nit: it still says "everything merged on `v2-native` up to ac89caea" while naming DRONESPEED. Whoever
+  merges should bump the hash.
+
+### Round 3 findings
+
+- **R3-N1 (note):** chord follow on a fallback glides at each Speed move; document it beside the frozen limit.
+- **R3-N2 (nit):** "in full" in the `synthHolds` docs; the check also counts a layer fading in.
+- **R3-N3 (public text):** reword "My Pads" in the Speed section's second bullet.
+- **R3-N4 (public text):** "while a pad instrument plays" → "is the drone's sound".
+- **R3-N5 (public text):** the 2× shorter-loops line applies only to short recordings.
+- **R3-N6 (nit, test output):** the R2-1 test's MESSAGE prints a pointer, "missing-pad0x…: 1 s windows…". The
+  `std::string(id) << (run == 1 ? "…" : "…")` streams the `const char *` address under doctest's decomposition.
+  Wrapping it as `std::string(id) + (run == 1 ? … : …)` fixes the label; the check itself is unaffected.
+
+### Not verified (round 3)
+
+- Nothing was heard.
+- I did not run the llvm@20 `-Werror` build, TSan, or the author's JS mutations (21/22).
+- I re-ran only 7 core mutations of my own, not the author's 38.
+- The frozen and chord-follow cases were measured on the offline engine with the realtime freeze flag, not through
+  the realtime worker.
+- I did not run the real-pad case or the edit-v2 drone suite.
+- The `frozen_` fix route under the frozen-fallback limit is from reading the code, not built.
