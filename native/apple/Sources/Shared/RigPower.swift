@@ -17,6 +17,14 @@
 //            the app's whole life). The WebContent processes are WebKit's: this does not reach their timers (CI:
 //            6 of 20 ticks of a hidden page's 100 ms timer even under the self-test's own latencyCritical activity),
 //            which is why commands and state go by evaluateJavaScript, not page timers.
+//   plugins  (lane PL8) a plugin runs (RigPlugins: a runner starting, running or restarting). No assertion
+//            and no activity of its own; with `remote` it holds `page`.
+//   page     (lane PL8, macOS; the D39 gate's host fix, PL8-LANE.md "Host fix design") on while `remote` or `plugins`
+//            is held. RigHost turns WebKit's visibility-based process suppression off for the main web view while it
+//            is on: suppressed, a hidden page's every queued task (MessageChannel, postMessage, timers) waited 100 to
+//            200 ms for its slot while script from Swift ran at once (measured, macOS 27), so remote-host's lag
+//            governor read an idle page as loaded and refused trusted phones and plugins. The governor is unchanged;
+//            the page's DOM timers stay throttled (WebKit's own switch). Not held otherwise (battery).
 //   any      ProcessInfo activity [.userInitiated] (it includes idleSystemSleepDisabled): no App Nap timer coalescing
 //            while a reason is held (the page's timers and the bus would otherwise drift when the window is hidden,
 //            finding 9). Not .latencyCritical: audio runs on its own real-time thread, and 1.x had nothing like it
@@ -34,6 +42,7 @@ final class RigPower {
         case display
         case remote
         case menubar
+        case plugins
     }
 
     static let shared = RigPower()
@@ -67,6 +76,19 @@ final class RigPower {
 
     func count(_ r: Reason) -> Int { counts[r] ?? 0 }
 
+    /// Lane PL8: the `page` hold's rule (pure; tests/plugins/power.swift).
+    static func pageAwake(remote: Int, plugins: Int) -> Bool { remote > 0 || plugins > 0 }
+
+    /// Lane PL8: the `page` hold now (macOS; always false on the iPad, which has no such hold).
+    private(set) var pageHeld = false
+    /// Lane PL8 (midway review M8): how many times the `page` hold changed since launch (the self-test bounds it).
+    private(set) var pageEdges = 0
+
+    /// Lane PL8: told the `page` hold's state once when set, then on each change (RigHost, main thread).
+    var onPageAwake: ((Bool) -> Void)? {
+        didSet { onPageAwake?(pageHeld) }
+    }
+
     /// iPad: the system clears isIdleTimerDisabled in some transitions [U]; RigApp calls this on didBecomeActive.
     func reassert() { update() }
 
@@ -79,6 +101,14 @@ final class RigPower {
         systemAssertion = Self.hold(system, systemAssertion, type: "PreventUserIdleSystemSleep", name: Self.remoteName)
         #else
         UIApplication.shared.isIdleTimerDisabled = display
+        #endif
+        #if os(macOS)
+        let page = Self.pageAwake(remote: count(.remote), plugins: count(.plugins))
+        if page != pageHeld {
+            pageHeld = page
+            pageEdges += 1
+            onPageAwake?(page)
+        }
         #endif
         let menubar = count(.menubar) > 0
         let any = display || system || menubar
@@ -140,6 +170,8 @@ final class RigPower {
         for r in Reason.allCases { out[r.rawValue] = count(r) }
         out["activity"] = activity != nil
         out["latencyCritical"] = activityOptions?.contains(.latencyCritical) == true
+        out["pageAwake"] = pageHeld
+        out["pageEdges"] = pageEdges
         #if os(macOS)
         out["displayAssertion"] = displayAssertion != 0
         out["systemAssertion"] = systemAssertion != 0

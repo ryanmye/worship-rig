@@ -73,7 +73,16 @@ final class RigPlugins: NSObject, RigShellFeature {
     /// relaunch starts the enabled integrations as before [guess: the spec doesn't say; LANE.md asks].
     private(set) var paused = false
 
-    private(set) var runners: [String: RigPluginRunner] = [:]
+    private(set) var runners: [String: RigPluginRunner] = [:] {
+        didSet { runnersLive() }
+    }
+    /// Lane PL8: RigPower's `plugins` reason is held (one hold for all runners, an idempotent flag as RigBus's
+    /// setPowerHeld) while any runner is live, and `pageReleaseDelay` after the last stops (midway review M2).
+    private var holdsPage = false
+    private var pageRelease: DispatchWorkItem?
+    /// Lane PL8 (midway review M2, M8): a release waits this long, so a crash restart or a Stop then Run can't flap
+    /// WebKit's switch.
+    static var pageReleaseDelay: TimeInterval = 3
     private var rules: [String: WKContentRuleList] = [:]
     private var ruleWaiters: [String: [(WKContentRuleList?) -> Void]] = [:]
     /// Lane PLCI: can a plugin page make speech on this WebKit (RigSpeechGate)? Asked once, before the first start.
@@ -118,7 +127,45 @@ final class RigPlugins: NSObject, RigShellFeature {
 
     deinit {
         if let o = quitObserver { NotificationCenter.default.removeObserver(o) }
+        pageRelease?.cancel()
+        if holdsPage { RigPower.shared.release(.plugins) }
     }
+
+    /// Lane PL8 (midway review M2): a runner that runs plugin code, or will in a moment (a crash restart's wait).
+    /// Stopped, stopping, failed and suspended runners stay in `runners` (a disabled plugin keeps its runner) and
+    /// don't count.
+    static func live(_ s: RigPluginRunState) -> Bool {
+        s == .starting || s == .running || s == .restarting
+    }
+
+    /// Lane PL8 (the D39 gate's host fix): RigPower `plugins` while any runner is live, so the main page isn't
+    /// process-suppressed when hidden (RigPower `page`). Each runner calls it on every state change
+    /// (RigPluginRunner.state's didSet), and `runners` on each change of its own. Taken at once; given back
+    /// `pageReleaseDelay` after the last live runner, unless one is live again by then.
+    func runnersLive() {
+        let live = runners.values.contains { Self.live($0.state) }
+        if live {
+            pageRelease?.cancel()
+            pageRelease = nil
+            guard !holdsPage else { return }
+            holdsPage = true
+            RigPower.shared.take(.plugins)
+            return
+        }
+        guard holdsPage, pageRelease == nil else { return }
+        let w = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pageRelease = nil
+            guard self.holdsPage, !self.runners.values.contains(where: { Self.live($0.state) }) else { return }
+            self.holdsPage = false
+            RigPower.shared.release(.plugins)
+        }
+        pageRelease = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.pageReleaseDelay, execute: w)
+    }
+
+    /// Lane PL8: is the `plugins` hold taken now (self-test)?
+    var holdsPageForTest: Bool { holdsPage }
 
     // MARK: launch and management
 

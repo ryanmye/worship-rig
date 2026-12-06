@@ -44,7 +44,9 @@ final class RigPluginRunner: NSObject {
     let limits: RigPluginLimits
     weak var owner: RigPlugins?
 
-    private(set) var state: RigPluginRunState = .stopped
+    private(set) var state: RigPluginRunState = .stopped {
+        didSet { if state != oldValue { owner?.runnersLive() } } // lane PL8: RigPower `plugins`
+    }
     /// Why it last stopped, failed or was suspended (Settings › Plugins shows it, PL4).
     private(set) var reason: String?
     private var crash: RigCrashPolicy

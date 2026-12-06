@@ -199,6 +199,12 @@ final class RigHost: NSObject, ObservableObject {
            let p = RigPlugins.make(decision: RigPlugins.launchDecision, root: RigPaths.pluginsDir, persist: true) {
             attachPlugins(p)
         }
+        // lane PL8: WebKit's visibility-based process suppression off for the main page while the remote is on or a
+        // plugin runs (RigPower `page`; PL8-LANE.md "Host fix design")
+        RigPower.shared.onPageAwake = { [weak self] on in
+            guard let self else { return }
+            Self.setProcessSuppression(self.webView.configuration.preferences, !on)
+        }
         #endif
         // lane N5: the display stays awake while the app runs (1.x powerSaveBlocker 'prevent-display-sleep')
         RigPower.shared.take(.display)
@@ -403,6 +409,29 @@ final class RigHost: NSObject, ObservableObject {
             NSLog("rig_create failed: %@", String(cString: rig_status_string(status))) // %@: Swift String (S2)
         }
     }
+
+    #if os(macOS)
+    /// Lane PL8: WebKit's visibility-based process suppression for `p`'s pages (WKPreferences SPI
+    /// `_setPageVisibilityBasedProcessSuppressionEnabled:`; no public API: `inactiveSchedulingPolicy` doesn't cover
+    /// it). Called only when WebKit answers to it, as RigPluginRunner's switches. false = this WebKit has no such
+    /// switch (logged once): the page stays as WebKit has it, and remote-host's governor over-refuses as before.
+    @discardableResult
+    static func setProcessSuppression(_ p: WKPreferences, _ on: Bool) -> Bool {
+        typealias SetBool = @convention(c) (AnyObject, Selector, Bool) -> Void
+        let sel = NSSelectorFromString("_setPageVisibilityBasedProcessSuppressionEnabled:")
+        guard p.responds(to: sel), let imp = p.method(for: sel) else {
+            if !suppressionMissingLogged {
+                suppressionMissingLogged = true
+                NSLog("rig host: WebKit has no _setPageVisibilityBasedProcessSuppressionEnabled:, page left as is")
+            }
+            return false
+        }
+        unsafeBitCast(imp, to: SetBool.self)(p, sel, on)
+        return true
+    }
+
+    private static var suppressionMissingLogged = false
+    #endif
 
     static func from(_ user: UnsafeMutableRawPointer?) -> RigHost {
         Unmanaged<RigHost>.fromOpaque(user!).takeUnretainedValue()
