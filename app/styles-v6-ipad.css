@@ -130,6 +130,9 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
   .v6-st :is(button, select, input:not([type="range"]):not([type="checkbox"]):not([type="radio"])) {
     min-height: 44px; }
   .v6.v6-edit button:not(.ev2-tok), .v6-st button { min-width: 44px; }
+  /* IPADFIX: About's Privacy policy link (an inline run of words, 84 × 15 at 820 × 1180) gets a 44 px line box;
+     inline-flex keeps it on the sentence's baseline */
+  .v6-st .st-privacy-link { display: inline-flex; align-items: center; min-height: 44px; }
   /* with 44 px rows the library column's foot (Library file › Export / Import) no longer fits under the song list at
      1180 × 820: the column scrolls instead of cutting it off */
   .v6.v6-edit .v6e-libmod { overflow: hidden auto; overscroll-behavior: contain; }
