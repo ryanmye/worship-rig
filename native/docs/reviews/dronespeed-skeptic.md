@@ -244,3 +244,121 @@ Worst raw figure (seam step - body step, the lane's table):
 - The heap figures are this thread's live bytes via `malloc_size`; memory a decoder takes with `malloc` is not in them.
 - iPad timing and a live audio device.
 - My readings of the real-pad statistics are guesses at p about 0.06, on 11 pads and two keys.
+
+## Round 2 (9b7f62d4..8947f07d)
+
+Four commits: e0d426df (core: S1, S2, S3, N4), 38808cf9 (JS: N1, N2), 1dd281e2 (docs, this review committed as it
+was), 8947f07d (gate figures). Scratch for this round: `r2-*` under the same tier2 folder.
+
+### Verdict, round 2: MERGE AFTER FIXES (one small fix: R2-1)
+
+S1, S2, N1, N2, N4 are fixed and their tests are real; S3, N3, N5 are documented honestly. One new problem comes
+with the S1 fix (R2-1): the retry is too wide. It is small and easy to close; the rest is nits.
+
+### Gates I re-ran (8947f07d, exported tree, nothing else heavy running)
+
+| Gate | Result |
+| ---- | ------ |
+| Release build, all targets (fresh) | 0 warnings |
+| Release ctest `-j2` | 127/127 (233 s); the 13 `golden.*` skipped, as on the base |
+| Fixtures (`rig_render`) | 118/118 `cmp`-identical to a10871af |
+| drone_pad / drone_speed (Release) | 25/25, 237,981 assertions / 18/18, 358,427 (as the lane doc says) |
+| ASan+UBSan ctest, run alone | 127/127 (449 s), 0 sanitizer reports, 0 build warnings |
+| ui-v6-edit (ports free first) | 64/64, flag-off purity against a10871af included |
+| Shell phase-1 | all suites passed (unit 555/555) |
+
+### S1: the fix works, but it retries more than the speed-dependent failure (R2-1)
+
+- The fix does what it says: my round-1 probe and the new "skeptic S1" case end on the pad at 1x, and in the drag.
+- Races: `padFellBack_` is set only in `padFailed`, after its seq check (a stale bake's result never gets there) and
+  after its own early return; every `start()` clears it. A speed change while a retry is still baking goes through
+  `effectiveMode_ == "pad"` (start set it), so nothing new there. A fallback that is not a bake failure
+  (`padSource()` refusing the instrument, a sampler with no samples) never sets it. Turning the drone off, another
+  instrument, My Pads, an unpark: each goes through `start()`. I found no path where it outlives its fallback.
+- **R2-1 (minor):** but every bake failure sets it, not only "too short at this speed". A pad whose file is missing
+  or undecodable, or whose samples are too short at every speed, now re-bakes on every Speed move, fails again, and
+  `padFailed` glides the synth drone into itself (`fadeOutAll` + `synthTo`). Probe (R2 P6, the drone_pad pack's
+  `missing-pad` and `short-pad`, a 10-step drag at 50 ms then one more change; the same run without the speed
+  changes as the control):
+
+  | 1 s windows, 8-24 s, against held | With the speed changes | Control |
+  | --------------------------------- | ---------------------- | ------- |
+  | lowest 1 s level | -4.8 dB after the drag, -3.5 dB after the single change | within -1.0 dB |
+  | lowest / highest 50 ms | -7.6 / +3.8 dB | -5.3 / +3.3 dB |
+  | detector hits, 16 s | 32 | 29 |
+
+  Both pads give the same figures (the synth drone plays in both). Before the fix a speed change did nothing here.
+  The Speed row stays on screen for such a pad (it follows the store), so a user who tries it hears the drone dip
+  by 3-5 dB on each move.
+- **Fix:** set `padFellBack_` only when the failure can depend on the speed: the bake was at a speed other than 1
+  and its error is the "too short" one (or: retry only if `padParts` at 1x would not fail the same way). Or, in
+  `padFailed`, when the synth drone that took over before is still the sound, keep it instead of gliding it into
+  itself. **Test:** `missing-pad` (and `short-pad`) at 1x, then Speed 2x and 0.8x: no new synth layers, 1 s
+  windows within 1 dB of held.
+
+### S2: the reference at 1x is honest
+
+I re-ran my round-1 fault switches (probe copy of 8947f07d, active only when the speed is not 1) against the new M3
+case:
+
+| Fault | Caught (of 6) | By |
+| ----- | ------------- | -- |
+| the old sound cut in 4 ms at the glide start | 6 | the gap in the glide (-9 to -12 dB); Warm also the glide ends |
+| the incoming loop faded in over half the fade | 6 | the gain half way (1.000 against 1x's 0.706) |
+| hard splices on hops matched under 0.9 | 5 | the click rate against 1x; Strings 0.5x passes (16.8 against 21.5) |
+| the drone's own level decays 2 dB after the glide | 1 | only the 1.5 dB backstop (Supersaw 0.5x) |
+
+- The splice fault on Strings 2x is caught by 0.29 hits/s (21.81 against 21.52): the author says so. A milder
+  version would pass on Strings; it still fails Supersaw and Warm. Acceptable; noted (R2-N1).
+- The decay row is a new switch of mine: it ramps the drone's level (`kDroneLevel`), not the loop's gain. The new
+  "gain exactly 1" check reads only the loop element's gain, so a fade elsewhere in the drone's path is caught only
+  by the acoustic backstop. Nothing speed-specific touches that param, and the synth drone's level is tested
+  elsewhere, so this is a note, not a finding (R2-N2).
+- The Poisson glide-end bound and the 1x gain reference are sound: 1x reads 0.706 (equal power) in all three pads,
+  and the glide-end counts at 1x are 0.
+
+### S3, N3, N5: docs
+
+- The lane doc's new wording ("a little steppier than chance would make them, at the edge of what 11 pads can
+  show") matches my numbers; the author's own rerun (D and A, 64 s) found 6 of 22. The pad list names pads by number
+  only. Accepted.
+- MAC_CHECK 39's "fresh bake" sentence is right now, and the new keyboard step is doable.
+- No real pad names anywhere in the delta (checked against the real manifest's ids and names: 0 hits).
+
+### N1: the key handler
+
+- One press is one 0.05 step, Page keys five, Home / End the ends, a value between steps goes to the next step that
+  way; `aria-valuetext` follows (`ws.set` repaints it). The input stays a native range, so screen readers keep its
+  role. It is the only v6 slider with a value step, so its keys differ from the others on purpose.
+- With Ctrl / Alt / Cmd held the handler steps aside and the native one-position step runs, which changes nothing
+  visible on this track (R2-N3, nit).
+- **The JS survivor is equivalent:** without `ws.set(v)` the binder repaints the slider from the store, and the
+  store notifies in a microtask (`store.js` `queueMicrotask(flushNotify)`), which runs before the next key event's
+  task. So even a held key steps from the shown value. Equivalent as claimed.
+- **The baseline guard is sound:** my round-1 UI mutations had hit the same trap. My first run filtered to
+  "DRONESPEED" failed unmutated, so I re-ran them with "DRONEPAD|DRONESPEED" and a passing unmutated run first (both
+  were caught then). The author's 'DRONE' filter plus an unmutated pass first is the right rule.
+
+### N4
+
+The aligned `new` / `delete` forms are replaced and counted, with a direct test. `posix_memalign` memory is freed
+with `free`: correct.
+
+### Round 2 findings
+
+- **R2-1 (minor):** above. Narrow `padFellBack_` to speed-dependent failures, or keep the fallback synth drone
+  when a retry fails again. `native/core/src/drone/drone_core.cpp:412` and `:1063`.
+- **R2-N1 (nit):** Strings 2x's splice fault is caught by 0.29 hits/s; a comment saying the Strings bound is near
+  its noise would keep someone from loosening it.
+- **R2-N2 (nit):** the "gain exactly 1" check reads the loop element only; say so in the comment (a fade in the
+  drone's own level is left to the 1.5 dB backstop).
+- **R2-N3 (nit):** modifier + arrow falls through to the native one-position step (no visible change).
+- **R2-N4 (nit):** two new prose lines in DRONESPEED-LANE.md are over 120 characters (the Speed-row bullet, 164; the
+  S1 test bullet, 122).
+
+### Not verified, round 2
+
+- Anything by ear; llvm@20 `-Werror`; TSan.
+- R2-1 through the realtime worker (the probe is offline; the glide is the same code).
+- The author's 34 core and 20 JS mutations (I ran my 4 fault switches and checked the survivor's equivalence by
+  reading).
