@@ -46,7 +46,7 @@ the GitHub release.
    stat/statfs build error, fixed forward in e863ce29), and none has run since. The RELPREP push touches
    `release-native.yml`, so it starts one by itself.
 3. **The Release app on another account** (MAC_CHECK step 2): first open with Open Anyway.
-4. **Hands-on, about 40 minutes for items 1–30, about 35 more for 31–38 and about 30 for 40–41, plus the hardware
+4. **Hands-on, about 40 minutes for items 1–30, about 45 more for 31–39 and about 30 for 40–41, plus the hardware
    items** (MAC_CHECK step 4, items 1–41; 39 is DRONESPEED's): at least 1 (MIDI), 2–3 (your library and 1.1.x device
    settings), 4 (cue / Go), 5 (export / import), 6 (recording), 19 (menus, keep-awake) and 26 (privacy) before
    tagging. The hardware ones (17 / 23 touch on the FP-10, 20 two keyboards, 21 outputs, 19a / 19b full remote, 22
@@ -58,9 +58,9 @@ the GitHub release.
      (MONO), 31 phone meters with the Mac window hidden (METER), 32 Delete sounds (DELSOUNDS), 33 Tapping a song
      (TAPGO), 34 a large My Samples library and a patch pack, 35 plugins with the developer switch (optional), 36 the
      status lamps drawn whole (LAMPS), 37 hearing a sound before you pick it (PREVIEW), 38 a pad instrument as the
-     drone (DRONEPAD, D62), 40 plugin #1, the three-crash stop and safe start (optional), 41 favorite sounds
-     (MENU900). **Item 39** comes with DRONESPEED when it merges (its decision, D63, is not on `v2-native` yet). The
-     release notes mark 32, 33, 37, 38 and the favorites (41) as not yet tried.
+     drone (DRONEPAD, D62), 39 the pad drone's Speed (DRONESPEED, D63), 40 plugin #1, the three-crash stop and safe
+     start (optional), 41 favorite sounds (MENU900). The release notes mark 32, 33, 37, 38, 39 (the Speed) and the
+     favorites (41) as not yet tried.
    - **The plugin rows D58 promised** ("Its RELEASE-CHECKLIST-2.0 rows are added with the design"; the design,
      PLUGINS-PROPOSAL §5 "RELEASE-CHECKLIST-2.0 rows (cut C)", was approved in D60):
      - Mac (MAC_CHECK items 35 and 40): with the switch off there is no plugin UI and nothing loads. With it on,

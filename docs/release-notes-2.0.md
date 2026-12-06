@@ -1,6 +1,6 @@
 > **Draft, not released** (Lane R, 2026-11-27; brought up to date by RELPREP, 2026-12-02, and by ELECDOCS,
 > 2026-12-06, with everything merged on `v2-native` up to ac89caea). Since edbead5c, the notes cover MONO, PANIC2,
-> TOUCH3B, MAINMERGE, MENU900, DELSOUNDS, TAPGO, PREVIEW, DRONEPAD and ELECDOCS. The other lanes since then
+> TOUCH3B, MAINMERGE, MENU900, DELSOUNDS, TAPGO, PREVIEW, DRONEPAD, ELECDOCS and DRONESPEED. The other lanes since then
 > (CONVFIX, HALFMEM, METER, LAMPS, the plugin lanes behind the developer switch, fixes and tooling) need no line
 > here, apart from the plugins' line under Privacy. Ryan publishes
 > it after his Mac checks (`native/docs/RELEASE-CHECKLIST-2.0.md`).
@@ -285,6 +285,23 @@ glides from the synth to the pad. **Change pad…** picks another, and **Synth**
   The Chrome version plays the synth drone instead, and the new layout's Edit says so.
 
 *(Not yet tried on a real Mac / iPad: checked in test renders only.)*
+
+### The pad drone's Speed (Mac and iPad app)
+
+**New layout:** a pad instrument playing as the drone has a **Speed**. In **Edit › Drone › My Pads**, under the
+pad's name, a slider from **0.5×** to **2×** plays the pad's own movement (its swell, pulse or shimmer) slower or
+faster while its pitch stays the same. **1×**, in the middle, plays it as recorded; the **1×** button or a
+double-click puts it back there.
+
+- A change glides in over the drone's **Key fade**, as a key change does. Each arrow-key press moves it 0.05×.
+- It is the song's setting and only for a pad instrument: the synth drone and My Pads ignore it, and the row shows
+  only while a pad instrument plays.
+- At 2× a pad's loops are shorter, so they repeat more often. If a pad's notes are too short to loop at the speed
+  you chose, the synth drone plays instead, and a slower speed brings the pad back.
+- Today's Edit can't change it: its Drone panel shows it as a line, for example "Pad speed: 1.5× (set in the new
+  Edit).". The Chrome version plays the synth drone and ignores the speed.
+
+*(Not yet tried on a real Mac / iPad, and not yet listened to: checked in test renders only.)*
 
 ### The Mac app
 
