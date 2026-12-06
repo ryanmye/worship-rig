@@ -569,8 +569,8 @@ Required Notice: Copyright Ryan Ye (https://github.com/ryanmye)
 - **New layout:** in Change instrument, a My Samples sound whose files are missing still says **playing now** in the
   Mac and iPad app (only the Chrome version says **could not load**). The notes that did load play, and Cancel works.
 
-**Only partly tried on a real Mac, not yet on an iPad.** The engine was measured on Ryan's M2 Pro (buffer sizes, the
-cost per voice), and the Mac app starts, loads and plays a note in its self-test on GitHub's Mac machines. On
+**Only partly tried on a real Mac, not yet on an iPad.** The engine was measured on Ryan's MacBook Pro (M2 Pro;
+buffer sizes, the cost per voice), and the Mac app starts, loads and plays a note in its self-test on GitHub's Mac machines. On
 2026-12-04 Ryan played a Release build on his MacBook Pro for the first time: a MIDI keyboard with its pedal and MIDI
 Learn, the first-launch import of his 1.x library with its 1.1.1 device settings (it came over; not checked item by
 item), song changes while holding notes (cue, Go and "loading"), and library and song export and import all
