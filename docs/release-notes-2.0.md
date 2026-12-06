@@ -1,5 +1,8 @@
-> **Draft, not released** (Lane R, 2026-11-27; brought up to date by RELPREP, 2026-12-02, with everything merged on
-> `v2-native` up to edbead5c). Ryan publishes it after his Mac checks (`native/docs/RELEASE-CHECKLIST-2.0.md`).
+> **Draft, not released** (Lane R, 2026-11-27; brought up to date by RELPREP, 2026-12-02, and by ELECDOCS,
+> 2026-12-06, with everything merged on `v2-native` up to ac89caea). Since edbead5c that adds MONO, PANIC2, TOUCH3B,
+> MAINMERGE, MENU900, DELSOUNDS, TAPGO, PREVIEW, DRONEPAD and ELECDOCS. The other lanes since then (CONVFIX,
+> HALFMEM, METER, LAMPS, the plugin lanes behind the developer switch, and fixes) need no line here. Ryan publishes
+> it after his Mac checks (`native/docs/RELEASE-CHECKLIST-2.0.md`).
 > Everything marked **New layout** is only there with **Settings › Look › Perform view › Try the new layout
 > (preview)** turned on, until Ryan makes the new layout the default. Things marked *(not yet tried on a real Mac /
 > iPad)* were built and tested in software only (and, for the Mac app, by its self-test on GitHub's Mac machines).
@@ -21,7 +24,8 @@ the two by ear on a Mac yet.)*
 
 - **MIDI keyboards** connect through macOS's own MIDI (CoreMIDI): the MIDI light, MIDI Learn, Program Change,
   keyboards plugged in or out while the app runs, and **MIDI clock out** for the click all work in the app.
-  *(Not yet tried on a real Mac / iPad.)*
+  *(On a real Mac, a keyboard's MIDI light, notes, pedal and MIDI Learn have been tried. Program Change, plugging in
+  and out, MIDI clock out and the iPad are not yet tried.)*
 - **Song changes stay smooth.** Synth and organ sounds are built away from the engine's timing thread, and the songs
   around the current one in the setlist (Next and Prev at least, as many as fit a memory limit) are built ahead of
   time, so Next and Prev come in at once. A jump to a song further away can take a moment before its sound comes in,
@@ -50,14 +54,23 @@ the pedal, MIDI Learn and the range bars all work for every sound.
 
 ### Song changes: cue, then Go
 
-Tapping a song in the setlist **cues** it, and nothing changes until you press **Go** (the Next button). Each song in
-the setlist shows whether it is playing, cued, ready, loading or not loaded yet, and Go waits until the cued song is
-ready. Tap the cued song again, or **✕**, to clear the cue. With nothing cued, Next plays the next song, as in 1.x.
+By default, tapping a song in the setlist **cues** it, and nothing changes until you press **Go** (the Next button).
+Each song in the setlist shows whether it is playing, cued, ready, loading or not loaded yet, and Go waits until the
+cued song is ready. Tap the cued song again, or **✕**, to clear the cue. With nothing cued, Next plays the next song,
+as in 1.x.
 
 - A footswitch learned to **Next Song**, the **→** key and the menu's Next also play the cued song. **Previous Song**
   clears the cue and steps back.
+- **Settings › Look › Perform view › Tapping a song: Cue it (press GO to play) · Play it at once** (in the new
+  layout: **Settings › Perform layout › Perform**). **Play it at once** works as 1.x did: a tap switches to that song
+  straight away, and a tap on the song that is playing does nothing. If the song isn't loaded yet, the old one keeps
+  playing until it is; pressing Go or Next meanwhile still plays the song you tapped, not the one after it. Taps
+  still switch under Perform lock. Cue it stays the default, and the choice goes with your library into backups and
+  exports. On the full remote, a tap switches the Mac too (the phone may show the song as cued for a moment).
+  *(Not yet tried on a real Mac.)*
 - **Settings › Keyboards & MIDI › Program buttons: Cue (Go plays it) · Switch now.** If your 1.x library already had
-  Program Change on, it keeps switching at once, as before. Turning Program Change on in 2.0 starts on Cue.
+  Program Change on, it keeps switching at once, as before. Turning Program Change on in 2.0 starts on Cue. It is a
+  separate choice from Tapping a song.
 - The look of the setlist is provisional: a design pass with Ryan comes later.
 
 ### Scenes remember Space, Echo and the drone
@@ -215,6 +228,23 @@ restart. **Open folder** shows the folder in Finder (on the iPad, in Files), and
 first time. The sample files never leave your computer and are never copied into the app. *(Not yet tried with
 real packs on a Mac / iPad.)*
 
+**Big libraries and favorite sounds.** The instrument picker (today's Edit menu and the new layout's **Change
+instrument**) stays quick with a thousand sounds or more. A long list shows 100 at a time (**Show 100 more**). The
+search box finds a sound by its name, library, category or tag. With more than 60 instruments, the last ones you
+picked come first under **Recent**. Click the **☆** next to any sound, built-in or yours, to star it: starred sounds
+come first in their group, and a **Favorites** group sits at the top. Favorites belong to your library, so they go
+into backups and exports. The full remote shows them but can't change them. *(Favorites not yet tried on a real
+Mac.)*
+
+**Deleting sounds (Mac app).** **Settings › Sounds & Samples › My Samples › Delete sounds…** lists the sounds you
+added (never the built-in ones), with a search box. Tick the ones to go and press **Delete…**. The next step names
+the songs that use each one, then **Move to Trash** moves their folders to the Mac's Trash and rescans. Some sounds
+can only go with the rest of their pack, and the list ticks those together. A song that used a deleted sound keeps
+everything else and shows that sound as "(not available)" until you pick another. Nothing is erased: to undo, move
+what went to the Trash back into the folder (the sound's folder, and its pack's old `manifest.json` if one went
+too, replacing the new one), then press **Rescan**. There is no Delete sounds on the iPad, in the Chrome version or
+on the phone remote. *(Not yet tried on a real Mac.)*
+
 On the Mac, **Settings › Sounds & Samples › My Samples › Import from GarageBand / Logic…** converts GarageBand and
 Logic instruments into that folder, as in 1.x: tick the instruments, Import, and they are in the picker when it
 finishes. The 2.0 app converts with macOS's own audio tools (AAC `.m4a`), so ffmpeg is not needed. You can keep
@@ -232,6 +262,27 @@ pad folder…**. On the Mac, the first-launch import of your 1.x library brings 
 iPad you can pick a folder in Files, iCloud Drive or on a USB drive, and it is still there after a relaunch. If the
 drive is unplugged, Rig says so and plays the synth drone until you plug it back in and press **Rescan**.
 *(Not yet tried on a real Mac / iPad; iCloud Drive files that aren't downloaded yet are untested.)*
+
+### A pad instrument as the drone (Mac and iPad app)
+
+**New layout:** the drone can now hold a pad sound from your instruments instead of the synth drone. In **Edit ›
+Drone › My Pads**, set **This song plays** to **Pad instrument**. A chooser opens with pad sounds only: the built-in
+pads (Warm Pad, Glass Pad, Strings, Supersaw Pad, Juno Pad, Shimmer Pad) and the pads in your My Samples. Pick one
+and press **Use**: the drone glides from the synth to the pad. **Change pad…** picks another, and **Synth** goes
+back.
+
+- It follows the song key and Easy Transpose like the synth drone, and a key or scene change glides over the
+  drone's **Key fade** with no restart and no click.
+- Each note is turned into a seamless loop, so the pad holds for as long as the drone runs, with no re-trigger. A
+  built-in pad takes a moment longer to start, because it is played into a loop first.
+- Level, Width and Brightness work as for the synth drone (past about 60 % Brightness a 9th joins). Chord follow is
+  off while a pad plays.
+- Low-resource mode never freezes a pad drone.
+- If the pad can't be played (its My Samples folder is gone, say), a message says so and the synth drone plays.
+- Today's Edit can't choose a pad yet: its Drone panel names the pad a song uses and has **Use the synth drone**.
+  The Chrome version plays the synth drone instead, and the new layout's Edit says so.
+
+*(Not yet tried on a real Mac / iPad: checked in test renders only.)*
 
 ### The Mac app
 
@@ -300,6 +351,13 @@ and everything in this section is a preview.
   short list of categories (Sound, Tone EQ, Range, Touch, Sustain, Space & Echo, Advanced) that shows its current
   setting and a dot when it changed since the song began. **Range** uses an 88-key keyboard. **Change instrument**
   opens a chooser with search.
+- **Hear a sound before you pick it:** in **Change instrument**, a click on a tile plays that sound at once, so you
+  can try it on your keyboard; the tile says **playing now**. A sound that has to load says **loading…**, and you
+  hear the old one until it is ready. Notes you hold or pedal ring on with the old sound. **Use** keeps the new sound
+  (with the usual Undo). **Cancel**, **Esc** or a click outside the chooser brings the old sound back exactly, with
+  its own settings, and nothing in the song changes. On the full remote the chooser still only selects until Use.
+  (Today's Edit menu already switches the sound as soon as you pick a row, with Undo.) *(Not yet tried on a real
+  Mac.)*
 - **Settings:** each category shows its current state, a search box finds any setting, and there are **MIDI Learn**
   and **Perform layout** categories and theme previews.
 - **Arrange** (from the snapshots row) moves strips and sidebar modules.
@@ -502,16 +560,20 @@ Required Notice: Copyright Ryan Ye (https://github.com/ryanmye)
   there is no GarageBand importer there (convert on the Mac, then copy the packs over).
 - If the newest 1.x backup is damaged, the first-launch import stops safely but doesn't try the next older one. Use
   File › Import Library Backup… and pick an older `rig-….json`.
+- **New layout:** in Change instrument, a My Samples sound whose files are missing still says **playing now** in the
+  Mac and iPad app (only the Chrome version says **could not load**). The notes that did load play, and Cancel works.
 
-**Not yet tried on a real Mac or iPad.** The engine was measured on Ryan's M2 Pro (buffer sizes, the cost per voice),
-and the Mac app starts, loads and plays a note in its self-test on GitHub's Mac machines, but nobody has played the
-2.0 app yet. Still to be checked by hand:
+**Only partly tried on a real Mac, not yet on an iPad.** The engine was measured on Ryan's M2 Pro (buffer sizes, the
+cost per voice), and the Mac app starts, loads and plays a note in its self-test on GitHub's Mac machines. On
+2026-12-04 Ryan played a Release build on his MacBook Pro for the first time: a MIDI keyboard with its pedal and MIDI
+Learn, the first-launch import of his 1.x library with its 1.1.1 device settings, song changes while holding notes
+(cue, Go and "loading"), and library and song export and import all worked. The rest is still to be checked by hand:
 
-- playing with a real MIDI keyboard and pedal in the app, song changes while holding notes, and how 2.0 sounds next
-  to 1.x on the same songs;
+- a footswitch on Next Song, the rest of export and import (during a recording, very long names), and how 2.0 sounds
+  next to 1.x on the same songs;
 - two keyboards with their own pedals, a multi-output audio interface, and the touch editor with real keyboards
   (Calibrate, the starter curves);
-- the first-launch import of a real 1.x library on a real Mac, and iPad import by AirDrop and Files;
+- iPad import by AirDrop and Files;
 - recording, audio device changes and sleep / wake in the app;
 - the menus, menu-bar mode, Open at login, global shortcuts (also on non-US keyboard layouts) and the update check;
 - the phone remote with real phones, and that macOS asks for no Local Network permission;
@@ -520,17 +582,22 @@ and the Mac app starts, loads and plays a note in its self-test on GitHub's Mac 
 - WebKit's storage limit with a library near 2 MB;
 - the new layout on a real Mac and iPad: trackpad pinch and ⌘-scroll on the chart, touch on the iPad, the iPad's
   on-screen keyboard;
+- Tapping a song on Play it at once, favorites and Delete sounds with a big My Samples library, hearing a sound
+  before you pick it, and a pad instrument as the drone held for minutes;
 - colour-blind colours with colour-blind players, and VoiceOver.
 
 ### Editor's notes (delete before publishing)
 
-RELPREP (2026-12-02), from `v2-native` at edbead5c. What still decides the wording above
-(`native/docs/RELEASE-CHECKLIST-2.0.md` has the order):
+RELPREP (2026-12-02), from `v2-native` at edbead5c; ELECDOCS brought it to ac89caea (2026-12-06). What still decides
+the wording above (`native/docs/RELEASE-CHECKLIST-2.0.md` has the order):
 
 1. **Every "(not yet tried …)" mark** comes off only with the matching MAC_CHECK step 4 / step 5 item ticked:
    MIDI (1), import (2, 3), recording (6), two keyboards (20), outputs (21), touch (17, 23), My Samples (18), menus
    (19), full remote (19a, 19b), menu bar (22), shortcuts (24), updates (25), privacy (26), My Pads (27), importer
-   (28), patch packs (29), drawbars (30), and step 5 for the iPad.
+   (28), patch packs (29), drawbars (30), Delete sounds (32), Tapping a song (33), a big My Samples library (34;
+   favorites have no item of their own yet), hear a sound before you pick it (37), pad drone (38), and step 5 for
+   the iPad. Items 1–4 and the first half of 5 passed in Ryan's walkthrough on 2026-12-04 (build 3a5afda4); the
+   MIDI line's mark was narrowed to what that covered.
 2. **The organ drawbar line** in Known gaps: if MAC_CHECK item 30 shows no lag you can feel, drop it; if it does,
    either fix it for 2.0 or keep the line.
 3. **"latest"**: decided, 2.0.0 is ticked "latest" (Ryan, D57), so every 1.1 install (Intel included) is offered
