@@ -473,6 +473,114 @@ right (SetFlow's section was that snapshot); the row read its "before" too early
 up to 2 s for the gate's last snapshot; both runs on afe3cd49 passed. The 279.8 ms visible p95 in the afe3cd49
 check.sh run is one visible change that arrived late with none missed; not looked into further.
 
+## Host fix design (phase 2a, for the midway review; not built)
+
+The gate's two host options ("The gate" above): (a) keep the main page's process unthrottled, (b) let remote-host's
+governor tell a stale scheduling delay from load. Before choosing, three scratch builds of ddc8117f (the rebased
+lane) measured where the hidden page's time goes. They are diagnostics only, never committed: the gate row also posts
+a `window.postMessage` to self and a `setTimeout(0)` beside its MessageChannel post. It also sends an idle probe 100
+ms after each change: Swift's `evaluateJavaScript` stamps its send, the page posts the three tasks. The mini, one run
+each, 2026-12-06:
+
+| Build | Idle task wait, hidden, p50 / p95 (MC, postMessage, timeout 0) | Script late, p95 | Missed | Arrived p95 |
+|---|---|---|---|---|
+| as today | 103 / 180, 98 / 176, 101 / 176 ms (32 of 55 over 50) | 0.4 ms | 14 of 40 | 11.3 ms |
+| suppression off at launch | 0 / 1 ms, all three | 0.4 ms | 0 of 40 (p95 7.0 ms) | 7.0 ms |
+| off mid-span, at runtime | first 20: 102 / 176 ms; last 20: 0 / 1 ms | n/a | 5, all in the first 20 | 7.1 ms |
+
+What this shows (measured):
+
+- **The hidden page's main thread is idle, not loaded.** Script that Swift sends runs at once (p95 0.4 ms). Every
+  queued task waits for the next slot about 100 to 200 ms away, whatever posted it (MessageChannel, postMessage, a
+  timer), even with no act in flight. So the governor's 45 to 185 ms readings are not load. They are not
+  MessageChannel's own route either: the whole event loop is throttled.
+- **The switch is WebKit's page-visibility process suppression**: WKPreferences SPI
+  `_pageVisibilityBasedProcessSuppressionEnabled`, true by default; `inactiveSchedulingPolicy = .none` does not cover
+  it. With it off, the waits are 0 to 1 ms and nothing is missed. In the second build `plugins-setflow-gate` passed:
+  hidden p50 6.0 ms, p95 7.0 ms, 0 of 40 missed; "visible" p95 13.6 ms, 0 of 15 missed. Turning it off on a live page
+  works at once (third build). Turning it back on reads back true; its effect then was not measured.
+- **Hidden-page DOM timer throttling is a separate switch, and it stays on**: `window-timers` read 7 of 20 ticks
+  with suppression off, as before.
+- **Guess, not read in WebKit's source:** suppression lets App Nap coalesce the WebContent process's run-loop timers,
+  which WebKit's event loop runs on. IPC arrives on a Mach port and is not coalesced.
+- **check.sh's "visible" span is hidden too.** The self-test's window has alpha 0, and `shownAtStart` reads hidden
+  in all three runs. The gate row's visible column is therefore not a control; 2b relabels it.
+
+**Recommendation: (a), held only while the remote is on or a plugin runs.**
+
+- RigPower gets a `.plugins` reason and a `page` hold. The hold is on while `.remote` or `.plugins` is held, on macOS
+  only.
+- On hold, RigHost calls `_setPageVisibilityBasedProcessSuppressionEnabled:` false on the main web view's
+  preferences; on release, true. It uses the respond-check pattern of RigPluginRunner's switches.
+- RigPlugins takes `.plugins` while `runners` is not empty. RigBus already takes `.remote`.
+- Not touched: the menu-bar mini page (`.throttle`, by design), the plugin runner views, remote-host.js, and
+  app/js/engine.
+- Why not (b): from inside the page, a stale delay and real load look the same, because all three task sources wait
+  the same time. The only signal that separates them is IPC timing. Using it as a load gauge relies on how WebKit
+  orders IPC against queued tasks (unverified). If IPC is served between queued tasks, a backlog of many short tasks
+  would read as idle, and that backlog is exactly the flood the governor exists for. (b) would also leave the hidden
+  page's multi-task work (a song switch's awaits, timers) in 100 to 200 ms steps; it would remove only the refusals.
+
+Security (the governor guards the main thread against a flooding trusted device):
+
+- **The governor does not change**: same probe, thresholds (25 / 50 ms), 250 ms freshness, tiers and PANIC rule.
+- **The fix makes round 4 S4-2's premise true again on this macOS**: a hidden page's posted task waits only for real
+  work. Today every hidden reading is about 100 ms, so the governor refuses on noise and real load is lost in it.
+- **Real load still delays the probe**: an unsuppressed event loop runs tasks in order and doesn't skip one running
+  or queued ahead of the probe. T2 checks this with the window hidden.
+- **No new reach**: the hidden page runs remote and plugin work at a visible window's pace, which the remote and
+  plugin reviews already accepted.
+- **Every other limit is unchanged**: the ms budgets per device and per tier, the native buckets, and the plugin rates
+  (10/s, heavy 2/s, suspension after 100 refusals a minute).
+- **The SPI is private WebKit API**, as RigPluginRunner's switches already are, but it is not a security control
+  here. If a WebKit lacks it, Rig logs it and the self-test row says so. Behaviour then stays as today: the governor
+  over-refuses, which is the safe direction.
+
+Battery and CPU (not measured yet; 2b measures it):
+
+- **Off the hold, nothing changes.** The hold is on only while the remote is on or a plugin runs.
+- **While held and hidden**, the WebContent process is not App-Napped: work that exists runs on time instead of
+  batched. Nothing renders while hidden, and the DOM timers stay throttled. The upper bound is a visible window's
+  cost, which is already what a service with the window shown costs.
+- **2b measures it**: the main WebContent process's CPU time and idle wakeups (`top -stats pid,cpu,idlew`) over
+  60 s, hidden and idle, held against released, and during the gate's traffic. MAC_CHECK 42 asks for Activity
+  Monitor's Energy Impact on a laptop.
+
+Tests (2b):
+
+- **T1**: a new required self-test row, `page-hidden-tasks` (macOS).
+  - Setup: the remote on, the window ordered out, then closed with the web view in no window, as menu-bar mode does.
+  - Each state: 20 idle probes (Swift's script posts a MessageChannel task), p95 at most 10 ms, and the SPI reads
+    false.
+  - Then the remote off with no plugin running: the SPI reads true again.
+  - It fails today (p50 about 100 ms).
+- **T2** (same row, the negative control): hidden and held, a posted page task busy for 80 ms, then a trusted act
+  through plugin-actions within 250 ms: `rate-limited`. After 300 ms idle the act is `ok`. It passes today too: it
+  guards that the fix doesn't blind the governor.
+- **T3**: `plugins-setflow-gate` becomes required only if three check.sh runs pass p95 at most 50 ms. Otherwise it
+  stays not required and the lane file says so.
+- **T4**: swift-unit.sh compiles RigPower's pure part. The `page` hold is on while `.remote` or `.plugins` is held,
+  off when neither is. Extra releases are ignored. `display` and `menubar` don't hold it.
+- **Mutations**, one at a time:
+  - no SPI call: T1 and T3 fail;
+  - RigPlugins never takes `.plugins`: T3 fails (the gate runs with the remote off);
+  - never released: T1's last check fails;
+  - remote-host's `lagging()` always false: T2 fails.
+
+Files:
+
+- RigPower.swift, RigHost.swift, RigPlugins.swift;
+- RigSelfTest.swift (T1, T2) and RigSelfTestSetFlow.swift (`required`, the visible label);
+- tools/plugins/swift-unit.sh and native/apple/tests/plugins (T4);
+- CONTRACT_CHANGES.md, MAC_CHECK.md 42, this file.
+
+For the review:
+
+- **Scope.** Remote or plugins (recommended); always (1.x's `backgroundThrottling: false`; simpler, costs more); or
+  plugins only. "Plugins only" leaves trusted phones in menu-bar mode as today. That is probably the same cause (the
+  same governor, the same hidden page) but is unmeasured for phones.
+- **Unmeasured cases**: the screen lock, and a real window closed by menu-bar mode on Ryan's Mac (MAC_CHECK 42).
+
 ## Host changes (each for its own review)
 
 None in the host's behaviour (Swift or JS); PL7's net policy is untouched. Test and tooling changes only:
