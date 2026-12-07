@@ -23,9 +23,9 @@
 //                         idle: ok.
 //                         (2) a heavy act by IPC (M3): a script acts then works 80 ms, a second script queued at once
 //                         acts: rate-limited (its probe is still out: the governor fails closed). (3) 60 ms page tasks
-//                         back to back for 2 s, an act every 150 ms: every act after the second is rate-limited (the
-//                         first is judged on the reading from before the load, the second may come before the first
-//                         reading taken in it); acts 400 ms after it run.
+//                         back to back for 2 s, an act every 150 ms: every act after the first is rate-limited (the
+//                         first is judged on the reading from before the load; that reading is made stale first, so
+//                         the first act's probe is the first reading taken in the load); acts 400 ms after it run.
 //   page-hidden-flood     (T5, M6) a trusted plugin sending heavy acts (each 20 ms of main thread: the controller's
 //                         stopClick wrapped for the row) at 20/s for floodSecs, hidden and held, then with the window
 //                         on screen: the acts' main-thread share <= maxShare (the per-device 100 ms/s budget plus its
@@ -40,8 +40,8 @@
 // and flood rows (and RigSelfTestSetFlow's plugins-setflow-gate) stay required and FAIL: without the fix the hidden
 // page's tasks wait 100 to 200 ms, the governor refuses, and the gate misses. That loud failure is the accepted
 // fail-safe: such a WebKit needs a new host fix before the D39 gate can hold, not a quieter self-test.
-// On CI (RIG_SELFTEST_CI=1 from check.sh) these rows are reported, not required, until the first green macos-15 run
-// (RigSelfTestCI, skeptic S1).
+// On CI (RIG_SELFTEST_CI=1 from check.sh) the page-hidden-* rows are reported, not required, until the first green
+// macos-15 run (RigSelfTestCI, skeptic S1); page-hold-plugins times nothing and stays required (PL8B, skeptic R2-3).
 #if os(macOS)
 import AppKit
 import WebKit
@@ -467,12 +467,36 @@ final class RigSelfTestPageTasks {
         attempt(1)
     }
 
-    /// Shape 3: page tasks back to back for loadMs with an act every loadActGap; acts once it is over.
+    /// Shape 3: the reading made stale (as shapes 1 and 2), then page tasks back to back for loadMs with an act every
+    /// loadActGap; acts once it is over. PL8B (skeptic R2-1): an act that arrives less than LAG_TICK_MS (100 ms) after
+    /// the last reading sends no probe (remote-host noteRemote). Without the stale step the reading could be under
+    /// 100 ms old when the load began (shape 2's last act probes an idle page just before; remote-host's own tick
+    /// may probe too): then the first act sent no probe and the second sent the first one, ran on the pre-load
+    /// reading (about 0 ms) with its probe just out, and got through. With the reading over 120 ms old when the load
+    /// starts, in the same script (no task between the two, so no tick can probe in between), the first act always
+    /// probes, and every later act meets that probe still out or its reading of a 60 ms task: refused.
+    static let loadScript = #"""
+        const G = window.__pl8gov;
+        const t0 = performance.now();
+        let stale = false;
+        for (let i = 0; i < 3 && !stale; i++) stale = await G.stale();
+        const waited = performance.now() - t0;
+        G.load(LOADMS, TASKMS);
+        return [waited, stale];
+        """#
+
     private func shapeLoad(_ t: Date, _ hidden: Bool, _ warm: String, _ s1: Any?, _ s1after: String, _ s2: [String],
                            _ s2after: String, _ done: @escaping () -> Void) {
         var during: [(Double, String)] = []
-        let start = Date()
-        page("window.__pl8gov.load(\(Self.loadMs), \(Self.loadTaskMs)); return 0;") { [self] _ in
+        var start = Date()
+        let script = Self.loadScript.replacingOccurrences(of: "LOADMS", with: "\(Self.loadMs)")
+            .replacingOccurrences(of: "TASKMS", with: "\(Self.loadTaskMs)")
+        page(script) { [self] v in
+            // the load starts after the stale wait: time the acts from there, as before the wait was added
+            let r = v as? [Any]
+            let waited = (r?.first as? NSNumber)?.doubleValue ?? 0
+            let stale = (r?.last as? Bool) == true
+            start = start.addingTimeInterval(waited / 1000)
             func next() {
                 let at = Date().timeIntervalSince(start)
                 // the last act leaves a task's length before the load's end
@@ -489,7 +513,7 @@ final class RigSelfTestPageTasks {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [self] in
                             act { [self] p2 in
                                 page("return window.__pl8gov.tasks;") { [self] n in
-                                    judgeGov(t, hidden, warm, s1, s1after, s2, s2after, during, [p1, p2], n)
+                                    judgeGov(t, hidden, warm, s1, s1after, s2, s2after, stale, during, [p1, p2], n)
                                     done()
                                 }
                             }
@@ -502,17 +526,20 @@ final class RigSelfTestPageTasks {
     }
 
     private func judgeGov(_ t: Date, _ hidden: Bool, _ warm: String, _ s1: Any?, _ s1after: String, _ s2: [String],
-                          _ s2after: String, _ during: [(Double, String)], _ after: [String], _ tasks: Any?) {
+                          _ s2after: String, _ stale: Bool, _ during: [(Double, String)], _ after: [String],
+                          _ tasks: Any?) {
         let d1 = s1 as? [String: Any] ?? [:]
         let seen = d1["seen"] as? [String: Any]
         let ok1 = d1["a2"] as? String == "rate-limited" && seen != nil && s1after == "ok"
         let ok2 = s2.count == 3 && Int(s2[2]) != nil && s2[1] == "rate-limited" && s2after == "ok"
-        // the first act is judged on the reading from before the load; the second got through in 2 of phase 2c's 5
-        // runs (0 of 10 with remote-host before S2; not explained: PL8-LANE.md "Phase 2c"), so it isn't judged
-        let rest = during.dropFirst(2)
-        let ok3 = rest.count >= 5 && rest.allSatisfy { $0.1 == "rate-limited" } && after.allSatisfy { $0 == "ok" }
+        // the first act is judged on the reading from before the load. PL8B (skeptic R2-1): every act after it is
+        // judged again; the stale reading before the load (shapeLoad) is what makes the second deterministic
+        let rest = during.dropFirst()
+        let ok3 = stale && rest.count >= 5 && rest.allSatisfy { $0.1 == "rate-limited" }
+            && after.allSatisfy { $0 == "ok" }
         section["governor"] = ["warm": warm, "task": d1, "taskAfter": s1after, "ipc": s2, "ipcAfter": s2after,
                                "load": during.map { [$0.0, $0.1] }, "loadTasks": tasks ?? NSNull(), "loadAfter": after,
+                               "loadStale": stale,
                                "suppression": suppression()]
         let read = seen.map { "\($0["ms"] ?? "?") ms, \($0["ageMs"] ?? "?") ms old" } ?? "none seen"
         var d = "hidden \(hidden), suppression reads \(suppression()); (1) \(Self.busyMs) ms page task: act "
@@ -520,8 +547,9 @@ final class RigSelfTestPageTasks {
         d += "\(d1["a2"] ?? "?") (want rate-limited), 0.4 s "
         d += "later \(s1after); (2) a heavy act by IPC \(s2.first ?? "?"), the next one \(s2.count > 1 ? s2[1] : "?") "
         d += "(want rate-limited; try \(s2.count > 2 ? s2[2] : "?") of 3), 0.4 s later \(s2after); (3) "
+        d += "\(stale ? "the reading made stale" : "the reading NOT made stale in 3 s"), "
         d += "\(Self.loadMs) ms of \(Self.loadTaskMs) ms tasks "
-        d += "(\(tasks ?? "?")): \(during.count) acts, the first two \(during.prefix(2).map { $0.1 }), then "
+        d += "(\(tasks ?? "?")): \(during.count) acts, the first \(during.first?.1 ?? "none"), then "
         d += "\(rest.filter { $0.1 == "rate-limited" }.count) of \(rest.count) rate-limited (want all, >= 5); after "
         d += "it \(after.joined(separator: ", ")) (want ok)"
         report.check(Self.govRow, hidden && ok1 && ok2 && ok3, ms: Self.ms(since: t), d)
