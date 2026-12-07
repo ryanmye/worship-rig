@@ -101,7 +101,8 @@ const layout = (page) => page.evaluate(() => ({
 /** Wait until all three screens are v6 (the v6 modules load asynchronously); returns layout(). */
 async function v6Everywhere(page) {
   await page.waitForFunction(() => !!window.__rig.views.v6
-    && !!document.querySelector('#view-edit [data-testid="v6-edit"]') && !!window.__rig.views.settings?.v6, null, { timeout: 20000, polling: 100 }).catch(() => {});
+    && !!document.querySelector('#view-edit [data-testid="v6-edit"]') && !!window.__rig.views.settings?.v6, null,
+    { timeout: 20000, polling: 100 }).catch(() => {});
   return layout(page);
 }
 const V6 = { perform: 'v6', performDom: true, edit: 'v6', settings: 'v6' };
@@ -152,7 +153,8 @@ try {
         await boot(page, q);
         await page.evaluate(() => window.__rig.views.settings.open({ section: 'perform' }));
         await page.waitForFunction((v6) => window.__rig.views.settings.isOpen
-          && (!v6 || !!window.__rig.views.settings.v6) && !!document.querySelector('[data-testid="setting-row-chart-view"]'), !q, { timeout: 10000, polling: 100 });
+          && (!v6 || !!window.__rig.views.settings.v6)
+          && !!document.querySelector('[data-testid="setting-row-chart-view"]'), !q, { timeout: 10000, polling: 100 });
         const r = await page.evaluate(() => ({
           row: document.querySelectorAll('[data-testid="setting-row-ui-v6"], [data-testid="setting-ui-v6"]').length,
           words: /Try the new layout/.test(document.body.textContent),
