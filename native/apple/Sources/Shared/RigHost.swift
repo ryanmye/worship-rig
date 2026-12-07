@@ -201,9 +201,17 @@ final class RigHost: NSObject, ObservableObject {
         }
         // lane PL8: WebKit's visibility-based process suppression off for the main page while the remote is on or a
         // plugin runs (RigPower `page`; PL8-LANE.md "Host fix design")
-        RigPower.shared.onPageAwake = { [weak self] on in
-            guard let self else { return }
-            Self.setProcessSuppression(self.webView.configuration.preferences, !on)
+        // (skeptic S9: the preferences object the web view was made with, not `webView.configuration`, a new copy of
+        // the configuration on each read whose preferences only happen to be the same object [as measured: the fix
+        // worked through it]; S8: logged at launch and on every edge, so any log shows whether the switch was there)
+        let prefs = conf.preferences
+        var edges = 0
+        RigPower.shared.onPageAwake = { on in
+            let applied = Self.setProcessSuppression(prefs, !on)
+            NSLog("rig host: page hold %@ (%@): WebKit process suppression %@, %@", on ? "on" : "off",
+                  edges == 0 ? "launch" : "edge \(edges)", on ? "off" : "on",
+                  applied ? "set" : "not set (WebKit has no \(Self.processSuppressionSPI))")
+            edges += 1
         }
         #endif
         // lane N5: the display stays awake while the app runs (1.x powerSaveBlocker 'prevent-display-sleep')
@@ -414,23 +422,19 @@ final class RigHost: NSObject, ObservableObject {
     /// Lane PL8: WebKit's visibility-based process suppression for `p`'s pages (WKPreferences SPI
     /// `_setPageVisibilityBasedProcessSuppressionEnabled:`; no public API: `inactiveSchedulingPolicy` doesn't cover
     /// it). Called only when WebKit answers to it, as RigPluginRunner's switches. false = this WebKit has no such
-    /// switch (logged once): the page stays as WebKit has it, and remote-host's governor over-refuses as before.
+    /// switch (the caller logs it): the page stays as WebKit has it, and remote-host's governor over-refuses as before
+    /// (the self-test's governor, flood and gate rows FAIL then: skeptic S5). One of the WebKit SPIs the app uses
+    /// (DECISIONS.md D37).
     @discardableResult
     static func setProcessSuppression(_ p: WKPreferences, _ on: Bool) -> Bool {
         typealias SetBool = @convention(c) (AnyObject, Selector, Bool) -> Void
-        let sel = NSSelectorFromString("_setPageVisibilityBasedProcessSuppressionEnabled:")
-        guard p.responds(to: sel), let imp = p.method(for: sel) else {
-            if !suppressionMissingLogged {
-                suppressionMissingLogged = true
-                NSLog("rig host: WebKit has no _setPageVisibilityBasedProcessSuppressionEnabled:, page left as is")
-            }
-            return false
-        }
+        let sel = NSSelectorFromString(processSuppressionSPI)
+        guard p.responds(to: sel), let imp = p.method(for: sel) else { return false }
         unsafeBitCast(imp, to: SetBool.self)(p, sel, on)
         return true
     }
 
-    private static var suppressionMissingLogged = false
+    static let processSuppressionSPI = "_setPageVisibilityBasedProcessSuppressionEnabled:"
     #endif
 
     static func from(_ user: UnsafeMutableRawPointer?) -> RigHost {

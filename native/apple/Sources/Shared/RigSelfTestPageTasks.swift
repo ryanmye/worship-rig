@@ -23,8 +23,9 @@
 //                         idle: ok.
 //                         (2) a heavy act by IPC (M3): a script acts then works 80 ms, a second script queued at once
 //                         acts: rate-limited (its probe is still out: the governor fails closed). (3) 60 ms page tasks
-//                         back to back for 2 s, an act every 150 ms: every act after the first is rate-limited (the
-//                         first is judged on the reading from before the load); acts 400 ms after it run.
+//                         back to back for 2 s, an act every 150 ms: every act after the second is rate-limited (the
+//                         first is judged on the reading from before the load, the second may come before the first
+//                         reading taken in it); acts 400 ms after it run.
 //   page-hidden-flood     (T5, M6) a trusted plugin sending heavy acts (each 20 ms of main thread: the controller's
 //                         stopClick wrapped for the row) at 20/s for floodSecs, hidden and held, then with the window
 //                         on screen: the acts' main-thread share <= maxShare (the per-device 100 ms/s budget plus its
@@ -33,8 +34,14 @@
 //   page-hidden-reload    (T7) closed and held again (the remote back on), the main page's WebContent process killed:
 //                         after RigHost's reload the hidden page's tasks still wait <= probeMaxMs. A new WebContent
 //                         process isn't napped for its first 20 s or more, fix or not, so this shows the reload works
-//                         while held, not that the hold outlives the process (PL8-LANE.md).
-//   page-hidden-reload-release  (not required, reported) then the remote off again: is the new process napped yet?
+//                         while held, not that the hold outlives the process (PL8-LANE.md). Required when WebKit has
+//                         the switch, as page-hidden-tasks.
+// On a WebKit without the switch (skeptic S5), page-hidden-tasks and page-hidden-reload are warnings, but the governor
+// and flood rows (and RigSelfTestSetFlow's plugins-setflow-gate) stay required and FAIL: without the fix the hidden
+// page's tasks wait 100 to 200 ms, the governor refuses, and the gate misses. That loud failure is the accepted
+// fail-safe: such a WebKit needs a new host fix before the D39 gate can hold, not a quieter self-test.
+// On CI (RIG_SELFTEST_CI=1 from check.sh) these rows are reported, not required, until the first green macos-15 run
+// (RigSelfTestCI, skeptic S1).
 #if os(macOS)
 import AppKit
 import WebKit
@@ -45,7 +52,6 @@ final class RigSelfTestPageTasks {
     static let govRow = "page-hidden-governor"
     static let floodRow = "page-hidden-flood"
     static let reloadRow = "page-hidden-reload"
-    static let reloadReleaseRow = "page-hidden-reload-release"
     /// A hidden page's idle task, p95, while held (without the fix: p50 about 100 ms, PL8-LANE.md).
     static let probeMaxMs = 10.0
     static let probes = 20
@@ -56,8 +62,6 @@ final class RigSelfTestPageTasks {
     static let releaseWaitMs = 50.0
     static let releaseWindow = 25.0
     static let releaseGap = 0.5
-    /// The same after T7's reload, reported only (does a process started while held nap again once let go?).
-    static let reloadReleaseWindow = 15.0
     /// T8: the hold's changes since launch (the plugin rows start and stop about 20 plugins).
     static let maxEdges = 30
     /// remote-host LAG_MAX_MS is 50 (trusted); the busy task is well over it.
@@ -158,8 +162,10 @@ final class RigSelfTestPageTasks {
         holdReleased { [self] in
             let t = Date()
             guard let w = window(), let port = host.bus.startForTest() else {
-                for r in [Self.row, Self.govRow, Self.floodRow, Self.reloadRow] {
-                    report.check(r, false, required: spiThere, "not run: no window or the remote did not start")
+                // S5: the governor and flood rows are required with or without the switch, as when they run
+                for (r, req) in [(Self.row, spiThere), (Self.govRow, true), (Self.floodRow, true),
+                                 (Self.reloadRow, spiThere)] {
+                    report.check(r, false, required: req, "not run: no window or the remote did not start")
                 }
                 return done()
             }
@@ -230,23 +236,16 @@ final class RigSelfTestPageTasks {
                 let read3 = suppression()
                 release(Self.releaseWindow) { [self] waits, relMs in
                     judgeTasks(t, hid, [read1, read2, read3], ordered, closed, waits, relMs)
-                    // T7 held again (the remote back on), then the same release on the reloaded process (reported)
+                    // T7 held again (the remote back on). Whether the reloaded process naps again once let go isn't
+                    // checked (skeptic S7: the row was dropped; PL8-LANE.md "Known")
                     _ = host.bus.startForTest()
                     reload { [self] in
                         host.bus.setEnabled(false)
-                        release(Self.reloadReleaseWindow) { [self] after, afterMs in
-                            section["releasedAfterReload"] = summary(after)
-                            section["releasedAfterReloadFirstLongMs"] = afterMs ?? NSNull()
-                            report.set("pageHidden", section)
-                            var d = "after page-hidden-reload, the remote off: a wait >= \(Self.releaseWaitMs) ms "
-                            d += afterMs.map { "after \(Self.r1($0)) ms" } ?? "not within \(Self.reloadReleaseWindow) s"
-                            d += " (\(after.count) probes, max \(Self.r1(after.max() ?? -1)) ms; reported only)"
-                            report.check(Self.reloadReleaseRow, afterMs != nil, required: false, d)
-                            reopen()
-                            flood("visible") { [self] visibleFlood in
-                                judgeFlood(hiddenFlood, visibleFlood)
-                                done()
-                            }
+                        report.set("pageHidden", section)
+                        reopen()
+                        flood("visible") { [self] visibleFlood in
+                            judgeFlood(hiddenFlood, visibleFlood)
+                            done()
                         }
                     }
                 }
@@ -509,7 +508,9 @@ final class RigSelfTestPageTasks {
         let seen = d1["seen"] as? [String: Any]
         let ok1 = d1["a2"] as? String == "rate-limited" && seen != nil && s1after == "ok"
         let ok2 = s2.count == 3 && Int(s2[2]) != nil && s2[1] == "rate-limited" && s2after == "ok"
-        let rest = during.dropFirst()
+        // the first act is judged on the reading from before the load, and the second may come before the first
+        // reading taken in it (a tick, 100 ms, then a probe behind a 60 ms task: 1 run in 9 let it through, phase 2c)
+        let rest = during.dropFirst(2)
         let ok3 = rest.count >= 5 && rest.allSatisfy { $0.1 == "rate-limited" } && after.allSatisfy { $0 == "ok" }
         section["governor"] = ["warm": warm, "task": d1, "taskAfter": s1after, "ipc": s2, "ipcAfter": s2after,
                                "load": during.map { [$0.0, $0.1] }, "loadTasks": tasks ?? NSNull(), "loadAfter": after,
@@ -521,7 +522,7 @@ final class RigSelfTestPageTasks {
         d += "later \(s1after); (2) a heavy act by IPC \(s2.first ?? "?"), the next one \(s2.count > 1 ? s2[1] : "?") "
         d += "(want rate-limited; try \(s2.count > 2 ? s2[2] : "?") of 3), 0.4 s later \(s2after); (3) "
         d += "\(Self.loadMs) ms of \(Self.loadTaskMs) ms tasks "
-        d += "(\(tasks ?? "?")): \(during.count) acts, the first \(during.first?.1 ?? "none"), then "
+        d += "(\(tasks ?? "?")): \(during.count) acts, the first two \(during.prefix(2).map { $0.1 }), then "
         d += "\(rest.filter { $0.1 == "rate-limited" }.count) of \(rest.count) rate-limited (want all, >= 5); after "
         d += "it \(after.joined(separator: ", ")) (want ok)"
         report.check(Self.govRow, hidden && ok1 && ok2 && ok3, ms: Self.ms(since: t), d)
