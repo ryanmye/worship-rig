@@ -1,0 +1,31 @@
+// Lane PL8 (skeptic S1): RigSelfTestCI, compiled with the plugin unit tests by tools/plugins/swift-unit.sh. On CI the
+// page rows and the D39 gate are reported (marker "ci-reported"), not required; anywhere else they stay required.
+import Foundation
+
+func testSelftestCI() {
+    let rows = ["page-hold-plugins", "page-hidden-tasks", "page-hidden-governor", "page-hidden-flood",
+                "page-hidden-reload", "plugins-setflow-gate"]
+    // never relaxed off CI: no flag, a flag that isn't exactly "1", GitHub's own variable without check.sh's flag
+    let macs: [[String: String]] = [[:], ["RIG_SELFTEST_CI": "0"], ["RIG_SELFTEST_CI": ""],
+                                    ["RIG_SELFTEST_CI": "true"], ["GITHUB_ACTIONS": "true"]]
+    for env in macs {
+        for r in rows {
+            let p = RigSelfTestCI.policy(r, required: true, env: env)
+            expect(p.required && !p.ciReported, "selftest-ci: \(r) relaxed off CI (env \(env))")
+        }
+    }
+    // relaxed on CI, with the marker
+    let ci = ["RIG_SELFTEST_CI": "1"]
+    for r in rows {
+        let p = RigSelfTestCI.policy(r, required: true, env: ci)
+        expect(!p.required && p.ciReported, "selftest-ci: \(r) still required on CI")
+    }
+    // every other row keeps what it asked for, on CI too; a row that asked for not required gets no marker
+    for r in ["webcontent", "plugins-setflow", "budget", "plugins-integration"] {
+        let p = RigSelfTestCI.policy(r, required: true, env: ci)
+        expect(p.required && !p.ciReported, "selftest-ci: \(r) relaxed on CI but not in the list")
+    }
+    let q = RigSelfTestCI.policy("page-hidden-tasks", required: false, env: ci)
+    expect(!q.required && !q.ciReported, "selftest-ci: a not-required row marked")
+    expect(RigSelfTestCI.ciReportedRows == Set(rows), "selftest-ci: the list is \(RigSelfTestCI.ciReportedRows)")
+}

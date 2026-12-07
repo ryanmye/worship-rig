@@ -146,8 +146,9 @@
 //   webcontent the WebContent process did not terminate
 //   console    zero console.error / uncaught errors / unhandled rejections / resource or CSP errors on the page
 //   http       zero rig:// responses with status >= 400
-// Hard limit: RigSelfTest.hardLimit seconds (lane PLCI: 90 for everything before the plugin rows, then 75 of their
-// own; 60 in all until MAC26FIX, 90 until PLCI), then a `timedOut` result and exit 1.
+// Hard limit: RigSelfTest.hardLimit seconds, 240 (lane PLCI: 90 for everything before the plugin rows, then 75 of
+// their own; lane PL8: 75 more for the page rows; 60 in all until MAC26FIX, 90 until PLCI, 165 until PL8), then a
+// `timedOut` result and exit 1.
 //
 // Isolation (it may also run on Ryan's Mac from check.sh): the web view uses a non-persistent data store (no
 // localStorage left behind), the shell's folders (backups, recordings, My Samples) move to a temporary directory, the migration
@@ -972,8 +973,9 @@ enum RigSelfTest {
     /// 5.8, reload 5.2, watchdog 4.0); the 26 run's escape took 7.8 s against 6.2 here. 75 s is about twice the
     /// mini's rows plus the diagnostics' worst case (layer probe and crash reports, about 20 s).
     static let pluginBudget: TimeInterval = 75
-    /// Lane PL8: the page rows after the plugin rows (RigSelfTestPageTasks: T8, T1, T2, T5, T7, T9), about 45 s on
-    /// the mini (the floods 2 x 6 s, a page reload, the release window: up to 25 s, 6 to 11 s measured).
+    /// Lane PL8: the page rows after the plugin rows (RigSelfTestPageTasks: T8, T1, T2, T5, T7, T9), 37 s on the
+    /// mini (from the gate row at 85.3 s to the last page row at 122.5 s; 53 s with the reported-only reload-release
+    /// row phase 2c dropped): the floods 2 x 6 s, a page reload, the release window (up to 25 s, 6 to 11 s measured).
     static let pageBudget: TimeInterval = 75
     /// The watchdog: no result by then is `timedOut`. check.sh's outer timeout (275 s) stays above it.
     static var hardLimit: TimeInterval { budget + pluginBudget + pageBudget }
@@ -1020,14 +1022,19 @@ final class RigSelfTestReport {
     private var printed = false
     private let started = Date()
 
-    func check(_ name: String, _ ok: Bool, required: Bool = true, ms: Double? = nil, _ detail: String) {
+    /// Lane PL8 (skeptic S1): the environment the CI policy reads (RigSelfTestCI).
+    private let env = ProcessInfo.processInfo.environment
+
+    func check(_ name: String, _ ok: Bool, required asked: Bool = true, ms: Double? = nil, _ detail: String) {
+        let (required, ciReported) = RigSelfTestCI.policy(name, required: asked, env: env)
         var c: [String: Any] = ["name": name, "ok": ok, "required": required, "detail": detail]
+        if ciReported { c["marker"] = RigSelfTestCI.marker }
         if let ms { c["ms"] = (ms * 10).rounded() / 10 }
         // MAC26FIX: when it was reported (s since start): a timed-out run shows where its budget went (most phases
         // report no `ms`, and run 47007279280's 60 s had to be pieced together from NSLog timestamps)
         c["at"] = (elapsed * 100).rounded() / 100
         lock.lock(); checks.append(c); lock.unlock()
-        let tag = ok ? "ok  " : (required ? "FAIL" : "warn")
+        let tag = ok ? "ok  " : (required ? "FAIL" : (ciReported ? "warn (\(RigSelfTestCI.marker))" : "warn"))
         FileHandle.standardError.write(Data("selftest: \(tag) \(name): \(detail)\n".utf8))
     }
 

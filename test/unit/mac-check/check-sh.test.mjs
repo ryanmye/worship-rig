@@ -232,3 +232,25 @@ echo "cmake version 3.99.0"
       fs.rmSync(T, { recursive: true, force: true });
     }
   });
+
+// Lane PL8 (skeptic S1): on GitHub Actions the page rows and the D39 gate are reported, not required. check.sh tells
+// the app with RIG_SELFTEST_CI, "1" only when GITHUB_ACTIONS is exactly `true`; a Mac run must never relax them.
+const ciFlag = (env) => {
+  const fn = CHECK.match(/^selftest_ci_flag\(\) \{[^\n]*\}$/m);
+  assert.ok(fn, 'check.sh defines selftest_ci_flag on one line');
+  const r = spawnSync('bash', ['-c', `${fn[0]}\nselftest_ci_flag`],
+    { encoding: 'utf8', env: { PATH: process.env.PATH, ...env } });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout.trim();
+};
+
+test('PL8 S1: check.sh relaxes the page rows only on GitHub Actions (RIG_SELFTEST_CI)', () => {
+  assert.equal(ciFlag({}), '0', 'a Mac run (no GITHUB_ACTIONS)');
+  assert.equal(ciFlag({ GITHUB_ACTIONS: 'false' }), '0');
+  assert.equal(ciFlag({ GITHUB_ACTIONS: '1' }), '0', 'only the value Actions sets');
+  assert.equal(ciFlag({ GITHUB_ACTIONS: 'true' }), '1', 'CI');
+  // the self-test launch passes it, from that function, and nothing else sets it
+  assert.match(CHECK, /selftest_ci="\$\(selftest_ci_flag\)"/);
+  assert.match(CHECK, /RIG_SELFTEST_CI="\$selftest_ci" "\$exe" --self-test/);
+  assert.equal(CHECK.match(/RIG_SELFTEST_CI=/g).length, 2, 'set in the launch only (and echoed to the log)');
+});

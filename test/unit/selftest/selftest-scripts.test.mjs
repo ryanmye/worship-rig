@@ -697,3 +697,25 @@ test('samplesDeleteProbe (DELSOUNDS): the list, one delete with two refusals, th
   const none = JSON.parse(await probe('samplesDeleteProbe', { timeoutMs: 10 })({ __rig: {} }));
   assert.match(none.error, /no rig\.deletableSamples/);
 });
+
+test('PL8 S1: every check goes through RigSelfTestCI.policy, and its list names the rows that exist', () => {
+  // the policy itself is unit-tested in swift-unit (native/apple/tests/plugins/selftest-ci.swift); this is the wiring
+  const body = /func check\(_ name: String[^\n]*\n([\s\S]*?)\n {4}\}\n/.exec(swift);
+  assert.ok(body, 'RigSelfTestReport.check not found');
+  assert.match(body[1], /let \(required, ciReported\) = RigSelfTestCI\.policy\(name, required: asked, env: env\)/);
+  assert.match(body[1], /"required": required/, 'the check must record the policy\'s required, not the row\'s');
+  assert.match(body[1], /if ciReported \{ c\["marker"\] = RigSelfTestCI\.marker \}/);
+  const src = (f) => fs.readFileSync(path.join(root, 'native/apple/Sources/Shared', f), 'utf8');
+  const ci = /ciReportedRows: Set<String> = \[([\s\S]*?)\]/.exec(src('RigSelfTestCI.swift'));
+  assert.ok(ci, 'ciReportedRows not found');
+  const listed = [...ci[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort();
+  const page = src('RigSelfTestPageTasks.swift');
+  const rows = ['holdRow', 'row', 'govRow', 'floodRow', 'reloadRow'].map((k) => {
+    const m = new RegExp(`static let ${k} = "([^"]+)"`).exec(page);
+    assert.ok(m, `RigSelfTestPageTasks.${k} not found`);
+    return m[1];
+  });
+  const gate = /static let gateRow = "([^"]+)"/.exec(src('RigSelfTestSetFlow.swift'));
+  assert.ok(gate, 'RigSelfTestSetFlow.gateRow not found');
+  assert.deepEqual(listed, [...rows, gate[1]].sort());
+});

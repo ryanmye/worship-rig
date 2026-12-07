@@ -203,6 +203,10 @@ jobs:
         if: ${{ !cancelled() }}
         # PLCI: 8, was 5: the app's watchdog is 240 s (90 + 75 for the plugin rows + 75 for PL8's page rows),
         # check.sh's outer timeout 275 s, and a failed run adds up to 90 s of `log show` (webkit.log)
+        # PL8 (skeptic S1, as E4 above): the page rows and plugins-setflow-gate have only run on a Mac, so here
+        # (check.sh sees GITHUB_ACTIONS=true and passes RIG_SELFTEST_CI=1) they are reported, not required: "marker":
+        # "ci-reported" in selftest.json. Flip to required after the first green macos-15 run on v2-native (empty
+        # RigSelfTestCI.ciReportedRows).
         timeout-minutes: 8
         run: bash tools/mac/check.sh --rev HEAD --stage selftest --out check-out/selftest
       - name: Self-test result
@@ -214,6 +218,11 @@ jobs:
           echo "outcome: $SELFTEST_OUTCOME"
           if [ -s "$d/selftest.json" ]; then cat "$d/selftest.json"; else echo "no selftest.json (see $d/selftest.log)"; fi
           [ ! -f "$d/selftest.log" ] || tail -n 60 "$d/selftest.log"
+          # PL8: a reported (not required) row that failed here, visible on the run page
+          grep -E '^selftest: warn \(ci-reported\) ' "$d/selftest.log" 2>/dev/null | head -n 6 |
+            while IFS= read -r l; do
+              echo "::warning title=Self-test row reported on CI (PL8)::${l:0:900}"
+            done || true
           if [ "$SELFTEST_OUTCOME" != success ]; then
             first="$(grep -m1 -E '^selftest: FAIL ' "$d/selftest.log" 2>/dev/null || true)"
             echo "::error title=Mac app self-test::${first:-the self-test did not pass; see the mac-check artifact}"

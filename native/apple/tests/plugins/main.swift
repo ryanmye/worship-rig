@@ -1630,6 +1630,8 @@ testInstallAndFence(args.count > 2 ? args[2] : NSTemporaryDirectory())
 testImport(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane PL3 (import.swift)
 testNet() // lane PL7 (net.swift)
 testPagePower() // lane PL8 (power.swift): the D39 gate's host fix
+testSelftestCI() // lane PL8 (selftest-ci.swift): skeptic S1
+testPluginPageHold() // lane PL8 (page-hold.swift): skeptic S6
 if failures.isEmpty {
     print("ok \(passed)")
     exit(0)

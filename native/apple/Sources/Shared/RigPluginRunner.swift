@@ -30,9 +30,7 @@
 import Foundation
 import WebKit
 
-enum RigPluginRunState: String {
-    case stopped, starting, running, stopping, restarting, failed, suspended
-}
+// RigPluginRunState is in RigPluginPageHold.swift (pure, for the unit tests: lane PL8, skeptic S6).
 
 final class RigPluginRunner: NSObject {
     static let scheme = "rig-plugin"

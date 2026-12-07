@@ -242,6 +242,9 @@ run_timeout() {
 
 # ---- tools -------------------------------------------------------------------------------------------------------
 have() { command -v "$1" >/dev/null 2>&1; }
+# lane PL8 (skeptic S1): on GitHub Actions the page rows and the D39 gate are reported, not required (RigSelfTestCI);
+# "1" only when GITHUB_ACTIONS is exactly true, so a Mac run never relaxes them (test/unit/mac-check)
+selftest_ci_flag() { if [ "${GITHUB_ACTIONS:-}" = true ]; then echo 1; else echo 0; fi; }
 first_line() { "$@" 2>/dev/null | head -n 1 || true; }
 os_desc=""; cpu_desc=""; cores_desc="$ncpu"
 if [ "$IS_MAC" -eq 1 ]; then
@@ -817,11 +820,12 @@ if want selftest; then
     fixture="$src/native/apple/selftest/electron-backups"
     exs_dir="$src/tools/exs" # lane N6b: the converter and scope vectors the importer steps replay
     setflow_dir="$src/plugins/setflow" # lane PL8: the SetFlow plugin the plugins-setflow row installs
+    selftest_ci="$(selftest_ci_flag)"
     echo "check.sh: $exe --self-test (RIG_ELECTRON_BACKUPS=$fixture RIG_EXS_DIR=$exs_dir" \
-      "RIG_SETFLOW_DIR=$setflow_dir)" >> "$log"
+      "RIG_SETFLOW_DIR=$setflow_dir RIG_SELFTEST_CI=$selftest_ci)" >> "$log"
     rc=0
     tmo 275 env RIG_SELFTEST=1 RIG_ELECTRON_BACKUPS="$fixture" RIG_EXS_DIR="$exs_dir" \
-      RIG_SETFLOW_DIR="$setflow_dir" "$exe" --self-test \
+      RIG_SETFLOW_DIR="$setflow_dir" RIG_SELFTEST_CI="$selftest_ci" "$exe" --self-test \
       > "$out/selftest.stdout" 2>> "$log" || rc=$?
     line="$(grep -F '"tool":"worship-rig-selftest"' "$out/selftest.stdout" | tail -n 1 || true)"
     # every check, as the app logged it, in this run's own output (the CI log)

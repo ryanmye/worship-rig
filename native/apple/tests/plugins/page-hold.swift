@@ -1,0 +1,50 @@
+// Lane PL8 (skeptic S6): RigPluginPageHold, the `plugins` hold's debounce (midway review M2, M8), compiled with the
+// plugin unit tests by tools/plugins/swift-unit.sh. RigPlugins carries out its steps; the self-test's
+// page-hold-plugins row checks that part in the app.
+import Foundation
+
+func testPluginPageHold() {
+    typealias S = RigPluginPageHold.Step
+    // `restarting` (a crash restart's wait) holds the page; the not-running states don't
+    for s: RigPluginRunState in [.starting, .running, .restarting] {
+        expect(RigPluginPageHold.live(s), "page-hold: \(s) must hold the page")
+    }
+    for s: RigPluginRunState in [.stopped, .stopping, .failed, .suspended] {
+        expect(!RigPluginPageHold.live(s), "page-hold: \(s) must not hold the page")
+    }
+    let live = { (s: RigPluginRunState) in RigPluginPageHold.live(s) }
+
+    // a crash-restart storm: running → restarting → starting → running, many times: one take, no release
+    var h = RigPluginPageHold()
+    var steps: [S] = []
+    for _ in 0..<50 {
+        for s: RigPluginRunState in [.starting, .running, .restarting] { steps += h.changed(anyLive: live(s)) }
+    }
+    expect(steps == [.take], "page-hold: a restart storm gave \(steps), not one take")
+    expect(h.holds && !h.releasePending, "page-hold: held through the storm")
+
+    // the last runner stops: one release, only after the delay
+    steps = h.changed(anyLive: live(.stopping)) + h.changed(anyLive: live(.stopped))
+    expect(steps == [.scheduleRelease], "page-hold: stop gave \(steps), not one scheduled release")
+    expect(h.holds, "page-hold: released before the delay")
+    steps = h.fired(anyLive: false)
+    expect(steps == [.release] && !h.holds && !h.releasePending, "page-hold: the delay over gave \(steps)")
+    expect(h.fired(anyLive: false).isEmpty && h.changed(anyLive: false).isEmpty, "page-hold: a second release")
+
+    // Stop then Run within the delay: the release is cancelled, the hold never flaps
+    h = RigPluginPageHold()
+    steps = h.changed(anyLive: true) + h.changed(anyLive: false) + h.changed(anyLive: true)
+    expect(steps == [.take, .scheduleRelease, .cancelRelease], "page-hold: stop then run gave \(steps)")
+    expect(h.fired(anyLive: true).isEmpty && h.holds, "page-hold: a cancelled release that fires anyway released")
+
+    // live again when the delay ends, unseen by `changed` (belt and braces): no release
+    h = RigPluginPageHold()
+    _ = h.changed(anyLive: true)
+    _ = h.changed(anyLive: false)
+    expect(h.fired(anyLive: true).isEmpty && h.holds && !h.releasePending, "page-hold: released while live")
+    expect(h.changed(anyLive: false) == [.scheduleRelease], "page-hold: no release scheduled after that")
+
+    // nothing ever live: nothing to do
+    h = RigPluginPageHold()
+    expect(h.changed(anyLive: false).isEmpty && h.fired(anyLive: false).isEmpty && !h.holds, "page-hold: idle")
+}
