@@ -1707,3 +1707,27 @@ at a time, not in the iPad app:
 - sound, touch, background audio and the AVAudioSession list;
 - AirDrop import and Files;
 - the free-account limits.
+
+## V6DOCS: what D64 changes in this list (MacBook, 2026-12-07)
+
+D64 (Ryan, 2026-12-06): the new layout is the only layout from 2.0, on the Mac app, the iPad app and Chrome
+(CONTRACT_CHANGES "V6ONLY (D64)"). The lines above are left as written; read them with these notes.
+
+- **Step 6** ("switch the new layout on by default") is answered by D64. The new layout is the only layout, and there
+  is no Settings switch, so step 6's boxes are not done the way they are written. The store keeps `settings.uiV6` in
+  the library but ignores it; `?ui6=0` is a test-only URL override that is never stored. Removing the classic code is
+  2.0.x (BACKLOG "D64: remove the classic screens").
+- **The switch is gone.** Item 15 ("Settings › Look › Perform view › Try the new layout") and every step that says
+  "New layout on" or "with the new layout on": the new layout is always on, so skip the switch and go straight to the
+  check. That is items 15, 33 (the sidebar setlist, "if it is on"), 36, 37, 38, 39, 41 and 43. In item 33, use
+  Perform layout › Perform for its "Settings › Look › Perform view (new layout: …)" path.
+- **The old layout can't be reached** in the Mac or iPad app any more, so skip the steps that check it:
+  - item 20: "Where it plays (old)": use Range › Played from only;
+  - item 23: "Response (old)": use Touch only; "classic and the new layout": check the new
+    layout only;
+  - item 36: "in both layouts": the new layout only;
+  - item 38: "Old layout (new layout off): the Drone panel names the pad…": skip;
+  - item 39: "Old layout (new layout off): the Drone panel says 'Pad speed…'": skip;
+  - item 41: "Today's Edit" and "today's Edit menu": star the two sounds in Edit › an
+    instrument › **Change instrument** instead, then reopen Change instrument and check the third sound is still
+    starred.

@@ -4,9 +4,9 @@
 > (CONVFIX, HALFMEM, METER, LAMPS, the plugin lanes behind the developer switch, fixes and tooling) need no line
 > here, apart from the plugins' line under Privacy. Ryan publishes
 > it after his Mac checks (`native/docs/RELEASE-CHECKLIST-2.0.md`).
-> Everything marked **New layout** is only there with **Settings › Look › Perform view › Try the new layout
-> (preview)** turned on, until Ryan makes the new layout the default. Things marked *(not yet tried on a real Mac /
-> iPad)* were built and tested in software only (and, for the Mac app, by its self-test on GitHub's Mac machines).
+> The redesigned layout is the only layout in 2.0, on the Mac, the iPad and Chrome. Things marked *(not yet tried on a
+> real Mac / iPad)* were built and tested in software only (and, for the Mac app, by its self-test on GitHub's Mac
+> machines).
 > The "Editor's notes" at the end go before publishing.
 
 Worship Rig 2.0 is a new Mac app with its own sound engine, and the first version for the iPad. A song can now have
@@ -62,13 +62,12 @@ as in 1.x.
 
 - A footswitch learned to **Next Song**, the **→** key and the menu's Next also play the cued song. **Previous Song**
   clears the cue and steps back.
-- **Settings › Look › Perform view › Tapping a song: Cue it (press GO to play) · Play it at once** (in the new
-  layout: **Settings › Perform layout › Perform**). **Play it at once** works as 1.x did: a tap switches to that song
-  straight away, and a tap on the song that is playing does nothing. If the song isn't loaded yet, the old one keeps
-  playing until it is; pressing Go or Next meanwhile still plays the song you tapped, not the one after it. Taps
-  still switch under Perform lock. Cue it stays the default, and the choice goes with your library into backups and
-  exports. On the full remote, a tap switches the Mac too (the phone may show the song as cued for a moment).
-  *(Not yet tried on a real Mac.)*
+- **Settings › Perform layout › Perform › Tapping a song**: **Cue it (press GO to play)** or **Play it at once**. **Play
+  it at once** works as 1.x did: a tap switches to that song straight away, and a tap on the song that is playing does
+  nothing. If the song isn't loaded yet, the old one keeps playing until it is; pressing Go or Next meanwhile still
+  plays the song you tapped, not the one after it. Taps still switch under Perform lock. Cue it stays the default, and
+  the choice goes with your library into backups and exports. On the full remote, a tap switches the Mac too (the phone
+  may show the song as cued for a moment). *(Not yet tried on a real Mac.)*
 - **Settings › Keyboards & MIDI › Program buttons: Cue (Go plays it) · Switch now.** If your 1.x library already had
   Program Change on, it keeps switching at once, as before. Turning Program Change on in 2.0 starts on Cue. It is a
   separate choice from Tapping a song.
@@ -83,9 +82,8 @@ A scene used to keep the faders, the ON switches, the drone level and the mod wh
   not the scene's: a scene on Synth plays it.
 
 The drone plays in the key the song is played in, so Easy Transpose or a new song key moves every scene's drone with
-it. **New layout:** the **Save snapshot** dialog can also give a scene a key of its own, counted from the song's key
-(so it still moves with Easy Transpose), and a name ("Hall", "Chorus") of up to 40 characters. Today's screens still
-call them Scene 1, 2 and 3.
+it. The **Save snapshot** dialog can also give a scene a key of its own, counted from the song's key (so it still
+moves with Easy Transpose), and a name ("Hall", "Chorus") of up to 40 characters.
 
 A scene change still glides over half a second and never restarts a note: Space and Echo glide, and a drone key change
 crossfades as it always has. A scene saved by 1.x keeps meaning what it did: what it didn't save stays as the song
@@ -96,7 +94,7 @@ levels edits the song"). **Perform lock** leaves saving and updating scenes work
 ### MIDI Learn on any setting
 
 In **Edit**, right-click (or Ctrl-click, or long-press) any slider, fader or level chip and choose **Learn MIDI knob**,
-then move a knob. **Forget** takes it off again. **Settings › Keyboards & MIDI › MIDI Learn** lists these mappings
+then move a knob. **Forget** takes it off again. **Settings › MIDI Learn** lists these mappings
 under the fixed ones (Next Song, Panic, …), each with Learn and Remove.
 
 - A mapping belongs to a place, not to one song: "sound 2's Space" moves sound 2's Space in whichever song is
@@ -105,10 +103,10 @@ under the fixed ones (Next Song, Panic, …), each with Learn and Remove.
 - A knob move is an edit, like a slider drag: the song shows its changed dot and **Revert** undoes it.
 - Knobs use pickup: they do nothing until they pass the value on screen, so the sound never jumps.
 - Under **Perform lock** you can't learn, but learned knobs keep working.
-- **New layout:** **Settings › MIDI Learn › Learn on Perform** (or a right-click on a Perform control) shows what can be
-  learned on the stage: move a knob, then tap the control, or the other way round.
-- On the iPad, Safari has no right-click or long-press menu, so today's Edit has no way in there yet. Use the new
-  layout's **Learn on Perform**.
+- **Settings › MIDI Learn › Learn on Perform** (or a right-click on a Perform control) shows what can be learned on
+  the stage: move a knob, then tap the control, or the other way round.
+- On the iPad, Safari has no right-click or long-press menu, so Edit's sliders have no way in there yet. Use **Learn
+  on Perform**.
 
 ### Chord charts
 
@@ -123,9 +121,9 @@ you set, and the text size goes up and down.
   **Redo** and **Restore this version**. Nothing is lost by an Undo: a save after it is added as a new version, and a
   restore can be undone too. A song keeps its last 20 chart versions. Perform's **Revert** never touches the chart.
   History travels in backups and library exports, not in single-song exports.
-- **Settings › Look › Perform view › Chord charts** turns the Chart button off on this computer (in the new layout:
-  **Settings › Perform layout**).
-- **New layout:** the chart is a tab in the right sidebar, or fills the stage with small faders for each sound
+- **Settings › Perform layout › Perform › Chord charts** turns the Chart tab and Edit's Chart button off on this
+  computer.
+- The chart is a tab in the right sidebar, or fills the stage with small faders for each sound
   (**⇥ Sidebar** / **⤢ Stage**, remembered on this device). Text size goes in steps from 50 % to 200 %: tap the
   percentage or ⌘0 for 100 %, **Fit** picks the biggest size whose longest line fits, and pinch or ⌘+ / ⌘− work
   too. Edit has a Chart button as well, and the chart editor has **History…**.
@@ -135,10 +133,9 @@ you set, and the text size goes up and down.
 
 Each sound can now be played from a keyboard of its own: a piano on your weighted keyboard, a pad on a small one.
 
-- **Settings › Keyboards & MIDI › All inputs**, then in **Edit**, a sound's **Range** (new layout) or **Where it
-  plays** (today's Edit) › **Played from**: pick the **Keyboard** (by name) and, if you like, a MIDI **Channel**.
-  A sound left on **Any keyboard** plays from all of them. Songs remember the choice; a song with everything on Any
-  plays exactly as before.
+- **Settings › Keyboards & MIDI › All inputs**, then in **Edit**, a sound's **Range › Played from**: pick the
+  **Keyboard** (by name) and, if you like, a MIDI **Channel**. A sound left on **Any keyboard** plays from all of
+  them. Songs remember the choice; a song with everything on Any plays exactly as before.
 - **The sustain pedal.** With one pedal, it holds every note, whichever keyboard played it. With a pedal on each
   keyboard, each pedal holds its own keyboard's notes. Worship Rig tells them apart by itself: a keyboard counts as
   having a pedal once it has sent a pedal message since the app started, and is remembered by name until you quit.
@@ -205,13 +202,13 @@ playing exactly as before until you change it.
 Song files you put in a pack folder in **My Samples** (`<pack>/songs/*.json`) come into your library by themselves,
 once each, at the end of the library. A newer version of a pack song replaces your copy only if you haven't changed
 it, and a pack song you delete stays deleted. A pack marked as a bank (`pack.json`: `"mode": "bank"`) isn't added by
-itself: pick songs from **Settings › Sounds & Samples › My Samples › Song bank** and press **Add to library**. The
-folder layout is in [docs/patch-packs.md](patch-packs.md). Pack songs are your own files: nothing is uploaded or shared.
+itself: pick songs from the **Song bank** and press **Add to library**. The folder layout is in
+[docs/patch-packs.md](patch-packs.md). Pack songs are your own files: nothing is uploaded or shared.
 
-**New layout:** the Song bank opens over the stage (from **Setlist › + Add song › From the Song bank**, or from
-Settings) with search and Key, Tempo (under 80, 80–114, 115 and up), Feel and Pack filters. **Try it** plays a bank
-song in place of the current one without saving anything; the banner then offers **Keep it**, **Add to setlist** or
-**Back** (the song you had, exactly as it was).
+The Song bank opens over the stage (from **Setlist › + Add song › From the Song bank**, or from **Settings › Sounds &
+Samples › Open Song bank…**) with search and Key, Tempo (under 80, 80–114, 115 and up), Feel and Pack filters. **Try
+it** plays a bank song in place of the current one without saving anything; the banner then offers **Keep it**, **Add to
+setlist** or **Back** (the song you had, exactly as it was).
 
 Patch packs and the Song bank work in the Mac and iPad app too: on the Mac the packs go in
 `~/Music/Worship Rig/Samples`, on the iPad in **Files › On My iPad › Worship Rig › Samples**. A pack song that uses
@@ -230,13 +227,12 @@ restart. **Open folder** shows the folder in Finder (on the iPad, in Files), and
 first time. The sample files never leave your computer and are never copied into the app. *(Not yet tried with
 real packs on a Mac / iPad.)*
 
-**Big libraries and favorite sounds.** The instrument picker (today's Edit menu and the new layout's **Change
-instrument**) stays quick with a thousand sounds or more. A long list shows 100 at a time (**Show 100 more**). The
-search box finds a sound by its name, library, category or tag. With more than 60 instruments, the last ones you
-picked come first under **Recent**. Click the **☆** next to any sound, built-in or yours, to star it: starred sounds
-come first in their group, and a **Favorites** group sits at the top. Favorites belong to your library, so they go
-into backups and exports. The full remote shows them but can't change them. *(Favorites not yet tried on a real
-Mac.)*
+**Big libraries and favorite sounds.** The instrument picker (Edit's **Change instrument**) stays quick with a thousand
+sounds or more. A long list shows 100 at a time (**Show 100 more**). The search box finds a sound by its name, library,
+category or tag. With more than 60 instruments, the last ones you picked come first under **Recent**. Click the **☆**
+next to any sound, built-in or yours, to star it: starred sounds come first in their group, and a **Favorites** group
+sits at the top. Favorites belong to your library, so they go into backups and exports. The full remote shows them but
+can't change them. *(Favorites not yet tried on a real Mac.)*
 
 **Deleting sounds (Mac app).** **Settings › Sounds & Samples › My Samples › Delete sounds…** lists the sounds you
 added (never the built-in ones), with a search box. Tick the ones to go and press **Delete…**. The next step names
@@ -267,7 +263,7 @@ drive is unplugged, Rig says so and plays the synth drone until you plug it back
 
 ### A pad instrument as the drone (Mac and iPad app)
 
-**New layout:** the drone can now hold a pad sound from your instruments instead of the synth drone. In **Edit ›
+The drone can now hold a pad sound from your instruments instead of the synth drone. In **Edit ›
 Drone › My Pads**, set **This song plays** to **Pad instrument**. A chooser opens with pad sounds only: the built-in
 pads (Warm Pad, Glass Pad, Strings, Supersaw Pad, Juno Pad, Shimmer Pad) and My Samples sounds filed or named as
 pads (a sound with "pad" in neither its name nor its category isn't offered). Pick one and press **Use**: the drone
@@ -281,14 +277,13 @@ glides from the synth to the pad. **Change pad…** picks another, and **Synth**
   off while a pad plays.
 - Low-resource mode never freezes a pad drone.
 - If the pad can't be played (its My Samples folder is gone, say), a message says so and the synth drone plays.
-- Today's Edit can't choose a pad yet: its Drone panel names the pad a song uses and has **Use the synth drone**.
-  The Chrome version plays the synth drone instead, and the new layout's Edit says so.
+- The Chrome version plays the synth drone instead, and Edit says so.
 
 *(Not yet tried on a real Mac / iPad: checked in test renders only.)*
 
 ### The pad drone's Speed (Mac and iPad app)
 
-**New layout:** a pad instrument playing as the drone has a **Speed**. In **Edit › Drone › My Pads**, under the
+A pad instrument playing as the drone has a **Speed**. In **Edit › Drone › My Pads**, under the
 pad's name, a slider from **0.5×** to **2×** plays the pad's own movement (its swell, pulse or shimmer) slower or
 faster while its pitch stays the same. **1×**, in the middle, plays it as recorded; the **1×** button or a
 double-click puts it back there.
@@ -298,8 +293,7 @@ double-click puts it back there.
   sound) ignore it, and the row shows while a pad instrument is the drone's sound.
 - At 2× a pad whose notes are short gets shorter loops, which repeat more often. If a pad's notes are too short to
   loop at the speed you chose, the synth drone plays instead, and a slower speed brings the pad back.
-- Today's Edit can't change it: its Drone panel shows it as a line, for example "Pad speed: 1.5× (set in the new
-  Edit).". The Chrome version plays the synth drone and ignores the speed.
+- The Chrome version plays the synth drone and ignores the speed.
 
 *(Not yet tried on a real Mac / iPad, and not yet listened to: checked in test renders only.)*
 
@@ -347,17 +341,16 @@ you allow it at the Mac by picking the number the phone shows.
 
 *(Not yet tried with real phones; the full remote is a beta.)*
 
-### The new layout (preview)
+### The new layout
 
-**Settings › Look › Perform view › Try the new layout (preview)** switches to the redesigned screens, and switching it
-off brings today's screens back at once. Until Ryan has gone through it on his Mac, today's screens are the default
-and everything in this section is a preview.
+2.0 has a redesigned layout, and it is the only one: on the Mac, the iPad and Chrome. There is no switch back to the
+old screens.
 
 - **Perform:** the instrument strips fill the stage, each with its ON tile, fader and meter, Space / Echo / Octave /
   Sustain, **Change** and a **⋯** menu (Earlier, Later, Duplicate, Open in Edit, Remove). Drag a strip by its **⠿**
   grip to reorder; a duplicate goes next to the original. More than five scroll sideways, with a row of name pills
   to jump. Colours go by position, never by kind of sound, and the new layout never says Keys, Pad, Extra or Bass.
-- **Left:** a **Quick** button (today's Quick sheet) above the wheel column (wheel, what it drives, Swell, pedal).
+- **Left:** a **Quick** button (the Quick sheet) above the wheel column (wheel, what it drives, Swell, pedal).
 - **Right sidebar:** one module at a time as tabs: Drone, Setlist, Notes, Click and Chart. Drag its edge to resize
   it, fold it to an icon rail, and choose and order the modules with **⋯**. The sidebar header shows "Loading…" or
   "Preparing n of m" while songs load.
@@ -375,8 +368,7 @@ and everything in this section is a preview.
   hear the old one until it is ready. Notes you hold or pedal ring on with the old sound. **Use** keeps the new sound
   (with the usual Undo). **Cancel**, **Esc** (a second one if the search box has text) or a click outside the
   chooser brings the old sound back exactly, with its own settings, and nothing in the song changes. On the full
-  remote the chooser still only selects until Use. (Today's Edit menu already switches the sound as soon as you pick
-  a row, with Undo.) *(Not yet tried on a real Mac.)*
+  remote the chooser still only selects until Use. *(Not yet tried on a real Mac.)*
 - **Settings:** each category shows its current state, a search box finds any setting, and there are **MIDI Learn**
   and **Perform layout** categories and theme previews.
 - **Arrange** (from the snapshots row) moves strips and sidebar modules.
@@ -391,7 +383,7 @@ and everything in this section is a preview.
 **Settings › Look › Appearance › Colour-blind colours: Off · Red–green · Blue–yellow** recolours the instrument
 colours (strips, ON tiles, range bars, Edit tabs) in every theme with colours chosen to stay apart for that kind of
 colour blindness, and puts each instrument's number on its range bar and tab, so colour is never the only way to tell
-two apart. It is set per computer and works on today's screens and the new layout. Off is exactly the old colours.
+two apart. It is set per computer. Off is exactly the old colours.
 *(Checked with a colour-blindness simulation, not yet by colour-blind players.)*
 
 ### PANIC, Esc and Lock
@@ -585,7 +577,7 @@ Required Notice: Copyright Ryan Ye (https://github.com/ryanmye)
   there is no GarageBand importer there (convert on the Mac, then copy the packs over).
 - If the newest 1.x backup is damaged, the first-launch import stops safely but doesn't try the next older one. Use
   File › Import Library Backup… and pick an older `rig-….json`.
-- **New layout:** in Change instrument, a My Samples sound whose files are missing still says **playing now** in the
+- In Change instrument, a My Samples sound whose files are missing still says **playing now** in the
   Mac and iPad app (only the Chrome version says **could not load**). The notes that did load play, and Cancel works.
 
 **Only partly tried on a real Mac, not yet on an iPad.** The engine was measured on Ryan's MacBook Pro (M2 Pro; buffer
@@ -629,8 +621,8 @@ the wording above (`native/docs/RELEASE-CHECKLIST-2.0.md` has the order):
 3. **"latest"**: decided, 2.0.0 is ticked "latest" (Ryan, D57), so every 1.1 install (Intel included) is offered
    2.0 and the site's buttons (`releases/latest/download/…`) serve it. The "Install / update" section and the
    Intel / older macOS → 1.1.2 lines are written for that.
-4. **The new layout**: if MAC_CHECK step 6 makes it the default before the release, the "New layout" marks and the
-   preview section change (the banner says how they read today).
+4. **The new layout**: answered by D64 (Ryan, 2026-12-06): the new layout is the only layout, so MAC_CHECK step 6
+   needs no switch. Lane V6DOCS took out the "New layout" marks and rewrote the preview section.
 5. **Sizes**: the release run's summary gives the dmg / zip / installed sizes (the first dry run, 030562e: app 89 MB,
    zip 77.2 MB, dmg 86.1 MB).
 6. **Full remote "beta"**: it stays labelled beta in the app (`Full remote (beta)`); keep the word here until that

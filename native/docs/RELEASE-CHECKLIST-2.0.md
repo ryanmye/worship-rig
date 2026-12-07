@@ -21,6 +21,7 @@ the GitHub release.
      would go back to 1.x. Untick "Set as the latest release" in the web form, or afterwards mark the 2.x release
      latest again (`gh release edit v2.0.x --latest`). Not automated (D57 R4: as is).
 2. **The new layout as default, or not yet** (MAC_CHECK step 6). Default: not yet (it stays a preview in 2.0).
+   **Superseded by D64** (Ryan, 2026-12-06): the new layout is the only layout from 2.0, with no Settings switch.
 3. **The licence calls** (D57): `js_tanh.cpp` stays under the Sun (fdlibm) notice only (R1); `NOTICE.webaudio`
    credits only files whose code was copied or ported line for line (R2, done by relprep-skeptic); the two-file
    version bump stays (R3).

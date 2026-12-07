@@ -12,7 +12,7 @@ New in 2.0 ([release notes](docs/release-notes-2.0.md)): a new Mac app with its 
 up to [16 sounds per song](#songs-and-setlists); song changes that you [cue, then Go](#songs-and-setlists);
 [scenes](#scenes-verse-chorus-bridge) that also bring their own Space, Echo and drone;
 [MIDI Learn on any setting](#midi-learn-map-a-footswitch-to-next-song); [chord charts](#chord-charts);
-[colour-blind colours](#settings); and a redesigned layout you can [try as a preview](#the-new-layout-preview).
+[colour-blind colours](#settings); and a [redesigned layout](#the-new-layout).
 New in 1.1: a [click with a count-in](#click-and-count-in), [scenes](#scenes-verse-chorus-bridge), a
 [touch that fits your keyboard](#your-keyboards-touch), and, in the 1.x Mac app, global shortcuts, an update check and
 a GarageBand importer.
@@ -103,7 +103,7 @@ while you play; closing it stops Worship Rig), and Chrome opens Worship Rig in i
 - Chrome asks whether Worship Rig may use your **MIDI devices**. Click **Allow**.
 - Chrome needs one click on the page before it will make sound ("Click to start audio"). The Mac app doesn't.
 - Songs you make in Chrome and songs you make in the Mac app are stored **separately**. To move them across,
-  use **Export** in one and **Import** in the other (Edit → Songs).
+  use **Export library** in one and **Import…** in the other (**Settings › Library & Backup**).
 - **Only one Worship Rig window plays.** If you double-click the launcher again while Worship Rig is already open,
   no second window opens (the Terminal says so; switch to the one you have). If a second window does get opened
   (for example by typing the address into another tab), it shows *"Another Worship Rig window is open — this one is
@@ -135,8 +135,8 @@ Every keyboard feels different: on one, soft playing comes out too loud; on anot
   **Forget** clears what was saved for it.
 - Each keyboard's touch is saved on this Mac under the keyboard's name. It isn't included when you export your
   library, and an import doesn't replace it.
-- Sounds set to **Normal** response follow the keyboard's own touch. To give one sound its own curve, use **Own** in
-  Edit's Response setting.
+- Sounds set to **Normal** touch follow the keyboard's own touch. To give one sound its own curve, use **Own** in
+  Edit's **Touch** setting.
 
 No keyboard handy? Your computer keyboard plays notes too: **A W S E D F T G Y H U J K O L P ;** play C4 up to E5,
 **Z / X** shift the octave down or up, and **Space** is the sustain pedal.
@@ -151,8 +151,8 @@ when you press down, your pedal is "the other polarity" (common with cheap squar
 
 A **Song** is a complete sound. It sets which instruments are playing, how loud each one is, the effects, which
 key you play in and which key the band hears, the drone, and what the wheels do. A song has 1 to 16 **sounds**
-(slots): **Edit › Slots** adds or removes one, and Perform scrolls sideways when they don't all fit. A new song starts
-with four, which today's screens call:
+(slots): **+ Add instrument** on Perform adds one, a strip's **⋯ › Remove** takes it away, and Perform scrolls
+sideways when they don't all fit. A new song starts with four, which 1.x named by role:
 
 | Slot | Colour | Usually |
 |---|---|---|
@@ -161,8 +161,8 @@ with four, which today's screens call:
 | Extra | blue | bells, strings, a second texture |
 | Bass | purple | left-hand bass (low notes only) |
 
-The [new layout](#the-new-layout-preview) drops these role names: every sound is an instrument like the others, named
-by what it plays, and coloured by its position.
+The [new layout](#the-new-layout) drops these role names: every sound is an instrument like the others, named by
+what it plays, and coloured by its position.
 
 A **Setlist** is the order of songs for a service. Step through it with the **◀ ▶** buttons, the **← →** arrow keys,
 **⌘← / ⌘→**, or a footswitch (see MIDI Learn). When you switch songs, notes you're already holding (or holding with
@@ -196,10 +196,11 @@ Your own songs and setlists aren't touched.
 Tap **Click**, next to the tempo on the Perform screen, to start a click at the song's tempo. Tap it again to stop.
 The button is hidden for a song with no tempo, and Worship Rig always starts with the click off.
 
-- **Edit → Song → Click** sets the song's **Time** (4/4, 3/4, 2/4, 5/4, 6/8 or 12/8), saved with the song. In 6/8
-  and 12/8 the tempo counts the dotted quarter, the beat you'd tap.
-- The same place has the **Count-in** (Off, 1 bar or 2 bars), what happens **After the count-in** (**Keep clicking**
-  or **Go quiet**) and the click's level. These apply to every song.
+- The **Time** box in Edit's song header sets the song's time signature (4/4, 3/4, 2/4, 5/4, 6/8 or 12/8), saved
+  with the song. In 6/8 and 12/8 the tempo counts the dotted quarter, the beat you'd tap.
+- **Edit › Song** (also the sidebar's Click › **Count-in & level…**) has the **Count-in** (Off, 1 bar or 2 bars),
+  what happens **After the count-in** (**Keep clicking** or **Go quiet**) and the click's level. These apply to every
+  song.
 - The click never holds up a song change. Press Next whenever you like, then tap Click when the leader is ready.
   If the click is running when you change songs, it picks up the new song's tempo within a beat, as a new bar.
 - **In-ears only:** with an audio interface that has 4 outputs, **Settings → Audio → Click output → Outputs 3–4**
@@ -213,14 +214,15 @@ The button is hidden for a song with no tempo, and Worship Rig always starts wit
 A song can keep up to three **scenes**: saved sets of levels that you step through while you play. A scene holds the
 faders, the ON switches, the drone level and the mod wheel, and in 2.0 also each sound's Space and Echo amounts, the
 song's Space room and Echo choice, and whether the drone is on and its sound. It doesn't change the instruments or the
-key: a scene's drone plays in the key the song is played in. (The new layout calls scenes *snapshots*, lets you name
-them, and can give one a drone key of its own, counted from the song's key.)
+key: a scene's drone plays in the key the song is played in. (Perform calls scenes *snapshots*, lets you name them,
+and can give one a drone key of its own, counted from the song's key.)
 
 1. Set the levels the way you want them for the verse.
-2. Open **Quick** (top bar) → **This song** and tap **Save as scene** 1, or use **Edit → Song → Scenes**.
+2. Tap **+ Save** in the snapshots row under the song bar, or open **Quick** → **This song** and tap **Save as
+   scene** 1.
 3. Do the same for the chorus (scene 2) and the bridge (scene 3).
 
-Perform then shows **SCENE 1 2 3** in the song row. Tap a number to play that scene, and tap the lit number to go
+Perform then shows the scenes by name in the snapshots row. Tap one to play that scene, and tap **Own levels** to go
 back to the song's own levels. A change glides over half a second, and the notes you're holding keep sounding. To
 use a footswitch, learn **Next scene** in MIDI Learn (below). One switch cycles through all the scenes. Every song
 starts on its own levels, and a song with no scenes looks exactly as before.
@@ -301,10 +303,11 @@ message says to restart, quit and reopen Worship Rig.
 
 A pack folder in My Samples can also hold whole songs, as song export files in `<pack>/songs/*.json`. They come into
 your library by themselves, once each, at the end of the library. A newer version replaces a pack song only if you
-haven't changed it, and a pack song you delete stays deleted. A pack whose `pack.json` says `"mode": "bank"` is a
-**Song bank** instead: browse it in **Settings › Sounds & Samples › My Samples › Song bank** and press **Add to
-library** for the songs you want. The folder layout is in [docs/patch-packs.md](docs/patch-packs.md). Pack songs are
-your own files, like My Samples: Worship Rig never uploads or shares them.
+haven't changed it, and a pack song you delete stays deleted. A pack whose `pack.json` says `"mode": "bank"` is a **Song
+bank** instead: open it from **Setlist › + Add song › From the Song bank**, or **Settings › Sounds & Samples › Open Song
+bank…**, and press **Add to library** for the songs you want. The folder layout is in
+[docs/patch-packs.md](docs/patch-packs.md). Pack songs are your own files, like My Samples: Worship Rig never uploads or
+shares them.
 
 ## Easy Transpose
 
@@ -314,12 +317,12 @@ You play G shapes and everyone hears B. The **− / +** buttons on the Perform s
 
 ## Chord charts
 
-Perform has a **Chart** button. Paste a chart, or import a ChordPro file (`.cho`, `.chordpro`, `.pro`) or plain chords
-over lyrics (`.txt`), and the chords follow Easy Transpose and the song's key. A chart written in the relative minor
-lines up too (an Em chart on a song in G). The chart scrolls by itself at the speed you set, and **A− / A+** change the
-text size. A song's chart travels with it in exports and backups. **Settings › Look › Perform view › Chord charts**
-turns the button off on this computer. In the [new layout](#the-new-layout-preview) the chart is a sidebar tab or fills
-the stage (with small faders for each sound), and its text size goes in percent steps.
+Perform's sidebar has a **Chart** tab. Paste a chart, or import a ChordPro file (`.cho`, `.chordpro`, `.pro`) or plain
+chords over lyrics (`.txt`), and the chords follow Easy Transpose and the song's key. A chart written in the relative
+minor lines up too (an Em chart on a song in G). The chart scrolls by itself at the speed you set. It is a sidebar tab
+or fills the stage (with small faders for each sound), and its text size goes in percent steps. A song's chart travels
+with it in exports and backups. **Settings › Perform layout › Perform › Chord charts** turns the Chart tab and Edit's
+Chart button off on this computer.
 
 ## Wheels and Swell
 
@@ -380,12 +383,12 @@ the reverb level and the master volume. Learned faders use "pickup": a hardware 
 past the value on screen, so the sound never jumps.
 
 **Any setting (2.0).** In Edit, right-click (Ctrl-click, or long-press) any slider, fader or level chip and choose
-**Learn MIDI knob**, then move the knob; **Forget** removes it. Settings › Keyboards & MIDI › MIDI Learn lists these
+**Learn MIDI knob**, then move the knob; **Forget** removes it. Settings › MIDI Learn lists these
 under the fixed rows.
 A mapping belongs to a place ("sound 2's Space"), so it moves that place in whichever song is playing. One knob can
 drive several faders. A knob move is an edit like a slider drag: the song shows its changed dot and Revert undoes it.
 You can't learn under Perform lock, but learned knobs keep working there. On the iPad, Safari has no right-click
-menu: use the new layout's **Settings › MIDI Learn › Learn on Perform**.
+menu: use **Settings › MIDI Learn › Learn on Perform**.
 
 ## Other handy controls
 
@@ -422,15 +425,14 @@ menu: use the new layout's **Settings › MIDI Learn › Learn on Perform**.
   limit** (Auto / 128 / 256 / 512 / Off) and **Freeze drone to save CPU**.
 - **Look › Appearance › Colour-blind colours** (Off / Red–green / Blue–yellow): instrument colours that stay apart
   for that kind of colour blindness, plus each instrument's number on its range bar and tab. Per computer.
-- **Look › Perform view › Chord charts** turns the Chart button off on this computer; **Try the new layout
-  (preview)** switches to the redesigned screens.
+- **Perform layout › Perform › Chord charts** turns the Chart tab and Edit's Chart button off on this computer.
 - **Keyboards & MIDI › Program buttons**: *Cue (Go plays it)* or *Switch now*. A 1.x library that had Program Change
   on keeps *Switch now*.
 
-## The new layout (preview)
+## The new layout
 
-**Settings › Look › Perform view › Try the new layout (preview)** switches to the redesigned screens; turning it off
-brings today's screens back at once. They are a preview until Ryan's own review on his Mac makes them the default.
+2.0 has a redesigned layout, and it is the only one: on the Mac, the iPad and Chrome. There is no switch back to the
+old screens.
 
 - **Perform:** the instrument strips fill the stage (ON tile, fader and meter, Space / Echo / Octave / Sustain,
   Change and a ⋯ menu). Drag a strip by its ⠿ grip to reorder it. More than five scroll sideways, with name pills to
@@ -593,9 +595,9 @@ For the 2.0 app, the hands-on list is in [native/docs/MAC_CHECK.md](native/docs/
 7. Unplug the keyboard while holding a chord: nothing gets stuck. Plug it back in: it plays again.
 8. Change the output device in Settings (e.g. to headphones/interface): the sound moves there.
 9. Close the lid or let the Mac sleep, wake it: sound comes back (press Restart audio if it says Audio stopped).
-10. Set a 1-bar count-in on a song (Edit → Song → Click), tap Click: four count-in clicks, then the click. Hold a
+10. Set a 1-bar count-in on a song (Edit › Song), tap Click: four count-in clicks, then the click. Hold a
     chord and press Next Song: the chord keeps ringing and the click carries on at the new tempo. Panic stops it.
-11. Save two scenes in Quick → This song and step through them with the SCENE numbers: the levels glide and a held
+11. Save two scenes in Quick → This song and step through them in the snapshots row: the levels glide and a held
     chord keeps sounding.
 
 ## Licenses

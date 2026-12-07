@@ -1159,3 +1159,16 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - Process: midway review, separate skeptic review, the full core gates (fixtures `cmp`-identical; ctest with Apple
   clang, llvm@20 `-Werror` and ASan+UBSan), a new MAC_CHECK item and CONTRACT_CHANGES. Lane doc:
   native/docs/lanes/DRONESPEED-LANE.md.
+
+## D64: The new layout (v6) is the only layout from 2.0 (issue #1 comment 7464115306; Ryan, 2026-12-06)
+- Ryan: "only using new ui going forward". The MacBook relayed it (7464102723), and the Mac mini posted it as the
+  DECISION (7464115306).
+- **2.0 (lane V6ONLY, ab1789ee):** v6 is the layout on the Mac, the iPad and Chrome.
+  - The Settings switch "Try the new layout (preview)" is gone.
+  - A saved classic choice (`settings.uiV6`) is ignored but kept in the store, so nothing is lost.
+  - `?ui6=0` is a test-only URL override. It is never stored, and the classic suites use it
+    (`test/classic-ui.mjs`).
+- **2.0.x, only once Ryan says go:** remove the classic screens' code, with its own skeptic review. See BACKLOG
+  "2.0.x: D64: remove the classic screens".
+- This supersedes item 2 of `native/docs/RELEASE-CHECKLIST-2.0.md` ("Default: not yet") and MAC_CHECK step 6.
+  Details: CONTRACT_CHANGES "## V6ONLY (D64)".
