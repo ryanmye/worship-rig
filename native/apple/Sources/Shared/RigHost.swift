@@ -201,9 +201,10 @@ final class RigHost: NSObject, ObservableObject {
         }
         // lane PL8: WebKit's visibility-based process suppression off for the main page while the remote is on or a
         // plugin runs (RigPower `page`; PL8-LANE.md "Host fix design")
-        // (skeptic S9: the preferences object the web view was made with, not `webView.configuration`, a new copy of
-        // the configuration on each read whose preferences only happen to be the same object [as measured: the fix
-        // worked through it]; S8: logged at launch and on every edge, so any log shows whether the switch was there)
+        // (skeptic S9: on `conf.preferences`, the object the web view was made with. WebKit copies the configuration
+        // shallowly, so `webView.configuration.preferences`, the way before S9, reaches the same object: the
+        // self-test's readback through it shows the switch. A clearer reference, not a different object [PL8B,
+        // skeptic R2-5]. S8: logged at launch and on every edge, so any log shows whether the switch was there)
         let prefs = conf.preferences
         var edges = 0
         RigPower.shared.onPageAwake = { on in

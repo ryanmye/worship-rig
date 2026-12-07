@@ -14,13 +14,22 @@ func testPluginPageHold() {
     }
     let live = { (s: RigPluginRunState) in RigPluginPageHold.live(s) }
 
-    // a crash-restart storm: running → restarting → starting → running, many times: one take, no release
+    // a crash-restart storm, as RigPluginRunner.failed does it: running → restarting, then (the backoff over, in one
+    // main-queue turn) restarting → stopped → starting, then running; many times. PL8B (skeptic R2-4): the real
+    // transient includes `.stopped`, which schedules a release that `.starting` cancels in the same turn, so the
+    // steps are one take then scheduleRelease / cancelRelease pairs, and never a release. A cancelled release's work
+    // item that fires anyway (fired() after the pair) does nothing either.
     var h = RigPluginPageHold()
     var steps: [S] = []
     for _ in 0..<50 {
-        for s: RigPluginRunState in [.starting, .running, .restarting] { steps += h.changed(anyLive: live(s)) }
+        for s: RigPluginRunState in [.starting, .running, .restarting, .stopped, .starting] {
+            steps += h.changed(anyLive: live(s))
+        }
+        steps += h.fired(anyLive: true)
     }
-    expect(steps == [.take], "page-hold: a restart storm gave \(steps), not one take")
+    let pairs = Array(repeating: [S.scheduleRelease, .cancelRelease], count: 50).flatMap { $0 }
+    expect(steps == [.take] + pairs, "page-hold: a restart storm gave \(steps), not one take and 50 cancelled releases")
+    expect(!steps.contains(.release), "page-hold: the storm released the hold")
     expect(h.holds && !h.releasePending, "page-hold: held through the storm")
 
     // the last runner stops: one release, only after the delay
