@@ -447,9 +447,6 @@ async function lampsWhole(b, label) {
 const IPADS = [[820, 1180], [834, 1194], [1024, 1366], [744, 1133], [1032, 1376], [810, 1080], [768, 1024]]
   .map(([width, height]) => ({ width, height }));
 const turned = (vp) => ({ width: vp.height, height: vp.width });
-/** Settings › About's privacy link (84 × 15 on a touch screen): the IPADFIX lane gives it its 44 px, not this
- *  one. */
-const SWEEP_EXEMPT = `${EXEMPT}, [data-testid="about-privacy"]`;
 /**
  * In-page (PORTRAIT): Perform's shape. Boxes rounded to px; `cut`: what in the sidebar's body runs past its sides
  * (its overflow-x is hidden: cut, never scrolled to); `values`: a slider's value text wider than its box;
@@ -834,7 +831,7 @@ try {
         await rotate(page, v);
         const tag = `${v.width}×${v.height}`;
         const portrait = v.height > v.width;
-        await checkLayout(page, `perform ${tag}`, { exempt: SWEEP_EXEMPT });
+        await checkLayout(page, `perform ${tag}`, { exempt: EXEMPT });
         const m = await ev(performShape);
         const top = Math.max(m.area.b, m.left.b);
         if (portrait) {
@@ -886,7 +883,7 @@ try {
             await page.waitForTimeout(200);
             f = await fit(page);
             if (f.track < 96) bad.push(`${tag} ${mode}: track ${f.track}`);
-            await checkLayout(page, `${mode} ${tag}`, { exempt: SWEEP_EXEMPT });
+            await checkLayout(page, `${mode} ${tag}`, { exempt: EXEMPT });
             if (mode === 'arrange') await shot(page, `portrait-arrange-${v.width}x${v.height}.png`);
             await ev((m) => window.__rig.views.v6[m].exit(), mode);
             await until((m) => !window.__rig.views.v6[m].active, mode);
@@ -905,7 +902,7 @@ try {
           const tag = `${v.width}×${v.height} + Start here`;
           const f = await fit(page);
           if (f.track < 96) bad.push(`${tag}: track ${f.track}`);
-          await checkLayout(page, tag, { exempt: SWEEP_EXEMPT });
+          await checkLayout(page, tag, { exempt: EXEMPT });
           if (v.height < 1170) await shot(page, `portrait-start-${v.width}x${v.height}.png`);
         }
       }
@@ -928,7 +925,7 @@ try {
           for (const mod of ['setlist', 'notes', 'metronome', 'drone']) {
             await ev((id) => window.__rig.views.v6.sidebar.open(id), mod);
             await page.waitForTimeout(120);
-            await checkLayout(page, `side-${mod} ${tag}`, { exempt: SWEEP_EXEMPT });
+            await checkLayout(page, `side-${mod} ${tag}`, { exempt: EXEMPT });
             const m = await ev(performShape);
             if (m.cut.length) bad.push(`${tag} ${mod}: cut at the band's sides: ${m.cut.slice(0, 6).join(', ')}`);
             if (m.tabsOut.length) bad.push(`${tag} ${mod}: sidebar tabs out of the band: ${m.tabsOut.join(', ')}`);
@@ -971,23 +968,23 @@ try {
           await page.click(tid('v6-quick'));
           await until(() => window.__rig.views.v6.quickOpen);
           await page.waitForTimeout(250);
-          await checkLayout(page, `quick ${tag}`, { exempt: SWEEP_EXEMPT });
+          await checkLayout(page, `quick ${tag}`, { exempt: EXEMPT });
           await page.keyboard.press('Escape');
           await until(() => !window.__rig.views.v6.quickOpen);
           await page.click(tid('v6-songmenu-btn'));
           await until(() => !!document.querySelector('[data-testid="v6-songmenu"]'));
-          await checkLayout(page, `song menu ${tag}`, { exempt: SWEEP_EXEMPT });
+          await checkLayout(page, `song menu ${tag}`, { exempt: EXEMPT });
           await page.keyboard.press('Escape');
           await until(() => !document.querySelector('[data-testid="v6-songmenu"]'));
           await page.click(tid('v6-snap-save'));
           await until(() => !!document.querySelector('.v6-snapdlg, [data-testid="v6-savesnap"]'));
-          await checkLayout(page, `save snapshot ${tag}`, { exempt: SWEEP_EXEMPT });
+          await checkLayout(page, `save snapshot ${tag}`, { exempt: EXEMPT });
           await page.keyboard.press('Escape');
           await until(() => !document.querySelector('.v6-snapdlg, [data-testid="v6-savesnap"]'));
           await ev(() => window.__rig.ctx.openBank({ mode: 'library' }));
           await until(() => window.__rig.views.v6.bank?.isOpen === true);
           await page.waitForTimeout(150);
-          await checkLayout(page, `bank ${tag}`, { exempt: SWEEP_EXEMPT });
+          await checkLayout(page, `bank ${tag}`, { exempt: EXEMPT });
           await ev(() => window.__rig.views.v6.bank.close());
         }
       }
@@ -1013,7 +1010,7 @@ try {
           for (const b of ['slot-0', 'slot-1', 'slot-2', 'slot-3', 'drone', 'effects', 'master']) {
             await page.click(tid(`v6e-tab-${b}`));
             await page.waitForTimeout(120);
-            await checkLayout(page, `edit-${b} ${tag}`, { exempt: SWEEP_EXEMPT });
+            await checkLayout(page, `edit-${b} ${tag}`, { exempt: EXEMPT });
             const r = await ev(editRig);
             if (portrait && r.scroll > 1) bad.push(`${tag} ${b}: the rig tabs scroll sideways by ${r.scroll} px`);
             for (const t of r.tabs) {
@@ -1028,13 +1025,13 @@ try {
           await page.click(tid('v6e-change'));
           await until(() => !!document.querySelector('[data-testid="v6e-chooser"]'));
           await page.waitForTimeout(150);
-          await checkLayout(page, `edit chooser ${tag}`, { exempt: SWEEP_EXEMPT });
+          await checkLayout(page, `edit chooser ${tag}`, { exempt: EXEMPT });
           await page.click(tid('v6e-ch-cancel'));
           await until(() => !document.querySelector('[data-testid="v6e-chooser"]'));
           if (portrait) { // the songs: the ☰ Songs drawer upright, the library column turned (checked above)
             await page.click('.v6.v6-edit .ev2-song-songsbtn');
             await until(() => !!document.querySelector('.v6.v6-edit.drawer-open'));
-            await checkLayout(page, `edit songs drawer ${tag}`, { exempt: SWEEP_EXEMPT });
+            await checkLayout(page, `edit songs drawer ${tag}`, { exempt: EXEMPT });
             await page.keyboard.press('Escape');
             await until(() => !document.querySelector('.v6.v6-edit.drawer-open'));
           }
@@ -1059,7 +1056,7 @@ try {
         for (const id of cats) {
           await ev((s) => window.__rig.ctx.openSettings({ section: s }), id);
           await page.waitForTimeout(120);
-          await checkLayout(page, `settings-${id} ${tag}`, { exempt: SWEEP_EXEMPT });
+          await checkLayout(page, `settings-${id} ${tag}`, { exempt: EXEMPT });
         }
         await shot(page, `portrait-settings-${v.width}x${v.height}.png`);
       }

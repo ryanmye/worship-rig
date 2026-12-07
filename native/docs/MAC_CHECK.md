@@ -1297,10 +1297,9 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   - Paired phone on the full remote with **Full access**: Edit › an instrument › Change instrument shows the
     Favorites row and the ★ marks, but has no star buttons, so the phone can't change them.
   - Say whether anything didn't stick, sorted oddly, or jumped under the mouse when you starred.
-- [ ] 42. **The iPad upright and turning** (lane PORTRAIT; U9 item 51; CONTRACT_CHANGES "PORTRAIT"; renumber to the
-  next free number at merge if another lane took 42). Needs the iPad install (step 5). About 10 minutes, with the new
-  layout on. If you can, use a 10.2" or 9.7" iPad (or the mini) as well as a big one: their short upright screens are
-  where the faders were squeezed.
+- [ ] 43. **The iPad upright and turning** (lane PORTRAIT; U9 item 51; CONTRACT_CHANGES "PORTRAIT"; 42 is lane
+  PL8's). Needs the iPad install (step 5). About 10 minutes, with the new layout on. If you can, use a 10.2" or
+  9.7" iPad (or the mini) as well as a big one: their short upright screens are where the faders were squeezed.
   - Hold the iPad upright. Perform: the song bar takes two rows and shows the whole song name. The sidebar (Drone,
     Setlist, Notes, Click, Chart) is a band under the instruments, the full width of the screen (on the 10.2", 9.7"
     and mini at most 180 px tall; it scrolls). The keyboard has its own row, with Revert · Fade out · PANIC · Lock
@@ -1335,7 +1334,7 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
 - [ ] Landscape and portrait in the new layout (U9 items 39–40, 35). U9 item 51 is answered: the app turns to
   portrait and stays full screen. Info-iPad allows all four orientations and keeps UIRequiresFullScreen
   (`project.yml`, lane PORTRAIT; item 41's narrow windows are a 2.0.x BACKLOG row). Check rotation on the iPad itself
-  in step 4 item 42.
+  in step 4 item 43.
 - [ ] Settings › About says `(iPad app)`; no Mac category; no Chrome wording (lane N0, as step 4 item 16).
 - [ ] **Screen and background** (lane N5): with the app in front and no touches for longer than Auto-Lock, the screen
   does not dim. A hardware keyboard: hold ⌘ to see the Rig commands; ⌘. / ⌘E / ⌘R act once (the page's own keys). Edit

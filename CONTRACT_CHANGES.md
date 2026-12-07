@@ -16264,7 +16264,7 @@ Files: native/apple/project.yml; app/styles-v6-ipad.css, styles-v6-sidebar.css, 
 styles-v6-bank.css, styles-v6-chart.css, styles-v6-states.css; app/js/views/v6/portrait.js (new), perform.js,
 strips-row.js, chart/chart.js, sidebar/sidebar.js, edit/edit.js, instrument.js, catpanel.js (the portrait query
 only); test/phase2/ui-v6-ipad/run.mjs, test/unit/v6/portrait-mq.test.mjs (new); native/docs/MAC_CHECK.md (step 5,
-step 4 item 42), native/docs/lanes/U9-review-list.md (items 51, 39), docs/release-notes-2.0.md, BACKLOG.md (2.0.x
+step 4 item 43), native/docs/lanes/U9-review-list.md (items 51, 39), docs/release-notes-2.0.md, BACKLOG.md (2.0.x
 narrow windows); native/docs/reviews/portrait-skeptic.md (rounds 1 and 2, verbatim).
 
 U9 item 51, Ryan 2026-12-06: "fix the portrait mode issues. use new ui", and "sidebar would be below or above
@@ -16355,8 +16355,8 @@ layout is left to lane V6ONLY (D64: v6 only); the tests turn v6 on with `?ui6=1`
   and every category. Each screen gets the suite's layout check: no sideways page scroll, nothing off the screen or
   cut, 44 px targets, no top-bar overlap. `layoutReport` now also counts what a box that scrolls only vertically
   (overflow-x hidden) cuts at its sides; before, any scroller was skipped. It also fails a scroller that shows less
-  than one 44 px row of what it holds (skeptic R2-1: the 0 px song list passed). Settings › About's privacy link is
-  exempt in the new sweeps only: lane IPADFIX fixes its target. Round 2 added: the setlist's list ≥ 44 px with Prev,
+  than one 44 px row of what it holds (skeptic R2-1: the 0 px song list passed). The sweeps exempt nothing more:
+  IPADFIX gave the privacy link its 44 px (skeptic R3-1). Round 2 added: the setlist's list ≥ 44 px with Prev,
   Up next and + Add song inside the band, at every size; the Drone's 12 keys in sight upright; the soft edge
   whenever the strips row scrolls; the faders ≥ 96 px with the Start here card up at every size both ways. The
   setlist's rows go ≥ 3 across upright only above 1160 px now (one across beside the buttons in short portrait).
@@ -16366,7 +16366,7 @@ layout is left to lane V6ONLY (D64: v6 only); the tests turn v6 on with `?ui6=1`
   - Reverting each fix alone fails its test: 9 mutations in the first round; in round 1 the 180 px short-portrait
     cap, the Arrange chip grid, the pills rule, the 800 px top bar, the 810 px Arrange rule, dropping `(pointer:
     coarse)` from every copy (the Mac test), one CSS copy drifted and a module's own portrait query (the unit test).
-  - Round 2: on 1518a1d9 the sidebar test fails (744, 768 and 810 upright: list 0 px, Up next and Prev out of the
+  - Round 2: on f67ac76c the sidebar test fails (744, 768 and 810 upright: list 0 px, Up next and Prev out of the
     band) and the faders test fails (the Learn band's 41 px body; soft edge missing at 744 / 768; with Start here
     89.6 and 91.1 px). Mutations, each alone: the setlist row, the 124 px cap (back to 120), the soft edge on the
     last strip only, the card fold upright, the card fold turned, four Drone key columns (each fails its test), and

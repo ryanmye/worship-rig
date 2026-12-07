@@ -136,7 +136,8 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
       grid-template-columns: minmax(150px, .9fr) minmax(294px, 1.2fr) minmax(220px, 1.3fr); }
     .v6.v6-perform .v6-side .v6-d-keys .key-grid { grid-template-columns: repeat(6, minmax(44px, 1fr)); }
     /* skeptic R2-2: the first-run Start here card's three lines (~90 px) took the faders to 90 px at 768 × 1024; it
-       folds to one line (its tips side by side; the line scrolls sideways) */
+       folds to one line (its tips side by side; the line scrolls sideways). Skeptic R3-3: the same rule sits in the
+       touch ≤ 810 px query below on purpose; one merged query would break portrait-mq's one-portrait-query rule */
     .v6.v6-perform > .v6-start .sc-list { flex-direction: row; flex-wrap: nowrap; gap: 22px; overflow: auto hidden;
       white-space: nowrap; scrollbar-width: none; }
     .v6.v6-perform > .v6-start .sc-list > li { flex: none; }
