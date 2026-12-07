@@ -81,6 +81,8 @@ export const LAG_TICK_MS = 100;
 export const LAG_MAX_MS = 50;
 export const LAG_CONTROL_MS = 25;
 export const LAG_FRESH_MS = 250;
+/** Lane PL8, skeptic S2: a probe still out after this is given up (a lost probe must not refuse every act for good). */
+export const LAG_GIVEUP_MS = 4 * LAG_FRESH_MS;
 /**
  * Round 3 S3-3: actions whose work goes on after they return (a song load and switch, an audio restart, a recording):
  * one at a time per device, until its promise settles.
@@ -783,33 +785,55 @@ export function createRemoteHost(o) {
   let lagAt = -Infinity; // when it was read
   let probing = false;
   let probeSent = 0; // PL8 M3: when the probe now out was posted
+  let probeGen = 0; // PL8 S2: a given-up probe's late answer is ignored
+  let probeWarned = false;
   let lastRemoteAt = -Infinity;
   function measure() {
     if (probing || disposed) return;
     probing = true;
     const sent = now();
+    const gen = ++probeGen;
     probeSent = sent;
     probe(() => {
+      if (gen !== probeGen) return; // given up (lost): too late to mean anything
       probing = false;
       lagMs = now() - sent;
       lagAt = now();
     });
   }
+  // PL8 skeptic S2: a probe out past LAG_GIVEUP_MS is given up. It counts as one reading of its age (still fail
+  // closed for the act at hand) and the next message posts a fresh probe, so a lost one can't refuse acts for good.
+  function giveUpLost() {
+    if (!probing || now() - probeSent <= LAG_GIVEUP_MS) return;
+    probing = false;
+    probeGen++;
+    lagMs = now() - probeSent;
+    lagAt = now();
+  }
   function lagTick() {
     lagTimer = null;
     if (disposed) return;
+    giveUpLost();
     measure();
     if (now() - lastRemoteAt > 2000) return; // nothing remote for a while: stop measuring
     lagTimer = timers.setTimeout(lagTick, LAG_TICK_MS);
   }
   function noteRemote() {
     lastRemoteAt = now();
+    giveUpLost();
     if (now() - lagAt > LAG_TICK_MS) measure(); // timers may be throttled: a message asks for a fresh reading
     if (lagTimer === null && !disposed) lagTimer = timers.setTimeout(lagTick, LAG_TICK_MS);
   }
   const lagging = (tier) => {
     const max = tier === 'trusted' ? LAG_MAX_MS : LAG_CONTROL_MS; // N7-6: the charts level as control
-    if (probing && now() - probeSent > max) return true; // PL8 M3: a starved probe is lag, not "no reading"
+    if (probing && now() - probeSent > max) { // PL8 M3: a starved probe is lag, not "no reading"
+      if (!probeWarned) { // PL8 S2: say so once, so a field log shows why acts were refused
+        probeWarned = true;
+        console.warn(`[remote-host] acts refused while the lag probe is out (${Math.round(now() - probeSent)} ms so `
+          + `far; given up after ${LAG_GIVEUP_MS} ms); logged once`);
+      }
+      return true;
+    }
     return now() - lagAt <= LAG_FRESH_MS && lagMs > max;
   };
   let refusedWarned = false;

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { createStore, memoryStorage, DEVICE_LOCAL_SETTINGS } from '../../../app/js/store.js';
 import {
   createRemoteHost, mirrorState, PATCH_MIN_MS, METER_MS, EDITED_TOAST_MS, BUDGET, feedFrame, LAG_TICK_MS, LAG_MAX_MS,
+  LAG_GIVEUP_MS,
   SERIAL_MIN_MS, LAG_CONTROL_MS, SERIAL_CMDS, LIVE_FLAG, METER_SLACK_MS, RET_MAX_CHARS, INST_MAX_CHARS,
   SNAPSHOT_MAX_BYTES,
 } from '../../../app/js/remote-host.js';
@@ -957,6 +958,44 @@ test('PL8 M3: a probe starved past the threshold reads as lag (fail closed), for
     held.shift()();
     assert.equal((await host.receive(trusted, { t: 'act', id: 'b7', fn: 'transposeUp' })).ok, true);
   });
+
+// lane PL8, skeptic S2: a probe that is never answered must not wedge the governor (fail closed for good). After
+// LAG_GIVEUP_MS it is given up: that act is still refused (a reading of its age), its late answer is ignored, the
+// next act posts a fresh probe, and a refusal for an outstanding probe is logged once.
+test('PL8 S2: a lost probe is given up after LAG_GIVEUP_MS; the next act probes again; logged once', async () => {
+  const held = [];
+  let posted = 0;
+  // the first probe and a later one are lost (held, never answered unless the test does); the rest are answered at
+  // once. Two lost probes, two spells of refusals: still one warning
+  const probe = () => (cb) => {
+    posted++;
+    if (posted === 1 || posted === 20) held.push(cb);
+    else cb();
+  };
+  const warns = [];
+  const warn = console.warn;
+  console.warn = (...a) => warns.push(a.join(' '));
+  try {
+    const { host, ck, trusted } = setup({ probe });
+    const r = [];
+    for (let i = 0; i < 60; i++) { // one act a second for a minute
+      r.push((await host.receive(trusted, { t: 'act', id: 's2-' + i, fn: 'transposeUp' })).ok === true);
+      ck.skip(1000);
+    }
+    const refused = r.filter((x) => !x).length;
+    assert.ok(refused >= 2 && refused <= 4, `${refused} of 60 refused (want 1 or 2 while each lost probe was out)`);
+    assert.ok(posted >= 21, `new probes were posted after the lost ones (posted ${posted})`);
+    assert.equal(held.length, 2, 'two probes were lost');
+    assert.equal(r[r.length - 1], true, 'the governor works again');
+    held.shift()(); // the lost probes' late answers: ignored, not a 60 s reading
+    held.shift()();
+    assert.equal(host.lag().ms < LAG_GIVEUP_MS * 2, true, `late answer ignored (lag ${host.lag().ms} ms)`);
+    assert.equal((await host.receive(trusted, { t: 'act', id: 's2-late', fn: 'transposeUp' })).ok, true);
+    assert.equal(warns.filter((w) => w.includes('probe')).length, 1, `logged once: ${JSON.stringify(warns)}`);
+  } finally {
+    console.warn = warn;
+  }
+});
 
 test('PL8 M4: lag() reads the governor: the last reading, its age, the probe out', async () => {
   const held = [];
