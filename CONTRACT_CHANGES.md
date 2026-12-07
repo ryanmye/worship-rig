@@ -16466,3 +16466,30 @@ native/docs/reviews/pl8-hostfix-midway.md). No op, store field, schema, remote o
   self-test's window has alpha 0, so it reads hidden). The `webcontent` check now expects exactly the WebContent exits
   the self-test caused (`page-hidden-reload` kills one). New report key `pageHidden`. check.sh's selftest timeout is 275
   s (was 200); native-core.yml's job timeout is unchanged (8 min).
+
+## U7CFIX
+
+The ui-v6 case "U7c song menu: Rename… / … / Delete (hold); Lock freezes all but Reset" timed out at its wait for
+the "Deleted “…”" toast (dialogs.tests.mjs) in every run on the Mac mini (4/4 before this lane, 5/5 instrumented
+here), and now and then on the MacBook. The song was deleted; the toast was put up and taken down in the same
+millisecond. A test bug, not an app bug:
+- **Cause.** The suites' `clearToasts` emptied `#toasts` in the DOM only. main.js's `liveToasts` kept the entries,
+  so the app went on counting those toasts as on screen until their timers ran out (warn = 7 s). The earlier U7c cases
+  leave three warnings: learn-mode's "A key or pad can’t move Grand Piano level…", "Perform lock is on. Unlock to
+  learn MIDI." and arrange's "Perform lock is on. Unlock to arrange.". With two or more of them still counted, the trim
+  to two (round4-perform P8: the lowest rank goes first) drops each new ok / info toast the moment it is added.
+  Evidence (a MutationObserver on `#toasts` from boot, mini, one full run): the three warnings were added at 45.4,
+  45.5 and 47.5 s and cleared from the DOM by `clearToasts` within 0.5 s; from then to the Delete at 51.0 s, 17 of 17
+  ok / info toasts were added and marked `.leaving` in the same millisecond, the "Deleted" one included.
+- **Why the mini.** It reaches the Delete about 5.6 s after the first two warnings, inside their 7 s. A machine that
+  takes longer gets there after they expire. Not measured on the MacBook (guess, see below).
+- **Fix (tests only, app unchanged).** New `clearToastsInPage` in `test/integration/lib.mjs`, a browser-side function
+  for `page.evaluate`: for each toast still showing, `__rig.ui.toast(words)` returns that toast's handle (an
+  identical message is merged) and `dismiss()` takes it out of `liveToasts`; then `#toasts` is emptied. All 22 uses
+  of the DOM-only clear in 11 files (ui-v6, ui-v6-edit, ui-v6-bank, chart polish1) now call it.
+- **Test.** The U7c case now puts two warnings up and clears them right before the Delete, so the full-stack condition
+  holds on every machine, and it waits for a "Deleted “" toast that is not `.leaving` (the old `innerText` match could
+  pass on a toast already on its way out, during its 220 ms fade).
+- **Not changed (for a decision).** In the app itself, two warnings on screen still drop a later ok / info toast at
+  once: a "Deleted …" within 7 s of two "Perform lock is on" warnings is not shown (the warnings are). That is P8 as
+  specified, and the stack and the screen agree; only the tests' clear made them disagree.

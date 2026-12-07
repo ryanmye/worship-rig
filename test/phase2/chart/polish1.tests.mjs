@@ -6,6 +6,8 @@
 //   O3 a chart set on a trial song whose bank song is already in the library says it is for this try only (Keep it
 //      plays the library copy as it is), in the Edit chart title and the toast.
 
+import { clearToastsInPage } from '../../integration/lib.mjs';
+
 /**
  * @param {object} x  v6.tests.mjs's helpers: {T, page, ev, until, tid, st, setSong, assert}
  */
@@ -121,7 +123,7 @@ export async function polish1ChartTests(x) {
         assert.match(await page.textContent('.v6-ce-h'), /already in your library, so this chart is for this try only/);
         await page.fill(tid('v6-ce-text'), '{key: G}\n[G]Tried [C]again');
         await page.waitForTimeout(350);
-        await ev(() => document.getElementById('toasts')?.replaceChildren());
+        await ev(clearToastsInPage);
         await page.click(tid('v6-ce-save'));
         await until(() => !document.querySelector('[data-testid="v6-chart-editor"]'));
         const toast = await ev(() => document.getElementById('toasts').textContent);

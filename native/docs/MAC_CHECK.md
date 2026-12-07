@@ -1697,7 +1697,9 @@ Simulator didn't reach the app's page.
 **New layout suites.** These ran in desktop browsers (Playwright Chromium, plus WebKit where the suite uses it), one
 at a time, not in the iPad app:
 - ui-v6-edit 64/64 and ui-v6-bank 24/24.
-- ui-v6 98/99. U7c song menu timed out once and passed 3/3 on a rerun: a flake.
+- ui-v6 98/99. U7c song menu timed out once and passed 3/3 on a rerun. Not a flake but a test bug, timing-dependent:
+  the suites' toast clear left the app still counting the cleared warnings, so its "Deleted …" toast was dropped at
+  once (fails every run on the Mac mini; fixed in CONTRACT_CHANGES "U7CFIX").
 - ui-v6-ipad 30/31. The Settings › About "Privacy policy" link is 84×15 at 820×1180, under 44×44 (IPADFIX).
 - ui-v6-themes: 0 of 30 theme runs clean. All 150 failures are one element, the unstarred favourites star
   `.v6e-ch-star`, at contrast 2.69 to 4.22 against 4.5 (IPADFIX).

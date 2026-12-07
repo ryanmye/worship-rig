@@ -7,7 +7,7 @@
 // and every cancel path restoring the pre-drag value, pick-first on a mouse, the drone's percentages, and the
 // 1024 × 700 fit in a fresh context. Screenshots: move-*.png.
 import path from 'node:path';
-import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
+import { MIDI_PERMISSIONS, waitRigReady, pinTheme, clearToastsInPage } from '../../integration/lib.mjs';
 
 /**
  * @param {object} x  run.mjs's helpers: {T, page, browser, origin, ev, until, tid, song, settled, hold, setSlots,
@@ -19,7 +19,7 @@ export async function moveTests(x) {
     dragHandle, pickOn, setRange, armPanics, errors, KB,
   } = x;
   const ids = async () => (await song()).patch.slots.map((s) => (s ? s.instrument.id : null));
-  const clearToasts = () => ev(() => document.getElementById('toasts')?.replaceChildren());
+  const clearToasts = () => ev(clearToastsInPage);
   const toPerform = async () => {
     await ev(() => window.__rig.ctx.setView('perform'));
     await until(() => document.body.dataset.view === 'perform');
@@ -713,7 +713,7 @@ export async function moveTests(x) {
       const folded = await measure();
       assert.deepEqual({ rail: folded.rail, slim: folded.slim, rowOver: folded.rowOver <= 0, pills: folded.pills,
         page: folded.page }, { rail: true, slim: true, rowOver: true, pills: false, page: 0 }, JSON.stringify(folded));
-      await sev(() => document.getElementById('toasts')?.replaceChildren());
+      await sev(clearToastsInPage);
       await sp.screenshot({ path: path.join(SHOTS, 'move-fit-1024x700.png') });
       // the player opens it at this size: remembered (per device), so the next start keeps it open
       await sp.click('[data-testid="v6-sb-open"]');
@@ -721,7 +721,7 @@ export async function moveTests(x) {
       await sp.waitForTimeout(300);
       const open = await measure();
       assert.equal(await sev(() => JSON.parse(localStorage.getItem('worship-rig.v6.sidebar')).smallOpen), true);
-      await sev(() => document.getElementById('toasts')?.replaceChildren());
+      await sev(clearToastsInPage);
       await sp.screenshot({ path: path.join(SHOTS, 'move-fit-1024x700-open.png') });
       console.log(`      [fit] 1024×700, 4 instruments: folded ${JSON.stringify(folded)}; open ${JSON.stringify(open)}`);
       await sp.reload();

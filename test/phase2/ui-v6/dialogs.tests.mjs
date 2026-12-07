@@ -5,6 +5,7 @@
 // The song menu on a trial song is checked in the ui-v6-bank suite (it has bank packs).
 import path from 'node:path';
 import fs from 'node:fs';
+import { clearToastsInPage } from '../../integration/lib.mjs';
 
 /**
  * @param {object} x  run.mjs's helpers: {T, page, ev, until, tid, song, settled, hold, setSlots, SHOTS, assert,
@@ -15,7 +16,7 @@ export async function dialogTests(x) {
   const SHOTS = process.env.U7C_SHOTS ? path.resolve(process.env.U7C_SHOTS) : x.SHOTS;
   fs.mkdirSync(SHOTS, { recursive: true });
   const shot = async (name) => {
-    await ev(() => document.getElementById('toasts')?.replaceChildren()); // earlier checks' toasts out of the picture
+    await ev(clearToastsInPage); // earlier checks' toasts out of the picture
     await page.screenshot({ path: path.join(SHOTS, name) });
   };
   const toPerform = async () => {
@@ -26,7 +27,7 @@ export async function dialogTests(x) {
       document.activeElement?.blur?.();
     });
   };
-  const clearToasts = () => ev(() => document.getElementById('toasts')?.replaceChildren());
+  const clearToasts = () => ev(clearToastsInPage);
   const learnState = () => ev(() => window.__rig.views.v6.learn.state);
   const inject = (bytes) => ev((b) => window.__rig.midi._inject(b), bytes);
   const ml = () => ev(() => JSON.parse(JSON.stringify(window.__rig.store.get().settings.midiLearn || {})));
@@ -567,9 +568,16 @@ export async function dialogTests(x) {
     await page.waitForTimeout(150);
     assert.ok(await ev((id) => !!window.__rig.store.getSong(id), copy.id), 'a tap does not delete');
     if (!(await page.isVisible(tid('v6-songmenu')))) await openMenu();
+    // U7CFIX: two warnings up, then cleared, as the earlier cases leave them (their Lock checks warn; on a fast
+    // machine both are still inside their 7 s when this Delete lands). Cleared must mean gone in the app as well:
+    // a stack still full of them (P8) drops the "Deleted …" toast the moment it is added.
+    await ev(() => ['U7CFIX warning one', 'U7CFIX warning two'].forEach((m) => window.__rig.ui.toast(m, 'warn')));
+    await clearToasts();
     await hold(tid('v6-sm-delete'));
     await until((id) => !window.__rig.store.getSong(id), copy.id);
-    await until(() => /Deleted “/.test(document.getElementById('toasts').innerText));
+    // shown, not on its way out (a toast dropped at once still sits in the DOM, .leaving, for 220 ms)
+    await until(() => [...document.querySelectorAll('#toasts .toast:not(.leaving)')]
+      .some((t) => /^Deleted “/.test(t.textContent)));
     // back to the first song; the setlist goes
     await ev((id) => window.__rig.controller.selectSong(id), s0.id);
     await until((id) => window.__rig.store.currentSong().id === id, s0.id);

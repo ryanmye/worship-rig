@@ -8,6 +8,8 @@
 //      (the web engine's drone, not just the controller's calls); with nothing held the master is not faded (UI6-fu O1
 //      (b)), so the next song starts at full level; PANIC stays quiet.
 
+import { clearToastsInPage } from '../../integration/lib.mjs';
+
 /**
  * @param {object} x  run.mjs's helpers: {T, page, ev, until, tid, settled, assert, closeBank, QUIET}
  */
@@ -76,7 +78,7 @@ export async function polish2BankTests(x) {
       await until(() => !!document.querySelector('[data-testid="v6-empty"]:not([hidden])'));
       // UI6-fu O1 (b): nothing held, so the drone off alone: the master is not left faded for the next song
       assert.deepEqual(await heard(), { drone: 'off', sounding: false, faded: false }, 'the last song deleted');
-      await ev(() => document.getElementById('toasts')?.replaceChildren());
+      await ev(clearToastsInPage);
       await ev((pid) => window.__rig.controller.tryBankSong(pid), QUIET);
       await until(() => window.__rig.controller.trial()?.playing === true);
       await ev(() => {

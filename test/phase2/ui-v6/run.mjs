@@ -34,7 +34,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { MIDI_PERMISSIONS, waitRigReady, waitMidiSettled, pinTheme } from '../../integration/lib.mjs';
+import {
+  MIDI_PERMISSIONS, waitRigReady, waitMidiSettled, pinTheme, clearToastsInPage,
+} from '../../integration/lib.mjs';
 import { CLASSIC_Q } from '../../classic-ui.mjs';
 import { sidebarTests } from './sidebar.tests.mjs';
 import { leftTests } from './left.tests.mjs';
@@ -1167,7 +1169,7 @@ try {
         });
       }, { list: INSTRUMENTS });
       await tuntil(() => document.querySelectorAll('.v6-kbd .v6-rbar').length === 3);
-      await tev(() => document.getElementById('toasts')?.replaceChildren());
+      await tev(clearToastsInPage);
       const r0 = await tev(() => ({
         coarse: document.querySelector('.v6').classList.contains('coarse'),
         role: document.querySelector('[data-testid="v6-who-1"]').getAttribute('role'),
@@ -1294,7 +1296,7 @@ try {
       const who1 = await rectOf(tp, tid('v6-who-1'));
       await tp.touchscreen.tap(who1.cx, who1.cy);
       await tuntil(() => document.querySelector('.v6-kbd').classList.contains('picking'));
-      await tev(() => document.getElementById('toasts')?.replaceChildren());
+      await tev(clearToastsInPage);
       await tp.waitForTimeout(300);
       await tp.screenshot({ path: path.join(SHOTS, 'u2-ipad-pick-1180.png') });
       await tp.keyboard.press('Escape');
@@ -1309,7 +1311,7 @@ try {
     await setRange(0, 0, 127);
     await setRange(1, 0, 127);
     await setRange(2, 36, 71);
-    await ev(() => document.getElementById('toasts')?.replaceChildren());
+    await ev(clearToastsInPage);
     await page.waitForTimeout(200);
     const k = await keyRect(page, 59);
     await dragHandle(page, tid(`${KB}-hhi-2`), k.r, async () => {
@@ -1573,7 +1575,7 @@ try {
     for (const n of [2, 5, 7]) {
       await setSlots(n);
       await until((k) => document.querySelectorAll('.v6-strip:not([hidden])').length === k, n);
-      await ev(() => document.getElementById('toasts')?.replaceChildren());
+      await ev(clearToastsInPage);
       await ev(() => document.activeElement?.blur?.());
       await page.waitForTimeout(400);
       await page.screenshot({ path: path.join(SHOTS, `perform-v6-${n}.png`) });

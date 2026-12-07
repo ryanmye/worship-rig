@@ -190,6 +190,26 @@ export async function settleTransitions(page, timeout = 5000) {
 }
 
 /**
+ * Browser-side (pass it to page.evaluate): take every toast off the page through the app, then empty `#toasts`.
+ * U7CFIX: emptying `#toasts` alone left main.js's `liveToasts` holding the entries it had removed. The app kept
+ * counting them as on screen (warnings live 7 s), so with two of them its trim to two (round4-perform P8: the lowest
+ * rank goes first) dropped each later ok / info toast the moment it was added, and a repeat of a removed toast's words
+ * only bumped the ×N of an element no longer on the page. `__rig.ui.toast(text)` on words still showing returns that
+ * toast's handle (an identical message is merged), and its `dismiss()` takes it out of `liveToasts` too.
+ * @returns {void}
+ */
+export function clearToastsInPage() {
+  const box = document.getElementById('toasts');
+  if (!box) return;
+  const toast = globalThis.__rig?.ui?.toast;
+  if (typeof toast === 'function') {
+    // .leaving ones are out of liveToasts already: toasting their words again would put up a new toast
+    for (const m of box.querySelectorAll('.toast:not(.leaving) > .toast-msg')) toast(m.textContent)?.dismiss();
+  }
+  box.replaceChildren(); // the .leaving ones too, without their 220 ms fade
+}
+
+/**
  * E2 (chart contrast flake): show theme `id` the way the app does, through `settings.theme` (a later store write
  * re-applies the stored theme, so `__rig.theme.apply` alone could be undone between the switch and a read), wait
  * for the switch to land (`__rig.theme.pending`, `current === id`) and for the colour transitions to end.

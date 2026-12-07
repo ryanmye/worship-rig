@@ -6,6 +6,8 @@
 //   O3 Export song (the song header's ⋯ menu and the library's Library file section) refuses a trial song: no file
 //      with a `trial:` id, a "Keep it first" note; a library song still exports.
 
+import { clearToastsInPage } from '../../integration/lib.mjs';
+
 /**
  * @param {object} x  run.mjs's helpers: {T, page, ev, until, tid, settled, assert, closeBank, QUIET}
  */
@@ -153,7 +155,7 @@ export async function polish1BankTests(x) {
       await settled();
       await ev(() => window.__rig.ctx.setView('edit'));
       await until(() => document.body.dataset.view === 'edit');
-      await ev(() => document.getElementById('toasts')?.replaceChildren());
+      await ev(clearToastsInPage);
       const exportBoth = () => ev(async () => {
         const v = document.getElementById('view-edit');
         v.querySelector('.ev2-song-menubtn').click();

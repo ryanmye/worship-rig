@@ -11,6 +11,8 @@
 //   - held keys and the pedal through a preview and its Cancel leave no stuck note;
 //   - without controller.previewInstrument (the full remote) the chooser is today's: a click only selects.
 
+import { clearToastsInPage } from '../../integration/lib.mjs';
+
 /**
  * @param {object} x  run.mjs's helpers: {T, page, ev, until, tid, song, settled, setSlots, toEdit, writesOf, assert,
  *   chooserPick}
@@ -26,7 +28,7 @@ export async function previewTests(x) {
     const id = store.currentSong().id;
     for (const [k, v] of p) store.set(`songs.${id}.${k}`, v);
   }, pairs);
-  const clearToasts = () => ev(() => document.getElementById('toasts')?.replaceChildren());
+  const clearToasts = () => ev(clearToastsInPage);
   const open = async () => {
     await page.click(tid('v6e-change'));
     await until(() => !!document.querySelector('[data-testid="v6e-chooser"]'));

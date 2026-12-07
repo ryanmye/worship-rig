@@ -14,6 +14,7 @@
 //     /home/claude/design-out/u5b).
 import path from 'node:path';
 import fs from 'node:fs';
+import { clearToastsInPage } from '../../integration/lib.mjs';
 
 const DESIGN_OUT = '/home/claude/design-out/u5b';
 
@@ -42,7 +43,7 @@ export async function u5bTests(x) {
   const instDots = () => ev(() => Object.fromEntries([...document.querySelectorAll('[data-testid="v6e-cnav"] .v6e-cn')]
     .map((b) => [b.dataset.cat, !b.querySelector('.v6e-cd').hidden])));
   const tabDot = (b) => ev((id) => !document.querySelector(`.v6e-rt[data-block="${id}"] .v6e-rt-cd`).hidden, b);
-  const clearToasts = () => ev(() => document.getElementById('toasts')?.replaceChildren());
+  const clearToasts = () => ev(clearToastsInPage);
   /** A fresh Revert snapshot: v6 Perform takes it when the view comes back from Edit. */
   const freshBaseline = async () => {
     await ev(() => window.__rig.ctx.setView('edit'));

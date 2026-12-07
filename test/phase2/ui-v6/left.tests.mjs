@@ -6,7 +6,7 @@
 // instrument, Lock leaves it all live but This Mac, the 1024×700 fit, iPad portrait (no sideways page scroll, the
 // panel at the left of the strips) and screenshots (1280×800, 1024×700, 820×1180).
 import path from 'node:path';
-import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
+import { MIDI_PERMISSIONS, waitRigReady, pinTheme, clearToastsInPage } from '../../integration/lib.mjs';
 
 /**
  * Wait for the sheet's open animation (the theme's fade, e.g. Sanctuary's 160 ms sanct-fade): a screenshot taken at
@@ -32,7 +32,7 @@ export async function leftTests(x) {
   const quickOpen = () => ev(() => window.__rig.views.v6.quickOpen);
   const shown = () => ev(() => document.querySelector('.v6-left .wheel-value').textContent);
   const inject = (bytes) => ev((b) => window.__rig.midi._inject(b), bytes);
-  const clearToasts = () => ev(() => document.getElementById('toasts')?.replaceChildren());
+  const clearToasts = () => ev(clearToastsInPage);
 
   await T('U4 left panel: Quick on top, today’s wheel column below (no placeholder)', async () => {
     await ev(() => window.__rig.ctx.setView('perform'));
@@ -433,7 +433,7 @@ export async function leftTests(x) {
           };
         });
         assert.deepEqual(r, { scroll: 0, bodyW: 820, beside: true, compact: true, aboveSide: true });
-        await p.evaluate(() => document.getElementById('toasts')?.replaceChildren());
+        await p.evaluate(clearToastsInPage);
         await p.waitForTimeout(200);
         await p.screenshot({ path: path.join(SHOTS, 'u4-820x1180.png') });
         await p.click('[data-testid="v6-quick"]');

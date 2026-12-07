@@ -4,7 +4,7 @@
 // across a reload (localStorage, never the library), the Drone module's writes (the same store paths as today's Key &
 // drone card), Lock, the Setlist module (+ Add song), Notes, iPad portrait in its own context, screenshots.
 import path from 'node:path';
-import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
+import { MIDI_PERMISSIONS, waitRigReady, pinTheme, clearToastsInPage } from '../../integration/lib.mjs';
 
 const KEY = 'worship-rig.v6.sidebar';
 
@@ -20,7 +20,7 @@ export async function sidebarTests(x) {
   const tabIds = () => ev(() => [...document.querySelectorAll('.v6-sb-tab')].map((b) => b.dataset.id));
   const sideW = () => ev(() => document.querySelector('.v6-side').getBoundingClientRect().width);
   const boardW = () => ev(() => document.querySelector('.v6-board').clientWidth);
-  const clearToasts = () => ev(() => document.getElementById('toasts')?.replaceChildren());
+  const clearToasts = () => ev(clearToastsInPage);
   /** Forget this device's sidebar layout and remount the v6 Perform (it reads the layout when it mounts). */
   async function resetSidebar() {
     await ev(async () => {
@@ -842,7 +842,7 @@ export async function sidebarTests(x) {
       });
       assert.deepEqual(r, { portrait: true, below: true, spans: true, grip: false, inBoard: true, wide: true,
         droneGrid: 'grid' });
-      await p.evaluate(() => document.getElementById('toasts')?.replaceChildren());
+      await p.evaluate(clearToastsInPage);
       await p.waitForTimeout(300);
       await p.screenshot({ path: path.join(SHOTS, 'u3-ipad-portrait-820.png') });
       await p.click('[data-testid="v6-sb-collapse"]');

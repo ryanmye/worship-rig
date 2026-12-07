@@ -19,7 +19,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { MIDI_PERMISSIONS, waitRigReady, waitMidiSettled, pinTheme } from '../../integration/lib.mjs';
+import {
+  MIDI_PERMISSIONS, waitRigReady, waitMidiSettled, pinTheme, clearToastsInPage,
+} from '../../integration/lib.mjs';
 import { CLASSIC_Q } from '../../classic-ui.mjs';
 import { u5bTests } from './u5b.tests.mjs';
 import { skepticU5bTests } from './skeptic-u5b.tests.mjs';
@@ -798,7 +800,7 @@ try {
     const sid = await ev(() => window.__rig.store.currentSong().id);
     const mv = (from, to) => ev(([f, t]) => window.__rig.store.moveSlot(window.__rig.store.currentSong().id, f, t),
       [from, to]);
-    const clearToasts = () => ev(() => document.getElementById('toasts')?.replaceChildren());
+    const clearToasts = () => ev(clearToastsInPage);
     const undoToast = async () => {
       await until(() => !!document.querySelector('#toasts .toast-action'));
       await ev(() => [...document.querySelectorAll('#toasts .toast-action')].pop().click());
@@ -983,7 +985,7 @@ try {
     await until(() => !!window.__rig.views.edit?._debug?.v6, null, 30000);
     await toEdit();
     assert.equal(await ev(() => document.querySelector('[data-testid="v6e-lib"]').hidden), true);
-    await ev(() => document.getElementById('toasts')?.replaceChildren());
+    await ev(clearToastsInPage);
     await ev(() => document.activeElement?.blur?.());
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(SHOTS, 'u5-edit-library-folded-1280.png') });
@@ -1030,7 +1032,7 @@ try {
     await ev(() => window.__rig.views.edit.editState.select('slot:0'));
     for (const c of ['sound', 'eq', 'range']) {
       await choose(c);
-      await ev(() => document.getElementById('toasts')?.replaceChildren());
+      await ev(clearToastsInPage);
       await ev(() => document.activeElement?.blur?.());
       await page.mouse.move(5, 790);
       await page.waitForTimeout(500);
@@ -1072,7 +1074,7 @@ try {
         }));
         assert.deepEqual(r, { dir: 'row', stage: 'none', lib: 'none', side: false, rows: r.rows });
         assert.ok(r.rows <= 2, `${r.rows} rows of category tabs`);
-        await ev(() => document.getElementById('toasts')?.replaceChildren());
+        await ev(clearToastsInPage);
         await page.screenshot({ path: path.join(SHOTS, 'u5-edit-ipad-portrait-820.png') });
         await page.click('.v6e-head .ev2-song-songsbtn');
         await until(() => getComputedStyle(document.querySelector('[data-testid="v6e-lib"]')).display === 'flex');
