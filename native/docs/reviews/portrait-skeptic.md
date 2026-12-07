@@ -240,3 +240,92 @@ F1 holds at every size, both ways, in Learn and Arrange (lowest 104 px, 820×118
 - 6 of the author's 8 new mutations (M10–M17) were not re-run.
 - Whether the Start card at 1024×768 is older than this lane.
 - ui-v6-edit, ui-v6-bank and ui-v6-themes were not re-run in round 2.
+
+## Round 3 (70e9ee19..13212b66, rebased onto IPADFIX 6557048f)
+
+Fix commits 9d7116d9 (R2-1 to R2-4) and 13212b66 (R2-5). Reviewed read-only at 13212b66.
+Scratch: `tier2/rigbuild/portrait-review/r3/`.
+
+### Verdict: MERGE
+
+R2-1 to R2-5 are fixed, and each fix has a test that fails without it. The "one across" setlist and the four
+"known, not fixed" items are fine for 2.0. The IPADFIX interplay holds. Three small cleanups (R3-1 to R3-3) can go
+in with the merge; none blocks it.
+
+### What was run
+
+| Check | Result |
+| --- | --- |
+| ui-v6-ipad | 38/38, 1 WebKit skip (the privacy link passes now: IPADFIX) |
+| ui-v6-themes | 30/30 themes clean (text 0, rings 0, edges 0, errors 0) |
+| test/unit/v6/portrait-mq.test.mjs | 4/4 |
+| Mutation: R2-1's setlist row rules removed | Killed: tiny-scroller check, "v6-slist … shows 694×0". |
+| Mutation: R2-3, soft edge on the last strip only | Killed: "744×1133: row scrolls 54 px, soft edge false". |
+| PORTRAIT sweeps with the privacy-link exemption removed | The Settings sweep passes at all 14 sizes (see R3-1). |
+
+Probe (Chromium, touch; the smallest fader track, Drone open / Learn / Arrange; the Start card column is first run):
+
+| Viewport | Drone | Learn | Arrange | Start card up |
+| --- | --- | --- | --- | --- |
+| 768×1024 / 1024×768 | 116 / 170 | 108 / 106 | 158 / 156 | 108 / 106 |
+| 810×1080 / 1080×810 | 180 / 212 | 172 / 148 | 222 / 198 | 172 / 148 |
+| 744×1133 / 1133×744 | 225 / 196 | 217 / 136 | 267 / 186 | 217 / 136 |
+| 820×1180 | 160 | 156 | 104 | 126 |
+| 1024×1366 | 346 | 342 | 290 | |
+
+Every case is now 96 px or more; the lowest is 104 (820×1180 Arrange). Restoring the soft edge (R2-3) costs the
+short sizes 8 px (768: 124 → 116; 744: 233 → 225), as CONTRACT_CHANGES says.
+
+### Round-2 findings, checked
+
+- **R2-1 fixed.** At 768×1024 (`r3/probe/ipad-768x1024-setlist.png`) the band shows two songs, one across, and
+  the list scrolls. Prev, Up next and + Add song are whole beside it, and under Learn, Arrange or the Start card the
+  list shows one song in 45 px. The new `layoutReport` rule fails any scroller that shows less than one 44 px row.
+  It runs in every layout check, old tests included, so it is stricter, and it catches the 0 px list.
+- **R2-2 fixed.** With the card up, the track is 108 at 768×1024 and 106 at 1024×768, and the faders test now runs
+  once with the card up at every size, both ways. The fold applies only within the short-portrait block and with
+  `(max-height: 810px) and (pointer: coarse)`, so the Mac's short windows keep three lines.
+- **R2-3 fixed.** The soft edge follows the row's scroll width again; only the pills look at the last strip.
+- **R2-4 fixed.** Six key columns: at 768×1024 all 12 keys show in the 180 px band. Under Learn, Arrange or the
+  Start card (a 45 px body) only the first row (C–F) shows, and the rest scrolls. That is acceptable: Learn and
+  Arrange are not playing, and the card is first run only.
+- **R2-5 fixed.** Item 51 credits the owner with portrait only. Full screen is marked as the coordinator's call,
+  pending the owner's OK. The unit test now holds every nested max-height query to `SHORT_PORTRAIT_MAX_H`. The
+  820×1180 numbers are explained (160 with Setlist, 170 with Drone).
+
+### "One across" and the known items: acceptable for merge
+
+- **One across:** in a band 101 px tall, two full rows beside 44 px buttons beat three across with no room for the
+  buttons. Up next and Prev, what a player uses mid-set, are always in view.
+- **Drone sliders and toggles under the fold:** acceptable. The keys, ON and Major / Minor are in view, and Level
+  is one short scroll down.
+- **Arrange's module list shows only its hint:** acceptable. Dragging the tabs still reorders the modules, and
+  show / hide works turned.
+- **The one-line Start card cut mid-tip:** acceptable for a first-run card. "Plug a USB keybo…" is cut hard with
+  no fade, though. A right-edge fade mask on `.sc-list` would show that it scrolls (optional).
+- **6–9 of 12 Drone keys in the turned landscape column:** older than this lane, as stated.
+
+### Findings
+
+1. **R3-1 LOW: the privacy-link exemption is stale.** `SWEEP_EXEMPT` (ui-v6-ipad run.mjs:450–452) still exempts
+   `about-privacy` in the PORTRAIT sweeps, and CONTRACT_CHANGES still says "lane IPADFIX fixes its target". With
+   IPADFIX in, the Settings sweep passes at all 14 sizes without it. Fix: `SWEEP_EXEMPT = EXEMPT` (or use EXEMPT
+   directly) and drop the sentence.
+2. **R3-2 LOW: CONTRACT_CHANGES cites a pre-rebase commit.** The round-2 test-history line says "on 1518a1d9".
+   That commit is not an ancestor of 13212b66; its rebased form is f67ac76c.
+3. **R3-3 LOW: the Start card's fold rule is written twice.** The same two declarations are in the short-portrait
+   block and in `(max-height: 810px) and (pointer: coarse)`. One rule with both queries
+   (`@media (max-height: 810px) and (pointer: coarse), <the PORTRAIT_MQ list> and (max-height: 1160px)`) would
+   trip the unit test's member rule. Leaving both copies, side by side with a comment, is fine.
+4. **INFO: the IPADFIX interplay holds.** IPADFIX's `.st-privacy-link` padding sits in the touch block of
+   styles-v6-ipad.css, apart from the PORTRAIT rules, and its F1 test sits beside the PORTRAIT tests. ui-v6-ipad is
+   38/38 and ui-v6-themes 30/30. `git diff e9847dce 13212b66` adds exactly IPADFIX's 8 files.
+5. **INFO:** every added line is 120 characters or fewer. The ui-v6-themes run wrote screenshots into the
+   worktree's ignored `test/phase2/ui-v6-themes/screenshots/`; I moved them to `r3/themes-shots/`.
+
+### Not verified (round 3)
+
+- Still nothing on a real iPad, in the simulator, or in the WKWebView Mac app.
+- 5 of the author's 7 mutations M20–M26 were not re-run.
+- ui-v6, ui-v6-edit and ui-v6-bank were not re-run after the rebase. Only Perform CSS and test files changed in
+  round 3, and the coordinator ran ui-v6-ipad.
