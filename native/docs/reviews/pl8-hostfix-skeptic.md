@@ -242,3 +242,141 @@ the same thing as before. The governor tests pass their own probes and are uncha
 - The WebKit source line numbers in the lane: the midway reviewer's, not re-read by me.
 - The author's diag runs, CPU table and mutation table: scratch evidence I did not rerun, except the SPI mutation
   (m1) and the fail-closed mutation (A).
+
+## Round 2 (8bc8747d..5493db75: the fixes for S1 to S12, rebased onto V6ONLY)
+
+**Verdict: MERGE.** Every S-finding is addressed in code or docs, and each fix I tested does what it says. The shape 3
+question has an answer. Its second act gets through because of a rule that predates S2: an act within LAG_TICK_MS
+of the last reading posts no probe. It happens with S2 reverted too, so it is not a regression hidden by a weaker
+test. "From the third on" is still a real check, though a one-line change would make shape 3 deterministic again
+(R2-1). Nothing below blocks. R2-1 and R2-2 are worth doing before or soon after merge.
+
+### Shape 3's second act (the coordinator's question)
+
+**Mechanism.** `noteRemote()` posts a probe only when the last reading is more than LAG_TICK_MS (100 ms) old
+(remote-host.js:824). Shape 3 starts right after the act 0.4 s after shape 2 (`s2after`), whose probe on the idle page
+gives a fresh reading of about 0 ms. If shape 3's first act arrives less than 100 ms after that reading, it posts no
+probe. The 60 ms busy load script and four IPC hops sit in between, and here they measured 120 ms. The second act,
+about 210 ms later, then posts the first probe taken under load. It is judged with that probe out 0 ms and the
+pre-load reading (about 0 ms, or older than LAG_FRESH_MS and so none), so it runs. From the third act on, a reading
+taken under load (60 ms) or a probe starved past 50 ms refuses every act. The gap is
+20 ms from the threshold, and remote-host's own throttled `lagTick` can probe at any moment and make the reading
+fresher. That is enough to flip it now and then, which is how the 2 of 5 against 0 of 10 came about. S2 changes
+nothing on this path: `giveUpLost()` (remote-host.js:806) acts only on a probe out more than 1 s, and the generation
+only filters callbacks.
+
+**Evidence.**
+- Node, a scratch copy of the suite: idle reading, then act 1 after 70 / 95 / 105 / 130 ms, then act 2 210 ms
+  later under load. Act 2 runs at 70 and 95 and is refused at 105 and 130. The results were identical with S2's
+  remote-host.js changes reverted (`git show 7ae8fcfd | patch -R`).
+- The app, check.sh `--src` builds instrumented to log `lag()` just before and after each shape 3 act (scratch, not
+  committed).
+  - With S2, 4 runs: act 1 saw a reading 120 to 218 ms old and posted a probe. Act 2 was refused, 4 of 4.
+  - S2 reverted, 3 runs: act 1 saw a reading 120 to 144 ms old. Act 2 was refused, 3 of 3.
+  - S2 reverted, with a fresh reading forced just before the load: act 1 saw a reading 61 ms old, posted no probe
+    (`outMs` null after it), and act 2 ran (`ok`, the first two `["ok", "ok"]`). That is the passing case,
+    reproduced without S2.
+  - The same forcing with S2 happened to give a 121 ms age, so act 2 was refused.
+  - In all 8 runs, act 2 got through exactly when act 1's reading was under 100 ms old.
+- **(a) A weakened test hiding an S2 regression?** No. **(b) Chance, and harmless?** Yes: a timing coin-flip in the
+  test's setup. As a governor property it means up to two acts can run in the first ~250 ms after the load starts,
+  instead of one. The ms budgets still bound them, and it predates PL8 (round 4's LAG_TICK_MS rule).
+
+**R2-1 (minor): make shape 3 deterministic instead of skipping an act.** RigSelfTestPageTasks.swift:476, 511-513.
+Precede the load with `await G.stale()` in the same script, as shapes 1 and 2 already do. Then the last reading is
+more than 120 ms old, so act 1 always posts a probe, and the row can judge "every act after the first" again. Update
+the comment at :511-512 and PL8-LANE.md:890-895 ("Not explained") with the mechanism above.
+- Test that would fail without it: none directly. The instrumented run with a forced fresh reading is the reproducer,
+  and with `stale()` it would show act 2 refused.
+
+### Findings on the fixes
+
+**R2-2 (minor): S2's warning doesn't flag a lost probe.** remote-host.js:829-834. The `console.warn` fires on the first
+refusal while any probe is out more than 50 ms. That is routine: any act queued behind a heavy act does it, and T2
+shape 2 does it in every self-test. So the line shows up in most sessions with load and says nothing about the
+give-up. Log in `giveUpLost()` when it actually gives up (that should be close to never), and keep or drop the
+refusal one.
+- Test: the S2 node test asserts one warning; make it count the give-up message (2 lost probes → 1 or 2 lines,
+  depending on once-per-host) and assert no give-up line in the M3 test, where the probe is starved but answered.
+
+**R2-3 (minor): the CI relaxation is wider than it needs to be, and the flip has no tracker.**
+RigSelfTestCI.swift:12-15.
+- `page-hold-plugins` checks the debounce's end state and edge count, not WebKit timing. It ran green in every Mac
+  run, and nothing about a VM should change it, so it could stay required on CI.
+- "Flip to required after the first green macos-15 run" lives only in comments and the lane doc. Add a BACKLOG row,
+  so a forgotten flip doesn't leave the gate reported-only for good.
+
+**R2-4 (nit): the restart-storm unit test skips the real transient.** tests/plugins/page-hold.swift:21. The runner goes
+`restarting → stopped → starting` (RigPluginRunner.swift:509, 514-515), but the test cycles `starting, running,
+restarting`. Add `.stopped` to the cycle and assert that no `.release` is ever returned (the steps will then include
+`scheduleRelease` / `cancelRelease` pairs). The code handles it; the test just doesn't show it.
+
+**R2-5 (nit): S9's comment overstates the difference.** RigHost.swift:204-207 (comment), 207. `WKWebView` copies the configuration it
+is given, so `conf.preferences` is the web view's preferences through the same shallow copy that `webView.configuration`
+relied on. Either is fine, and the self-test's readback (`suppression reads off` through `webView.configuration`)
+shows they are one object. Say "the object the web view was made with (the same object WebKit's configuration copies
+share)" rather than implying the old way only happened to work.
+
+**R2-6 (nit): MAC_CHECK 42's reload step.** MAC_CHECK.md:1330-1331, "quit 'Worship Rig Web Content'". With plugins or
+the menu-bar mini page there are several processes of that name (and I didn't verify the name Activity Monitor
+shows). Say which one, for example the largest, or keep only View › Reload Window plus a forced crash in the
+self-test.
+
+### S1 to S12: status
+
+| | Status | Checked how |
+|---|---|---|
+| S1 CI | Addressed differently (relaxed on CI, not run there first), acceptable with R2-3 | check.sh with `GITHUB_ACTIONS=true` on 5493db75: log `RIG_SELFTEST_CI=1`; the six rows `required:false`, `marker:"ci-reported"`; run PASS. The workflow's warning snippet, run under `bash -eo pipefail` on a copy of that log with one row turned into `warn (ci-reported)`, printed the `::warning` line, and it exits 0 with no log. swift-unit and the check-sh / selftest-scripts node tests pass |
+| S2 lost probe | Fixed | My round 1 scenario now recovers (the author's test). Read: the give-up makes a fail-closed reading, the generation drops the late answer, and the tick posts a fresh probe at once. R2-2 on the warning |
+| S3 | Docs (MAC_CHECK 42 step) | Read |
+| S4 | Docs (MAC_CHECK 42 reload step) | Read; R2-6 |
+| S5 | Fixed (docs say what code does; the not-run path is required) | Read. No test needed: a two-value literal |
+| S6 | Fixed (pure `RigPluginPageHold`, unit-tested) | Read; swift-unit ok 1636; R2-4 |
+| S7 | Fixed | Budget text and "fake probe" corrected. reload-release dropped: page rows 37 s, self-test 122.5 to 124.5 s in my 9 runs |
+| S8 | Fixed | 15 `rig host: page hold …` lines in my CI-mode run, the first `(launch)`, each `set`. No test needed |
+| S9 | Fixed | Readback through `webView.configuration` shows the switch, so it is one object. No test needed: T1 (required on a Mac) fails if it weren't. R2-5 |
+| S10 | Docs (kept, said in CONTRACT_CHANGES) | Read |
+| S11 | Fixed (D37 list) | Compared with the code: every `NSSelectorFromString` / `_`-key use in Sources is listed |
+| S12 | Fixed (MAC_CHECK 42 command, the 7 s window) | Read |
+
+On the coordinator's question: S5's not-run path, S8 and S9 don't need tests of their own. Each is a log line, a
+literal, or something an existing required row already catches.
+
+### Docs and hygiene
+
+- CONTRACT_CHANGES, PL8-LANE "Phase 2c", MAC_CHECK (selftest stage row, the Budget paragraph, item 42) and DECISIONS
+  D37 match the code. The exception is PL8-LANE's "Not explained" for shape 3 (R2-1).
+- No personal paths, no Sunday Keys, and every added line is within 120 characters.
+
+### What I ran (the mini, macOS 27.0.1, 2026-12-07; memory 74 % free, 42 GB free on Data, ports 8437/8438 free)
+
+- Node, at 5493db75 (after the rebase):
+
+  | Suite | Pass | Fail | Skipped |
+  |---|---|---|---|
+  | remote | 225 | 0 | 5 |
+  | plugins | 147 (setflow included) | 0 | 0 |
+  | shell | 89 | 0 | 0 |
+  | native-shell | 102 | 0 | 0 |
+  | selftest | 24 | 0 | 0 |
+  | mac-check | 6 | 0 | 0 |
+  | shared | 328 | 0 | 0 |
+  | v6 | 4 | 0 | 0 |
+
+  The rebase base touched main.js; `__rigShell.pluginLag` is still there (main.js:1711).
+- `tools/plugins/swift-unit.sh`: ok 1636.
+- `GITHUB_ACTIONS=true tools/mac/check.sh --rev 5493db75 --stage apple-mac,selftest --jobs 3`: apple-mac PASS, selftest
+  PASS in 124.5 s, 85 checks. Gate p50 / p95 / max 5.6 / 6.5 / 13.8 ms, 0 missed. Shape 3's first two acts were
+  `["ok", "rate-limited"]`, then 9 of 9 refused. The CI markers are as above.
+- Instrumented `--src` builds (scratch): 4 with S2, 4 with S2 reverted, as in "Shape 3's second act". Every required
+  row passed in all 8, including the governor row under its new rule.
+- The node simulation of shape 3, with and without S2.
+- Not run: apple-sim (the author reports PASS; RigPluginPageHold.swift and RigSelfTestCI.swift are pure Foundation,
+  so they compile for iOS by reading), a real GitHub Actions run, and the Electron/UI suites.
+
+### Unverified
+
+- How the six rows do on GitHub's VMs: still never run there. They are reported there now, so a failure won't block.
+- The Activity Monitor process name in MAC_CHECK 42's reload step (R2-6).
+- That `lagTick` is what made the reading fresher in the author's two passing runs: inferred from the mechanism, not
+  logged in those runs.
