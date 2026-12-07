@@ -16493,3 +16493,12 @@ millisecond. A test bug, not an app bug:
 - **Not changed (for a decision).** In the app itself, two warnings on screen still drop a later ok / info toast at
   once: a "Deleted …" within 7 s of two "Perform lock is on" warnings is not shown (the warnings are). That is P8 as
   specified, and the stack and the screen agree; only the tests' clear made them disagree.
+- **Numbers** (Mac mini, 10 CPUs, memory ≥ 71 % free, one suite at a time):
+  - Before: the full ui-v6 failed this case 9/9 (4 before this lane, 5 instrumented here).
+  - Failing first: the new case alone (`UI6_ONLY='U7c song menu'`) with the old DOM-only clear failed, at the new
+    wait. With `clearToastsInPage` it passed. Mutation (the helper's app dismissal switched off, DOM clear kept):
+    failed again at the same wait.
+  - After: ui-v6 99/99 in 5 of 5 full runs (100-102 s each); ui-v6-edit 64/64; ui-v6-bank 24/24; chart 46/47, then
+    47/47 twice. The chart miss was "U7b polish1 O2: auto-scroll keeps running…", which runs before that file's one
+    toast clear and uses no toast; it also failed 1 of 5 runs on the base commit (708eddff), so it is a separate
+    flake, not this change.
