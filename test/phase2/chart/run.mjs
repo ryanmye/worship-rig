@@ -17,6 +17,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme, showTheme, settleTransitions } from '../../integration/lib.mjs';
 import { v6Tests } from './v6.tests.mjs';
+import { classic } from '../../classic-ui.mjs'; // classic screens: removed with the classic code (D64)
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -80,7 +81,7 @@ const chords = () => ev(() => [...document.querySelectorAll('#perform-chart .chv
 try {
   await T('C-SHIP boot, charts on (absent) and no charts: the Chart toggle only; nothing of the chart fetched',
     async () => {
-      await page.goto(`${origin}/`);
+      await page.goto(classic(`${origin}/`));
       await waitRigReady(page, { timeout: 30000 });
       const overlay = await page.$('#overlay-start:not([hidden])');
       if (overlay) await overlay.click();
@@ -513,13 +514,13 @@ try {
   });
 
   await T('?chart=1 turns it on at boot (the chart open state is remembered); ?chart=0 = explicit off', async () => {
-    await page.goto(`${origin}/?chart=1`);
+    await page.goto(classic(`${origin}/?chart=1`));
     await waitRigReady(page, { timeout: 30000 });
     await until(() => !!document.querySelector('#perform-chart'), null, 20000);
     assert.equal(await ev(() => 'chartView' in window.__rig.store.get().settings), false, 'on = absent (D33)');
     assert.equal(await ev(() => !document.getElementById('perform-chart').hidden), true);
     chartFetches.length = 0;
-    await page.goto(`${origin}/?chart=0`);
+    await page.goto(classic(`${origin}/?chart=0`));
     await waitRigReady(page, { timeout: 30000 });
     await page.waitForTimeout(500);
     assert.equal(await ev(() => window.__rig.store.get().settings.chartView), false, 'off = false (D33)');
@@ -539,7 +540,7 @@ try {
       });
       await page.waitForTimeout(600); // the store's debounced save
       chartFetches.length = 0;
-      await page.goto(`${origin}/`);
+      await page.goto(classic(`${origin}/`));
       await waitRigReady(page, { timeout: 30000 });
       await until(() => !!document.querySelector('[data-testid="chart-toggle"]'), null, 20000);
       await page.waitForTimeout(800);
@@ -557,7 +558,7 @@ try {
       // and a reload with that chart on the current song loads it at boot
       await page.waitForTimeout(600);
       chartFetches.length = 0;
-      await page.goto(`${origin}/`);
+      await page.goto(classic(`${origin}/`));
       await waitRigReady(page, { timeout: 30000 });
       await until(() => !!window.__rig.views.chart, null, 20000);
       assert.ok(chartFetches.some((u) => u.includes('/views/chart/index.js')));

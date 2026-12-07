@@ -35,6 +35,7 @@ import os from 'node:os';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { MIDI_PERMISSIONS, waitRigReady, waitMidiSettled, pinTheme } from '../../integration/lib.mjs';
+import { CLASSIC_Q } from '../../classic-ui.mjs';
 import { sidebarTests } from './sidebar.tests.mjs';
 import { leftTests } from './left.tests.mjs';
 import { moveTests } from './move.tests.mjs';
@@ -115,7 +116,9 @@ const TOUCH_MODULES = ['/js/shared/velocity-cal.js', '/js/views/components/veloc
   // TOUCH3 (D51): the starter-curve table (the Touch editor's model menu, main.js's first-connection offer)
   '/js/shared/keyboard-models.js',
   // MENU900: the instrument pickers' library / category / search / Recent model (slot.js's Change menu); pure
-  '/js/views/components/instrument-catalog.js'];
+  '/js/views/components/instrument-catalog.js',
+  // V6ONLY (D64): uiV6On() (main.js, settings.js); the only new request under ?ui6=0
+  '/js/ui-layout.js'];
 /** Boot a page on `base` (an origin, + `q`) with the probes; returns what the purity check compares. */
 async function purityBoot(base, q = '') {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -242,8 +245,10 @@ const armPanics = () => ev(() => {
 });
 
 try {
-  await T('flag off: today’s Perform; nothing of v6 fetched, drawn or linked', async () => {
-    await page.goto(`${origin}/`);
+  // V6ONLY (D64): v6 is the only layout; "flag off" is now the test-only ?ui6=0 (classic screens, removed with the
+  // classic code), which loads nothing of v6 and stores nothing
+  await T('flag off: today’s Perform under ?ui6=0; nothing of v6 fetched, drawn or linked', async () => {
+    await page.goto(`${origin}/${CLASSIC_Q}`);
     await waitRigReady(page, { timeout: 40000 });
     const overlay = await page.$('#overlay-start:not([hidden])');
     if (overlay) await overlay.click();
@@ -259,7 +264,7 @@ try {
     }));
     assert.deepEqual(r, { flag: false, v6: null, today: true, dom: 0, css: false, perform: true });
     assert.deepEqual(v6Fetches, []);
-    // ?ui6=0 with the flag absent is a no-op: no store write
+    // ?ui6=0 wrote nothing (D64), so clearing the stored flag is still a no-op
     assert.equal(await ev(() => window.__rig.store.set('settings.uiV6', null)), false);
   });
 
@@ -290,9 +295,10 @@ try {
         // ?chart=0 is charts off either way. The branch is compared twice: ?chart=0 (explicit off: identical, no
         // Chart toggle) and with nothing stored (charts on, a library with no charts: identical but for the Chart
         // toggle; no chart module, stylesheet, listener or interval until the chart is used)
-        const a = await purityBoot(`http://127.0.0.1:${bi.port}`, '?chart=0');
-        const b = await purityBoot(origin, '?chart=0');
-        const c = await purityBoot(origin);
+        // V6ONLY (D64): both sides under ?ui6=0 (on a pre-D64 base it clears an absent flag: a no-op)
+        const a = await purityBoot(`http://127.0.0.1:${bi.port}`, `${CLASSIC_Q}&chart=0`);
+        const b = await purityBoot(origin, `${CLASSIC_Q}&chart=0`);
+        const c = await purityBoot(origin, CLASSIC_Q);
         const same = (x, what) => {
           assert.deepEqual(x.reqs, a.reqs, `${what}: non-sample requests`);
           assert.deepEqual(x.ael, a.ael, `${what}: window / document addEventListener calls by type`);
@@ -343,7 +349,8 @@ try {
     await waitRigReady(page, { timeout: 40000 });
     await until(() => !!window.__rig.views.v6, null, 20000);
     await settled();
-    assert.equal(await ev(() => window.__rig.store.get().settings.uiV6), true);
+    // V6ONLY (D64): ?ui6=1 is harmless and stores nothing
+    assert.equal(await ev(() => 'uiV6' in window.__rig.store.get().settings), false);
     const r = await ev(() => ({
       v6: !!document.querySelector('#view-perform > .v6[data-testid="v6-perform"]'),
       old: !!document.querySelector('#view-perform .perform'),

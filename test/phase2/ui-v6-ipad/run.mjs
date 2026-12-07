@@ -31,6 +31,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
+import { CLASSIC_Q } from '../../classic-ui.mjs'; // classic screens: removed with the classic code (D64)
 import { THEMES } from '../../../app/js/shared/themes.js';
 
 const require = createRequire(import.meta.url);
@@ -409,13 +410,13 @@ function lampCuts() {
  */
 const LAMP_SIZES = [[2560, 1440], [1440, 900], [1200, 800], [1024, 768]].map(([width, height]) => ({ width, height }));
 /**
- * LAMPS: lampCuts in `b` at LAMP_SIZES (Mac windows, no touch), v6 (?ui6=1) and today's layout, every
+ * LAMPS: lampCuts in `b` at LAMP_SIZES (Mac windows, no touch), v6 (?ui6=1) and today's layout (?ui6=0), every
  * pickable and coming theme (their halos differ: Ember 6 px, Classic 8 px, Daylight a 3 px ring, Studio 14 px).
  * @returns {Promise<string[]>} the cut lamps, each with where
  */
 async function lampsWhole(b, label) {
   const cuts = [];
-  for (const q of ['?ui6=1', '']) {
+  for (const q of ['?ui6=1', CLASSIC_Q]) {
     const context = await b.newContext({ viewport: { width: 2560, height: 1440 } });
     contexts.add(context);
     await pinTheme(context, 'sanctuary');
@@ -1622,7 +1623,7 @@ try {
     p.on('request', (r) => {
       if (/styles-v6|\/views\/v6\//.test(r.url())) fetched.push(r.url());
     });
-    await boot(p, { q: '' });
+    await boot(p, { q: CLASSIC_Q });
     const s = await p.evaluate(() => ({
       card: document.querySelector('#view-perform .p-notes [data-testid="start-card"]')?.textContent || '',
       v6: document.querySelectorAll('.v6, .v6-start, [data-testid="v6-empty"]').length,

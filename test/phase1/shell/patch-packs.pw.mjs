@@ -15,6 +15,7 @@ import { chromium } from 'playwright';
 import { MIDI_PERMISSIONS, waitRigReady } from '../../integration/lib.mjs';
 import { repoRoot } from './fixture.mjs';
 import { blankSong, FACTORY_SONGS } from '../../../app/js/presets.js';
+import { CLASSIC_Q } from '../../classic-ui.mjs';
 
 const require = createRequire(import.meta.url);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-packs-pw-'));
@@ -49,7 +50,7 @@ async function boot() {
     if (r.status() >= 400) bad.push(`${r.status()} ${r.url()}`);
   });
   page.on('request', (r) => paths.push(new URL(r.url()).pathname));
-  await page.goto(`${origin}/`);
+  await page.goto(`${origin}/${CLASSIC_Q}`); // classic screens: removed with the classic code (D64)
   await waitRigReady(page, { timeout: 60000 });
   const packs = await page.evaluate(async () => {
     const r = await window.__rig.controller.packsReady;

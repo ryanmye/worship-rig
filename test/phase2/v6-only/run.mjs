@@ -151,7 +151,8 @@ try {
       try {
         await boot(page, q);
         await page.evaluate(() => window.__rig.views.settings.open({ section: 'perform' }));
-        await page.waitForSelector('[data-testid="setting-row-chart-view"]', { state: 'visible', timeout: 10000 });
+        await page.waitForFunction((v6) => window.__rig.views.settings.isOpen
+          && (!v6 || !!window.__rig.views.settings.v6) && !!document.querySelector('[data-testid="setting-row-chart-view"]'), !q, { timeout: 10000, polling: 100 });
         const r = await page.evaluate(() => ({
           row: document.querySelectorAll('[data-testid="setting-row-ui-v6"], [data-testid="setting-ui-v6"]').length,
           words: /Try the new layout/.test(document.body.textContent),

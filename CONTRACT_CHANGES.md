@@ -16377,3 +16377,34 @@ layout is left to lane V6ONLY (D64: v6 only); the tests turn v6 on with `?ui6=1`
   showing its hint line, so upright on those iPads modules are reordered by dragging the tabs; the Start here line
   scrolls sideways and is cut mid-tip at its right. Turned (744–834 px tall), the landscape sidebar column shows 6–9
   of the Drone's 12 keys without scrolling (older than this lane).
+
+## V6ONLY (D64)
+
+Ryan (D64): the new layout (v6) is the only layout from 2.0, in the Mac app, the iPad app and Chrome. The classic
+screens' code stays for now (removing it is 2.0.x and needs Ryan's go; BACKLOG "D64: remove the classic screens").
+
+- **New module `app/js/ui-layout.js`**: `uiV6On()` is the one layout question. It is `true` unless the page URL has
+  `?ui6=0`. main.js asks it for Perform (the boot mount, `applyPerformV6`) and Edit (the boot mount, `applyEditV6`);
+  `views/settings.js` `syncV6` asks it for the v6 Settings. `setUiV6Override(on)` / `onUiV6Change(fn)` serve the
+  `__rig.setUiV6` test hook only.
+- **`settings.uiV6` is ignored but kept.** store.js keeps the key, its normalisation (true or absent), its
+  device-local handling and its persistence unchanged; nothing reads it to choose the layout. A library stored with
+  `uiV6: true` keeps it, one with it absent (or an old `false`, normalised to absent) stays so, and all give v6.
+- **`?ui6=0` is a test-only, URL-only override**: today's (classic) Perform, Edit and Settings on that one page load,
+  nothing of `views/v6/` loaded. It is never stored, no UI offers it and no link produces it (the v6-only suite scans
+  `app/`, including the web remote `app/remote/`, and the native remote sources). It goes with the classic code.
+- **`?ui6=1` no longer writes anything**; it is simply harmless (v6 is on anyway).
+- **`__rig.setUiV6(on)`** (test / debugging handle, not an API) swaps the layout on this page in memory only: it no
+  longer writes `settings.uiV6`. Kept because ~25 v6 tests use it to check that the v6 views tear down whole; it goes
+  with the classic code.
+- **Removed**: main.js's store subscriber that swapped Perform / Edit when `settings.uiV6` changed (`uiV6Armed` /
+  `lastUiV6`), Settings' `uiV6` binding, and Settings › Look › Perform view's "Try the new layout (preview)" row
+  (`setting-row-ui-v6` / `setting-ui-v6`, UI6-U1 O3). Nothing switches the layout at runtime any more.
+- **Tests**: new suite `v6-only` (`test/phase2/v6-only/run.mjs`, in run-all): no flag → v6 Perform, Edit and Settings at
+  1280 × 800, 820 × 1180 and 1180 × 820; old stored libraries (uiV6 absent / false / true) → v6, uiV6 kept as stored;
+  no preview row; `?ui6=0` → classic, and a Settings change under it leaves the stored library unchanged but for that
+  setting; the static scan for `ui6=0` producers. On the unchanged code 11 of its 14 checks failed (all but the two
+  stored-`true` boots and the console check). The suites that drive the classic screens load with `?ui6=0` through
+  one helper, `test/classic-ui.mjs` (`CLASSIC_Q`, `classic(url)`); the list is in BACKLOG. The v6 suites' flag-off
+  checks (ui-v6, ui-v6-edit purity) now mean "`?ui6=0` loads nothing of v6", both sides booted with `?ui6=0`; the one
+  new request there is `/js/ui-layout.js`.

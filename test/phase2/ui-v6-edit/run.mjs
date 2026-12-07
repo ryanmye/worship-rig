@@ -20,6 +20,7 @@ import os from 'node:os';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { MIDI_PERMISSIONS, waitRigReady, waitMidiSettled, pinTheme } from '../../integration/lib.mjs';
+import { CLASSIC_Q } from '../../classic-ui.mjs';
 import { u5bTests } from './u5b.tests.mjs';
 import { skepticU5bTests } from './skeptic-u5b.tests.mjs';
 import { polish1EditTests } from './polish1.tests.mjs';
@@ -102,7 +103,9 @@ const TOUCH_MODULES = ['/js/shared/velocity-cal.js', '/js/views/components/veloc
   // TOUCH3 (D51): the starter-curve table (the Touch editor's model menu, main.js's first-connection offer)
   '/js/shared/keyboard-models.js',
   // MENU900: the instrument pickers' library / category / search / Recent model (slot.js's Change menu); pure
-  '/js/views/components/instrument-catalog.js'];
+  '/js/views/components/instrument-catalog.js',
+  // V6ONLY (D64): uiV6On() (main.js, settings.js); the only new request under ?ui6=0
+  '/js/ui-layout.js'];
 async function purityBoot(base, q = '') {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await pinTheme(context, 'sanctuary');
@@ -263,8 +266,9 @@ let todayBinds = [];
 const todayShared = {};
 let baseListeners = 0;
 try {
-  await T('flag off: today’s Edit; nothing of the v6 Edit fetched, drawn or linked', async () => {
-    await page.goto(`${origin}/`);
+  // V6ONLY (D64): "flag off" is the test-only ?ui6=0 now (classic screens; removed with the classic code)
+  await T('flag off: today’s Edit under ?ui6=0; nothing of the v6 Edit fetched, drawn or linked', async () => {
+    await page.goto(`${origin}/${CLASSIC_Q}`);
     await waitRigReady(page, { timeout: 40000 });
     const overlay = await page.$('#overlay-start:not([hidden])');
     if (overlay) await overlay.click();
@@ -330,9 +334,10 @@ try {
         try {
           // C-SHIP (D33): charts off is an explicit false (?chart=0, a no-op on a base that predates C-SHIP);
           // charts on (nothing stored, no charts) differs only by the Chart toggle on Perform
-          const a = await purityBoot(`http://127.0.0.1:${bi.port}`, '?chart=0');
-          for (const [b, what] of [[await purityBoot(origin, '?chart=0'), 'charts off'],
-            [await purityBoot(origin), 'charts on, no charts']]) {
+          // V6ONLY (D64): both sides under ?ui6=0 (a no-op on a pre-D64 base with nothing stored)
+          const a = await purityBoot(`http://127.0.0.1:${bi.port}`, `${CLASSIC_Q}&chart=0`);
+          for (const [b, what] of [[await purityBoot(origin, `${CLASSIC_Q}&chart=0`), 'charts off'],
+            [await purityBoot(origin, CLASSIC_Q), 'charts on, no charts']]) {
             assert.deepEqual(b.reqs, a.reqs, `${what}: non-sample requests`);
             assert.deepEqual(b.ael, a.ael, `${what}: window / document addEventListener calls by type`);
             assert.equal(b.intervals, a.intervals, `${what}: setInterval calls`);

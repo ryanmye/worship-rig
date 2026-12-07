@@ -35,6 +35,7 @@ import { THEMES, DEFAULT_THEME_ID, THEME_MIRROR_KEY, byId } from '../../../app/j
 import { voiceText } from '../../../app/js/shared/voice.js';
 import { parseThemeSelectors, classesOf, deadClassFinder } from './css-selectors.mjs';
 import { walkMini } from '../mini/theme-lib.mjs';
+import { classic } from '../../classic-ui.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -122,7 +123,7 @@ page.setDefaultTimeout(60000);
 const ev = (fn, arg) => page.evaluate(fn, arg);
 
 async function bootApp(url = `${origin}/`) {
-  await page.goto(url);
+  await page.goto(classic(url)); // classic screens: removed with the classic code (D64)
   await waitRigReady(page, { timeout: 120000, what: '[themes] window.__rig.ready' });
   const overlay = await page.$('#overlay-start:not([hidden])');
   if (overlay) await overlay.click();

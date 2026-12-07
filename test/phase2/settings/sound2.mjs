@@ -10,6 +10,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
+import { classic } from '../../classic-ui.mjs'; // classic screens: removed with the classic code (D64)
 
 /**
  * @param {{browser: import('playwright').Browser, createServer: Function, ROOT: string, SHOTS: string,
@@ -69,7 +70,7 @@ export async function runBridge({ browser, createServer, ROOT, SHOTS, results })
   try {
     await T('boot: the fixture on the 2.0 bridge engine (mock native); the start-up sends the stored Sound settings',
       async () => {
-        await page.goto(`${origin}/test/phase2/settings/fixture.html?engine=bridge-mock`);
+        await page.goto(classic(`${origin}/test/phase2/settings/fixture.html?engine=bridge-mock`));
         await until(() => !!(window.__rig && window.__rig.views && window.__rig.views.settings), null, 20000);
         await waitRigReady(page, { timeout: 30000, what: `[${mode}] window.__rig.ready` });
         assert.equal(await ev(() => !!globalThis.__bridgeMock && typeof window.__rig.engine.setPolyphony), 'function');

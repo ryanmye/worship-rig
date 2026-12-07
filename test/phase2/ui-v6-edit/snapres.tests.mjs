@@ -7,6 +7,8 @@
 // .ev2-snapres, the line hidden (or absent), the header as tall as before it had them.
 // Run from run.mjs (own contexts on its server), before the console check.
 
+import { CLASSIC_Q } from '../../classic-ui.mjs'; // classic screens: removed with the classic code (D64)
+
 /**
  * @param {object} x  run.mjs's helpers: {T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors}
  */
@@ -60,7 +62,7 @@ export async function snapresEditTests(x) {
           page.on('response', (r) => {
             if (r.status() >= 400) errors.push(`[snapres] HTTP ${r.status()} ${r.url()}`);
           });
-          await page.goto(`${origin}/${v6 ? '?ui6=1' : ''}`);
+          await page.goto(`${origin}/${v6 ? '?ui6=1' : CLASSIC_Q}`);
           await waitRigReady(page, { timeout: 40000 });
           await page.waitForFunction((on) => !!window.__rig.views.edit && (!on || !!window.__rig.views.edit._debug?.v6),
             v6, { timeout: 30000, polling: 100 });

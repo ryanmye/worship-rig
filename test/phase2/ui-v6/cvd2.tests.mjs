@@ -8,6 +8,7 @@
 //   ≥ 4.5 : 1), in every theme.
 // Run from run.mjs on its page (the v6 UI), after cvd.tests.mjs.
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
+import { CLASSIC_Q } from '../../classic-ui.mjs';
 
 /** In the page: every shown bar of `sel` (a .rbars box) with its number badge's box. */
 const BADGES = (sel) => {
@@ -217,7 +218,7 @@ export async function cvd2Tests(x) {
         p.on('response', (r) => {
           if (r.status() >= 400) errors.push(`[cvd2 flag off] HTTP ${r.status()} ${r.url()}`);
         });
-        await p.goto(`${origin}/`);
+        await p.goto(`${origin}/${CLASSIC_Q}`); // today's keyboard: classic screens (D64)
         await waitRigReady(p, { timeout: 40000 });
         const pev = (fn, a) => p.evaluate(fn, a);
         assert.equal(await pev(() => 'uiV6' in window.__rig.store.get().settings

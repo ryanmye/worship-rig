@@ -17,6 +17,7 @@ import {
 import { mirrorShellSettings } from './shell-mirror.js';
 import { starterOffer, starterWrite, aModel, MODEL_CAVEAT } from './shared/keyboard-models.js';
 import { sameCurve } from './shared/velocity-cal.js';
+import { uiV6On, setUiV6Override } from './ui-layout.js'; // V6ONLY (D64)
 
 const $ = (id) => document.getElementById(id);
 const rig = globalThis.rig || null;
@@ -843,11 +844,6 @@ function applyCvd(v) {
     /* storage blocked: the class still follows the store; the next boot starts Off until the store applies */
   }
 }
-// UI v6 preview switch (UI6-U1 review O3): Settings › Look writes settings.uiV6 with store.set like any setting;
-// a change after boot swaps Perform here, as __rig.setUiV6 does (applyUiV6 is idempotent). Armed once Perform is
-// mounted below (the boot mount reads the flag itself).
-let uiV6Armed = false;
-let lastUiV6 = false;
 // C-SHIP (D33): chord charts follow their switch here too (Settings › Perform), armed with the chart section below
 let chartArmed = false;
 let lastChartOn = store.get().settings.chartView !== false;
@@ -856,10 +852,6 @@ function onSettings(state) {
   applyEscPanics(st.escPanics === true);
   applyCvd(st.cvd);
   if (chartArmed) onChartSettings(state);
-  if (uiV6Armed && (st.uiV6 === true) !== lastUiV6) {
-    lastUiV6 = st.uiV6 === true;
-    applyUiV6();
-  }
   if (st.performLock !== lastLock) {
     lastLock = st.performLock;
     document.body.classList.toggle('perform-locked', !!st.performLock);
@@ -1151,15 +1143,11 @@ window.addEventListener('beforeunload', (e) => {
 });
 
 // ------------------------------------------------------------------------------------------ mount views
-// UI v6 (D22, native/docs/lanes/UI6-build-plan.md U1; hidden): while settings.uiV6 is absent this is today's Perform
-// and nothing of views/v6/ is loaded, drawn or listened to. ?ui6=1 / ?ui6=0 or __rig.setUiV6(true|false) turn it on
-// or off; it applies at once and is remembered on this machine. On, views/v6/perform.js replaces Perform (Edit and
-// Settings stay today's).
-{
-  const q = new URLSearchParams(location.search).get('ui6');
-  if (q === '1' || q === '0') store.set('settings.uiV6', q === '1' ? true : null);
-}
-let performView = store.get().settings.uiV6 === true ? null : mountPerform(els.perform, ctx);
+// UI v6 (D22; V6ONLY, D64): the v6 Perform (views/v6/perform.js, mounted by applyUiV6 below) is the only layout.
+// uiV6On() (ui-layout.js) is true unless the URL has the test-only ?ui6=0, which mounts today's Perform and loads
+// nothing of views/v6/ (removed with the classic code, D64). A stored settings.uiV6 is ignored but kept; nothing
+// switches the layout at runtime but the __rig.setUiV6 test hook, which stores nothing.
+let performView = uiV6On() ? null : mountPerform(els.perform, ctx);
 let performIsV6 = false;
 // Quick settings sheet (H-v2): Perform only; the sheet is non-modal, so the keys keep playing while it is open
 $('btn-quick').addEventListener('click', () => {
@@ -1298,8 +1286,9 @@ function onChartSettings(state) {
 // UI v6 (D22, U1): swap Perform for views/v6/perform.js and back. The chart view (mounted on Perform's mount points)
 // is taken down first and put back on the new Perform.
 let v6Pending = null;
+/** Test hook (__rig.setUiV6): swap the layout on this page; stores nothing (D64). Removed with the classic code. */
 function setUiV6(on) {
-  store.set('settings.uiV6', on ? true : null);
+  setUiV6Override(on);
   return applyUiV6();
 }
 function swapPerform(mount, isV6) {
@@ -1332,8 +1321,8 @@ function swapPerform(mount, isV6) {
   ctx.onBaselineChange(); // R5: another Perform holds the snapshot now
   applyChartView();
 }
-// UI v6 U5a: Edit follows the switch too (views/v6/edit/edit.js mountEditV6 ⇄ views/edit/shell.js mountEdit). The
-// boot mount below reads the flag itself; later flips swap the mounted Edit here.
+// UI v6 U5a: Edit follows the layout too (views/v6/edit/edit.js mountEditV6 ⇄ views/edit/shell.js mountEdit). The
+// boot mount below asks uiV6On() itself; a __rig.setUiV6 flip (test hook, D64) swaps the mounted Edit here.
 let editIsV6 = false;
 let editBooted = false;
 let editSwap = null;
@@ -1348,11 +1337,11 @@ function loadEditV6() {
 }
 function applyEditV6() {
   if (!editBooted) return Promise.resolve(editIsV6);
-  const on = store.get().settings.uiV6 === true;
+  const on = uiV6On();
   if (on === editIsV6 && editView) return Promise.resolve(editIsV6);
   editSwap ||= (on ? loadEditV6() : loadModule('./views/edit/shell.js', 'mountEdit')).then((mount) => {
     editSwap = null;
-    if ((store.get().settings.uiV6 === true) !== on) return applyEditV6(); // flipped again meanwhile
+    if (uiV6On() !== on) return applyEditV6(); // flipped again meanwhile
     if (!mount) return editIsV6;
     try {
       editView?.destroy();
@@ -1378,7 +1367,7 @@ function applyUiV6() {
   return Promise.all([edit, applyPerformV6()]).then(([, perform]) => perform);
 }
 function applyPerformV6() {
-  const on = store.get().settings.uiV6 === true;
+  const on = uiV6On();
   if (!on) {
     if (performIsV6 || !performView) swapPerform(mountPerform, false);
     return Promise.resolve(false);
@@ -1392,7 +1381,7 @@ function applyPerformV6() {
     return null;
   }).then((mount) => {
     v6Pending = null;
-    if (store.get().settings.uiV6 !== true) {
+    if (!uiV6On()) {
       if (!performView) swapPerform(mountPerform, false);
       return performIsV6;
     }
@@ -1403,8 +1392,6 @@ function applyPerformV6() {
   return v6Pending;
 }
 if (!performView) applyUiV6();
-lastUiV6 = store.get().settings.uiV6 === true;
-uiV6Armed = true;
 
 function placeholder(el, text) {
   el.replaceChildren(h('div.view-placeholder', { text }));
@@ -1431,8 +1418,8 @@ els.settings.setAttribute('aria-modal', 'true');
 els.settings.setAttribute('aria-label', 'Settings');
 const viewsReady = Promise.all([
   // H-v2 Edit (views/edit/shell.js; hv2-edit-integrate). The old views/edit.js is retired.
-  // UI v6 U5a: with settings.uiV6 on, views/v6/edit/edit.js (mountEditV6, the same interface) mounts instead.
-  (store.get().settings.uiV6 === true ? loadEditV6() : loadModule('./views/edit/shell.js', 'mountEdit'))
+  // UI v6 U5a / V6ONLY (D64): views/v6/edit/edit.js (mountEditV6, the same interface) mounts unless ?ui6=0.
+  (uiV6On() ? loadEditV6() : loadModule('./views/edit/shell.js', 'mountEdit'))
     .then((mountEdit) => {
       if (!mountEdit) return;
       try {
@@ -1444,7 +1431,7 @@ const viewsReady = Promise.all([
       }
     }).finally(() => {
       editBooted = true;
-      if ((store.get().settings.uiV6 === true) !== editIsV6) applyEditV6(); // flipped while it loaded
+      if (uiV6On() !== editIsV6) applyEditV6(); // flipped (__rig.setUiV6) while it loaded
     }),
   loadModule('./views/settings.js', 'mountSettings').then((mountSettings) => {
     if (!mountSettings) return;
@@ -1732,7 +1719,7 @@ globalThis.__rig.diag = diag;
 // Chart view (D7, hidden): the switch, and the mounted view (null while off)
 globalThis.__rig.setChartView = setChartView;
 Object.defineProperty(globalThis.__rig.views, 'chart', { get: () => chartView, enumerable: true });
-// UI v6 (D22, U1, hidden): the switch, and the mounted v6 Perform (null while off)
+// UI v6 (D22, U1): the test hook (D64: in memory only), and the mounted v6 Perform (null under ?ui6=0)
 globalThis.__rig.setUiV6 = setUiV6;
 Object.defineProperty(globalThis.__rig.views, 'v6', { get: () => (performIsV6 ? performView : null), enumerable: true });
 globalThis.__rig.meters = { stats: meterClockStats, wake: wakeMeters }; // idle-cpu-ui test hook

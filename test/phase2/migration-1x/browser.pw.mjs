@@ -13,6 +13,7 @@ import { chromium } from 'playwright';
 import { ROOT, fixture, tmpDir } from './lib.mjs';
 import { MIDI_PERMISSIONS, waitRigReady } from '../../integration/lib.mjs';
 import { documentStartScript } from '../../unit/native-shell/fake-shell.mjs';
+import { classic } from '../../classic-ui.mjs';
 
 const require = createRequire(import.meta.url);
 const { createServer } = require(path.join(ROOT, 'server.js'));
@@ -79,7 +80,7 @@ async function open(text, { via, install } = {}) {
   page.on('response', (r) => {
     if (r.status() >= 400) errors.push(`HTTP ${r.status()} ${r.url()}`);
   });
-  await page.goto(`${origin}/`);
+  await page.goto(classic(`${origin}/`)); // classic screens: removed with the classic code (D64)
   await waitRigReady(page, { timeout: 60000 });
   return { context, page, errors };
 }

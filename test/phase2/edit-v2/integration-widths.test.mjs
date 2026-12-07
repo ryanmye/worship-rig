@@ -19,6 +19,7 @@ import os from 'node:os';
 import { chromium } from 'playwright';
 import { ROOT, SHOTS } from './harness.mjs';
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
+import { classic } from '../../classic-ui.mjs'; // classic screens: removed with the classic code (D64)
 
 const require = createRequire(import.meta.url);
 const { createServer } = require(path.join(ROOT, 'server.js'));
@@ -187,7 +188,7 @@ before(async () => {
     else if (VERBOSE) console.log(`   [page ${m.type()}] ${m.text()}`);
   });
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
-  await page.goto(`${origin}/`, { timeout: 30000 });
+  await page.goto(classic(`${origin}/`), { timeout: 30000 });
   await waitRigReady(page, { timeout: 30000, what: 'edit-v2 widths: __rig.ready' });
   await ev(() => window.__rig.viewsReady);
   const overlay = await page.$('#overlay-start:not([hidden])');

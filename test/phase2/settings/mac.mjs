@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
 import { runImporterTests } from './importer.mjs';
 import { runDeleteSoundsTests, FAKE_DELETABLE } from './delete-sounds.mjs';
+import { classic } from '../../classic-ui.mjs'; // classic screens: removed with the classic code (D64)
 
 /** L11-9: the press-to-test result when the press arrives */
 const WORKS = 'Worship Rig gets it. If another app also reacts, pick another.';
@@ -243,7 +244,7 @@ export async function runMac({ browser, createServer, ROOT, SHOTS, results }) {
   };
   const ev = (fn, arg) => page.evaluate(fn, arg);
   const until = (fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout, polling: 50 });
-  const fixture = `${origin}/test/phase2/settings/fixture.html?key=rig.v1`;
+  const fixture = classic(`${origin}/test/phase2/settings/fixture.html?key=rig.v1`);
   const boot = async (p) => {
     await p.goto(fixture);
     await p.waitForFunction(() => !!(window.__rig && window.__rig.views && window.__rig.views.settings), null,

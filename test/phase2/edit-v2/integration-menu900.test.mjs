@@ -17,6 +17,7 @@ import os from 'node:os';
 import { chromium } from 'playwright';
 import { ROOT } from './harness.mjs';
 import { MIDI_PERMISSIONS, pinTheme } from '../../integration/lib.mjs';
+import { CLASSIC_Q } from '../../classic-ui.mjs'; // classic screens: removed with the classic code (D64)
 
 const require = createRequire(import.meta.url);
 const { createServer } = require(path.join(ROOT, 'server.js'));
@@ -88,7 +89,7 @@ async function openApp(ui6) {
   page.on('response', (r) => {
     if (r.status() >= 400) errors.push(`HTTP ${r.status()} ${r.url()}`);
   });
-  await page.goto(`${origin}/?ui6=${ui6 ? 1 : 0}`, { timeout: 30000 });
+  await page.goto(`${origin}/${ui6 ? '?ui6=1' : CLASSIC_Q}`, { timeout: 30000 });
   const until = (fn, arg, timeout = 30000) => page.waitForFunction(fn, arg, { timeout, polling: 50 });
   await until(() => !!(window.__rig && window.__rig.views));
   const overlay = await page.$('#overlay-start:not([hidden])');

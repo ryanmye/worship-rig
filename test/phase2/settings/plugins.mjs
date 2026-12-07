@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
 import { permissionLines } from '../../../app/js/shared/plugin-sheet.js';
+import { classic } from '../../classic-ui.mjs'; // classic screens: removed with the classic code (D64)
 
 /** What the fake list starts with: one plugin in each state the row shows, and one folder that failed to load. */
 const base = (id, extra = {}) => ({ id, name: id.split('.').pop(), version: '1.0.0', kind: 'integration',
@@ -201,7 +202,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
   const server = createServer({ appDir: ROOT, port: 0, userSamples: [userSamplesDir] });
   const info = await server.listen();
   const origin = `http://127.0.0.1:${info.port}`;
-  const fixture = `${origin}/test/phase2/settings/fixture.html?key=rig.v1`;
+  const fixture = classic(`${origin}/test/phase2/settings/fixture.html?key=rig.v1`);
   const errors = [];
   const T = async (name, fn) => {
     const t0 = Date.now();

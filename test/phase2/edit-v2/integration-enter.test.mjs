@@ -16,6 +16,7 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 import { ROOT, mountPanelForTest, shutdown } from './harness.mjs';
 import { MIDI_PERMISSIONS, pinTheme } from '../../integration/lib.mjs';
+import { classic } from '../../classic-ui.mjs'; // classic screens: removed with the classic code (D64)
 
 const require = createRequire(import.meta.url);
 const { createServer } = require(path.join(ROOT, 'server.js'));
@@ -112,7 +113,7 @@ before(async () => {
     if (m.type() === 'error') errors.push(`${m.text()} @ ${m.location()?.url || '?'}`);
   });
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
-  await page.goto(`${origin}/`, { timeout: 30000 });
+  await page.goto(classic(`${origin}/`), { timeout: 30000 });
   await until(() => !!(window.__rig && window.__rig.views), null, 30000);
   await until(() => window.__rig.engine.ctx && window.__rig.engine.ctx.state === 'running', null, 30000);
   await ev(() => window.__rig.viewsReady);

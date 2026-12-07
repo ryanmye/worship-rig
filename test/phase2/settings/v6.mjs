@@ -14,6 +14,7 @@ import os from 'node:os';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
+import { CLASSIC_Q } from '../../classic-ui.mjs';
 import { touch2SettingsTests } from './touch2.mjs';
 import { touch3SettingsTests } from './touch3.mjs';
 
@@ -97,7 +98,8 @@ export async function runV6({ browser, createServer, ROOT, SHOTS, results }) {
     await until((c) => !document.querySelector(`#view-settings [role=tabpanel][data-cat="${c}"]`).hidden, id);
   };
   const setV6 = async (on) => {
-    await ev((b) => window.__rig.store.set('settings.uiV6', b ? true : null), on);
+    // V6ONLY (D64): settings.uiV6 no longer chooses the layout; the in-memory test hook swaps it (stores nothing)
+    await ev((b) => window.__rig.setUiV6(b), on);
     if (on) await until(() => !!window.__rig.views.settings.v6, null, 20000);
     else await until(() => !window.__rig.views.settings.v6);
   };
@@ -121,12 +123,12 @@ export async function runV6({ browser, createServer, ROOT, SHOTS, results }) {
       + `${e.dataset.testid ? `[${e.dataset.testid}]` : ''}${e.hidden ? '[hidden]' : ''}`;
   }).join('\n'));
 
-  console.log(`\n[${mode}] ${origin} (the app; settings.uiV6 off at boot, then on)`);
+  console.log(`\n[${mode}] ${origin} (the app; ?ui6=0 at boot, then the v6 layout on)`);
   try {
     let base = null;
     let today = null;
     await T('boot (flag off): today’s Settings, nothing of the v6 Settings fetched or drawn', async () => {
-      await page.goto(`${origin}/`);
+      await page.goto(`${origin}/${CLASSIC_Q}`); // today's Settings first: removed with the classic code (D64)
       await until(() => !!(window.__rig && window.__rig.views && window.__rig.views.settings), null, 30000);
       await waitRigReady(page, { timeout: 40000, what: `[${mode}] window.__rig.ready` });
       const ov = await page.$('#overlay-start:not([hidden])');
@@ -218,8 +220,7 @@ export async function runV6({ browser, createServer, ROOT, SHOTS, results }) {
     });
 
     await T('flag on at boot: the same controls by signature (none missing)', async () => {
-      await ev(() => window.__rig.store.set('settings.uiV6', true));
-      await page.reload();
+      await page.goto(`${origin}/`); // D64: no flag = v6
       await until(() => !!window.__rig?.views?.settings?.v6, null, 30000);
       await waitRigReady(page, { timeout: 40000 });
       await open();

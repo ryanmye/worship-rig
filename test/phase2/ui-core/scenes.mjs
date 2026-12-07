@@ -12,6 +12,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { pinTheme, MIDI_PERMISSIONS } from '../../integration/lib.mjs';
+import { classic } from '../../classic-ui.mjs'; // classic screens: removed with the classic code (D64)
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
@@ -43,7 +44,7 @@ before(async () => {
   page = await context.newPage();
   page.on('console', (m) => m.type() === 'error' && errors.push(`${m.text()} @ ${m.location()?.url || ''}`));
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
-  await page.goto(info.url);
+  await page.goto(classic(info.url));
   await page.waitForFunction(() => window.__rig && window.__rig.controller.status.ready === true, null, { timeout: 90000 });
   await until(() => !window.__rig.controller.status.loading, null, 30000);
 });

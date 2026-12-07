@@ -30,6 +30,7 @@ import { runBridge } from './sound2.mjs';
 import { runV6 } from './v6.mjs';
 import { touch2SettingsTests } from './touch2.mjs';
 import { touch3SettingsTests } from './touch3.mjs';
+import { classic } from '../../classic-ui.mjs'; // classic screens: removed with the classic code (D64)
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -120,7 +121,7 @@ async function runMode(mode, browser) {
   try {
     // ------------------------------------------------------------------------------------------ boot
     await T('boot: app + views mounted, audio running', async () => {
-      await page.goto(mode === 'app' ? `${origin}/` : `${origin}/test/phase2/settings/fixture.html`);
+      await page.goto(classic(mode === 'app' ? `${origin}/` : `${origin}/test/phase2/settings/fixture.html`));
       await until(() => !!(window.__rig && window.__rig.views && window.__rig.views.settings), null, 20000);
       await waitRigReady(page, { timeout: 30000, what: `[${mode}] window.__rig.ready` }); // L-4
       if (mode === 'app') {
@@ -1564,33 +1565,23 @@ async function runMode(mode, browser) {
       await closeSettings();
     });
 
-    await T('UI6-U1 O3 Look › Try the new layout (preview): writes settings.uiV6 (absent when off) and swaps Perform '
-      + 'live (on → the v6 Perform, off → today’s)', async () => {
+    // V6ONLY (D64): the preview row (UI6-U1 O3) is gone; v6 is the only layout and a stored settings.uiV6 (kept,
+    // store.js) chooses nothing. This suite drives today's Settings under ?ui6=0 (classic-ui.mjs)
+    await T('D64 Look: no “Try the new layout (preview)” row; a stored settings.uiV6 swaps nothing', async () => {
       await openSettings();
       await cat('look');
-      const tog = '[data-testid="setting-ui-v6"]';
-      assert.match(await page.textContent('[data-testid="setting-row-ui-v6"]'),
-        /Try the new layout \(preview\)[\s\S]*Preview of 2\.0’s new screens; turn off any time\./);
-      assert.equal(await pressed(tog), 'false');
-      assert.equal(await ev(() => 'uiV6' in window.__rig.store.get().settings), false);
-      await page.click(tog);
-      await until(() => window.__rig.store.get().settings.uiV6 === true);
+      assert.equal(await ev(() => document.querySelectorAll('[data-testid="setting-row-ui-v6"], '
+        + '[data-testid="setting-ui-v6"]').length), 0);
+      assert.doesNotMatch(await page.textContent('#view-settings'), /Try the new layout/);
+      assert.equal(await ev(() => window.__rig.store.set('settings.uiV6', true)), true);
+      await page.waitForTimeout(300);
       if (mode === 'app') {
-        await until(() => !!window.__rig.views.v6
-          && !!document.querySelector('#view-perform > .v6[data-testid="v6-perform"]'), null, 20000);
-        assert.equal(await ev(() => document.querySelectorAll('link[data-v6-css]').length), 1);
-        await closeSettings();
-        await page.click('#view-switch button[data-value="perform"]');
-        await until(() => document.body.dataset.view === 'perform' && !!document.querySelector('.v6-side'));
-        await openSettings();
-        await cat('look');
+        assert.equal(await ev(() => !window.__rig.views.v6 && !!document.querySelector('#view-perform > .perform')),
+          true, 'today’s Perform stays (?ui6=0)');
       }
-      assert.equal(await pressed(tog), 'true');
-      await page.click(tog);
-      await until(() => !('uiV6' in window.__rig.store.get().settings));
+      assert.equal(await ev(() => window.__rig.views.settings.v6), null, 'today’s Settings stays');
+      assert.equal(await ev(() => window.__rig.store.set('settings.uiV6', null)), true);
       if (mode === 'app') {
-        await until(() => !window.__rig.views.v6 && !!document.querySelector('#view-perform > .perform'), null, 20000);
-        assert.equal(await ev(() => document.querySelectorAll('link[data-v6-css], .v6').length), 0);
         await closeSettings();
         await page.click('#view-switch button[data-value="edit"]');
         await until(() => document.body.dataset.view === 'edit');

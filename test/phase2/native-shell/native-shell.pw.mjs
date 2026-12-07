@@ -27,6 +27,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
+import { classic } from '../../classic-ui.mjs';
 import { ROOT, documentStartScript } from '../../unit/native-shell/fake-shell.mjs';
 import { buildLibrary } from '../../unit/exs/fake-library.mjs';
 import { startExsServer, openImporterPage } from '../../unit/native-exs/page-harness.mjs';
@@ -275,7 +276,8 @@ async function openApp({ platform = 'macos', info = {}, flags = N0_FLAGS, strip 
   page.on('response', (r) => {
     if (r.status() >= 400) errors.push(`HTTP ${r.status()} ${r.url()}`);
   });
-  await page.goto(`${origin}/${platform ? '?engine=bridge-mock' : ''}`);
+  // classic screens (D64): this suite drives today's Settings / Perform; the v6 checks flip __rig.setUiV6
+  await page.goto(classic(`${origin}/${platform ? '?engine=bridge-mock' : ''}`));
   await waitRigReady(page, { timeout: 45000 });
   // Settings mounts after __rig.ready (a lazy import): opening it before then shows the placeholder, which the mount
   // then hides again (main.js viewsReady; the same in Chrome)
@@ -521,7 +523,7 @@ test('native Mac app: flags, merged __rigShell, Settings without Chrome wording,
         });
 
       await t.test('the v6 Settings summaries: About names the version, Library the automatic backups', async () => {
-        await a.ev(() => window.__rig.store.set('settings.uiV6', true));
+        await a.ev(() => window.__rig.setUiV6(true)); // D64: in memory, nothing stored
         await a.until(() => !!document.querySelector('[data-testid="settings-sum-about"]'));
         await a.until(() => /Version 2\.0\.0/.test(document.querySelector('[data-testid="settings-sum-about"]')
           .textContent));
@@ -1147,7 +1149,7 @@ test('B2 (lane N3): exports during a recording go through rig.saveText: no downl
     });
 
     await t.test('the v6 song menu: Export this song…', async () => {
-      await a.ev(() => window.__rig.store.set('settings.uiV6', true));
+      await a.ev(() => window.__rig.setUiV6(true)); // D64: in memory, nothing stored
       await a.until(() => !!document.querySelector('[data-testid="v6-songmenu-btn"]'));
       await a.page.click('[data-testid="v6-songmenu-btn"]');
       await a.until(() => !!document.querySelector('[data-testid="v6-songmenu"]'));
@@ -1220,7 +1222,7 @@ test('B2 (lane N3): exports during a recording go through rig.saveText: no downl
 
     await t.test('Settings › Import… reads the picked file (the song exported above comes back as a copy)',
       async () => {
-        await a.ev(() => window.__rig.store.set('settings.uiV6', false));
+        await a.ev(() => window.__rig.setUiV6(false)); // D64: back to today's screens, nothing stored
         const one = (await saves())[2];
         const n0 = await a.ev(() => window.__rig.store.get().songOrder.length);
         await openSettings(a);

@@ -154,6 +154,37 @@ CONTRACT_CHANGES "MONO: mono line after a stolen voice").
   stays local (not on GitHub); PL8 stays held until Ryan releases it; tier 2 is reattached by hand after a reboot
   (no login item).
 
+### 2.0.x: D64: remove the classic screens (2.0.x, needs Ryan's go)
+
+V6ONLY (D64): v6 is the only layout from 2.0; the classic Perform (`views/perform.js`), Edit (`views/edit/shell.js`
+and its panels) and today's Settings look stay in the code behind the test-only `?ui6=0` (`app/js/ui-layout.js`).
+Removing them is 2.0.x and needs Ryan's go. With them go `?ui6=0`, `__rig.setUiV6` / `setUiV6Override`, main.js's
+swap code (`swapPerform`, `applyEditV6`, `applyPerformV6`), Settings' `syncV6` off branch, and `test/classic-ui.mjs`.
+
+- [ ] **Suites that load the classic screens with `?ui6=0`** (all through `test/classic-ui.mjs`; grep it): ui-core
+      (`run.mjs`, `scenes.mjs`, `slots.mjs`); edit-v2 (`integration.test.mjs`, `integration-enter.test.mjs`,
+      `integration-widths.test.mjs`, and the classic half of `integration-menu900*.test.mjs`); settings (`run.mjs`
+      app and fixture modes, `mac.mjs`, `plugins.mjs`, `sound2.mjs`, the boot of `v6.mjs`); chart (`run.mjs`, the
+      classic half; `v6.tests.mjs` is v6); themes (`bootApp`); native-shell (`native-shell.pw.mjs`, which flips to v6
+      with `__rig.setUiV6` for its v6 checks); migration-1x (`browser.pw.mjs`); shell (`patch-packs.pw.mjs`); and
+      the v6 suites' flag-off / purity checks: ui-v6 (`run.mjs` flag off + purity, `cvd2.tests.mjs`), ui-v6-edit
+      (`run.mjs` flag off + purity, `snapres.tests.mjs`, `layout-fu2.tests.mjs`), ui-v6-bank (two flag-off boots),
+      ui-v6-ipad (LAMPS' today's layout, the flag-off Start here check). Not affected (no layout, or already
+      layout-neutral; checked by running them on the v6 default): eq (fixture), mini, native-midi, chrome-fallback,
+      electron-full, the unit devhost tests, shell's other browser / Electron files.
+      Each either moves to v6 (its behaviour checked on the v6 screens) or is deleted with the screen it covers.
+- [ ] **Gaps: behaviour checked only through the classic screens** (best effort, from the suites above; port these
+      to v6 before deleting the suites): ui-core's every-factory-song sound check from the setlist strip, next / prev,
+      Lane S cue + GO and TAPGO from the setlist chips, fader drag → `engine.getParam` + localStorage, key grid →
+      drone key, transpose display, PANIC with held + pedalled voices, the H-v2 Perform LOCK table, REC with the OPFS
+      sink, scenes and slot-strip layout (`scenes.mjs`, `slots.mjs`); edit-v2's real-app integration (changed dots
+      against Perform's Revert snapshot, Enter handling, widths); migration-1x's Settings › Import / Import latest
+      backup / native first launch through the UI (the v6 Settings reuses the same DOM, but no suite clicks it
+      there); native-shell's Settings Library / Import / About wording checks; the themes suite (boot mirror, runtime
+      switch frames, compositor layers, picker, Quick › This Mac › Theme) on today's screens only; chart's lazy load
+      and `?chart=` boot on today's Perform; patch packs' Settings › My Samples Rescan + Song bank add (ui-v6-bank
+      covers the v6 browser, not this list).
+
 ### 2.0.x: remote-lane nits (NITS triage, 2026-12-02; reasons in native/docs/reviews/nits-triage.md)
 
 The full remote stays off by default; none of these is reachable with it off.

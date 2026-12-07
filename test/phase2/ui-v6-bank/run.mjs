@@ -20,6 +20,7 @@ import os from 'node:os';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
+import { CLASSIC_Q } from '../../classic-ui.mjs'; // classic screens: removed with the classic code (D64)
 import { blankSong, defaultFx } from '../../../app/js/presets.js';
 import { defaultSlot } from '../../../app/js/shared/params.js';
 import { SPACE_PRESETS, ECHO_PRESETS } from '../../../app/js/shared/fx-presets.js';
@@ -189,7 +190,7 @@ try {
   await newPage();
 
   await T('no pack: today’s app asks nothing; v6 entries disabled; the browser says so', async () => {
-    await boot();
+    await boot(CLASSIC_Q);
     assert.equal(reqs.includes('/api/user-patches'), false, 'never requested without a pack');
     await boot('?ui6=1');
     await until(() => !!window.__rig.views.v6);
@@ -787,7 +788,7 @@ try {
       await context.close();
       v6Fetches.length = 0;
       await newPage();
-      await boot();
+      await boot(CLASSIC_Q);
       assert.equal(await ev(() => window.__rig.views.v6), null);
       assert.equal(await ev(() => typeof window.__rig.controller.trial()), 'object');
       await ev(() => window.__rig.ctx.openSettings({ section: 'bank' }));

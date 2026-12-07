@@ -11,6 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { pinTheme } from '../../integration/lib.mjs';
+import { classic } from '../../classic-ui.mjs'; // classic screens: removed with the classic code (D64)
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
@@ -462,7 +463,7 @@ before(async () => {
   });
   page = await context.newPage();
   watchConsole(page, consoleErrors);
-  await page.goto(base);
+  await page.goto(classic(base));
   await page.waitForFunction(() => !!window.__rig, null, { timeout: 20000 });
   await page.evaluate(HELPERS);
   await page.evaluate(HOLD_IN_PAGE);
@@ -4509,7 +4510,7 @@ test('v11-polish FR-1: a fresh library at 1280×800 shows the Start card (Notes 
     await pinTheme(ctx2, 'classic');
     const p2 = await ctx2.newPage();
     watchConsole(p2, errs);
-    await p2.goto(base);
+    await p2.goto(classic(base));
     await p2.waitForFunction(() => !!window.__rig?.viewsReady, null, { timeout: 30000 });
     await p2.evaluate(() => window.__rig.viewsReady);
     const card = '[data-testid=start-card]';
@@ -4820,7 +4821,7 @@ test('C-SHIP (D33): the Chart toggle shows after Notes by default (36 px on a mo
     await pinTheme(ctx2, 'classic');
     const p2 = await ctx2.newPage();
     watchConsole(p2, errs);
-    await p2.goto(base);
+    await p2.goto(classic(base));
     await p2.waitForFunction(() => !!window.__rig?.views?.perform
       && !!document.querySelector('[data-testid="chart-toggle"]'), null, { timeout: 30000 });
     if (!(await p2.evaluate(() => matchMedia('(pointer: coarse)').matches))) {
@@ -4848,7 +4849,7 @@ test('first run without autoplay permission: "Click anywhere to start audio" ove
     const ctx2 = await b2.newContext({ viewport: { width: 1440, height: 900 } });
     const p2 = await ctx2.newPage();
     watchConsole(p2, errs);
-    await p2.goto(base);
+    await p2.goto(classic(base));
     await p2.waitForFunction(() => !!window.__rig);
     await p2.waitForTimeout(900);
     const state = await p2.evaluate(() => window.__rig.engine.ctx?.state);

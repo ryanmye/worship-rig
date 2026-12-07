@@ -23,6 +23,7 @@ import {
   POLYPHONY_CHOICES, BUFFER_FRAMES_CHOICES, VOICE_LIMIT_CHOICES, sound2Of, programChangeOf, songTapOf,
 } from '../store.js';
 import { searchBank } from '../shared/patch-packs.js';
+import { uiV6On, onUiV6Change } from '../ui-layout.js'; // V6ONLY (D64)
 import { userLibraries, USER_LIBRARY } from './components/instrument-catalog.js'; // MENU900
 
 const C = await loadComponents();
@@ -351,8 +352,8 @@ export function mountSettings(el, ctx) {
   const settingBinds = []; // {key, apply(settings)}
   const S = () => store.get().settings;
   let isOpen = false;
-  // UI v6 U6: the v6 Settings (views/v6/settings.js) while settings.uiV6 is on: it restyles this DOM and adds the
-  // category summaries, search and the MIDI Learn / Perform layout categories; null while off (nothing loaded)
+  // UI v6 U6: the v6 Settings (views/v6/settings.js), on unless ?ui6=0 (uiV6On, D64): it restyles this DOM and adds
+  // the category summaries, search and the MIDI Learn / Perform layout categories; null under ?ui6=0 (nothing loaded)
   let v6 = null;
   let v6Loading = null;
   let destroyed = false;
@@ -1750,12 +1751,6 @@ export function mountSettings(el, ctx) {
       ),
     ),
   );
-  // UI6-U1 review O3: the v6 preview switch, visible (the Mac app has no ?ui6=1). settings.uiV6 is true or absent
-  // (store.js); main.js swaps Perform when it changes, as __rig.setUiV6 does
-  const uiV6Tog = tog('uiV6', 'On');
-  uiV6Tog.el.dataset.testid = 'setting-ui-v6';
-  const uiV6Row = row('Try the new layout (preview)', uiV6Tog.el, 'Preview of 2.0’s new screens; turn off any time.');
-  uiV6Row.dataset.testid = 'setting-row-ui-v6';
   // C-SHIP (native DECISIONS D33): chord charts ship in 2.0. settings.chartView, per device, absent = on, false = off
   // (store.js); main.js shows or takes away the chart's entry on Perform when it changes. The hint holds the words a
   // search finds it by (v6 Settings: chart, chords, ChordPro, lyrics)
@@ -1792,7 +1787,7 @@ export function mountSettings(el, ctx) {
     row('Chips per sound', performChips.el, 'Under each fader. 2 = Space and Echo only, for a longer fader.'),
     songTapRow,
     chartRow,
-    uiV6Row,
+    // V6ONLY (D64): the "Try the new layout (preview)" row (UI6-U1 O3) is gone: v6 is the only layout from 2.0
   );
   // D24.7: settings.escPanics, per device, absent = off (today's rule: Esc closes what is open first). main.js
   // listens for it only while it is on
@@ -2399,8 +2394,9 @@ export function mountSettings(el, ctx) {
     el.dispatchEvent(new CustomEvent('settings-close'));
   }
 
-  // ---- UI v6 U6: settings.uiV6 on → views/v6/settings.js enhances this dialog (live, also while open); off → it puts
-  // everything back. One source of behaviour: the v6 module moves and restyles these nodes, it never copies them.
+  // ---- UI v6 U6: uiV6On() (always, unless ?ui6=0; D64) → views/v6/settings.js enhances this dialog; a __rig.setUiV6
+  // flip (test hook) applies live, also while open, and off puts everything back. One source of behaviour: the v6
+  // module moves and restyles these nodes, it never copies them.
   const v6Api = {
     el, dialog, nav, body, closeBtn, tabs, panels, advs, cats, C,
     store, controller, midi, engine, rig, isElectron, nativeShell, isApp, shellBackups, ctx, toast,
@@ -2413,13 +2409,13 @@ export function mountSettings(el, ctx) {
     latencyLabel: (v) => (LATENCY_OPTS.find((o) => o.value === v) || {}).label || '',
     about: () => aboutInfo, manualBackupAt: () => manualBackupAt,
   };
-  function syncV6(s = S()) {
-    const on = s.uiV6 === true;
+  function syncV6() {
+    const on = uiV6On();
     if (on && !v6 && !v6Loading) {
       v6Loading = import('./v6/settings.js').then(async (mod) => {
         await mod.loadSettingsCss(); // never paint the v6 Settings unstyled
         v6Loading = null;
-        if (destroyed || S().uiV6 !== true || v6) {
+        if (destroyed || !uiV6On() || v6) {
           if (!v6) mod.unloadSettingsCss();
           return;
         }
@@ -2435,7 +2431,8 @@ export function mountSettings(el, ctx) {
       x.destroy();
     }
   }
-  settingBinds.push({ key: 'uiV6', apply: syncV6 });
+  // D64: a stored settings.uiV6 is ignored; only the layout (ui-layout.js) drives this
+  cleanups.push(onUiV6Change(syncV6));
 
   renderLearn();
   renderPadInfo();
@@ -2483,7 +2480,7 @@ export function mountSettings(el, ctx) {
     get category() {
       return current;
     },
-    /** UI v6 U6: the v6 Settings while settings.uiV6 is on (test hook), else null. */
+    /** UI v6 U6: the v6 Settings while the v6 layout is on (test hook), else null (?ui6=0). */
     get v6() {
       return v6;
     },
