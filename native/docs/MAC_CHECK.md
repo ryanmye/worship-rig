@@ -177,7 +177,7 @@ What it guarantees:
 | `core` | `cmake -G Ninja -DCMAKE_BUILD_TYPE=Release` of `native/devhost` with `-DDEVHOST_CORE_TESTS=ON` (the core and its tests in the same tree the probe uses: the core compiles once), build `core/all` (every native/core target, so every test ctest lists has its binary: lane CHECKSH), `ctest -LE devhost -j<ncpu>`; failures are re-run once serially (timing tests) and reported as `flaky` if they pass. Golden tests are excluded when `native/golden/out` is absent (it is git-ignored, so always in an export): CI's `goldens` + `build-test` cover them on macos-15. `unit.samples_decode`, `unit.samples_process` and `unit.samples_service` read `tools/golden/decode-dump/data/raw*`, which is git-ignored too: without it their failures are listed as `NoData` and not counted (see "Known gaps"). Per-test results in `stages.core.tests`. | 1.5-3 min / 30-60 s |
 | `probe` | build `rig-probe` + the dev host tests in the same tree, `ctest -L devhost` (null backend), then `rig-probe` on the default output (below), killed after 300 s | 2-3 min / 2 min |
 | `apple-mac` | `scripts/build-core.sh --mac-only` (Ninja), `xcodegen generate`, `xcodebuild -scheme WorshipRig-macOS -configuration Debug -destination 'platform=macOS' CODE_SIGN_IDENTITY=- ARCHS=arm64 build` (compile and link only; arm64 because the xcframework slices are arm64 only) | 2-4 min / 1 min |
-| `selftest` | runs the app `apple-mac` built (this run or an earlier one on the same sha: it stays in `<cache>/<sha7>/dd-apple-mac`) as `Worship Rig --self-test` with `RIG_ELECTRON_BACKUPS` = the exported fixture, killed after 275 s (the app's own watchdog is 240 s); `selftest.json` + `stages.selftest.result` in `summary.json`; crash reports copied. On GitHub Actions (`GITHUB_ACTIONS=true`) it passes `RIG_SELFTEST_CI=1`: lane PL8's page rows and `plugins-setflow-gate` are then reported, not required (marker `ci-reported`). SKIPPED without a built app ("Self-test" below) | about 2 min on the mini (lane PL8, measured) |
+| `selftest` | runs the app `apple-mac` built (this run or an earlier one on the same sha: it stays in `<cache>/<sha7>/dd-apple-mac`) as `Worship Rig --self-test` with `RIG_ELECTRON_BACKUPS` = the exported fixture, killed after 275 s (the app's own watchdog is 240 s); `selftest.json` + `stages.selftest.result` in `summary.json`; crash reports copied. On GitHub Actions (`GITHUB_ACTIONS=true`) it passes `RIG_SELFTEST_CI=1`: lane PL8's four `page-hidden-*` rows and `plugins-setflow-gate` are then reported, not required (marker `ci-reported`; `page-hold-plugins` stays required, PL8B). SKIPPED without a built app ("Self-test" below) | about 2 min on the mini (lane PL8, measured) |
 | `apple-sim` | `scripts/build-core.sh --sim --no-device`, `xcodegen`, `xcodebuild -scheme WorshipRig-iPad -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build` (a generic destination otherwise also builds x86_64, which the arm64-only simulator slice cannot link); SKIPPED with a note if this Xcode has no iOS Simulator SDK | 2-4 min / 1 min |
 
 Estimated total: 8-12 min for a new revision, about 3 min for a rerun of the same one, 1-3 min for `--quick` after a
@@ -1327,12 +1327,18 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   - **After a reload, hidden for 2 minutes** (skeptic S4; the self-test can't check this: a new page process isn't
     slowed for its first 20 s or more). Remote on, a trusted phone on the full page. View › Reload Window, wait for
     the page, then close the window (menu-bar mode) and leave it for 2 minutes. Then Next song and a fader from the
-    phone: both land at once and are never "busy". Again with the window closed throughout: Activity Monitor, quit
-    "Worship Rig Web Content" (the app reloads the page), wait 2 minutes, then the phone: the same.
+    phone: both land at once and are never "busy". Then the same after a page crash, set up so the main page's is
+    the app's only web process (PL8B, skeptic R2-6: each running plugin, the menu-bar popover once opened, and
+    Settings › My Samples' import each have one of their own, and nothing in Activity Monitor says which is the
+    main page's). Turn the developer switch off (item 35's command with `false`) and relaunch; don't open the
+    popover or Settings › My Samples. Remote on, close the window, then Activity Monitor: search "Web Content" and
+    quit the one row that belongs to Worship Rig (the app reloads the page). The row's name is unverified: we expect
+    "Worship Rig Web Content", but it may show as "com.apple.WebKit.WebContent". If more than one row could be
+    Worship Rig's, quit none and say so. Wait 2 minutes, then the phone: the same.
   - **Battery** (MacBook only, on battery, menu-bar mode, the window closed, no phones connected): remote on for 10
-    minutes, then off for 10. Activity Monitor › Energy, "Worship Rig" and its "Worship Rig Web Content" and
-    "Networking" rows: note the Energy Impact and Idle Wake Ups in each half. The fix should cost little next to
-    the remote's own keep-awake; say if the remote-on half is clearly worse.
+    minutes, then off for 10. Activity Monitor › Energy, "Worship Rig" and its Web Content and Networking rows (the
+    names unverified, as above): note the Energy Impact and Idle Wake Ups in each half. The fix should cost little
+    next to the remote's own keep-awake; say if the remote-on half is clearly worse.
   - **The screen lock with a phone** (MAC_CHECK 19b's 15 minutes trusted under the lock): with the remote on, lock
     the screen (⌃⌘Q) for 15 minutes, then Next song and a fader from the phone. They apply at once and are never
     refused as busy. That is what the hold is for; under the lock the page always reads hidden.

@@ -699,6 +699,7 @@ test('samplesDeleteProbe (DELSOUNDS): the list, one delete with two refusals, th
 });
 
 test('PL8 S1: every check goes through RigSelfTestCI.policy, and its list names the rows that exist', () => {
+  // PL8B (skeptic R2-3): the timed page rows and the gate; page-hold-plugins (holdRow) times nothing and stays required
   // the policy itself is unit-tested in swift-unit (native/apple/tests/plugins/selftest-ci.swift); this is the wiring
   const body = /func check\(_ name: String[^\n]*\n([\s\S]*?)\n {4}\}\n/.exec(swift);
   assert.ok(body, 'RigSelfTestReport.check not found');
@@ -710,7 +711,7 @@ test('PL8 S1: every check goes through RigSelfTestCI.policy, and its list names 
   assert.ok(ci, 'ciReportedRows not found');
   const listed = [...ci[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort();
   const page = src('RigSelfTestPageTasks.swift');
-  const rows = ['holdRow', 'row', 'govRow', 'floodRow', 'reloadRow'].map((k) => {
+  const rows = ['row', 'govRow', 'floodRow', 'reloadRow'].map((k) => {
     const m = new RegExp(`static let ${k} = "([^"]+)"`).exec(page);
     assert.ok(m, `RigSelfTestPageTasks.${k} not found`);
     return m[1];
@@ -718,6 +719,8 @@ test('PL8 S1: every check goes through RigSelfTestCI.policy, and its list names 
   const gate = /static let gateRow = "([^"]+)"/.exec(src('RigSelfTestSetFlow.swift'));
   assert.ok(gate, 'RigSelfTestSetFlow.gateRow not found');
   assert.deepEqual(listed, [...rows, gate[1]].sort());
+  const hold = /static let holdRow = "([^"]+)"/.exec(page);
+  assert.ok(hold && !listed.includes(hold[1]), 'page-hold-plugins must stay required on CI (R2-3)');
 });
 
 test('REDPL8 R1-7: page-hidden-flood stamps the Mac\'s input with RigSelfTestClock (whole ms)', () => {

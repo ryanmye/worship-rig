@@ -166,6 +166,14 @@ CONTRACT_CHANGES "MONO: mono line after a stolen voice").
       S6 pairing name, S6-1 module-fail, steps 6-7, S5 build) are not tapped. (4) The R1-7 source check in
       selftest-scripts.test.mjs fails on a harmless `: Double` annotation and passes with a decoy `pageStampMs()` line;
       match the whole `late` line or ban `timeIntervalSince1970` in the file. **S**
+- [ ] **PL8: flip the four page-hidden-* rows and plugins-setflow-gate to required on CI once they pass on macos-15**
+      (PL8B, skeptic R2-3; native/docs/reviews/pl8-hostfix-skeptic.md "Round 2"). On GitHub Actions
+      `page-hidden-tasks`, `-governor`, `-flood`, `-reload` and `plugins-setflow-gate` are reported, not required
+      (marker `ci-reported`), because they time WebKit and had only run on a Mac. Not after any green run (a failed
+      reported row is only a `::warning`): once a macos-15 run of `.github/workflows/native-core.yml` passes them all
+      ("PL8's reported-only page rows failed on CI" above has the two that haven't), empty
+      `RigSelfTestCI.ciReportedRows` and the list in `native/apple/tests/plugins/selftest-ci.swift` /
+      `test/unit/selftest/selftest-scripts.test.mjs`. `page-hold-plugins` is already required there. **S**
 - [ ] **Tooling / orchestrator:** mackit O4 (`check.sh` lock), CORE1 open 4 (`probe.null.cold`), T15 note 7 (idle
       organ rotary skip), T17-style fixtures (pedalHold with a live pedal-up, T02 #3, T05 R3).
 
