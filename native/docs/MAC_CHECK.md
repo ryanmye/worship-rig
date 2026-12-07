@@ -177,7 +177,7 @@ What it guarantees:
 | `core` | `cmake -G Ninja -DCMAKE_BUILD_TYPE=Release` of `native/devhost` with `-DDEVHOST_CORE_TESTS=ON` (the core and its tests in the same tree the probe uses: the core compiles once), build `core/all` (every native/core target, so every test ctest lists has its binary: lane CHECKSH), `ctest -LE devhost -j<ncpu>`; failures are re-run once serially (timing tests) and reported as `flaky` if they pass. Golden tests are excluded when `native/golden/out` is absent (it is git-ignored, so always in an export): CI's `goldens` + `build-test` cover them on macos-15. `unit.samples_decode`, `unit.samples_process` and `unit.samples_service` read `tools/golden/decode-dump/data/raw*`, which is git-ignored too: without it their failures are listed as `NoData` and not counted (see "Known gaps"). Per-test results in `stages.core.tests`. | 1.5-3 min / 30-60 s |
 | `probe` | build `rig-probe` + the dev host tests in the same tree, `ctest -L devhost` (null backend), then `rig-probe` on the default output (below), killed after 300 s | 2-3 min / 2 min |
 | `apple-mac` | `scripts/build-core.sh --mac-only` (Ninja), `xcodegen generate`, `xcodebuild -scheme WorshipRig-macOS -configuration Debug -destination 'platform=macOS' CODE_SIGN_IDENTITY=- ARCHS=arm64 build` (compile and link only; arm64 because the xcframework slices are arm64 only) | 2-4 min / 1 min |
-| `selftest` | runs the app `apple-mac` built (this run or an earlier one on the same sha: it stays in `<cache>/<sha7>/dd-apple-mac`) as `Worship Rig --self-test` with `RIG_ELECTRON_BACKUPS` = the exported fixture, killed after 200 s; `selftest.json` + `stages.selftest.result` in `summary.json`; crash reports copied. SKIPPED without a built app ("Self-test" below) | 10-20 s (guess) |
+| `selftest` | runs the app `apple-mac` built (this run or an earlier one on the same sha: it stays in `<cache>/<sha7>/dd-apple-mac`) as `Worship Rig --self-test` with `RIG_ELECTRON_BACKUPS` = the exported fixture, killed after 275 s (the app's own watchdog is 240 s); `selftest.json` + `stages.selftest.result` in `summary.json`; crash reports copied. On GitHub Actions (`GITHUB_ACTIONS=true`) it passes `RIG_SELFTEST_CI=1`: lane PL8's page rows and `plugins-setflow-gate` are then reported, not required (marker `ci-reported`). SKIPPED without a built app ("Self-test" below) | about 2 min on the mini (lane PL8, measured) |
 | `apple-sim` | `scripts/build-core.sh --sim --no-device`, `xcodegen`, `xcodebuild -scheme WorshipRig-iPad -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build` (a generic destination otherwise also builds x86_64, which the arm64-only simulator slice cannot link); SKIPPED with a note if this Xcode has no iOS Simulator SDK | 2-4 min / 1 min |
 
 Estimated total: 8-12 min for a new revision, about 3 min for a rerun of the same one, 1-3 min for `--quick` after a
@@ -1301,7 +1301,7 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
     Favorites row and the ★ marks, but has no star buttons, so the phone can't change them.
   - Say whether anything didn't stick, sorted oddly, or jumped under the mouse when you starred.
 - [ ] 42. **The hidden page keeps time while the remote or a plugin is on** (lane PL8's host fix; PL8-LANE.md "Host
-  fix: as built"; CONTRACT_CHANGES "PL8: the D39 gate's host fix"). About 30 minutes, on a Mac that is not locked
+  fix: as built"; CONTRACT_CHANGES "PL8: the D39 gate's host fix"). About 45 minutes, on a Mac that is not locked
   (the mini that ran the self-tests was locked, so none of this was seen there). The developer switch on (item 35's
   command) for the plugin part.
   - **Menu-bar mode, window closed.** Remote on, a trusted phone on the full page. Close the window (menu-bar mode).
@@ -1311,10 +1311,24 @@ Tier 2 parts A and B above, then these 2.0 items. Report as in Tier 2 ("How to r
   - **A plugin with the window closed.** With an integration plugin running (item 40's) and the remote off, close
     the window and drive it from its own side (for SetFlow: change the section on the SetFlow device). The Mac
     follows within about a tenth of a second.
-  - **The self-test's flood with the window on screen** (the mini could only run it hidden): run
-    `Worship Rig --self-test` with the screen unlocked and the Mac left alone for the 3 minutes or so it takes; in its
-    JSON, `pageHidden.flood.visible.hidden` should read `false` and the `page-hidden-flood` row should compare the two
-    shares (its text says "on screen … ran, share"). Paste the row's text.
+  - **The self-test's flood with the window on screen** (the mini could only run it hidden; skeptic S12): on the
+    unlocked Mac, from the repo, run `bash tools/mac/check.sh --stage apple-mac,selftest --jobs 3` (it builds the app,
+    then runs the self-test with the SetFlow gate) and leave the Mac alone until it ends (about 10 minutes the first
+    time, the self-test itself about 2). Near the end an opaque 1280×800 window shows at the screen's corner for
+    about 7 seconds: that is the flood on screen, expected; don't click it. In `selftest.json` (the path is in the
+    output), `pageHidden.flood.visible.hidden` should read `false` and the `page-hidden-flood` row should compare the
+    two shares (its text says "on screen … ran, share"). Paste the row's text and the summary line.
+  - **Two quick changes on the slowest Mac at hand** (skeptic S3; an older or 8 GB Mac if there is one). With SetFlow
+    following (item 40) and the window closed, change the song on the SetFlow device to one in another key and pick
+    a section straight away, then two sections within half a second. Look for: the Mac ends on the right song, key
+    and section within about a second. On a slow Mac the second of two back-to-back steps may be refused as busy at
+    first (the page counts a step's own work as load) and SetFlow sends it again 260 ms later; the plugin's status
+    line may show the retry. Say whether any step was late or lost.
+  - **After a reload, hidden for 2 minutes** (skeptic S4; the self-test can't check this: a new page process isn't
+    slowed for its first 20 s or more). Remote on, a trusted phone on the full page. View › Reload Window, wait for
+    the page, then close the window (menu-bar mode) and leave it for 2 minutes. Then Next song and a fader from the
+    phone: both land at once and are never "busy". Again with the window closed throughout: Activity Monitor, quit
+    "Worship Rig Web Content" (the app reloads the page), wait 2 minutes, then the phone: the same.
   - **Battery** (MacBook only, on battery, menu-bar mode, the window closed, no phones connected): remote on for 10
     minutes, then off for 10. Activity Monitor › Energy, "Worship Rig" and its "Worship Rig Web Content" and
     "Networking" rows: note the Energy Impact and Idle Wake Ups in each half. The fix should cost little next to
@@ -1499,10 +1513,11 @@ What the run is like:
   the migration answer not written to UserDefaults, Application Support never scanned (only
   `RIG_ELECTRON_BACKUPS`), every RigLibrary dialog answered Yes without being shown. CoreMIDI is created as in the
   app (a client and two ports; no source is connected).
-- Budget: 90 s inside the app for every check before the plugin rows, then 75 s of the plugin rows' own (lane PLCI:
-  a `budget` failure when the first part runs over; a watchdog thread prints a `timedOut` result and `_exit(1)` at
-  165 s); `check.sh` adds 200 s outside it. PLCI: the plugin rows used what was left of one 90 s budget, and on
-  macos-26 (run 47082754809) they began at 67.2 s and five were "not run"; on the mini they take about 30 s.
+- Budget: 90 s inside the app for every check before the plugin rows, then 75 s of the plugin rows' own, then 75 s for
+  lane PL8's page rows (lane PLCI: a `budget` failure when the first part runs over; a watchdog thread prints a
+  `timedOut` result and `_exit(1)` at 240 s); `check.sh` kills it at 275 s from outside. PLCI: the plugin rows used what
+  was left of one 90 s budget, and on macos-26 (run 47082754809) they began at 67.2 s and five were "not run"; on the
+  mini they take about 30 s.
   Measured (MAC26FIX): 55.46 s on GitHub's 3-core virtual M1 with macOS 15 (run 47005573897); on the
   same runner with macOS 26 (run 47007279280) the old 60 s budget ran out at importer-cuts, with about 4 s of checks
   left (about 64 s in all); about 37 s on Ryan's M4. It was 60 s until then; 90 s is the 26 worst case plus 40 %.

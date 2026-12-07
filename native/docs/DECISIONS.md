@@ -612,6 +612,19 @@ Answers to the U1 builder's questions (UI6-U1 review O1/O2):
   7 days and need a re-install [U]. The browser remote (D34) needs no install at all.
 - Revisit universal purchase / the App Store after 2.0 if Ryan wants it (notes: universal purchase needs one bundle ID
   across platforms; the Mac App Store needs App Sandbox, ~2–4 agent-days [E]).
+- WebKit SPIs the app uses (lane PL8, skeptic S11): private API. Fine for the website download (notarization doesn't
+  scan for it, and 2.0 isn't notarized anyway); an App Store build would have to drop or replace each one. Every call
+  checks `responds(to:)` first and skips the switch when WebKit lacks it. Add a row when adding one.
+  - `-[WKPreferences _setPageVisibilityBasedProcessSuppressionEnabled:]` (RigHost.swift `setProcessSuppression`,
+    lane PL8): the main page out of WebKit's visibility-based process suppression while the remote or a plugin is on
+    (D39 gate). The getter `_pageVisibilityBasedProcessSuppressionEnabled` is read by the self-test only.
+  - `-[WKPreferences _setPeerConnectionEnabled:]`, `_setMediaStreamEnabled:`, `_setMediaDevicesEnabled:`,
+    `_setScreenCaptureEnabled:`, `_setDNSPrefetchingEnabled:` (RigPluginRunner.swift `setters`, lane PL2): off in
+    plugin views.
+  - `+[WKPreferences _features]` and `-[WKPreferences _setEnabled:forFeature:]` (RigPluginRunner.swift, lane PL2):
+    WebTransport, link preconnect and the other `featuresOff` web features off in plugin views.
+  - `-[WKWebView _webProcessIdentifier]` (RigPluginRunner.swift `pid(of:)`, lane PL2): a view's WebContent process
+    (the plugin watchdog's kill, the check that a plugin has its own process, the self-test).
 
 ## D38: 2.0 and later are licensed PolyForm Noncommercial 1.0.0 (Ryan, 2026-11-28: "polyform then", "for 2.0")
 - From 2.0 on (the `v2-native` line: Mac, iPad, the remotes and Windows), the code is PolyForm Noncommercial 1.0.0:

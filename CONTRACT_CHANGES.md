@@ -16412,8 +16412,10 @@ screens' code stays for now (removing it is 2.0.x and needs Ryan's go; BACKLOG "
 ## PL8: the D39 gate's host fix (the hidden main page's process suppression)
 
 Files: RigPower.swift, RigHost.swift, RigPlugins.swift, RigPluginRunner.swift, RigSelfTest.swift,
-RigSelfTestPageTasks.swift (new); app/js/remote-host.js, plugin-actions.js, main.js; tools/mac/check.sh,
-tools/plugins/swift-unit.sh, native/apple/tests/plugins/power.swift (new), .github/workflows/native-core.yml.
+RigSelfTestPageTasks.swift (new), RigSelfTestCI.swift (new, phase 2c), RigPluginPageHold.swift (new, phase 2c);
+app/js/remote-host.js, plugin-actions.js, main.js; tools/mac/check.sh, tools/plugins/swift-unit.sh,
+native/apple/tests/plugins/power.swift, selftest-ci.swift and page-hold.swift (new), .github/workflows/native-core.yml,
+DECISIONS.md (D37's SPI list).
 
 Lane PL8, phase 2b (native/docs/lanes/PL8-LANE.md "Host fix design" and "Host fix: as built"; the midway review
 native/docs/reviews/pl8-hostfix-midway.md). No op, store field, schema, remote op or plugin method changes;
@@ -16424,26 +16426,43 @@ native/docs/reviews/pl8-hostfix-midway.md). No op, store field, schema, remote o
   `pageEdges` (changes since launch), `onPageAwake: ((Bool) -> Void)?` (told the state when set, then on each change
   only), `static pageAwake(remote:plugins:)`. `snapshot()` adds `pageAwake` and `pageEdges`.
 - **RigHost** (macOS): subscribes `onPageAwake` and sets the main web view's WebKit SPI
-  `_setPageVisibilityBasedProcessSuppressionEnabled:` to `!held` (a respond-check; logged once and skipped when a
-  WebKit lacks it). Private WebKit API, like RigPluginRunner's switches: a Mac App Store build would have to drop or
-  replace it (D37). Its reach is wider than the page: with it off WebKit also stops suppressing the Network process
-  (the pool-wide `processSuppressionDisabledForPageCount`, read in WebKit's source by the midway reviewer).
+  `_setPageVisibilityBasedProcessSuppressionEnabled:` to `!held` (a respond-check; skipped when a WebKit lacks it), on
+  the preferences object it made the web view with (skeptic S9), and NSLogs each call: once at launch and once per edge,
+  with whether the switch was set (skeptic S8). Private WebKit API, like RigPluginRunner's switches: a Mac App Store
+  build would have to drop or replace it (D37). Its reach is wider than the page: with it off WebKit also stops
+  suppressing the Network process (the pool-wide `processSuppressionDisabledForPageCount`, read in WebKit's source by
+  the midway reviewer).
 - **RigPlugins / RigPluginRunner**: `RigPluginRunner.state` has a `didSet` that calls the owner's `runnersLive()`.
   RigPlugins takes `plugins` once while any runner is `starting`, `running` or `restarting` and lets it go
   `pageReleaseDelay` (3 s) after none is, re-checked then (no flapping on a restart). Stopped, disabled, failed and
-  suspended runners stay in `runners` but no longer hold anything. `holdsPageForTest` (read-only).
+  suspended runners stay in `runners` but no longer hold anything. `holdsPageForTest` (read-only). Phase 2c (skeptic
+  S6): the decisions are a pure `RigPluginPageHold` (steps take / scheduleRelease / cancelRelease / release),
+  unit-tested in swift-unit; `RigPluginRunState` moved into its file, unchanged.
 - **remote-host.js: the lag governor fails closed** (midway review M3). A probe still out longer than the tier's
   threshold (LAG_MAX_MS trusted, LAG_CONTROL_MS control and charts) counts as lag; before, a reading older than
   LAG_FRESH_MS counted as none, so a probe starved by a burst of IPC acts read as "not lagging". PANIC still always
-  passes. New read-only `lag()` → `{ms, ageMs, outMs}` (`outMs` null when no probe is out).
+  passes. New read-only `lag()` → `{ms, ageMs, outMs}` (`outMs` null when no probe is out). Phase 2c (skeptic S2):
+  a probe still out after `LAG_GIVEUP_MS` (exported, 4 × LAG_FRESH_MS = 1000 ms) is given up: its time so far is
+  the reading, its late answer is ignored, and the next act or tick sends a fresh probe (before, one lost probe
+  refused every non-PANIC act for good). Acts refused while a probe is out log one `console.warn` per host.
 - **plugin-actions.js**: the returned object gains `lag()` (the instance's `lag()`, or null before one exists).
 - **main.js**: `__rigShell.pluginLag()` → a promise of plugin-actions' `lag()`, or null when plugin-actions was
   never loaded. Read-only, for the self-test.
-- **Self-test** (macOS): new rows after the plugin rows, inside a new `pageBudget` of 75 s, so the watchdog
-  `hardLimit` is 240 s (90 + 75 + 75): `page-hold-plugins`, `page-hidden-tasks`, `page-hidden-governor`,
-  `page-hidden-flood`, `page-hidden-reload` (required), `page-hidden-reload-release` (reported only; PL8-LANE.md says
-  what each checks). **`plugins-setflow-gate` is required** (with `RIG_SETFLOW_DIR`, as `plugins-setflow`) after three
-  passing check.sh runs; its "visible" span is relabelled (the self-test's window has alpha 0, so it reads hidden). The
-  `webcontent` check now expects exactly the WebContent exits the self-test caused (`page-hidden-reload` kills one).
-  New report key `pageHidden`. check.sh's selftest timeout is 275 s (was 200); native-core.yml's job timeout is
-  unchanged (8 min).
+- **Test hooks in release builds** (skeptic S10): `__rigShell.pluginLag` (main.js) and RigPlugins'
+  `holdsPageForTest` are both read-only and both ship in release builds, not only in self-test ones. Neither changes
+  state; `pluginLag` tells page script how loaded the page is, which it can already time for itself.
+- **Self-test** (macOS): new rows after the plugin rows, inside a new `pageBudget` of 75 s, so the watchdog `hardLimit`
+  is 240 s (90 + 75 + 75): `page-hold-plugins`, `page-hidden-tasks`, `page-hidden-governor`, `page-hidden-flood`,
+  `page-hidden-reload` (required; PL8-LANE.md says what each checks). Phase 2c: the reported-only
+  `page-hidden-reload-release` is gone (skeptic S7; PL8-LANE.md "Known"). On a WebKit without the switch
+  `page-hidden-tasks` and `page-hidden-reload` are warnings, but `page-hidden-governor`, `page-hidden-flood` and
+  `plugins-setflow-gate` stay required and FAIL: the accepted fail-safe, not "warnings only" (skeptic S5). **On CI they
+  are reported, not required** (skeptic S1; the E4 precedent): check.sh passes `RIG_SELFTEST_CI=1` to the app when
+  `GITHUB_ACTIONS` is exactly `true`, and RigSelfTestCI then records those six rows (`page-hold-plugins`, the four
+  `page-hidden-*`, `plugins-setflow-gate`) with `"required": false` and `"marker": "ci-reported"` (stderr: `warn
+  (ci-reported)`). On a Mac they stay required. Flip to required after the first green macos-15 run on v2-native (the
+  coordinator's follow-up: empty `RigSelfTestCI.ciReportedRows`). **`plugins-setflow-gate` is required** (with
+  `RIG_SETFLOW_DIR`, as `plugins-setflow`) after three passing check.sh runs; its "visible" span is relabelled (the
+  self-test's window has alpha 0, so it reads hidden). The `webcontent` check now expects exactly the WebContent exits
+  the self-test caused (`page-hidden-reload` kills one). New report key `pageHidden`. check.sh's selftest timeout is 275
+  s (was 200); native-core.yml's job timeout is unchanged (8 min).
