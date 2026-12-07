@@ -809,6 +809,13 @@ export function createRemoteHost(o) {
     probeGen++;
     lagMs = now() - probeSent;
     lagAt = now();
+    // PL8B (skeptic R2-2): warn here, where a probe is really given up (close to never), not on a refusal while a
+    // probe is out: any act queued behind a heavy one does that, so the line said nothing. Once per host.
+    if (!probeWarned) {
+      probeWarned = true;
+      console.warn(`[remote-host] gave up on the lag probe after ${Math.round(lagMs)} ms (lost: the page never ran `
+        + 'it); a fresh one goes out with the next act or tick; logged once');
+    }
   }
   function lagTick() {
     lagTimer = null;
@@ -826,14 +833,7 @@ export function createRemoteHost(o) {
   }
   const lagging = (tier) => {
     const max = tier === 'trusted' ? LAG_MAX_MS : LAG_CONTROL_MS; // N7-6: the charts level as control
-    if (probing && now() - probeSent > max) { // PL8 M3: a starved probe is lag, not "no reading"
-      if (!probeWarned) { // PL8 S2: say so once, so a field log shows why acts were refused
-        probeWarned = true;
-        console.warn(`[remote-host] acts refused while the lag probe is out (${Math.round(now() - probeSent)} ms so `
-          + `far; given up after ${LAG_GIVEUP_MS} ms); logged once`);
-      }
-      return true;
-    }
+    if (probing && now() - probeSent > max) return true; // PL8 M3: a starved probe is lag, not "no reading"
     return now() - lagAt <= LAG_FRESH_MS && lagMs > max;
   };
   let refusedWarned = false;

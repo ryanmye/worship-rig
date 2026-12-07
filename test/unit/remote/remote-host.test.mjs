@@ -934,34 +934,50 @@ const heldProbe = (list) => () => (cb) => {
   list.push(cb);
 };
 
+// the M3 scenario (below)
+async function m3(held) {
+  const { host, ck, trusted, control } = setup({ probe: heldProbe(held) });
+  assert.equal((await host.receive(trusted, { t: 'act', id: 'b1', fn: 'transposeUp' })).ok, true, 'no reading');
+  assert.equal(held.length, 1, 'its probe is out');
+  ck.skip(LAG_CONTROL_MS + 5); // 30 ms of IPC work ahead of the probe
+  assert.equal((await host.receive(control, { t: 'cmd', id: 'c1', cmd: 'droneOff' })).error, 'rate-limited',
+    'control: out past 25 ms');
+  assert.equal((await host.receive(trusted, { t: 'act', id: 'b2', fn: 'transposeUp' })).ok, true,
+    'trusted: not past 50 ms yet');
+  ck.skip(LAG_MAX_MS); // 80 ms
+  assert.equal((await host.receive(trusted, { t: 'act', id: 'b3', fn: 'transposeUp' })).error, 'rate-limited');
+  ck.skip(400); // starved past LAG_FRESH_MS: still no answer, still lag (it read as none before)
+  assert.equal((await host.receive(trusted, { t: 'act', id: 'b4', fn: 'transposeUp' })).error, 'rate-limited');
+  assert.equal((await host.receive(trusted, { t: 'cmd', id: 'p1', cmd: 'panic' })).ok, true, 'PANIC still runs');
+  assert.equal(held.length, 1, 'one probe at a time');
+  held.shift()(); // the main thread gets to it: a 480 ms reading, fresh for LAG_FRESH_MS
+  assert.equal((await host.receive(trusted, { t: 'act', id: 'b5', fn: 'transposeUp' })).error, 'rate-limited');
+  ck.skip(300); // the reading is stale; a new probe goes out with the next act and is answered at once
+  assert.equal((await host.receive(trusted, { t: 'act', id: 'b6', fn: 'transposeUp' })).ok, true, 'idle again');
+  held.shift()();
+  assert.equal((await host.receive(trusted, { t: 'act', id: 'b7', fn: 'transposeUp' })).ok, true);
+}
+
+// PL8B (skeptic R2-2): these refusals are routine (any act queued behind a heavy one makes them), so the probe that is
+// starved but answered logs nothing; only a give-up does (the S2 test below)
 test('PL8 M3: a probe starved past the threshold reads as lag (fail closed), for the act burst that starves it',
   async () => {
     const held = [];
-    const { host, ck, trusted, control } = setup({ probe: heldProbe(held) });
-    assert.equal((await host.receive(trusted, { t: 'act', id: 'b1', fn: 'transposeUp' })).ok, true, 'no reading');
-    assert.equal(held.length, 1, 'its probe is out');
-    ck.skip(LAG_CONTROL_MS + 5); // 30 ms of IPC work ahead of the probe
-    assert.equal((await host.receive(control, { t: 'cmd', id: 'c1', cmd: 'droneOff' })).error, 'rate-limited',
-      'control: out past 25 ms');
-    assert.equal((await host.receive(trusted, { t: 'act', id: 'b2', fn: 'transposeUp' })).ok, true,
-      'trusted: not past 50 ms yet');
-    ck.skip(LAG_MAX_MS); // 80 ms
-    assert.equal((await host.receive(trusted, { t: 'act', id: 'b3', fn: 'transposeUp' })).error, 'rate-limited');
-    ck.skip(400); // starved past LAG_FRESH_MS: still no answer, still lag (it read as none before)
-    assert.equal((await host.receive(trusted, { t: 'act', id: 'b4', fn: 'transposeUp' })).error, 'rate-limited');
-    assert.equal((await host.receive(trusted, { t: 'cmd', id: 'p1', cmd: 'panic' })).ok, true, 'PANIC still runs');
-    assert.equal(held.length, 1, 'one probe at a time');
-    held.shift()(); // the main thread gets to it: a 480 ms reading, fresh for LAG_FRESH_MS
-    assert.equal((await host.receive(trusted, { t: 'act', id: 'b5', fn: 'transposeUp' })).error, 'rate-limited');
-    ck.skip(300); // the reading is stale; a new probe goes out with the next act and is answered at once
-    assert.equal((await host.receive(trusted, { t: 'act', id: 'b6', fn: 'transposeUp' })).ok, true, 'idle again');
-    held.shift()();
-    assert.equal((await host.receive(trusted, { t: 'act', id: 'b7', fn: 'transposeUp' })).ok, true);
+    const warns = [];
+    const warn = console.warn;
+    console.warn = (...a) => warns.push(a.join(' '));
+    try {
+      await m3(held);
+    } finally {
+      console.warn = warn;
+    }
+    assert.deepEqual(warns, [], 'a routine fail-closed refusal logs nothing (R2-2)');
   });
 
 // lane PL8, skeptic S2: a probe that is never answered must not wedge the governor (fail closed for good). After
 // LAG_GIVEUP_MS it is given up: that act is still refused (a reading of its age), its late answer is ignored, the
-// next act posts a fresh probe, and a refusal for an outstanding probe is logged once.
+// next act posts a fresh probe, and the give-up is logged once per host (PL8B, skeptic R2-2: the give-up, not a
+// refusal while a probe is out).
 test('PL8 S2: a lost probe is given up after LAG_GIVEUP_MS; the next act probes again; logged once', async () => {
   const held = [];
   let posted = 0;
@@ -991,7 +1007,9 @@ test('PL8 S2: a lost probe is given up after LAG_GIVEUP_MS; the next act probes 
     held.shift()();
     assert.equal(host.lag().ms < LAG_GIVEUP_MS * 2, true, `late answer ignored (lag ${host.lag().ms} ms)`);
     assert.equal((await host.receive(trusted, { t: 'act', id: 's2-late', fn: 'transposeUp' })).ok, true);
-    assert.equal(warns.filter((w) => w.includes('probe')).length, 1, `logged once: ${JSON.stringify(warns)}`);
+    // two give-ups, one line (once per host), and it names the give-up (R2-2)
+    assert.equal(warns.length, 1, `logged once: ${JSON.stringify(warns)}`);
+    assert.match(warns[0], /gave up on the lag probe after \d+ ms/);
   } finally {
     console.warn = warn;
   }
