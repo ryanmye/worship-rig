@@ -1,7 +1,8 @@
 // UI v6 Perform shell (D16–D22; native/docs/lanes/UI6-build-plan.md U1; mockup native/docs/design/mockups/
-// perform-v6.html). Mounted by main.js instead of views/perform.js while settings.uiV6 is true; flag off, nothing here
-// is loaded. Rows: song bar · snapshots (foldable) · board (left panel: Quick + wheel, U4; the strips; right sidebar,
-// U3) · keyboard with range bars + Revert / Fade out / PANIC / Lock. The top bar (index.html) is today's.
+// perform-v6.html). Mounted by main.js instead of views/perform.js whenever uiV6On() (D64: always, but for the
+// test-only ?ui6=0, under which nothing here is loaded). Rows: song bar · snapshots (foldable) · board (left panel:
+// Quick + wheel, U4; the strips; right sidebar, U3) · keyboard with range bars + Revert / Fade out / PANIC / Lock. The
+// top bar (index.html) is today's.
 // Module boundaries (CLAUDE.md): writes go through store.set / store helpers and controller.*, never the engine; the
 // engine is only read (instrument names, wheel values, pedal / fade state), as perform.js reads it.
 // The returned object keeps perform.js's interface for main.js: savedSnapshot (Edit's changed dots, getBaseline),

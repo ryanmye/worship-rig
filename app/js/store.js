@@ -1467,7 +1467,8 @@ function normalizeSettings(raw, songs, setlists) {
   // C-SHIP (D33): settings.chartView is false (off) or absent (on). The hidden 2.0 builds stored `true` for on: it
   // folds to absent (still on), and anything else is dropped (on)
   if (hasOwn(out, 'chartView') && out.chartView !== false) delete out.chartView;
-  // UI v6 (D22, UI6-build-plan U1): settings.uiV6 is true or absent (off)
+  // UI v6 (D22, UI6-build-plan U1): settings.uiV6 is true or absent (off). D64: kept as stored but no longer read for
+  // the layout (app/js/ui-layout.js uiV6On decides; v6 always).
   if (hasOwn(out, 'uiV6') && out.uiV6 !== true) delete out.uiV6;
   // D24.7 "Esc always panics": true or absent (off = today's Esc rule), like uiV6
   if (hasOwn(out, 'escPanics') && out.escPanics !== true) delete out.escPanics;

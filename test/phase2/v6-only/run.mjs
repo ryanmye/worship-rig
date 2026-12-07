@@ -214,7 +214,11 @@ try {
     walk(APP, (p) => /\.(m?js|html|css|json|webmanifest)$/.test(p));
     for (const d of ['native/core/src', 'native/core/include', 'native/apple/Sources']) {
       const abs = path.join(ROOT, d);
-      if (fs.existsSync(abs)) walk(abs, (p) => /remote/i.test(path.basename(p)) || /\.(html|js)$/.test(p));
+      if (fs.existsSync(abs)) walk(abs, (p) => /\.(swift|m|mm|c|cc|cpp|h|html|js)$/.test(p));
+    }
+    // skeptic V6ONLY #1: the Electron / server entry points too (a shell URL would get a query there)
+    for (const f of ['main.js', 'preload.js', 'server.js']) {
+      if (fs.existsSync(path.join(ROOT, f))) files.push(path.join(ROOT, f));
     }
     assert.ok(files.some((f) => f.includes(`${path.sep}remote${path.sep}`)), 'the web remote pages are scanned');
     const strip = (s) => s.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '')
@@ -223,7 +227,8 @@ try {
     for (const f of files) {
       const code = strip(fs.readFileSync(f, 'utf8'));
       const rel = path.relative(ROOT, f);
-      if (/ui6\s*=\s*0|ui6=['"`]?\s*\+|['"`]ui6['"`]\s*,\s*['"`]?0/.test(code)) bad.push(`${rel}: ui6=0`);
+      const producer = /ui6\s*=\s*0|ui6=['"`]?\s*\+|['"`]ui6['"`]\s*,\s*['"`]?0|\bui6['"`]?\s*:\s*['"`]?0/;
+      if (producer.test(code)) bad.push(`${rel}: ui6=0`);
       // the parameter's name may only be read, and only by ui-layout.js
       for (const m of code.matchAll(/(\w+)\(\s*['"`]ui6['"`]/g)) {
         if (!(rel === path.join('app', 'js', 'ui-layout.js') && m[1] === 'get')) bad.push(`${rel}: ${m[0]}`);

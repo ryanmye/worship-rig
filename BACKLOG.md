@@ -173,17 +173,21 @@ swap code (`swapPerform`, `applyEditV6`, `applyPerformV6`), Settings' `syncV6` o
       layout-neutral; checked by running them on the v6 default): eq (fixture), mini, native-midi, chrome-fallback,
       electron-full, the unit devhost tests, shell's other browser / Electron files.
       Each either moves to v6 (its behaviour checked on the v6 screens) or is deleted with the screen it covers.
-- [ ] **Gaps: behaviour checked only through the classic screens** (best effort, from the suites above; port these
-      to v6 before deleting the suites): ui-core's every-factory-song sound check from the setlist strip, next / prev,
-      Lane S cue + GO and TAPGO from the setlist chips, fader drag → `engine.getParam` + localStorage, key grid →
-      drone key, transpose display, PANIC with held + pedalled voices, the H-v2 Perform LOCK table, REC with the OPFS
-      sink, scenes and slot-strip layout (`scenes.mjs`, `slots.mjs`); edit-v2's real-app integration (changed dots
-      against Perform's Revert snapshot, Enter handling, widths); migration-1x's Settings › Import / Import latest
-      backup / native first launch through the UI (the v6 Settings reuses the same DOM, but no suite clicks it
-      there); native-shell's Settings Library / Import / About wording checks; the themes suite (boot mirror, runtime
-      switch frames, compositor layers, picker, Quick › This Mac › Theme) on today's screens only; chart's lazy load
-      and `?chart=` boot on today's Perform; patch packs' Settings › My Samples Rescan + Song bank add (ui-v6-bank
-      covers the v6 browser, not this list).
+- [ ] **Gaps: behaviour checked only through the classic screens** (best effort, from the suites above; port these to v6
+      before deleting the suites): the settings suite, the largest (about 120 behaviour tests in `settings/run.mjs`, app
+      and fixture modes, plus `mac.mjs` importer and Delete sounds, `plugins.mjs`, and `sound2.mjs` stored Sound
+      settings to the bridge engine; `settings/v6.mjs` only checks the controls exist in the v6 Settings, not what they
+      do, skeptic V6ONLY #5); ui-core's FR-1 Start card at 1280 × 800, Perform's Chart toggle size and the first-run
+      autoplay overlay; ui-core's every-factory-song sound check from the setlist strip, next / prev, Lane S cue + GO
+      and TAPGO from the setlist chips, fader drag → `engine.getParam` + localStorage, key grid → drone key, transpose
+      display, PANIC with held + pedalled voices, the H-v2 Perform LOCK table, REC with the OPFS sink, scenes and
+      slot-strip layout (`scenes.mjs`, `slots.mjs`); edit-v2's real-app integration (changed dots against Perform's
+      Revert snapshot, Enter handling, widths); migration-1x's Settings › Import / Import latest backup / native first
+      launch through the UI (the v6 Settings reuses the same DOM, but no suite clicks it there); native-shell's Settings
+      Library / Import / About wording checks; the themes suite (boot mirror, runtime switch frames, compositor layers,
+      picker, Quick › This Mac › Theme) on today's screens only; chart's lazy load and `?chart=` boot on today's
+      Perform; patch packs' Settings › My Samples Rescan + Song bank add (ui-v6-bank covers the v6 browser, not this
+      list).
 
 ### 2.0.x: remote-lane nits (NITS triage, 2026-12-02; reasons in native/docs/reviews/nits-triage.md)
 

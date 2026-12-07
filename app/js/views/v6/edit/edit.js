@@ -1,6 +1,6 @@
 // UI v6 Edit shell (U5a; native DECISIONS D15, D18, D22; native/docs/lanes/UI6-build-plan.md U5; mockup
-// native/docs/design/mockups/edit.html). Mounted by main.js instead of views/edit/shell.js (mountEdit) while
-// settings.uiV6 is true; flag off, nothing here is loaded.
+// native/docs/design/mockups/edit.html). Mounted by main.js instead of views/edit/shell.js (mountEdit) whenever
+// uiV6On() (D64); under the test-only ?ui6=0 nothing here is loaded.
 //
 // Layout: library column (today's setlist module + a Song bank… button; folds to a rail, per device) · song header
 // (today's song-header module + time signature + Chart while the chart view is on) · "Your rig" tabs (one per

@@ -1,7 +1,7 @@
 // UI v6 Settings (U6; native DECISIONS D21 "easy to navigate and use"; mockup native/docs/design/mockups/settings.html,
-// mock_settings.py / mock_settings.css). Loaded by views/settings.js only while settings.uiV6 is on, and applied to
-// today's Settings dialog in place: the same nodes, the same controls and the same writes (D15 "one module"), restyled
-// under .v6-st (styles-v6-settings.css) with these additions:
+// mock_settings.py / mock_settings.css). Loaded by views/settings.js whenever uiV6On() (D64; not under ?ui6=0), and
+// applied to today's Settings dialog in place: the same nodes, the same controls and the same writes (D15 "one
+// module"), restyled under .v6-st (styles-v6-settings.css) with these additions:
 //   - each category's current state under its name, live (settings-summary.js);
 //   - a search box: filters categories and rows by their label and hint, Enter jumps to the next match, Esc clears;
 //   - two categories: MIDI Learn (today's MIDI Learn section moves here, under a list of the learned controls with
