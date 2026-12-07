@@ -508,8 +508,8 @@ final class RigSelfTestPageTasks {
         let seen = d1["seen"] as? [String: Any]
         let ok1 = d1["a2"] as? String == "rate-limited" && seen != nil && s1after == "ok"
         let ok2 = s2.count == 3 && Int(s2[2]) != nil && s2[1] == "rate-limited" && s2after == "ok"
-        // the first act is judged on the reading from before the load, and the second may come before the first
-        // reading taken in it (a tick, 100 ms, then a probe behind a 60 ms task: 1 run in 9 let it through, phase 2c)
+        // the first act is judged on the reading from before the load; the second got through in 2 of phase 2c's 5
+        // runs (0 of 10 with remote-host before S2; not explained: PL8-LANE.md "Phase 2c"), so it isn't judged
         let rest = during.dropFirst(2)
         let ok3 = rest.count >= 5 && rest.allSatisfy { $0.1 == "rate-limited" } && after.allSatisfy { $0 == "ok" }
         section["governor"] = ["warm": warm, "task": d1, "taskAfter": s1after, "ipc": s2, "ipcAfter": s2after,
