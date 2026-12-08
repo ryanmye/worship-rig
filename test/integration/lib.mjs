@@ -196,6 +196,8 @@ export async function settleTransitions(page, timeout = 5000) {
  * rank goes first) dropped each later ok / info toast the moment it was added, and a repeat of a removed toast's words
  * only bumped the ×N of an element no longer on the page. `__rig.ui.toast(text)` on words still showing returns that
  * toast's handle (an identical message is merged), and its `dismiss()` takes it out of `liveToasts` too.
+ * It reaches only toasts still in the DOM: a DOM-only clear that ran earlier in the same page leaves ghosts in
+ * `liveToasts` that this can't see (U7CFIX skeptic R1-4).
  * @returns {void}
  */
 export function clearToastsInPage() {

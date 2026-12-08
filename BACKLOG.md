@@ -139,6 +139,15 @@ CONTRACT_CHANGES "MONO: mono line after a stolen voice").
       left. Measured in Chromium at 2025f830: portrait-shaped windows under about 1110 pt tall gave the faders
       0 px of track (585 × 820, 678 × 1024, 507 × 694), and at 375 px the page scrolled both ways. Then drop the
       key. **M**
+- [ ] **Tests: DOM-only toast clears (U7CFIX skeptic R1-1).** 12 clears still empty `#toasts` without the app, the
+      U7c ghost-toast bug: settings run.mjs (2), shots.mjs, v6.mjs; ui-core slots.mjs, scenes.mjs, run.mjs (2);
+      edit-v2 harness.mjs, integration.test.mjs, integration-widths.test.mjs; themes run.mjs. Switch them to
+      `clearToastsInPage` (test/integration/lib.mjs). ui-core scenes.mjs's "Scene 1 updated" wait has the U7c shape
+      (latent, not failing). **S**
+- [ ] **Toasts: a confirmation dropped behind stale warnings (U7CFIX skeptic Q7, Ryan's call).** Two "Perform lock is
+      on" warnings (7 s) on screen, then unlock and Delete: the "Deleted …" toast (with its backup hint) is trimmed
+      the moment it appears (round4-perform P8). Options: take the lock warnings down when Lock turns off, or never
+      make the toast just added the trim victim. **S**
 - [ ] **Tooling / orchestrator:** mackit O4 (`check.sh` lock), CORE1 open 4 (`probe.null.cold`), T15 note 7 (idle
       organ rotary skip), T17-style fixtures (pedalHold with a live pedal-up, T02 #3, T05 R3).
 

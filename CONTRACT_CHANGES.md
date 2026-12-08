@@ -16478,15 +16478,20 @@ millisecond. A test bug, not an app bug:
   leave three warnings: learn-mode's "A key or pad can’t move Grand Piano level…", "Perform lock is on. Unlock to
   learn MIDI." and arrange's "Perform lock is on. Unlock to arrange.". With two or more of them still counted, the trim
   to two (round4-perform P8: the lowest rank goes first) drops each new ok / info toast the moment it is added.
-  Evidence (a MutationObserver on `#toasts` from boot, mini, one full run): the three warnings were added at 45.4,
-  45.5 and 47.5 s and cleared from the DOM by `clearToasts` within 0.5 s; from then to the Delete at 51.0 s, 17 of 17
-  ok / info toasts were added and marked `.leaving` in the same millisecond, the "Deleted" one included.
-- **Why the mini.** It reaches the Delete about 5.6 s after the first two warnings, inside their 7 s. A machine that
-  takes longer gets there after they expire. Not measured on the MacBook (guess, see below).
+  Evidence (a MutationObserver on `#toasts` from boot, mini, instrumented run 5): the three warnings were added at
+  45.4, 45.5 and 47.5 s, and `clearToasts` emptied the DOM at 45.9 s. Adding the third trimmed the first (learn-mode),
+  so two stayed counted: "…Unlock to learn MIDI." (45.5 s) and the arrange one (47.5 s). From the DOM clear to the
+  Delete at 51.5 s, 16 of 16 ok / info toasts were added and marked `.leaving` in the same millisecond, the "Deleted"
+  one included (skeptic R1-2).
+- **Why the mini.** It reaches the Delete 6.0 s after the 45.5 s warning, inside its 7 s. A machine that takes longer
+  gets there after it expires. Not measured on the MacBook (guess, see below).
 - **Fix (tests only, app unchanged).** New `clearToastsInPage` in `test/integration/lib.mjs`, a browser-side function
   for `page.evaluate`: for each toast still showing, `__rig.ui.toast(words)` returns that toast's handle (an
-  identical message is merged) and `dismiss()` takes it out of `liveToasts`; then `#toasts` is emptied. All 22 uses
-  of the DOM-only clear in 11 files (ui-v6, ui-v6-edit, ui-v6-bank, chart polish1) now call it.
+  identical message is merged) and `dismiss()` takes it out of `liveToasts`; then `#toasts` is emptied. The 22
+  `#toasts` `replaceChildren()` clears in 11 files (ui-v6, ui-v6-edit, ui-v6-bank, chart polish1) now call it.
+  Not yet the 12 other DOM-only clears in settings, ui-core, edit-v2 and themes (skeptic R1-1; BACKLOG "Tests:
+  DOM-only toast clears"). The helper reaches only toasts still in the DOM, so in a page where one of those ran
+  first, the ghosts it left stay counted (R1-4).
 - **Test.** The U7c case now puts two warnings up and clears them right before the Delete, so the full-stack condition
   holds on every machine, and it waits for a "Deleted “" toast that is not `.leaving` (the old `innerText` match could
   pass on a toast already on its way out, during its 220 ms fade).
@@ -16495,9 +16500,11 @@ millisecond. A test bug, not an app bug:
   specified, and the stack and the screen agree; only the tests' clear made them disagree.
 - **Numbers** (Mac mini, 10 CPUs, memory ≥ 71 % free, one suite at a time):
   - Before: the full ui-v6 failed this case 9/9 (4 before this lane, 5 instrumented here).
-  - Failing first: the new case alone (`UI6_ONLY='U7c song menu'`) with the old DOM-only clear failed, at the new
-    wait. With `clearToastsInPage` it passed. Mutation (the helper's app dismissal switched off, DOM clear kept):
-    failed again at the same wait.
+  - Failing first: the new case alone (`UI6_ONLY='U7c song menu'`; the runner adds the boot pair and the console
+    check, so each run prints n/5) with the old DOM-only clear failed, at the new wait: 1/1 runs. With
+    `clearToastsInPage` it passed. Mutation (the helper's app dismissal switched off, DOM clear kept): failed at the
+    same wait, author 1/1, skeptic 3/3; with the fix, skeptic 3/3 passed. The mutation with the old `innerText` wait
+    also failed (1/1): the injected warnings make it fail, not the stricter wait (R1-3).
   - After: ui-v6 99/99 in 5 of 5 full runs (100-102 s each); ui-v6-edit 64/64; ui-v6-bank 24/24; chart 46/47, then
     47/47 twice. The chart miss was "U7b polish1 O2: auto-scroll keeps running…", which runs before that file's one
     toast clear and uses no toast; it also failed 1 of 5 runs on the base commit (708eddff), so it is a separate
