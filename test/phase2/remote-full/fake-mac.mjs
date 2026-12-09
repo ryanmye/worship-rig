@@ -30,6 +30,17 @@ export function setTest(name) {
 }
 
 /**
+ * Lane REDPL8 (diagnostic): every ack the fake Macs answered 'rate-limited' (the budgets or the lag governor), with
+ * the governor's state then (remote-host lag()), so a failed test can say whether the Mac refused it (CI 47885093956:
+ * the Lock overlay's unlock never landed, and nothing in the log said why).
+ */
+const refusals = [];
+/** @param {string} name a test's name @returns {Array<object>} the refusals answered while it ran */
+export function refusalsIn(name) {
+  return refusals.filter((r) => r.test === name);
+}
+
+/**
  * Every page of a suite is one address here (127.0.0.1; macOS has no other loopback address), so they share the
  * server's per-address static budget (§4.9: 120/s, burst 400) and its socket cap. In Chromium a context's HTTP cache
  * serves the module graph again, and the warm-up feeds the imports. Playwright's WebKit contexts are ephemeral and,
@@ -156,7 +167,12 @@ export async function startMac(bin, o = {}) {
   const host = createRemoteHost({
     store, controller: ctl, engine, baseline,
     publish: (json) => send(`v2pub ${json}`),
-    reply: (device, json) => send(`v2reply ${device} ${json}`),
+    reply: (device, json) => {
+      if (json.includes('"rate-limited"') && refusals.length < 500) {
+        refusals.push({ test: testName, at: Date.now(), ack: json.slice(0, 160), lag: host.lag() });
+      }
+      send(`v2reply ${device} ${json}`);
+    },
     tierOf: () => 'trusted', // the server's stamp at hand-out decides (busv2-e2e does the same)
     screenLocked: () => screenLock,
   });

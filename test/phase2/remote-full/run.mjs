@@ -23,7 +23,7 @@ import net from 'node:net';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import {
-  APP, BASIC, sleep, until, findDevHost, realInstruments, startMac, watchPage, pairPage, paceNav, setTest,
+  APP, BASIC, sleep, until, findDevHost, realInstruments, startMac, watchPage, pairPage, paceNav, setTest, refusalsIn,
 } from './fake-mac.mjs';
 import {
   FRIENDLY_HIDDEN, MAC_ONLY_HIDDEN, PHONE_HIDDEN, CONTROL_HIDDEN, CONTROL_ONLY_HIDDEN,
@@ -45,6 +45,10 @@ const T = async (name, fn) => {
     results.push({ name, ok: false, err });
     const stack = String(err && err.stack ? err.stack : err).split('\n').slice(0, 10);
     console.log(`  ✗ ${name}\n      ${stack.join('\n      ')}`);
+    // REDPL8: whether the fake Mac refused anything 'rate-limited' meanwhile (budgets or the lag governor)
+    const refused = refusalsIn(name);
+    console.log(`      the Mac answered ${refused.length} rate-limited during this test`
+      + (refused.length ? `: ${refused.slice(0, 5).map((r) => JSON.stringify(r)).join('\n        ')}` : ''));
   }
 };
 
