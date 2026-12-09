@@ -4,7 +4,8 @@
 # PL7's net broker (RigPluginNet.swift) needs Network.framework only; its tests run a fake server on 127.0.0.1
 # (tests/plugins/net.swift). Lane PL8: RigPower.swift's `page` hold (tests/plugins/power.swift), the self-test's CI
 # policy (RigSelfTestCI.swift, tests/plugins/selftest-ci.swift), the plugins hold's debounce (RigPluginPageHold.swift,
-# tests/plugins/page-hold.swift).
+# tests/plugins/page-hold.swift). Lane REDPL8: the self-test's page stamp (RigSelfTestClock.swift,
+# tests/plugins/selftest-clock.swift).
 #   bash tools/plugins/swift-unit.sh [--out <dir>]     → exit 0 when every test passed (leaves <dir>/plugin-unit,
 #                                                        which manifest-schema.test.mjs runs with --classify)
 # test/unit/plugins/swift-unit.test.mjs runs it on a Mac (skipped where there is no swiftc).
@@ -24,8 +25,9 @@ command -v xcrun > /dev/null 2>&1 || swiftc=(swiftc)
   "$src/RigPluginManifest.swift" "$src/RigPluginPolicy.swift" "$src/RigPluginFiles.swift" "$src/RigPluginStore.swift" \
   "$src/RigPluginDiag.swift" "$src/RigPluginGrants.swift" "$src/RigPluginImportPolicy.swift" \
   "$src/RigPluginImportFS.swift" "$src/RigPluginNetPolicy.swift" "$src/RigPluginNet.swift" "$src/RigPower.swift" \
-  "$src/RigSelfTestCI.swift" "$src/RigPluginPageHold.swift" \
+  "$src/RigSelfTestCI.swift" "$src/RigPluginPageHold.swift" "$src/RigSelfTestClock.swift" \
   "$root/native/apple/tests/plugins/import.swift" "$root/native/apple/tests/plugins/net.swift" \
   "$root/native/apple/tests/plugins/power.swift" "$root/native/apple/tests/plugins/page-hold.swift" \
-  "$root/native/apple/tests/plugins/selftest-ci.swift" "$root/native/apple/tests/plugins/main.swift"
+  "$root/native/apple/tests/plugins/selftest-ci.swift" "$root/native/apple/tests/plugins/selftest-clock.swift" \
+  "$root/native/apple/tests/plugins/main.swift"
 "$out/plugin-unit" "$root/native/apple/tests/plugins/manifest-vectors.json" "$out"

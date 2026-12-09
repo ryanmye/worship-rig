@@ -119,7 +119,6 @@ final class RigSelfTestPageTasks {
 
     private static func r1(_ x: Double) -> Double { x.isFinite ? (x * 10).rounded() / 10 : -1 }
     private static func ms(since t: Date) -> Double { (Date().timeIntervalSince(t) * 10000).rounded() / 10 }
-    private static func nowMs() -> Double { Date().timeIntervalSince1970 * 1000 }
     private static func fmt(_ w: [Double]) -> String { "p50 \(r1(pct(w, 0.5))) / p95 \(r1(pct(w, 0.95))) ms" }
 
     /// The wait of one task the page queues now (a MessageChannel post, as remote-host's governor probes).
@@ -572,7 +571,7 @@ final class RigSelfTestPageTasks {
                     }
                     func sample() {
                         guard Date().timeIntervalSince(start) < Self.floodSecs else { return end() }
-                        let sentAt = Self.nowMs()
+                        let sentAt = RigSelfTestClock.pageStampMs() // REDPL8: whole ms, as Date.now()
                         // the Mac's own input as it reaches the page (script from Swift), then a page task's wait
                         let body = "const late = Date.now() - \(sentAt);\n" + Self.probe.replacingOccurrences(
                             of: "res(performance.now() - t)", with: "res([late, performance.now() - t])")
