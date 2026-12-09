@@ -1733,3 +1733,20 @@ D64 (Ryan, 2026-12-06): the new layout is the only layout from 2.0, on the Mac a
   - item 41: "Today's Edit" and "today's Edit menu": star the two sounds in Edit › an
     instrument › **Change instrument** instead, then reopen Change instrument and check the third sound is still
     starred.
+
+## REDPL8: the self-test's flood rows on the mini (2026-12-08, CONTRACT_CHANGES "REDPL8")
+
+Measured with `check.sh --stage selftest` on the mini (the locked desktop Mac; the self-test's window reads hidden),
+the app built from each revision into one cache, revisions alternating. "Loaded" = 2 extra busy threads (`yes`).
+
+| Row, value | ab1789ee (before PL8) | 708eddff (PL8) | 2b93a87e (REDPL8) |
+|---|---|---|---|
+| `plugins-flood` max gap, idle | 46 / 42 / 43 / 43 ms | 45 / 47 / 46 / 44 / 45 ms | 46 / 47 / 45 / 46 ms (gate, the last with `GITHUB_ACTIONS=true`) |
+| `plugins-flood` max gap, loaded | 20 / 20 / 20 / 20 ms | 22 / 21 / 21 ms | 20 / 20 / 20 ms |
+| `page-hidden-flood` input p95, loaded | (no such row) | -0.1 (FAIL) / 0.1 / -0.0 ms | 0.0 / 0.0 / 1.0 ms |
+
+- `plugins-flood` (required; fails at a 250 ms gap) shows no difference between the revisions here. On GitHub's
+  macos-15 VM it read 27 to 114 ms in the 14 runs before PL8 and 456 ms once, on 708eddff (run 47885093956), not
+  reproduced. If it fails again on CI with nothing on its path changed, that is the VM; the row stays required.
+- `page-hidden-flood`'s input delay can't go below 0 since REDPL8 (the stamp is whole ms, as the page's `Date.now()`).
+- `window-visible` and `window-timers` warn on this mini at all three revisions (not required).
