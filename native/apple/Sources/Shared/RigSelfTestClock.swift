@@ -3,6 +3,9 @@
 // stamp with a fraction made `Date.now() - stamp` as low as -1 ms when the input took under 1 ms (measured on the
 // mini, 2 busy threads: input p95 -0.1 ms, and the required row failed its 0...50 range). The stamp is now whole
 // milliseconds too, so the difference is floor(s + L) - floor(s), never below 0, and off by under 1 ms.
+// UNVERIFIED: that WebKit's Date.now() floors (JSC's jsCurrentTime, from memory, not read or run here); the -0.1 ms
+// reading above says it is whole ms and doesn't round up. The row's use of this stamp is pinned by
+// test/unit/selftest/selftest-scripts.test.mjs (REDPL8 R1-7).
 // Pure (Foundation only): tools/plugins/swift-unit.sh compiles it with tests/plugins/selftest-clock.swift.
 import Foundation
 

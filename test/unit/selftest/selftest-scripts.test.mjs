@@ -719,3 +719,14 @@ test('PL8 S1: every check goes through RigSelfTestCI.policy, and its list names 
   assert.ok(gate, 'RigSelfTestSetFlow.gateRow not found');
   assert.deepEqual(listed, [...rows, gate[1]].sort());
 });
+
+test('REDPL8 R1-7: page-hidden-flood stamps the Mac\'s input with RigSelfTestClock (whole ms)', () => {
+  // the stamp's arithmetic is unit-tested in swift-unit (native/apple/tests/plugins/selftest-clock.swift); this is
+  // the wiring: the row's `late` is Date.now() minus a RigSelfTestClock.pageStampMs() stamp
+  const page = fs.readFileSync(path.join(root, 'native/apple/Sources/Shared/RigSelfTestPageTasks.swift'), 'utf8');
+  const stamp = /let (\w+) = RigSelfTestClock\.pageStampMs\(\)/.exec(page);
+  assert.ok(stamp, 'the flood sample\'s stamp is not RigSelfTestClock.pageStampMs()');
+  const late = new RegExp(`"const late = Date\\.now\\(\\) - \\\\\\(${stamp[1]}\\);`);
+  assert.match(page, late, 'late is not Date.now() - the stamp');
+  assert.doesNotMatch(page, /timeIntervalSince1970 \* 1000/, 'a fractional ms stamp is back in RigSelfTestPageTasks');
+});
