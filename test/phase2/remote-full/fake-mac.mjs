@@ -30,14 +30,91 @@ export function setTest(name) {
 }
 
 /**
- * Lane REDPL8 (diagnostic): every ack the fake Macs answered 'rate-limited' (the budgets or the lag governor), with
- * the governor's state then (remote-host lag()), so a failed test can say whether the Mac refused it (CI 47885093956:
- * the Lock overlay's unlock never landed, and nothing in the log said why).
+ * Lane REDPL8 (diagnostic; skeptic R1-5): what the pages and the fake Macs saw, per test, so a failed test can say
+ * where a message went (CI 47885093956: the Lock overlay's Unlock didn't land on the Mac in 3 s and nothing in the
+ * log said why). Recorded, never acted on:
+ *   - page: every transport state change with its lastClose, and every ack that isn't ok with its op and path (the
+ *     server's own refusals, the Mac's, and the page's offline / timeout), by tapPage;
+ *   - mac-in: every message the fake Mac's remote-host received (id, kind, op / fn / cmd, path);
+ *   - mac-refused: every ack remote-host answered 'rate-limited', with its lag() then (budgets or the governor).
  */
-const refusals = [];
-/** @param {string} name a test's name @returns {Array<object>} the refusals answered while it ran */
-export function refusalsIn(name) {
-  return refusals.filter((r) => r.test === name);
+const DIAG_CAP = 6000;
+const diag = [];
+let diagFull = 0; // events not kept once the record is full
+function note(src, e) {
+  if (diag.length >= DIAG_CAP) diagFull += 1;
+  else diag.push({ test: testName, at: Date.now(), src, ...e });
+}
+
+/**
+ * The record for one test, as lines to print when it failed.
+ * @param {string} name the test's name
+ * @returns {string[]}
+ */
+export function diagnosticsFor(name) {
+  const mine = diag.filter((e) => e.test === name);
+  const of = (src) => mine.filter((e) => e.src === src);
+  const line = (e) => {
+    const { test, src, ...rest } = e;
+    return JSON.stringify(rest).slice(0, 300);
+  };
+  const pages = of('page');
+  const macIn = of('mac-in');
+  const refused = of('mac-refused');
+  const out = [`diagnostics (REDPL8): the pages saw ${pages.filter((e) => e.kind === 'state').length} transport `
+    + `state change(s) and ${pages.filter((e) => e.kind === 'ack').length} ack(s) not ok (the server's or the Mac's); `
+    + `the fake Mac received ${macIn.length} message(s) and answered ${refused.length} rate-limited`];
+  for (const e of pages.slice(-30)) out.push(`  page ${line(e)}`);
+  for (const e of refused.slice(-5)) out.push(`  mac refused ${line(e)}`);
+  for (const e of macIn.slice(-20)) out.push(`  mac in ${line(e)}`);
+  if (diagFull) out.push(`  (record full at ${DIAG_CAP} events: ${diagFull} later ones not kept)`);
+  return out;
+}
+
+/**
+ * Record a page's transport (diagnostics only): its state changes with lastClose, and the acks that aren't ok. The
+ * init script catches `__remote` as main.js sets it; `request` is wrapped in place and returns the same promise.
+ * @param {import('playwright').Page} page
+ * @param {string} tag
+ */
+export async function tapPage(page, tag) {
+  await page.exposeFunction('__rfDiag', (e) => note('page', { page: tag, ...e }));
+  await page.addInitScript(() => {
+    const send = (e) => {
+      try {
+        Promise.resolve(globalThis.__rfDiag(e)).catch(() => {});
+      } catch {
+        /* the test's binding is gone */
+      }
+    };
+    const seen = new WeakSet();
+    const hook = (r) => {
+      const t = r && r.transport;
+      if (!t || seen.has(t)) return;
+      seen.add(t);
+      t.addEventListener('state', (ev) => send({ kind: 'state', state: t.state, detail: ev.detail,
+        lastClose: t.lastClose }));
+      const request = t.request;
+      t.request = (msg) => {
+        const p = request(msg);
+        p.then((ack) => {
+          if (ack && ack.ok) return;
+          const what = msg && (msg.op || msg.fn || msg.cmd || msg.what);
+          send({ kind: 'ack', id: ack && ack.id, t: msg && msg.t, what, path: msg && msg.path,
+            value: msg && msg.path ? msg.value : undefined, error: ack && ack.error });
+        }, () => {});
+        return p;
+      };
+    };
+    let value;
+    Object.defineProperty(globalThis, '__remote', {
+      configurable: true, enumerable: true, get: () => value,
+      set: (v) => {
+        value = v;
+        hook(v);
+      },
+    });
+  });
 }
 
 /**
@@ -168,9 +245,7 @@ export async function startMac(bin, o = {}) {
     store, controller: ctl, engine, baseline,
     publish: (json) => send(`v2pub ${json}`),
     reply: (device, json) => {
-      if (json.includes('"rate-limited"') && refusals.length < 500) {
-        refusals.push({ test: testName, at: Date.now(), ack: json.slice(0, 160), lag: host.lag() });
-      }
+      if (json.includes('"rate-limited"')) note('mac-refused', { device, ack: json.slice(0, 160), lag: host.lag() });
       send(`v2reply ${device} ${json}`);
     },
     tierOf: () => 'trusted', // the server's stamp at hand-out decides (busv2-e2e does the same)
@@ -187,6 +262,11 @@ export async function startMac(bin, o = {}) {
     else if (line.startsWith('error ')) errors.push(line);
     else if (line.startsWith('v2 ')) {
       const { from, msg } = JSON.parse(line.slice(3));
+      if (msg && msg.t !== 'sub' && msg.t !== 'hello') { // REDPL8 diagnostics: what reached the Mac's host
+        const what = msg.op || msg.fn || msg.cmd || msg.what;
+        note('mac-in', { device: from && from.device, id: msg.id, t: msg.t, what, path: msg.path,
+          value: msg.path ? msg.value : undefined });
+      }
       host.receive(from, msg);
     }
   });

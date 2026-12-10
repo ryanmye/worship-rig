@@ -23,7 +23,8 @@ import net from 'node:net';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import {
-  APP, BASIC, sleep, until, findDevHost, realInstruments, startMac, watchPage, pairPage, paceNav, setTest, refusalsIn,
+  APP, BASIC, sleep, until, findDevHost, realInstruments, startMac, watchPage, pairPage, paceNav, setTest,
+  diagnosticsFor, tapPage,
 } from './fake-mac.mjs';
 import {
   FRIENDLY_HIDDEN, MAC_ONLY_HIDDEN, PHONE_HIDDEN, CONTROL_HIDDEN, CONTROL_ONLY_HIDDEN,
@@ -45,10 +46,8 @@ const T = async (name, fn) => {
     results.push({ name, ok: false, err });
     const stack = String(err && err.stack ? err.stack : err).split('\n').slice(0, 10);
     console.log(`  ✗ ${name}\n      ${stack.join('\n      ')}`);
-    // REDPL8: whether the fake Mac refused anything 'rate-limited' meanwhile (budgets or the lag governor)
-    const refused = refusalsIn(name);
-    console.log(`      the Mac answered ${refused.length} rate-limited during this test`
-      + (refused.length ? `: ${refused.slice(0, 5).map((r) => JSON.stringify(r)).join('\n        ')}` : ''));
+    // REDPL8 (skeptic R1-5): what the pages and the fake Mac saw during this test (fake-mac.mjs diagnosticsFor)
+    console.log(`      ${diagnosticsFor(name).join('\n      ')}`);
   }
 };
 
@@ -76,7 +75,9 @@ async function newPage(viewport, phone) {
   const ctx = await browser.newContext({ viewport, hasTouch: phone, isMobile: phone, acceptDownloads: true,
     ...(phone && PHONE_UA ? { userAgent: PHONE_UA } : {}) });
   const page = await ctx.newPage();
-  watched.push(watchPage(page, `${viewport.width}#${watched.length}`));
+  const tag = `${viewport.width}#${watched.length}`;
+  watched.push(watchPage(page, tag));
+  await tapPage(page, tag); // REDPL8 diagnostics
   return page;
 }
 const page = await newPage({ width: 390, height: 844 }, true);
