@@ -159,6 +159,13 @@ CONTRACT_CHANGES "MONO: mono line after a stolen voice").
       `nowMs()` with the page's whole-ms `Date.now()` stamps (`t >= since`), the bug class REDPL8 fixed in
       `page-hidden-flood`. It can't misfire there (the event comes over 1 ms after `since`); use
       `RigSelfTestClock.pageStampMs()` if it is touched. **XS**
+- [ ] **remote-full's failure diagnostic: gaps (REDPL8 skeptic R2-1, R2-2, R2-3, R2-5).** (1) check.sh keeps
+      `webkit.log` only on a failure, so no CI run gives a baseline for MAC_CHECK's `plugins-flood` count. (2)
+      fake-mac.mjs `tapPage` hooks `__remote` after `transport.start()`, so each page load's first state (`connecting`,
+      `unpaired`, `blocked`) is never recorded. (3) Pages made from their own contexts in run.mjs (step 10, landscape,
+      S6 pairing name, S6-1 module-fail, steps 6-7, S5 build) are not tapped. (4) The R1-7 source check in
+      selftest-scripts.test.mjs fails on a harmless `: Double` annotation and passes with a decoy `pageStampMs()` line;
+      match the whole `late` line or ban `timeIntervalSince1970` in the file. **S**
 - [ ] **Tooling / orchestrator:** mackit O4 (`check.sh` lock), CORE1 open 4 (`probe.null.cold`), T15 note 7 (idle
       organ rotary skip), T17-style fixtures (pedalHold with a live pedal-up, T02 #3, T05 R3).
 

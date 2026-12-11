@@ -1753,5 +1753,9 @@ the app built from each revision into one cache, revisions alternating. "Loaded"
   (uploaded when the self-test fails), count the main thread's (`Worship Rig[<pid>:<main tid>]`)
   `runJavaScriptInFrameInScriptWorld` activities between the flood plugin's "flooding" and "suspended" lines, per
   web process, and compare them with a run before PL8, with the flood's `channelDropped` (fewer is a slower VM).
+  No CI run before PL8 has a `webkit.log`: check.sh writes it only when the self-test fails, and they all passed
+  (REDPL8 skeptic R2-1). Take the baseline on the mini: `check.sh --stage selftest` at ab1789ee, then the same
+  `log show` (check.sh's predicate, `--start` at the run's start) by hand, counted the same way. That compares a
+  machine, not a VM; a CI baseline needs check.sh to keep `webkit.log` on a pass (BACKLOG).
 - `page-hidden-flood`'s input delay can't go below 0 since REDPL8 (the stamp is whole ms, as the page's `Date.now()`).
 - `window-visible` and `window-timers` warn on this mini at all three revisions (not required).

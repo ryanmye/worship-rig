@@ -1,7 +1,9 @@
 // Lane PL8 (skeptic S1; the E4 precedent in native-core.yml): the page rows and the D39 gate have only run on a Mac
 // here, never on GitHub's macos-15 VM. On CI (check.sh passes RIG_SELFTEST_CI=1 when GITHUB_ACTIONS is true) they are
 // reported, not required, and their checks carry the marker "ci-reported" in selftest.json. On a Mac they stay
-// required. Flip to required after the first green macos-15 run on v2-native (empty `ciReportedRows`).
+// required. Flip to required (empty `ciReportedRows`) only once these rows pass on macos-15, not after any green run:
+// they only warn there. `page-hidden-governor` and `page-hidden-tasks` failed on CI at 708eddff and in its re-run; see
+// BACKLOG "PL8's reported-only page rows failed on CI" (REDPL8 skeptic R2-6).
 // Pure (Foundation only): tools/plugins/swift-unit.sh compiles it with tests/plugins/selftest-ci.swift.
 import Foundation
 

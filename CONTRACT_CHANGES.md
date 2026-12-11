@@ -16543,7 +16543,7 @@ known and what isn't (skeptic round 1: native/docs/reviews/redpl8-skeptic.md):
     not retried; (c) the button read a stale mirror: it sends `!store.rawLocked()` (the mirror) while the badge
     follows ctl `locked`, so a mirror back at false sends `true`.
   - Locally green every time (5 of 5 and more on WebKit, also with the processes at background QoS and 2 busy
-    threads, about 27 % slower in all).
+    threads, about 27 % slower in all; UNVERIFIED, unloaded runs take 100 to 101 s).
   - **Change (diagnostic only; skeptic R1-5):** a failed remote-full test prints what its pages and the fake Mac saw:
     each page's transport state changes with `lastClose` and every ack that isn't ok, with op, path and value (the
     server's refusals, the Mac's, offline / timeout; `__remote.transport.request` wrapped in place, the same promise
@@ -16560,9 +16560,9 @@ known and what isn't (skeptic round 1: native/docs/reviews/redpl8-skeptic.md):
     thread started 305 `runJavaScriptInFrameInScriptWorld` calls on the flood page and 51 on the main page, in bursts
     (up to 257 log lines in one 100 ms): app work on the main thread while it handled the flood. This is the failure
     the row exists to catch, seen on a slow machine; it may matter on slow user Macs.
-  - Less CPU goes with larger gaps: the flood process posted 86,170 messages on this run, the second-lowest of 15 CI
-    runs (the 14 before PL8: 61,149 to 199,513); the lowest, 61,149, had the worst gap before it (114 ms). The re-run:
-    122,607, 60 ms.
+  - Less CPU goes with larger gaps: the flood process posted 86,170 messages on this run, the second-lowest of 16 CI
+    runs (the 14 before PL8: 61,149 to 199,513; this run's re-run is the 16th); the lowest, 61,149, had the worst gap
+    before it (114 ms). The re-run: 122,607, 60 ms.
   - PL8's hold didn't switch in the row: on without a break from 18:03:37.4 to 18:04:40.7 (its NSLog edges 9 and 10),
     the row about 18:03:58.7 to 18:04:01.4. UNVERIFIED: that the hold being on all through it (the hidden main page
     unsuppressed) adds nothing on a slow VM; also where the 51 main-page calls came from.
