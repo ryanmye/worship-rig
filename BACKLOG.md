@@ -148,6 +148,17 @@ CONTRACT_CHANGES "MONO: mono line after a stolen voice").
       on" warnings (7 s) on screen, then unlock and Delete: the "Deleted …" toast (with its backup hint) is trimmed
       the moment it appears (round4-perform P8). Options: take the lock warnings down when Lock turns off, or never
       make the toast just added the trim victim. **S**
+- [ ] **PL8's reported-only page rows failed on CI: understand both before the CI flip (REDPL8 skeptic R1-6).** They
+      are the only CI evidence on the lag governor so far, and both failed on macos-15 in run 47885093956 (708eddff)
+      and again in its re-run (attempt 2): (1) `page-hidden-governor` shape 3 (60 ms page tasks for 2 s) refused 3
+      of 5 acts, then 4 of 6, against "all": acts get through a loaded page on that WebKit; (2) `page-hidden-tasks`'
+      remote-off control saw no wait ≥ 50 ms in 25 s (max 1.0 ms, then 4.0 ms), so on CI the row can't show that
+      the hold matters. On the mini both pass (9 of 9 refused; the control's nap after 6.4 s). Emptying
+      `RigSelfTestCI.ciReportedRows` (PL8 S1's flip) waits on these. **S–M**
+- [ ] **Self-test, FYI (REDPL8 skeptic R1-8; harmless):** RigSelfTest.swift's menu-bar probes compare a fractional
+      `nowMs()` with the page's whole-ms `Date.now()` stamps (`t >= since`), the bug class REDPL8 fixed in
+      `page-hidden-flood`. It can't misfire there (the event comes over 1 ms after `since`); use
+      `RigSelfTestClock.pageStampMs()` if it is touched. **XS**
 - [ ] **Tooling / orchestrator:** mackit O4 (`check.sh` lock), CORE1 open 4 (`probe.null.cold`), T15 note 7 (idle
       organ rotary skip), T17-style fixtures (pedalHold with a live pedal-up, T02 #3, T05 R3).
 
