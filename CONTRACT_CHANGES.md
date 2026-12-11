@@ -16513,56 +16513,82 @@ millisecond. A test bug, not an app bug:
 ## REDPL8: the CI red on 708eddff (native-core run 47885093956)
 
 PL8's merge run failed remote-webkit (remote-full 48/51) and mac-check (`plugins-flood: main thread stalled 456 ms`),
-and build-test (macos-15) was cancelled. What each was, and the two changes:
+and build-test (macos-15) was cancelled. **Re-run (measured):** the failed jobs re-run on GitHub on the same commit
+(attempt 2) all passed, 6 of 6: remote-full under WebKit 51/51 (Lock overlay in 256 ms) and `plugins-flood` with a max
+gap of 60 ms (122,607 dropped). Neither failure was reproduced, on CI or on the mini. What each was, with what is
+known and what isn't (skeptic round 1: native/docs/reviews/redpl8-skeptic.md):
 
 - **build-test (macos-15), cancelled: no runner, not the code.** The job has no steps and no runner name; its
   annotations say "The job was not acquired by Runner of type hosted even after multiple attempts" and "Due to
-  capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times". Nothing to fix here.
-- **remote-webkit: not shown to be PL8's.** The three failures are one: the Lock overlay test's Unlock never reached
-  the fake Mac (Lock and the edit under it landed within about 0.15 s, then 3 s of waiting), so the Mac stayed
-  locked; the Control test then found Next disabled (Control under the Mac's Lock) and N8 read "Mac locked", not the
-  screen lock's text. PL8 changed nothing the suite runs but remote-host's lag governor, and the governor did not
-  refuse the Unlock on CI as far as the evidence goes:
-  - its fail-closed refusal (PL8 M3) logs `[remote-host] acts refused while the lag probe is out` once per host; the
-    CI log has no such line;
-  - in the fake Mac (node) the governor almost never reads lag: sampled every 10 ms through a WebKit run with 369
-    injected node stalls of up to 80 ms (scratch instrumentation, not committed), the freshest reading peaked at
-    10 ms and a probe was never out over 1 ms (7,246 samples), so no act was refused; with ab1789ee's remote-host and
-    the same stalls, the same;
-  - a `rate-limited` set is sent again after 600 ms (views review S7), so a refusal would have had to repeat 4 or 5
-    times inside the test's 3 s.
-  Locally the suite passed on WebKit every time (below), also with the processes at background QoS and 2 busy
-  threads (126 s against CI's 115 s). Not reproduced; the cause is unknown. A guess, not checked: the Unlock was
-  lost on the socket (a set is answered or timed out only after `ACK_MS`, 10 s, with no same-id resend before).
-  **Change (diagnostic only):** the fake Mac records every ack it answers `rate-limited`, with remote-host's `lag()`,
-  and a failed remote-full test prints those answered while it ran, so the next failure says whether the Mac refused
-  anything. No behaviour change and no test of its own.
-- **mac-check `plugins-flood: main thread stalled 456 ms`: not reproduced; no PL8 work on its path found.** The row
-  (required) fails when a 5 ms main-run-loop timer sees a gap of 250 ms or more while a plugin floods the host (it
-  guards the host's main thread against a plugin's message flood: UI, the bus and the page stay live). PL8's only
-  change inside the row's window is that its `plugins` hold keeps the hidden main page unsuppressed; in this run the
-  hold was on without a break from 18:03:37.4 to 18:04:40.7 (its NSLog edges 9 and 10), so no switch call fell in
-  the row (about 18:03:58 to 18:04:01.3). The flood itself was normal (86,170 dropped in the plugin's process, 306
-  frames crossed of a cap of 355). The WebKit log shows the app's main thread logging at least every 92 ms all
-  through the row, so the 456 ms is not a block the log can see. Numbers:
-  - CI before PL8 (14 runs, 2026-12-03 to 12-07): max gap 27 to 114 ms, median about 41 ms; at 708eddff: 456 ms.
+  capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times".
+- **remote-webkit: cause not found; the governor is unlikely.**
+  - What the log shows: in the Lock overlay test, Lock and the edit under it landed within about 0.15 s, then the
+    Mac's store was not unlocked within 3 s. The Control test then found Next disabled for 30 s and N8 timed out
+    waiting for the screen lock's text on Control. UNVERIFIED (not in the log): that the Unlock never reached the
+    fake Mac, and that N8 read "Mac locked"; both are what a Mac still locked would give.
+  - Why the lag governor is unlikely: a set the Mac answers `rate-limited` is sent again every 600 ms with no limit
+    (remote-store.js, views review S7), and the Mac was still locked during N8, about 35 s after the click. A
+    governor refusal would have had to repeat for all of that.
+  - Not evidence: the CI log has no `[remote-host] acts refused while the lag probe is out` line, but that warning is
+    only in the probe-out branch. The fresh-reading branch (`lagMs > max` within LAG_FRESH_MS) refuses without a
+    line, and PL8 added a silent case: a probe out over LAG_GIVEUP_MS, then a message, makes `noteRemote()` →
+    `giveUpLost()` record a reading of 1 s or more, and that message is refused silently.
+  - remote-full runs remote-host in node (fake-mac.mjs, behind the real C++ server), never inside WebKit; the browser
+    choice only changes the phone pages. There the governor almost never reads lag: sampled every 10 ms through a
+    WebKit run with 369 injected node stalls of up to 80 ms (scratch, not committed), the freshest reading peaked at
+    10 ms and a probe was never out over 1 ms (7,246 samples); ab1789ee's remote-host the same.
+  - Hypotheses, all UNVERIFIED (the skeptic's): (a) the server closed the page's socket (1008 when the per-device or
+    per-address budget runs out; every page here is 127.0.0.1); the set fails `offline`, is not sent again, and
+    the page reconnects after LATER_MS (3 s), the test's timeout; (b) the set was refused with an error that is
+    not retried; (c) the button read a stale mirror: it sends `!store.rawLocked()` (the mirror) while the badge
+    follows ctl `locked`, so a mirror back at false sends `true`.
+  - Locally green every time (5 of 5 and more on WebKit, also with the processes at background QoS and 2 busy
+    threads, about 27 % slower in all).
+  - **Change (diagnostic only; skeptic R1-5):** a failed remote-full test prints what its pages and the fake Mac saw:
+    each page's transport state changes with `lastClose` and every ack that isn't ok, with op, path and value (the
+    server's refusals, the Mac's, offline / timeout; `__remote.transport.request` wrapped in place, the same promise
+    returned); every message the fake Mac's remote-host received (id, op, path, value) and its `rate-limited`
+    answers with `lag()`. That tells (a), (b) and (c) apart: a close with its code, the refusing ack, or the value
+    the Mac got. 6,000 events, then "record full" with a count. Lock overlay forced to fail (scratch, restored)
+    printed the two `settings.performLock` sets and the gain set reaching the Mac and 0 refused; the suite stays
+    51/51 with it.
+- **mac-check `plugins-flood: main thread stalled 456 ms`: the main thread was busy during the flood, likely made
+  worse by a VM short of CPU; cause not found.** The row (required) fails when a 5 ms main-run-loop timer sees a gap
+  of 250 ms or more while a plugin floods the host: the host's main thread must stay live under a plugin's flood.
+  - The CI log: no thread stopped logging for more than 92 ms (main thread 886 lines, all threads 3,969), so the
+    process wasn't frozen; but the row's timer didn't fire for 456 ms. Between "flooding" and "suspended" the main
+    thread started 305 `runJavaScriptInFrameInScriptWorld` calls on the flood page and 51 on the main page, in bursts
+    (up to 257 log lines in one 100 ms): app work on the main thread while it handled the flood. This is the failure
+    the row exists to catch, seen on a slow machine; it may matter on slow user Macs.
+  - Less CPU goes with larger gaps: the flood process posted 86,170 messages on this run, the second-lowest of 15 CI
+    runs (the 14 before PL8: 61,149 to 199,513); the lowest, 61,149, had the worst gap before it (114 ms). The re-run:
+    122,607, 60 ms.
+  - PL8's hold didn't switch in the row: on without a break from 18:03:37.4 to 18:04:40.7 (its NSLog edges 9 and 10),
+    the row about 18:03:58.7 to 18:04:01.4. UNVERIFIED: that the hold being on all through it (the hidden main page
+    unsuppressed) adds nothing on a slow VM; also where the 51 main-page calls came from.
   - The mini (`check.sh --stage selftest`, the same cache, alternating): idle, ab1789ee 46 / 42 / 43 / 43 ms and
     708eddff 45 / 47 / 46 / 44 / 45 ms; with 2 busy threads (`yes`), ab1789ee 20 / 20 / 20 / 20 ms and 708eddff
-    22 / 21 / 21 ms. No difference between the two revisions.
-  So it reads as a one-off on the VM. The row measured on the VM 14 times out of 14 before, so "it can't be measured
-  on the VM" (the bar for `ci-reported`, PL8 S1) is not met, and it stays required: no change. Its timer and its
-  gaps use `Date()` (wall clock); a wall-clock step would read as a stall, but the NSLog-vs-WebKit-log offsets of the
-  same crash events (0.189 to 0.194 s before the row, 0.242 s after, a different callback) show no 0.4 s step.
+    22 / 21 / 21 ms. No difference between the revisions here.
+  - CI before PL8 (14 runs, 2026-12-03 to 12-07): 27 to 114 ms, median about 41 ms. The row measures on the VM, so it
+    stays required (not `ci-reported`). A second failure gets investigated, for example by counting the row's
+    `runJavaScript` calls against a run before PL8 (MAC_CHECK "REDPL8").
 - **Found while measuring, fixed: `page-hidden-flood` failed with a negative input delay.** The row timed the Mac's
   input as the page's `Date.now()` (whole ms in WebKit) minus a Swift stamp with a fraction, so an input under 1 ms
   read as low as -1 ms against the row's 0...50 ms range. With 2 busy threads, 708eddff read input p95 -0.1, 0.1 and
   -0.0 ms in three runs, and the first failed the (required on a Mac, `ci-reported` on CI) row. The stamp is now whole
   ms, `RigSelfTestClock.pageStampMs` (pure, new file): the difference is floor(s + L) - floor(s), never below 0 and
-  within 1 ms. Test: swift-unit `tests/plugins/selftest-clock.swift` (with the old stamp: 2 failures, the delay
-  reading -0.99 ms over 61,000 cases; with the fix: ok, 1,639 checks).
-- **Gate** (the mini; check.sh on 2b93a87e, the code head; this section is docs only): `--stage apple-mac,selftest`
-  then `selftest` twice more: every required row passed, 85 checks, 122 to 124 s; once with `GITHUB_ACTIONS=true`:
-  the six PL8 rows `ci-reported`, every required row passed; 3 more runs with 2 busy threads passed. remote-full
-  under WebKit 5 of 5 (51/51, 1 skipped) and Chromium 1 of 1 (51/51); remote (basic page) under WebKit 27/27 (3
-  skipped). Node suites: remote 225 (5 skipped), plugins 147, selftest 24, shared 328; swift-unit ok 1,639.
-  `window-visible` and `window-timers` warn (not required) on the mini at ab1789ee and 708eddff too.
+  within 1 ms (unbiased; the old one read 0.5 ms low on average). Tests: swift-unit `tests/plugins/selftest-clock.swift`
+  (with the old stamp: 2 failures, the delay reading -0.99 ms over 61,000 cases; with the fix: ok, 1,639 checks), and
+  a wiring check in selftest-scripts.test.mjs (R1-7; with the old stamp back in the row: not ok). UNVERIFIED: that
+  WebKit's `Date.now()` floors rather than rounds.
+- **Two of PL8's reported-only rows failed on CI, twice (R1-6; BACKLOG "2.0.x: engineering leftovers").**
+  `page-hidden-governor` shape 3 refused 3 of 5 acts, then 4 of 6 on the re-run (want all); `page-hidden-tasks`'
+  remote-off control saw no wait ≥ 50 ms (max 1.0, then 4.0 ms). Both pass on the mini. They need understanding
+  before `RigSelfTestCI.ciReportedRows` is emptied.
+- **Gate** (the mini; check.sh on 2b93a87e, the code head then): `--stage apple-mac,selftest` then `selftest` twice
+  more: every required row passed, 85 checks, 122 to 124 s; once with `GITHUB_ACTIONS=true`: the six PL8 rows
+  `ci-reported`, every required row passed; 3 more runs with 2 busy threads passed. remote-full under WebKit 5 of 5
+  (51/51, 1 skipped) and Chromium 1 of 1 (51/51); remote (basic page) under WebKit 27/27 (3 skipped). Node suites:
+  remote 225 (5 skipped), plugins 147, selftest 24, shared 328; swift-unit ok 1,639. After the round-1 fixes:
+  remote-full under WebKit 3 of 3 with the wider diagnostic, selftest 25. `window-visible` and `window-timers` warn
+  (not required) on the mini at ab1789ee and 708eddff too.
