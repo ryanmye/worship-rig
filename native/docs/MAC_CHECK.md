@@ -1746,7 +1746,12 @@ the app built from each revision into one cache, revisions alternating. "Loaded"
 | `page-hidden-flood` input p95, loaded | (no such row) | -0.1 (FAIL) / 0.1 / -0.0 ms | 0.0 / 0.0 / 1.0 ms |
 
 - `plugins-flood` (required; fails at a 250 ms gap) shows no difference between the revisions here. On GitHub's
-  macos-15 VM it read 27 to 114 ms in the 14 runs before PL8 and 456 ms once, on 708eddff (run 47885093956), not
-  reproduced. If it fails again on CI with nothing on its path changed, that is the VM; the row stays required.
+  macos-15 VM it read 27 to 114 ms in the 14 runs before PL8, 456 ms on 708eddff (run 47885093956), and 60 ms in
+  that run's re-run on the same commit. The 456 ms run's main thread was busy through the flood (305 + 51
+  `runJavaScriptInFrameInScriptWorld` calls, in bursts), likely made worse by the VM; the cause was not found. The
+  row stays required, and a second failure gets investigated, not put down to the VM: in its run's `webkit.log`
+  (uploaded when the self-test fails), count the main thread's (`Worship Rig[<pid>:<main tid>]`)
+  `runJavaScriptInFrameInScriptWorld` activities between the flood plugin's "flooding" and "suspended" lines, per
+  web process, and compare them with a run before PL8, with the flood's `channelDropped` (fewer is a slower VM).
 - `page-hidden-flood`'s input delay can't go below 0 since REDPL8 (the stamp is whole ms, as the page's `Date.now()`).
 - `window-visible` and `window-timers` warn on this mini at all three revisions (not required).
