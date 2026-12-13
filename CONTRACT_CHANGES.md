@@ -16607,7 +16607,8 @@ store field, schema, remote op or plugin method changes; the governor's threshol
   first again (phase 2c: from the third). The acts are timed from the load's start; `pageHidden.governor.loadStale`
   is new in selftest.json, and the row fails if the reading couldn't be made stale.
   - Measured (the mini, check.sh `--src` builds that log the reading each act met; scratch): with the fix, act 1 met
-    a reading 240 ms old and probed, and every later act was refused. With a fresh reading forced and the load's
+    a reading 240 ms old and probed, and every later act was refused (acts 3 and later met readings up to 240 ms
+    old, 10 ms inside `LAG_FRESH_MS`: skeptic round 1, R1-1, below). With a fresh reading forced and the load's
     first task posted (mutation C2), act 1 met a reading 59 ms old and sent no probe, act 2 ran on the pre-load
     reading (0 ms, 239 ms old), and the row failed, 2 runs of 2; phase 2c's rule would have passed both. Without the
     stale step (C1, the code before) act 2 was refused in 2 runs of 2 (act 1's reading 120 ms old, then 60 ms old
@@ -16619,7 +16620,9 @@ store field, schema, remote op or plugin method changes; the governor's threshol
     there (UNVERIFIED): on the mini an act comes every 173 to 216 ms and meets a reading at most 240 ms old, just
     inside `LAG_FRESH_MS` (250 ms). CI sent its acts 190 to 363 ms apart, so a reading can be over 250 ms old with no
     probe out, which the governor treats as no reading (the act runs and probes). The gaps don't sort CI's acts
-    cleanly (a 353 ms gap refused, a 230 ms one ran), and CI's selftest.json has no per-act reading. The
+    cleanly (a 353 ms gap refused, a 230 ms one ran), and run 47885093956's selftest.json has no per-act reading.
+    The row now records one (`loadReadings`, R1-1 below), so the next macos-15 run will show which reading let each
+    act through, and settle this guess either way. The
     `page-hidden-tasks` control (no wait >= 50 ms on CI) is untouched by PL8B. No row flips in this lane; BACKLOG
     "PL8's reported-only page rows failed on CI" stands.
 - **R2-2, remote-host.js**: the `console.warn` moved from `lagging()` (the first refusal while a probe was out more
@@ -16645,7 +16648,7 @@ store field, schema, remote op or plugin method changes; the governor's threshol
   2 failed, selftest-scripts not ok 1; ok 1635 / 25 without. A live runner no longer cancelling a scheduled release
   → swift-unit 2 failed (the storm and "stop then run"); the storm test before R2-4 passed it. C2 above → the
   governor row NOT OK, 2 of 2; C0 (the same build without the mutation) ok.
-- **Gate** (the mini; check.sh on 8360194, this lane's code as committed; the docs commits after it change no code):
+- **Gate** (the mini; check.sh on the code of 01e5652, built as 8360194, a WIP commit with the same code):
   `--stage apple-mac,selftest` then `--stage selftest`: every required row passed, 85 checks, 123.7 and 124.2 s;
   shape 3 10 of 10 refused after the first, `loadStale` true, in both; the D39 gate p95 6.7 / 6.4 ms; `plugins-flood`
   max gap 45 / 45 ms; `page-hidden-flood` share 11.9 / 12.2 %; `page-hold-plugins` off after 2993.2 / 3083.8 ms.
@@ -16657,3 +16660,38 @@ store field, schema, remote op or plugin method changes; the governor's threshol
   core-parity (ffmpeg ×8 jobs against the snapshot's ×2: this Mac's 10 CPUs); both fail the same way on
   origin/v2-native here, and PL8B touches neither. `window-visible` and `window-timers` warn (not required), as in
   REDPL8's runs.
+- **Skeptic round 1** (native/docs/reviews/pl8b-skeptic.md, MERGE with nits; R1-1 to R1-6):
+  - **R1-1, shape 3's per-act reading** (RigSelfTestPageTasks.swift): acts 3 and later can meet a reading up to about
+    240 ms old (a tick's reading under 100 ms old makes an act post no probe; the next act meets it 240 ms old), 10
+    ms inside `LAG_FRESH_MS`; the comment and PL8-LANE say so. Each shape 3 act goes through `G.actLogged`, which
+    records `G.lag()` just before the act (promise microtasks only, no task between). New in selftest.json:
+    `pageHidden.governor.loadReadings`, `{ms, ageMs, outMs}` per act (the load's, then the two after), and the row's
+    detail names the reading met by each act after the first that ran. Judging unchanged. On the mini (719ad35) acts 2
+    to 11 met readings of 60 to 64 ms, 60 to 240 ms old; act 9 met one 240 ms old with no probe out (refused).
+  - **R1-2, page-hold.swift**: `releasePending` checked after each `.starting` and before `fired()` in "stop then
+    run", and a stop after a cancel schedules a release again. The skeptic's mutation (the cancel leaves
+    `releasePending` set) passed at ok 1635; now 3 failed.
+  - **R1-3, a not-run hold row on CI**: when the page step is skipped for time, its five rows go through
+    `RigSelfTestCI.policy(..., notRun: true)`, which on CI relaxes a row in `notRunRows` (the five-row list plus
+    `page-hold-plugins`). On a Mac they stay required failures. I chose this over running `holdReleased` before the
+    guard: that adds up to 5 s of work exactly when the budget is short, and overrunning the hard limit loses the
+    whole report. "times nothing" is now "times no WebKit work" (a 5 s deadline on a 3 s Dispatch delay).
+  - **R1-4**: RigSelfTestPageTasks' header says the rows flip only once they pass on macos-15. RigSelfTestCI.swift
+    and native-core.yml say the rows have run there twice (run 47885093956 and its re-run). PL8-LANE "S1, CI" is
+    marked superseded.
+  - **R1-5**: the give-up warning reads "no answer after N ms (lost, or the page was blocked that long)".
+  - **R1-6**: the gate above is cited by the code it ran, 01e5652.
+  - **Mutations** (each alone, then put back):
+    - R1-1, in selftest-scripts (26/26 without), each not ok 1: a plain `act` in the load, `actLogged` not logging,
+      `loadReadings` not recorded, the log not reset before the load.
+    - R1-2: the cancel leaves `releasePending` set → swift-unit 3 failed (ok 1638 without, before R1-3's tests).
+    - R1-3: `page-hold-plugins` left out of `notRunRows` → swift-unit 1 failed; the guard without `notRun: true` →
+      selftest-scripts not ok 1 (ok 1675 / 26 without). No test runs the app's own not-run path (a run out of time).
+    - R1-5: remote-host.js as at 708eddff → remote-host.test.mjs not ok 2 (M3, S2), 66/66 without.
+  - **Gate** (the mini, check.sh on 719ad35, the code of this lane's last code commit): `--stage apple-mac,selftest`
+    then `--stage selftest` with `GITHUB_ACTIONS=true`: both PASS, 85 checks, every required row passed, 124.4 and
+    124.5 s. Shape 3: `loadStale` true, act 1 ok, then 10 of 10 refused, both times. D39 gate p95 7.0 / 6.7 ms;
+    `plugins-flood` max gap 43 / 41 ms; `page-hold-plugins` off after 3002.3 / 3082.5 ms, required (and ok) in the CI
+    run too, where the five rows carried `ci-reported`. swift-unit ok 1675; selftest-scripts 26/26; remote-host
+    66/66; mac-check check-sh 6/6; remote-full under WebKit 51/51 (1 skipped). `window-visible` and `window-timers`
+    warn (not required), as before. Not rerun after round 1: apple-sim, remote (basic page), `npm run test:unit`.

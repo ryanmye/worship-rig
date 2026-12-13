@@ -841,7 +841,9 @@ the app started (that one is the one the pool-wide token reaches).
   `RIG_SELFTEST_CI=1` only when `GITHUB_ACTIONS` is exactly `true`; `RigSelfTestCI.policy` (pure) relaxes exactly those
   six rows then, and selftest.json still records each result, with `"marker": "ci-reported"`. On a Mac they stay
   required. The workflow's result step turns a failed reported row into a `::warning`. Flip to required after the
-  first green macos-15 run on v2-native (the coordinator: empty `RigSelfTestCI.ciReportedRows`).
+  first green macos-15 run on v2-native (the coordinator: empty `RigSelfTestCI.ciReportedRows`). *Superseded:*
+  `page-hold-plugins` left the list (PL8B, R2-3), and the flip waits until the rows pass on macos-15, not any green
+  run (REDPL8 R2-6; BACKLOG "PL8's reported-only page rows failed on CI").
 - **S2, a lost probe**: remote-host gives up on a probe still out after `LAG_GIVEUP_MS` (1 s): its time so far is
   the reading (that act still fails closed), a generation makes its late answer count for nothing, and the next tick
   or act sends a fresh probe. Refusals while a probe is out log one `console.warn` per host (PL8B, R2-2: now the
@@ -905,9 +907,10 @@ load, and judges every act after the first again ("PL8B" below).
 
 - **R2-1, shape 3**: `RigSelfTestPageTasks.loadScript` waits for a reading over 120 ms old with no probe out
   (`G.stale()`, up to 3 tries) and starts the load in the same script, so no task runs between the two and no tick
-  can probe in between. The first act then always probes, and the row judges every act after the first again (and
-  fails if the reading couldn't be made stale; `pageHidden.governor.loadStale`). The acts are timed from the load's
-  start, after the wait.
+  can probe in between. The first act then always probes and the second always meets its probe, and the row judges
+  every act after the first again (and fails if the reading couldn't be made stale; `pageHidden.governor.loadStale`).
+  The acts are timed from the load's start, after the wait. Acts 3 and later can still meet a reading up to about
+  240 ms old, 10 ms inside LAG_FRESH_MS (PL8B round 1, R1-1 below).
 - **R2-2**: remote-host's `console.warn` is in `giveUpLost()` (a probe given up after `LAG_GIVEUP_MS`), once per host;
   a refusal while a probe is out logs nothing (routine: T2 shape 2 does it in every run).
 - **R2-3**: `page-hold-plugins` is required on CI too (out of `RigSelfTestCI.ciReportedRows`). It checks the hold's
@@ -916,13 +919,14 @@ load, and judges every act after the first again ("PL8B" below).
 - **R2-4, R2-5, R2-6**: the restart storm test goes through `.stopped`; RigHost's S9 comment; MAC_CHECK 42's crash step.
 
 **What the instrumented runs show.** A scratch build logged the governor's reading as each shape 3 act ran (check.sh
-`--src`, the mini; scratch, not committed). With the fix (C0): act 1 saw a reading 240 ms old and probed; act 2 saw
-that probe's answer, 60 ms, and was refused; every later act saw 60 ms readings 120 to 180 ms old (LAG_FRESH_MS is
-250) and was refused. Without the stale step (C1, the code before), act 1's reading was 120 ms old in one run (it
-probed) and 60 ms old with remote-host's own probe just out in the other: act 2 refused both times, so the coin
-landed on the passing side twice. With a fresh reading forced and the load's first task posted (C2), act 1 saw a
-reading 59 ms old and sent no probe; act 2 ran on the pre-load reading (0 ms, 239 ms old): the row failed, 2 of 2.
-Phase 2c's rule (from the third act) would have passed both C2 runs.
+`--src`, the mini; scratch, not committed). With the fix (C0): act 1 saw a reading 240 ms old and probed; act 2 saw that
+probe's answer, 60 ms, and was refused; every later act saw 60 ms readings 120 to 180 ms old (LAG_FRESH_MS is 250) and
+was refused. In two other runs (C1, C2) an act met a tick's reading 60 ms old, so it posted no probe, and the next act
+met that reading 240 ms old with no probe out: refused, 10 ms inside LAG_FRESH_MS (skeptic R1-1). Without the stale step
+(C1, the code before), act 1's reading was 120 ms old in one run (it probed) and 60 ms old with remote-host's own probe
+just out in the other: act 2 refused both times, so the coin landed on the passing side twice. With a fresh reading
+forced and the load's first task posted (C2), act 1 saw a reading 59 ms old and sent no probe; act 2 ran on the pre-load
+reading (0 ms, 239 ms old): the row failed, 2 of 2. Phase 2c's rule (from the third act) would have passed both C2 runs.
 
 **Shape 3 on CI (UNVERIFIED until a macos-15 run).** In run 47885093956 shape 3 failed twice (reported): the first
 two acts `rate-limited, ok` then 3 of 5 refused; `ok, rate-limited` then 4 of 6 refused. In both, acts from the third
@@ -931,8 +935,9 @@ should not change that result: the row should still fail there, and now act 2 co
 on the mini each act comes 173 to 216 ms after the last (six runs), and the reading it meets is at most 240 ms old
 (the five instrumented runs), just inside LAG_FRESH_MS (250 ms). On CI the acts were sent 190 to 363 ms apart, so
 a reading could be over 250 ms old with no probe out, which the governor treats as no reading (the act runs and
-probes). The gaps don't sort the CI acts cleanly (a 353 ms gap refused, a 230 ms one ran), and CI's selftest.json has
-no per-act reading.
+probes). The gaps don't sort the CI acts cleanly (a 353 ms gap refused, a 230 ms one ran), and run 47885093956's
+selftest.json has no per-act reading. Since R1-1 the row records one (`pageHidden.governor.loadReadings`, and the
+detail names the reading each act that ran met), so the next macos-15 run will show it.
 
 Tests and mutations (each alone, then put back; the C runs built and self-tested by check.sh `--src` from a copy):
 
@@ -949,12 +954,22 @@ Tests and mutations (each alone, then put back; the C runs built and self-tested
 R2-4's mutation fails the storm assertion now. The storm test before R2-4 passed with it (that file failed only in
 "stop then run"). R2-5 and R2-6 are comment and docs only.
 
-Gate (the mini, check.sh on 8360194, the code as committed): `--stage apple-mac,selftest` then `--stage selftest`:
-every required row passed, 85 checks in 123.7 and 124.2 s; shape 3 10 of 10 refused after the first both times; the
-D39 gate p95 6.7 / 6.4 ms; T9's re-nap after 6.4 / 7.5 s. `GITHUB_ACTIONS=true`: five rows `ci-reported`,
-`page-hold-plugins` required and ok. apple-sim compiled. swift-unit 1635, remote-full (WebKit) 51/51, remote (WebKit)
-27/27, selftest-scripts 25, remote-host 66; `npm run test:unit` 2 failures, both exs ffmpeg tests that fail the same
-way on origin/v2-native on this Mac (CONTRACT_CHANGES "PL8B").
+Gate (the mini, check.sh on the code of 01e5652, built as 8360194, a WIP commit with the same code): `--stage
+apple-mac,selftest` then `--stage selftest`: every required row passed, 85 checks in 123.7 and 124.2 s; shape 3 10 of 10
+refused after the first both times; the D39 gate p95 6.7 / 6.4 ms; T9's re-nap after 6.4 / 7.5 s. `GITHUB_ACTIONS=true`:
+five rows `ci-reported`, `page-hold-plugins` required and ok. apple-sim compiled. swift-unit 1635, remote-full (WebKit)
+51/51, remote (WebKit) 27/27, selftest-scripts 25, remote-host 66; `npm run test:unit` 2 failures, both exs ffmpeg tests
+that fail the same way on origin/v2-native on this Mac (CONTRACT_CHANGES "PL8B").
+
+### PL8B round 1 (native/docs/reviews/pl8b-skeptic.md, MERGE with nits)
+
+R1-1: shape 3 records the governor's reading as each act arrives (`G.actLogged`, `pageHidden.governor.loadReadings`;
+the row's detail names the reading met by each act after the first that ran), and the comment says acts 3 and later
+can meet a reading up to about 240 ms old. R1-2: page-hold.swift checks that a cancel clears the pending release.
+R1-3: a page step skipped for time reports its rows with `notRun`, relaxed on CI (the hold included), still required
+on a Mac. R1-4: CI wording. R1-5: the give-up warning says "no answer". R1-6: the gate cites 01e5652. Each fix's
+mutation and the gate (719ad35: selftest PASS twice, once as CI; swift-unit 1675; selftest-scripts 26; remote-host
+66; remote-full WebKit 51/51) are in CONTRACT_CHANGES "PL8B".
 
 ## Host changes (each for its own review)
 
