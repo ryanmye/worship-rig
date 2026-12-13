@@ -155,6 +155,9 @@ CONTRACT_CHANGES "MONO: mono line after a stolen voice").
       remote-off control saw no wait ≥ 50 ms in 25 s (max 1.0 ms, then 4.0 ms), so on CI the row can't show that
       the hold matters. On the mini both pass (9 of 9 refused; the control's nap after 6.4 s). Emptying
       `RigSelfTestCI.ciReportedRows` (PL8 S1's flip) waits on these. **S–M**
+      If `page-hidden-governor` ever fails on a Mac, read the failing act in selftest.json `pageHidden.governor.
+      loadReadings`: an age over 250 ms right after an age under 100 ms is the known margin (PL8B skeptic R2-1), not a
+      host-fix regression.
 - [ ] **Self-test, FYI (REDPL8 skeptic R1-8; harmless):** RigSelfTest.swift's menu-bar probes compare a fractional
       `nowMs()` with the page's whole-ms `Date.now()` stamps (`t >= since`), the bug class REDPL8 fixed in
       `page-hidden-flood`. It can't misfire there (the event comes over 1 ms after `since`); use

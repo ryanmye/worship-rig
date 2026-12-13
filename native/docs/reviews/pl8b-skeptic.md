@@ -107,3 +107,67 @@ Reviewed: `git diff 196c5c1f 01e56523` (5 commits, lane-pl8b on origin/v2-native
 | Not run: check.sh with `GITHUB_ACTIONS=true`, apple-sim, remote (basic page) under WebKit, full `npm run test:unit`, any real GitHub Actions run | author-reported only; shape 3 and `page-hold-plugins` on macos-15 after PL8B are UNVERIFIED |
 
 `git status` in the review worktree is clean apart from the node_modules symlink. HEAD is still 01e56523, and every mutation was put back with `git checkout -- <file>`.
+
+---
+
+Round 2, verbatim below: reviewed `6a5175e2..29ee05ff` on the Mac mini, 2026-12-13. R2-1's optional BACKLOG sentence is added
+in the commit with this file.
+
+# PL8B skeptic review, round 2
+
+Reviewed: `git diff 6a5175e2 29ee05ff`, five commits (5600da26, 75d4f53b, c1954d44, 719ad354, 29ee05ff), which answer round 1 (6a5175e2). Ran on the Mac mini, macOS 27, 2026-12-13. Memory was 70–74 % free. Logs are in tier2 `rigbuild/pl8b-review/r2/`.
+
+**Verdict: MERGE.** All six round-1 findings are closed, and each fix has a test that fails without it. I found no new problem in the delta. The one item below is a nit about how often the R1-1 margin is reached. It doesn't block.
+
+## Findings
+
+**R2-1 (nit): the 240 ms reading from R1-1 comes up more often than I estimated in round 1. It is now recorded, but there is nothing to track it.**
+- Where: native/apple/Sources/Shared/RigSelfTestPageTasks.swift, `loadScript` comment (≈ :489-493); CONTRACT_CHANGES "PL8B" → "Skeptic round 1" → R1-1.
+- The problem: in round 1 I guessed about 2 in 50 acts. With `loadReadings` now in selftest.json, the case shows up in both of the latest Mac runs:
+  - mine at 29ee05f: act 6 met a 59 ms-old reading, then act 7 met `{ms 60, ageMs 239, outMs null}`;
+  - the author's r1g1: act 9 met `{64, 240, null}`.
+  Counting the round-1 instrumented runs, that is 4 of the 7 runs that have per-act readings. Every one was refused, because the margin is 10 ms inside `LAG_FRESH_MS`. The failure path is the one from round 1: a single extra 60 ms task of delay makes the reading 300 ms old, the act runs, and the required row fails on a Mac. No observed page-side gap has been 240 ms yet. So this is still rare, but it is not the 4 % event I described.
+- The author now records the reading and documents the margin, which is what I asked for. Judging was rightly left unchanged.
+- Fix: none needed in this lane. Optionally add one sentence to the BACKLOG row "PL8's reported-only page rows failed on CI": if `page-hidden-governor` ever fails on a Mac, read the failing act in `loadReadings` and look for an age over 250 ms after an age under 100 ms. That way the first Mac failure is read as this known margin, not as a host-fix regression.
+
+## Checked, no problem found
+
+- **R1-1 closed.**
+  - `G.actLogged` takes `G.lag()` (main.js `pluginLag`, a promise chain, so microtasks only) and then acts. No task runs between the reading and the act it judges.
+  - `G.log` is reset in `loadScript` before `G.load`. All three shape 3 act sites use `actLogged`.
+  - The detail line's indexing is right: `rest` is an `ArraySlice`, so `rest.indices` are base indices that line up with `readings[i]`, and "act \(i + 1)" is 1-based.
+  - `reading()` handles a null hook (`{none: true}`) and a null `outMs` (NSNull).
+  - Timing is unaffected: governor row 5435 ms in my run against 5250–5470 ms before, the first act ok, then 10 of 10 refused.
+  - Size: `loadReadings` is about 530 bytes of a 57 KB selftest.json, harmless for the workflow's `cat`.
+  - My mutation (actLogged starts the act before reading the lag): selftest-scripts not ok 1.
+  - The author's claim that acts 2–11 in r1g1 met 60–64 ms readings 60–240 ms old, and act 9 one 240 ms old, matches tier2 `pl8b/r1g1`.
+- **R1-2 closed.** My round-1 mutation (a cancel leaves `releasePending` set) now gives 3 failed (storm pending check; stop-then-run pending; stop after a cancel gives `[]`). Before it gave ok 1635.
+- **R1-3 closed.**
+  - On a Mac, `notRunRows` can never make a run pass. `policy` relaxes only when `onCI(env)` is true (flag exactly "1"), and swift-unit checks all five non-CI envs with `notRun: true` for all six rows.
+  - `notRun: true` is passed at one place only, the time guard in `stepPageTasks`. The "no window / remote did not start" path doesn't pass it and doesn't include the hold row.
+  - Rows outside the page set are unaffected (`plugins-setflow` with `notRun` stays required).
+  - My mutation (policy ignores `notRun`, so the hold row is relaxed on CI always): swift-unit 1 failed.
+  - I accept the author's reason for not running `holdReleased` first: up to 5 s more work exactly when the budget is short, with the report at stake.
+  - The app actually skipping the page step for time is not exercised by any test, as the author says. The wiring is checked by source regex (selftest-scripts) and the policy by swift-unit.
+- **R1-4 closed.** "Times no WebKit work (a 5 s deadline on a 3 s Dispatch delay)" is accurate. The RigSelfTestPageTasks header, RigSelfTestCI.swift and native-core.yml now agree: the rows have run on macos-15 twice, and they flip only once they pass there. PL8-LANE "S1, CI" is marked superseded.
+- **R1-5 closed.** The warning now says "no answer after N ms (lost, or the page was blocked that long)", and the S2 test matches the new text.
+- **R1-6 closed.** The gate is cited as "the code of 01e5652, built as 8360194, a WIP commit with the same code". The round-1 gate cites 719ad35, which is in the lane.
+- **Swift-unit count.** 1635 → 1675 is +40, not +37. The +37 is selftest-ci alone: 6 rows × (1 CI + 5 Mac envs) = 36, plus 1 for `plugins-setflow`. The other +3 are page-hold: 1 storm pending check and 2 in stop-then-run. My run: ok 1675.
+- **Public safety.** No home-directory or volume paths, names or emails in the delta's added lines, and no added line over 120 characters.
+  - Outside this lane: `git grep` at 29ee05ff finds an absolute home-directory path in six files that were already on v2-native. They are PL8-LANE.md:19 (added by 34c177c0, an earlier PL8 commit) and five older review files (dronepad-midway, dronespeed-midway, dronespeed-skeptic, tapgo-skeptic, u7cfix-skeptic). Worth a separate cleanup; not a PL8B finding.
+- **app/js/engine** is untouched (empty diff).
+
+## Runs
+
+| Command | Result |
+|---|---|
+| `tools/plugins/swift-unit.sh` (29ee05ff) | ok 1675 (`r2/swift-unit.log`) |
+| swift-unit, R1-2 mutation (the cancel leaves `releasePending` set) | 3 failed, 1672 passed (`r2/mut-r12-pending.log`) |
+| swift-unit, my R1-3 mutation (`policy` ignores `notRun`) | 1 failed: "page-hold-plugins relaxed on CI but not in the list" (`r2/mut-r13-ignore-notrun.log`) |
+| `node --test test/unit/selftest/selftest-scripts.test.mjs` | 26/26 (`r2/selftest-scripts.log`) |
+| selftest-scripts, my R1-1 mutation (actLogged starts the act before reading the lag) | not ok 1, "PL8B R1-1" (`r2/mut-r11-order.log`) |
+| `node --test test/unit/remote/remote-host.test.mjs` | 66/66 (`r2/remote-host.log`) |
+| `tools/mac/check.sh --rev 29ee05ff --stage apple-mac,selftest --jobs 3` | apple-mac PASS 32 s; selftest PASS, 85 checks, every required row passed, 124.2 s. Shape 3: `loadStale` true, act 1 ok then 10 of 10 refused, after ok ok. `loadReadings` 13 entries; act 7 met 239 ms old (R2-1). `page-hold-plugins` off after 3081.2 ms, 10 changes. `window-timers` warns, not required (`r2/selftest.log`, `r2/selftest/`) |
+| Not run this round | check.sh with `GITHUB_ACTIONS=true`, remote-full on WebKit, apple-sim, `npm run test:unit` (author-reported); any real GitHub Actions run, so shape 3 and the not-run path on macos-15 are UNVERIFIED |
+
+`git status` in the review worktree is clean apart from the node_modules symlink. HEAD is still 29ee05ff, and each mutation was put back with `git checkout -- <file>`.
