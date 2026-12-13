@@ -203,9 +203,10 @@ jobs:
         if: ${{ !cancelled() }}
         # PLCI: 8, was 5: the app's watchdog is 240 s (90 + 75 for the plugin rows + 75 for PL8's page rows),
         # check.sh's outer timeout 275 s, and a failed run adds up to 90 s of `log show` (webkit.log)
-        # PL8 (skeptic S1, as E4 above): the page rows and plugins-setflow-gate have only run on a Mac, so here
+        # PL8 (skeptic S1, as E4 above): the page rows and plugins-setflow-gate were made on a Mac (run here only twice,
+        # run 47885093956 and its re-run, both reported), so here
         # (check.sh sees GITHUB_ACTIONS=true and passes RIG_SELFTEST_CI=1) the five that time WebKit are reported, not
-        # required: "marker": "ci-reported" in selftest.json. page-hold-plugins times nothing and stays required
+        # required: "marker": "ci-reported" in selftest.json. page-hold-plugins times no WebKit work and stays required
         # (PL8B, skeptic R2-3). Flip the five to required (empty RigSelfTestCI.ciReportedRows) only once they pass
         # here, not after any green run: they only warn (BACKLOG "PL8's reported-only page rows failed on CI").
         timeout-minutes: 8

@@ -699,11 +699,13 @@ test('samplesDeleteProbe (DELSOUNDS): the list, one delete with two refusals, th
 });
 
 test('PL8 S1: every check goes through RigSelfTestCI.policy, and its list names the rows that exist', () => {
-  // PL8B (skeptic R2-3): the timed page rows and the gate; page-hold-plugins (holdRow) times nothing and stays required
+  // PL8B (skeptic R2-3): the timed page rows and the gate; page-hold-plugins (holdRow) times no WebKit work and stays
+  // required (R1-3: unless the page step is not run, below)
   // the policy itself is unit-tested in swift-unit (native/apple/tests/plugins/selftest-ci.swift); this is the wiring
   const body = /func check\(_ name: String[^\n]*\n([\s\S]*?)\n {4}\}\n/.exec(swift);
   assert.ok(body, 'RigSelfTestReport.check not found');
-  assert.match(body[1], /let \(required, ciReported\) = RigSelfTestCI\.policy\(name, required: asked, env: env\)/);
+  assert.match(body[1],
+    /let \(required, ciReported\) = RigSelfTestCI\.policy\(name, required: asked, notRun: notRun, env: env\)/);
   assert.match(body[1], /"required": required/, 'the check must record the policy\'s required, not the row\'s');
   assert.match(body[1], /if ciReported \{ c\["marker"\] = RigSelfTestCI\.marker \}/);
   const src = (f) => fs.readFileSync(path.join(root, 'native/apple/Sources/Shared', f), 'utf8');
@@ -721,6 +723,14 @@ test('PL8 S1: every check goes through RigSelfTestCI.policy, and its list names 
   assert.deepEqual(listed, [...rows, gate[1]].sort());
   const hold = /static let holdRow = "([^"]+)"/.exec(page);
   assert.ok(hold && !listed.includes(hold[1]), 'page-hold-plugins must stay required on CI (R2-3)');
+  // PL8B (skeptic R1-3): the page step skipped for time reports its five rows with notRun, so on CI the hold row is
+  // reported like the timed ones (RigSelfTestCI.notRunRows, unit-tested in selftest-ci.swift)
+  const stepPage = /private func stepPageTasks\(\) \{([\s\S]*?)\n {4}\}\n/.exec(swift);
+  assert.ok(stepPage, 'RigSelfTest.stepPageTasks not found');
+  const guard = /guard left > [^\n]* else \{([\s\S]*?)return stepEnd\(\)/.exec(stepPage[1]);
+  assert.ok(guard, 'stepPageTasks\' time guard not found');
+  assert.match(guard[1], /RigSelfTestPageTasks\.holdRow/);
+  assert.match(guard[1], /report\.check\(r, false, notRun: true,/, 'the not-run rows must pass notRun: true (R1-3)');
 });
 
 test('REDPL8 R1-7: page-hidden-flood stamps the Mac\'s input with RigSelfTestClock (whole ms)', () => {

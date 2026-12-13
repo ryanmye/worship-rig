@@ -40,8 +40,9 @@
 // and flood rows (and RigSelfTestSetFlow's plugins-setflow-gate) stay required and FAIL: without the fix the hidden
 // page's tasks wait 100 to 200 ms, the governor refuses, and the gate misses. That loud failure is the accepted
 // fail-safe: such a WebKit needs a new host fix before the D39 gate can hold, not a quieter self-test.
-// On CI (RIG_SELFTEST_CI=1 from check.sh) the page-hidden-* rows are reported, not required, until the first green
-// macos-15 run (RigSelfTestCI, skeptic S1); page-hold-plugins times nothing and stays required (PL8B, skeptic R2-3).
+// On CI (RIG_SELFTEST_CI=1 from check.sh) the page-hidden-* rows are reported, not required, and flip to required only
+// once they pass there, not after any green run (RigSelfTestCI, skeptic S1, REDPL8); page-hold-plugins times no WebKit
+// work and stays required (PL8B, skeptic R2-3), unless the page step is not run for time (R1-3).
 #if os(macOS)
 import AppKit
 import WebKit

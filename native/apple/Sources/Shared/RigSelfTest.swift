@@ -1025,8 +1025,9 @@ final class RigSelfTestReport {
     /// Lane PL8 (skeptic S1): the environment the CI policy reads (RigSelfTestCI).
     private let env = ProcessInfo.processInfo.environment
 
-    func check(_ name: String, _ ok: Bool, required asked: Bool = true, ms: Double? = nil, _ detail: String) {
-        let (required, ciReported) = RigSelfTestCI.policy(name, required: asked, env: env)
+    func check(_ name: String, _ ok: Bool, required asked: Bool = true, notRun: Bool = false, ms: Double? = nil,
+               _ detail: String) {
+        let (required, ciReported) = RigSelfTestCI.policy(name, required: asked, notRun: notRun, env: env)
         var c: [String: Any] = ["name": name, "ok": ok, "required": required, "detail": detail]
         if ciReported { c["marker"] = RigSelfTestCI.marker }
         if let ms { c["ms"] = (ms * 10).rounded() / 10 }
@@ -3418,7 +3419,9 @@ final class RigSelfTestRunner {
         guard left > RigSelfTest.pageBudget - 5 else {
             for r in [RigSelfTestPageTasks.holdRow, RigSelfTestPageTasks.row, RigSelfTestPageTasks.govRow,
                       RigSelfTestPageTasks.floodRow, RigSelfTestPageTasks.reloadRow] {
-                report.check(r, false, "not run: \(Int(left)) s left before the hard limit, needs "
+                // PL8B (skeptic R1-3): notRun, so on CI the hold row is reported here like the timed rows (a slow
+                // VM), not a required failure; on a Mac all five stay required
+                report.check(r, false, notRun: true, "not run: \(Int(left)) s left before the hard limit, needs "
                              + "\(Int(RigSelfTest.pageBudget - 5))")
             }
             return stepEnd()
