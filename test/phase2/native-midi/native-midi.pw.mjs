@@ -175,7 +175,9 @@ test('no Web MIDI (WKWebView): midi.js runs on the bridge; keys play, Learn, Pro
           await a.until(() => globalThis.__bridgeMock.midi.listening?.has('v1')
             && !globalThis.__bridgeMock.midi.listening.has('k1'));
           assert.equal(await a.ev(() => window.__rig.midi.access.inputs.get('k1').state), 'disconnected');
-          await a.until((n) => document.getElementById('midi-name').textContent.trim() === n, IAC.name);
+          // MIDIFB: the all-ports fallback on the IAC bus alone is amber and says what it listens to
+          await a.until((n) => document.getElementById('midi-name').textContent.trim() === `Listening: ${n}`
+            && document.getElementById('midi-led').classList.contains('warn'), IAC.name);
           // the keyboard comes back: 'first' takes it again (the stand-in was the all-ports fallback, not sticky)
           await a.ev((p) => globalThis.__bridgeMock.midiPlug(p), NORD);
           await a.until((n) => window.__rig.controller.status.midi.name === n, NORD.name);

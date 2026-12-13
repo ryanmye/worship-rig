@@ -31,6 +31,16 @@ test('keyboards: the device playing (or why none) and the touch', () => {
   assert.equal(keyboardsSummary({ midi: { available: true }, computerKeys: false }), 'No keyboard · Normal touch');
 });
 
+test('MIDIFB: keyboards in the all-ports fallback names what it listens to, not a keyboard', () => {
+  const ns = { name: 'Network Session 1', selected: true, state: 'connected' };
+  const midi = { available: true, connected: true, fallback: true, keyboard: false, name: 'Network Session 1',
+    inputs: [ns] };
+  assert.equal(keyboardsSummary({ midi, touch: 'Normal' }), 'Listening: Network Session 1 · Normal touch');
+  const two = { ...midi, name: 'Network Session 1, IAC Driver Bus 1',
+    inputs: [ns, { ...ns, name: 'IAC Driver Bus 1' }] };
+  assert.equal(keyboardsSummary({ midi: two, touch: 'Normal' }), 'Listening: 2 ports · Normal touch');
+});
+
 test('learn: n controls learned (null entries do not count)', () => {
   assert.equal(learnSummary({}), 'nothing learned yet');
   assert.equal(learnSummary(undefined), 'nothing learned yet');

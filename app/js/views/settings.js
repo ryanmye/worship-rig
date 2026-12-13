@@ -16,6 +16,7 @@ import { mountHotkeys, mountUpdates } from './settings-mac.js';
 import { mountRemote } from './settings-remote.js';
 import { mountKeyboards } from './settings-keyboards.js';
 import { clickSettingsOf } from '../shared/click-math.js';
+import { midiListen } from '../midi.js'; // MIDIFB
 import { pairLabel } from './edit/output-pick.js'; // OUT (D42)
 import { mountGarageBandImport } from './settings-import.js';
 import { mountDeleteSamples } from './settings-delete-samples.js'; // DELSOUNDS
@@ -2302,15 +2303,19 @@ export function mountSettings(el, ctx) {
         latencyInfo.classList.toggle('warn', ms > 40);
         latencyWarn.set({ latencyMs: ms, deviceId: S().outputDeviceId });
         const m = st.midi || {};
+        // MIDIFB: the all-ports fallback is not "Connected" (the lamp, Start here and the toast agree)
+        const listen = midiListen(m);
         setText(
           midiStatus,
           !m.available
             ? midiStatusText(m, isApp, nativeShell) // n0-skeptic F2: no site settings in either app
-            : m.connected
-              ? `Connected: ${m.name}`
-              : 'No keyboard connected — plug one in (it connects by itself), or play the computer keys A–;.',
+            : listen.state === 'listening'
+              ? `No keyboard picked: listening on ${listen.label}. Plug a keyboard in (it connects by itself).`
+              : m.connected
+                ? `Connected: ${m.name}`
+                : 'No keyboard connected — plug one in (it connects by itself), or play the computer keys A–;.',
         );
-        midiStatus.classList.toggle('warn', !m.connected);
+        midiStatus.classList.toggle('warn', listen.state !== 'keyboard');
         renderSound2(st);
       }),
     );

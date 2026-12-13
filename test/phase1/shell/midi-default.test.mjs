@@ -1,7 +1,7 @@
 // midi-default: hardware keyboards beat virtual/DAW ports; explicit choice remembered by id + name; hot-swap toast.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MidiInput, classifyInput, NO_KEYBOARD_HINT } from '../../../app/js/midi.js';
+import { MidiInput, classifyInput, NO_KEYBOARD_HINT, midiListen } from '../../../app/js/midi.js';
 import { createController } from '../../../app/js/controller.js';
 import { makeStore, fakeEngine, fakeTimers, fakeDoc, tick } from './helpers.mjs';
 
@@ -241,4 +241,42 @@ test("automatic ('first'): the sticky keyboard disappears → the other hardware
   assert.deepEqual(selectedIds(midi), ['b']);
   assert.equal(warns.at(-1), 'Now using Launchkey 49');
   ctl.dispose?.();
+});
+
+// MIDIFB: the iPad's lone "Network Session 1" (or the Mac's IAC bus) is the all-ports fallback: connected keeps meaning
+// "listening to a port" (bus export, settings rows), keyboard is false, and midiListen() names the port, so the
+// lamp / Start here / Settings never call it a connected keyboard while the toast says NO_KEYBOARD_HINT.
+test('MIDIFB: one virtual port → fallback: connected, not a keyboard; midiListen names the port', async () => {
+  const store = makeStore();
+  const ns = port('ns', 'Network Session 1', '');
+  const access = fakeAccess([ns]);
+  const { ctl, warns } = await withController(store, access);
+  const m = ctl.status.midi;
+  assert.deepEqual([m.connected, m.fallback, m.keyboard, m.hint], [true, true, false, NO_KEYBOARD_HINT]);
+  assert.deepEqual(midiListen(m), { state: 'listening', label: 'Network Session 1', count: 1 });
+  assert.equal(warns.filter((w) => w === NO_KEYBOARD_HINT).length, 1, 'the toast stays');
+  assert.deepEqual(ctl.menuBarState().midi, { connected: true, name: 'Network Session 1' },
+    'bus contract v1 unchanged');
+  // two virtual ports: "2 ports"
+  access.plug(port('iac', 'IAC Driver Bus 1', 'Apple Inc.'));
+  await tick();
+  assert.deepEqual(midiListen(ctl.status.midi), { state: 'listening', label: '2 ports', count: 2 });
+  // a hardware keyboard arrives: a keyboard (green, as before)
+  access.plug(port('kl', 'Arturia KeyLab 61'));
+  await tick();
+  const k = ctl.status.midi;
+  assert.deepEqual([k.connected, k.fallback, k.keyboard, k.hint], [true, false, true, null]);
+  assert.deepEqual(midiListen(k), { state: 'keyboard', label: 'Arturia KeyLab 61', count: 1 });
+  ctl.dispose?.();
+});
+
+test('MIDIFB: midiListen reads status.midi, a bare bus {connected,name}, and nothing', () => {
+  assert.deepEqual(midiListen(null), { state: 'none', label: null, count: 0 });
+  assert.deepEqual(midiListen({ available: true, connected: false, fallback: true }).state, 'none');
+  assert.deepEqual(midiListen({ connected: true, name: 'Keystation 49' }),
+    { state: 'keyboard', label: 'Keystation 49', count: 1 });
+  const inputs = [{ name: 'Network Session 1', selected: true, state: 'connected' }];
+  assert.equal(midiListen({ connected: true, fallback: true, name: 'Network Session 1', inputs }).label,
+    'Network Session 1');
+  assert.equal(midiListen({ connected: true, keyboard: false, name: 'X', inputs: [] }).label, 'X');
 });

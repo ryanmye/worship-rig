@@ -13,6 +13,7 @@ import { say, onVoiceChange } from '../components/voice.js';
 import { changedPaths, DIFF_WATCH } from '../../shared/song-diff.js';
 import { SPACE_PRESETS } from '../../shared/fx-presets.js';
 import { isValidPath, SLOT_COUNT } from '../../shared/params.js';
+import { midiListen } from '../../midi.js';
 import { slotMuteState, slotWheelFactor, changeCount } from '../perform.js';
 import { instrumentNames } from './lib.js';
 import { songBar } from './songbar.js';
@@ -563,7 +564,8 @@ export function mountPerformV6(root, ctx) {
     return -1;
   }
   const renderLetters = () => {
-    const on = store.get().settings.computerKeyboard !== false && !status.midi?.connected;
+    // MIDIFB: the all-ports fallback is no keyboard: the computer keys' letters stay up (the card offers them)
+    const on = store.get().settings.computerKeyboard !== false && midiListen(status.midi).state !== 'keyboard';
     bottom.setLetters(on, Number(controller.kbOctave) || 0);
   };
   const wheelRaf = rafCoalesce(() => {
@@ -598,7 +600,7 @@ export function mountPerformV6(root, ctx) {
   }));
   d.add(controller.onStatus((s) => {
     status = s;
-    start.setMidi(!!s.midi?.connected);
+    start.setMidi(s.midi || null); // MIDIFB: keyboard / all-ports fallback / none
     renderLetters();
     bar.renderSetlist();
     if (quick.isOpen) renderQuick();
@@ -679,7 +681,7 @@ export function mountPerformV6(root, ctx) {
   }
 
   render(store.get());
-  start.setMidi(!!status.midi?.connected);
+  start.setMidi(status.midi || null);
   renderLetters();
   readRuntime();
 

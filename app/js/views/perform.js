@@ -13,6 +13,7 @@
 import { keyName, transposeSemis, mod12 } from '../shared/music.js';
 import { transposeSemisOf } from '../store.js';
 import { SLOT_COUNT, MAX_SLOTS, isValidPath, formatValue, slotName } from '../shared/params.js';
+import { midiListen } from '../midi.js';
 import { SPACE_PRESETS, ECHO_PRESETS, VIBE_PRESETS, matchPreset } from '../shared/fx-presets.js';
 import { changedPaths, hasChange, droneOnMode, sameValue } from '../shared/song-diff.js';
 import { h, setText, disposer, blurAfterPointer, rafCoalesce } from './components/util.js';
@@ -28,7 +29,7 @@ import { stepChip, AMOUNT_STEPS, OCTAVE_STEPS, SUSTAIN_STEPS, formatAmount, form
 import { headerChipRow, SPACE_CHIPS, SPACE_MORE, ECHO_CHIPS, SONG_OWN } from './components/headerChipRow.js';
 import { holdButton } from './components/holdButton.js';
 import { quickSheet } from './components/quickSheet.js';
-import { startCard } from './components/startCard.js';
+import { startCard, isIpadShell } from './components/startCard.js';
 import { KEY_MAP } from '../controller.js';
 import { openOverlay } from './components/overlay.js';
 import { say, onVoiceChange } from './components/voice.js';
@@ -764,7 +765,7 @@ export function mountPerform(root, ctx) {
   });
   const notesClose = btn('.notes-close', 'Close', { 'aria-label': 'Close notes' });
   // onboarding "first 60 seconds": a one-time Start here card at the top of the Notes panel (components/startCard.js)
-  const start = use(startCard({ onDismiss: () => startGone() }));
+  const start = use(startCard({ ipad: isIpadShell(ctx.rig), onDismiss: () => startGone() }));
   const notesEl = h('section.panel.p-notes', { id: 'perform-notes', 'aria-label': 'Song notes' }, h('div.notes-head', {}, h('span.section-title', { text: 'Notes' }), notesClose), start.el, notesText);
 
   const main = h('div.p-main', {}, wheelPanel, slotsEl, droneEl, notesEl);
@@ -1853,7 +1854,8 @@ export function mountPerform(root, ctx) {
   let lettersKey = '';
   function renderKeyLetters() {
     const st = store.get().settings;
-    const on = st.computerKeyboard !== false && !status.midi?.connected;
+    // MIDIFB: the all-ports fallback is no keyboard: the computer keys' letters stay up (the card offers them)
+    const on = st.computerKeyboard !== false && midiListen(status.midi).state !== 'keyboard';
     const oct = Number(controller.kbOctave) || 0;
     const key = on ? `on:${oct}` : 'off';
     if (key === lettersKey) return;
@@ -1870,7 +1872,7 @@ export function mountPerform(root, ctx) {
       const prevLoading = status.loading;
       const prevSong = status.songId;
       status = s;
-      start.setMidi(!!s.midi?.connected);
+      start.setMidi(s.midi || null); // MIDIFB: keyboard / all-ports fallback (names the port) / none
       renderKeyLetters();
       songBlock.classList.toggle('loading', !!s.loading);
       renderClick();

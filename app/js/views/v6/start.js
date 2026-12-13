@@ -3,21 +3,22 @@
 // not open on a first run, so the same card (same localStorage key, same three lines, the v6 words for where NEXT and
 // Space are) sits under the song bar instead, where the trial / learn / arrange bars go. Same rules as today: it stays
 // until the player closes it (×) or first changes song after it was on screen, then never shows on this machine again;
-// its keyboard line follows MIDI (connected: "just play"; else the computer keys). Nothing is stored in the library.
+// its keyboard line follows MIDI (a keyboard: "just play"; the all-ports fallback names the port, MIDIFB; else the
+// computer keys, none on the iPad). Nothing is stored in the library.
 import { h, disposer } from '../components/util.js';
-import { startCard } from '../components/startCard.js';
+import { startCard, isIpadShell } from '../components/startCard.js';
 import { button } from './lib.js';
 
 /**
- * @param {object} v  the v6 view context (store, controller)
+ * @param {object} v  the v6 view context (store, controller, ctx: ctx.rig tells the iPad app apart, MIDIFB)
  * @param {{onChange?:() => void}} [o]  after the card goes (the board grows: the Quick sheet re-anchors)
- * @returns {{el:HTMLElement, readonly shown:boolean, render(state:object):void, setMidi(connected:boolean):void,
+ * @returns {{el:HTMLElement, readonly shown:boolean, render(state:object):void, setMidi(midi:boolean|object|null):void,
  *            card:object, destroy():void}}
  */
 export function startBand(v, o = {}) {
   const { store } = v;
   const d = disposer();
-  const card = startCard({ songBar: true, onDismiss: () => o.onChange?.() });
+  const card = startCard({ songBar: true, ipad: isIpadShell(v.ctx?.rig), onDismiss: () => o.onChange?.() });
   d.add(() => card.destroy());
   card.el.classList.add('v6-start');
   // FR-1 (as perform.js): the first song change ends the card only once it was on screen (the v6 Perform shown, not

@@ -15,6 +15,7 @@
 import { say } from '../../components/voice.js';
 import { slotMuteState, changeCount } from '../../perform.js';
 import { SLOT_COUNT } from '../../../shared/params.js';
+import { midiListen } from '../../../midi.js';
 import { bottomRow } from '../bottom.js';
 import { rangeGuard } from '../range-guard.js';
 
@@ -112,7 +113,8 @@ export function editBottom(host, env) {
   }
   const renderLetters = () => {
     if (!row) return;
-    const on = store.get().settings.computerKeyboard !== false && !status.midi?.connected;
+    // MIDIFB: as the v6 Perform: the all-ports fallback keeps the computer keys' letters
+    const on = store.get().settings.computerKeyboard !== false && midiListen(status.midi).state !== 'keyboard';
     row.setLetters(on, Number(controller.kbOctave) || 0);
   };
   function render() {

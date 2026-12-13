@@ -1527,6 +1527,56 @@ try {
       await p.evaluate(() => window.__rig.views.v6.start.setMidi(true));
       assert.match(await p.textContent(tid('start-card')), /Your keyboard is connected: just play/);
       await p.evaluate(() => window.__rig.views.v6.start.setMidi(false));
+      // MIDIFB: the iPad's lone "Network Session 1" (all-ports fallback) through the real status path: lamp amber
+      // and naming the port, the card claims no keyboard, the letters stay; a picked keyboard is green as before
+      const mf = await p.evaluate(() => {
+        const c = window.__rig.controller;
+        const real = { ...c.status };
+        const read = () => ({ card: document.querySelector('[data-testid="start-card"]').textContent,
+          led: document.getElementById('midi-led').className, lamp: document.getElementById('midi-name').textContent,
+          letters: document.querySelectorAll('.v6-perform .v6-keys .pkey-letter').length });
+        const ns = { id: 'ns', name: 'Network Session 1', state: 'connected', kind: 'virtual', selected: true };
+        c.dispatchEvent(new CustomEvent('status', { detail: { ...real, midi: { ...real.midi, available: true,
+          connected: true, fallback: true, keyboard: false, name: 'Network Session 1', inputs: [ns] } } }));
+        const fb = read();
+        c.dispatchEvent(new CustomEvent('status', { detail: { ...real, midi: { ...real.midi, available: true,
+          connected: true, fallback: false, keyboard: true, name: 'Keystation 49', hint: null,
+          inputs: [{ ...ns, id: 'ks', name: 'Keystation 49', kind: 'hardware' }] } } }));
+        const kb = read();
+        c.dispatchEvent(new CustomEvent('status', { detail: { ...c.status } }));
+        return { fb, kb, kbOn: window.__rig.store.get().settings.computerKeyboard !== false };
+      });
+      assert.doesNotMatch(mf.fb.card, /keyboard is connected/);
+      assert.match(mf.fb.card, /No keyboard picked yet: Worship Rig is listening on Network Session 1\./);
+      assert.match(mf.fb.led, /\bwarn\b/);
+      assert.equal(mf.fb.lamp, 'Listening: Network Session 1');
+      if (mf.kbOn) assert.ok(mf.fb.letters > 0, 'fallback: the computer keys\' letters stay');
+      assert.match(mf.kb.card, /Your keyboard is connected: just play\. Space on the computer is a sustain pedal/);
+      assert.match(mf.kb.led, /\bok\b/);
+      assert.equal(mf.kb.lamp, 'Keystation 49');
+      assert.equal(mf.kb.letters, 0);
+      // MIDIFB: the v6 Edit's keyboard row agrees (letters in the fallback, none for a picked keyboard)
+      await p.evaluate(() => window.__rig.ctx.setView('edit'));
+      await p.waitForFunction(() => document.body.dataset.view === 'edit' && !!document.querySelector(
+        '[data-testid="v6e-piano"]'), null, { timeout: 15000 });
+      const ef = await p.evaluate(() => {
+        const c = window.__rig.controller;
+        const real = { ...c.status };
+        const n = () => document.querySelectorAll('[data-testid="v6e-piano"] .pkey-letter').length;
+        const ns = { id: 'ns', name: 'Network Session 1', state: 'connected', kind: 'virtual', selected: true };
+        c.dispatchEvent(new CustomEvent('status', { detail: { ...real, midi: { ...real.midi, available: true,
+          connected: true, fallback: true, keyboard: false, name: 'Network Session 1', inputs: [ns] } } }));
+        const fb = n();
+        c.dispatchEvent(new CustomEvent('status', { detail: { ...real, midi: { ...real.midi, available: true,
+          connected: true, fallback: false, keyboard: true, name: 'Keystation 49', inputs: [] } } }));
+        const kb = n();
+        c.dispatchEvent(new CustomEvent('status', { detail: { ...c.status } }));
+        return { fb, kb };
+      });
+      if (mf.kbOn) assert.ok(ef.fb > 0, `Edit: fallback keeps the letters (${ef.fb})`);
+      assert.equal(ef.kb, 0, 'Edit: no letters for a picked keyboard');
+      await p.evaluate(() => window.__rig.ctx.setView('perform'));
+      await p.waitForFunction(() => document.body.dataset.view === 'perform', null, { timeout: 15000 });
       // the first song change (it was on screen) ends it, for good
       await p.evaluate(() => window.__rig.controller.nextSong());
       await p.waitForSelector(`${tid('start-card')}`, { state: 'hidden' });

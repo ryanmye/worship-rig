@@ -75,6 +75,35 @@ export const REMEMBERED_RANK = 10;
 /** Status hint while no hardware keyboard is connected and every port is listened to. */
 export const NO_KEYBOARD_HINT = 'No keyboard found — listening to all MIDI ports';
 
+// MIDIFB: what the MIDI lamp, the Start here card and Settings say about the keyboard. status.midi.connected means
+// "Rig listens to at least one port"; in the all-ports fallback (no hardware keyboard, NO_KEYBOARD_HINT) that is true
+// too, so a lone virtual port (the iPad's "Network Session 1", the Mac's IAC bus) used to light the lamp green and
+// make Start here say "Your keyboard is connected" while the toast said "No keyboard found". midiListen() is the one
+// reading every view uses: 'keyboard' (a picked port: green), 'listening' (the fallback: amber, names what it listens
+// to) or 'none'. Pure, here rather than in a new file so the page loads no extra module (ui-v6 flag-off purity).
+/**
+ * @typedef {{state:'keyboard'|'listening'|'none', label:string|null, count:number}} MidiListen
+ */
+
+/**
+ * How Rig hears MIDI now, from status.midi (controller). A bare {connected, name} (bus contract v1, older callers)
+ * reads as 'keyboard' when connected, as before.
+ * @param {{connected?:boolean, keyboard?:boolean, fallback?:boolean, name?:string|null,
+ *   inputs?:Array<{name?:string, selected?:boolean, state?:string}>}|null|undefined} m  status.midi
+ * @returns {MidiListen} label: the keyboard's name; in the fallback the one port's name, or "N ports"
+ */
+export function midiListen(m) {
+  if (!m || !m.connected) return { state: 'none', label: null, count: 0 };
+  const fallback = typeof m.keyboard === 'boolean' ? !m.keyboard : !!m.fallback;
+  if (!fallback) return { state: 'keyboard', label: m.name || null, count: 1 };
+  const names = (Array.isArray(m.inputs) ? m.inputs : [])
+    .filter((i) => i && i.selected && i.state !== 'disconnected')
+    .map((i) => i.name || 'MIDI port');
+  const count = Math.max(1, names.length);
+  const label = count > 1 ? `${count} ports` : names[0] || m.name || '1 port';
+  return { state: 'listening', label, count };
+}
+
 const DATA_LEN = { 0x80: 2, 0x90: 2, 0xa0: 2, 0xb0: 2, 0xc0: 1, 0xd0: 1, 0xe0: 2 };
 
 /**

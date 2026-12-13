@@ -819,7 +819,16 @@ async function runMode(mode, browser) {
         const real = { ...c.status };
         // CI-1: read in the same task as the fake event (see the "pending" test above)
         c.dispatchEvent(new CustomEvent('status', { detail: { ...real, midi: { available: true, connected: false, inputs: [] } } }));
-        const midiLine = document.querySelector('.st-midi-input').parentElement.querySelector('.st-status').textContent;
+        const status = () => document.querySelector('.st-midi-input').parentElement.querySelector('.st-status');
+        const midiLine = status().textContent;
+        // MIDIFB: the all-ports fallback on one virtual port is not "Connected"; a picked keyboard still is
+        const ns = { id: 'ns', name: 'Network Session 1', state: 'connected', selected: true };
+        c.dispatchEvent(new CustomEvent('status', { detail: { ...real, midi: { available: true, connected: true,
+          fallback: true, keyboard: false, name: 'Network Session 1', inputs: [ns] } } }));
+        const fbLine = { text: status().textContent, warn: status().classList.contains('warn') };
+        c.dispatchEvent(new CustomEvent('status', { detail: { ...real, midi: { available: true, connected: true,
+          fallback: false, keyboard: true, name: 'Keystation 49', inputs: [] } } }));
+        const kbLine = { text: status().textContent, warn: status().classList.contains('warn') };
         c.dispatchEvent(new CustomEvent('status', { detail: { ...c.status } }));
         const kb = [...document.querySelectorAll('#view-settings section[aria-label="Computer keyboard"] *')]
           .map((x) => x.textContent).join(' ');
@@ -827,7 +836,7 @@ async function runMode(mode, browser) {
         const res = document.querySelector('[data-testid="setting-mb-resource"]');
         const mb = document.querySelector('[data-testid="settings-menubar"]');
         return {
-          midiLine, kb,
+          midiLine, kb, fbLine, kbLine,
           pathInHowto: !path || !!path.closest('details.st-howto'),
           resInDiag: !!res && !!res.closest('details.st-diag') && !mb.contains(res),
           mbText: mb.textContent,
@@ -835,6 +844,9 @@ async function runMode(mode, browser) {
         };
       });
       assert.equal(r.midiLine, 'No keyboard connected — plug one in (it connects by itself), or play the computer keys A–;.');
+      assert.deepEqual(r.fbLine, { text: 'No keyboard picked: listening on Network Session 1. Plug a keyboard in (it '
+        + 'connects by itself).', warn: true }, 'MIDIFB: fallback');
+      assert.deepEqual(r.kbLine, { text: 'Connected: Keystation 49', warn: false }, 'MIDIFB: a keyboard as before');
       assert.match(r.kb, /A W S E D F T G Y H U J K O L P ; = notes from middle C/);
       assert.match(r.kb, /←\/→ = previous \/ next song/);
       assert.ok(r.pathInHowto, 'the raw My Samples folder path sits inside the GarageBand disclosure');

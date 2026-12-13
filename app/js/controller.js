@@ -406,7 +406,7 @@ export function createController(o) {
     // pending (L-3): requestMIDIAccess has not answered within midiInitTimeoutMs (reason is then 'pending' too)
     midi: {
       available: false, connected: false, name: null, reason: null, pending: false, inputs: [], hint: null,
-      fallback: false, standIn: false,
+      fallback: false, standIn: false, keyboard: false,
     },
     loading: false,
     ready: false,
@@ -2228,6 +2228,9 @@ export function createController(o) {
         midi: {
           available: d.available,
           connected: sel.length > 0,
+          // MIDIFB: connected stays "listening to a port" (remote/bus export, settings rows); keyboard is a picked
+          // port, not the all-ports fallback, so the lamp and Start here no longer call a lone virtual port a keyboard
+          keyboard: sel.length > 0 && !d.fallback,
           name: d.activeName || sel.map((i) => i.name).join(', ') || null,
           // L-3: access granted (possibly after the 'pending' soft timeout) → no reason left to report
           reason: d.available ? null : status.midi.reason,
@@ -2252,7 +2255,10 @@ export function createController(o) {
       store.set('settings.midiInputId', e.detail.inputId);
     },
     unavailable: (e) =>
-      setStatus({ midi: { ...status.midi, available: false, connected: false, reason: e.detail.reason, pending: false } }),
+      setStatus({
+        midi: { ...status.midi, available: false, connected: false, keyboard: false, reason: e.detail.reason,
+          pending: false },
+      }),
     activity: (e) => {
       const t = now();
       if (t - lastActivity < 50) return;
@@ -4745,7 +4751,9 @@ export function createController(o) {
         midiTimer = null;
         if (settled || gen !== midiGen || midi.available) return;
         // Still waiting (permission prompt open, CoreMIDI slow): say so and keep listening for the answer.
-        setStatus({ midi: { ...status.midi, available: false, connected: false, reason: 'pending', pending: true } });
+        setStatus({
+          midi: { ...status.midi, available: false, connected: false, keyboard: false, reason: 'pending', pending: true },
+        });
       }, midiInitTimeoutMs);
     }
   }

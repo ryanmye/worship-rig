@@ -920,7 +920,8 @@ test('lane N7 gate: a Mac shell without setMenuBarMode / setLoginItem shows "Low
     }
   });
 
-test('native iPad app: About says iPad app; no Mac category', { timeout: 120000 }, async () => {
+test('native iPad app: About says iPad app; no Mac category; Start here offers no computer keys (MIDIFB)',
+  { timeout: 120000 }, async () => {
   const a = await openApp({ platform: 'ipados' });
   try {
     assert.equal(await a.ev(() => window.rig.platform), 'ipados');
@@ -928,6 +929,32 @@ test('native iPad app: About says iPad app; no Mac category', { timeout: 120000 
     assert.ok(!(await tabIds(a)).includes('mac'));
     await cat(a, 'about');
     await a.until(() => /iPad app/.test(document.querySelector('#view-settings .st-about').textContent));
+    // MIDIFB: the Start here card on the iPad offers no computer keys (today's Perform, then the v6 one)
+    const lines = (card) => a.ev((which) => {
+      const c = which === 'v6' ? window.__rig.views.v6.start : window.__rig.views.perform.startCard;
+      const el = which === 'v6' ? c.card.el : c.el;
+      const ns = { id: 'ns', name: 'Network Session 1', state: 'connected', selected: true };
+      const out = {};
+      c.setMidi({ available: true, connected: false, inputs: [] });
+      out.none = el.textContent;
+      c.setMidi({ available: true, connected: true, fallback: true, keyboard: false, name: 'Network Session 1',
+        inputs: [ns] });
+      out.fallback = el.textContent;
+      c.setMidi({ available: true, connected: true, fallback: false, keyboard: true, name: 'Keystation 49' });
+      out.keyboard = el.textContent;
+      return out;
+    }, card);
+    const ipadCopy = (t, at) => {
+      assert.doesNotMatch(t.none + t.fallback + t.keyboard, /computer|A S D F/, `${at}: no computer keys`);
+      assert.match(t.none, /No keyboard yet\? Plug a MIDI keyboard into the iPad any time: it connects by itself\./);
+      assert.match(t.fallback, /No keyboard picked yet: Worship Rig is listening on Network Session 1\. Play it if /);
+      assert.match(t.keyboard, /Your keyboard is connected: just play\./);
+    };
+    ipadCopy(await lines('classic'), 'classic');
+    await a.ev(() => window.__rig.setUiV6(true)); // D64: in memory, nothing stored
+    await a.until(() => !!window.__rig.views.v6?.start);
+    ipadCopy(await lines('v6'), 'v6');
+    await a.ev(() => window.__rig.setUiV6(false));
     assert.deepEqual(a.errors, []);
   } finally {
     await a.context.close();

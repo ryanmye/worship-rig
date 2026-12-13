@@ -16806,3 +16806,69 @@ around." Mac and iPad alike (the v6 page is shared; no platform check or iPad-on
 - **Runs** (one suite at a time, ports 8437/8438 free, memory ≥ 62 % free): ui-v6 99/99; ui-v6-ipad 41/41 (1
   skipped: WebKit); ui-v6-themes 30/30 themes clean (937 s); chart 47/47 (its "U7b polish1 O2" passed this time,
   flaky as the review found); settings 161/162 ("TOUCH3 [v6]", red on aa9f0fc3 too).
+
+## MIDIFB
+
+Seen on a real iPad (iPadOS 18.7.3), no keyboard, only the built-in "Network Session 1" port: three messages that
+disagreed. The top-bar MIDI lamp was green and named the port, the Start here card said "Your keyboard is connected:
+just play", and the toast said "No keyboard found — listening to all MIDI ports". The Mac does the same with only an
+IAC bus or a network session.
+
+**Cause.** midi.js classifies the port as virtual and falls back to every port (`fallback: true`, `NO_KEYBOARD_HINT`),
+as designed. But the controller set `status.midi.connected = sel.length > 0`, and in the fallback `sel` is every
+port, so `connected` was true and every view read it as "a keyboard is connected".
+
+**Change.** Nobody knows yet whether notes really arrive on the network session, so all three now say the same honest
+thing. The toast is unchanged.
+- `status.midi.keyboard` (new, derived): `sel.length > 0 && !fallback`. It's false in the initial, `unavailable` and
+  `pending` states. `connected` keeps its meaning ("Rig listens to at least one port").
+- `midi.js` `midiListen(status.midi)` (new, pure; in midi.js so the page loads no new module: the ui-v6 flag-off
+  purity check compares requests with the base) gives `{state:'keyboard'|'listening'|'none', label,
+  count}`. In the fallback the label is the one port's name, or "N ports". A bare bus `{connected, name}` reads as
+  before.
+- Top-bar lamp (main.js `renderMidiStatus`): the fallback is amber (`warn`), "Listening: Network Session 1" (or
+  "Listening: 2 ports"). The tooltip says "No keyboard picked: listening on …". A picked hardware keyboard stays green
+  with its name.
+- Start here (`components/startCard.js`): `setMidi()` now takes `status.midi` (a boolean still works). The fallback
+  line is "No keyboard picked yet: Worship Rig is listening on <port>. Play it if that's your keyboard, or plug one
+  in.", plus " Meanwhile A S D F G H J K play too." outside the iPad. Both Performs (today's and v6) pass
+  `status.midi`.
+- iPad copy: `isIpadShell(rig)` (exported from startCard.js; `rig.shell === 'native' && rig.platform === 'ipados'`,
+  the test Settings already uses). On the iPad the card offers no computer keys. With nothing connected it says "No
+  keyboard yet? Plug a MIDI keyboard into the iPad any time: it connects by itself."; with a keyboard, "Your keyboard
+  is connected: just play." (no "Space on the computer").
+
+**Each `status.midi.connected` consumer:**
+- main.js lamp and tooltip: now read `midiListen` (above). The "No MIDI keyboard found" first-run toast keeps
+  `!connected && no inputs`: it is about having no ports at all.
+- perform.js / v6/perform.js Start here: `midiListen` (above).
+- perform.js, v6/perform.js and v6/edit/bottom.js computer-key letters on the piano: these now follow `keyboard`, so
+  the letters stay up in the fallback. That is exactly when the player most likely has no keyboard, and the computer
+  keys play whatever MIDI does (controller.js gates them on `settings.computerKeyboard` only). A picked keyboard
+  still hides them.
+- settings.js MIDI line: the fallback no longer says "Connected: Network Session 1". It says "No keyboard picked:
+  listening on Network Session 1. Plug a keyboard in (it connects by itself)." and is amber. v6
+  `keyboardsSummary`: "Listening: Network Session 1 · Normal touch".
+- controller.js `menuBarState().midi` (bus contract v1: popover, tray, mini window, browser remote, self-test): left
+  as it was, `{connected, name}`. The contract is frozen and validated (`shared/bus.js`); remotes of other versions
+  read it; and "connected" there is true in the sense that Rig does hear that port. So mini.js's status line still
+  shows the port's name. That is a name, not a claim, and its lamp is audio-only. Carrying `fallback` over the bus
+  would be a contract change of its own (BACKLOG candidate).
+- The Electron self-test's stub state (`main.js` `midi: {connected:false}`): unchanged.
+
+**Tests** (each fails on the unfixed code; logs in the lane's tier-2 folder):
+- shell-unit `midi-default.test.mjs`: one virtual port gives connected, fallback, not a keyboard, labelled "Network
+  Session 1"; two ports give "2 ports"; a hardware keyboard gives a keyboard; the bus export is unchanged.
+  `midiListen` cases.
+- shell-unit `ui-v6-settings.test.mjs`: `keyboardsSummary` in the fallback.
+- settings (app, fixture): the fallback line, and "Connected: Keystation 49" as before.
+- ui-core: the classic card in the fallback, the lamp amber "Listening: Network Session 1", the letters stay; a picked
+  keyboard is green.
+- ui-v6-ipad first run: the same on the v6 Perform and the v6 Edit row.
+- native-shell (ipados): the iPad card has no computer keys in all three states, on both Performs.
+- Mutations: no amber branch in the lamp → ui-v6-ipad fails on `warn`. Letters back on `connected` (v6 Perform, v6
+  Edit, classic) → each fails on its letters check. `ipad` forced false → native-shell fails. Controller and views
+  reverted together → unit 2 fail, settings-app 1, ui-core 1, ui-v6-ipad 1, native-shell 1.
+
+UNVERIFIED: the look on the real iPad (the coordinator checks it there), and whether notes really arrive on "Network
+Session 1".

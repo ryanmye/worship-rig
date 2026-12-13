@@ -2,6 +2,8 @@
 // state under each category's name ("Built-in output · 42 ms", "3 controls learned"). Pure: no DOM, no storage; the
 // v6 Settings (views/v6/settings.js) gathers the inputs and calls these.
 
+import { midiListen } from '../../midi.js';
+
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /**
@@ -33,12 +35,15 @@ export function soundSummary(o = {}) {
 
 /**
  * Keyboards & MIDI: the keyboard playing (or why none is) and the touch.
- * @param {{midi?:{available?:boolean, connected?:boolean, name?:string}, touch?:string, computerKeys?:boolean}} o
+ * @param {{midi?:{available?:boolean, connected?:boolean, fallback?:boolean, name?:string}, touch?:string,
+ *   computerKeys?:boolean}} o  midi: status.midi
  * @returns {string}
  */
 export function keyboardsSummary(o = {}) {
   const m = o.midi || {};
-  const dev = m.connected && m.name ? m.name : m.available === false ? 'MIDI off'
+  const listen = midiListen(m); // MIDIFB: the all-ports fallback names what it listens to, not a keyboard
+  const dev = listen.state === 'listening' ? `Listening: ${listen.label}`
+    : m.connected && m.name ? m.name : m.available === false ? 'MIDI off'
     : o.computerKeys ? 'Computer keys' : 'No keyboard';
   return `${dev} · ${o.touch || 'Normal'} touch`;
 }

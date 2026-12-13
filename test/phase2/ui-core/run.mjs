@@ -3783,14 +3783,40 @@ test('critics-fix "first 60 seconds": Start here card (once, closes on × or the
     const connected = await page.evaluate((sel) => {
       const c = window.__rig.controller;
       const real = { ...c.status };
-      c.dispatchEvent(new CustomEvent('status', { detail: { ...real, midi: { ...real.midi, connected: true, available: true, name: 'Test Keys' } } }));
+      // MIDIFB: a picked keyboard (not the all-ports fallback the headless page may be in)
+      const kb = { ...real.midi, connected: true, available: true, name: 'Test Keys', fallback: false, keyboard: true,
+        hint: null };
+      c.dispatchEvent(new CustomEvent('status', { detail: { ...real, midi: kb } }));
       const t = document.querySelector(sel).textContent;
       const letters = document.querySelectorAll('.piano .pkey-letter').length;
+      const led = document.getElementById('midi-led').className;
+      const lamp = document.getElementById('midi-name').textContent;
+      // MIDIFB: the iPad's lone "Network Session 1" = the all-ports fallback: not a connected keyboard anywhere
+      const ns = { id: 'ns', name: 'Network Session 1', manufacturer: '', state: 'connected', kind: 'virtual', rank: 0,
+        virtual: true, selected: true };
+      c.dispatchEvent(new CustomEvent('status', { detail: { ...real, midi: { ...real.midi, available: true,
+        connected: true, keyboard: false, fallback: true, name: 'Network Session 1', inputs: [ns],
+        hint: 'No keyboard found — listening to all MIDI ports' } } }));
+      const fb = { t: document.querySelector(sel).textContent, led: document.getElementById('midi-led').className,
+        lamp: document.getElementById('midi-name').textContent, title: document.getElementById('midi-status').title,
+        letters: document.querySelectorAll('.piano .pkey-letter').length,
+        kbOn: window.__rig.store.get().settings.computerKeyboard !== false };
       c.dispatchEvent(new CustomEvent('status', { detail: { ...c.status } }));
-      return { t, letters };
+      return { t, letters, led, lamp, fb };
     }, card);
     assert.match(connected.t, /Your keyboard is connected/);
     assert.equal(connected.letters, 0, 'no key letters while a MIDI keyboard is connected');
+    assert.match(connected.led, /\bok\b/, 'a real keyboard stays green');
+    assert.equal(connected.lamp, 'Test Keys');
+    const fb = connected.fb;
+    assert.doesNotMatch(fb.t, /keyboard is connected/, 'fallback: the card claims no keyboard');
+    assert.match(fb.t, /No keyboard picked yet: Worship Rig is listening on Network Session 1\. Play it if that’s/);
+    assert.match(fb.t, /A S D F G H J K/, 'Chrome: the computer keys are still offered');
+    assert.match(fb.led, /\bwarn\b/, 'fallback: amber');
+    assert.doesNotMatch(fb.led, /\bok\b/);
+    assert.equal(fb.lamp, 'Listening: Network Session 1');
+    assert.match(fb.title, /No keyboard picked: listening on Network Session 1/);
+    if (fb.kbOn) assert.ok(fb.letters > 0, 'fallback: the computer keys\' letters stay on the piano');
     // the next song closes it for good
     await selectIndex(1);
     assert.equal(await page.isVisible(card), false, 'closed by the first song change');

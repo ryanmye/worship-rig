@@ -3,7 +3,7 @@
 import { createStore } from './store.js';
 import { FACTORY_SONGS } from './presets.js';
 import { AudioEngine } from './engine/index.js';
-import { MidiInput } from './midi.js';
+import { MidiInput, midiListen } from './midi.js';
 import { Recorder } from './recorder.js';
 import { createController, engineLatency } from './controller.js';
 import { mountPerform } from './views/perform.js';
@@ -908,7 +908,14 @@ const MIDI_PENDING_TEXT_ELECTRON = 'MIDI is taking a while to start. The compute
 const midiDeniedText = () => say('midiDenied');
 function renderMidiStatus(s) {
   const m = s.midi || {};
-  if (m.connected) {
+  const listen = midiListen(m);
+  if (listen.state === 'listening') {
+    // MIDIFB: the all-ports fallback (no keyboard picked; the toast says NO_KEYBOARD_HINT) is amber and names the
+    // port(s) it listens to, never green: the iPad's lone "Network Session 1" is not a keyboard
+    setLed(midiLed, 'warn');
+    setText(midiName, `Listening: ${listen.label}`);
+    midiName.classList.remove('off');
+  } else if (m.connected) {
     setLed(midiLed, 'ok');
     setText(midiName, m.name || 'Connected');
     midiName.classList.remove('off');
@@ -931,7 +938,9 @@ function renderMidiStatus(s) {
     setText(midiName, 'Waiting…');
   }
   const pending = !!(m.pending || m.reason === 'pending');
-  $('midi-status').title = m.connected ? `MIDI input: ${m.name}` : pending
+  $('midi-status').title = listen.state === 'listening'
+    ? `No keyboard picked: listening on ${m.name || listen.label}`
+    : m.connected ? `MIDI input: ${m.name}` : pending
     ? nativeShell ? MIDI_PENDING_TEXT_ELECTRON : MIDI_PENDING_TEXT
     : m.reason === 'denied' && !appMidiText ? midiDeniedText()
       : m.reason === 'failed' ? 'MIDI could not start — unplug and replug the keyboard'
