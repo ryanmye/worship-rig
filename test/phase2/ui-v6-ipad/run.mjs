@@ -1231,6 +1231,84 @@ try {
       await close(context);
     });
 
+  await T('SBTOGGLE: ⟩ / ⟨ keeps one box open and folded (iPad both ways, Mac 1280 / 1440 / 1024; widths, 4 / 5 '
+    + 'modules, spinner)', async () => {
+    // "The arrow that opens and closes the sidebar should always be in the same position." The toggle's box
+    // (whichever of v6-sb-collapse / v6-sb-open shows) must match within 1 px across open / folded, two widths
+    // (landscape: the default and 64 px wider by Shift+← on the grip), four vs five modules (the chart view on:
+    // the tabs wrap onto two rows at 220 px) and the load spinner on / off. Before: 305 vs 201 px at 1180 × 820.
+    const SIZES = [[LANDSCAPE, true], [PORTRAIT, true], [MAC, false], [{ width: 1440, height: 900 }, false],
+      [{ width: 1024, height: 700 }, false]];
+    const fails = [];
+    let n = 0;
+    for (const [vp, ipad] of SIZES) {
+      const { context, page: p } = await open({ viewport: vp, ipad });
+      try {
+        await boot(p);
+        const box = () => p.evaluate(() => {
+          const vis = [...document.querySelectorAll('[data-testid="v6-sb-collapse"], [data-testid="v6-sb-open"]')]
+            .filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden');
+          if (vis.length !== 1) return { count: vis.length };
+          const r = vis[0].getBoundingClientRect();
+          return { x: r.x, y: r.y, w: r.width, h: r.height, id: vis[0].dataset.testid };
+        });
+        const spin = (on) => p.evaluate((on) => {
+          const c = window.__rig.controller;
+          c.dispatchEvent(new CustomEvent('status', { detail: { ...c.status, loading: on, ready: !on } }));
+        }, on);
+        const sb = (fn, a) => p.evaluate(fn, a);
+        let ref = null;
+        // five modules first, at the width the sidebar boots with (the reported case: 220 px at 1180 × 820), then
+        // the narrowest (Home on the grip: 200 px) and 128 px wider (Shift+← twice: the tabs share a row with ⋯)
+        for (const five of [true, false]) {
+          await sb((on) => window.__rig.setChartView(on), five);
+          await p.waitForFunction((on) => !!document.querySelector('[data-testid="v6-sb-tab-chart"]') === on,
+            five, { timeout: 15000, polling: 50 });
+          const widths = vp.width < vp.height ? ['boot'] : five ? ['boot', 'min', 'wide'] : ['min', 'wide'];
+          for (const wd of widths) {
+            await sb(() => window.__rig.views.v6.sidebar.open('drone'));
+            if (wd !== 'boot') {
+              await p.focus(tid('v6-sb-grip'));
+              await p.keyboard.press('Home');
+              if (wd === 'wide') for (let i = 0; i < 2; i += 1) await p.keyboard.press('Shift+ArrowLeft');
+            }
+            const sw = Math.round(await p.evaluate(() => document.querySelector('.v6-side')
+              .getBoundingClientRect().width));
+            for (const isOpen of [true, false]) {
+              await sb((o) => (o ? window.__rig.views.v6.sidebar.open('drone')
+                : window.__rig.views.v6.sidebar.collapse()), isOpen);
+              for (const on of [false, true]) {
+                await spin(on);
+                await p.waitForTimeout(60);
+                const b = await box();
+                const what = `${vp.width}×${vp.height} ${five ? 5 : 4} modules ${sw} px wide `
+                  + `${isOpen ? 'open' : 'folded'} spinner ${on ? 'on' : 'off'}`;
+                n += 1;
+                if (b.count !== undefined) fails.push(`${what}: ${b.count} toggles shown`);
+                else if (b.id !== (isOpen ? 'v6-sb-collapse' : 'v6-sb-open')) fails.push(`${what}: ${b.id}`);
+                else if (!ref) ref = { ...b, what };
+                else if (['x', 'y', 'w', 'h'].some((k) => Math.abs(b[k] - ref[k]) > 1)) {
+                  fails.push(`${what}: ${JSON.stringify(b)} vs ${ref.what} ${JSON.stringify(ref)}`);
+                }
+              }
+              await spin(false);
+            }
+          }
+        }
+        await sb(() => window.__rig.setChartView(false));
+        if (vp === LANDSCAPE || vp === PORTRAIT || vp === MAC) {
+          await sb(() => window.__rig.views.v6.sidebar.open('drone'));
+          await shot(p, `sbtoggle-${ipad ? 'ipad' : 'mac'}-${vp.width}-open.png`);
+          await sb(() => window.__rig.views.v6.sidebar.collapse());
+          await shot(p, `sbtoggle-${ipad ? 'ipad' : 'mac'}-${vp.width}-folded.png`);
+        }
+      } finally {
+        await close(context);
+      }
+    }
+    assert.deepEqual(fails, [], `${fails.length} of ${n} toggle boxes moved:\n  ${fails.join('\n  ')}`);
+  });
+
   // ================================================================ edge states (1280 × 800 screenshots)
   await T('first run: Start here under the song bar (v6 words), ×, and the first song change after it was seen',
     async () => {

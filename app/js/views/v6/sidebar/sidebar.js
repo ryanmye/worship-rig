@@ -421,25 +421,35 @@ export function rightSidebar(v, o = {}) {
     'aria-label': 'Customize sidebar', 'aria-haspopup': 'dialog', 'aria-expanded': 'false',
     'data-testid': 'v6-sb-customize', title: 'Choose and order the sidebar’s modules',
   });
-  const xBtn = button(d, '.v6-sb-x', '⟩', {
-    'aria-label': 'Collapse sidebar', 'data-testid': 'v6-sb-collapse', title: 'Fold the sidebar to a rail',
-  });
   const panelId = nextId('v6-sb-panel');
+  // SBTOGGLE ("the arrow that opens and closes the sidebar should always be in the same position"): one button
+  // folds and opens the sidebar, pinned to one corner of it (styles-v6-sidebar.css "the toggle"): the top-right
+  // corner beside the board's right edge, the bottom-right of the iPad portrait dock. Open it reads ⟩ (testid
+  // v6-sb-collapse), folded ⟨ (v6-sb-open); the tabs, the load line, ⋯ and the rail lay out around it, so neither
+  // the tabs' wrapping, the width, the module count nor the spinner moves it. renderToggle() flips it.
+  const xBtn = button(d, '.v6-sb-x', '⟩', { 'aria-controls': panelId });
+  const xSpace = h('span.v6-sb-xsp', { 'aria-hidden': 'true' }); // its place in the header's first row
   const body = h('div.v6-sb-body', { role: 'tabpanel', id: panelId, 'data-testid': 'v6-sb-body' });
-  const railOpen = button(d, '.v6-rb.v6-rb-open', '⟨', {
-    'aria-label': 'Open sidebar', 'data-testid': 'v6-sb-open', title: 'Open the sidebar',
-  });
   const railList = h('div.v6-rail-list', { role: 'group', 'aria-label': 'Sidebar modules' });
   // U-METRO (D23.3): the song's load state at the top of the sidebar, a spinner on the rail while folded
   const loadLine = h('div.v6-sb-load', { role: 'status', 'data-testid': 'v6-sb-load', hidden: true },
     h('span.v6-spin', { 'aria-hidden': 'true' }), h('span.v6-sb-load-t'));
   const railLoad = h('span.v6-rail-load', { 'data-testid': 'v6-rail-load', hidden: true, role: 'img' },
     h('span.v6-spin', { 'aria-hidden': 'true' }));
-  const rail = h('div.v6-sb-rail', { 'data-testid': 'v6-sb-rail' }, railLoad, railOpen, railList);
-  // the load line sits in the header: beside ⋯ ⟩ when the tabs have their own row (the default 280 px with four
-  // modules), so it never pushes the module down; above the tabs when they share a row with ⋯ ⟩
-  const head = h('div.v6-sb-h', {}, tabs, loadLine, czBtn, xBtn);
-  el.append(grip, head, body, rail);
+  const rail = h('div.v6-sb-rail', { 'data-testid': 'v6-sb-rail' }, railLoad, railList);
+  // the load line sits in the header: beside ⋯ when the tabs have their own row (the default 280 px with four
+  // modules), so it never pushes the module down; under the tabs when they share a row with ⋯ (SBTOGGLE: the first
+  // row always ends in ⋯ and the toggle's place)
+  const head = h('div.v6-sb-h', {}, tabs, loadLine, czBtn, xSpace);
+  el.append(grip, head, xBtn, body, rail); // the toggle after ⋯ in the Tab order, before the rail icons
+  function renderToggle() {
+    const on = prefs.open;
+    if (xBtn.textContent !== (on ? '⟩' : '⟨')) xBtn.textContent = on ? '⟩' : '⟨';
+    xBtn.dataset.testid = on ? 'v6-sb-collapse' : 'v6-sb-open';
+    xBtn.setAttribute('aria-label', on ? 'Collapse sidebar' : 'Open sidebar');
+    xBtn.setAttribute('aria-expanded', String(on));
+    xBtn.title = on ? 'Fold the sidebar to a rail' : 'Open the sidebar';
+  }
 
   // ---------------------------------------------------------------- tabs + rail (rebuilt when the shown list changes)
   let tabBtns = new Map();
@@ -488,10 +498,11 @@ export function rightSidebar(v, o = {}) {
     selectTab(id);
     tabBtns.get(id)?.focus();
   });
-  // skeptic UI6-U3 F1: ⟩, ⟨ and the rail icons hide themselves, so a keyboard press on them dropped the focus to the
-  // page (the player had to Tab in from the top again). Pressed from the keyboard (a click with detail 0), the focus
-  // goes on to ⟨ / the open tab, as → on the grip already does. A pointer click leaves it alone: Chrome then drops it
-  // to the page, where Space stays the sustain pedal (a focused ⟨ would take Space and reopen the sidebar).
+  // skeptic UI6-U3 F1: the rail icons hide themselves, so a keyboard press on them dropped the focus to the page (the
+  // player had to Tab in from the top again). Pressed from the keyboard (a click with detail 0), the focus goes on to
+  // the open tab, as → on the grip already does. SBTOGGLE: ⟩ / ⟨ is one button that stays, so a keyboard fold keeps
+  // the focus on it (now ⟨); a keyboard open still moves it to the open tab. A pointer click leaves the focus to
+  // lib.js button() (blurAfterPointer): it goes to the page, where Space stays the sustain pedal.
   const byKeys = (e) => e.detail === 0;
   const focusTab = () => tabBtns.get(tabNow())?.focus({ preventScroll: true });
   d.listen(railList, 'click', (e) => {
@@ -500,13 +511,11 @@ export function rightSidebar(v, o = {}) {
     open(b.dataset.id, true);
     if (byKeys(e)) focusTab();
   });
-  d.listen(railOpen, 'click', (e) => {
-    open(undefined, true);
-    if (byKeys(e)) focusTab();
-  });
   d.listen(xBtn, 'click', (e) => {
-    collapse();
-    if (byKeys(e)) railOpen.focus({ preventScroll: true });
+    if (!prefs.open) {
+      open(undefined, true);
+      if (byKeys(e)) focusTab();
+    } else collapse();
   });
 
   // ---------------------------------------------------------------- the shown module
@@ -558,6 +567,7 @@ export function rightSidebar(v, o = {}) {
   };
   function applyLayout() {
     el.classList.toggle('rail', !prefs.open);
+    renderToggle();
     el.classList.toggle('wide', portrait);
     grip.hidden = portrait || !prefs.open;
     if (portrait || !prefs.open) {
@@ -678,7 +688,7 @@ export function rightSidebar(v, o = {}) {
     e.stopPropagation();
     if (e.key === 'ArrowRight' && w <= SIDEBAR_MIN) {
       collapse(); // narrower than the minimum folds, as a drag does
-      railOpen.focus();
+      xBtn.focus(); // SBTOGGLE: the toggle, now ⟨
       return;
     }
     setWidth(clampWidth(next, sw));
