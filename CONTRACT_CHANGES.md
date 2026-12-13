@@ -16592,3 +16592,68 @@ known and what isn't (skeptic round 1: native/docs/reviews/redpl8-skeptic.md):
   remote 225 (5 skipped), plugins 147, selftest 24, shared 328; swift-unit ok 1,639. After the round-1 fixes:
   remote-full under WebKit 3 of 3 with the wider diagnostic, selftest 25. `window-visible` and `window-timers` warn
   (not required) on the mini at ab1789ee and 708eddff too.
+
+## PL8B: the PL8 host fix's second-round findings (R2-1 to R2-6)
+
+Lane PL8B (native/docs/reviews/pl8-hostfix-skeptic.md "Round 2"; PL8-LANE.md "PL8B"), rebased onto REDPL8. No op,
+store field, schema, remote op or plugin method changes; the governor's thresholds, budgets and tiers unchanged;
+`app/js/engine` untouched.
+
+- **R2-1, `page-hidden-governor` shape 3** (RigSelfTestPageTasks.swift): the mechanism behind phase 2c's 2-in-5 pass
+  of the second act: an act arriving less than `LAG_TICK_MS` (100 ms) after the last reading sends no probe, so when
+  the reading was under 100 ms old at the load, the first act sent none and the second sent the first probe and ran
+  on the pre-load reading. Shape 3 now waits for a reading over 120 ms old (`G.stale()`, up to 3 tries, as shapes 1
+  and 2) in the same script that starts the load, so no task runs between them, and judges every act after the
+  first again (phase 2c: from the third). The acts are timed from the load's start; `pageHidden.governor.loadStale`
+  is new in selftest.json, and the row fails if the reading couldn't be made stale.
+  - Measured (the mini, check.sh `--src` builds that log the reading each act met; scratch): with the fix, act 1 met
+    a reading 240 ms old and probed, and every later act was refused. With a fresh reading forced and the load's
+    first task posted (mutation C2), act 1 met a reading 59 ms old and sent no probe, act 2 ran on the pre-load
+    reading (0 ms, 239 ms old), and the row failed, 2 runs of 2; phase 2c's rule would have passed both. Without the
+    stale step (C1, the code before) act 2 was refused in 2 runs of 2 (act 1's reading 120 ms old, then 60 ms old
+    with remote-host's own probe out): the coin-flip, not caught.
+  - **On CI (UNVERIFIED until a macos-15 run shows it): no change expected.** REDPL8 found the row failing there
+    (reported only) in both attempts of run 47885093956. The acts that got through were the 3rd and 5th of 7, then
+    the 3rd and 7th of 8 (from CI's selftest.json). The stale step only changes what the first act meets, so the row
+    should still fail on macos-15, and act 2 now counts too (attempt 1's act 2 ran). A guess at why acts get through
+    there (UNVERIFIED): on the mini an act comes every 173 to 216 ms and meets a reading at most 240 ms old, just
+    inside `LAG_FRESH_MS` (250 ms). CI sent its acts 190 to 363 ms apart, so a reading can be over 250 ms old with no
+    probe out, which the governor treats as no reading (the act runs and probes). The gaps don't sort CI's acts
+    cleanly (a 353 ms gap refused, a 230 ms one ran), and CI's selftest.json has no per-act reading. The
+    `page-hidden-tasks` control (no wait >= 50 ms on CI) is untouched by PL8B. No row flips in this lane; BACKLOG
+    "PL8's reported-only page rows failed on CI" stands.
+- **R2-2, remote-host.js**: the `console.warn` moved from `lagging()` (the first refusal while a probe was out more
+  than the threshold, routine under load) into `giveUpLost()`: it fires only when a probe is given up after
+  `LAG_GIVEUP_MS`, once per host. Behaviour otherwise unchanged. REDPL8's notes on the old line: the give-up case it
+  called silent (a probe out past `LAG_GIVEUP_MS`, then a message) now logs; a refusal while a probe is out is
+  silent now, like the fresh-reading branch. remote-full's diagnostic records every `rate-limited` answer with
+  `lag()` anyway.
+- **R2-3, CI**: `page-hold-plugins` left `RigSelfTestCI.ciReportedRows`: it checks the `plugins` hold's end state and
+  edge count, not WebKit timing, so it stays required on GitHub Actions. On macos-15 it passed (reported then) in
+  both attempts of run 47885093956: the hold off after 123.3 and 3015.6 ms, 10 changes. The four `page-hidden-*`
+  rows and `plugins-setflow-gate` stay reported there. The BACKLOG row for their flip says "once they pass on
+  macos-15", as REDPL8's RigSelfTestCI comment does (the workflow comment now says the same).
+- **R2-4**: swift-unit page-hold.swift's restart storm cycles `starting, running, restarting, stopped, starting` (the
+  runner's real transient) and asserts one take, 50 scheduleRelease / cancelRelease pairs, and no release.
+- **R2-5**: RigHost's S9 comment: `conf.preferences` and `webView.configuration.preferences` are one object (WebKit's
+  shallow copy). Comment only.
+- **R2-6**: MAC_CHECK 42's page-crash step sets up a single app web process (developer switch off, popover and
+  My Samples not opened) and says to quit none if more than one could be the app's; the Activity Monitor name is
+  marked unverified.
+- **Mutations** (each alone, then put back): remote-host.js as at 708eddff → remote-host.test.mjs not ok 2 (M3: a
+  routine refusal logged; S2: no give-up line), ok 66 without. `page-hold-plugins` back in the CI list → swift-unit
+  2 failed, selftest-scripts not ok 1; ok 1635 / 25 without. A live runner no longer cancelling a scheduled release
+  → swift-unit 2 failed (the storm and "stop then run"); the storm test before R2-4 passed it. C2 above → the
+  governor row NOT OK, 2 of 2; C0 (the same build without the mutation) ok.
+- **Gate** (the mini; check.sh on 8360194, this lane's code as committed; the docs commits after it change no code):
+  `--stage apple-mac,selftest` then `--stage selftest`: every required row passed, 85 checks, 123.7 and 124.2 s;
+  shape 3 10 of 10 refused after the first, `loadStale` true, in both; the D39 gate p95 6.7 / 6.4 ms; `plugins-flood`
+  max gap 45 / 45 ms; `page-hidden-flood` share 11.9 / 12.2 %; `page-hold-plugins` off after 2993.2 / 3083.8 ms.
+  With `GITHUB_ACTIONS=true`: the five rows `ci-reported`, `page-hold-plugins` required (and ok), every required row
+  passed, 124.8 s. apple-sim compiled. swift-unit ok 1635 (REDPL8's 1639, -6 +1 in selftest-ci.swift, +1 in
+  page-hold.swift). remote-full under WebKit 51/51 (1 skipped), remote (basic page) under WebKit 27/27 (3 skipped),
+  rig-remote-dev built from this tree. selftest-scripts 25/25, remote-host 66/66. `npm run test:unit` 1424 tests,
+  1374 pass, 48 skipped, 2 fail: exs convert-vectors (`spawn ffmpeg ENOENT`: no ffmpeg on this Mac's PATH) and
+  core-parity (ffmpeg ×8 jobs against the snapshot's ×2: this Mac's 10 CPUs); both fail the same way on
+  origin/v2-native here, and PL8B touches neither. `window-visible` and `window-timers` warn (not required), as in
+  REDPL8's runs.

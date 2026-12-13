@@ -715,8 +715,9 @@ below).
 - **T2**, `page-hidden-governor` (required): hidden and held, three shapes, a trusted plugin act each: (1) an 80 ms page
   task, act 1, then act 2 in the same turn as a > 50 ms reading seen through `__rigShell.pluginLag` → rate-limited, 0.4
   s later ok; (2) a heavy act by IPC, the next act → rate-limited (the probe is starved: fail closed), later ok; (3) 60
-  ms tasks back to back for 2 s, an act every 150 ms: all after the second rate-limited (≥ 5), after it ok (phase 2c:
-  was "after the first"; the second act got through in 2 of the phase's 5 runs: "Phase 2c" below)
+  ms tasks back to back for 2 s, an act every 150 ms: all after the first rate-limited (≥ 5), after it ok (phase 2c
+  judged from the third act, PL8B again from the second, with the reading made stale before the load: "Phase 2c"
+  and "PL8B" below)
 - **T5**, `page-hidden-flood` (required): a trusted plugin floods heavy acts (20 ms each, 20 a second, 6 s), hidden and
   held, then with the window on screen: main-thread share ≤ 16 % (the device budget plus burst) and hidden ≤ on screen +
   10 %, the Mac's own input (script from Swift) and a page task p95 ≤ 50 ms
@@ -843,7 +844,8 @@ the app started (that one is the one the pool-wide token reaches).
   first green macos-15 run on v2-native (the coordinator: empty `RigSelfTestCI.ciReportedRows`).
 - **S2, a lost probe**: remote-host gives up on a probe still out after `LAG_GIVEUP_MS` (1 s): its time so far is
   the reading (that act still fails closed), a generation makes its late answer count for nothing, and the next tick
-  or act sends a fresh probe. Refusals while a probe is out log one `console.warn` per host. Before, one probe that
+  or act sends a fresh probe. Refusals while a probe is out log one `console.warn` per host (PL8B, R2-2: now the
+  give-up itself logs, once per host; routine refusals don't). Before, one probe that
   never came back refused every act but PANIC for good (the node test: 59 of 60 refused).
 - **S5, no switch**: the docs now say what the code does. On a WebKit without the selector `page-hidden-tasks` and
   `page-hidden-reload` are warnings, but the governor, flood and gate rows FAIL: the accepted fail-safe (such a
@@ -887,12 +889,72 @@ T5 hidden share 11.9 %, on screen 12.6 % (the window read visible this time). Th
 passed with one of them failing (next paragraph). apple-sim compiled (T10). Unit suites: setflow 79, plugins 147,
 native-shell 102, selftest 24, remote 225 (5 skipped), shared 328, mac-check 6, swift-unit 1636, shell unit PASS.
 
-**T2 shape 3, the second act** (found in phase 2c, unresolved): with S2 in, 2 runs of 5 let shape 3's second act (about
-210 ms after the first) through; without S2 (remote-host.js as at 6dafe358), 0 of 10 (8 in phase 2b, 2 now). The
-row now judges acts from the third on: the first of those runs, judged by the old rule, failed it (a CI-mode run, so
-only reported); the second, the gate run, passed. 2 of 5
-against 0 of 10 isn't conclusive (about 1 in 10 by chance), and the code gives no mechanism: the give-up acts only on a
-probe out over 1 s, and none is in shape 3 (60 ms tasks). Not explained; the second round may want to look.
+**T2 shape 3, the second act** (found in phase 2c; explained by the second round, fixed in PL8B): with S2 in, 2 runs
+of 5 let shape 3's second act (about 210 ms after the first) through; without S2, 0 of 10. Phase 2c judged acts from
+the third on and called it not explained. The mechanism (skeptic round 2, R2-1; it predates S2): an act arriving less
+than `LAG_TICK_MS` (100 ms) after the last reading sends no probe (remote-host `noteRemote`). Shape 3 began right
+after shape 2's last act, whose probe on the idle page left a reading of about 0 ms. When that reading was still
+under 100 ms old at the load's first act, the first act sent no probe, so the second act sent the first probe taken
+under load and was judged with that probe out 0 ms and the pre-load reading (about 0 ms): it ran. When the reading
+was over 100 ms old, the first act probed and the second was refused. The age sat about 20 ms from the threshold, and
+remote-host's own throttled tick could probe at any moment, hence the coin-flip; S2 changes nothing on this path.
+PL8B makes the reading stale (over 120 ms old, `G.stale()`, as shapes 1 and 2) in the same script that starts the
+load, and judges every act after the first again ("PL8B" below).
+
+### PL8B: the second round's findings (native/docs/reviews/pl8-hostfix-skeptic.md "Round 2")
+
+- **R2-1, shape 3**: `RigSelfTestPageTasks.loadScript` waits for a reading over 120 ms old with no probe out
+  (`G.stale()`, up to 3 tries) and starts the load in the same script, so no task runs between the two and no tick
+  can probe in between. The first act then always probes, and the row judges every act after the first again (and
+  fails if the reading couldn't be made stale; `pageHidden.governor.loadStale`). The acts are timed from the load's
+  start, after the wait.
+- **R2-2**: remote-host's `console.warn` is in `giveUpLost()` (a probe given up after `LAG_GIVEUP_MS`), once per host;
+  a refusal while a probe is out logs nothing (routine: T2 shape 2 does it in every run).
+- **R2-3**: `page-hold-plugins` is required on CI too (out of `RigSelfTestCI.ciReportedRows`). It checks the hold's
+  end state and edge count, not WebKit timing. On macos-15 it passed in both attempts of run 47885093956 (reported
+  then): the hold off after 123.3 and 3015.6 ms, 10 changes. BACKLOG has the row for the other five.
+- **R2-4, R2-5, R2-6**: the restart storm test goes through `.stopped`; RigHost's S9 comment; MAC_CHECK 42's crash step.
+
+**What the instrumented runs show.** A scratch build logged the governor's reading as each shape 3 act ran (check.sh
+`--src`, the mini; scratch, not committed). With the fix (C0): act 1 saw a reading 240 ms old and probed; act 2 saw
+that probe's answer, 60 ms, and was refused; every later act saw 60 ms readings 120 to 180 ms old (LAG_FRESH_MS is
+250) and was refused. Without the stale step (C1, the code before), act 1's reading was 120 ms old in one run (it
+probed) and 60 ms old with remote-host's own probe just out in the other: act 2 refused both times, so the coin
+landed on the passing side twice. With a fresh reading forced and the load's first task posted (C2), act 1 saw a
+reading 59 ms old and sent no probe; act 2 ran on the pre-load reading (0 ms, 239 ms old): the row failed, 2 of 2.
+Phase 2c's rule (from the third act) would have passed both C2 runs.
+
+**Shape 3 on CI (UNVERIFIED until a macos-15 run).** In run 47885093956 shape 3 failed twice (reported): the first
+two acts `rate-limited, ok` then 3 of 5 refused; `ok, rate-limited` then 4 of 6 refused. In both, acts from the third
+on got through (the 3rd and 5th; the 3rd and 7th). The stale step only changes what the first act sees, so PL8B
+should not change that result: the row should still fail there, and now act 2 counts too. A guess at why (UNVERIFIED):
+on the mini each act comes 173 to 216 ms after the last (six runs), and the reading it meets is at most 240 ms old
+(the five instrumented runs), just inside LAG_FRESH_MS (250 ms). On CI the acts were sent 190 to 363 ms apart, so
+a reading could be over 250 ms old with no probe out, which the governor treats as no reading (the act runs and
+probes). The gaps don't sort the CI acts cleanly (a 353 ms gap refused, a 230 ms one ran), and CI's selftest.json has
+no per-act reading.
+
+Tests and mutations (each alone, then put back; the C runs built and self-tested by check.sh `--src` from a copy):
+
+| Fix | Test | Mutation | Without the mutation | With it |
+|---|---|---|---|---|
+| R2-1 | self-test `page-hidden-governor` | C0: none (instrumented) | ok | |
+| R2-1 | self-test `page-hidden-governor` | C1: no stale step | ok | ok, 2 of 2 (not caught: the coin-flip) |
+| R2-1 | self-test `page-hidden-governor` | C2: a fresh reading forced, the load posted | ok | NOT OK, 2 of 2 |
+| R2-2 | remote-host.test.mjs | remote-host.js as at 708eddff | ok 66 | not ok 2 (M3, S2) |
+| R2-3 | swift-unit selftest-ci.swift | `page-hold-plugins` back in the list | ok 1635 | 2 failed |
+| R2-3 | selftest-scripts.test.mjs | the same | ok 25 | not ok 1 |
+| R2-4 | swift-unit page-hold.swift | a live runner doesn't cancel a release | ok 1635 | 2 failed (storm; stop, run) |
+
+R2-4's mutation fails the storm assertion now. The storm test before R2-4 passed with it (that file failed only in
+"stop then run"). R2-5 and R2-6 are comment and docs only.
+
+Gate (the mini, check.sh on 8360194, the code as committed): `--stage apple-mac,selftest` then `--stage selftest`:
+every required row passed, 85 checks in 123.7 and 124.2 s; shape 3 10 of 10 refused after the first both times; the
+D39 gate p95 6.7 / 6.4 ms; T9's re-nap after 6.4 / 7.5 s. `GITHUB_ACTIONS=true`: five rows `ci-reported`,
+`page-hold-plugins` required and ok. apple-sim compiled. swift-unit 1635, remote-full (WebKit) 51/51, remote (WebKit)
+27/27, selftest-scripts 25, remote-host 66; `npm run test:unit` 2 failures, both exs ffmpeg tests that fail the same
+way on origin/v2-native on this Mac (CONTRACT_CHANGES "PL8B").
 
 ## Host changes (each for its own review)
 
