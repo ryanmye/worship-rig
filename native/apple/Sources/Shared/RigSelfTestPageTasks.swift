@@ -337,6 +337,10 @@ final class RigSelfTestPageTasks {
             return r && r.ok ? 'ok' : String((r && r.error) || 'failed');
           },
           lag: async () => (window.__rigShell.pluginLag ? await window.__rigShell.pluginLag() : null),
+          // PL8B (skeptic R1-1): shape 3's acts record the governor's reading as each arrives (the hook resolves
+          // through promises only, so no task runs between the reading and the act it judges)
+          actLogged: async () => { G.log.push(await G.lag()); return G.act(); },
+          log: [],
           // page tasks for up to `ms` until `until()` holds (timers are throttled hidden; tasks are not)
           spin: async (ms, until) => {
             const t0 = performance.now();
@@ -399,6 +403,13 @@ final class RigSelfTestPageTasks {
         const a2 = await G.act(); // no task between the reading and this act: judged on it
         return { a1, seen, a2, tries };
         """#
+
+    /// Shape 3's act: the governor's reading recorded as it arrives (R1-1).
+    private func actLogged(_ done: @escaping (String) -> Void) {
+        page("return await window.__pl8gov.actLogged();") { v in
+            done(v as? String ?? "error: \(String(describing: v))")
+        }
+    }
 
     private func act(_ done: @escaping (String) -> Void) {
         page("return await window.__pl8gov.act();") { v in done(v as? String ?? "error: \(String(describing: v))") }
@@ -475,13 +486,18 @@ final class RigSelfTestPageTasks {
     /// may probe too): then the first act sent no probe and the second sent the first one, ran on the pre-load
     /// reading (about 0 ms) with its probe just out, and got through. With the reading over 120 ms old when the load
     /// starts, in the same script (no task between the two, so no tick can probe in between), the first act always
-    /// probes, and every later act meets that probe still out or its reading of a 60 ms task: refused.
+    /// probes, and the second meets that probe still out or its reading of a 60 ms task: refused. Acts 3 and later
+    /// can meet a reading up to about 240 ms old (skeptic R1-1, the instrumented runs: a tick's reading under 100 ms
+    /// old makes an act post no probe, and the next act then meets it 240 ms old), 10 ms inside LAG_FRESH_MS (250
+    /// ms); a reading over that counts as none and lets the act run. So each act's reading is recorded
+    /// (`pageHidden.governor.loadReadings`), to show which reading let an act through, on CI too.
     static let loadScript = #"""
         const G = window.__pl8gov;
         const t0 = performance.now();
         let stale = false;
         for (let i = 0; i < 3 && !stale; i++) stale = await G.stale();
         const waited = performance.now() - t0;
+        G.log = [];
         G.load(LOADMS, TASKMS);
         return [waited, stale];
         """#
@@ -502,7 +518,7 @@ final class RigSelfTestPageTasks {
                 let at = Date().timeIntervalSince(start)
                 // the last act leaves a task's length before the load's end
                 guard at * 1000 < Double(Self.loadMs - Self.loadTaskMs) else { return after() }
-                act { r in
+                actLogged { r in
                     during.append(((at * 1000).rounded(), r))
                     DispatchQueue.main.asyncAfter(deadline: .now() + Self.loadActGap) { next() }
                 }
@@ -510,11 +526,14 @@ final class RigSelfTestPageTasks {
             func after() {
                 let wait = max(0, Double(Self.loadMs) / 1000 - Date().timeIntervalSince(start)) + 0.4
                 DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [self] in
-                    act { [self] p1 in
+                    actLogged { [self] p1 in
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [self] in
-                            act { [self] p2 in
-                                page("return window.__pl8gov.tasks;") { [self] n in
-                                    judgeGov(t, hidden, warm, s1, s1after, s2, s2after, stale, during, [p1, p2], n)
+                            actLogged { [self] p2 in
+                                page("return [window.__pl8gov.tasks, window.__pl8gov.log];") { [self] v in
+                                    let r = v as? [Any]
+                                    let readings = (r?.count == 2 ? r?[1] as? [Any] : nil) ?? []
+                                    judgeGov(t, hidden, warm, s1, s1after, s2, s2after, stale, during, [p1, p2],
+                                             r?.first, readings)
                                     done()
                                 }
                             }
@@ -528,7 +547,7 @@ final class RigSelfTestPageTasks {
 
     private func judgeGov(_ t: Date, _ hidden: Bool, _ warm: String, _ s1: Any?, _ s1after: String, _ s2: [String],
                           _ s2after: String, _ stale: Bool, _ during: [(Double, String)], _ after: [String],
-                          _ tasks: Any?) {
+                          _ tasks: Any?, _ readings: [Any]) {
         let d1 = s1 as? [String: Any] ?? [:]
         let seen = d1["seen"] as? [String: Any]
         let ok1 = d1["a2"] as? String == "rate-limited" && seen != nil && s1after == "ok"
@@ -541,6 +560,8 @@ final class RigSelfTestPageTasks {
         section["governor"] = ["warm": warm, "task": d1, "taskAfter": s1after, "ipc": s2, "ipcAfter": s2after,
                                "load": during.map { [$0.0, $0.1] }, "loadTasks": tasks ?? NSNull(), "loadAfter": after,
                                "loadStale": stale,
+                               // R1-1: {ms, ageMs, outMs} as each act arrived: the load's acts, then the two after
+                               "loadReadings": readings.map { Self.reading($0) },
                                "suppression": suppression()]
         let read = seen.map { "\($0["ms"] ?? "?") ms, \($0["ageMs"] ?? "?") ms old" } ?? "none seen"
         var d = "hidden \(hidden), suppression reads \(suppression()); (1) \(Self.busyMs) ms page task: act "
@@ -553,7 +574,26 @@ final class RigSelfTestPageTasks {
         d += "(\(tasks ?? "?")): \(during.count) acts, the first \(during.first?.1 ?? "none"), then "
         d += "\(rest.filter { $0.1 == "rate-limited" }.count) of \(rest.count) rate-limited (want all, >= 5); after "
         d += "it \(after.joined(separator: ", ")) (want ok)"
+        // R1-1: for an act after the first that ran, the reading it met (ms / age / probe out, "none": no probe out)
+        let ran = rest.indices.filter { rest[$0].1 == "ok" && $0 < readings.count }
+        if !ran.isEmpty {
+            d += "; the ones that ran met " + ran.map { i in
+                let x = Self.reading(readings[i])
+                let f = { (k: String) in (x[k] as? Double).map { "\(Int($0))" } ?? "none" }
+                return "act \(i + 1): \(f("ms")) / \(f("ageMs")) / \(f("outMs")) ms"
+            }.joined(separator: ", ")
+        }
         report.check(Self.govRow, hidden && ok1 && ok2 && ok3, ms: Self.ms(since: t), d)
+    }
+
+    /// One recorded reading, whole ms: {ms, ageMs, outMs (null: no probe out)}.
+    static func reading(_ v: Any) -> [String: Any] {
+        guard let l = v as? [String: Any] else { return ["none": true] }
+        var out: [String: Any] = [:]
+        for k in ["ms", "ageMs", "outMs"] {
+            out[k] = (l[k] as? NSNumber).map { $0.doubleValue.rounded() } ?? NSNull()
+        }
+        return out
     }
 
     // MARK: T5

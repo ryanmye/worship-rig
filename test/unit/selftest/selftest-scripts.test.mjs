@@ -743,3 +743,41 @@ test('REDPL8 R1-7: page-hidden-flood stamps the Mac\'s input with RigSelfTestClo
   assert.match(page, late, 'late is not Date.now() - the stamp');
   assert.doesNotMatch(page, /timeIntervalSince1970 \* 1000/, 'a fractional ms stamp is back in RigSelfTestPageTasks');
 });
+
+test('PL8B R1-1: shape 3 records the governor\'s reading as each act arrives (loadReadings)', async () => {
+  const page = fs.readFileSync(path.join(root, 'native/apple/Sources/Shared/RigSelfTestPageTasks.swift'), 'utf8');
+  const raw = (name) => {
+    const m = new RegExp(`static let ${name} = #"""\\n([\\s\\S]*?)\\n( *)"""#`).exec(page);
+    assert.ok(m, `RigSelfTestPageTasks.${name} not found`);
+    return m[1].split('\n').map((l) => l.slice(m[2].length)).join('\n');
+  };
+  // the page side: actLogged reads the hook, then acts; the reading lands in G.log in order
+  const order = [];
+  const lags = [{ ms: 60, ageMs: 240, outMs: null }, { ms: 60, ageMs: 120, outMs: 60 }];
+  const win = {
+    __rigShell: {
+      pluginAct: async () => { order.push('act'); return { ok: true }; },
+      pluginLag: async () => { order.push('lag'); return lags[order.filter((x) => x === 'lag').length - 1]; },
+    },
+  };
+  assert.equal(await new AsyncFunction('window', raw('govSetup'))(win), 'function function');
+  const G = win.__pl8gov;
+  assert.equal(typeof G.actLogged, 'function', 'govSetup has no actLogged');
+  assert.equal(await G.actLogged(), 'ok');
+  assert.equal(await G.actLogged(), 'ok');
+  assert.deepEqual(order, ['lag', 'act', 'lag', 'act'], 'each reading is taken before its act');
+  assert.deepEqual(G.log, lags);
+  // the load script starts a fresh log before the load
+  assert.match(raw('loadScript'), /G\.log = \[\];\s*\n\s*G\.load\(/);
+  // the Swift side: shape 3's acts (during the load and the two after) go through actLogged, and the row records
+  // the log as pageHidden.governor.loadReadings
+  const shape = /private func shapeLoad\([\s\S]*?\n {4}\}\n/.exec(page);
+  assert.ok(shape, 'shapeLoad not found');
+  assert.equal((shape[0].match(/\bactLogged \{/g) || []).length, 3, 'shape 3 has 3 act sites, all logged');
+  assert.doesNotMatch(shape[0], /(^|[^\w])act \{/, 'a shape 3 act that records no reading');
+  assert.match(shape[0], /window\.__pl8gov\.log\]/);
+  const logged = /private func actLogged\([\s\S]*?\n {4}\}\n/.exec(page);
+  assert.ok(logged, 'RigSelfTestPageTasks.actLogged not found');
+  assert.match(logged[0], /page\("return await window\.__pl8gov\.actLogged\(\);"\)/);
+  assert.match(page, /"loadReadings": readings\.map/);
+});
