@@ -813,8 +813,9 @@ export function createRemoteHost(o) {
     // probe is out: any act queued behind a heavy one does that, so the line said nothing. Once per host.
     if (!probeWarned) {
       probeWarned = true;
-      console.warn(`[remote-host] gave up on the lag probe after ${Math.round(lagMs)} ms (lost: the page never ran `
-        + 'it); a fresh one goes out with the next act or tick; logged once');
+      // (skeptic R1-5: a probe blocked over LAG_GIVEUP_MS behind a long stall is given up too, so don't say "lost")
+      console.warn(`[remote-host] gave up on the lag probe: no answer after ${Math.round(lagMs)} ms (lost, or the `
+        + 'page was blocked that long); a fresh one goes out with the next act or tick; logged once');
     }
   }
   function lagTick() {

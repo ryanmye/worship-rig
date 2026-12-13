@@ -1009,7 +1009,8 @@ test('PL8 S2: a lost probe is given up after LAG_GIVEUP_MS; the next act probes 
     assert.equal((await host.receive(trusted, { t: 'act', id: 's2-late', fn: 'transposeUp' })).ok, true);
     // two give-ups, one line (once per host), and it names the give-up (R2-2)
     assert.equal(warns.length, 1, `logged once: ${JSON.stringify(warns)}`);
-    assert.match(warns[0], /gave up on the lag probe after \d+ ms/);
+    assert.match(warns[0],
+      /gave up on the lag probe: no answer after \d+ ms \(lost, or the page was blocked that long\)/);
   } finally {
     console.warn = warn;
   }
