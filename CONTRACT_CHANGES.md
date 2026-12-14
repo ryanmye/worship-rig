@@ -16708,7 +16708,8 @@ around." Mac and iPad alike (the v6 page is shared; no platform check or iPad-on
   folded + spinner (41, 941); 1280 × 800: open (1211, 259), folded (1209, 201); 1024 × 700: open (957, 281) with five
   modules, (957, 235) with four, folded (955, 177).
 - **Now.** One button, `sidebar.js` `xBtn`: ⟩ open / ⟨ folded, its `data-testid` `v6-sb-collapse` / `v6-sb-open`,
-  `aria-label` "Collapse sidebar" / "Open sidebar", `aria-expanded`, `aria-controls` the module panel
+  `aria-label` "Sidebar" (round 1, R1-2; it first flipped "Collapse sidebar" / "Open sidebar"), `aria-expanded`,
+  `aria-controls` the module panel
   (`renderToggle()` from `applyLayout()`). `.v6-rb-open` is gone. It is a direct child of the sidebar, after the
   header in the Tab order, absolutely placed (`styles-v6-sidebar.css` "the toggle"):
   - **Landscape (Mac, iPad):** 11 px from the top and 10 px from the right of the sidebar's padding box, open and
@@ -16740,3 +16741,43 @@ around." Mac and iPad alike (the v6 page is shared; no platform check or iPad-on
   engine and two unit tests need `ffmpeg`, not on this Mac; edit-v2 (R2-S1, the chooser's scroll) and remote-full
   (a reload timeout) passed on a rerun; chart "U7b polish1 O2" and settings "TOUCH3 [v6]" failed again and fail the
   same way on aa9f0fc3 without this change (a scratch copy, 1/1 each).
+
+### SBTOGGLE round 1 (skeptic review `native/docs/reviews/sbtoggle-skeptic.md`, MERGE with nits)
+- **R1-1 (6–7 tabs: the toggle covered ⋯ or the last tab at 392–440 px).** Cause: the header wrapped in DOM order by
+  max-content widths, so with six or seven labelled tabs the toggle's place (and at times ⋯) was the item that
+  wrapped. Fix: `.v6-sb-h` is `flex-direction: row-reverse`, with the place (`order: -3`) and ⋯ (`order: -2`) first,
+  so they always open row 1 at its right end and only the tabs or the load line can wrap; the narrow container
+  queries lost their `justify-content: flex-end` (row-reverse starts at the right). I chose this over the suggested
+  `flex: 1 1 0` tabs with a tab-count min-width: that gives every tab the same width (five tabs in a 360–400 px
+  sidebar get 45–53 px each, by arithmetic, not measured), so the longer labels ("Drone ●", "Setlist") would end in
+  an ellipsis where today they fit by their labels, and its wrap point is again a computed number. With row-reverse
+  the labels still decide whether the tabs share row 1, but never whether ⋯ or the place does; no thresholds were
+  added. The Tab order is unchanged (DOM: tabs, ⋯, toggle).
+  Not fixed (predates this lane, R1-1 "not caused"): seven tabs at 296–328 px still run past the sidebar's edge.
+- **R1-2.** The name is fixed, `aria-label="Sidebar"`; `aria-expanded` carries the state; the title, glyph and
+  testid still flip. No test read the old labels.
+- **R1-3 (portrait Tab order).** Fixed, not just noted: `placeParts()` (called from `applyLayout`) puts the parts in
+  the DOM as drawn, portrait module, header, rail, toggle; elsewhere header, toggle, module, rail. It moves them only
+  when the orientation changes and puts the focus back on a moved element that had it. The portrait CSS lost
+  `.v6-sb-h { order: 1 }` and the load line's `order: -1`; `flex-wrap: wrap-reverse` there keeps the row with ⋯ and
+  the toggle's place at the bottom and the load line above the tabs. The focus rules are unchanged (a keyboard
+  fold keeps the focus on the toggle, a keyboard open moves it to the open tab, a pointer press blurs).
+- **R1-4.** The SBTOGGLE test asserts that the state's spinner shows when on (`v6-sb-load` open, `v6-rail-load`
+  folded) and that neither shows when off; it waits for the set to be ready first (a real status event took the
+  fake spinner down in the first measure: the new assertion caught it, 5 of 120). It also checks the name and
+  `aria-expanded`, the DOM order (R1-3) and has a widest step (End on the grip): 120 boxes, was 88.
+- **New test** "SBTOGGLE R1-1": two fake modules (`sidebar.addModule`, "Tone", "Lyrics") on top of the five; for 6
+  and 7 tabs every width from 200 px to the widest in 16 px steps, spinner off and on, at 1180 × 820, 1280 × 800,
+  1440 × 900 and the 820 × 1180 dock: the toggle overlaps no tab, ⋯ or load line, ⋯ is on its row, and its box is
+  the folded one. 464 states.
+- **Mutations** (each alone, restored from a scratch copy):
+  - `styles-v6-sidebar.css` as at f087111f (round 0): R1-1 test 36 of 464 fail, first "1180×820 6 tabs 392 px:
+    covers v6-sb-customize", then "7 tabs 392 px: covers v6-sb-tab-lyrics", as the review measured.
+  - `placeParts()` not called: the SBTOGGLE test 8 of 120 fail ("820×1180 … DOM order v6-sb-h v6-sb-x v6-sb-body
+    v6-sb-rail"); the R1-1 test fails too.
+  - With the fix: 120/120 and 464/464.
+
+- **Runs** (one suite at a time, ports 8437/8438 free, memory ≥ 62 % free): ui-v6 99/99; ui-v6-ipad 40/40 (1
+  skipped: WebKit); ui-v6-themes 30/30 themes clean (936 s); chart 46/47 and settings 161/162, the same base reds
+  as round 0 and the review ("U7b polish1 O2", "TOUCH3 [v6]", both failing on aa9f0fc3). Boxes at the five sizes
+  unchanged from round 0.
