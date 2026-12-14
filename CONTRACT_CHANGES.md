@@ -16869,6 +16869,10 @@ thing. The toast is unchanged.
 - Mutations: no amber branch in the lamp → ui-v6-ipad fails on `warn`. Letters back on `connected` (v6 Perform, v6
   Edit, classic) → each fails on its letters check. `ipad` forced false → native-shell fails. Controller and views
   reverted together → unit 2 fail, settings-app 1, ui-core 1, ui-v6-ipad 1, native-shell 1.
+- `run-all --fast` on the lane (Mac mini): 19/24 suites passed, 3 skipped, 41 min 41 s. The 5 red ones fail without
+  MIDIFB too. unit (2) and engine: no ffmpeg on this machine. settings: `TOUCH3 [v6]` toast click, also on the base.
+  remote: "zero console errors" (ERR_EMPTY_RESPONSE in the N1 429 test), on the base 2 of 3 runs. chart: one U7b
+  auto-scroll miss, then 47/47 twice on its own.
 
 UNVERIFIED: the look on the real iPad (the coordinator checks it there), and whether notes really arrive on "Network
 Session 1".
