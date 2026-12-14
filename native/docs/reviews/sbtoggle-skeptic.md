@@ -118,3 +118,101 @@ All runs were at f087111f unless the row says otherwise. Ports 8437/8438 were fr
 | Focus, tap/click + Space, resize while folded, drag, Arrange | all as expected | `probe2-fix.log` |
 
 At the end, `git status` shows only `?? node_modules`.
+
+
+# SBTOGGLE skeptic review, round 2
+
+**Verdict: MERGE with nits.**
+
+All four round-1 findings are fixed, and I checked each fix myself:
+
+- **R1-1:** with 6 or 7 tabs the toggle no longer covers ⋯ or a tab.
+- **R1-2:** the toggle's name stays "Sidebar"; `aria-expanded` carries the state.
+- **R1-3:** in portrait the DOM order now matches what is drawn.
+- **R1-4:** the main test now checks the spinner and the DOM order.
+
+Re-measured with my probe: 5,944 states in total, covering 4 to 7 modules and all 8 themes. Leaving aside one pre-existing clipping case, there is no overlap, no move larger than 1 px, no tab out of order, and ⋯ is always on the toggle's row.
+
+Both claimed mutations reproduce exactly. Two nits are new in this round.
+
+## Findings
+
+**R2-1 (Low): `placeParts()` moves the module body, which resets its scroll on rotation.** `app/js/views/v6/sidebar/sidebar.js:452-458`
+- **Problem:** `el.append(...want)` re-appends all five parts, so the body (the module) and the rail briefly leave the document. Chromium resets scroll positions when that happens.
+- **Measured:** iPad, Setlist open, list scrolled to 120.
+  - A resize that keeps the orientation: still 120. This is correct; `placeParts` does nothing then.
+  - Rotate to portrait: 0.
+  - With the round-1 code, the same rotation gives 24 (the browser adjusts the position to the new layout without discarding it).
+- **Failure scenario:** a player scrolls the Setlist, Notes or a sidebar chart, then turns the iPad. The module jumps back to the top.
+  - Detaching the body also fires blur/focusout on whatever control inside it had focus, before focus is put back.
+  - A drag in progress in the Arrange list would lose its pointer capture.
+  - All of this only happens on a rotation.
+- **Fix:** move only the header and the toggle; the body and rail never leave the document.
+  - Portrait: `body.after(head); rail.after(xBtn);`
+  - Landscape: `body.before(head, xBtn);`
+  - Add a check that a module's scroll position survives a rotation.
+
+**R2-2 (Nit, style): two statements on one line.** `app/js/views/v6/sidebar/sidebar.js:459`
+- **Problem:** the line reads `}  function renderToggle() {`. The newline between the end of `placeParts()` and the next function is missing. It runs, but it breaks the file's one-statement-per-line style and is easy to miss in later diffs.
+- **Fix:** put the newline back.
+
+**R2-3 (Nit, test): the new "SBTOGGLE R1-1" test doesn't confirm the spinner is showing.** `test/phase2/ui-v6-ipad/run.mjs`, "SBTOGGLE R1-1" block
+- **Problem:** half of its 464 states are "spinner on", but, unlike the fixed main test, it doesn't assert that `v6-sb-load` is visible.
+- **Failure scenario:** the same race R1-4 found (a real status event clearing the fake spinner) could return, and those states would then test nothing. The `status.ready` wait makes this unlikely today.
+- **Also:** nothing in the suite tests focus being put back after a rotation (the author marks it UNTESTED). I tested it by hand; see below.
+- **Fix:** copy the main test's `line`/`rail` visibility check into this test.
+
+## Checked, no problem found
+
+- **Does row-reverse reverse the tabs?** No.
+  - It applies to the header only; the tablist inside it is still an ordinary left-to-right row.
+  - The probe checked every state (4–7 tabs, every width, 8 themes, wrapped and unwrapped): tabs always run left to right, then top to bottom, in DOM order.
+  - ⋯ is always to the right of the last tab on its row, and always in the toggle's row.
+  - Visually it reads tabs · ⋯ · ⟩, matching the Tab order (tabs → ⋯ → toggle).
+  - Narrow sidebars: the load line sits to the left of ⋯ and the tabs go to row 2, as before.
+- **R1-1 re-measured.** My round-1 probe with the same settings: sanctuary at 8 viewports with 4–7 modules and every width in 16 px steps (1,632 states), plus 7 other themes at 4 viewports with 4–7 modules (4,312 states).
+  - 0 overlaps, 0 moves, 0 tab-order problems, ⋯ always on the toggle's row, the toggle always on top, `aria-expanded` always right, 0 console errors.
+  - The only reports: seven tabs at 296–328 px cut off at the sidebar's edge (also on aa9f0fc3, left open as round 1 said), and 7 modules folded at 1024×700 with the spinner on, where the rail scrolls and its last icon is clipped (as in round 1).
+- **4–5-module invariant:** still holds in all 8 themes.
+- **R1-2:** `aria-label` is "Sidebar", `aria-expanded` is right in both states, and the title still flips.
+- **placeParts and rotation:**
+  - **Focus:** with focus on the toggle, it stays there through landscape → portrait → landscape; the same with focus on a tab.
+  - **Arrange:** starting Arrange while folded and rotating keeps it running, the list shows, and the DOM switches to portrait order. Ending it after rotating back folds the sidebar again in landscape order.
+  - **Grip:** works after two rotations (Home then Shift+← gives 264 px).
+  - **Portrait Tab order:**
+    - open: module → tabs → ⋯ → toggle → whatever follows the sidebar on the page; Shift+Tab walks back the same way;
+    - folded: rail icons left to right, then the toggle.
+  - **Keyboard fold/open in portrait:** Enter folds and keeps focus on ⟨; Enter again opens and moves focus to the open tab.
+  - **⋯ popover open while rotating:** it stays where it was, away from ⋯. The round-1 code does the same, so this lane didn't cause it.
+- **Mutations re-run:**
+  - `styles-v6-sidebar.css` as at f087111f: "SBTOGGLE R1-1" fails 36 of 464.
+  - `placeParts()` commented out: "SBTOGGLE" fails 8 of 120 ("820×1180 5 modules 792 px wide open spinner off: DOM order v6-sb-h v6-sb-x v6-sb-body v6-sb-rail").
+  - Both files restored.
+  - UNVERIFIED: the claim that the R1-1 test also fails without `placeParts`. I only ran the main test for that mutation.
+- **Style and scope:**
+  - No added line is over 120 characters.
+  - No `/Users` paths.
+  - `app/js/engine` untouched.
+  - `placeParts` has a JSDoc.
+  - The CONTRACT_CHANGES round-1 section matches what I measured, and the review file it points to exists.
+- **Chart "U7b polish1 O2"** passed this time (47/47). It failed on both aa9f0fc3 and f087111f in round 1, so it is flaky rather than always red. It has nothing to do with this lane.
+- **UNVERIFIED:** a real iPad (real rotation, VoiceOver), the Electron app, WebKit.
+
+## Runs
+
+All runs were at 2d47c25a unless the row says otherwise. Ports 8437/8438 were free and free memory was 66–69 %. Logs are in `tier2/rigbuild/sbtoggle-review/`.
+
+| Run | Result | Log |
+|---|---|---|
+| ui-v6 | 99/99 | `r2-ui-v6.log` |
+| ui-v6-ipad | 40/40 (1 skipped: WebKit) | `r2-ui-v6-ipad.log` |
+| ui-v6-themes | 30/30 themes clean (935 s) | `r2-ui-v6-themes.log` |
+| chart | 47/47 (U7b O2 passed this time: flaky) | `r2-chart.log` |
+| "SBTOGGLE R1-1", CSS at f087111f | fails 36 of 464 | `r2-mut-css.log` |
+| "SBTOGGLE", `placeParts()` not called | fails 8 of 120 (DOM order) | `r2-mut-placeparts.log` |
+| Probe, sanctuary, 8 viewports, 4–7 modules, every width; checks tab order and ⋯ row | 1,632 states: only the 7-module cases above, which round 1 already had | `r2-probe-sanctuary.log` / `.json` |
+| Probe, 7 other themes, 4 viewports, 4–7 modules | 4,312 states: only 7-tab clipping at 296–328 px (also on aa9f0fc3) | `r2-probe-themes.log` / `.json` |
+| Rotation probe: focus, scroll, Arrange, popover, grip, Tab order | as above; setlist scroll 120 → 0 (R2-1) | `r2-probe3.log` |
+| Same rotation probe on the f087111f code | setlist scroll 120 → 24; same popover behaviour | `r2-probe3-round1code.log` |
+
+At the end, `git status` shows only `?? node_modules`.
