@@ -16842,7 +16842,8 @@ thing. The toast is unchanged.
 - main.js lamp and tooltip: now read `midiListen` (above). The "No MIDI keyboard found" first-run toast keeps
   `!connected && no inputs`: it is about having no ports at all.
 - perform.js / v6/perform.js Start here: `midiListen` (above).
-- perform.js, v6/perform.js and v6/edit/bottom.js computer-key letters on the piano: these now follow `keyboard`, so
+- perform.js, v6/perform.js and v6/edit/bottom.js computer-key letters on the piano (never on the iPad: round 1,
+  R1-2): these now follow `keyboard`, so
   the letters stay up in the fallback. That is exactly when the player most likely has no keyboard, and the computer
   keys play whatever MIDI does (controller.js gates them on `settings.computerKeyboard` only). A picked keyboard
   still hides them.
@@ -16873,6 +16874,47 @@ thing. The toast is unchanged.
   MIDIFB too. unit (2) and engine: no ffmpeg on this machine. settings: `TOUCH3 [v6]` toast click, also on the base.
   remote: "zero console errors" (ERR_EMPTY_RESPONSE in the N1 429 test), on the base 2 of 3 runs. chart: one U7b
   auto-scroll miss, then 47/47 twice on its own.
+
+### MIDIFB round 1 (skeptic FIX FIRST, native/docs/reviews/midifb-skeptic.md)
+
+Rebased onto aa9f0fc3 first (one conflict: this file, two new sections; both kept).
+- **R1-1: the lamp's words were hidden on the iPad.** The listening branch removed `.off`, so "Listening: …" was
+  styled as a device name. styles.css hides a bare name at ≤ 1250 px (`display:none` at 1180×820, 1024×768 and
+  820×1180) and cuts it at 1366 (130 of 186 px). The fallback is now a state and keeps `.off`. Its words are
+  "Listening" plus a `.midi-port` span ": Network Session 1"; styles.css hides that span at ≤ 1400 px, so narrow
+  windows show "Listening" and wider ones the port too. The port is always in the tooltip, Settings and the card.
+  `textContent` stays "Listening: <port>".
+- **R1-2: computer-key letters on the iPad piano.** The iPad's built-in "Network Session 1" is always there, so the
+  iPad is always in the fallback, and the letters (following `keyboard`) came up. The three letter conditions now
+  add `&& !isIpadShell(rig)`; v6 Edit gets `rig` through its env. Decision: no letters on the iPad, even with a
+  Magic Keyboard. They are labels only, the keys still play, and they can come back if asked. Chrome and the Mac
+  keep the round-0 rule: letters in the fallback, none for a picked keyboard.
+- **R1-3:** BACKLOG row "MIDIFB: carry the all-ports fallback over the menu-bar bus".
+- **R1-4:** controller.js `pending` setStatus wrapped (≤ 120). **R1-5:** startCard.js comment → `midi.js
+  midiListen`.
+- **R1-6:** a ui-core case on the real path: `window.__rig.midi` gets an access holding one virtual port, then
+  `_reattach`, so midi.js → controller → status. It checks `keyboard` false, the amber "Listening: Network Session
+  1", the card and the `NO_KEYBOARD_HINT` toast; a hardware port then makes it green.
+
+Tests: ui-v6-ipad "MIDIFB R1-1" (1180×820, 820×1180, 1366×1024, 1440×900: words shown, width > 0, not cut, inside
+the window, "Listening" at ≤ 1400 px and the port above, tooltip). native-shell ipados counts letters on classic
+Perform, v6 Perform and the v6 Edit row (in the fallback and with no ports: 0). ui-core R1-6. The ui-v6-ipad
+`letters > 0` messages now say the page isn't the iPad.
+
+Runs (Mac mini; each UI suite started only with no other UI suite running, ports 8437/8438 free, 67–69 % memory
+free):
+- unit midi-default + ui-v6-settings 17/17.
+- ui-v6-ipad 39/39 (1 WebKit skip).
+- native-shell 51/51.
+- ui-core 81/81.
+- settings 161/162 (`TOUCH3 [v6]`, the known base red).
+- native-midi 9/9.
+
+Mutations, each restored from git:
+- old lamp branch (bare name, no `.off`): ui-v6-ipad R1-1 fails "1180×820: the lamp words are shown".
+- `!isIpadShell` removed from classic Perform / v6 Perform / v6 Edit, one at a time: native-shell fails "classic
+  Perform: …" / "v6 Perform: …" / "v6 Edit: no computer-key letters" respectively.
+- controller `keyboard: sel.length > 0`: ui-core 80/81, R1-6 fails.
 
 UNVERIFIED: the look on the real iPad (the coordinator checks it there), and whether notes really arrive on "Network
 Session 1".
