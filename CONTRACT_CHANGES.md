@@ -16781,3 +16781,28 @@ around." Mac and iPad alike (the v6 page is shared; no platform check or iPad-on
   skipped: WebKit); ui-v6-themes 30/30 themes clean (936 s); chart 46/47 and settings 161/162, the same base reds
   as round 0 and the review ("U7b polish1 O2", "TOUCH3 [v6]", both failing on aa9f0fc3). Boxes at the five sizes
   unchanged from round 0.
+
+### SBTOGGLE round 2 (skeptic review round 2, MERGE with nits)
+- **R2-1 (a rotation reset the module's scroll).** `placeParts()` re-appended all five parts, so the module body and
+  the rail left the document on a rotation: Chromium reset a scrolled Setlist (120 → 0), fired focusout on the
+  control focused in it, and would drop a drag's pointer capture in Arrange. Now only the header and the toggle move
+  (portrait `body.after(head); rail.after(xBtn)`, landscape `body.before(head, xBtn)`); the focus is put back only
+  when it was on one of those. Measured at 1180 × 820 → 820 × 1180 → back, Setlist scrolled to 120 with a row
+  focused: scroll 24 in portrait (the browser re-anchors to the shorter grid, as before round 1) and above 0 on the
+  way back, the row keeps the focus, 0 focusout.
+- **R2-2.** `}  function renderToggle() {` split back onto its own lines.
+- **R2-3.** The "SBTOGGLE R1-1" test asserts the load line shows in its spinner-on states and not in the off ones.
+- **New test** "SBTOGGLE R2-1" (ui-v6-ipad): the set ready, Setlist open, list scrolled to 120, a row focused,
+  a focusout counter on the module; rotate to portrait and back: scroll > 0, the row still focused, 0 focusout
+  each time. Then a focused toggle (landscape → portrait) and a focused tab (portrait → landscape) still have the
+  focus. (Without the ready wait a status change re-rendered the list during the rotation and the check failed
+  for a reason that is not this lane's.)
+- **Mutations** (each alone, restored from a scratch copy, `cmp` identical after):
+  - round-1 `placeParts()` (re-append all): R2-1 fails, scroll 0 / 0 and 1 then 2 focusouts.
+  - no focus put back: R2-1 fails at "the toggle keeps the focus (landscape → portrait)".
+  - load line never shown (`loadLine.hidden = true`): R1-1 fails 232 of 464 (every spinner-on state), the main
+    test 30 of 120.
+  - With the fix: 120/120, 464/464 and R2-1 pass.
+- **Runs** (one suite at a time, ports 8437/8438 free, memory ≥ 62 % free): ui-v6 99/99; ui-v6-ipad 41/41 (1
+  skipped: WebKit); ui-v6-themes 30/30 themes clean (937 s); chart 47/47 (its "U7b polish1 O2" passed this time,
+  flaky as the review found); settings 161/162 ("TOUCH3 [v6]", red on aa9f0fc3 too).
