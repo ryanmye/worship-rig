@@ -448,15 +448,24 @@ export function rightSidebar(v, o = {}) {
    * Skeptic SBTOGGLE R1-3: in the iPad portrait dock the header is drawn under the module and the toggle at the
    * folded row's right end, so there the DOM (the Tab order) is module, header, rail, toggle; elsewhere header,
    * toggle, module, rail. Moved only when the orientation changes; the focus is put back if a moved part had it.
+   * Skeptic SBTOGGLE R2-1: only the header and the toggle move; the module and the rail never leave the document
+   * (re-appending them reset a scrolled Setlist to the top on a rotation, blurred a control in it and would drop a
+   * drag's pointer capture in Arrange).
    */
   function placeParts() {
     const want = portrait ? [grip, body, head, rail, xBtn] : [grip, head, xBtn, body, rail];
     const now = [...el.children].filter((n) => want.includes(n));
     if (want.every((n, i) => now[i] === n)) return;
-    const had = el.contains(document.activeElement) ? document.activeElement : null;
-    el.append(...want);
+    const had = head.contains(document.activeElement) || xBtn === document.activeElement ? document.activeElement
+      : null;
+    if (portrait) {
+      body.after(head);
+      rail.after(xBtn);
+    } else body.before(head, xBtn);
     if (had && document.activeElement !== had) had.focus({ preventScroll: true });
-  }  function renderToggle() {
+  }
+
+  function renderToggle() {
     const on = prefs.open;
     if (xBtn.textContent !== (on ? '⟩' : '⟨')) xBtn.textContent = on ? '⟩' : '⟨';
     xBtn.dataset.testid = on ? 'v6-sb-collapse' : 'v6-sb-open';

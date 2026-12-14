@@ -1369,7 +1369,11 @@ try {
             covers: others.filter((e) => hit(r(e))).map((e) => e.dataset.testid || e.className),
             row: Math.abs((c.t + c.b) / 2 - (tb.t + tb.b) / 2) <= 1,
             w: Math.round(document.querySelector('.v6-side').getBoundingClientRect().width),
-            tabs: document.querySelectorAll('.v6-sb-tab').length };
+            tabs: document.querySelectorAll('.v6-sb-tab').length,
+            line: (() => {
+              const l = document.querySelector('[data-testid="v6-sb-load"]');
+              return !l.hidden && l.getClientRects().length > 0 && !!l.offsetParent;
+            })() };
         });
         const spin = (on) => p.evaluate((on) => {
           const c = window.__rig.controller;
@@ -1398,6 +1402,7 @@ try {
               n += 1;
               if (g.tabs !== 6 + i) fails.push(`${what}: ${g.tabs} tabs`);
               if (g.covers.length) fails.push(`${what}: covers ${g.covers.join(', ')}`);
+              if (g.line !== on) fails.push(`${what}: the load line is ${g.line ? '' : 'not '}shown`); // R2-3
               if (!g.row) fails.push(`${what}: ⋯ is not on the toggle's row`);
               if (['x', 'y', 'w', 'h'].some((k) => Math.abs(g.box[k] - ref[k]) > 1)) {
                 fails.push(`${what}: ${JSON.stringify(g.box)} vs folded ${JSON.stringify(ref)}`);
@@ -1427,6 +1432,62 @@ try {
     }
     assert.ok(n > 300, `${n} states measured`);
     assert.deepEqual(fails, [], `${fails.length} of ${n} states:\n  ${fails.slice(0, 40).join('\n  ')}`);
+  });
+
+  await T('SBTOGGLE R2-1: a rotation keeps the module’s scroll place and its focus; the header’s focus comes back',
+    async () => {
+    // skeptic SBTOGGLE R2-1: placeParts() re-appended every part, so the module left the document on a rotation and
+    // Chromium reset its scroll (Setlist at 120 → 0) and blurred its focused control. Now only the header and the
+    // toggle move. R2-3: a focused tab / toggle (which do move) gets the focus back.
+    const { context, page: p } = await open({ viewport: LANDSCAPE });
+    try {
+      await boot(p);
+      // the set done loading, so no status change re-renders the list meanwhile
+      await p.waitForFunction(() => window.__rig.controller.status.ready === true, null,
+        { timeout: 60000, polling: 100 });
+      await p.evaluate(() => window.__rig.views.v6.sidebar.open('setlist'));
+      await p.waitForSelector('.v6-side .v6-slist');
+      const scroller = () => p.evaluate(() => {
+        const l = document.querySelector('.v6-side .v6-slist');
+        return { top: l.scrollTop, max: l.scrollHeight - l.clientHeight };
+      });
+      const s0 = await scroller();
+      assert.ok(s0.max >= 120, `the setlist scrolls in landscape (${JSON.stringify(s0)})`);
+      // a control in the module has the focus, and a focusout inside the module is counted
+      await p.evaluate(() => {
+        const l = document.querySelector('.v6-side .v6-slist');
+        l.scrollTop = 120;
+        window.__sbOut = 0;
+        document.querySelector('[data-testid="v6-sb-body"]').addEventListener('focusout', () => {
+          window.__sbOut += 1;
+        });
+        const b = [...l.querySelectorAll('button')].find((x) => x.getBoundingClientRect().top
+          >= l.getBoundingClientRect().top);
+        b.focus({ preventScroll: true });
+        window.__sbFocus = b;
+      });
+      const r = [];
+      for (const vp of [PORTRAIT, LANDSCAPE]) {
+        await rotate(p, vp);
+        r.push({ vp: vp.width, ...await p.evaluate(() => ({
+          top: document.querySelector('.v6-side .v6-slist').scrollTop,
+          focus: document.activeElement === window.__sbFocus, out: window.__sbOut,
+          portrait: window.__rig.views.v6.sidebar.portrait,
+        })) });
+      }
+      assert.deepEqual(r.map((x) => [x.vp, x.portrait, x.top > 0, x.focus, x.out]),
+        [[820, true, true, true, 0], [1180, false, true, true, 0]], `scroll / focus / focusout ${JSON.stringify(r)}`);
+      // the parts that do move: a focused toggle, then a focused tab, have the focus after each rotation
+      const act = () => p.evaluate(() => document.activeElement?.dataset.testid || document.activeElement?.tagName);
+      await p.focus(tid('v6-sb-collapse'));
+      await rotate(p, PORTRAIT);
+      assert.equal(await act(), 'v6-sb-collapse', 'the toggle keeps the focus (landscape → portrait)');
+      await p.focus(tid('v6-sb-tab-setlist'));
+      await rotate(p, LANDSCAPE);
+      assert.equal(await act(), 'v6-sb-tab-setlist', 'a tab keeps the focus (portrait → landscape)');
+    } finally {
+      await close(context);
+    }
   });
 
   // ================================================================ edge states (1280 × 800 screenshots)
