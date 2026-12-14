@@ -16695,3 +16695,48 @@ store field, schema, remote op or plugin method changes; the governor's threshol
     run too, where the five rows carried `ci-reported`. swift-unit ok 1675; selftest-scripts 26/26; remote-host
     66/66; mac-check check-sh 6/6; remote-full under WebKit 51/51 (1 skipped). `window-visible` and `window-timers`
     warn (not required), as before. Not rerun after round 1: apple-sim, remote (basic page), `npm run test:unit`.
+
+## SBTOGGLE
+
+The request: "The arrow that opens and closes the sidebar should always be in the same position … move other things
+around." Mac and iPad alike (the v6 page is shared; no platform check or iPad-only CSS gates the change).
+- **Before.** Two buttons. Open: ⟩ (`.v6-sb-x`) ended the header `[tabs, load line, ⋯, ⟩]`, so it sat on the first,
+  second or third row depending on the width and the module count. Folded: ⟨ (`.v6-rb-open`) came after the rail's
+  spinner. iPad portrait: ⟩ at the right end of the dock's tab row (top), ⟨ at the left end of the folded row (which
+  is 62 px tall at the dock's foot). Measured (CSS px, toggle top-left): 1180 × 820, five modules, 220 px sidebar:
+  open (1111, 305), folded (1109, 201), folded + spinner (1109, 229); 820 × 1180: open (751, 708), folded (21, 941),
+  folded + spinner (41, 941); 1280 × 800: open (1211, 259), folded (1209, 201); 1024 × 700: open (957, 281) with five
+  modules, (957, 235) with four, folded (955, 177).
+- **Now.** One button, `sidebar.js` `xBtn`: ⟩ open / ⟨ folded, its `data-testid` `v6-sb-collapse` / `v6-sb-open`,
+  `aria-label` "Collapse sidebar" / "Open sidebar", `aria-expanded`, `aria-controls` the module panel
+  (`renderToggle()` from `applyLayout()`). `.v6-rb-open` is gone. It is a direct child of the sidebar, after the
+  header in the Tab order, absolutely placed (`styles-v6-sidebar.css` "the toggle"):
+  - **Landscape (Mac, iPad):** 11 px from the top and 10 px from the right of the sidebar's padding box, open and
+    folded. The sidebar ends at the board's right edge and keeps its top and height when it folds, so the corner is
+    one place on screen. The header's first row always ends in ⋯ and `.v6-sb-xsp` (44 × 50, the toggle's place;
+    row 1 is 50 px with or without the 50 px tablist, so ⋯ lines up at 11 px). Narrow (the existing container
+    queries: < 240 px, 4 tabs < 310, 5+ < 360) the tabs move to the row below (`order: 2`), the load line beside ⋯;
+    wide, the load line goes under the tabs (`order: 1`, it was above them). The rail starts 55 px down (the
+    spinner first, under the toggle).
+  - **iPad portrait dock:** the dock grows upwards from the board's foot, so its bottom-right corner is the fixed
+    spot: the toggle 8 px up, 10 px in. Open, the header becomes a tab bar at the dock's foot (`order: 1`, padding
+    5 px so its row is centred 30 px up, as the folded row is), the load line above the tabs; folded, the row keeps
+    54 px on the right for the toggle.
+  - Now (all within 1 px across open / folded, widths, 4 / 5 modules, spinner): 1180 × 820 (1111, 206);
+    820 × 1180 (751, 943); 1280 × 800 (1211, 206); 1440 × 900 (1371, 206); 1024 × 700 (957, 182). All 44 × 44.
+- **Focus (skeptic UI6-U3 F1 kept).** A keyboard fold keeps the focus on the same button (now ⟨); a keyboard open
+  still moves it to the open tab; → on the grip below the minimum folds and focuses the toggle. A pointer click
+  blurs it as before (lib.js `button()`), so Space stays the sustain pedal.
+- **Cost.** A narrow open sidebar's first row is 50 px (was 44), so the module starts 6 px lower there; a wide one
+  shows the load line under the tabs rather than above. In portrait the tabs are at the dock's foot, not its top.
+- **Test** (`test/phase2/ui-v6-ipad/run.mjs` "SBTOGGLE"): the shown toggle's box, open and folded, spinner off and
+  on, five modules at the boot width / 200 px / 328 px and four at 200 / 328 px (portrait: the boot width), at
+  1180 × 820 and 820 × 1180 (touch), 1280 × 800, 1440 × 900 and 1024 × 700 (mouse): 88 boxes within 1 px of the
+  first. Mutation (sidebar.js and styles-v6-sidebar.css back to aa9f0fc3, the test kept): 61 of 88 moved, the
+  first "1180×820 5 modules 220 px wide folded spinner off: y 201 vs 305". Restored: 88 / 88.
+- **Runs** (Mac mini, one suite at a time, memory ≥ 68 % free): ui-v6 99/99; ui-v6-ipad 39/39 (1 skipped: WebKit
+  not installed); chart 46/47 and settings 161/162 (below). `run-all --fast` (42 min): 18/24 passed, ui-v6-themes,
+  ui-v6, ui-v6-ipad, ui-v6-edit, ui-v6-bank, ui-core and themes among them. The six failures are not this change:
+  engine and two unit tests need `ffmpeg`, not on this Mac; edit-v2 (R2-S1, the chooser's scroll) and remote-full
+  (a reload timeout) passed on a rerun; chart "U7b polish1 O2" and settings "TOUCH3 [v6]" failed again and fail the
+  same way on aa9f0fc3 without this change (a scratch copy, 1/1 each).
