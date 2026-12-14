@@ -1550,7 +1550,8 @@ try {
       assert.match(mf.fb.card, /No keyboard picked yet: Worship Rig is listening on Network Session 1\./);
       assert.match(mf.fb.led, /\bwarn\b/);
       assert.equal(mf.fb.lamp, 'Listening: Network Session 1');
-      if (mf.kbOn) assert.ok(mf.fb.letters > 0, 'fallback: the computer keys\' letters stay');
+      // Chrome / the Mac (this page has no iPad shell): the letters stay; the iPad never shows them (native-shell)
+      if (mf.kbOn) assert.ok(mf.fb.letters > 0, 'not the iPad: fallback keeps the computer keys\' letters');
       assert.match(mf.kb.card, /Your keyboard is connected: just play\. Space on the computer is a sustain pedal/);
       assert.match(mf.kb.led, /\bok\b/);
       assert.equal(mf.kb.lamp, 'Keystation 49');
@@ -1573,7 +1574,7 @@ try {
         c.dispatchEvent(new CustomEvent('status', { detail: { ...c.status } }));
         return { fb, kb };
       });
-      if (mf.kbOn) assert.ok(ef.fb > 0, `Edit: fallback keeps the letters (${ef.fb})`);
+      if (mf.kbOn) assert.ok(ef.fb > 0, `not the iPad: Edit's fallback keeps the letters (${ef.fb})`);
       assert.equal(ef.kb, 0, 'Edit: no letters for a picked keyboard');
       await p.evaluate(() => window.__rig.ctx.setView('perform'));
       await p.waitForFunction(() => document.body.dataset.view === 'perform', null, { timeout: 15000 });
@@ -1591,6 +1592,40 @@ try {
       assert.equal(await p.isVisible(tid('start-card')), false);
       await close(context);
     });
+
+  // MIDIFB skeptic R1-1: the fallback's lamp words were display:none at <= 1250 px (a bare device name is hidden
+  // there) and cut at 1366: on the iPad only an amber dot showed. Now a state (.off): "Listening" at every width, the
+  // port too where there is room (> 1400 px; the tooltip, Settings and the card always have it).
+  await T('MIDIFB R1-1: the fallback lamp says "Listening" at iPad widths (rendered, not cut)', async () => {
+    const { context, page: p } = await open({ viewport: LANDSCAPE });
+    await boot(p);
+    for (const vp of [LANDSCAPE, PORTRAIT, { width: 1366, height: 1024 }, { width: 1440, height: 900 }]) {
+      await rotate(p, vp);
+      const r = await p.evaluate(() => {
+        const c = window.__rig.controller;
+        const real = { ...c.status };
+        const ns = { id: 'ns', name: 'Network Session 1', state: 'connected', kind: 'virtual', selected: true };
+        c.dispatchEvent(new CustomEvent('status', { detail: { ...real, midi: { ...real.midi, available: true,
+          connected: true, fallback: true, keyboard: false, name: 'Network Session 1', inputs: [ns] } } }));
+        const n = document.getElementById('midi-name');
+        const port = n.querySelector('.midi-port');
+        const b = n.getBoundingClientRect();
+        const out = { display: getComputedStyle(n).display, width: b.width, cut: n.scrollWidth > n.clientWidth + 1,
+          visible: port && getComputedStyle(port).display !== 'none' ? n.textContent : n.firstChild?.textContent,
+          right: b.right, vw: window.innerWidth, title: document.getElementById('midi-status').title };
+        c.dispatchEvent(new CustomEvent('status', { detail: { ...c.status } }));
+        return out;
+      });
+      const at = `${vp.width}×${vp.height}`;
+      assert.notEqual(r.display, 'none', `${at}: the lamp words are shown`);
+      assert.ok(r.width > 0, `${at}: the lamp words have a width (${r.width})`);
+      assert.equal(r.cut, false, `${at}: the lamp words are not cut (${JSON.stringify(r)})`);
+      assert.ok(r.right <= r.vw + 0.5, `${at}: inside the window`);
+      assert.equal(r.visible, vp.width > 1400 ? 'Listening: Network Session 1' : 'Listening', at);
+      assert.equal(r.title, 'No keyboard picked: listening on Network Session 1', `${at}: the tooltip names it`);
+    }
+    await close(context);
+  });
 
   await T('loading: "Loading…" for the playing song, then "Preparing n of m"; the lamp says the same', async () => {
     const { context, page: p } = await open({ viewport: MAC, ipad: false });

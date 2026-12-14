@@ -1854,8 +1854,9 @@ export function mountPerform(root, ctx) {
   let lettersKey = '';
   function renderKeyLetters() {
     const st = store.get().settings;
-    // MIDIFB: the all-ports fallback is no keyboard: the computer keys' letters stay up (the card offers them)
-    const on = st.computerKeyboard !== false && midiListen(status.midi).state !== 'keyboard';
+    // MIDIFB: the all-ports fallback is no keyboard: the computer keys' letters stay up (the card offers them).
+    // Skeptic R1-2: never on the iPad (its built-in "Network Session 1" is always there, and it has no computer keys)
+    const on = st.computerKeyboard !== false && midiListen(status.midi).state !== 'keyboard' && !isIpadShell(ctx.rig);
     const oct = Number(controller.kbOctave) || 0;
     const key = on ? `on:${oct}` : 'off';
     if (key === lettersKey) return;

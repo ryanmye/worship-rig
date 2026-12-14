@@ -950,10 +950,37 @@ test('native iPad app: About says iPad app; no Mac category; Start here offers n
       assert.match(t.fallback, /No keyboard picked yet: Worship Rig is listening on Network Session 1\. Play it if /);
       assert.match(t.keyboard, /Your keyboard is connected: just play\./);
     };
+    // MIDIFB skeptic R1-2: no computer-key letters on the iPad piano, in the fallback (its built-in "Network Session
+    // 1" is always there) or with nothing at all; the decision holds with a Magic Keyboard too (CONTRACT_CHANGES)
+    const letters = (sel) => a.ev((q) => {
+      const c = window.__rig.controller;
+      const real = { ...c.status };
+      const ns = { id: 'ns', name: 'Network Session 1', state: 'connected', selected: true };
+      const out = { kbOn: window.__rig.store.get().settings.computerKeyboard !== false };
+      c.dispatchEvent(new CustomEvent('status', { detail: { ...real, midi: { ...real.midi, available: true,
+        connected: true, fallback: true, keyboard: false, name: 'Network Session 1', inputs: [ns] } } }));
+      out.fallback = document.querySelectorAll(q).length;
+      c.dispatchEvent(new CustomEvent('status', { detail: { ...real, midi: { ...real.midi, available: true,
+        connected: false, fallback: true, keyboard: false, name: null, inputs: [] } } }));
+      out.none = document.querySelectorAll(q).length;
+      out.keys = document.querySelectorAll(q.replace(' .pkey-letter', ' .pkey')).length;
+      c.dispatchEvent(new CustomEvent('status', { detail: { ...c.status } }));
+      return out;
+    }, sel);
+    const noLetters = (r, at) => {
+      assert.ok(r.kbOn && r.keys > 0, `${at}: the computer keys are on and the piano is there (${JSON.stringify(r)})`);
+      assert.deepEqual([r.fallback, r.none], [0, 0], `${at}: no computer-key letters on the iPad piano`);
+    };
     ipadCopy(await lines('classic'), 'classic');
+    noLetters(await letters('#view-perform .piano .pkey-letter'), 'classic Perform');
     await a.ev(() => window.__rig.setUiV6(true)); // D64: in memory, nothing stored
     await a.until(() => !!window.__rig.views.v6?.start);
     ipadCopy(await lines('v6'), 'v6');
+    noLetters(await letters('.v6-perform .v6-keys .pkey-letter'), 'v6 Perform');
+    await a.ev(() => window.__rig.ctx.setView('edit'));
+    await a.until(() => document.body.dataset.view === 'edit' && !!document.querySelector('[data-testid="v6e-piano"]'));
+    noLetters(await letters('[data-testid="v6e-piano"] .pkey-letter'), 'v6 Edit');
+    await a.ev(() => window.__rig.ctx.setView('perform'));
     await a.ev(() => window.__rig.setUiV6(false));
     assert.deepEqual(a.errors, []);
   } finally {

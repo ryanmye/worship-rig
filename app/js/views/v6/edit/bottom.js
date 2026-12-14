@@ -16,6 +16,7 @@ import { say } from '../../components/voice.js';
 import { slotMuteState, changeCount } from '../../perform.js';
 import { SLOT_COUNT } from '../../../shared/params.js';
 import { midiListen } from '../../../midi.js';
+import { isIpadShell } from '../../components/startCard.js';
 import { bottomRow } from '../bottom.js';
 import { rangeGuard } from '../range-guard.js';
 
@@ -37,6 +38,7 @@ const savedJSON = (s) => (s ? JSON.stringify(SAVED_FIELDS.map((k) => s[k])) : ''
  * @param {() => Set<number>} env.held           the held notes (Edit core)
  * @param {(view:string) => boolean} env.setView
  * @param {(msg:string, kind?:string, o?:object) => void} env.toast
+ * @param {object|null} [env.rig]  window.rig (MIDIFB R1-2: the iPad app shows no computer-key letters)
  * @returns {{render():void, readonly row:object|null, destroy():void}}
  */
 export function editBottom(host, env) {
@@ -113,8 +115,9 @@ export function editBottom(host, env) {
   }
   const renderLetters = () => {
     if (!row) return;
-    // MIDIFB: as the v6 Perform: the all-ports fallback keeps the computer keys' letters
-    const on = store.get().settings.computerKeyboard !== false && midiListen(status.midi).state !== 'keyboard';
+    // MIDIFB: as the v6 Perform: the all-ports fallback keeps the computer keys' letters; none on the iPad (R1-2)
+    const on = store.get().settings.computerKeyboard !== false && midiListen(status.midi).state !== 'keyboard'
+      && !isIpadShell(env.rig);
     row.setLetters(on, Number(controller.kbOctave) || 0);
   };
   function render() {

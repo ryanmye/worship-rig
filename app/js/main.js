@@ -913,8 +913,14 @@ function renderMidiStatus(s) {
     // MIDIFB: the all-ports fallback (no keyboard picked; the toast says NO_KEYBOARD_HINT) is amber and names the
     // port(s) it listens to, never green: the iPad's lone "Network Session 1" is not a keyboard
     setLed(midiLed, 'warn');
-    setText(midiName, `Listening: ${listen.label}`);
-    midiName.classList.remove('off');
+    // skeptic R1-1: a state, not a device name, so it keeps .off (styles.css shows .off words at every width, where a
+    // bare name is hidden at <= 1250 px). Narrow windows show just "Listening" (.midi-port hidden at <= 1400 px); the
+    // port stays in the tooltip, Settings and the Start here card.
+    const words = `Listening: ${listen.label}`;
+    if (midiName.textContent !== words) {
+      midiName.replaceChildren('Listening', h('span.midi-port', { text: `: ${listen.label}` }));
+    }
+    midiName.classList.add('off');
   } else if (m.connected) {
     setLed(midiLed, 'ok');
     setText(midiName, m.name || 'Connected');

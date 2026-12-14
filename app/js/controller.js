@@ -4752,7 +4752,8 @@ export function createController(o) {
         if (settled || gen !== midiGen || midi.available) return;
         // Still waiting (permission prompt open, CoreMIDI slow): say so and keep listening for the answer.
         setStatus({
-          midi: { ...status.midi, available: false, connected: false, keyboard: false, reason: 'pending', pending: true },
+          midi: { ...status.midi, available: false, connected: false, keyboard: false, reason: 'pending',
+            pending: true },
         });
       }, midiInitTimeoutMs);
     }

@@ -280,7 +280,7 @@ export function mountEditV6(el, ctx) {
   // U5b: the v6 Perform's bottom row (views/v6/bottom.js), mounted only while Edit shows, with its own test ids
   const bottom = editBottom(bottomHost, {
     store, controller, engine, editState, names, liveOf, changes: v6Changes, held: () => core.held,
-    setView: (view) => ctx.setView?.(view), toast,
+    setView: (view) => ctx.setView?.(view), toast, rig: ctx.rig, // MIDIFB R1-2: the iPad gets no key letters
   });
   regions.push({ id: 'bottom', pctx: null, destroy: () => bottom.destroy() });
   const own = core.panelCtx({ host: root });

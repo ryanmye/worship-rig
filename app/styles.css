@@ -376,6 +376,8 @@ body.perform-locked .tb-views .seg[data-value="edit"] { opacity: .4; }
   .tb-name { display: none; }
   .tb-master { width: 180px; }
   .midi-name { max-width: 130px; }
+  /* MIDIFB skeptic R1-1: the all-ports fallback says just "Listening" here (the port is in the tooltip) */
+  .midi-name .midi-port { display: none; }
 }
 @media (max-width: 1250px) {
   .tb-name { display: none; }

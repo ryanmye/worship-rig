@@ -3756,6 +3756,48 @@ test('critics-fix O3 / O14 / O11 / O13: loading tooltip says "play now"; a suspe
   assert.equal(await page.evaluate(() => [...document.querySelectorAll('#toasts .toast')].some((x) => /hold Lock/.test(x.textContent))), false);
 });
 
+// MIDIFB skeptic R1-6: the real path, not a hand-made status: midi.js with one virtual port → all-ports fallback →
+// controller status (keyboard false) → lamp, card and toast agree; then a hardware port → green
+test('MIDIFB R1-6: one virtual port through midi.js and the controller: amber "Listening", card and toast agree',
+  async () => {
+    await clearToasts();
+    const r = await page.evaluate(async () => {
+      const { midi, controller: c, views } = window.__rig;
+      const realAccess = midi.access;
+      const port = (id, name, manufacturer = '') => ({ id, name, manufacturer, type: 'input', state: 'connected',
+        connection: 'closed', onmidimessage: null });
+      const read = () => ({ midi: { ...c.status.midi, inputs: undefined },
+        led: document.getElementById('midi-led').className, lamp: document.getElementById('midi-name').textContent,
+        card: views.perform.startCard.el.textContent,
+        toasts: [...document.querySelectorAll('#toasts .toast-msg')].map((e) => e.textContent) });
+      try {
+        midi.access = { inputs: new Map([['ns', port('ns', 'Network Session 1')]]) };
+        midi._reattach('select');
+        await new Promise((x) => setTimeout(x, 50));
+        const fb = read();
+        midi.access = { inputs: new Map([['ns', port('ns', 'Network Session 1')],
+          ['ks', port('ks', 'Keystation 49', 'M-Audio')]]) };
+        midi._reattach('select');
+        await new Promise((x) => setTimeout(x, 50));
+        return { fb, kb: read() };
+      } finally {
+        midi.access = realAccess;
+        midi._reattach('select');
+      }
+    });
+    const { fb, kb } = r;
+    assert.deepEqual([fb.midi.connected, fb.midi.fallback, fb.midi.keyboard], [true, true, false]);
+    assert.match(fb.led, /\bwarn\b/);
+    assert.equal(fb.lamp, 'Listening: Network Session 1');
+    assert.match(fb.card, /No keyboard picked yet: Worship Rig is listening on Network Session 1\./);
+    assert.ok(fb.toasts.includes('No keyboard found — listening to all MIDI ports'), fb.toasts.join(' | '));
+    assert.deepEqual([kb.midi.connected, kb.midi.fallback, kb.midi.keyboard], [true, false, true]);
+    assert.match(kb.led, /\bok\b/);
+    assert.equal(kb.lamp, 'Keystation 49');
+    assert.match(kb.card, /Your keyboard is connected/);
+    await clearToasts();
+  });
+
 test('critics-fix "first 60 seconds": Start here card (once, closes on × or the next song) and key letters on the piano',
   async () => {
     const card = '[data-testid=start-card]';

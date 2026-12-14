@@ -14,6 +14,7 @@ import { changedPaths, DIFF_WATCH } from '../../shared/song-diff.js';
 import { SPACE_PRESETS } from '../../shared/fx-presets.js';
 import { isValidPath, SLOT_COUNT } from '../../shared/params.js';
 import { midiListen } from '../../midi.js';
+import { isIpadShell } from '../components/startCard.js';
 import { slotMuteState, slotWheelFactor, changeCount } from '../perform.js';
 import { instrumentNames } from './lib.js';
 import { songBar } from './songbar.js';
@@ -564,8 +565,10 @@ export function mountPerformV6(root, ctx) {
     return -1;
   }
   const renderLetters = () => {
-    // MIDIFB: the all-ports fallback is no keyboard: the computer keys' letters stay up (the card offers them)
-    const on = store.get().settings.computerKeyboard !== false && midiListen(status.midi).state !== 'keyboard';
+    // MIDIFB: the all-ports fallback is no keyboard: the computer keys' letters stay up (the card offers them).
+    // Skeptic R1-2: never on the iPad (its built-in "Network Session 1" is always there, and it has no computer keys)
+    const on = store.get().settings.computerKeyboard !== false && midiListen(status.midi).state !== 'keyboard'
+      && !isIpadShell(ctx.rig);
     bottom.setLetters(on, Number(controller.kbOctave) || 0);
   };
   const wheelRaf = rafCoalesce(() => {

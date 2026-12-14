@@ -54,7 +54,7 @@ export function startCard(o = {}) {
   let shown = !readDone();
   el.hidden = !shown;
   let midiKey = null;
-  // MIDIFB: three states, the same reading as the MIDI lamp (shared/midi-status.js). The all-ports fallback is not a
+  // MIDIFB: three states, the same reading as the MIDI lamp (midi.js midiListen). The all-ports fallback is not a
   // connected keyboard: it names the port and lets the player decide. The iPad has no computer keys to offer.
   const setMidi = (m) => {
     const listen = typeof m === 'boolean' || m == null
