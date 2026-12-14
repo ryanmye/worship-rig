@@ -9,7 +9,8 @@
   border-radius: 12px; container: v6side / inline-size; }
 .v6 .v6-side.resizing { user-select: none; -webkit-user-select: none; }
 .v6 .v6-side.will-fold { opacity: .55; }
-.v6 .v6-sb-h { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; row-gap: 6px; }
+.v6 .v6-sb-h { flex: none; display: flex; flex-direction: row-reverse; flex-wrap: wrap; align-items: center; gap: 4px;
+  row-gap: 6px; }
 .v6 .v6-sb-tabs { flex: 1 1 auto; min-width: 0; display: flex; gap: 2px; padding: 3px; border-radius: 10px;
   background: var(--well, var(--bg)); }
 .v6 .v6-sb-tab { flex: 1 1 auto; min-width: 44px; min-height: 44px; padding: 0 3px; letter-spacing: 0; border: 0;
@@ -27,9 +28,15 @@
    the sidebar's padding box in both states. The sidebar ends at the board's right edge and keeps its top and height
    when it folds, so the corner (and the toggle) stays put on screen. The header's first row always ends in ⋯ and
    .v6-sb-xsp, a 44 × 50 place for it (row 1 is 50 px with or without the 50 px tablist, so ⋯ sits at 11 px too);
-   the rail starts under it. iPad portrait pins it to the dock's bottom-right instead (below). */
+   the rail starts under it. iPad portrait pins it to the dock's bottom-right instead (below).
+   Skeptic SBTOGGLE R1-1: the header lays out right to left (row-reverse) with the place and ⋯ first (order), so
+   they always open row 1 and only the tabs or the load line can wrap: with 6 or 7 tabs at 392–440 px the tabs'
+   labels (max-content) left no room, and the place, sometimes ⋯ too, wrapped to row 2 under the toggle. Whether
+   the tabs share row 1 is still their labels' call (no tab is squeezed to an ellipsis to make room); the
+   container queries below only send them down earlier. The Tab order is the DOM's: tabs, ⋯, toggle. */
 .v6 .v6-sb-x { position: absolute; top: 11px; right: 10px; z-index: 3; width: 44px; height: 44px; }
-.v6 .v6-sb-xsp { flex: none; width: 44px; height: 50px; }
+.v6 .v6-sb-xsp { flex: none; order: -3; width: 44px; height: 50px; }
+.v6 .v6-sb-h > .v6-sb-c { order: -2; }
 .v6 .v6-sb-c.open { background: linear-gradient(var(--plate-top, var(--accent)), var(--plate-bot, var(--accent)));
   color: var(--accent-ink); }
 /* ---- the song's load state (U-METRO, D23.3): today's "Loading…" / "Preparing n of m", in the header while it lasts
@@ -56,19 +63,16 @@
    left (flex-basis 0; with its text width as the basis, "Preparing 10 of 19" + ⋯ + ⟩ need 246 px, so at 220 px ⟩
    wrapped onto a third row and pushed the module down 50 px) and its words wrap onto two short lines in that row */
 @container v6side (max-width: 239px) {
-  .v6 .v6-sb-h { justify-content: flex-end; }
   .v6 .v6-sb-tabs { flex: 1 0 100%; order: 2; }
   .v6 .v6-sb-h .v6-sb-load { flex: 1 1 0; order: 0; min-width: 0; max-height: 44px; font-size: 12px;
     line-height: 1.15; white-space: normal; }
 }
 @container v6side (max-width: 309px) {
-  .v6 .v6-sb-h[data-tabs="4"] { justify-content: flex-end; }
   .v6 .v6-sb-h[data-tabs="4"] .v6-sb-tabs { flex: 1 0 100%; order: 2; }
   .v6 .v6-sb-h[data-tabs="4"] .v6-sb-load { flex: 1 1 0; order: 0; min-width: 0; max-height: 44px; font-size: 12px;
     line-height: 1.15; white-space: normal; }
 }
 @container v6side (max-width: 359px) {
-  .v6 .v6-sb-h:is([data-tabs="5"], [data-tabs="6"], [data-tabs="7"]) { justify-content: flex-end; }
   .v6 .v6-sb-h:is([data-tabs="5"], [data-tabs="6"], [data-tabs="7"]) .v6-sb-tabs { flex: 1 0 100%; order: 2; }
   .v6 .v6-sb-h:is([data-tabs="5"], [data-tabs="6"], [data-tabs="7"]) .v6-sb-load { flex: 1 1 0; order: 0;
     min-width: 0; max-height: 44px; font-size: 12px; line-height: 1.15; white-space: normal; }
@@ -307,12 +311,13 @@ html[data-mode="light"] .v6 .v6-sw:not(.on)::before { background: color-mix(in s
   .v6 .v6-side.rail .v6-rb { flex: 1 1 0; min-height: 48px; flex-direction: row; gap: 8px; font-size: 13px; }
   /* SBTOGGLE: the dock grows and shrinks upwards when it folds (its bottom stays on the board's), so the toggle is
      pinned to its bottom-right corner, 8 px up: the header goes under the module (a tab bar at the dock's foot, its
-     row centred 30 px up as the folded row is), the load line above the tabs, and the folded row leaves the toggle
-     its 44 px + 6 px gap on the right (it was at the left end) */
+     row centred 30 px up as the folded row is), and the folded row leaves the toggle its 44 px + 6 px gap on the
+     right (it was at the left end). R1-3: sidebar.js puts the header (and the toggle) after the module in the DOM
+     here, so the Tab order follows what shows; wrap-reverse stacks the header's rows upwards, so the row with ⋯ and
+     the toggle's place is the bottom one and the load line goes above the tabs */
   .v6 .v6-side .v6-sb-x { top: auto; bottom: 8px; }
   .v6 .v6-side:not(.rail) { padding-bottom: 5px; }
-  .v6 .v6-side .v6-sb-h { order: 1; }
-  .v6 .v6-side .v6-sb-h .v6-sb-load { order: -1; }
+  .v6 .v6-side .v6-sb-h { flex-wrap: wrap-reverse; }
   .v6 .v6-side.rail .v6-sb-rail { padding-top: 0; padding-right: 54px; }
   .v6 .v6-side .v6-slist { max-height: 200px; }
   /* PORTRAIT: the band is wide and short, so the setlist's rows go side by side (three at 820 px, four at 1024)

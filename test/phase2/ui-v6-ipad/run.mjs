@@ -1234,9 +1234,11 @@ try {
   await T('SBTOGGLE: ⟩ / ⟨ keeps one box open and folded (iPad both ways, Mac 1280 / 1440 / 1024; widths, 4 / 5 '
     + 'modules, spinner)', async () => {
     // "The arrow that opens and closes the sidebar should always be in the same position." The toggle's box
-    // (whichever of v6-sb-collapse / v6-sb-open shows) must match within 1 px across open / folded, two widths
-    // (landscape: the default and 64 px wider by Shift+← on the grip), four vs five modules (the chart view on:
-    // the tabs wrap onto two rows at 220 px) and the load spinner on / off. Before: 305 vs 201 px at 1180 × 820.
+    // (whichever of v6-sb-collapse / v6-sb-open shows) must match within 1 px across open / folded, the widths
+    // (landscape: the boot width, 200 px, 328 px and the widest, End on the grip), four vs five modules (the chart
+    // view on: the tabs wrap onto two rows at 220 px) and the load spinner on / off (skeptic R1-4: the spinner of
+    // that state must show). Before: 305 vs 201 px at 1180 × 820. R1-2: its name stays "Sidebar", aria-expanded
+    // follows. R1-3: in the portrait dock the DOM is module, header, rail, toggle (the Tab order as drawn).
     const SIZES = [[LANDSCAPE, true], [PORTRAIT, true], [MAC, false], [{ width: 1440, height: 900 }, false],
       [{ width: 1024, height: 700 }, false]];
     const fails = [];
@@ -1245,12 +1247,24 @@ try {
       const { context, page: p } = await open({ viewport: vp, ipad });
       try {
         await boot(p);
+        // the set done loading first, so no real status event takes the fake spinner down mid-measure (R1-4)
+        await p.waitForFunction(() => window.__rig.controller.status.ready === true, null,
+          { timeout: 60000, polling: 100 });
         const box = () => p.evaluate(() => {
           const vis = [...document.querySelectorAll('[data-testid="v6-sb-collapse"], [data-testid="v6-sb-open"]')]
             .filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden');
           if (vis.length !== 1) return { count: vis.length };
           const r = vis[0].getBoundingClientRect();
-          return { x: r.x, y: r.y, w: r.width, h: r.height, id: vis[0].dataset.testid };
+          const shown = (s) => {
+            const e = document.querySelector(`[data-testid="${s}"]`);
+            return !!e && !e.hidden && e.getClientRects().length > 0 && !!e.offsetParent;
+          };
+          const side = document.querySelector('.v6-side');
+          const kids = [...side.children].map((k) => k.className.match(/v6-sb-(?:h|x|body|rail)\b/)?.[0])
+            .filter(Boolean);
+          return { x: r.x, y: r.y, w: r.width, h: r.height, id: vis[0].dataset.testid,
+            name: vis[0].getAttribute('aria-label'), exp: vis[0].getAttribute('aria-expanded'),
+            line: shown('v6-sb-load'), rail: shown('v6-rail-load'), kids: kids.join(' ') };
         });
         const spin = (on) => p.evaluate((on) => {
           const c = window.__rig.controller;
@@ -1264,13 +1278,15 @@ try {
           await sb((on) => window.__rig.setChartView(on), five);
           await p.waitForFunction((on) => !!document.querySelector('[data-testid="v6-sb-tab-chart"]') === on,
             five, { timeout: 15000, polling: 50 });
-          const widths = vp.width < vp.height ? ['boot'] : five ? ['boot', 'min', 'wide'] : ['min', 'wide'];
+          const widths = vp.width < vp.height ? ['boot'] : five ? ['boot', 'min', 'wide', 'max']
+            : ['min', 'wide', 'max'];
           for (const wd of widths) {
             await sb(() => window.__rig.views.v6.sidebar.open('drone'));
             if (wd !== 'boot') {
               await p.focus(tid('v6-sb-grip'));
               await p.keyboard.press('Home');
               if (wd === 'wide') for (let i = 0; i < 2; i += 1) await p.keyboard.press('Shift+ArrowLeft');
+              if (wd === 'max') await p.keyboard.press('End');
             }
             const sw = Math.round(await p.evaluate(() => document.querySelector('.v6-side')
               .getBoundingClientRect().width));
@@ -1286,6 +1302,12 @@ try {
                 n += 1;
                 if (b.count !== undefined) fails.push(`${what}: ${b.count} toggles shown`);
                 else if (b.id !== (isOpen ? 'v6-sb-collapse' : 'v6-sb-open')) fails.push(`${what}: ${b.id}`);
+                else if (b.name !== 'Sidebar' || b.exp !== String(isOpen)) {
+                  fails.push(`${what}: name ${b.name}, aria-expanded ${b.exp}`);
+                } else if (on && !(isOpen ? b.line : b.rail)) fails.push(`${what}: its spinner is not shown`);
+                else if (!on && (b.line || b.rail)) fails.push(`${what}: a spinner shows`);
+                else if (b.kids !== (vp.width < vp.height ? 'v6-sb-body v6-sb-h v6-sb-rail v6-sb-x'
+                  : 'v6-sb-h v6-sb-x v6-sb-body v6-sb-rail')) fails.push(`${what}: DOM order ${b.kids}`);
                 else if (!ref) ref = { ...b, what };
                 else if (['x', 'y', 'w', 'h'].some((k) => Math.abs(b[k] - ref[k]) > 1)) {
                   fails.push(`${what}: ${JSON.stringify(b)} vs ${ref.what} ${JSON.stringify(ref)}`);
@@ -1307,6 +1329,104 @@ try {
       }
     }
     assert.deepEqual(fails, [], `${fails.length} of ${n} toggle boxes moved:\n  ${fails.join('\n  ')}`);
+  });
+
+  await T('SBTOGGLE R1-1: with 6 and 7 tabs the toggle never covers ⋯ or a tab, at every width (fake modules)',
+    async () => {
+    // skeptic SBTOGGLE R1-1: with six or seven labelled tabs at 392–440 px the header's place for the toggle (and
+    // sometimes ⋯) wrapped to row 2, under the toggle, which covered ⋯ (6 tabs, 392 px) or the last tab (7 tabs).
+    // Two fake modules (sidebar.addModule) on top of the five; every width from 200 px to the widest in 16 px steps
+    // (← on the grip), spinner off and on, at 1180 × 820, 1280 × 800 and 1440 × 900, and the portrait dock: the
+    // toggle overlaps no tab, ⋯ or load line, ⋯ shares its row, and its box is the folded one.
+    const FAKES = [['tone', 'Tone'], ['lyrics', 'Lyrics']];
+    const fails = [];
+    let n = 0;
+    for (const [vp, ipad] of [[LANDSCAPE, true], [MAC, false], [{ width: 1440, height: 900 }, false],
+      [PORTRAIT, true]]) {
+      const { context, page: p } = await open({ viewport: vp, ipad });
+      try {
+        await boot(p);
+        // the set done loading first, so no real status event takes the fake spinner down mid-measure (R1-4)
+        await p.waitForFunction(() => window.__rig.controller.status.ready === true, null,
+          { timeout: 60000, polling: 100 });
+        const sb = (fn, a) => p.evaluate(fn, a);
+        await sb(() => window.__rig.setChartView(true));
+        await p.waitForFunction(() => !!document.querySelector(
+          '[data-testid="v6-sb-tab-chart"], [data-testid="v6-rb-chart"]'), null, { timeout: 15000, polling: 50 });
+        const geo = () => p.evaluate(() => {
+          const x = document.querySelector('.v6-sb-x');
+          const r = (e) => {
+            const b = e.getBoundingClientRect();
+            return { l: b.left, t: b.top, r: b.right, b: b.bottom };
+          };
+          const tb = r(x);
+          const hit = (o) => Math.min(tb.r, o.r) - Math.max(tb.l, o.l) > 0.5
+            && Math.min(tb.b, o.b) - Math.max(tb.t, o.t) > 0.5;
+          const others = [...document.querySelectorAll('.v6-sb-tab, .v6-sb-c, .v6-sb-load:not([hidden])')]
+            .filter((e) => e.getClientRects().length);
+          const c = r(document.querySelector('.v6-sb-c'));
+          return { box: { x: tb.l, y: tb.t, w: tb.r - tb.l, h: tb.b - tb.t },
+            covers: others.filter((e) => hit(r(e))).map((e) => e.dataset.testid || e.className),
+            row: Math.abs((c.t + c.b) / 2 - (tb.t + tb.b) / 2) <= 1,
+            w: Math.round(document.querySelector('.v6-side').getBoundingClientRect().width),
+            tabs: document.querySelectorAll('.v6-sb-tab').length };
+        });
+        const spin = (on) => p.evaluate((on) => {
+          const c = window.__rig.controller;
+          c.dispatchEvent(new CustomEvent('status', { detail: { ...c.status, loading: on, ready: !on } }));
+        }, on);
+        for (const [i, [id, label]] of FAKES.entries()) {
+          await sb(({ id, label }) => window.__rig.views.v6.sidebar.addModule({ id, label, blurb: 'a test module',
+            icon: '<circle cx="12" cy="12" r="8"/>', mount: (el) => {
+              el.textContent = label;
+              return { destroy() {} };
+            } }), { id, label });
+          await sb(() => window.__rig.views.v6.sidebar.collapse('drone'));
+          const ref = (await geo()).box;
+          await sb(() => window.__rig.views.v6.sidebar.open('drone'));
+          const wide = vp.width > vp.height;
+          if (wide) {
+            await p.focus(tid('v6-sb-grip'));
+            await p.keyboard.press('Home');
+          }
+          let last = -1;
+          for (let step = 0; step < 80; step += 1) {
+            for (const on of [false, true]) {
+              await spin(on);
+              const g = await geo();
+              const what = `${vp.width}×${vp.height} ${g.tabs} tabs ${g.w} px spinner ${on ? 'on' : 'off'}`;
+              n += 1;
+              if (g.tabs !== 6 + i) fails.push(`${what}: ${g.tabs} tabs`);
+              if (g.covers.length) fails.push(`${what}: covers ${g.covers.join(', ')}`);
+              if (!g.row) fails.push(`${what}: ⋯ is not on the toggle's row`);
+              if (['x', 'y', 'w', 'h'].some((k) => Math.abs(g.box[k] - ref[k]) > 1)) {
+                fails.push(`${what}: ${JSON.stringify(g.box)} vs folded ${JSON.stringify(ref)}`);
+              }
+              last = g.w;
+            }
+            await spin(false);
+            if (!wide) break;
+            await p.focus(tid('v6-sb-grip'));
+            await p.keyboard.press('ArrowLeft');
+            const w = await p.evaluate(() => Math.round(document.querySelector('.v6-side')
+              .getBoundingClientRect().width));
+            if (w <= last) break;
+          }
+        }
+        if (vp === LANDSCAPE) {
+          await p.focus(tid('v6-sb-grip'));
+          await p.keyboard.press('Home');
+          for (let i = 0; i < 12; i += 1) await p.keyboard.press('ArrowLeft'); // 392 px, R1-1's case
+          await shot(p, 'sbtoggle-r1-7tabs-392-1180.png');
+        }
+        for (const [id] of FAKES) await sb((id) => window.__rig.views.v6.sidebar.removeModule(id), id);
+        await sb(() => window.__rig.setChartView(false));
+      } finally {
+        await close(context);
+      }
+    }
+    assert.ok(n > 300, `${n} states measured`);
+    assert.deepEqual(fails, [], `${fails.length} of ${n} states:\n  ${fails.slice(0, 40).join('\n  ')}`);
   });
 
   // ================================================================ edge states (1280 × 800 screenshots)

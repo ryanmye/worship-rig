@@ -426,8 +426,10 @@ export function rightSidebar(v, o = {}) {
   // folds and opens the sidebar, pinned to one corner of it (styles-v6-sidebar.css "the toggle"): the top-right
   // corner beside the board's right edge, the bottom-right of the iPad portrait dock. Open it reads ⟩ (testid
   // v6-sb-collapse), folded ⟨ (v6-sb-open); the tabs, the load line, ⋯ and the rail lay out around it, so neither
-  // the tabs' wrapping, the width, the module count nor the spinner moves it. renderToggle() flips it.
-  const xBtn = button(d, '.v6-sb-x', '⟩', { 'aria-controls': panelId });
+  // the tabs' wrapping, the width, the module count nor the spinner moves it. renderToggle() flips it. Skeptic
+  // SBTOGGLE R1-2: its accessible name stays "Sidebar" and aria-expanded carries the state (a name that flipped too
+  // read "Collapse sidebar, expanded"); the glyph, the title and the testid flip.
+  const xBtn = button(d, '.v6-sb-x', '⟩', { 'aria-controls': panelId, 'aria-label': 'Sidebar' });
   const xSpace = h('span.v6-sb-xsp', { 'aria-hidden': 'true' }); // its place in the header's first row
   const body = h('div.v6-sb-body', { role: 'tabpanel', id: panelId, 'data-testid': 'v6-sb-body' });
   const railList = h('div.v6-rail-list', { role: 'group', 'aria-label': 'Sidebar modules' });
@@ -442,11 +444,22 @@ export function rightSidebar(v, o = {}) {
   // row always ends in ⋯ and the toggle's place)
   const head = h('div.v6-sb-h', {}, tabs, loadLine, czBtn, xSpace);
   el.append(grip, head, xBtn, body, rail); // the toggle after ⋯ in the Tab order, before the rail icons
-  function renderToggle() {
+  /**
+   * Skeptic SBTOGGLE R1-3: in the iPad portrait dock the header is drawn under the module and the toggle at the
+   * folded row's right end, so there the DOM (the Tab order) is module, header, rail, toggle; elsewhere header,
+   * toggle, module, rail. Moved only when the orientation changes; the focus is put back if a moved part had it.
+   */
+  function placeParts() {
+    const want = portrait ? [grip, body, head, rail, xBtn] : [grip, head, xBtn, body, rail];
+    const now = [...el.children].filter((n) => want.includes(n));
+    if (want.every((n, i) => now[i] === n)) return;
+    const had = el.contains(document.activeElement) ? document.activeElement : null;
+    el.append(...want);
+    if (had && document.activeElement !== had) had.focus({ preventScroll: true });
+  }  function renderToggle() {
     const on = prefs.open;
     if (xBtn.textContent !== (on ? '⟩' : '⟨')) xBtn.textContent = on ? '⟩' : '⟨';
     xBtn.dataset.testid = on ? 'v6-sb-collapse' : 'v6-sb-open';
-    xBtn.setAttribute('aria-label', on ? 'Collapse sidebar' : 'Open sidebar');
     xBtn.setAttribute('aria-expanded', String(on));
     xBtn.title = on ? 'Fold the sidebar to a rail' : 'Open the sidebar';
   }
@@ -567,6 +580,7 @@ export function rightSidebar(v, o = {}) {
   };
   function applyLayout() {
     el.classList.toggle('rail', !prefs.open);
+    placeParts();
     renderToggle();
     el.classList.toggle('wide', portrait);
     grip.hidden = portrait || !prefs.open;
