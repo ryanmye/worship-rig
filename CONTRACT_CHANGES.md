@@ -16947,3 +16947,30 @@ and we can slowly put out bugfixes"). No app, engine or store change.
   tools/release/release-notes.mjs --tag v2.0.0 --require-final [--sums <dummy>]` exit 0, empty stderr, no
   draft / editor text, every link absolute (4 links, all https), the Files section from the sums; `node --check` on
   both changed test files.
+
+## SITE2
+
+The project site (`docs/site/`) redesigned for 2.0 (Ryan: "big website update … more interactive"). Static as
+before, deployed by `pages.yml`; nothing outside `docs/site/` and `test/site/` changed.
+
+- Look: white / near-black with one brass accent, Figtree only (Alegreya no longer loaded), sticky bar, big hero,
+  light and dark from `prefers-color-scheme`. `style.css?v=v200-site2`.
+- New `site.js` (plain JS, no libraries, no requests, no storage): a drone demo (Web Audio, synthesized; root, fifth,
+  octave, optional third; the AudioContext is made on the first key press only), a feature tab explorer (Cue → Go
+  loop, Scenes, 16 sounds, chart transpose, MIDI Learn, two keyboards, touch curves, phone remote, iPad), scroll
+  reveal, and a "Which file?" helper (userAgentData / WebGL renderer guess, Intel → 1.1.2). Without JS the page is
+  complete; under reduced motion nothing animates.
+- Links kept: every Download is `releases/latest/download/Worship-Rig-arm64.dmg` (D57); `.zip` added next to it; 1.1.2,
+  first-open steps, licence lines and the Required Notice unchanged. The sizes comment stays in `#download`, now with
+  the dry-run numbers (app ~89 MB, zip ~77 MB, dmg ~86 MB) for RELEASE-CHECKLIST C3.
+- New screenshots of the 2.0 layout (`img/v2-perform-{light,dark}.webp`, `img/v2-ipad.webp`, Chromium shots of the
+  Chrome build with a stubbed MIDI input named "USB Keyboard"; the iPad one is iPad size in a browser, captioned so).
+  The old 1.x-layout theme gallery is gone from the page; its images stay in `img/` (unlinked) for old links.
+- privacy.html: new look; "This website" now says the site has one small script of its own that stores and sends
+  nothing; effective date 17 December 2026.
+- Check: `node test/site/run.mjs [--shots dir]` (own static server on a free port): 420 checks over 2 pages × 3 widths
+  × light/dark × reduced motion: no console errors, failed or foreign requests, no horizontal overflow, Download
+  hrefs, 1.1.2 link, audio only after a key press, keyboard use of every widget. Not in `run-all` yet.
+
+UNVERIFIED: the demo's sound by ear (only checked that it runs), Safari and Firefox (Chromium only), and the "Which
+file?" guess on a real Intel Mac.
