@@ -1,20 +1,12 @@
-> **Draft, not released** (Lane R, 2026-11-27; brought up to date by RELPREP, 2026-12-02, and by ELECDOCS,
-> 2026-12-06, with everything merged on `v2-native` up to DRONESPEED). Since edbead5c, the notes cover MONO, PANIC2,
-> TOUCH3B, MAINMERGE, MENU900, DELSOUNDS, TAPGO, PREVIEW, DRONEPAD, ELECDOCS and DRONESPEED. The other lanes since then
-> (CONVFIX, HALFMEM, METER, LAMPS, the plugin lanes behind the developer switch, fixes and tooling) need no line
-> here, apart from the plugins' line under Privacy. Ryan publishes
-> it after his Mac checks (`native/docs/RELEASE-CHECKLIST-2.0.md`).
-> The redesigned layout is the only layout in 2.0, on the Mac, the iPad and Chrome. Things marked *(not yet tried on a
-> real Mac / iPad)* were built and tested in software only (and, for the Mac app, by its self-test on GitHub's Mac
-> machines).
-> The "Editor's notes" at the end go before publishing.
-
 Worship Rig 2.0 is a new Mac app with its own sound engine, and the first version for the iPad. A song can now have
 up to 16 sounds, song changes are cued and then played with one Go, a scene can bring its own reverb, echo and drone,
 any slider can be put on a MIDI knob, and every song can carry a chord chart with its own history. On the Mac, each
 sound can be played from its own keyboard and sent to its own output, your keyboard's touch can be calibrated the
 way Pianoteq does it, and a phone on the same Wi-Fi can be a remote. Your 1.x songs, setlists and settings come over
 (see "Bringing your 1.x library over").
+
+Things marked *(not yet tried …)* were built and tested in software (and, for the Mac app, by its self-test on
+GitHub's Mac machines), but nobody has tried them by hand on a real Mac or iPad yet.
 
 ### A new sound engine in the Mac and iPad app
 
@@ -27,6 +19,9 @@ the two by ear on a Mac yet.)*
   keyboards plugged in or out while the app runs, and **MIDI clock out** for the click all work in the app.
   *(On a real Mac, a keyboard's MIDI light, notes, pedal and MIDI Learn have been tried. Program Change, plugging in
   and out, MIDI clock out and the iPad are not yet tried.)*
+- **No keyboard, only a network MIDI session** (or an IAC bus): the MIDI light turns amber and says **Listening**
+  with the port's name, instead of green, and the Start here card says no keyboard is picked yet. Rig still listens
+  on that port, so a keyboard behind it plays. A keyboard you plug in shows green with its name, as before.
 - **Song changes stay smooth.** Synth and organ sounds are built away from the engine's timing thread, and the songs
   around the current one in the setlist (Next and Prev at least, as many as fit a memory limit) are built ahead of
   time, so Next and Prev come in at once. A jump to a song further away can take a moment before its sound comes in,
@@ -352,7 +347,8 @@ old screens.
   to jump. Colours go by position, never by kind of sound, and the new layout never says Keys, Pad, Extra or Bass.
 - **Left:** a **Quick** button (the Quick sheet) above the wheel column (wheel, what it drives, Swell, pedal).
 - **Right sidebar:** one module at a time as tabs: Drone, Setlist, Notes, Click and Chart. Drag its edge to resize
-  it, fold it to an icon rail, and choose and order the modules with **⋯**. The sidebar header shows "Loading…" or
+  it, fold it to an icon rail, and choose and order the modules with **⋯**. The arrow that opens and folds it
+  stays in one place on the screen, open or folded. The sidebar header shows "Loading…" or
   "Preparing n of m" while songs load.
 - **Song bar:** key and "you play", Transpose, the Space room, Notes, Setlist and a **⋯** song menu (Rename,
   Duplicate, Add to setlist, Export, Reset to as saved, Delete). A row under it holds the snapshots (named scenes),
@@ -374,7 +370,7 @@ old screens.
 - **Arrange** (from the snapshots row) moves strips and sidebar modules.
 - **iPad:** landscape looks like the Mac, and the iPad app turns upright too: in portrait the sidebar is a band under
   the instruments and the keyboard gets its own row. The app stays full screen (no Split View or Stage Manager
-  windows yet). (Portrait checked in a browser at seven iPad sizes, not yet on a real iPad.)
+  windows yet). (Seen on a real iPad, upright and turned, and checked in a browser at seven iPad sizes.)
 - **First run and empty states:** a "Start here" band under the song bar; with no songs, a card with New song, Song
   bank and Restore a backup.
 
@@ -426,7 +422,9 @@ re-installed every 7 days. Your songs stay. The steps are in
 [native/apple/README.md](../native/apple/README.md) (steps 7–10). Recordings and backups show up in **Files › On My
 iPad › Worship Rig**. A USB MIDI keyboard works through USB-C or the camera adapter. The iPad has no GarageBand
 importer, no menu-bar mode, global shortcuts or update check, and it can't serve the phone remote (the Mac does).
-*(Not yet installed on a real iPad.)*
+The on-screen piano shows no computer-key letters on the iPad.
+*(Installed and opened on a real iPad (iPad Air, 5th generation, iPadOS 18.7.3): the screens showed in landscape and
+portrait, and the sound started. Playing a keyboard, Lock, how it sounds and its memory limits are not yet tried.)*
 
 ### Privacy
 
@@ -528,8 +526,8 @@ says "Version 2.0.0 is available". 2.0 won't run on that Mac. On Intel, **Downlo
 Silicon it downloads the 2.0 app, which won't open there. Keep your 1.1 (or get 1.1.2); it keeps working as it is.
 The message only shows in Settings › About; nothing pops up while you play.
 
-**Which file?** `Worship-Rig-arm64.dmg`. The `.zip` holds the same app; use it if the .dmg won't open.
-<!-- Editor: add the measured sizes from the release run's summary (MAC_CHECK step 7). -->
+**Which file?** `Worship-Rig-arm64.dmg` (about 86 MB). The `.zip` (about 77 MB) holds the same app; use it if the
+.dmg won't open. Installed, the app takes about 89 MB.
 
 **Updating from 1.x:** follow "Bringing your 1.x library over" above, then open the .dmg and drag Worship Rig to
 Applications. **Updating 2.0 later:** the app tells you when a newer 2.x version is out (Settings › About); quit it,
@@ -580,12 +578,13 @@ Required Notice: Copyright Ryan Ye (https://github.com/ryanmye)
 - In Change instrument, a My Samples sound whose files are missing still says **playing now** in the
   Mac and iPad app (only the Chrome version says **could not load**). The notes that did load play, and Cancel works.
 
-**Only partly tried on a real Mac, not yet on an iPad.** The engine was measured on Ryan's MacBook Pro (M2 Pro; buffer
+**Only partly tried on a real Mac and iPad.** The engine was measured on Ryan's MacBook Pro (M2 Pro; buffer
 sizes, the cost per voice), and the Mac app starts, loads and plays a note in its self-test on GitHub's Mac machines. On
 2026-12-04 Ryan played a Release build on his MacBook Pro for the first time: a MIDI keyboard with its pedal and MIDI
 Learn, the first-launch import of his 1.x library with its 1.1.1 device settings (it came over; not checked item by
 item), song changes while holding notes (cue, Go and "loading"), and library and song export and import all worked. The
-rest is still to be checked by hand:
+iPad app has been installed on a real iPad and opened, in both orientations, with sound. The rest is still to be
+checked by hand:
 
 - a footswitch on Next Song, the rest of export and import (during a recording, very long names), and how 2.0 sounds
   next to 1.x on the same songs;
@@ -596,34 +595,11 @@ rest is still to be checked by hand:
 - the menus, menu-bar mode, Open at login, global shortcuts (also on non-US keyboard layouts) and the update check;
 - the phone remote with real phones, and that macOS asks for no Local Network permission;
 - the GarageBand importer with real GarageBand and Logic instruments, and My Pads from a USB drive;
-- the iPad install itself, its audio (interruptions, the screen locked, headphones in and out) and its memory limits;
+- the iPad with a keyboard, Lock, its audio (interruptions, the screen locked, headphones in and out) and its memory
+  limits;
 - WebKit's storage limit with a library near 2 MB;
 - the new layout on a real Mac and iPad: trackpad pinch and ⌘-scroll on the chart, touch on the iPad, the iPad's
   on-screen keyboard;
 - Tapping a song on Play it at once, favorites and Delete sounds with a big My Samples library, hearing a sound
   before you pick it, and a pad instrument as the drone held for minutes;
 - colour-blind colours with colour-blind players, and VoiceOver.
-
-### Editor's notes (delete before publishing)
-
-RELPREP (2026-12-02), from `v2-native` at edbead5c; ELECDOCS brought it to ac89caea (2026-12-06). What still decides
-the wording above (`native/docs/RELEASE-CHECKLIST-2.0.md` has the order):
-
-1. **Every "(not yet tried …)" mark** comes off only with the matching MAC_CHECK step 4 / step 5 item ticked:
-   MIDI (1), import (2, 3), recording (6), two keyboards (20), outputs (21), touch (17, 23), My Samples (18), menus
-   (19), full remote (19a, 19b), menu bar (22), shortcuts (24), updates (25), privacy (26), My Pads (27), importer
-   (28), patch packs (29), drawbars (30), Delete sounds (32), Tapping a song (33), a big My Samples library (34),
-   hear a sound before you pick it (37), pad drone (38), favorites (41), and step 5 for the iPad. Items 1–4 and the
-   first half of 5 passed in Ryan's walkthrough on 2026-12-04 (build 3a5afda4); the MIDI line's mark was narrowed
-   to what that covered.
-2. **The organ drawbar line** in Known gaps: if MAC_CHECK item 30 shows no lag you can feel, drop it; if it does,
-   either fix it for 2.0 or keep the line.
-3. **"latest"**: decided, 2.0.0 is ticked "latest" (Ryan, D57), so every 1.1 install (Intel included) is offered
-   2.0 and the site's buttons (`releases/latest/download/…`) serve it. The "Install / update" section and the
-   Intel / older macOS → 1.1.2 lines are written for that.
-4. **The new layout**: answered by D64 (Ryan, 2026-12-06): the new layout is the only layout, so MAC_CHECK step 6
-   needs no switch. Lane V6DOCS took out the "New layout" marks and rewrote the preview section.
-5. **Sizes**: the release run's summary gives the dmg / zip / installed sizes (the first dry run, 030562e: app 89 MB,
-   zip 77.2 MB, dmg 86.1 MB).
-6. **Full remote "beta"**: it stays labelled beta in the app (`Full remote (beta)`); keep the word here until that
-   label changes.

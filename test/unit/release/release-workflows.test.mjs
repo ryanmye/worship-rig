@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
-import { mkdtempSync, symlinkSync, rmSync } from 'node:fs';
+import { mkdtempSync, symlinkSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import {
@@ -291,7 +291,7 @@ test('release-notes: banner, comments and Editor\'s notes go; links become absol
   assert.match(filesSection(sums), /`Worship-Rig-arm64\.dmg`: `a{64}`\n- `Worship-Rig-arm64\.zip`: `b{64}`/);
 });
 
-test('release-notes: the real 2.0 draft yields a clean body', () => {
+test('release-notes: the real 2.0 notes yield a clean body', () => {
   const name = 'release-notes-2.0.md';
   const o = { repo: 'ryanmye/worship-rig', ref: 'v2.0.0', docPath: `docs/${name}` };
   const body = releaseBody(read(`docs/${name}`), o);
@@ -320,20 +320,33 @@ test('release-notes: links resolve inside the repository at the tag, or throw', 
 });
 
 // N10 skeptic F1: run through a symlinked path the CLI used to skip main() (empty stdout, exit 0), so --require-final
-// passed a draft. It must refuse the draft and print the body however it is reached.
-test('release-notes CLI: --require-final refuses the 2.0 draft, also through a symlink', () => {
+// passed a draft. It must refuse a draft and print the body however it is reached. RELFINAL: the real 2.0 notes are
+// final now, so --require-final accepts them, and a draft copy in a --docs folder stands in for the refusal.
+test('release-notes CLI: --require-final takes the final 2.0 notes, refuses a draft, also via a symlink', () => {
   const dir = mkdtempSync(join(tmpdir(), 'n10-notes-'));
   try {
     symlinkSync(ROOT, join(dir, 'repo'));
+    const drafts = join(dir, 'drafts');
+    mkdirSync(drafts);
+    writeFileSync(join(drafts, 'release-notes-2.0.md'),
+      '> **Draft, not released** (test).\n\n' + read('docs/release-notes-2.0.md'));
     const rel = 'tools/release/release-notes.mjs';
     for (const script of [join(ROOT, rel), join(dir, 'repo', rel)]) {
       const fin = spawnSync(process.execPath, [script, '--tag', 'v2.0.0', '--require-final'], { encoding: 'utf8' });
-      assert.equal(fin.status, 1, `${script}: ${fin.stderr}`);
-      assert.match(fin.stderr, /is not final/);
-      assert.equal(fin.stdout, '');
-      const pre = spawnSync(process.execPath, [script, '--tag', 'v2.0.0', '--repo', 'o/r'], { encoding: 'utf8' });
+      assert.equal(fin.status, 0, `${script}: ${fin.stderr}`);
+      assert.equal(fin.stderr, '');
+      assert.ok(fin.stdout.length > 2000, `${script}: final body printed`);
+      assert.ok(!/Draft, not released|Editor|<!--/.test(fin.stdout));
+      const bad = spawnSync(process.execPath, [script, '--tag', 'v2.0.0', '--require-final', '--docs', drafts],
+        { encoding: 'utf8' });
+      assert.equal(bad.status, 1, `${script}: ${bad.stderr}`);
+      assert.match(bad.stderr, /is not final/);
+      assert.equal(bad.stdout, '');
+      const pre = spawnSync(process.execPath, [script, '--tag', 'v2.0.0', '--repo', 'o/r', '--docs', drafts],
+        { encoding: 'utf8' });
       assert.equal(pre.status, 0, pre.stderr);
       assert.ok(pre.stdout.length > 2000, `${script}: preview body printed`);
+      assert.ok(!/Draft, not released/.test(pre.stdout));
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
