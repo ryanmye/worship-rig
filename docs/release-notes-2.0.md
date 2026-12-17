@@ -66,7 +66,7 @@ as in 1.x.
 - **Settings › Keyboards & MIDI › Program buttons: Cue (Go plays it) · Switch now.** If your 1.x library already had
   Program Change on, it keeps switching at once, as before. Turning Program Change on in 2.0 starts on Cue. It is a
   separate choice from Tapping a song.
-- The look of the setlist is provisional: a design pass with Ryan comes later.
+- The look of the setlist is provisional: a design pass comes later.
 
 ### Scenes remember Space, Echo and the drone
 
@@ -190,7 +190,7 @@ playing exactly as before until you change it.
   touch.
 - Touch settings stay on this computer in 2.0: they are not in exports or backups.
 
-*(Not yet tried on Ryan's FP-10 or any other real keyboard.)*
+*(Not yet tried on a real keyboard.)*
 
 ### Your own patch packs and the Song bank
 
@@ -578,10 +578,10 @@ Required Notice: Copyright Ryan Ye (https://github.com/ryanmye)
 - In Change instrument, a My Samples sound whose files are missing still says **playing now** in the
   Mac and iPad app (only the Chrome version says **could not load**). The notes that did load play, and Cancel works.
 
-**Only partly tried on a real Mac and iPad.** The engine was measured on Ryan's MacBook Pro (M2 Pro; buffer
+**Only partly tried on a real Mac and iPad.** The engine was measured on a MacBook Pro (M2 Pro; buffer
 sizes, the cost per voice), and the Mac app starts, loads and plays a note in its self-test on GitHub's Mac machines. On
-2026-12-04 Ryan played a Release build on his MacBook Pro for the first time: a MIDI keyboard with its pedal and MIDI
-Learn, the first-launch import of his 1.x library with its 1.1.1 device settings (it came over; not checked item by
+2026-12-04 a Release build was played on a MacBook Pro for the first time: a MIDI keyboard with its pedal and MIDI
+Learn, the first-launch import of a 1.x library with its 1.1.1 device settings (it came over; not checked item by
 item), song changes while holding notes (cue, Go and "loading"), and library and song export and import all worked. The
 iPad app has been installed on a real iPad and opened, in both orientations, with sound. The rest is still to be
 checked by hand:
