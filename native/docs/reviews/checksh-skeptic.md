@@ -159,7 +159,7 @@ builds say `nogit`; `--rev` builds now get `<marketing>-<sha7>`. The file is out
 | Case | Stamp |
 |---|---|
 | The worktree itself | `c37ee22a` |
-| The same path in lowercase (`/users/pengye/documents/…`) | `c37ee22a` |
+| The same path in lowercase (`/users/<account>/documents/…`) | `c37ee22a` |
 | Through a symlink to the worktree | `c37ee22a` |
 | A `git archive` export inside the worktree (the METER case) | `nogit` |
 | The same export with `RIG_GIT_DESCRIBE=1234abc` | `1234abc` |

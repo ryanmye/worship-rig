@@ -7,7 +7,7 @@ Reviewed `708eddff..d48b84b0` (2 commits) on the Mac mini, 2026-12-08; the lane 
 
 **MERGE with nits**
 
-Reviewed `git diff 708eddff d48b84b0` (923f7ade, d48b84b0) in the detached worktree `/Users/pengye/Documents/projects/wt-u7cfix-review`. I read `app/js/main.js` toast code (lines 30-92), `app/js/views/components/util.js` (`h`, `setText`), `app/styles.css:355`, every changed test file, and the author's logs in `/Users/pengye/Documents/projects/tier2/rigbuild/u7cfix/`. My logs are in `/Users/pengye/Documents/projects/tier2/rigbuild/u7cfix-review/`. The worktree was left clean at d48b84b0: `git status --short` shows only the pre-existing `?? node_modules` symlink. I removed the screenshots directory my own ui-v6-edit run created.
+Reviewed `git diff 708eddff d48b84b0` (923f7ade, d48b84b0) in the detached worktree `../wt-u7cfix-review`. I read `app/js/main.js` toast code (lines 30-92), `app/js/views/components/util.js` (`h`, `setText`), `app/styles.css:355`, every changed test file, and the author's logs in `<scratch>/rigbuild/u7cfix/`. My logs are in `<scratch>/rigbuild/u7cfix-review/`. The worktree was left clean at d48b84b0: `git status --short` shows only the pre-existing `?? node_modules` symlink. I removed the screenshots directory my own ui-v6-edit run created.
 
 ## Summary
 

@@ -3,7 +3,7 @@
 Reviewer: a separate midway reviewer who did not write this code. Scope: the design, correctness, real-time safety
 and test honesty of `git diff a10871af 7fc80ecb` before the store and UI are built on it. Scratch work (exported
 copies, build dirs, logs, the fault-injection copy) is under
-`/Users/pengye/Documents/projects/tier2/rigbuild/dronespeed-review/`. Nothing there is in the repo.
+`<scratch>/rigbuild/dronespeed-review/`. Nothing there is in the repo.
 
 ## Verdict: CONTINUE
 

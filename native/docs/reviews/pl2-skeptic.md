@@ -263,7 +263,7 @@ Each fix is small.
 ## Scratch artefacts (not committed)
 
 Everything is under the review session's scratchpad
-(`/private/tmp/claude-501/-Users-pengye-Documents-projects/3f0ede0f-bc84-409e-a200-017127d2fda7/scratchpad/`):
+(`<scratch>/`):
 - `unit/main.swift` (S1, S2, N1);
 - `wk/proto/{main.swift,Copied.swift,*.js}` (S3, S4, teardown);
 - `node/dedupe.test.mjs` (S5);

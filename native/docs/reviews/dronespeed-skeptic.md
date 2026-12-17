@@ -2,7 +2,7 @@
 
 Reviewer: a separate skeptic reviewer who did not write this code. Scope: the 9 commits of lane DRONESPEED (D63), the
 core, the store and controller, both Edits, the tests and the docs. Scratch work (exported trees, build dirs, logs,
-the probe copy with its fault switches) is under `/Users/pengye/Documents/projects/tier2/rigbuild/dronespeed-skeptic/`.
+the probe copy with its fault switches) is under `<scratch>/rigbuild/dronespeed-skeptic/`.
 Nothing there is in the repo. Real converted pads are named by index only (1..11, the registry's order).
 
 ## Verdict: MERGE AFTER FIXES

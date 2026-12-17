@@ -1,6 +1,6 @@
 # Skeptic review: lane TAPGO, "Tapping a song" (branch lane-tapgo, a2a690e4 on origin/v2-native e3cb1760)
 
-Worktree `/Users/pengye/Documents/projects/wt-tapgo`. I read the whole diff (`git diff e3cb1760 a2a690e4`), the
+Worktree `../wt-tapgo`. I read the whole diff (`git diff e3cb1760 a2a690e4`), the
 controller's cue / GO machinery around it (`entryOf`, `sameEntry`, `songState`, `cueSong`, `goTo`, `go`, `stepSong`,
 `goTarget`), remote-host's serial / budget gate, the remote's `act`, and every setlist tap site. No tracked file was
 left edited. Mutations were restored with `git checkout -- <file>`. My scratch tests lived in `test/.tapgo-scratch/`

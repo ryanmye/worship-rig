@@ -2,7 +2,7 @@
 
 Reviewer: a separate midway reviewer who did not write this code. Scope: design, correctness, real-time safety and
 security of `git diff d6ffb33e 70bb6f0b`. Scratch work is under
-`/Users/pengye/Documents/projects/tier2/rigbuild/dronepad-review/` (build dirs, logs and the harnesses in `scratch/`).
+`<scratch>/rigbuild/dronepad-review/` (build dirs, logs and the harnesses in `scratch/`).
 
 ## Verdict: CONTINUE
 

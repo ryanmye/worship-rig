@@ -16,7 +16,7 @@ commit adding this file.
 
 **SetFlow version tested against:** github.com/andteklin/setflow **741b9722ddaa180f5e1e5b6f9550fd07ad352d59**
 (2026-11-25, "Merge pull request #25 … controller-stage-view"), the same commit D39 read. SetFlow has no licence:
-it was cloned to `/Users/pengye/Documents/projects/setflow-ref/` (outside every repo), read for the protocol and run
+it was cloned to `<scratch>/setflow-ref/` (outside every repo), read for the protocol and run
 locally for the interop harness, then deleted. None of its code, text or assets is in this repo; the fake SetFlow
 servers (node and Swift) are our own models of its documented messages.
 
