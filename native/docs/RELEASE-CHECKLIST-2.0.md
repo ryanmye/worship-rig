@@ -92,6 +92,11 @@ the GitHub release.
 5. **iPad** (MAC_CHECK step 5), if 2.0 claims the iPad on day one. Otherwise leave the "(Not yet installed on a real
    iPad)" mark in the notes.
 
+- **Skipped for 2.0.0** (Ryan, 2026-12-17): the hands-on checks (B3–B5, the rest of MAC_CHECK steps 4 and 5) are not
+  done before the tag: "i will just check for bugs once released and we can slowly put out bugfixes". The release
+  notes keep a "(not yet tried …)" mark on everything nobody tried. The iPad app was installed and opened on a real
+  iPad (iPadOS 18.7.3), screens in both orientations and sound, so the notes claim the iPad with that mark narrowed.
+
 ## C. Prepare the release commit (cloud, on `v2-native`; Ryan says "go")
 
 1. **Versions** (MAC_CHECK step 7): `native/VERSION` and `native/apple/project.yml` `MARKETING_VERSION` are both
@@ -113,6 +118,11 @@ the GitHub release.
    gated to `v1.*`) and its TOUCH (D43) code (it already has 1.1.2's rule).
    - **Done** (lane MAINMERGE, 2026-12-02): main `853f378d` (v1.1.2) merged with a real merge commit; inventory,
      conflicts and gates in `native/docs/reviews/mainmerge-inventory.md`. Redo it if `main` moves before D1.
+
+**Done by lane RELFINAL (2026-12-17):** C1 (2.0.0 / build 1, unchanged), C2 (the notes are final:
+`release-notes.mjs --tag v2.0.0 --require-final` exits 0), C4 (RELEASE-LEGAL.md §1: every box but the live policy
+URL, which waits on `main`). C3 is left to the site lane that is redesigning `docs/site/` in parallel: its sizes
+are the same dry-run numbers (dmg about 86 MB, zip about 77 MB, app about 89 MB). C5 was done by MAINMERGE.
 
 ## D. Publish (tier 1: Ryan only)
 

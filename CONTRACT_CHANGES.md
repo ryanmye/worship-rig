@@ -16918,3 +16918,32 @@ Mutations, each restored from git:
 
 UNVERIFIED: the look on the real iPad (the coordinator checks it there), and whether notes really arrive on "Network
 Session 1".
+
+## RELFINAL: the 2.0.0 release commit (docs, one unit lint)
+
+Ryan, 2026-12-17: release 2.0.0 now and skip the hands-on MAC_CHECK steps ("i will just check for bugs once released
+and we can slowly put out bugfixes"). No app, engine or store change.
+
+- **Home paths.** Eight public docs named an absolute `/Users/<account>/…` path (a scratch folder, a worktree, a
+  session scratchpad, a lowercase copy in a table): native/docs/lanes/PL8-LANE.md and native/docs/reviews/
+  {dronepad-midway, dronespeed-midway, dronespeed-skeptic, tapgo-skeptic, u7cfix-skeptic, checksh-skeptic,
+  pl2-skeptic}.md. They now say `<scratch>/…`, `../wt-<lane>` or `/users/<account>/…`.
+- **The lint:** `test/unit/release/no-home-paths.test.mjs`, in the `unit` suite (run-all, so test.yml's `--fast`
+  run on CI). It `git grep`s tracked text files for `/users/<name>/` (any case) and the dashed `-Users-<name>-` form,
+  and fails unless the name is one of the invented fixture accounts (`t`, `r`, `x`, `me`, `test`, `someone`,
+  `other`, `ryan`). Rule wording passes (`/Users/` alone, `/Users/<account>/…`, `no /Users paths`). About 0.4 s.
+  Proof: a line planted in SPEC.md with a home path for an invented account fails it (`SPEC.md:286`); with the
+  plant reverted it passes (2 of 2).
+- **Release notes final (C2):** banner, Editor's notes and the editor comment removed; sizes from the RELPREP dry run
+  (dmg about 86 MB, zip about 77 MB, app about 89 MB); the iPad mark says what was tried on a real iPad; new lines
+  for MIDIFB (amber "Listening" light, no key letters on the iPad) and SBTOGGLE (the sidebar arrow stays put);
+  PORTRAIT and V6ONLY were already covered, PL8 / PL8B need none. `release-workflows.test.mjs`'s CLI test now
+  expects `--require-final` to accept the real notes and checks the refusal on a draft copy through `--docs`.
+- **Versions (C1):** `native/VERSION` 2.0.0, project.yml `MARKETING_VERSION` "2.0.0", `CURRENT_PROJECT_VERSION`
+  "1": unchanged.
+- **Legal (C4):** RELEASE-LEGAL.md §1, every box but the live privacy URL (waits on `main`) ticked against the tree;
+  `stage-licenses.sh --check` on a fresh staging folder: 14 files, exit 0.
+- **Runs:** `node --test test/unit/release/*.test.mjs` 22 of 22 (and 2 of 2 for the lint); `node
+  tools/release/release-notes.mjs --tag v2.0.0 --require-final [--sums <dummy>]` exit 0, empty stderr, no
+  draft / editor text, every link absolute (4 links, all https), the Files section from the sums; `node --check` on
+  both changed test files.

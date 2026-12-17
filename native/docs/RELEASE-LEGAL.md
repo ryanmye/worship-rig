@@ -6,44 +6,51 @@ linked page on 2026-11-29; **[U]** not verified (from memory: check before actin
 
 ## 1. Before the 2.0 tag
 
+RELFINAL (2026-12-17, v2-native 0b604bdd): every box below but the first is satisfied by the tree (read again, not
+run on a Mac): privacy.html's update-check and plugins text, `PRIVACY_URL` in Settings › About, `LICENSE` with its
+Required Notice, LICENSES.md's sample, font and third-party rows (each `native/core/third_party` directory has one),
+`stage-licenses.sh --check` on a fresh staging folder (14 licence files, exit 0), `git ls-files user-samples
+sound-packs` empty and no `.exs` / `.logicx` / `.band` / `.aupreset` tracked, no chart in the factory songs. The
+first box waits on `main`: the policy URL goes live only when `docs/site/` reaches it (Ryan's merge, D1).
+
 - [ ] **Privacy policy URL** is live: https://ryanmye.github.io/worship-rig/privacy.html (`docs/site/privacy.html`,
   deployed by `pages.yml` with the rest of `docs/site/`, **from `main` only**: until v2-native's `docs/site` reaches
   main, the URL is a 404 and the in-app link with it). Effective date 2026-12-06 (was 2026-11-29; the plugins
   section). Re-read it against §3 if the update check, the remote or what is stored changes; a change gets a new
   effective date. If `main` moves later than that date, set the effective date to the day it moves (Ryan's call).
-- [ ] **The update-check text follows N9 as merged** (129fd9e): GitHub's releases API, at most once a day (the
+- [x] **The update-check text follows N9 as merged** (129fd9e): GitHub's releases API, at most once a day (the
   first check on a new Mac 5 minutes after launch), at most 1 request a minute and 10 an hour, the "Check for
   updates" switch in Settings › Mac › Updates enforced in the page and in Swift. Re-read privacy.html "The update
   check" if any of that changes.
-- [ ] **The plugins text follows PL7 as merged** **[C]** (5dfced5b, read from the code, not run on a Mac):
+- [x] **The plugins text follows PL7 as merged** **[C]** (5dfced5b, read from the code, not run on a Mac):
   privacy.html "Plugins (hidden developer switch)" and its line in "The short version" (effective date moved to
   2026-12-06). By default (switch off) the update check stays the only internet call. With the switch on, an
   approved integration plugin may connect only to the hosts and ports its manifest lists (`lan` or `internet`),
   shown on the install sheet first; §3 "Plugins" has the file:line facts. Re-read the page if PL6 (catalogue,
   signing) or the `net` rules change, or if plugins stop needing the switch.
-- [ ] **In-app link**: Settings › About, the last row "Privacy" › "Privacy policy" (`app/js/views/settings.js`
+- [x] **In-app link**: Settings › About, the last row "Privacy" › "Privacy policy" (`app/js/views/settings.js`
   `PRIVACY_URL`; today's and the v6 Settings share the node, and the v6 search finds "privacy"). A target=_blank
   link: the native shell opens http(s) in the browser (`RigNavigation.swift` decidePolicyFor / createWebViewWith),
   Electron through `setWindowOpenHandler`, Chrome in a tab. On the Mac: MAC_CHECK step 4 item 26.
-- [ ] **Licence notices in the app** (lane small2, LIC-F1): `Resources/Licenses` holds LICENSE, LICENSES.md and every
+- [x] **Licence notices in the app** (lane small2, LIC-F1): `Resources/Licenses` holds LICENSE, LICENSES.md and every
   shipped third-party licence text; `package-release.sh` fails the build otherwise (`stage-licenses.sh --check`), and
   Settings › About names the folder. Nothing to do unless a dependency is added (then a row in LICENSES.md
   "Third-party code" and its text staged).
-- [ ] **CC BY-SA sample attribution and share-alike** (Musyng Kite, the 21 GM samples): LICENSES.md "Musyng Kite
+- [x] **CC BY-SA sample attribution and share-alike** (Musyng Kite, the 21 GM samples): LICENSES.md "Musyng Kite
   soundfont samples (CC BY-SA 3.0)" keeps the attribution, the licence link and the list of modifications; the site's
   Credits repeat the notice. Share-alike: the modified samples stay under CC BY-SA 3.0 (never relicensed with the
   code's PolyForm Noncommercial), and the release notes / site must not say "all of Worship Rig is noncommercial-only"
   without that exception. Salamander (CC BY 3.0) needs attribution only; VSCO 2 CE is CC0.
-- [ ] **No GarageBand / Logic or Sunday Keys content** in git, the app or a release asset. Guards: `.gitignore`
+- [x] **No GarageBand / Logic or Sunday Keys content** in git, the app or a release asset. Guards: `.gitignore`
   (`user-samples/`, `sound-packs/`), electron-builder `files` (`!**/user-samples/**`), and `package-release.sh`'s two
   bundle checks (no Apple / pack audio types or `pack.json`; every file under `Resources/app` and `Resources/docs` is
   tracked in git). Sunday Keys is personal content by the same rule (`native/docs/lanes/SUNDAY-KEYS.md`). Checked
   2026-11-29: `git ls-files user-samples sound-packs` is empty; no `.exs` / Sunday Keys file is tracked.
-- [ ] **No copyrighted songs**: the 19 factory songs (`app/js/presets.js`, also `docs/starter/
+- [x] **No copyrighted songs**: the 19 factory songs (`app/js/presets.js`, also `docs/starter/
   worship-rig-starter-library.json`) are sound presets with notes written for the app; none has a chart or lyrics.
   The chart test fixtures use invented lines and "Amazing Grace" (1779, public domain). No site screenshot shows a
   chart. Keep it that way: screenshots and demo libraries with a chart use invented or public-domain text.
-- [ ] **US export (EAR).** Worship Rig is free, its source is public, and it implements no cryptography of its own:
+- [x] **US export (EAR).** Worship Rig is free, its source is public, and it implements no cryptography of its own:
   HTTPS for the update check is the OS's (`URLSession`; 1.x: Electron's Chromium), the remote is plain HTTP, SHA-1
   is used only for the WebSocket handshake and the patch-pack hash, and the remote's tokens come from the OS's CSPRNG.
   BIS, "Encryption items NOT Subject to the EAR": publicly available encryption source code, and object code whose
