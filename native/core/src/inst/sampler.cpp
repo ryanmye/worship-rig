@@ -258,6 +258,11 @@ void SamplerInstrument::fadeNote(int note, std::int64_t frame, double seconds) {
   pool_.fadeNote(note, t, [&](int s) { fadeOut(s, t, seconds); });
 }
 
+void SamplerInstrument::refadeNote(int note, std::int64_t frame, std::int64_t killedFrame, double seconds) {
+  const int s = pool_.killedSince(note, timeOf(killedFrame));  // INTERFACE-CHANGE(RESTRIKE)
+  if (s >= 0) fadeOut(s, timeOf(frame), seconds);
+}
+
 bool SamplerInstrument::oldestVoice(bool released, std::int64_t frame, double &at, VoiceId &id) {
   const double t = timeOf(frame);  // the time noteOn's own makeRoom would use
   const int s = released ? pool_.oldestReleased(t) : pool_.oldestPlaying();

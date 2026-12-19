@@ -71,11 +71,20 @@ class Instrument : public Unit {
   // INTERFACE-CHANGE(T14) O-W3-1 (DECISIONS "Orchestrator decisions for wave 3"; T12 review O3): fade every HELD
   // voice playing sounding note `note` over `seconds` from `frame` (the instrument's own fadeOut, as a steal: the
   // voice stops counting at once). The Model holds the pedal, so a pedaled note is still Held in the instrument:
-  // audio.js re-strike of a pedaled note (30 ms), `slots.<i>.pedalHold` (25 % of the hold) and the mono crossfade
-  // (30 ms) address exactly that voice. Op::FadeNote (aux = note, f.a = seconds). Default no-op.
+  // audio.js re-strike of a pedaled note (250 ms, RESTRIKE), `slots.<i>.pedalHold` (25 % of the hold) and the mono
+  // crossfade (30 ms) address exactly that voice. Op::FadeNote (aux = note, f.a = seconds). Default no-op.
   virtual void fadeNote(int note, std::int64_t frame, double seconds) {
     (void)note;
     (void)frame;
+    (void)seconds;
+  }
+  // INTERFACE-CHANGE(RESTRIKE) 2.0.2: fade over `seconds` from `frame` the KILLED voice playing `note` that was killed
+  // first at or after `killedFrame` (a re-struck pedaled voice still releasing: audio.js _restrikeCap cuts it in 30
+  // ms). Op::FadeNote with aux | kFadeNoteKilled, f.b = killedFrame. A fade only ever gets shorter. Default no-op.
+  virtual void refadeNote(int note, std::int64_t frame, std::int64_t killedFrame, double seconds) {
+    (void)note;
+    (void)frame;
+    (void)killedFrame;
     (void)seconds;
   }
   /** Output channel count (1 or 2): decides the strip's pan law (contract 3.1). */

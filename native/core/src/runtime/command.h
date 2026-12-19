@@ -87,6 +87,8 @@ enum class Op : std::uint16_t {
   MoveUnit = 25,
   // INTERFACE-CHANGE(T14) O-W3-1: fade the held voices of one sounding note (Instrument::fadeNote). target =
   // instrument slot, aux = note (0..127), f.a = fade seconds. Re-strike of a pedaled note, pedalHold, mono retrigger.
+  // RESTRIKE (2.0.2): aux | kFadeNoteKilled = fade instead the KILLED voice of that note whose fade started at frame
+  // f.b (Instrument::refadeNote; the re-strike voice cap cuts the oldest re-struck voice still releasing).
   FadeNote = 26,
   // INTERFACE-CHANGE(OUT) D42: the output pair of a strip (Strip0..15, RetireStrip*) or of the drone. target = unit
   // slot, aux = pair (0 = Main, p = device channels 2p+1..2p+2; graph/unit.h kOutputPairs). The pair belongs to the
@@ -94,6 +96,9 @@ enum class Op : std::uint16_t {
   // it to Main. A pair whose FX bank has no units plays on Main.
   OutputPair = 27
 };
+
+/** RESTRIKE (2.0.2): Op::FadeNote aux flag, see FadeNote. */
+inline constexpr std::uint32_t kFadeNoteKilled = 0x100;
 
 /** A module opcode from its own enum (see the range table). */
 template <class E>

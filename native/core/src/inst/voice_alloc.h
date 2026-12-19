@@ -195,6 +195,20 @@ class VoicePool {
     }
     return n;
   }
+  /** INTERFACE-CHANGE(RESTRIKE) (Instrument::refadeNote): the Killed voice playing `note` killed first at or after
+   *  `killedAt` (earliest releasedAt, then construction order), -1 if none. A late command's kill time is clamped
+   *  forward (voice.js atTime), never back, so the voice a re-strike faded at `killedAt` is the one found. */
+  int killedSince(int note, double killedAt) const {
+    int v = -1;
+    for (unsigned i = 0; i < Capacity; ++i) {
+      const Meta &m = meta_[i];
+      if (m.state != VoiceState::Killed || m.note != note || !(m.releasedAt >= killedAt - 1e-9)) continue;
+      if (v < 0 || m.releasedAt < meta_[v].releasedAt ||
+          (m.releasedAt == meta_[v].releasedAt && m.seq < meta_[v].seq))
+        v = static_cast<int>(i);
+    }
+    return v;
+  }
   /** Legato retune: the voice now plays `note`. */
   void setNote(int s, int note) { meta_[s].note = note; }
   /** INTERFACE-CHANGE(MONO) (Instrument::holdsVoice): a Held voice plays `note` (a stolen one is Killed). */

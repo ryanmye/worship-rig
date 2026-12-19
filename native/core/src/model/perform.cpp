@@ -35,6 +35,13 @@ double clampTo(double v, double lo, double hi, double def) {
   return std::isfinite(v) ? std::min(hi, std::max(lo, v)) : def;
 }
 constexpr double kPedalStuckSec = 30;  // audio.js PEDAL_STUCK_SEC
+// RESTRIKE (2.0.2, BACKLOG "Re-strike under the pedal"): audio.js RESTRIKE_RELEASE / RESTRIKE_MAX_VOICES /
+// RESTRIKE_CUT. A re-struck pedaled voice releases over kRestrikeRelease (s to -60 dB; was a 30 ms fade; 0.25 is a
+// first guess, to be tuned by ear); at most kRestrikeMaxVoices voices of one sounding note per channel, the new one
+// included; a further re-strike cuts the oldest re-struck one in kRestrikeCut. Steals and PANIC are unchanged.
+constexpr double kRestrikeRelease = 0.25;
+constexpr std::size_t kRestrikeMaxVoices = 3;
+constexpr double kRestrikeCut = 0.03;
 }  // namespace
 
 Touch Touch::compile(double shape, double min, double max, double top) {
@@ -159,6 +166,35 @@ void Perform::sendFade(UnitSlot u, int sn, double t, double seconds) {
   send(c);
 }
 
+void Perform::sendRefade(UnitSlot u, int sn, double t, double killedAt, double seconds) {
+  if (u == UnitSlot::Count) return;
+  Command c{};
+  c.op = Op::FadeNote;  // RESTRIKE: aux kFadeNoteKilled, f.b = the frame its re-strike fade started at
+  c.frame = frameOf(t);
+  c.target = static_cast<std::uint32_t>(u);
+  c.aux = static_cast<std::uint32_t>(sn & 0xff) | kFadeNoteKilled;
+  c.f.a = seconds;
+  c.f.b = static_cast<double>(frameOf(killedAt));
+  send(c);
+}
+
+void Perform::restrikeCap(int slot, std::uint32_t ch, int sn, double t) {
+  // audio.js _restrikeCap: entries count until their release reaches -60 dB (`until`), by the audio clock only
+  if (restruck_.empty()) return;
+  restruck_.erase(std::remove_if(restruck_.begin(), restruck_.end(), [t](const Restruck &r) { return !(r.until > t); }),
+                  restruck_.end());
+  std::size_t n = 0;
+  for (const Restruck &r : restruck_)
+    if (r.ch == ch && r.sn == sn) ++n;
+  while (n + 1 > kRestrikeMaxVoices) {
+    auto it = std::find_if(restruck_.begin(), restruck_.end(),
+                           [&](const Restruck &r) { return r.ch == ch && r.sn == sn; });
+    sendRefade(instSlot(static_cast<std::size_t>(slot)), sn, t, it->killedAt, kRestrikeCut);
+    restruck_.erase(it);
+    --n;
+  }
+}
+
 const SlotPatch *Perform::cfgOf(std::uint32_t ch) const {
   const Channel *c = m_.songGraph().channelById(ch);
   if (!c) return nullptr;
@@ -251,16 +287,19 @@ bool Perform::startSlot(int i, const Channel &ch, const SlotPatch &c, int n, int
     e.mono = true;  // sn stays -1 (the mono line owns the sounding note)
     return true;
   }
-  // re-strike of a pedaled note on this slot: fade the old voice 30 ms, then start the new one (FIFO: the
-  // FadeNote reaches the instrument before this NoteOn, so only the pedaled voice fades)
+  // re-strike of a pedaled note on this slot: the old voice releases over kRestrikeRelease (RESTRIKE, 2.0.2; it was
+  // a 30 ms fade), then the new one starts (FIFO: the FadeNote reaches the instrument before this NoteOn, so only
+  // the pedaled voice fades)
   for (std::size_t k = 0; k < pedaled_.size();) {
     if (pedaled_[k].ch == ch.id && pedaled_[k].sn == sn) {
-      sendFade(instSlot(static_cast<std::size_t>(i)), sn, t, 0.03);
+      sendFade(instSlot(static_cast<std::size_t>(i)), sn, t, kRestrikeRelease);
+      restruck_.push_back({ch.id, sn, t, t + kRestrikeRelease});
       unpedal(k);
     } else {
       ++k;
     }
   }
+  restrikeCap(i, ch.id, sn, t);
   sendNote(Op::NoteOn, instSlot(static_cast<std::size_t>(i)), sn, v01, t, vel);
   e.sn = sn;
   return true;
@@ -872,6 +911,7 @@ void Perform::allNotesOff(double when) {
   resetMono();
   sounding_.clear();
   unpedalAll();
+  restruck_.clear();
   held_.clear();
   std::fill(std::begin(holders_), std::end(holders_), std::uint8_t{0});  // W3A T07 O7 (controller panic clears too)
   noteSrc_.clear();  // KBD (D42): every source's notes and pedal (controller panic clears heldBySrc / pedalBySrc)
@@ -914,6 +954,7 @@ void Perform::fadeOutAll(double seconds, double when) {
     resetMono();
     sounding_.clear();
     unpedalAll();
+    restruck_.clear();
   });
 }
 

@@ -50,6 +50,9 @@ class Probe final : public rig::Instrument {
     rec({'D', ch_, note, -1, frame, seconds, 0});
     if (note >= 0 && note < 128) on_[static_cast<std::size_t>(note)] = false;
   }
+  void refadeNote(int note, std::int64_t frame, std::int64_t killedFrame, double seconds) override {
+    rec({'R', ch_, note, -1, frame, seconds, 0, killedFrame});  // RESTRIKE
+  }
   void setParam(std::uint32_t index, double value, double, double) override {
     rec({'P', ch_, static_cast<int>(index), -1, 0, value, 0});
   }

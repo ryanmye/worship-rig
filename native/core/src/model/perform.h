@@ -9,7 +9,8 @@
 // note-off or pedal-up resolves its target through SongGraph::instUnitOf(id) (live Inst<i>, RetireInst<j>, or gone).
 //
 // Voice addressing (DECISIONS O-W3-1): the Model holds the pedal, so a pedaled voice is still Held in its
-// instrument; "fade that one voice" (re-strike 30 ms, pedalHold 25 % of the hold, mono retrigger 30 ms) is
+// instrument; "fade that one voice" (re-strike 250 ms since RESTRIKE 2.0.2, pedalHold 25 % of the hold, mono
+// retrigger 30 ms) is
 // Op::FadeNote(sounding note) on the channel's instrument.
 #pragma once
 #include <cstdint>
@@ -252,6 +253,9 @@ class Perform {
   std::int64_t frameOf(double t) const;
   void sendNote(Op op, UnitSlot u, int sn, double vel01, double t, int vel = 0);
   void sendFade(UnitSlot u, int sn, double t, double seconds);
+  // RESTRIKE (2.0.2): Op::FadeNote with kFadeNoteKilled (the voice of `sn` its re-strike fade started at killedAt)
+  void sendRefade(UnitSlot u, int sn, double t, double killedAt, double seconds);
+  void restrikeCap(int slot, std::uint32_t ch, int sn, double t);
   const SlotPatch *cfgOf(std::uint32_t ch) const;
   std::string kindOf(std::uint32_t ch) const;
   void release(const Entry &e, double t);
@@ -310,6 +314,13 @@ class Perform {
   std::map<int, std::vector<Entry>> sounding_;
   std::set<int> held_;
   std::vector<Entry> pedaled_;  // Set insertion order
+  // RESTRIKE (2.0.2): audio.js this.restruck, re-struck voices still releasing (oldest first)
+  struct Restruck {
+    std::uint32_t ch;
+    int sn;
+    double killedAt, until;
+  };
+  std::vector<Restruck> restruck_;
   std::map<std::uint32_t, Mono> mono_;
   bool pedal_ = false;
   double pedalDownAt_ = 0, inputAt_ = -1e300;
