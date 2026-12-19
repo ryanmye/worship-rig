@@ -134,6 +134,7 @@ final class RigHost: NSObject, ObservableObject {
             updateHandler.persist = false
             updateHandler.opensBrowser = false
             updateHandler.launchDelayMs = 600_000 // no automatic check during the run: the step's Check now is the one
+            updateHandler.installsSelf = false // AUTOUPDATE: the run never quits or replaces the app
         }
         router.register(updateHandler)
         update = updateHandler

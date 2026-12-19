@@ -157,8 +157,9 @@ test('Swift side: the router loads this folder with this separator; every call()
     'remoteAllow', 'remoteAllowScope', 'remoteDeny', 'remoteForgetAll', 'remoteInfo', 'remoteNewCode',
     'remotePublish', 'remoteRemove', 'remoteRemovePairing', 'remoteReply', 'remoteSetCharts', 'remoteSetControl',
     'remoteSetEnabled', 'remoteSetFull', 'remoteSetPhonesCanApprove', 'rescanUserSamples', 'revealFile',
-    'saveFile', 'setLoginItem', 'setMenuBarMode', 'trashUserSamples', 'updateFetch', 'updateInfo', 'updateOpen', 'updateSaveCache',
-    'updateSetEnabled', 'usePadFolder', 'userSamplesDir', 'windowState']);
+    'saveFile', 'setLoginItem', 'setMenuBarMode', 'trashUserSamples', 'updateFetch', 'updateInfo',
+    'updateInstall', 'updateInstallStatus', // AUTOUPDATE (2.0.2)
+    'updateOpen', 'updateSaveCache', 'updateSetEnabled', 'usePadFolder', 'userSamplesDir', 'windowState']);
     // 40-bus.js, N2 50-samples.js, N4 55-pads.js, N5 35-app.js, N7 90-menubar.js, N8 60-hotkeys.js, N9 70-update.js
     // N6b 80-importer.js
   const swift = fs.readdirSync(SWIFT_DIR).filter((f) => f.endsWith('.swift'))

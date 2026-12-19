@@ -20,6 +20,30 @@ export const UPDATE_ERROR_TEXT = Object.freeze({
   'rate-limited': 'GitHub is busy right now. Try again in an hour.',
   'bad-response': 'GitHub sent an unexpected answer. Try again later.',
 });
+/**
+ * AUTOUPDATE (2.0.2): why "Update and restart" can't run from where this copy is (UpdateStatus.install.reason,
+ * RigUpdateLocation in Swift). Download stays as the way to update.
+ */
+export const INSTALL_PLACE_TEXT = Object.freeze({
+  translocated: 'To update in one click, move Worship Rig to the Applications folder and open it from there.',
+  'read-only': 'Worship Rig is running from the disk image. Drag it to Applications and open it from there to '
+    + 'update in one click.',
+  'not-writable': 'This Mac account can’t change the Worship Rig app in its folder, so it can’t update itself.',
+});
+/** AUTOUPDATE (2.0.2): a failed "Update and restart" (UpdateStatus.install.error). Nothing was installed. */
+export const INSTALL_ERROR_TEXT = Object.freeze({
+  offline: 'Couldn’t reach GitHub. Check the internet connection and try again.',
+  download: 'The download didn’t finish. Try again, or use Download.',
+  checksum: 'The download didn’t match its checksum, so nothing was installed. Try again, or use Download.',
+  unzip: 'The download couldn’t be opened, so nothing was installed. Try again, or use Download.',
+  bundle: 'The download isn’t an update this Mac can use, so nothing was installed. Use Download instead.',
+  'no-release': 'That version isn’t available any more. Check again later.',
+  'no-asset': 'This version can’t be installed in one click. Use Download instead.',
+  'bad-response': 'GitHub sent an unexpected answer. Try again later.',
+  'quit-cancelled': 'Restart cancelled. Nothing was installed.',
+});
+const INSTALL_FALLBACK_TEXT = 'The update didn’t work, so nothing was installed. Use Download instead.';
+const INSTALL_WORKING = Object.freeze({ checking: true, downloading: true, verifying: true, restarting: true });
 
 /**
  * Is this window.rig the Mac's? Electron reports process.platform ('darwin'), the native Mac shell 'macos'
@@ -336,7 +360,8 @@ export function mountUpdates(d) {
   let status = null;
   let opened = false;
   const cleanups = [];
-  const onToggle = d.toggle({ label: 'Check for updates', onChange: (v) => store.set('settings.updateCheck', !!v) });
+  const onToggle = d.toggle({ label: 'Check for updates automatically',
+    onChange: (v) => store.set('settings.updateCheck', !!v) });
   onToggle.el.dataset.testid = 'setting-update-check';
   onToggle.el.dataset.bind = 'settings.updateCheck';
   const line = h('p.st-status.st-update-line', { 'data-testid': 'update-status', role: 'status' });
@@ -348,6 +373,15 @@ export function mountUpdates(d) {
       render();
     }
   };
+  // AUTOUPDATE (2.0.2): one click downloads, checks and restarts into the new version (Swift does the work)
+  const canInstallFn = typeof rig.installUpdate === 'function';
+  const install = btn('Update and restart', async () => {
+    const r = await rig.installUpdate();
+    if (r && typeof r.state === 'string') status = r;
+    render();
+  }, { class: 'st-update-install', 'data-testid': 'update-install',
+    title: 'Downloads the new version, then Worship Rig quits and opens again. Your songs and settings stay.' });
+  const progress = h('progress.st-update-progress', { 'data-testid': 'update-progress', max: '1', hidden: true });
   const download = btn('Download', open('download'), { class: 'st-update-download', 'data-testid': 'update-download',
     title: 'Opens the download for this Mac in your browser' });
   const notes = btn('What’s new', open('page'), { class: 'st-update-notes', 'data-testid': 'update-notes' });
@@ -366,34 +400,67 @@ export function mountUpdates(d) {
   const how = h('p.st-hint.st-update-how', { 'data-testid': 'update-how', hidden: true,
     text: 'When the download has finished: quit Worship Rig, open the .dmg and drag Worship Rig to Applications '
       + '(replace the old one). Your songs stay.' });
-  const buttons = h('div.st-inline', {}, download, notes, check);
+  const where = h('p.st-hint.st-update-where', { 'data-testid': 'update-where', hidden: true });
+  const buttons = h('div.st-inline', {}, install, download, notes, check);
   // 2.0 Settings restructure: the switch lives in Settings › Mac, the status line and its buttons in About
   // (settings.js places toggleRow; el no longer contains it)
-  const toggleRow = row('Updates', onToggle.el, 'Once a day, from GitHub. Nothing installs by itself.');
-  const el = h('div.st-update', { 'data-testid': 'settings-update' }, line, buttons, how);
+  const toggleRow = row('Updates', onToggle.el, 'Once a day, from GitHub. Nothing installs until you click.');
+  const el = h('div.st-update', { 'data-testid': 'settings-update' }, line, progress, buttons, where, how);
+
+  /** The line while an install runs (null when none does). */
+  function installText(i, s) {
+    const v = i.version || s.latest || '';
+    if (i.state === 'checking') return `Getting version ${v}…`;
+    if (i.state === 'downloading') {
+      const pct = Number.isFinite(i.progress) ? ` ${Math.floor(i.progress * 100)}%` : '';
+      return `Downloading version ${v}…${pct}`;
+    }
+    if (i.state === 'verifying') return 'Checking the download…';
+    if (i.state === 'restarting') return 'Restarting into the new version…';
+    return null;
+  }
 
   function render() {
     const on = store.get().settings.updateCheck !== false;
     onToggle.set(on);
     const s = status || {};
+    const i = s.install || {};
     let text = '';
     const update = s.state === 'update';
-    if (s.state === 'unsupported') text = 'Update checks run in the installed Mac app.';
+    const working = !!INSTALL_WORKING[i.state];
+    const failed = i.state === 'failed';
+    const canInstall = canInstallFn && update && i.can === true;
+    if (working) text = installText(i, s);
+    else if (s.state === 'unsupported') text = 'Update checks run in the installed Mac app.';
     else if (s.state === 'checking') text = 'Checking…';
-    else if (update) text = `Version ${s.latest} is available. You have ${s.current}.`;
+    else if (update && failed) {
+      text = i.error === 'location' ? INSTALL_PLACE_TEXT[i.detail] || INSTALL_FALLBACK_TEXT
+        : INSTALL_ERROR_TEXT[i.error] || INSTALL_FALLBACK_TEXT;
+    } else if (update) text = `Version ${s.latest} is available. You have ${s.current}.`;
     else if (s.error && UPDATE_ERROR_TEXT[s.error]) text = UPDATE_ERROR_TEXT[s.error];
+    else if (i.last && i.last.result === 'ok') text = `Updated to version ${s.current}.`;
+    else if (i.last) text = `The last update didn’t finish. You still have version ${s.current}.`;
     else if (s.state === 'latest') {
       text = `You have the latest version (${s.current})${s.checkedAt ? `, checked ${ago(s.checkedAt)}` : ''}.`;
     }
     line.textContent = text;
     line.hidden = !text;
-    line.dataset.state = s.state || '';
+    line.dataset.state = working ? `install-${i.state}` : s.state || '';
     line.classList.toggle('st-update-new', update);
-    download.hidden = !update;
-    notes.hidden = !update;
-    check.hidden = s.state === 'unsupported' || !status || !on; // N9: off = no request, Check now included
+    progress.hidden = i.state !== 'downloading';
+    if (Number.isFinite(i.progress)) progress.value = i.progress;
+    else progress.removeAttribute('value'); // indeterminate until the size is known
+    install.hidden = !canInstall || working;
+    install.textContent = failed && i.error !== 'location' ? 'Try again' : 'Update and restart';
+    // Download: the way when one click can't run here (or just failed); hidden while an install runs
+    download.hidden = !update || working || (canInstall && !failed);
+    notes.hidden = !update || working;
+    check.hidden = s.state === 'unsupported' || !status || !on || working; // N9: off = no request, Check now incl.
     check.disabled = busy || s.state === 'checking';
-    how.hidden = !(update && opened);
+    const placeText = update && canInstallFn && i.can === false ? INSTALL_PLACE_TEXT[i.reason] || '' : '';
+    where.textContent = placeText;
+    where.hidden = !placeText;
+    how.hidden = !(update && opened) || download.hidden; // the manual steps go with Download only
   }
   const setStatus = (s) => {
     if (s && typeof s === 'object' && typeof s.state === 'string') { // an IPC failure is a bare {error}

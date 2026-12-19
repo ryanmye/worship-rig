@@ -160,6 +160,13 @@ function installFakeRig() {
       F.calls.push(['openUpdate', kind]);
       return { ok: true, url: kind === 'download' ? F.up.downloadUrl : F.up.pageUrl };
     },
+    // AUTOUPDATE (2.0.2): 70-update.js installUpdate; F.installSeq = the install states pushed after the click
+    installUpdate: async () => {
+      F.calls.push(['installUpdate']);
+      (F.installSeq || []).forEach((inst, n) => setTimeout(() => F.pushUp({ install: { ...F.up.install, ...inst } }),
+        150 * (n + 1)));
+      return F.pushUp({ install: { ...F.up.install, state: 'checking' } });
+    },
     rescanUserSamples: async () => {
       F.calls.push(['rescanUserSamples']);
       return { count: 0, instruments: [], packs: [], roots: [], errors: [] };
@@ -611,6 +618,52 @@ export async function runMac({ browser, createServer, ROOT, SHOTS, results }) {
       await ev(() => window.__fake.pushUp({ state: 'unsupported', error: null }));
       await until((s) => document.querySelector(s).textContent === 'Update checks run in the installed Mac app.', line);
       assert.equal(await page.isHidden('[data-testid="update-check-now"]'), true);
+      await closeSettings();
+    });
+    await T('updates (AUTOUPDATE 2.0.2): Update and restart shows progress; a failure says why and offers Download; '
+      + 'a dmg copy says where to move it', async () => {
+      const line = '[data-testid="update-status"]';
+      await openSettings(page, 'about');
+      await ev(() => window.__fake.pushUp({ state: 'update', latest: '1.1.1', error: null,
+        pageUrl: 'https://github.com/ryanmye/worship-rig/releases/tag/v1.1.1', asset: 'Worship-Rig-arm64.dmg',
+        downloadUrl: 'https://github.com/ryanmye/worship-rig/releases/download/v1.1.1/Worship-Rig-arm64.dmg',
+        install: { can: true, reason: 'ok', state: 'idle', last: null } }));
+      await page.locator('[data-testid="settings-update"]').scrollIntoViewIfNeeded();
+      await until((s) => document.querySelector(s).textContent === 'Version 1.1.1 is available. You have 1.0.1.', line);
+      assert.equal(await page.isVisible('[data-testid="update-install"]'), true);
+      assert.equal(await page.textContent('[data-testid="update-install"]'), 'Update and restart');
+      assert.equal(await page.isHidden('[data-testid="update-download"]'), true, 'one click replaces Download');
+      await ev(() => {
+        window.__fake.installSeq = [{ state: 'downloading', version: '1.1.1', progress: 0.42, received: 42, total: 100 },
+          { state: 'downloading', version: '1.1.1', progress: 0.42, received: 42, total: 100 },
+          { state: 'downloading', version: '1.1.1', progress: 0.42, received: 42, total: 100 },
+          { state: 'verifying' }, { state: 'failed', error: 'checksum', detail: 'mismatch' }];
+      });
+      await page.click('[data-testid="update-install"]');
+      await until(() => window.__fake.calls.some((c) => c[0] === 'installUpdate'));
+      await until((s) => document.querySelector(s).textContent === 'Downloading version 1.1.1… 42%', line);
+      assert.equal(await page.isVisible('[data-testid="update-progress"]'), true);
+      assert.equal(await ev(() => document.querySelector('[data-testid="update-progress"]').value), 0.42);
+      assert.equal(await page.isHidden('[data-testid="update-install"]'), true, 'no second click while it runs');
+      assert.equal(await page.isHidden('[data-testid="update-check-now"]'), true);
+      await ev(() => document.activeElement?.blur?.());
+      await page.locator('.st-section[aria-label="About"]').screenshot({ path: path.join(SHOTS, 'mac-about-install.png') });
+      await until((s) => /didn’t match its checksum/.test(document.querySelector(s).textContent), line);
+      assert.equal(await page.isHidden('[data-testid="update-progress"]'), true);
+      assert.equal(await page.isVisible('[data-testid="update-download"]'), true, 'Download is the fallback');
+      assert.equal(await page.textContent('[data-testid="update-install"]'), 'Try again');
+      // running from the dmg: no one-click button, Download plus where to move it
+      await ev(() => window.__fake.pushUp({ install: { can: false, reason: 'read-only', state: 'idle', last: null } }));
+      await until(() => !document.querySelector('[data-testid="update-where"]').hidden);
+      assert.match(await page.textContent('[data-testid="update-where"]'), /disk image.*Applications/);
+      assert.equal(await page.isHidden('[data-testid="update-install"]'), true);
+      assert.equal(await page.isVisible('[data-testid="update-download"]'), true);
+      // after the restart: the helper's result, once
+      await ev(() => window.__fake.pushUp({ state: 'latest', latest: '1.0.1', downloadUrl: null,
+        install: { can: true, reason: 'ok', state: 'idle', last: { result: 'ok', detail: '' } } }));
+      await until((s) => document.querySelector(s).textContent === 'Updated to version 1.0.1.', line);
+      assert.equal(await page.isHidden('[data-testid="update-where"]'), true);
+      await ev(() => window.__fake.pushUp({ install: { can: true, reason: 'ok', state: 'idle', last: null } }));
       await closeSettings();
     });
     await runImporterTests({ page, T, ev, until, openSettings: () => openSettings(page, 'samples'), calls, SHOTS });

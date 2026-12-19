@@ -304,6 +304,10 @@
 .st-update { display: grid; gap: 8px; margin-top: 12px; }
 .st-update-line.st-update-new { color: var(--accent, #ffc94d); font-weight: 600; }
 .st-update [hidden] { display: none; }
+/* AUTOUPDATE (2.0.2): the one-click button stands out; the download's progress bar spans the line */
+.st-update .st-update-install { background: var(--accent, #ffc94d); color: var(--accent-ink, #1a1a1a);
+  border-color: var(--accent, #ffc94d); font-weight: 600; }
+.st-update-progress { width: 100%; max-width: 420px; height: 8px; accent-color: var(--accent, #ffc94d); }
 /* ------------------------------------------------------------------ v11-touch: Settings › Your keyboards */
 .st-kbs { display: flex; flex-direction: column; gap: 6px; }
 .st-kb-list { display: flex; flex-direction: column; gap: 6px; }

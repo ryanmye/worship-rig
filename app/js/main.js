@@ -15,6 +15,7 @@ import {
   resolveThemeId, themeAttrs, THEME_MIRROR_KEY, effectiveThemeId, lightSiblings, LIGHT_AUTO_KEY,
 } from './shared/themes.js';
 import { mirrorShellSettings } from './shell-mirror.js';
+import { updateToastFor } from './shared/update-toast.js';
 import { starterOffer, starterWrite, aModel, MODEL_CAVEAT } from './shared/keyboard-models.js';
 import { sameCurve } from './shared/velocity-cal.js';
 import { uiV6On, setUiV6Override } from './ui-layout.js'; // V6ONLY (D64)
@@ -1666,6 +1667,29 @@ store.subscribe(mirrorMenuBarMode);
 mirrorMenuBarMode(store.get());
 // v11-electron: settings.hotkeys → globalShortcut, settings.updateCheck → the once-a-day update check (Mac app only)
 mirrorShellSettings({ store, rig });
+// AUTOUPDATE (2.0.2): one quiet toast when an update can be installed in one click (once per version), or after an
+// update restarted the app; the button opens Settings › About, where "Update and restart" is. Never while locked.
+if (typeof rig?.onUpdateStatus === 'function' && typeof rig?.installUpdate === 'function') {
+  const TOASTED_KEY = 'worship-rig.update.toasted';
+  const bootAt = Date.now();
+  let toastedLast = false;
+  const considerUpdateToast = (s) => {
+    let toastedVersion = null;
+    try { toastedVersion = localStorage.getItem(TOASTED_KEY); } catch { /* storage off: no memory of it */ }
+    const t = updateToastFor(s, { locked: locked(), toastedVersion, toastedLast, sinceLaunchMs: Date.now() - bootAt });
+    if (!t) return;
+    if (t.kind !== 'update') {
+      toastedLast = true;
+      toast(t.text, t.kind === 'updated' ? 'ok' : 'warn');
+      return;
+    }
+    try { localStorage.setItem(TOASTED_KEY, t.version); } catch { /* shown again next launch at most */ }
+    const run = () => openSettings({ section: 'updates' });
+    toast(t.text, 'info', { ms: 12000, action: { label: 'Update…', run } });
+  };
+  rig.onUpdateStatus(considerUpdateToast);
+  Promise.resolve(rig.getUpdateStatus?.()).then(considerUpdateToast, () => {});
+}
 
 // Full remote (D49, REMOTE-FULL §4.6 / §4.15, step 8): the Mac side, in the native Mac app only (rig.remote.onRemote,
 // native-shell/40-bus.js); Chrome, Electron and the iPad never request remote-mac.js. It loads remote-host.js only
