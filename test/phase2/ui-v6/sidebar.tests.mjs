@@ -341,7 +341,7 @@ export async function sidebarTests(x) {
     // quality → minor; droneGain / brightness / movement; cont / follow
     assert.deepEqual(written, ['drone.mode', 'hearIn', 'playIn', 'minor', 'drone.gain', 'drone.brightness',
       'drone.movement', 'drone.continueAcrossSongs', 'drone.chordFollow']);
-    assert.equal(await page.isDisabled(tid('v6-drone-sustain')), true, 'Sustain: coming');
+    assert.equal(await page.isHidden(tid('v6-drone-sustain')), true, 'Sustain: not shown until it is built (2.0.1)');
     // Follow chords is the synth's only
     await ev((sid) => window.__rig.store.set(`songs.${sid}.drone.mode`, 'files'), id);
     await until(() => document.querySelector('[data-testid="v6-drone-follow"]').hidden);

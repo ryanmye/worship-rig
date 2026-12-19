@@ -136,6 +136,7 @@ export function droneChanges(s, b) {
  * @returns {{update(o:object):void, destroy():void, _debug:object}}
  */
 export function mountDrone(host, ctx, opts, env) {
+  let openPad = null; // DRONEPAD-SB: the pads pane's chooser, once that pane is built
   const C = ctx.C || {};
   const base = () => ctx.editState.baseline;
   let padsInfo = null;
@@ -191,7 +192,7 @@ export function mountDrone(host, ctx, opts, env) {
       let source = null;
       const shown = (s) => droneSound(((ctx.view && ctx.view()) || s).drone.mode, s.drone.instrument);
       let offEsc = null;
-      const choosePad = () => {
+      const choosePad = (o = {}) => {
         if (chooser) return;
         const s = ctx.song();
         if (!s) return;
@@ -226,6 +227,7 @@ export function mountDrone(host, ctx, opts, env) {
             chooser = null;
             offEsc?.();
             offEsc = null;
+            if (o.back) queueMicrotask(() => env.back?.()); // DRONEPAD-SB: opened from Perform's sidebar
             // Cancel (or the same pad again): the choice shows the sound as it is
             const now = ctx.song();
             if (!used && now && source) source.set?.(shown(now));
@@ -233,6 +235,8 @@ export function mountDrone(host, ctx, opts, env) {
         });
       };
       pane.offs.push(() => chooser?.close('api'));
+      openPad = choosePad;
+      pane.offs.push(() => { if (openPad === choosePad) openPad = null; });
       source = binder.ctl('song.drone.mode', (onChange) => C.segmented({
         label: 'Drone sound',
         options: [
@@ -404,12 +408,15 @@ export function mountDrone(host, ctx, opts, env) {
     panel.pane()?.paint?.();
   });
 
-  const FOCUS = { source: 'sound', level: 'sound', sound: 'sound', options: 'behave', pads: 'pads' };
+  const FOCUS = { source: 'sound', level: 'sound', sound: 'sound', options: 'behave', pads: 'pads', pad: 'pads',
+    'pad-back': 'pads' };
   const applyFocus = (f) => {
     const id = FOCUS[f];
     if (!id) return;
     panel.choose(id);
     panel.focusIn(host.querySelector('.v6e-pane')?.firstElementChild);
+    // DRONEPAD-SB: the sidebar's Pad opens the chooser; from Perform ('pad-back') Use or Cancel goes back there
+    if (f === 'pad' || f === 'pad-back') openPad?.({ back: f === 'pad-back' });
   };
   applyFocus(opts?.focus);
 

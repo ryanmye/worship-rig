@@ -555,7 +555,9 @@ export function mountEditV6(el, ctx) {
     },
   });
   const SHARED = {
-    drone: (host, pctx, opts) => mountDrone(host, pctx, opts, { prefs: catPrefs('drone'), moduleCtx: droneModCtx }),
+    drone: (host, pctx, opts) => mountDrone(host, pctx, opts, {
+      prefs: catPrefs('drone'), moduleCtx: droneModCtx, back: () => ctx.setView?.('perform'),
+    }),
     effects: (host, pctx, opts) => mountEffects(host, pctx, opts, { prefs: catPrefs('effects'), names }),
     master: (host, pctx, opts) => mountMaster(host, pctx, opts, { prefs: catPrefs('master'), names }),
   };

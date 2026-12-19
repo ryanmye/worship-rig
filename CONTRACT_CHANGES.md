@@ -16974,3 +16974,17 @@ before, deployed by `pages.yml`; nothing outside `docs/site/` and `test/site/` c
 
 UNVERIFIED: the demo's sound by ear (only checked that it runs), Safari and Firefox (Chromium only), and the "Which
 file?" guess on a real Intel Mac.
+
+## DRONEPAD-SB (2.0.1): a pad drone from Perform's sidebar
+
+- `views/v6/sidebar/drone.js`: the Sound control is Synth / Pad / My Pads. Pad (shown while `drone.mode` is `synth`
+  and `drone.instrument` is set) calls `setView('edit', {block: 'drone', focus: 'pad-back'})` from Perform, or
+  `focus: 'pad'` when the module is the one inside Edit › Drone. Synth clears `drone.instrument`. Follow chords hides
+  while a pad plays. The disabled "Sustain · coming" button is hidden (Ryan, 2.0.1). The Sound row wraps in a narrow
+  column so each button keeps a 44 px target.
+- `views/v6/edit/drone.js`: focus `pad` / `pad-back` opens the pads pane and its chooser (the chooser is styled for
+  Edit only, as the strip's Change). With `pad-back`, Use or Cancel returns to Perform (`env.back`, from `edit.js`).
+  No store or engine change: the writes are the existing `songs.<id>.drone.instrument` / `drone.mode`.
+- Tests: ui-v6-edit `DRONEPAD-SB` (Perform › Pad → chooser → Cancel / Use → back to Perform, Synth drops the pad);
+  ui-v6 sidebar asserts Sustain is hidden. ui-v6 99/99, ui-v6-edit 65/65, ui-v6-ipad 42/42.
+- Version 2.0.1 (native/VERSION, project.yml), notes in docs/release-notes-2.0.1.md.

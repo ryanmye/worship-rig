@@ -83,12 +83,27 @@ export default {
       label: 'Drone', color: 'var(--drone)', testid: 'v6-drone-on', title: 'Tap to turn the drone on or off',
       onToggle: (on) => setOn(on),
     }));
+    // DRONEPAD-SB (2.0.1, Ryan): Pad picks a pad instrument from here. It opens Edit's pad chooser (the chooser is
+    // styled for Edit only, as the strip's Change), which comes back to Perform on Use or Cancel; the sound stays
+    // as it is until Use
     const mode = use(segmented({
       label: 'Drone sound',
-      options: [{ value: 'synth', label: 'Synth' }, { value: 'files', label: 'My Pads' }],
+      options: [
+        { value: 'synth', label: 'Synth' }, { value: 'pad', label: 'Pad' }, { value: 'files', label: 'My Pads' },
+      ],
       onChange: (val) => {
-        if (m.isLocked() || !song()) return render(); // frozen under lock
+        const s = song();
+        if (m.isLocked() || !s) return render(); // frozen under lock
+        if (val === 'pad') {
+          render();
+          // from Perform the chooser comes back to Perform; in Edit (this module in Drone › Key & sound) it stays
+          const back = store.get().settings.view !== 'edit';
+          m.ctx.setView?.('edit', { block: 'drone', focus: back ? 'pad-back' : 'pad' });
+          return undefined;
+        }
+        if (val === 'synth' && s.drone.instrument) setSong('drone.instrument', null);
         setSong('drone.mode', val);
+        return undefined;
       },
     }));
     mode.el.dataset.testid = 'v6-drone-mode';
@@ -145,6 +160,7 @@ export default {
       disabled: true, 'data-testid': 'v6-drone-sustain',
       title: 'A pedal hold for the drone is not in Worship Rig yet',
     });
+    sustain.hidden = true; // 2.0.1 (Ryan): no placeholder for an unbuilt control on the stage
     const keep = use(toggle({
       label: 'Keep across songs', className: 'v6-drone-keep',
       title: 'Keep the drone playing when you switch songs (it glides to the new key)',
@@ -215,6 +231,15 @@ export default {
       store.set(`songs.${s.id}.playIn`, mod12(pc - semis));
     }
 
+    /** A pad instrument's name from the engine's list, else its id. */
+    function padName(ref) {
+      try {
+        const it = (engine?.listInstruments?.() || []).find((x) => x.ref && x.ref.type === ref.type
+          && x.ref.id === ref.id);
+        if (it) return it.name;
+      } catch { /* the list is optional here */ }
+      return String(ref.id);
+    }
     function padCount() {
       if (padsInfo) return padsInfo;
       try {
@@ -262,14 +287,17 @@ export default {
         const snap = m.snap();
         tile.set(on);
         tile.setSub(droneKeyLabel(hs.hearIn, hs.minor));
-        mode.set(on ? dr.mode : lastSourceOf(s) || droneOnMode(snap && snap.id === s.id ? snap.song : s));
+        const src = on ? dr.mode : lastSourceOf(s) || droneOnMode(snap && snap.id === s.id ? snap.song : s);
+        const pad = src === 'synth' && !!s.drone.instrument; // DRONEPAD: a pad instrument is the mode synth + it
+        mode.set(pad ? 'pad' : src);
+        mode.el.title = pad ? `Pad: ${padName(s.drone.instrument)}. Tap Pad to choose another.` : '';
         grid.set({ pc: hs.hearIn, minor: hs.minor });
         quality.set(!!hs.minor);
         level.set(dr.gain);
         bright.set(Number.isFinite(dr.brightness) ? dr.brightness : 0.5);
         move.set(Number.isFinite(dr.movement) ? dr.movement : 0.3);
         follow.set(dr.chordFollow);
-        follow.el.hidden = dr.mode !== 'synth';
+        follow.el.hidden = dr.mode !== 'synth' || !!s.drone.instrument;
         keep.set(dr.continueAcrossSongs);
         root.classList.toggle('off', !on);
       }

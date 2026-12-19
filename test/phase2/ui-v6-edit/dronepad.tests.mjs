@@ -248,4 +248,47 @@ export async function dronePadEditTests(x) {
     assert.deepEqual(await rowShown(), { row: false, hint: false }, 'Synth again');
     await ev((i) => window.__rig.store.set(`songs.${i}.drone.padSpeed`, null), id);
   });
+  await T('DRONEPAD-SB (2.0.1): Perform sidebar › Drone › Pad opens the pad chooser and comes back to Perform; Cancel '
+    + 'keeps the sound; Synth drops the pad', async () => {
+    const id = await ev(() => window.__rig.store.currentSong().id);
+    await ev((i) => {
+      window.__rig.store.set(`songs.${i}.drone.instrument`, null);
+      window.__rig.store.set(`songs.${i}.drone.mode`, 'synth');
+      window.__rig.ctx.setView('perform');
+    }, id);
+    await until(() => document.body.dataset.view === 'perform');
+    await page.click(tid('v6-sb-tab-drone'));
+    const seg = '[data-testid="v6-drone-mode"]';
+    await until((s) => !!document.querySelector(`${s} button[data-value="pad"]`), seg);
+    const sbChecked = () => ev((s) => document.querySelector(`${s} [aria-checked="true"]`)?.dataset.value || null,
+      seg);
+    assert.equal(await sbChecked(), 'synth');
+    // Cancel: back to Perform, nothing written
+    await page.click(`${seg} button[data-value="pad"]`);
+    await until(() => !!document.querySelector('[data-testid="v6e-chooser"]'));
+    assert.equal(await ev(() => document.body.dataset.view), 'edit');
+    await page.click(tid('v6e-ch-cancel'));
+    await until(() => document.body.dataset.view === 'perform');
+    assert.deepEqual(await drone(), { mode: 'synth', instrument: null });
+    assert.equal(await sbChecked(), 'synth');
+    // Use: back to Perform, the pad is the drone's sound and the sidebar shows Pad
+    await page.click(`${seg} button[data-value="pad"]`);
+    await until(() => !!document.querySelector('[data-testid="v6e-chooser"]'));
+    const values = await ev(() => [...document.querySelectorAll('.v6e-ch-tile[data-value]')]
+      .map((t) => t.dataset.value));
+    const pick = values.includes('synth:warm-pad') ? 'synth:warm-pad' : values[0];
+    await page.click(`.v6e-ch-tile[data-value="${pick}"]`);
+    await page.click(tid('v6e-ch-use'));
+    await until(() => document.body.dataset.view === 'perform');
+    const k = pick.indexOf(':');
+    assert.deepEqual(await drone(), { mode: 'synth', instrument: { type: pick.slice(0, k), id: pick.slice(k + 1) } });
+    await until((s) => document.querySelector(`${s} [aria-checked="true"]`)?.dataset.value === 'pad', seg);
+    assert.equal(await ev(() => document.querySelector('[data-testid="v6-drone-follow"]').hidden), true,
+      'no Follow chords while a pad plays');
+    // Synth from the sidebar: the pad goes
+    await page.click(`${seg} button[data-value="synth"]`);
+    await until(() => !window.__rig.store.currentSong().drone.instrument);
+    assert.deepEqual(await drone(), { mode: 'synth', instrument: null });
+    assert.equal(await sbChecked(), 'synth');
+  });
 }
