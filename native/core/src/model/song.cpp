@@ -466,6 +466,23 @@ void SongGraph::applyReused(Channel &c, const SlotPatch &cfg, const SlotPatch &p
         }
       yyjson_doc_free(doc);
     }
+    // W3A R5 (2.0.2): a `user:` sampler key the playing song has and the new song leaves out goes back to its
+    // default (audio.js has the metas for these, so its first loop does this; here they are outside the catalogue).
+    // Reached when the playing song's value was set after the prepare chose to reuse (paramsMatch compares the text)
+    if (!e && cfg.instType == "sampler") {
+      const samples::SamplerDef *d = nullptr;
+      if (auto *cs = dynamic_cast<samples::CacheServiceImpl *>(m_.service<CacheService>()))
+        d = cs->registry().find(cfg.instId);
+      for (const std::string_view key : {std::string_view("release"), std::string_view("tone")}) {
+        bool had = false, has = false;
+        const double was = paramOf(prev.paramsJson, key, NAN, &had);
+        paramOf(cfg.paramsJson, key, NAN, &has);
+        if (!had || has) continue;
+        double w = key == "release" ? (d ? d->release : samples::kUserReleaseDefault) : 1.0;  // sampler_service build
+        const int idx = inst::resolveInstrumentParam(cfg, key, w);
+        if (idx >= 0 && !sameVal(was, w)) sendInstParam(c, static_cast<std::uint32_t>(idx), w, t);
+      }
+    }
     if (prev.bendEnabled && !cfg.bendEnabled) {
       Command b{};
       b.op = Op::Bend;

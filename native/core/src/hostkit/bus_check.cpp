@@ -93,6 +93,8 @@ std::optional<std::string> busStateError(const JVal &root) {
       || !(isNull(midi->get("name")) || isStr(midi->get("name")))) {
     return std::string("midi");
   }
+  // MIDIFB (2.0.2, optional, still v1): bus.js stateError's midi.fallback
+  if (const JVal *fb = midi->get("fallback"); fb && !isBool(fb)) return std::string("midi.fallback");
   if (!isBool(m->get("lowResource"))) return std::string("lowResource");
   if (!isBool(m->get("recording"))) return std::string("recording");
   if (!isBool(m->get("windowVisible"))) return std::string("windowVisible");

@@ -17140,3 +17140,84 @@ Sparkle, no new third-party code: URLSession, CryptoKit, `ditto`, `codesign` and
 - Release workflow: nothing new needed. release-native.yml already publishes `Worship-Rig-arm64.zip` (ditto
   `--keepParent`) and `SHA256SUMS`, and GitHub adds a `digest` to each asset. 2.0.2 itself has to be installed by
   hand once; one-click works from 2.0.2 to the next release.
+
+## SMALLFIX (2.0.2): small fixes from the 2.0.x backlog
+
+### Toasts: a confirmation no longer drops behind stale warnings (U7CFIX skeptic Q7)
+
+- `main.js` `toast()`: when the stack is trimmed to 2, the toast just added is never the one dropped. Before, two
+  7 s warnings on screen and then an ok toast (the song menu's "Deleted …" with its backup hint) dropped the ok
+  toast the moment it appeared, because it had the lowest rank. The oldest of the lowest rank among the others goes.
+- `main.js` `onSettings`: when Perform lock turns off, every live toast whose text starts with "Perform lock is on"
+  (main.js and the v6 views all use those words) is taken down at once, not after its 7 s.
+- No API change. Test: ui-v6 `U7CFIX Q7` (both halves; each fails with its half reverted).
+
+### W3A R5: a `user:` sampler param no longer carries into a song that leaves it out (native core)
+
+- Where it was: `native/core/src/model/song.cpp` `SongGraph::applyReused`. `user:` samplers are outside the native
+  catalogue, so `paramsMatch` compares their params text and the reuse path re-sends only the keys the new song has
+  (T13 O3). A key the playing song had and the new song leaves out was never reset. That happens when the playing
+  song's value is set after the prepare chose to reuse the channel: the new song then kept it (a 3 s release stayed
+  3 s).
+- Fix: in that reuse path, `release` / `tone` present in the playing song's params and absent from the new song's go
+  to the default a fresh build uses (`sampler_service.cpp`: the manifest's release, tone 1), when they differ.
+- Not changed, and why: the JS engine (`app/js/engine`, frozen) already does this. Its registry gives `user:`
+  samplers the `release` / `tone` metas, and `_applySlotCfg` sends `cfg.params[key] ?? default` for every meta,
+  comparing with the instrument's live value. The controller's diff (`resetParams`) gets the defaults from
+  `listInstruments()`, which carries them for `user:` entries in both engines (native `userCatalogueJson`). So only
+  the native reuse path carried the value. This was checked by reading the code, not with a JS test.
+- Test: `unit.perform_carry` "T13 O3 / W3A R5" (neither song sets release, then a set to 3 s before the reused
+  commit). Decay 0.4 s after note-off: default −35.3 dB, 3 s with no switch −5.9 dB (the control), after the reused
+  commit −35.3 dB. With the fix reverted: −5.9 dB, and the check fails.
+
+### Drone: a failed pad retry at a new Speed no longer glides the fallback synth (DRONESPEED skeptic P7, R3-N1)
+
+- `native/core/src/drone/drone_core.cpp` `DroneCore::synthHolds` (core only; the web engine has no pad drone). A pad
+  too short at the new Speed retries its bake at each Speed move and fails again. The synth drone that stood in was
+  then glided into itself in two cases R2-1 did not cover. Both are now held as they are:
+  - **P7, a frozen fallback (low-resource mode).** `frozen_` of the drone key, not fading out, counts as holding.
+    `start()` had already cleared `sendMuted_` without touching the gate, so `padFailed` sets it again when a
+    frozen loop holds. Otherwise the next thaw would leave the live synth without its reverb send.
+  - **R3-N1, chord follow on the fallback.** Follow voices have no key, so `Follow::key` (new) records the drone
+    key when follow begins, and the voices hold while that is still the key. A key change still brings the static
+    drone in the new key, as on the synth drone.
+- Measured (drone_speed, 1 s windows against the same run with no Speed move): frozen 0 dB (3.57 dB worst before),
+  chord follow 0 dB (3.34 dB worst before). The frozen run also checks that no new render happens and that the send
+  gate is still 0, then 0.4 after low resource goes off. Each check fails with its part of the fix reverted, the
+  `sendMuted_` line included.
+
+### MIDIFB: the menu-bar bus carries the all-ports fallback (bus contract v1, optional field)
+
+- `shared/bus.js` `stateError` and its native twin `hostkit/bus_check.cpp` (rig_bus): `state.midi.fallback` is
+  optional. When present it must be a boolean, else the reason is `'midi.fallback'` (same string on both sides; the
+  bus-parity corpus now covers the path). `v` stays 1. Older readers ignore it, and older publishers never send it.
+- `controller.js` `menuBarState()`: `midi.fallback: true` only in the all-ports fallback (`status.midi.connected`
+  and `status.midi.fallback`). Otherwise the field is absent, so a keyboard state is byte-identical to before.
+  `midi.name` is unchanged: the port(s) listened to.
+- `views/mini.js` `statusLine`: with `fallback: true` the MIDI part reads "Listening: <name>" ("Listening: all MIDI
+  ports" with no name), matching the main lamp, instead of the bare port name. The popover used to read "Sound OK ·
+  4 ms · IAC Driver Bus 1" while the lamp said "Listening: IAC Driver Bus 1" (MIDIFB skeptic R1-3).
+- docs/menubar-mode.md documents the field.
+- Tests: shell `midi-default` (the controller's bus state in and out of the fallback, validation, the popover line;
+  fails with the JS half reverted) and `unit.hostkit-bus-parity` (fails with the bus_check.cpp half reverted).
+
+### T15: drawbar rebuild time measured on the Mac (no change)
+
+- What runs: a drawbar step arms one 30 ms timer per slot. When it fires, `T15TablesService::rebuildDrawbars`
+  calls `drawbarWaves()` (8 phase-rotated PeriodicWaves) on the control thread, which is where note input is handled
+  too. A note posted during the rebuild waits for it.
+- Measured on the Mac mini (Apple M4, Release core at b606ef24, `drawbarWaves` timed alone with steady_clock; 40
+  steps a run, a different drawbar value each step; freeing the old set ≈ 0 ms):
+
+  | device rate | median | p90 | max |
+  | --- | --- | --- | --- |
+  | 44.1 kHz | 7.0–7.2 ms | 7.4–8.4 ms | 8.2–11.0 ms |
+  | 48 kHz (this Mac's outputs) | 7.0–7.2 ms | 7.2–7.9 ms | 7.3–8.7 ms |
+  | 96 kHz | 42.9–43.7 ms | 44.8–63.9 ms | 45.8–73.2 ms |
+
+  These are three runs at load average ≈ 3.5. An earlier run, beside other lanes' compiles, gave a 48 kHz median of
+  11.3 ms with a max of 21.7 ms.
+- Decision: at 48 kHz a step blocks input for about 7 ms, under the ~10 ms bar, so the code is left as it is. At
+  96 kHz it is about 43 ms, longer than the 30 ms debounce, so a drawbar drag would keep the control thread busy. It
+  is in BACKLOG ("Core, measure first") to revisit if the organ is used at 96 kHz. The figure is the rebuild alone,
+  not an end-to-end note-latency measurement.

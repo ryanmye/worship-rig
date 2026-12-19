@@ -63,7 +63,9 @@ export function statusLine(s) {
   const audio = { running: 'Sound OK', asleep: 'Audio asleep', suspended: 'Sound paused', stalled: 'Sound stopped' }[a]
     || 'Sound…';
   const lat = Number(s?.latencyMs) > 0 ? `${Math.round(s.latencyMs)} ms` : '— ms';
-  const midi = s?.midi?.connected ? s.midi.name || 'MIDI connected' : 'No MIDI keyboard';
+  // MIDIFB (2.0.2): in the all-ports fallback the port is listened to, not a keyboard (the main lamp's words)
+  const midi = !s?.midi?.connected ? 'No MIDI keyboard'
+    : s.midi.fallback === true ? `Listening: ${s.midi.name || 'all MIDI ports'}` : s.midi.name || 'MIDI connected';
   const led = a === 'running' ? (Number(s?.latencyMs) >= 40 ? 'warn' : 'ok') : a === 'asleep' ? 'ok'
     : a === 'stalled' ? 'bad' : 'warn';
   return { text: `${audio} · ${lat} · ${midi}`, led };

@@ -73,11 +73,13 @@ function toast(msg, kind = 'info', opts = {}) {
   const entry = { el, countEl, count: 1, kind: k, timer: arm(() => dismiss(text)) };
   liveToasts.set(text, entry);
   toastsEl.append(el);
-  // keep the stack short on stage: drop the oldest of the lowest severity (Map order = oldest first)
+  // keep the stack short on stage: drop the oldest of the lowest severity (Map order = oldest first). U7CFIX Q7:
+  // never the toast just added (two 7 s warnings up, an ok "Deleted …" with its backup hint went the moment it came)
   while (liveToasts.size > 2) {
     let victim = null;
     let rank = Infinity;
     for (const [t, e] of liveToasts) {
+      if (e === entry) continue;
       const r = TOAST_RANK[e.kind] ?? 0;
       if (r < rank) [victim, rank] = [t, r];
     }
@@ -279,6 +281,8 @@ const performShowing = () => !settingsOpen && store.get().settings.view !== 'edi
 // onboarding O13: Edit and ⚙ are disabled under Perform lock, and a disabled button gets no click; Chromium still
 // sends pointerdown, so a tap on one says why instead of doing nothing
 const LOCKED_TAP_TEXT = 'Perform lock is on — hold Lock to unlock, then edit.';
+/** U7CFIX Q7: every lock warning toast (here and in the views) starts with these words. */
+const LOCK_TOAST_PREFIX = 'Perform lock is on';
 document.addEventListener('pointerdown', (e) => {
   if (!locked()) return;
   const b = e.target?.closest?.('button:disabled');
@@ -859,6 +863,10 @@ function onSettings(state) {
     viewSwitch.setDisabled(!!st.performLock, 'edit');
     $('btn-settings').disabled = !!st.performLock;
     if (st.performLock && settingsOpen) closeSettings();
+    // U7CFIX Q7: Lock off makes every "Perform lock is on …" warning untrue: take them down now, not in 7 s
+    if (!st.performLock) {
+      for (const t of [...liveToasts.keys()]) if (t.startsWith(LOCK_TOAST_PREFIX)) dismiss(t);
+    }
     // round4-perform P6: the banners' lock-gated actions follow the lock at once, not on the next status tick
     // (a microtask: the first call runs before `lastStatus` is declared below)
     queueMicrotask(() => {

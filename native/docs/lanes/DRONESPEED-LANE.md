@@ -391,6 +391,9 @@ buffers the bake holds (`PadParts::peakSrcSamples`, `peakStretchSamples`, the se
 ## Known, not fixed
 
 - **Follow the song tempo** is a follow-up (D63): a pad has no reference tempo, so 1× would need a meaning first.
+- **Fixed in 2.0.2 (lane SMALLFIX, CONTRACT_CHANGES "SMALLFIX"):** `synthHolds` now counts a frozen loop of the key
+  that is not fading out (the hold also shuts the send gate's flag again) and chord-follow voices that began in the
+  key. Tests: drone_speed "skeptic P7 (2.0.2)" and "skeptic R3-N1 (2.0.2)". As it was before:
 - **Two fallbacks `synthHolds` doesn't see (skeptic round 3, P7 and R3-N1; BACKLOG "2.0.x: engineering leftovers"):**
   both need a pad too short at the new speed, and each Speed move then glides the synth drone into itself.
   - A frozen fallback (low-resource mode): the frozen loop glides out and a live synth in, 2–3 dB dips in 1 s

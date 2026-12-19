@@ -100,7 +100,7 @@ Not in v1.1: EQ simple mode, shimmer/choir, chord charts, stage display, Plannin
 Each needs its own check (fixture, parity or Mac measurement). Most are unreachable or inaudible; two can be heard
 (e2-skeptic): the T15 drawbar rebuild (live input waits up to ~60 ms per drawbar step on this box; unmeasured on the
 Mac), and W3A R5 (a `user:` sampler param set in one song carries into the next song that leaves it out; 1.x does the
-same). The third, T14 monoSwitch legato on a stolen voice, was fixed for 2.0 (lane MONO, Ryan 2026-12-02;
+same; fixed in the native core for 2.0.2, lane SMALLFIX). The third, T14 monoSwitch legato on a stolen voice, was fixed for 2.0 (lane MONO, Ryan 2026-12-02;
 CONTRACT_CHANGES "MONO: mono line after a stolen voice").
 - [x] **Re-strike under the pedal cuts the old note (Ryan, 2026-12-03: "after 2.0"; first sound change after the
       tag, D13).** Striking a note the sustain pedal holds fades the old voice in 30 ms (SPEC §3.2; the re-strike in
@@ -112,20 +112,26 @@ CONTRACT_CHANGES "MONO: mono line after a stolen voice").
       golden changed. Open: Ryan's by-ear check of the 250 ms guess (audition pair JS + native).
 - [ ] **Core, measure first:** CORE3 O6 (one 148 ms first `cache estimate`; in-memory path, not reproduced); T15
       drawbar change rebuilds 8 PeriodicWaves (~60 ms) on the control thread (CORE3 builder item 3).
+      T15 measured on the Mac mini (2.0.2, lane SMALLFIX; `drawbarWaves` timed in the Release core, 40 drawbar steps
+      a run): **~7 ms per step at 48 kHz** (median 7.0–7.2, max 7.3–8.7 ms over three quiet runs; 44.1 kHz the
+      same) is under the ~10 ms bar, so it stays as is. One run beside other lanes' builds gave a median of 11.3 ms.
+      At a 96 kHz device rate it is ~43 ms (max 47–73), which is over the 30 ms debounce. Revisit (cache by
+      registration, or build on a worker) if anyone runs the organ at 96 kHz. CONTRACT_CHANGES "SMALLFIX".
 - [ ] **Core, cache / prepare edges:** CORE2A O3 (`prepare` waits for reused samplers still loading), O4 (load after
       a future-`when` commit; raw bridge only), O5 (`ThreadPool::pending()` counts re-posted copies; nothing reads
       it); CORE1 open 2 (`setEpochSource` unset on the realtime cache: safe by reading, untested); T06 empty
       `protect` list = no protection.
 - [ ] **Core, audio path (fixture each):** T14 tape realtime lead; W3B wash
-      `SetFeedback` at `frameOf(t)`; T16 O4 `DroneUnit::later` cap; T05 `LofiUnit` 32-apply counter, R4 / R5; W3A R5
-      `user:` sampler key reset; T11a bit-exact custom PeriodicWave; CORE3 O2 follow-up / O4 / O5.
+      `SetFeedback` at `frameOf(t)`; T16 O4 `DroneUnit::later` cap; T05 `LofiUnit` 32-apply counter, R4 / R5;
+      T11a bit-exact custom PeriodicWave; CORE3 O2 follow-up / O4 / O5. (W3A R5, the `user:` sampler key reset, is
+      done: 2.0.2 lane SMALLFIX, CONTRACT_CHANGES "SMALLFIX".)
 - [ ] **Shim / test hooks:** CORE2B N1 (`release` null vs undefined; no reader), N4 (`getParam` test hook off the
       control thread).
 - [ ] **UI (today's Edit, cosmetic):** UIA O4 wiring strip columns, UIA O6 820×1180 sideways overflow.
 - [ ] **Engine comment (after the D13 freeze):** `app/js/engine/audio.js` `setDynamicRange` JSDoc still says
       `range 1..3`; the range is 1..6 since 1.1.2 / TOUCH (D43, D44). main's 5473b04 fixed it on 1.x; MAINMERGE
       kept the engine byte-identical (mainmerge-skeptic). Comment only, no behaviour.
-- [ ] **Drone: a failed pad retry at a new Speed still glides the fallback synth in two cases (DRONESPEED skeptic
+- [x] **Drone: a failed pad retry at a new Speed still glides the fallback synth in two cases (DRONESPEED skeptic
       round 3, P7 and R3-N1; native/docs/reviews/dronespeed-skeptic.md, lane doc "Known, not fixed").** Both need a
       pad too short at the new speed; each Speed move then dips 2–3 dB for 1–2 s. (1) Low-resource mode with the
       fallback frozen into a loop. Fix idea (the skeptic's, from reading the code, not built): let `synthHolds`
@@ -133,6 +139,8 @@ CONTRACT_CHANGES "MONO: mono line after a stolen voice").
       must set it again or the next thaw leaves the live synth without its reverb send. (2) Chord follow on the
       fallback: hold when `follow_.voices` is non-empty and the key is unchanged. Core only, a drone_speed test
       each. **S**
+      Done (2.0.2, lane SMALLFIX): both, as proposed. Each Speed move now matches a run with no move (0 dB in every
+      1 s window; 3.6 dB and 3.3 dB before). drone_speed "skeptic P7 (2.0.2)", "skeptic R3-N1 (2.0.2)".
 - [ ] **iPad narrow windows: Split View, Slide Over and Stage Manager (lane PORTRAIT skeptic F2; U9 item 41).** 2.0
       keeps `UIRequiresFullScreen` with all four orientations, so the iPad app is always full screen. iPadOS 26
       says the key is deprecated and will be ignored. Before that happens, give the iPad window a minimum size
@@ -146,10 +154,12 @@ CONTRACT_CHANGES "MONO: mono line after a stolen voice").
       edit-v2 harness.mjs, integration.test.mjs, integration-widths.test.mjs; themes run.mjs. Switch them to
       `clearToastsInPage` (test/integration/lib.mjs). ui-core scenes.mjs's "Scene 1 updated" wait has the U7c shape
       (latent, not failing). **S**
-- [ ] **Toasts: a confirmation dropped behind stale warnings (U7CFIX skeptic Q7, Ryan's call).** Two "Perform lock is
+- [x] **Toasts: a confirmation dropped behind stale warnings (U7CFIX skeptic Q7, Ryan's call).** Two "Perform lock is
       on" warnings (7 s) on screen, then unlock and Delete: the "Deleted …" toast (with its backup hint) is trimmed
       the moment it appears (round4-perform P8). Options: take the lock warnings down when Lock turns off, or never
       make the toast just added the trim victim. **S**
+      Done (2.0.2, lane SMALLFIX): both. Lock off takes every "Perform lock is on …" toast down; the trim skips the
+      toast just added. ui-v6 `U7CFIX Q7`.
 - [ ] **PL8's reported-only page rows failed on CI: understand both before the CI flip (REDPL8 skeptic R1-6).** They
       are the only CI evidence on the lag governor so far, and both failed on macos-15 in run 47885093956 (708eddff)
       and again in its re-run (attempt 2): (1) `page-hidden-governor` shape 3 (60 ms page tasks for 2 s) refused 3
@@ -179,12 +189,14 @@ CONTRACT_CHANGES "MONO: mono line after a stolen voice").
       ("PL8's reported-only page rows failed on CI" above has the two that haven't), empty
       `RigSelfTestCI.ciReportedRows` and the list in `native/apple/tests/plugins/selftest-ci.swift` /
       `test/unit/selftest/selftest-scripts.test.mjs`. `page-hold-plugins` is already required there. **S**
-- [ ] **MIDIFB: carry the all-ports fallback over the menu-bar bus** (skeptic R1-3;
+- [x] **MIDIFB: carry the all-ports fallback over the menu-bar bus** (skeptic R1-3;
       native/docs/reviews/midifb-skeptic.md). In the fallback (only a virtual port, e.g. an IAC bus) the Mac / Electron
       popover's status line (views/mini.js `statusLine`, from controller `menuBarState().midi`) reads "Sound OK · 4 ms ·
       IAC Driver Bus 1", while the main lamp says "Listening: IAC Driver Bus 1". Bus contract v1 carries only
       `{connected, name}` and is frozen (`shared/bus.js`). Add an optional `midi.fallback` (validated, ignored by older
       readers) and have the popover say "Listening: <port>". Contract change, CONTRACT_CHANGES entry. **S**
+      Done (2.0.2, lane SMALLFIX): `midi.fallback` in bus.js and rig_bus (bus_check.cpp), sent by the controller,
+      read by views/mini.js; CONTRACT_CHANGES "SMALLFIX".
 - [ ] **Tooling / orchestrator:** mackit O4 (`check.sh` lock), CORE1 open 4 (`probe.null.cold`), T15 note 7 (idle
       organ rotary skip), T17-style fixtures (pedalHold with a live pedal-up, T02 #3, T05 R3).
 
