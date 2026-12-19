@@ -17048,3 +17048,9 @@ screens". v6 was already the only layout a player could reach (V6ONLY, 2.0); thi
     classic-screen rules: 37–47 % unmatched on the v6 walk, 12–22 dead-class selectors per file); themes
     `layers → studio` (23 layers on the v6 Perform, budget 22: the suite measured the classic Perform before); settings
     `[v6] TOUCH3` (fails the same way on the base build). BACKLOG D64 follow-ups.
+  - results (`node test/run-all.mjs --fast`, this machine): 19 of 24 suites pass; ui-core 10/10, edit-v2 36/36,
+    settings 158/159, chart 31/31, ui-v6 94/94, v6-only 16/16, ui-v6-edit 62/62, ui-v6-bank 23/23, ui-v6-ipad 41/41,
+    native-shell 51/51, migration-1x 123/123, shell 576/576, ui-v6-themes pass; themes 40/47 (the red ones above;
+    the EQ canvas test was made to rebuild the EQ per theme after one daylight-stage miss in the full run, then 12/12
+    with `--only v11`); unit and engine fail only where `ffmpeg` is missing on this machine; remote 29/30 once (an
+    `ERR_EMPTY_RESPONSE` in the PANIC burst test), 30/30 on a rerun.

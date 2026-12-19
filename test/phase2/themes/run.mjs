@@ -662,6 +662,10 @@ async function v11Tests() {
       await page.waitForFunction(() => document.body.dataset.view === 'edit' && !!window.__rig.views.edit?.editState,
         null, { timeout: 60000 });
       await ev(() => window.__rig.views.edit.editState.select('slot:0'));
+      // another category first, so the EQ is built fresh under this theme (as the classic Advanced was opened fresh);
+      // a mounted EQ that repaints on the theme flip can read the tokens before a new theme file has loaded
+      await page.click('[data-testid="v6e-cat-range"]');
+      await page.waitForFunction(() => !document.querySelector('#view-edit .eqk .eqk-plot')?.offsetParent);
       await page.click('[data-testid="v6e-cat-eq"]');
       await page.waitForSelector('#view-edit .eqk .eqk-plot', { state: 'visible', timeout: 20000 });
       await sleep(700);
