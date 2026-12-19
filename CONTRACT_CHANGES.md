@@ -16988,3 +16988,88 @@ file?" guess on a real Intel Mac.
 - Tests: ui-v6-edit `DRONEPAD-SB` (Perform › Pad → chooser → Cancel / Use → back to Perform, Synth drops the pad);
   ui-v6 sidebar asserts Sustain is hidden. ui-v6 99/99, ui-v6-edit 65/65, ui-v6-ipad 42/42.
 - Version 2.0.1 (native/VERSION, project.yml), notes in docs/release-notes-2.0.1.md.
+
+## AUTOUPDATE (2.0.2): one-click update in the Mac app
+
+Ryan (2026-12-19): "make auto-update available, where you can one-click update in app and it refreshes by quitting
+and re-entering". Mac app only (the iPad installs from Xcode; 1.x Electron's update-check.js is unchanged). No
+Sparkle, no new third-party code: URLSession, CryptoKit, `ditto`, `codesign` and a /bin/sh helper.
+
+- **Flow.** Settings › About shows "Version x is available. You have y." with **Update and restart** (Download stays
+  as the fallback). One click: "Getting version x…" → "Downloading version x… 42%" with a progress bar → "Checking
+  the download…" → "Restarting into the new version…". The app quits through the normal quit path (the recording
+  question and last backup, RigAppDelegate), a helper swaps the bundle and opens the new one. On the next launch
+  About (and one toast) says "Updated to version x." or "The last update didn't finish. You still have version y."
+  A toast "Version x is available." with **Update…** (opens Settings › About) shows once per version, only in the
+  first 3 minutes after launch (`UPDATE_TOAST_WINDOW_MS`) and never while Perform is locked; an hourly check that
+  finds a release mid-service stays in About (N9). The switch is now labelled "Check for updates automatically"
+  (Settings › Mac › Updates; "Once a day, from GitHub. Nothing installs until you click.").
+- **Bridge.** RigUpdate gains `updateInstall` (no arguments: Swift reads the release itself) and
+  `updateInstallStatus` → `{state: idle|checking|downloading|verifying|restarting|failed, progress, received, total,
+  version, error, detail}`. `updateInfo` adds `install {ok, reason}` (ok | translocated | read-only | not-writable |
+  not-an-app | unsupported) and `lastInstall {result, detail}` (read once, then deleted). 70-update.js adds
+  `rig.installUpdate()` and an `install` object on every UpdateStatus (`can, reason, state, progress, …, last`); it
+  polls `updateInstallStatus` every 300 ms while an install runs. The iPad still gets no update members.
+- **What Swift checks** (RigUpdateInstall.swift, Foundation only):
+  1. the release list (the fixed GitHub API URL, or RIG_UPDATE_FEED): newest non-draft, non-prerelease release of the
+     running major, newer than this one, with `Worship-Rig-arm64.zip` and `SHA256SUMS`. The download URLs are built
+     from the tag (`https://github.com/ryanmye/worship-rig/releases/download/<tag>/<name>`, the tag plain:
+     `^v?N.N.N(-[A-Za-z0-9.]+)?$`), never taken from the feed;
+  2. downloads over HTTPS (ephemeral URLSession, no cookies or cache); redirects only to `github.com` or an https
+     `*.githubusercontent.com` host; HTTP 200 only; zip at most 1 GB;
+  3. the zip's SHA-256 equals its `SHA256SUMS` line, and the API's `digest` of the zip when the feed has one;
+  4. `ditto -x -k --noqtn` into a folder from `.itemReplacementDirectory` on the app's volume (so the swap is renames);
+     exactly one `.app`;
+  5. `com.apple.quarantine` stripped from every item, and none left;
+  6. the bundle: same `CFBundleIdentifier`, `CFBundleShortVersionString` newer than the running one and equal to the
+     release's, an arm64 slice in the executable, `codesign --verify --deep --strict` passes (ad hoc is fine).
+- **Where it can run.** `RigUpdateLocation`: not translocated (`/AppTranslocation/`), not a read-only volume (the
+  mounted dmg), and the folder, the bundle and its Contents writable by this user. Otherwise About says why and how
+  ("Drag it to Applications…") and offers Download. Every failure is one plain sentence plus Download; nothing is
+  installed.
+- **The helper** (`RigUpdateHelper.script`, written next to the download and run with `/bin/sh`; started before the
+  quit, stopped if the quit is cancelled): waits up to 600 s for the app's pid; moves the app to
+  `<folder>/.<name>.rig-update-old`, the new app into place, checks `Contents/MacOS`, then deletes the backup; on any
+  failure deletes the half-placed copy and moves the backup back (or `ditto`s it back). It always deletes the work
+  folder and opens whatever app is at the path; if the app never quits it changes and opens nothing. Its one result
+  line goes to `~/Library/Application Support/Worship Rig Native/update-result.txt`, its log to
+  `~/Library/Logs/Worship Rig/update.log`.
+- **User data survives** because none is in the bundle: WKWebView's default data store (localStorage: the library,
+  settings) and UserDefaults are keyed by the bundle id (`~/Library/WebKit/<bundle id>`, the defaults domain);
+  backups, recordings and My Samples are under Application Support / ~/Music (RigPaths). RigHost uses
+  `.nonPersistent()` only for the self-test.
+- **Trust.** HTTPS to GitHub and whoever can publish releases on ryanmye/worship-rig. The app is ad hoc signed (no
+  Developer ID), so the signature check proves the bundle is intact and self-consistent, not who built it;
+  SHA256SUMS comes from the same release, so it catches a broken or truncated download, not a malicious release.
+- **Tests-only overrides** (honoured only where RIG_UPDATE_FEED is: a Debug build, the self-test, or the
+  `RigUpdateFeedAllowed` default): `RIG_UPDATE_DOWNLOAD_BASE` (https, or http://127.0.0.1) and
+  `RIG_UPDATE_TEST_AUTOINSTALL=1` (installs 3 s after the first updateInfo, the e2e run's stand-in for the click). The
+  self-test sets `installsSelf = false`: it never installs or quits.
+- **Fix found by the e2e run:** `NSApp.terminate` from a main-queue block hung (the quit path answers
+  `.terminateLater` and replies from main-queue blocks, which can't run while terminate waits inside one). It runs
+  from a run-loop Timer.
+- **Tests.**
+  - `tools/update/swift-unit.sh` (native/apple/tests/update/main.swift): 82 checks (version compare, release pick,
+    SHA256SUMS parsing / verify / digest, location incl. a real read-only dmg, Mach-O arch, bundle validation incl.
+    real ad-hoc codesign and a tampered bundle, quarantine strip).
+  - `test/unit/native-shell/update-install.test.mjs`: the Swift unit run; the helper on fake .app folders (waits for
+    the pid, swap, rollback via a failing move, missing new app, app that never quits, stale backup, bad arguments);
+    `updateToastFor`; the Swift wiring read as text.
+  - `test/unit/native-shell/update.test.mjs`: `rig.installUpdate` over the fake shell (no arguments sent, progress
+    polled, polling stops, a second click sends nothing, install place / last result from updateInfo).
+  - `test/phase2/settings` (mac): Update and restart → progress → checksum failure → Download; dmg copy → where to
+    move it; "Updated to version x.". 40/40.
+- **End to end (Mac mini, scratch builds, bundle id `com.ryanmye.worshiprig.native.e2etest` so no real data is
+  touched):** a 2.0.2 Release build in a scratch folder, a 2.0.3-test zip + SHA256SUMS served from 127.0.0.1, the
+  feed file pointing at it: download, checksum, unzip, bundle checks passed; the app quit, the helper swapped the
+  bundle (log "ok"), the 2.0.3-test app relaunched and read the result; a song renamed in localStorage before the
+  update and an extra localStorage key were still there after. The app's self-test on the build still passes its
+  `update`, `update-urls`, `update-off` rows.
+- UNVERIFIED: an install in /Applications (macOS App Management may ask "Worship Rig wants to modify apps" or refuse
+  the move for an ad-hoc app replacing itself; refusal ends in the rollback path), a real GitHub download (the
+  redirect to release-assets.githubusercontent.com is allowed by the rule but was not exercised by the app), and
+  whether macOS asks again for Local Network or other permissions after the update (ad-hoc signatures differ per
+  build; a guess).
+- Release workflow: nothing new needed. release-native.yml already publishes `Worship-Rig-arm64.zip` (ditto
+  `--keepParent`) and `SHA256SUMS`, and GitHub adds a `digest` to each asset. 2.0.2 itself has to be installed by
+  hand once; one-click works from 2.0.2 to the next release.

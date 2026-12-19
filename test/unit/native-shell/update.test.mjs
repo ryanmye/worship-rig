@@ -92,7 +92,7 @@ test('checker: a 2.x app with only 1.x releases has the latest; a cached other-l
 
 /** The shell's RigUpdate as a fake: answers like RigUpdate.handle; `feed` is the JSON the fetch returns. */
 function rigUpdate(o = {}) {
-  const st = { fetches: 0, enabled: false, refusedOff: 0, saved: [], opened: [], info: { current: '2.0.0',
+  const st = { fetches: 0, enabled: false, refusedOff: 0, saved: [], opened: [], installCalls: [], step: 0, info: { current: '2.0.0',
     arch: 'arm64', supported: true, feed: true, launchDelayMs: 0, ...o.info }, feed: o.feed ?? selftestFeed(2) };
   if (o.cache !== undefined) st.info.cache = o.cache;
   const handlers = {
@@ -113,6 +113,17 @@ function rigUpdate(o = {}) {
     updateSaveCache: (b) => {
       st.saved.push(b.cache);
       return { ok: true };
+    },
+    // AUTOUPDATE (2.0.2): `o.install` is the list of states updateInstallStatus walks through (the last one stays)
+    updateInstall: (b) => {
+      st.installCalls.push(b);
+      st.step = 0;
+      return o.installStart || (o.install ? o.install[0] : { state: 'checking' });
+    },
+    updateInstallStatus: () => {
+      const list = o.install || [{ state: 'failed', error: 'offline' }];
+      st.step = Math.min(st.step + 1, list.length - 1);
+      return list[st.step];
     },
     updateOpen: (b) => {
       const safe = electron.safeOpenUrl(b.url) === b.url; // RigUpdate.safeOpenUrl's verdict on an href
@@ -262,12 +273,13 @@ test('the off switch (settings.updateCheck false): zero requests with the fake f
   assert.equal(k.st.fetches, 1);
   // 1.x's own Check now (Electron main) ignored the switch; Settings now hides the button while it is off, for both
   const mac = fs.readFileSync(path.join(ROOT, 'app/js/views/settings-mac.js'), 'utf8');
-  assert.match(mac, /check\.hidden = s\.state === 'unsupported' \|\| !status \|\| !on;/);
+  assert.match(mac, /check\.hidden = s\.state === 'unsupported' \|\| !status \|\| !on \|\| working;/);
 });
 
 test('the iPad gets no update members; the script installs once per document', () => {
   const ipad = rigUpdate({ platform: 'ipados' });
-  for (const m of ['setUpdateCheck', 'checkForUpdate', 'getUpdateStatus', 'onUpdateStatus', 'openUpdate']) {
+  for (const m of ['setUpdateCheck', 'checkForUpdate', 'getUpdateStatus', 'onUpdateStatus', 'openUpdate',
+    'installUpdate']) {
     assert.equal(typeof ipad.rig[m], 'undefined', m);
   }
   assert.equal(ipad.win.__rigShell.updateCore, undefined);
@@ -276,6 +288,62 @@ test('the iPad gets no update members; the script installs once per document', (
   mac.run();
   assert.equal(mac.rig.setUpdateCheck, first);
 });
+
+// ---- AUTOUPDATE (2.0.2): rig.installUpdate over the fake shell
+
+test('installUpdate: install place from updateInfo, Swift gets no arguments, progress polled until done', async () => {
+  const k = rigUpdate({ info: { launchDelayMs: 600000, install: { ok: true, reason: 'ok' } },
+    install: [{ state: 'checking' }, { state: 'downloading', version: '2.999.0', progress: 0.25, received: 25,
+      total: 100 }, { state: 'downloading', version: '2.999.0', progress: 1, received: 100, total: 100 },
+    { state: 'verifying', version: '2.999.0' }, { state: 'failed', error: 'checksum', detail: 'mismatch' }] });
+  const s0 = plain(await k.rig.getUpdateStatus());
+  assert.deepEqual(s0.install, { can: true, reason: 'ok', last: null, state: 'idle' });
+  const states = [];
+  const progress = [];
+  k.rig.onUpdateStatus((s) => {
+    if (states[states.length - 1] !== s.install.state) states.push(s.install.state);
+    if (s.install.progress !== undefined) progress.push(s.install.progress);
+  });
+  const s1 = await k.rig.installUpdate();
+  assert.equal(s1.install.state, 'checking');
+  assert.deepEqual(plain(k.st.installCalls), [{ m: 'updateInstall' }], 'the page names no URL or version');
+  await until(() => states.includes('failed'), 4000);
+  assert.deepEqual(states, ['checking', 'downloading', 'verifying', 'failed']);
+  assert.deepEqual(progress, [0.25, 1]);
+  const s2 = plain(await k.rig.getUpdateStatus());
+  assert.equal(s2.install.error, 'checksum');
+  assert.equal(s2.install.detail, 'mismatch');
+  const polls = k.handler.calls.filter((c) => c.m === 'updateInstallStatus').length;
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(k.handler.calls.filter((c) => c.m === 'updateInstallStatus').length, polls, 'polling stopped');
+  assert.equal(k.st.fetches, 0, 'installing is not a check');
+});
+
+test('installUpdate: a second click while working sends nothing; place and last result come from updateInfo',
+  async () => {
+    const k = rigUpdate({ info: { launchDelayMs: 600000, install: { ok: false, reason: 'read-only' },
+      lastInstall: { result: 'rolled-back', detail: 'could not move the new app into place' } },
+    install: [{ state: 'downloading', progress: 0 }, { state: 'downloading', progress: 0.5 },
+      { state: 'failed', error: 'download' }] });
+    const s = plain(await k.rig.getUpdateStatus());
+    assert.deepEqual(s.install, { can: false, reason: 'read-only', state: 'idle',
+      last: { result: 'rolled-back', detail: 'could not move the new app into place' } });
+    let last = null;
+    k.rig.onUpdateStatus((x) => { last = x.install.state; });
+    await k.rig.installUpdate();
+    await k.rig.installUpdate();
+    assert.equal(k.st.installCalls.length, 1);
+    await until(() => last === 'failed', 4000);
+    // a shell without the method (an older Swift) is a plain failure, never a throw
+    const old = rigUpdate({ info: { launchDelayMs: 600000 } });
+    delete old.handlers;
+    old.win.webkit.messageHandlers.rigShell.postMessage = ((post) => (b) => (b.m === 'updateInstall'
+      ? Promise.resolve({ error: 'unknown method updateInstall' }) : post(b)))(
+      old.win.webkit.messageHandlers.rigShell.postMessage.bind(old.handler));
+    const f = await old.rig.installUpdate();
+    assert.equal(f.install.state, 'failed');
+    assert.equal(f.install.can, false, 'no install place from an old updateInfo');
+  });
 
 // ---- the self-test's probe (RigSelfTest.swift `updateProbe`) and the Swift twins, read as text
 
@@ -335,7 +403,7 @@ test('updateProbe: Check now against the self-test feed, both opens, two refusal
 test('Swift: RigUpdate answers its five methods, fetches the page’s fixed URL, opens only via safeOpenUrl', () => {
   const s = swift('RigUpdate.swift');
   assert.match(s, new RegExp('let methods: \\[String\\] = \\["updateInfo", "updateSetEnabled", "updateFetch", '
-    + '"updateSaveCache",\\s+"updateOpen"\\]'));
+    + '"updateSaveCache", "updateOpen",\\s+"updateInstall", "updateInstallStatus"\\]'));
   assert.ok(s.includes(`static let releasesAPI = "${U.LATEST_API}"`), 'the same fixed URL as 70-update.js');
   assert.ok(s.includes(`static let releasesPage = "${U.RELEASES_PAGE}"`));
   assert.ok(s.includes(`static let repo = "${U.REPO}"`));

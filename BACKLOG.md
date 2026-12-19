@@ -485,8 +485,9 @@ The full remote stays off by default; none of these is reachable with it off.
   in tests) that need per-platform branches, and the My Samples paths / GarageBand importer are macOS-only. Estimate:
   a Windows build is a **M** (platform branches + a Windows tray icon + NSIS target + testing on a Windows machine we
   don't have); Linux similar. Not an overhaul, but blocked on having a test machine — park until then.
-- Auto-update / one-click update script (`git pull && npm run build:mac` behind a `.command`, or GitHub Releases +
-  electron-updater; `app-update.yml` is already emitted but inert). **S (script) / M (updater), local**
+- ~~Auto-update / one-click update script (`git pull && npm run build:mac` behind a `.command`, or GitHub Releases +
+  electron-updater; `app-update.yml` is already emitted but inert). **S (script) / M (updater), local**~~ Done for the 2.x Mac app in 2.0.2:
+  Settings › About › Update and restart (CONTRACT_CHANGES "AUTOUPDATE (2.0.2)"). 1.x Electron stays download-only.
 - Set the app icon/branding properly (current icon is a placeholder monogram). **S, cloud/design**
 - Custom key sensitivity (velocity) curve tuning (Ryan 2026-11-02). Today each slot picks one of four fixed curves
   (soft / normal / hard / fixed: `slots.<i>.velocityCurve`, applied by `curveVelocity` in engine/audio.js). Add a
