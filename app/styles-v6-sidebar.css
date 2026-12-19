@@ -128,6 +128,10 @@
 .v6 .v6-drone { --c: var(--drone); display: flex; flex-direction: column; gap: 7px; }
 .v6 .v6-d-sound { display: flex; align-items: center; gap: 8px; }
 .v6 .v6-d-sound .v6-cap { margin-right: auto; }
+/* DRONEPAD-SB (2.0.1): three sounds now; a narrow column puts them under the caption, each a 44 px target */
+.v6 .v6-d-sound { flex-wrap: wrap; }
+.v6 .v6-d-sound .segmented { margin-left: auto; }
+.v6 .v6-d-sound .segmented .seg { min-width: 44px; }
 .v6 .v6-drone .segmented .seg { min-height: 44px; min-width: 0; padding: 0 10px; white-space: nowrap; }
 .v6 .v6-d-on { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .v6 .v6-d-on .ontile { flex: 1 1 auto; width: auto; min-width: 0; }
@@ -154,7 +158,7 @@
 .v6 .v6-d-tg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .v6 .v6-d-tg .toggle { min-height: 44px; padding: 0 8px; font-size: 13px; justify-content: center; text-align: left;
   line-height: 1.15; }
-.v6 .v6-d-tg .toggle[hidden] { display: none; }
+.v6 .v6-d-tg [hidden] { display: none !important; }
 .v6 .v6-d-tg .toggle.on .toggle-led { background: var(--drone); box-shadow: 0 0 8px var(--drone); }
 .v6 .v6-d-tg .toggle.on { border-color: color-mix(in srgb, var(--drone) 55%, var(--line-2)); }
 .v6 .v6-drone.locked :is(.v6-d-sound .segmented, .v6-d-sl .fader.disabled, .v6-d-tg .toggle) { opacity: .45; }
