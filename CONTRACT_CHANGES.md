@@ -17048,3 +17048,24 @@ file?" guess on a real Intel Mac.
 - docs/menubar-mode.md documents the field.
 - Tests: shell `midi-default` (the controller's bus state in and out of the fallback, validation, the popover line;
   fails with the JS half reverted) and `unit.hostkit-bus-parity` (fails with the bus_check.cpp half reverted).
+
+### T15: drawbar rebuild time measured on the Mac (no change)
+
+- What runs: a drawbar step arms one 30 ms timer per slot. When it fires, `T15TablesService::rebuildDrawbars`
+  calls `drawbarWaves()` (8 phase-rotated PeriodicWaves) on the control thread, which is where note input is handled
+  too. A note posted during the rebuild waits for it.
+- Measured on the Mac mini (Apple M4, Release core at b606ef24, `drawbarWaves` timed alone with steady_clock; 40
+  steps a run, a different drawbar value each step; freeing the old set ≈ 0 ms):
+
+  | device rate | median | p90 | max |
+  | --- | --- | --- | --- |
+  | 44.1 kHz | 7.0–7.2 ms | 7.4–8.4 ms | 8.2–11.0 ms |
+  | 48 kHz (this Mac's outputs) | 7.0–7.2 ms | 7.2–7.9 ms | 7.3–8.7 ms |
+  | 96 kHz | 42.9–43.7 ms | 44.8–63.9 ms | 45.8–73.2 ms |
+
+  These are three runs at load average ≈ 3.5. An earlier run, beside other lanes' compiles, gave a 48 kHz median of
+  11.3 ms with a max of 21.7 ms.
+- Decision: at 48 kHz a step blocks input for about 7 ms, under the ~10 ms bar, so the code is left as it is. At
+  96 kHz it is about 43 ms, longer than the 30 ms debounce, so a drawbar drag would keep the control thread busy. It
+  is in BACKLOG ("Core, measure first") to revisit if the organ is used at 96 kHz. The figure is the rebuild alone,
+  not an end-to-end note-latency measurement.

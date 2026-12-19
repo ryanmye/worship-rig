@@ -110,6 +110,11 @@ CONTRACT_CHANGES "MONO: mono line after a stolen voice").
       30 ms for steals and PANIC. Native core and JS engine together, fixtures / goldens updated, by-ear check. **S–M**
 - [ ] **Core, measure first:** CORE3 O6 (one 148 ms first `cache estimate`; in-memory path, not reproduced); T15
       drawbar change rebuilds 8 PeriodicWaves (~60 ms) on the control thread (CORE3 builder item 3).
+      T15 measured on the Mac mini (2.0.2, lane SMALLFIX; `drawbarWaves` timed in the Release core, 40 drawbar steps
+      a run): **~7 ms per step at 48 kHz** (median 7.0–7.2, max 7.3–8.7 ms over three quiet runs; 44.1 kHz the
+      same) is under the ~10 ms bar, so it stays as is. One run beside other lanes' builds gave a median of 11.3 ms.
+      At a 96 kHz device rate it is ~43 ms (max 47–73), which is over the 30 ms debounce. Revisit (cache by
+      registration, or build on a worker) if anyone runs the organ at 96 kHz. CONTRACT_CHANGES "SMALLFIX".
 - [ ] **Core, cache / prepare edges:** CORE2A O3 (`prepare` waits for reused samplers still loading), O4 (load after
       a future-`when` commit; raw bridge only), O5 (`ThreadPool::pending()` counts re-posted copies; nothing reads
       it); CORE1 open 2 (`setEpochSource` unset on the realtime cache: safe by reading, untested); T06 empty
