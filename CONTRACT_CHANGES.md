@@ -17033,3 +17033,18 @@ file?" guess on a real Intel Mac.
   chord follow 0 dB (3.34 dB worst before). The frozen run also checks that no new render happens and that the send
   gate is still 0, then 0.4 after low resource goes off. Each check fails with its part of the fix reverted, the
   `sendMuted_` line included.
+
+### MIDIFB: the menu-bar bus carries the all-ports fallback (bus contract v1, optional field)
+
+- `shared/bus.js` `stateError` and its native twin `hostkit/bus_check.cpp` (rig_bus): `state.midi.fallback` is
+  optional. When present it must be a boolean, else the reason is `'midi.fallback'` (same string on both sides; the
+  bus-parity corpus now covers the path). `v` stays 1. Older readers ignore it, and older publishers never send it.
+- `controller.js` `menuBarState()`: `midi.fallback: true` only in the all-ports fallback (`status.midi.connected`
+  and `status.midi.fallback`). Otherwise the field is absent, so a keyboard state is byte-identical to before.
+  `midi.name` is unchanged: the port(s) listened to.
+- `views/mini.js` `statusLine`: with `fallback: true` the MIDI part reads "Listening: <name>" ("Listening: all MIDI
+  ports" with no name), matching the main lamp, instead of the bare port name. The popover used to read "Sound OK ·
+  4 ms · IAC Driver Bus 1" while the lamp said "Listening: IAC Driver Bus 1" (MIDIFB skeptic R1-3).
+- docs/menubar-mode.md documents the field.
+- Tests: shell `midi-default` (the controller's bus state in and out of the fallback, validation, the popover line;
+  fails with the JS half reverted) and `unit.hostkit-bus-parity` (fails with the bus_check.cpp half reverted).

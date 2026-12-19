@@ -77,6 +77,11 @@ Remote lane (D45, 2026-11-28; `v` stays 1; native/docs/lanes/REMOTE.md), all opt
   Lock only `panic` (refusals emit `bus-refused`); bus.js does not answer a `hello` that carries it.
 - `droneToggle.on` (boolean): set the drone on / off instead of flipping it (already there = nothing). The remote
   always sends it, so a doubled or retried press can't flip the drone twice.
+
+MIDIFB (2.0.2; `v` stays 1), optional: `state.midi.fallback` (boolean). The controller sends `true` only while Rig
+listens to every port because no keyboard is picked (the all-ports fallback, e.g. only an IAC bus); `name` is then the
+port(s) listened to. The popover's status line then says "Listening: <name>", as the main lamp does. Older readers
+ignore it; any other value than a boolean fails validation (`midi.fallback`, in bus.js and rig_bus alike).
 `nextSong` / `prevSong` (v11-decisions, still v 1; sent by the global hotkeys) step the current setlist (else the
 library) exactly like Perform's → / ← and the footswitch: the same gapless switch, and the first / last song is the
 end (no wrap). `nextMode` / `prevMode` stay the popover's and the Tray's ‹ › through the menu-bar modes (wrapping).

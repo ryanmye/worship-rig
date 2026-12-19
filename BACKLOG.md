@@ -182,12 +182,14 @@ CONTRACT_CHANGES "MONO: mono line after a stolen voice").
       ("PL8's reported-only page rows failed on CI" above has the two that haven't), empty
       `RigSelfTestCI.ciReportedRows` and the list in `native/apple/tests/plugins/selftest-ci.swift` /
       `test/unit/selftest/selftest-scripts.test.mjs`. `page-hold-plugins` is already required there. **S**
-- [ ] **MIDIFB: carry the all-ports fallback over the menu-bar bus** (skeptic R1-3;
+- [x] **MIDIFB: carry the all-ports fallback over the menu-bar bus** (skeptic R1-3;
       native/docs/reviews/midifb-skeptic.md). In the fallback (only a virtual port, e.g. an IAC bus) the Mac / Electron
       popover's status line (views/mini.js `statusLine`, from controller `menuBarState().midi`) reads "Sound OK · 4 ms ·
       IAC Driver Bus 1", while the main lamp says "Listening: IAC Driver Bus 1". Bus contract v1 carries only
       `{connected, name}` and is frozen (`shared/bus.js`). Add an optional `midi.fallback` (validated, ignored by older
       readers) and have the popover say "Listening: <port>". Contract change, CONTRACT_CHANGES entry. **S**
+      Done (2.0.2, lane SMALLFIX): `midi.fallback` in bus.js and rig_bus (bus_check.cpp), sent by the controller,
+      read by views/mini.js; CONTRACT_CHANGES "SMALLFIX".
 - [ ] **Tooling / orchestrator:** mackit O4 (`check.sh` lock), CORE1 open 4 (`probe.null.cold`), T15 note 7 (idle
       organ rotary skip), T17-style fixtures (pedalHold with a live pedal-up, T02 #3, T05 R3).
 
