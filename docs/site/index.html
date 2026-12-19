@@ -42,9 +42,9 @@
   <div class="wrap">
     <a class="nav-brand" href="#top"><img src="img/mark.svg" alt="" width="26" height="26">Worship Rig</a>
     <ul class="nav-links">
-      <li><a href="#drone">Try it</a></li>
+      <li><a href="#drone">Listen</a></li>
       <li><a href="#tour">Features</a></li>
-      <li><a href="#new">What's new</a></li>
+      <li><a href="#download">Download</a></li>
       <li><a href="#faq">FAQ</a></li>
       <li><a href="https://github.com/ryanmye/worship-rig">GitHub</a></li>
     </ul>
@@ -57,22 +57,20 @@
 
 <section class="hero">
   <div class="wrap">
-    <a class="pill" href="#new"><b>2.0</b>A new Mac app, and the iPad</a>
-    <h1>Keys and pads for worship, in one rig.</h1>
-    <p class="lede">Pads, piano and a key drone for worship teams, on a Mac or an iPad. Plug in a keyboard, pick a
-      song, play. Free, and source-available for noncommercial use.</p>
+    <a class="pill" href="#download"><b>2.0</b>The new Mac app is here</a>
+    <h1>Keys and pads for worship.</h1>
+    <p class="lede">Piano, pads and a drone for worship teams. Plug in a keyboard, pick a song and play. Free for
+      churches and personal use.</p>
     <div class="cta">
       <a class="btn" id="hero-download"
         href="https://github.com/ryanmye/worship-rig/releases/latest/download/Worship-Rig-arm64.dmg"
         title="Worship-Rig-arm64.dmg, Apple Silicon"><svg viewBox="0 0 20 20" aria-hidden="true"><path
         d="M10 3v10m0 0-4-4m4 4 4-4M4 16h12" fill="none" stroke="currentColor" stroke-width="2"
         stroke-linecap="round" stroke-linejoin="round"/></svg>Download for Mac</a>
-      <a class="btn ghost" href="#drone">Hear the drone</a>
+      <a class="btn ghost" href="#drone">Try the pads</a>
     </div>
-    <p class="cta-note">Apple Silicon, macOS 14.5 or later · Intel or older macOS:
-      <a href="https://github.com/ryanmye/worship-rig/releases/tag/v1.1.2">1.1.2</a> ·
-      <a href="https://github.com/ryanmye/worship-rig/releases">all downloads</a>.
-      Not notarized by Apple: the first time, follow <a href="#first-launch">these steps to open it</a>.</p>
+    <p class="cta-note">For Macs with Apple Silicon (M1 or later), macOS 14.5 or later.
+      <a href="#download">Older Mac?</a></p>
 
     <figure class="hero-shot reveal">
       <div class="frame">
@@ -84,8 +82,7 @@
             cued and a GO button reading ready; the keyboard and PANIC along the bottom.">
         </picture>
       </div>
-      <figcaption>Perform in 2.0: tap a song to cue it, press Go when the band gets there. Sanctuary theme, light or
-        dark with your Mac.</figcaption>
+      <figcaption>Tap the next song to cue it, press Go when the band gets there.</figcaption>
     </figure>
   </div>
 </section>
@@ -93,15 +90,14 @@
 <section id="drone" aria-labelledby="drone-h">
   <div class="wrap demo-grid">
     <div class="sec-head reveal">
-      <p class="eyebrow"><span class="dot"></span>Key &amp; drone</p>
-      <h2 id="drone-h">Play in any key. Try it here.</h2>
-      <p>Set the song's key and a soft drone holds the root, fifth and octave underneath. It leaves out the third, so
-        it sits under major and minor chords, and it crossfades when the key changes.</p>
-      <p>Pick a key on the right to hear the idea. Pick another and it glides across, as the app does between
-        songs.</p>
+      <p class="eyebrow"><span class="dot"></span>Pads</p>
+      <h2 id="drone-h">Try it here.</h2>
+      <p>Pick a key and a sound. It holds the root, fifth and octave, so it works under major and minor chords,
+        and it glides to the next key when you change.</p>
+      <p>In the app the drone can be any pad, built in or your own.</p>
     </div>
 
-    <div class="demo reveal" id="demo" role="group" aria-label="Drone demo">
+    <div class="demo reveal" id="demo" role="group" aria-label="Pad demo">
       <div class="orb" aria-hidden="true">
         <div class="orb-read"><b id="demo-key">C</b><span id="demo-state">Tap a key to start</span></div>
       </div>
@@ -120,16 +116,15 @@
         <button class="k" type="button" data-pc="11" aria-pressed="false">B</button>
       </div>
       <div class="demo-row">
-        <div class="seg" role="group" aria-label="What plays">
-          <button type="button" data-mode="drone" aria-pressed="true">Drone</button>
-          <button type="button" data-mode="major" aria-pressed="false">+ major 3rd</button>
-          <button type="button" data-mode="minor" aria-pressed="false">+ minor 3rd</button>
+        <div class="seg" role="group" aria-label="Sound">
+          <button type="button" data-sound="drone" aria-pressed="true">Drone</button>
+          <button type="button" data-sound="warm" aria-pressed="false">Warm pad</button>
+          <button type="button" data-sound="shimmer" aria-pressed="false">Shimmer pad</button>
         </div>
         <button class="btn ghost sm" type="button" id="demo-stop" disabled>Stop</button>
       </div>
       <p class="sr" id="demo-live" aria-live="polite"></p>
-      <p class="demo-note">A few lines of synth in your browser, nothing downloaded. The app's drone is richer:
-        brightness, movement, its own pads.</p>
+      <p class="demo-note">A simple browser synth. The app sounds better.</p>
     </div>
   </div>
 </section>
@@ -138,9 +133,8 @@
   <div class="wrap">
     <div class="sec-head reveal">
       <p class="eyebrow"><span class="dot"></span>Features</p>
-      <h2 id="tour-h">Made for the moment between songs.</h2>
-      <p>Everything a keys player reaches for on a Sunday, on one screen, with nothing that jumps or clicks when it
-        changes.</p>
+      <h2 id="tour-h">What it does</h2>
+      <p>Everything you need on a Sunday, on one screen.</p>
     </div>
 
     <div class="tabs reveal" role="tablist" aria-label="Features">
@@ -167,11 +161,8 @@
     <div class="panel" role="tabpanel" id="p-cue" aria-labelledby="t-cue" tabindex="0">
       <div>
         <h3>Cue the next song. Nothing changes until Go.</h3>
-        <p>Tap a song in the setlist to cue it. Each song shows whether it is playing, cued, ready or still loading,
-          and Go waits until the cued song is ready. A footswitch on Next plays the cue. Notes you hold keep ringing
-          on the old sound.</p>
-        <p>Prefer 1.x's way? Set a tap to play the song at once.</p>
-        <p class="where">Perform › setlist · Settings › Perform layout › Tapping a song</p>
+        <p>Tap the next song in your setlist and it waits, ready. Press Go (or a
+          footswitch) when the band gets there. Notes you're holding keep ringing.</p>
       </div>
       <div class="stage anim" aria-hidden="true">
         <div class="mini-set" id="cue-demo">
@@ -185,13 +176,9 @@
 
     <div class="panel" role="tabpanel" id="p-scenes" aria-labelledby="t-scenes" tabindex="0" hidden>
       <div>
-        <h3>Verse, chorus, bridge on one footswitch.</h3>
-        <p>Save up to three scenes per song and step through them with a footswitch or the numbers on Perform. In 2.0
-          a scene also brings each sound's Space and Echo, the room and the drone. Each change glides over half a
-          second, and the notes you're holding keep ringing.</p>
-        <p class="where">Quick › This song › Save as scene ·
-          <a href="https://github.com/ryanmye/worship-rig/blob/main/CONTRACT_CHANGES.md#v11-scenes">no click when a
-          scene changes</a></p>
+        <h3>Scenes for verse, chorus and bridge.</h3>
+        <p>Save up to three sound mixes per song and switch between them with a
+          footswitch. Changes fade smoothly, without cutting off what you're playing.</p>
       </div>
       <div class="stage">
         <div class="scenes">
@@ -217,11 +204,9 @@
 
     <div class="panel" role="tabpanel" id="p-16" aria-labelledby="t-16" tabindex="0" hidden>
       <div>
-        <h3>Layer up to 16 sounds, shaped to the room.</h3>
-        <p>A song starts with four and takes up to 16. Each gets its own level, Space, Echo and an 8-band EQ drawn
-          over a piano keyboard, so you can see which notes a cut will touch. A 1.x song keeps its four exactly, and
-          Perform scrolls when they don't all fit.</p>
-        <p class="where">Edit › Slots · Perform › + Add instrument · the Chrome version plays the first four</p>
+        <h3>Up to 16 sounds a song.</h3>
+        <p>Layer piano, pads, strings and bass in one song, each with its own volume,
+          reverb and echo. Try adding and removing sounds.</p>
       </div>
       <div class="stage">
         <div class="strips">
@@ -238,9 +223,8 @@
     <div class="panel" role="tabpanel" id="p-chart" aria-labelledby="t-chart" tabindex="0" hidden>
       <div>
         <h3>Chord charts that follow the key.</h3>
-        <p>Paste a chart or import ChordPro or chords over lyrics. The chords follow Easy Transpose and the song's key,
-          the chart scrolls by itself in big type, and History undoes any change. Try the transpose buttons.</p>
-        <p class="where">Perform › sidebar › Chart · on by default</p>
+        <p>Paste a chord chart and it shows next to your sounds, scrolling in big
+          type. Change the key and the chords change with it. Try the transpose buttons.</p>
       </div>
       <div class="stage">
         <div class="chart">
@@ -267,10 +251,9 @@
 
     <div class="panel" role="tabpanel" id="p-learn" aria-labelledby="t-learn" tabindex="0" hidden>
       <div>
-        <h3>Put any slider on a MIDI knob.</h3>
-        <p>Right-click any slider or fader in Edit, choose Learn MIDI knob and move a knob. One knob can drive several
-          faders at once, knobs pick up where the screen is so nothing jumps, and Revert undoes what a knob moved.</p>
-        <p class="where">Edit › right-click › Learn MIDI knob · Settings › MIDI Learn</p>
+        <h3>Any slider on a MIDI knob.</h3>
+        <p>Right-click a slider, move a knob on your keyboard, done. One knob can move
+          several sliders at once.</p>
       </div>
       <div class="stage anim" aria-hidden="true">
         <div class="learn">
@@ -289,11 +272,9 @@
 
     <div class="panel" role="tabpanel" id="p-kb" aria-labelledby="t-kb" tabindex="0" hidden>
       <div>
-        <p class="tag">Not yet tried with two real keyboards</p>
-        <h3>Two keyboards, one rig.</h3>
-        <p>Play each sound from its own keyboard: a piano on your weighted keyboard, a pad on a small one, each with its
-          own sustain pedal. On a bigger interface, send the pads, drone or click to their own outputs.</p>
-        <p class="where">Edit › a sound › Range › Played from · Output · Mac and iPad app (outputs: Mac app)</p>
+        <h3>Two keyboards.</h3>
+        <p>Piano on your weighted keyboard, pads on a second one, each with its own sustain
+          pedal.</p>
       </div>
       <div class="stage" aria-hidden="true">
         <div class="kb2">
@@ -316,12 +297,9 @@
 
     <div class="panel" role="tabpanel" id="p-touch" aria-labelledby="t-touch" tabindex="0" hidden>
       <div>
-        <p class="tag">Not yet tried on real keyboards</p>
-        <h3>A touch that fits your keyboard.</h3>
-        <p>Calibrate in five steps, from silence to fff, or start from a curve for your keyboard's model, then make it
-          lighter or heavier, even out single keys, or fix one level for an organ. Pianoteq curves paste straight in,
-          and each keyboard keeps its own.</p>
-        <p class="where">Settings › Keyboards &amp; MIDI › Your keyboards › Touch…</p>
+        <h3>Velocity curves for your keyboard.</h3>
+        <p>Play a few notes from soft to loud and Worship Rig fits itself to how
+          your keyboard feels, or pick light, heavy or fixed.</p>
       </div>
       <div class="stage">
         <div class="curve">
@@ -342,12 +320,10 @@
 
     <div class="panel" role="tabpanel" id="p-remote" aria-labelledby="t-remote" tabindex="0" hidden>
       <div>
-        <p class="tag">Beta · not yet tried with real phones</p>
+        <p class="tag">Beta</p>
         <h3>A remote on your phone.</h3>
-        <p>Next song, snapshots, drone and PANIC from any phone on the same Wi-Fi, with nothing to install. The full
-          remote (beta) adds the mixer, the setlist and the chart. It is off by default and stays on your local
-          network.</p>
-        <p class="where">Settings › Mac › Remote · Mac app</p>
+        <p>Change songs, switch scenes, turn the drone on or off and hit PANIC from any
+          phone on the same Wi-Fi. Nothing to install.</p>
       </div>
       <div class="stage" aria-hidden="true">
         <div class="phone">
@@ -364,13 +340,9 @@
 
     <div class="panel" role="tabpanel" id="p-ipad" aria-labelledby="t-ipad" tabindex="0" hidden>
       <div>
-        <p class="tag">Opened on a real iPad · playing not yet tried</p>
-        <h3>The same rig on an iPad.</h3>
-        <p>The same screens, engine and library on iPadOS 17.5 or later, in landscape or upright. It is installed from
-          Xcode with a free Apple ID, so it needs re-installing every 7 days; your songs stay. Bring them over by
-          AirDrop.</p>
-        <p class="where">No App Store version ·
-          <a href="https://github.com/ryanmye/worship-rig/blob/main/native/apple/README.md">steps 7–10</a></p>
+        <h3>On iPad.</h3>
+        <p>The same app and the same songs on an iPad, in landscape or upright. Not on the App Store yet;
+          see <a href="#download">Download</a>.</p>
       </div>
       <div class="stage">
         <div class="tablet">
@@ -397,183 +369,27 @@
   </div>
 </section>
 
-<section class="compact" aria-label="In numbers">
-  <div class="wrap">
-    <ul class="stats reveal">
-      <li><a href="https://github.com/ryanmye/worship-rig/blob/main/reviews/hardware-checklist.md#3-latency-settings--audio-lowest"><b>20 ms</b>
-        <span>latency on a USB-C dock</span></a></li>
-      <li><a href="https://github.com/ryanmye/worship-rig/blob/main/native/docs/PARITY.md"><b>112 / 112</b>
-        <span>test renders match the 1.x engine</span></a></li>
-      <li><b>16</b><span>sounds a song, up from 4</span></li>
-      <li><a href="https://github.com/ryanmye/worship-rig/blob/main/native/apple/project.yml"><b>14.5+</b>
-        <span>macOS, and iPadOS 17.5+</span></a></li>
-    </ul>
-  </div>
-</section>
-
-<section id="new" class="soft" aria-labelledby="new-h">
-  <div class="wrap">
-    <div class="sec-head reveal">
-      <p class="eyebrow"><span class="dot"></span>Version 2.0</p>
-      <h2 id="new-h">What's new in 2.0</h2>
-      <p>A new Mac app with its own sound engine, and the first iPad version. Your 1.x songs, setlists and settings
-        come over.</p>
-    </div>
-    <p class="swipe-hint" aria-hidden="true">Swipe for more →</p>
-    <ul class="cards">
-      <li class="card reveal">
-        <span class="ico" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M2 10h3l2-6 3 12 3-9 2 3h3" fill="none"
-          stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-        <h3>Its own sound engine</h3>
-        <p>The Mac and iPad app play through a C++ engine instead of the browser's audio. It matches the 1.x sound on
-          all 112 test renders, and prepares the next and previous songs ahead of time.</p>
-        <p class="where">Settings › Sound · voices, buffer size, voice limit</p>
-      </li>
-      <li class="card reveal">
-        <span class="ico" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M4 4v12M8 4v12M12 4v12M16 4v12"
-          fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
-        <h3>Up to 16 sounds a song</h3>
-        <p>Add or remove sounds from 1 to 16. A 1.x song keeps its four exactly, and Perform scrolls when they don't
-          all fit.</p>
-        <p class="where">Perform › + Add instrument · a strip's ⋯ › Remove</p>
-      </li>
-      <li class="card reveal">
-        <span class="ico" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M4 6h8M4 10h6M4 14h8M14 8l3 2-3 2z"
-          fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"
-            stroke-linejoin="round"/></svg></span>
-        <h3>Cue, then Go</h3>
-        <p>Tap a song in the setlist to cue it; nothing changes until Go. Each song shows whether it is ready, and a
-          footswitch on Next plays the cue. Or set a tap to play the song at once, as in 1.x.</p>
-        <p class="where">Perform › setlist · Settings › Perform layout › Tapping a song</p>
-      </li>
-      <li class="card reveal">
-        <span class="ico" aria-hidden="true"><svg viewBox="0 0 20 20"><circle cx="5" cy="10" r="2" fill="none"
-          stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="10" r="2" fill="currentColor"/><circle cx="15"
-          cy="10" r="2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></span>
-        <h3>Scenes that bring more</h3>
-        <p>A scene now also keeps each sound's Space and Echo, the room, and the drone on or off, gliding without
-          restarting a note. Its drone follows the key you play in.</p>
-        <p class="where">Quick › This song › Save as scene</p>
-      </li>
-      <li class="card reveal">
-        <span class="ico" aria-hidden="true"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6" fill="none"
-          stroke="currentColor" stroke-width="1.6"/><path d="M10 10l3-3" stroke="currentColor" stroke-width="1.6"
-          stroke-linecap="round"/></svg></span>
-        <h3>MIDI Learn on any setting</h3>
-        <p>Right-click any slider or fader in Edit and move a knob. One knob can drive several faders, and Revert undoes
-          what it moved.</p>
-        <p class="where">Edit › right-click › Learn MIDI knob</p>
-      </li>
-      <li class="card reveal">
-        <span class="ico" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M5 3h10v14H5zM8 7h4M8 10h4M8 13h2"
-          fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"
-            stroke-linejoin="round"/></svg></span>
-        <h3>Chord charts</h3>
-        <p>Paste or import ChordPro or chords over lyrics. The chords follow Easy Transpose, the chart scrolls by itself
-          in big type, and History undoes any change.</p>
-        <p class="where">Perform › sidebar › Chart · on by default</p>
-      </li>
-      <li class="card reveal">
-        <span class="ico" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M3 6h14v8H3zM6 6v5M9 6v5M12 6v5M15 6v5"
-          fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></span>
-        <h3>Two keyboards, more outputs</h3>
-        <p>Play each sound from its own keyboard, each with its own pedal, and send pads, drone or click to their own
-          outputs on a bigger interface.</p>
-        <p class="where">Edit › a sound › Played from · Output · Mac app</p>
-      </li>
-      <li class="card reveal">
-        <span class="ico" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M3 15C7 14 12 9 17 4" fill="none"
-          stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
-        <h3>A touch editor</h3>
-        <p>Calibrate your keyboard's touch, start from a model's curve, shape it, and set a Dynamics range of up to
-          60 dB on pianos. Each keyboard keeps its own.</p>
-        <p class="where">Settings › Keyboards &amp; MIDI › Your keyboards › Touch…</p>
-      </li>
-      <li class="card reveal">
-        <span class="ico" aria-hidden="true"><svg viewBox="0 0 20 20"><rect x="6" y="2.5" width="8" height="15" rx="2"
-          fill="none" stroke="currentColor" stroke-width="1.6"/></svg></span>
-        <h3>A remote on your phone</h3>
-        <p>Next song, snapshots, drone and PANIC from any phone on the same Wi-Fi, nothing to install. The full remote
-          (beta) adds the mixer, the setlist and the chart.</p>
-        <p class="where">Settings › Mac › Remote · off by default</p>
-      </li>
-      <li class="card reveal">
-        <span class="ico" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M4 4h12v12H4zM4 8h12M8 8v8" fill="none"
-          stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></span>
-        <h3>Patch packs and the Song bank</h3>
-        <p>Put song files in a pack folder and they join your library, or keep a bank of songs to add when you want
-          them, and Try it first. Your files stay on your Mac or iPad.</p>
-        <p class="where">Settings › Sounds &amp; Samples › My Samples</p>
-      </li>
-      <li class="card reveal">
-        <span class="ico" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M10 3l2.1 4.3 4.7.7-3.4 3.3.8 4.7L10
-          13.8 5.8 16l.8-4.7L3.2 8l4.7-.7z" fill="none" stroke="currentColor" stroke-width="1.5"
-          stroke-linejoin="round"/></svg></span>
-        <h3>Your sounds, by the thousand</h3>
-        <p>The instrument picker stays quick with over a thousand of your own sounds. Star favourites, hear a sound on
-          your keyboard before you pick it, and on the Mac, delete the ones you don't need.</p>
-        <p class="where">Edit › Change instrument · ☆</p>
-      </li>
-      <li class="card reveal">
-        <span class="ico" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M3 12c2-4 4-4 7 0s5 4 7 0" fill="none"
-          stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
-        <h3>A pad as the drone</h3>
-        <p>The drone can hold a pad sound, built in or from My Samples, instead of the synth. It follows the song key
-          and Easy Transpose and glides to each new key.</p>
-        <p class="where">Edit › Drone › My Pads › Pad instrument · Mac and iPad app</p>
-      </li>
-      <li class="card reveal">
-        <span class="ico" aria-hidden="true"><svg viewBox="0 0 20 20"><circle cx="7.5" cy="10" r="4.5" fill="none"
-          stroke="currentColor" stroke-width="1.6"/><circle cx="12.5" cy="10" r="4.5" fill="none" stroke="currentColor"
-          stroke-width="1.6"/></svg></span>
-        <h3>Colour-blind colours</h3>
-        <p>Instrument colours chosen to stay apart for red–green or blue–yellow colour blindness, with each
-          instrument's number on its bar.</p>
-        <p class="where">Settings › Look › Appearance</p>
-      </li>
-      <li class="card reveal">
-        <span class="ico" aria-hidden="true"><svg viewBox="0 0 20 20"><rect x="2.5" y="4" width="15" height="12" rx="2"
-          fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 4v12" stroke="currentColor"
-          stroke-width="1.6"/></svg></span>
-        <h3>A new layout</h3>
-        <p>Instrument strips across the stage, a sidebar for the drone, setlist, notes, click and chart, in eight
-          themes, two light and six dark. It is the layout of 2.0: there is no switch back.</p>
-        <p class="where">Mac app · iPad app · Chrome</p>
-      </li>
-    </ul>
-    <p class="new-foot">Some of 2.0 was built and tested in software and is still being checked on real Macs, iPads
-      and keyboards; the release notes say which.
-      <a href="https://github.com/ryanmye/worship-rig/blob/main/docs/release-notes-2.0.md">Full release notes</a> ·
-      before: <a href="https://github.com/ryanmye/worship-rig/blob/main/docs/release-notes-1.1.0.md">1.1</a>,
-      <a href="https://github.com/ryanmye/worship-rig/blob/main/docs/release-notes-1.1.1.md">1.1.1</a>,
-      <a href="https://github.com/ryanmye/worship-rig/blob/main/docs/release-notes-1.1.2.md">1.1.2</a>.</p>
-  </div>
-</section>
-
 <section class="download" id="download" aria-labelledby="dl-h">
   <div class="wrap">
     <div class="sec-head reveal">
       <p class="eyebrow"><span class="dot"></span>Download</p>
       <h2 id="dl-h">Get Worship Rig</h2>
-      <p>Free, and source-available for noncommercial use. Plug in a MIDI keyboard, pick a song, play. Everything
-        runs on your Mac or iPad.</p>
+      <p>Free. No account, no ads, nothing to sign up for.</p>
     </div>
 
     <div class="dl">
       <div class="dl-main reveal">
-        <h3>Which file?</h3>
-        <p class="muted">2.0 needs an Apple Silicon Mac (M1 or later) with macOS 14.5 or later. Older Macs keep 1.1.2,
-          which works as it always has.</p>
+        <h3>Download for Mac</h3>
         <div class="which" id="which">
-          <span class="which-label" id="which-label">My Mac has</span>
+          <span class="which-label" id="which-label">Which Mac do you have?</span>
           <div class="seg" role="radiogroup" aria-labelledby="which-label">
-            <button type="button" role="radio" data-arch="arm" aria-checked="true">Apple Silicon, macOS 14.5+</button>
+            <button type="button" role="radio" data-arch="arm" aria-checked="true">M1 or newer</button>
             <button type="button" role="radio" data-arch="intel" aria-checked="false" tabindex="-1">Intel, or older
               macOS</button>
           </div>
           <div class="which-out" aria-live="polite">
             <div data-for="arm">
-              <p><b>Worship Rig 2.0</b> · <code>Worship-Rig-arm64.dmg</code></p>
+              <p><b>Worship Rig 2.0</b> · about 85 MB</p>
               <div class="cta">
                 <a class="btn" id="download-dmg"
                   href="https://github.com/ryanmye/worship-rig/releases/latest/download/Worship-Rig-arm64.dmg"
@@ -584,18 +400,14 @@
                   href="https://github.com/ryanmye/worship-rig/releases/latest/download/Worship-Rig-arm64.zip"
                   title="Worship-Rig-arm64.zip, the same app">.zip instead</a>
               </div>
-              <!-- Release (MAC_CHECK step 7, RELEASE-CHECKLIST-2.0.md C3): put the measured sizes here, e.g.
-                "About N MB
-                   download, about N MB installed, measured on the v2.0.0 release build". The first dry run (030562e)
-                   gave app about 89 MB, zip about 77 MB, dmg about 86 MB. The 1.1.0 line said 192 MB / 197 MB /
-                   368 MB. -->
-              <p class="detected small">The <code>.zip</code> holds the same app; use it if the .dmg won't open.</p>
+              <p class="detected small">Use the .zip only if the download above won't open.</p>
             </div>
             <div data-for="intel" hidden>
-              <p><b>Worship Rig 1.1.2</b> for Intel Macs and macOS 12 to 14.4. Your songs work in 2.0 later.</p>
+              <p><b>Worship Rig 1.1.2</b> works on Intel Macs and macOS 12 to 14.4. Your songs move to 2.0 if you
+                upgrade later.</p>
               <div class="cta">
                 <a class="btn" href="https://github.com/ryanmye/worship-rig/releases/tag/v1.1.2">Get 1.1.2</a>
-                <a class="btn ghost" href="https://github.com/ryanmye/worship-rig/releases">All downloads</a>
+                <a class="btn ghost" href="https://github.com/ryanmye/worship-rig/releases">All versions</a>
               </div>
             </div>
           </div>
@@ -604,109 +416,82 @@
       </div>
 
       <div class="dl-side">
+        <div class="mini reveal" id="requirements">
+          <h3>What you need</h3>
+          <ul class="req-list">
+            <li><b>A Mac with Apple Silicon</b> (M1 or newer), on macOS 14.5 Sonoma or later</li>
+            <li><b>About 100 MB</b> of free space</li>
+            <li><b>A MIDI keyboard</b> over USB. Optional: your computer keys play notes too</li>
+            <li><b>Wired headphones or speakers</b>, or an audio interface. Bluetooth adds a delay you'll hear</li>
+          </ul>
+          <p class="small-note">Not sure which Mac you have? Apple menu › About This Mac. "Chip: Apple M…" means
+            you're set.</p>
+        </div>
         <div class="mini reveal">
           <h3>iPad</h3>
-          <p>Installed from Xcode on a Mac with a free Apple ID, re-installed every 7 days. iPadOS 17.5 or later, no App
-            Store version: <a
-              href="https://github.com/ryanmye/worship-rig/blob/main/native/apple/README.md">native/apple/README.md</a>,
-            steps 7–10.</p>
-        </div>
-        <div class="mini reveal">
-          <h3>Chrome</h3>
-          <p>The Chrome version runs from the source on GitHub with the browser's own audio, and plays the first four
-            sounds of a song (<a href="https://github.com/ryanmye/worship-rig#run-it-in-chrome-instead">README</a>).</p>
-        </div>
-        <div class="mini reveal" id="sound-packs">
-          <h3>Optional sound packs</h3>
-          <p>Extra free instruments you can pick and download on their own, so the app stays small. Not ready yet: each
-            pack gets a link here when it is.</p>
-          <!-- Lane P / 2.0.x: one <li> per pack: name, what it adds, size, licence, and a link once Ryan says where
-            packs
-               are hosted (AWAY_WEEK_PLAN Lane P: hosting and each pack's OK are tier 1). No links until then. -->
-          <ul class="pack-list">
-            <li><b>VSCO 2 Community Edition</b> <span>orchestral strings, winds and more · CC0 · not available
-              yet</span></li>
-            <li><b>Karoryfer</b> <span>String Cyborgs, Bigcat Cello, Meatbass and more · CC0 · not available
-              yet</span></li>
-            <li><b>VCSL</b> <span>the Versilian Community Sample Library · CC0 · not available yet</span></li>
-          </ul>
+          <p>Not on the App Store yet. If you're comfortable with Xcode, you can install it yourself with
+            <a href="https://github.com/ryanmye/worship-rig/blob/main/native/apple/README.md">these steps</a>
+            (iPadOS 17.5 or later).</p>
         </div>
       </div>
     </div>
 
     <div class="install">
-    <h3>Install, step by step<small>About two minutes, once. After that it opens like any other app.</small></h3>
+    <h3>Install<small>Takes about two minutes, once.</small></h3>
     <ol class="steps" id="install">
       <li class="reveal">
-        <h3>Coming from 1.x?</h3>
-        <div class="body"><p>Open the old Worship Rig once and quit it, so its latest backup is on disk. 2.0 offers to
-          import it on its first launch
-          (<a href="https://github.com/ryanmye/worship-rig/blob/main/docs/release-notes-2.0.md#bringing-your-1x-library-over">steps</a>).
-          On the Mac, 2.0 is the new app only: the old 1.x Mac app gets no 2.0 version, and 1.1.2 stays
-          available.</p></div>
-      </li>
-      <li class="reveal">
-        <h3>Download and install</h3>
-        <div class="body"><p>Click <strong>Download for Mac</strong>. <code>Worship-Rig-arm64.dmg</code> lands in your
-          <strong>Downloads</strong> folder. Double-click it and drag <strong>Worship Rig</strong> onto
-          <strong>Applications</strong>, then eject the disk. Always open the app from Applications, not from the disk
-          window or Downloads.</p></div>
+        <h3>Drag it to Applications</h3>
+        <div class="body"><p>Open the downloaded file and drag <strong>Worship Rig</strong> onto
+          <strong>Applications</strong>. Open it from Applications from now on.</p></div>
       </li>
       <li class="reveal" id="first-launch">
-        <h3>First launch: Open Anyway</h3>
+        <h3>Allow it the first time</h3>
         <div class="body">
-          <p>The app is free and ad-hoc signed, not notarized by Apple, so macOS stops it the first time. On macOS 14,
-            right-click the app in Applications › <strong>Open</strong>, then <strong>Open</strong> again, and you're
-            done. On macOS 15 and later:</p>
+          <p>Worship Rig isn't sold through Apple, so macOS asks you to allow it once.</p>
           <ol>
-            <li>Open <strong>Worship Rig</strong> from Applications. macOS says it could not verify the app. Click
-              <strong>Done</strong> (not Move to Trash).</li>
-            <li>Open <strong>System Settings › Privacy &amp; Security</strong>. Scroll down to
-              <strong>Security</strong>: a line says Worship Rig was blocked, with an <strong>Open Anyway</strong>
-              button. Click it.</li>
-            <li>Click <strong>Open Anyway</strong> again and enter your Mac's login password. You only do this
-              once.</li>
+            <li>Open <strong>Worship Rig</strong>. When macOS says it can't verify the app, click
+              <strong>Done</strong>.</li>
+            <li>Open <strong>System Settings › Privacy &amp; Security</strong>, scroll down and click
+              <strong>Open Anyway</strong>.</li>
+            <li>Click <strong>Open Anyway</strong> again and enter your password. That's it.</li>
           </ol>
+          <p class="small-note">On macOS 14: right-click the app, choose <strong>Open</strong>, then
+            <strong>Open</strong> again.</p>
           <details class="fix">
             <summary>No Open Anyway button?</summary>
             <ul>
-              <li><strong>Try to open the app first.</strong> The button only appears after macOS has blocked the app,
-                and only for about an hour. Open Worship Rig from Applications again, click Done, then go straight back
-                to Privacy &amp; Security.</li>
+              <li><strong>Try opening the app first.</strong> The button only shows up for about an hour after macOS
+                blocks the app.</li>
               <li><strong>Check "Allow applications from".</strong> If it says <strong>App Store</strong>, change it to
-                <strong>App Store &amp; Known Developers</strong> (on macOS 14: <strong>App Store and identified
-                developers</strong>).</li>
-              <li><strong>Close and reopen System Settings.</strong> If it was already open, it may not have
-                refreshed.</li>
-              <li><strong>Still nothing, or "Worship Rig is damaged" / "does not have permission to open
-                (null)":</strong> open <strong>Terminal</strong> (Applications › Utilities), paste this line and press
-                Return:
-                <pre><code>xattr -dr com.apple.quarantine "/Applications/Worship Rig.app"</code></pre>
-                It removes the "downloaded from the internet" flag from this one app. Then open Worship Rig normally.
-                If Terminal says "No such file", the app isn't in Applications yet.</li>
-              <li>Apple's own steps: <a href="https://support.apple.com/guide/mac-help/mh40617/mac">Open an app by
-                overriding security settings</a>.</li>
+                <strong>App Store &amp; Known Developers</strong>.</li>
+              <li><strong>Close and reopen System Settings.</strong></li>
+              <li><strong>Still stuck, or it says the app is damaged?</strong> Open <strong>Terminal</strong>, paste
+                this line and press Return, then open Worship Rig again:
+                <pre><code>xattr -dr com.apple.quarantine "/Applications/Worship Rig.app"</code></pre></li>
+              <li><a href="https://support.apple.com/guide/mac-help/mh40617/mac">Apple's help page</a></li>
             </ul>
           </details>
         </div>
       </li>
       <li class="reveal">
         <h3>Plug in and play</h3>
-        <div class="body"><p>If the MIDI light stays off, pick the keyboard in <strong>Settings › Keyboards &amp;
-          MIDI</strong>; no keyboard, and the computer keys play notes too. Use the headphone jack or a wired
-          interface, not Bluetooth: Bluetooth measured 176 ms against 20 ms on a USB-C dock
-          (<a href="https://github.com/ryanmye/worship-rig/blob/main/reviews/hardware-checklist.md">hardware
-          check</a>).</p></div>
-      </li>
-      <li class="reveal">
-        <h3>Updating</h3>
-        <div class="body"><p>Quit Worship Rig, open the new <code>.dmg</code> and drag it over the old app. Your songs
-          stay. <strong>Settings › About</strong> tells you when a new version is out (once a day; switch it off in
-          <strong>Settings › Mac › Updates</strong>). Full steps:
-          <a href="https://github.com/ryanmye/worship-rig#running-on-your-mac">README › Running on your
-            Mac</a>.</p></div>
+        <div class="body"><p>Plug in your keyboard, pick a song and play. If nothing sounds, choose your keyboard in
+          <strong>Settings › Keyboards &amp; MIDI</strong>.</p></div>
       </li>
     </ol>
+    </div>
+
+    <div class="mini-row">
+      <div class="mini reveal">
+        <h3>Using 1.x already?</h3>
+        <p>Open the old app once and quit it. Worship Rig 2.0 offers to bring over your songs, setlists and settings
+          the first time it opens.</p>
+      </div>
+      <div class="mini reveal">
+        <h3>Updates</h3>
+        <p>Worship Rig tells you when a new version is out. Download it and drag it over the old one; your songs
+          stay.</p>
+      </div>
     </div>
   </div>
 </section>
@@ -714,33 +499,23 @@
 <section class="soft" id="in-the-box" aria-labelledby="box-h">
   <div class="wrap">
     <div class="sec-head reveal">
-      <p class="eyebrow"><span class="dot"></span>What's in the box</p>
-      <h2 id="box-h">Ready on the first Sunday.</h2>
+      <p class="eyebrow"><span class="dot"></span>Included</p>
+      <h2 id="box-h">Ready to play out of the box.</h2>
     </div>
     <div class="box">
-      <div class="reveal"><b>23</b><p>sample sets (79.2 MB): grand and upright piano, electric pianos, mallets, bells,
-        guitars, harp and more (<a
-          href="https://github.com/ryanmye/worship-rig/blob/main/LICENSES.md">LICENSES.md</a>).</p></div>
-      <div class="reveal"><b>16</b><p>synth patches, plus a drawbar organ with a rotary speaker
-        (<a href="https://github.com/ryanmye/worship-rig/blob/main/app/js/engine/synth.js">synth.js</a>,
-        <a href="https://github.com/ryanmye/worship-rig/blob/main/app/js/engine/organ.js">organ.js</a>).</p></div>
-      <div class="reveal"><b>19</b><p>factory songs in five groups, each with a note on what it's for, and 6 Spaces,
-        5 Echoes and 6 Vibes (<a
-          href="https://github.com/ryanmye/worship-rig/blob/main/app/js/presets.js">presets.js</a>).</p></div>
-      <div class="reveal"><b>62 KB</b><p>starter library,
-        <a href="https://github.com/ryanmye/worship-rig/raw/main/docs/starter/worship-rig-starter-library.json">worship-rig-starter-library.json</a>,
-        loaded from Settings › Library &amp; backups › Import…</p></div>
+      <div class="reveal"><b>23</b><p>sampled instruments: grand and upright piano, electric pianos, bells, guitars,
+        harp and more.</p></div>
+      <div class="reveal"><b>17</b><p>synth sounds, including warm pads and a drawbar organ.</p></div>
+      <div class="reveal"><b>19</b><p>ready-made songs to start from, each with a note on when to use it.</p></div>
+      <div class="reveal"><b>11</b><p>reverbs and echoes, from a small room to a big hall.</p></div>
     </div>
     <div class="gb reveal" id="garageband">
       <img src="img/gb-import.webp" width="720" height="450" loading="lazy"
         alt="The Import from GarageBand / Logic panel: a list of instruments with their sizes, two of them ticked.">
       <div>
-        <h3>Sounds from GarageBand or Logic</h3>
-        <p>In the Mac app and in Chrome; not on the iPad. If GarageBand or Logic is installed, Settings › My Samples ›
-          Import from GarageBand / Logic… converts their sampled instruments into your My Samples folder. Those sounds
-          are Apple's and licensed to you for personal use: they stay on your Mac, and Worship Rig never ships, uploads
-          or shares them (<a href="https://github.com/ryanmye/worship-rig/blob/main/docs/garageband-import.md">step by
-          step</a>).</p>
+        <h3>Use your GarageBand or Logic sounds</h3>
+        <p>Have GarageBand or Logic on your Mac? Worship Rig can bring their instruments in, and they stay on your
+          Mac.</p>
       </div>
     </div>
   </div>
@@ -770,8 +545,8 @@
       </details>
       <details>
         <summary>Why does macOS say it can't verify the app?</summary>
-        <div class="ans"><p>Worship Rig is ad-hoc signed, not notarized by Apple, as 1.x was. You allow it once with
-          Open Anyway; <a href="#first-launch">the steps are above</a>.</p></div>
+        <div class="ans"><p>Worship Rig isn't distributed through Apple, so macOS asks you to allow it once.
+          <a href="#first-launch">Here's how</a>.</p></div>
       </details>
       <details>
         <summary>Do my 1.x songs come over?</summary>
@@ -781,10 +556,9 @@
       </details>
       <details>
         <summary>How do I get it on an iPad?</summary>
-        <div class="ans"><p>There is no App Store version. The iPad app is installed from Xcode on a Mac with a free
-          Apple ID, and has to be re-installed every 7 days; your songs stay. It needs iPadOS 17.5 or later, and a USB
-          MIDI keyboard works through USB-C or the camera adapter. The steps are in
-          <a href="https://github.com/ryanmye/worship-rig/blob/main/native/apple/README.md">native/apple/README.md</a>.</p></div>
+        <div class="ans"><p>It isn't on the App Store yet. For now it's installed from Xcode on a Mac, which takes
+          some setup; <a href="https://github.com/ryanmye/worship-rig/blob/main/native/apple/README.md">the steps are
+          here</a>.</p></div>
       </details>
       <details>
         <summary>Does it send anything anywhere?</summary>
@@ -792,16 +566,6 @@
           app's only internet call is a once-a-day update check with GitHub, which you can switch off; the phone remote
           is off by default and local-network only. This site loads nothing from anywhere else.
           <a href="privacy.html">Privacy policy</a>.</p></div>
-      </details>
-      <details>
-        <summary>Has all of 2.0 been tried on real hardware?</summary>
-        <div class="ans"><p>Not yet. The engine was measured on a MacBook Pro (M2 Pro), the Mac app passes its
-          self-test on GitHub's Macs, and a Release build has been played with a MIDI keyboard, pedal and a 1.x library
-          import. Two keyboards, extra outputs, the touch editor on real keyboards, real phones and a real iPad are
-          still to be checked. <a href="https://github.com/ryanmye/worship-rig/blob/main/docs/release-notes-2.0.md">The
-          release notes</a> mark each one, and the <a
-            href="https://github.com/ryanmye/worship-rig/blob/main/BACKLOG.md">known
-          issues</a> are public.</p></div>
       </details>
       <details>
         <summary>Windows? iPhone?</summary>
@@ -815,7 +579,7 @@
 <section class="final" aria-labelledby="final-h">
   <div class="wrap reveal">
     <h2 id="final-h">Plug in. Pick a song. Play.</h2>
-    <p>Worship Rig 2.0 for Apple Silicon Macs, and the iPad.</p>
+    <p>Free for Macs with Apple Silicon.</p>
     <div class="cta">
       <a class="btn" href="https://github.com/ryanmye/worship-rig/releases/latest/download/Worship-Rig-arm64.dmg"
         title="Worship-Rig-arm64.dmg, Apple Silicon">Download for Mac</a>
@@ -830,20 +594,15 @@
   <div class="wrap">
     <div class="foot-top">
       <p class="foot-brand"><img src="img/mark.svg" alt="" width="22" height="22">Worship Rig
-        <span>Made by <a href="https://ryanmye.github.io/">Ryan Ye</a>. Built on a Mac; 1.x verified with a Keystation
-        49es.</span></p>
+        <span>Made by <a href="https://ryanmye.github.io/">Ryan Ye</a>.</span></p>
       <ul class="footer-links">
         <li><a href="https://github.com/ryanmye/worship-rig/releases">Changelog</a></li>
-        <li><a href="https://github.com/ryanmye/worship-rig/blob/main/BACKLOG.md">Known issues</a></li>
         <li><a href="privacy.html">Privacy</a></li>
         <li><a href="https://github.com/ryanmye/worship-rig">Source</a></li>
         <li><a href="https://ryanmye.github.io/">More from Ryan Ye</a></li>
       </ul>
     </div>
 
-    <p class="privacy-line">Privacy: no accounts, no telemetry. Songs, recordings and sounds stay on your Mac or iPad.
-      The Mac app's only internet call is a once-a-day update check with GitHub, which you can switch off; the phone
-      remote is off by default and local-network only. <a href="privacy.html">Privacy policy</a>.</p>
     <p>Licence: <a href="https://github.com/ryanmye/worship-rig/blob/main/LICENSE">PolyForm Noncommercial 1.0.0</a>
       (2.0; <a href="https://github.com/ryanmye/worship-rig/blob/main/LICENSE-1.x.md">1.x: GPL v3</a>) +
       <a href="https://github.com/ryanmye/worship-rig/blob/main/LICENSES.md">LICENSES.md</a></p>

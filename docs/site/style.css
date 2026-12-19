@@ -577,3 +577,15 @@ footer { border-top: 1px solid var(--line); padding-block: 3rem 4rem; font-size:
   .steps > li { grid-template-columns: 2.25rem 1fr; gap: 0.25rem 0.75rem; }
 }
 @media (max-width: 480px) { .chart { padding: 1rem; } .stage { padding: 1rem; } }
+
+/* ------------------------------------------------------------------------------- requirements, notes */
+.req-list { list-style: none; padding: 0; margin: 0.25rem 0 0; display: grid; gap: 0.7rem; font-size: 0.95rem;
+  color: var(--muted); }
+.req-list li { padding-left: 1.4rem; position: relative; }
+.req-list li::before { content: ''; position: absolute; left: 0; top: 0.55em; width: 0.5rem; height: 0.5rem;
+  border-radius: 50%; background: var(--accent, currentColor); }
+.req-list b { color: var(--text); font-weight: 600; }
+.small-note { color: var(--muted); font-size: 0.88rem; margin-top: 0.9rem; }
+.mini .small-note { margin-top: 0.9rem; }
+.mini-row { display: grid; gap: 1rem; margin-top: clamp(2.5rem, 5vw, 3.5rem); }
+@media (min-width: 700px) { .mini-row { grid-template-columns: 1fr 1fr; } }
