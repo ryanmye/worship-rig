@@ -1,13 +1,11 @@
 // UI6-fu O2 (native/docs/lanes/UI6-build-plan.md "Queued small tasks", FU2): while the shown song has a snapshot,
-// both Edit views (today's, flag off, and the v6 Edit) keep the snapshot line's room (`.ev2-snapres`; with none
+// the v6 Edit (D64 2.0.2: the only Edit; today's, flag off, went with the classic code) keeps the snapshot line's room (`.ev2-snapres`; with none
 // playing the line is `.ev2-snapidle`: laid out, visibility hidden), so a footswitch snapshot change shifts nothing.
 // Measured: every visible element of #view-edit outside the line (meters aside) keeps its rect, to 0.5 px, when a
 // snapshot starts, when another (a 40-character name) follows, and on Own levels; at 1280×800 and 1024×700 with a
 // mouse and 820×1180 on touch (pointer: coarse, the 44 px line). A song without snapshots has today's header: no
 // .ev2-snapres, the line hidden (or absent), the header as tall as before it had them.
 // Run from run.mjs (own contexts on its server), before the console check.
-
-import { CLASSIC_Q } from '../../classic-ui.mjs'; // classic screens: removed with the classic code (D64)
 
 /**
  * @param {object} x  run.mjs's helpers: {T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors}
@@ -45,8 +43,8 @@ export async function snapresEditTests(x) {
     return { max: Math.round(max * 10) / 10, who };
   };
 
-  for (const v6 of [false, true]) {
-    await T(`UI6-fu O2: ${v6 ? 'the v6' : 'today’s'} Edit keeps the snapshot line's room while the song has `
+  {
+    await T(`UI6-fu O2: the v6 Edit keeps the snapshot line's room while the song has `
       + 'snapshots: 0 px shift at 1280×800, 1024×700 and 820×1180 touch', async () => {
       for (const [w, hgt, touch] of CASES) {
         const context = await browser.newContext({ viewport: { width: w, height: hgt },
@@ -62,12 +60,11 @@ export async function snapresEditTests(x) {
           page.on('response', (r) => {
             if (r.status() >= 400) errors.push(`[snapres] HTTP ${r.status()} ${r.url()}`);
           });
-          await page.goto(`${origin}/${v6 ? '?ui6=1' : CLASSIC_Q}`);
+          await page.goto(`${origin}/`);
           await waitRigReady(page, { timeout: 40000 });
-          await page.waitForFunction((on) => !!window.__rig.views.edit && (!on || !!window.__rig.views.edit._debug?.v6),
-            v6, { timeout: 30000, polling: 100 });
+          await page.waitForFunction(() => !!window.__rig.views.edit?._debug?.v6, null, { timeout: 30000, polling: 100 });
           const ev = (fn, a) => page.evaluate(fn, a);
-          const at = `${v6 ? 'v6' : 'today'} ${w}×${hgt}${touch ? ' touch' : ''}`;
+          const at = `v6 ${w}×${hgt}${touch ? ' touch' : ''}`;
           await ev(() => {
             const { store, controller } = window.__rig;
             controller.scenes.go(null);

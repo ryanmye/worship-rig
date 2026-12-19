@@ -16988,3 +16988,63 @@ file?" guess on a real Intel Mac.
 - Tests: ui-v6-edit `DRONEPAD-SB` (Perform › Pad → chooser → Cancel / Use → back to Perform, Synth drops the pad);
   ui-v6 sidebar asserts Sustain is hidden. ui-v6 99/99, ui-v6-edit 65/65, ui-v6-ipad 42/42.
 - Version 2.0.1 (native/VERSION, project.yml), notes in docs/release-notes-2.0.1.md.
+
+## D64: classic screens removed (2.0.2)
+
+Ryan's go for 2.0.2 ("get rid of classic UI in 2.0.2"); DECISIONS D64, BACKLOG "2.0.x: D64: remove the classic
+screens". v6 was already the only layout a player could reach (V6ONLY, 2.0); this removes the code behind the test-only
+`?ui6=0`. No engine (`app/js/engine`) or native change.
+
+- **Deleted** (app, about 7,100 lines): `views/perform.js` (the classic Perform), `views/chart/index.js` (the classic
+  chart view; the v6 chart keeps `chart/{core,history,import,logic,render}.js`), `views/edit/panels/{slot,drone,
+  effects,master,bottom}.{js,css}`, `ui-layout.js`, and the classic "Add chart…" dialog `openChartImport` in
+  `chart/import.js` (its `chartReview` stays: the v6 Edit chart dialog uses it).
+- **`views/edit/shell.js` → `views/edit/core.js`**: `mountEdit`, the tab row (`tabId`, `LANES`, `slotControl`) are
+  gone; `createCore` (exported as `createEditCore`), `EditState`, `registerPanel` / `registeredPanels`, `panelFrame`,
+  `defaultTab` (its drone branch now names the source itself: Pad / My Pads / Synth, as the drone panel's `tab()` did),
+  `followSelectedSlot` and `mountSinglePanel` stay. `panels/index.js` registers `song`, `song-header`, `setlist`;
+  `styles-edit-v2.css` imports `base.css`, `song-header.css`, `setlist.css`.
+- **Moved, not changed**: the classic modules' helpers the v6 views import: `views/v6/perform-lib.js` (from
+  perform.js: `SILENT_NOTE`, `stepPanelNeed`, `wheelTargetLabel`, `slotWheelFactor`, `slotMuteState`, `changeCount`,
+  `songFxValue`, `singItInShift`, `brightnessWord`, `movementWord`, `holdGate`) and `views/edit/slot-lib.js` (from
+  panels/slot.js: `INSTRUMENT_GROUPS`, `TOUCH_LABELS`, `groupOf`, `groupOrder`, `parseKey`, `UNDO_MS`, `followSlot`).
+- **main.js**: mounts `views/v6/perform.js` and `views/v6/edit/edit.js` only (a placeholder if one fails to load);
+  `swapPerform`, `applyEditV6`, `applyPerformV6`, `applyUiV6`, `setUiV6` and the classic chart path are gone; the chart
+  is the v6 chart only (`?chart=1` / `?chart=0` still set `settings.chartView`). `__rig.views.v6` is the Perform view.
+- **Test hooks** (not an API): `__rig.setUiV6` is gone. `__rig.unmountViews()` takes the Perform, Edit and chart views
+  down (returns true); `__rig.mountViews()` mounts them again (resolves true). The Revert snapshot carries across
+  (`ctx.carrySnapshot`), as the old off / on flip kept it.
+- **`?ui6=0` and `?ui6=1`** are ignored (no reader in app/). A stored `settings.uiV6` (any value) is still kept in the
+  store and still chooses nothing.
+- **Settings**: `views/v6/settings.js` always applies (a one-time import; if it fails, the plain dialog stays and a
+  warning is logged). The `onUiV6Change` subscription and the flag-off branch (taking the v6 Settings off a live
+  dialog) are gone; `destroy()` still undoes the v6 Settings with the view.
+- **Not reachable before either, now without a caller**: `views/edit/output-pick.js` (`outputPick`: only the classic
+  panels had a per-sound / drone Output row; the v6 Edit has none, BACKLOG follow-up). Kept for that follow-up.
+- **Tests**:
+  - new in `v6-only`: `?ui6=0` still gives the v6 Perform, Edit and Settings at the Mac and iPad sizes and a Settings
+    change under it stores nothing else; `__rig.setUiV6` is undefined and unmount / mount cycles work; none of the
+    classic modules is in app/ and no page requests one; no `ui6` query reader in app/. On the base build (b606ef24)
+    6 of its 16 checks fail; on this branch 16/16.
+  - moved to v6: ui-core (a v6 Perform port of its core checks: every factory song's sound from the setlist cue + GO,
+    Prev / GO, fader → engine + store + localStorage, ON tile mute, drone key grid, transpose, PANIC with pedalled
+    voices, REC, first-run overlay; bridge-aware helpers kept for ui-core-devhost); settings app / fixture / mac modes
+    (Learn rows in MIDI Learn, Chord charts / Tapping a song in Perform layout, the eight v6 categories, arrows and
+    deep links over them); settings v6.mjs (the control-count proof now counts the plain DOM through a stubbed
+    `views/v6/settings.js` and applies the real module to that DOM); chart (`?chart=` boot and `setChartView` on v6;
+    v6.tests.mjs flips through unmount / mount); ui-v6, ui-v6-edit, ui-v6-bank, ui-v6-ipad (flag flips → unmount /
+    mount; `?ui6=1` → `/`); native-shell (KBD's Played from row in v6 Edit › Range); migration-1x (the imported
+    library read off the v6 song bar and Setlist module); shell patch-packs (the Song bank through the v6 browser that
+    Settings opens; the v6 sizes are 42 px Settings buttons and a 40 px search, BACKLOG); themes boots the default,
+    v11 EQ canvas runs on v6 Edit › Tone EQ, the Studio lamp and Ember keys checks on the v6 Perform.
+  - deleted with the screens they covered: `test/classic-ui.mjs`; edit-v2 `shell.test.mjs`,
+    `panels/{slot,slots,drone,effects,master,bottom,learn}.test.mjs`, `integration*.test.mjs` (6 files) and the
+    harness's whole-view mode; ui-core's ~80 classic Perform tests, `scenes.mjs`, `slots.mjs`; chart's classic half
+    (Chart toggle, import dialog, lazy load); the flag-off / purity tests in ui-v6, ui-v6-edit, ui-v6-bank,
+    ui-v6-ipad; settings' narrow tab strip and the classic Edit response-curve CVD test (the v6 ones: settings v6.mjs
+    iPad drill-in, ui-v6 cvd.tests.mjs); themes' v11 voice per theme, the set's end after Fade out, the Sanctuary /
+    Nave lancet and the scenes lancet (classic Perform decorations).
+  - still red: themes coverage, a consequence of the removal that needs a theme pass (the theme files keep their
+    classic-screen rules: 37–47 % unmatched on the v6 walk, 12–22 dead-class selectors per file); themes
+    `layers → studio` (23 layers on the v6 Perform, budget 22: the suite measured the classic Perform before); settings
+    `[v6] TOUCH3` (fails the same way on the base build). BACKLOG D64 follow-ups.

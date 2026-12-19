@@ -415,7 +415,7 @@ export async function leftTests(x) {
         p.on('response', (r) => {
           if (r.status() >= 400) errs.push(`HTTP ${r.status()} ${r.url()}`);
         });
-        await p.goto(`${origin}/?ui6=1`);
+        await p.goto(`${origin}/`);
         await waitRigReady(p, { timeout: 40000 });
         await p.waitForFunction(() => !!window.__rig.views.v6, null, { timeout: 20000 });
         await p.waitForTimeout(800);

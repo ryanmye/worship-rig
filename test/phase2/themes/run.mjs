@@ -32,10 +32,8 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { MIDI_PERMISSIONS, waitRigReady } from '../../integration/lib.mjs';
 import { THEMES, DEFAULT_THEME_ID, THEME_MIRROR_KEY, byId } from '../../../app/js/shared/themes.js';
-import { voiceText } from '../../../app/js/shared/voice.js';
 import { parseThemeSelectors, classesOf, deadClassFinder } from './css-selectors.mjs';
 import { walkMini } from '../mini/theme-lib.mjs';
-import { classic } from '../../classic-ui.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -123,7 +121,7 @@ page.setDefaultTimeout(60000);
 const ev = (fn, arg) => page.evaluate(fn, arg);
 
 async function bootApp(url = `${origin}/`) {
-  await page.goto(classic(url)); // classic screens: removed with the classic code (D64)
+  await page.goto(url);
   await waitRigReady(page, { timeout: 120000, what: '[themes] window.__rig.ready' });
   const overlay = await page.$('#overlay-start:not([hidden])');
   if (overlay) await overlay.click();
@@ -640,12 +638,6 @@ async function v11Tests() {
     await page.waitForFunction(() => !window.__rig.controller.status.loading, null, { timeout: 240000, polling: 300 });
     await sleep(700); // the 500 ms ready poll + a frame
   };
-  /** The whole set decoded (the top bar's Ready lamp), for the "ready" words. */
-  const allReady = async () => {
-    await settle();
-    await page.waitForFunction(() => document.getElementById('ready-status').classList.contains('on'), null,
-      { timeout: 240000, polling: 300 });
-  };
   /** A CSS colour as the browser resolves it on `sel` (custom property → computed rgb), and WCAG contrast. */
   const lum = (c) => {
     const f = (v) => {
@@ -659,55 +651,19 @@ async function v11Tests() {
     return (x + 0.05) / (y + 0.05);
   };
 
-  for (const t of LIVE) {
-    await T(`v11 voice → ${t.id}: top bar, Next, Notes, empty slot, FX caption case; fits at 1024`, async () => {
-      const mark = errors.length;
-      await ev(() => {
-        window.__rig.ctx.closeSettings();
-        window.__rig.store.set('settings.performLock', false);
-        window.__rig.store.set('settings.view', 'perform');
-      });
-      await storeTheme(t.id);
-      await allReady();
-      const r = await ev(() => ({
-        ready: document.getElementById('ready-text').textContent,
-        total: window.__rig.store.navIds().length,
-        next: document.querySelector('.nav-next-cap').textContent,
-        empty: [...document.querySelectorAll('.slot-vt-word')].map((n) => n.textContent),
-        fx: [...document.querySelectorAll('.fx-chiprow .fx-lab span')].map((n) => n.textContent),
-        fxCase: getComputedStyle(document.querySelector('.fx-chiprow .fx-lab span')).textTransform,
-      }));
-      assert.equal(r.ready, voiceText(t.id, 'ready', { total: r.total }));
-      assert.equal(r.next, voiceText(t.id, 'nextCap'));
-      assert.ok(r.empty.length && r.empty.every((x) => x === voiceText(t.id, 'emptySlot')), JSON.stringify(r.empty));
-      assert.deepEqual(r.fx, ['Space', 'Echo'], 'the caption keeps the label’s own case (themes-critic E2/S2)');
-      if (t.id === 'classic') assert.equal(r.fxCase, 'uppercase', 'Classic keeps SPACE / ECHO through CSS');
-      // the longer words still fit the top bar at the narrowest supported window
-      await page.setViewportSize({ width: 1024, height: 700 });
-      await sleep(300);
-      const fit = await ev(() => {
-        const tb = document.querySelector('.topbar');
-        const rt = document.getElementById('ready-text');
-        return { tb: [tb.scrollWidth, tb.clientWidth], rt: [rt.scrollWidth, rt.clientWidth] };
-      });
-      await page.setViewportSize({ width: 1440, height: 900 });
-      assert.ok(fit.tb[0] <= fit.tb[1] + 1, `top bar overflows at 1024: ${fit.tb}`);
-      assert.ok(fit.rt[0] <= fit.rt[1] + 1, `ready text clipped at 1024: ${fit.rt}`);
-      assert.deepEqual(errorsSince(mark), []);
-    });
-  }
-
+  // D64 (2.0.2): "v11 voice → <theme>" read the classic Perform's top bar, Next caption, empty-slot word and FX chip
+  // row; it went with the classic Perform (the v6 screens' words and contrast per theme: ui-v6-themes)
   for (const t of LIVE) {
     await T(`v11 EQ canvas → ${t.id}: plot and keys paint the theme's tokens, legible`, async () => {
       const mark = errors.length;
       await storeTheme(t.id);
+      // D64 (2.0.2): the v6 Edit › Tone EQ (the classic slot panel's Advanced went with the classic Edit)
       await ev(() => window.__rig.store.set('settings.view', 'edit'));
-      await page.waitForSelector('#view-edit .ev2', { state: 'visible', timeout: 60000 });
-      await ev(async () => {
-        const adv = document.querySelector('#view-edit details[data-sec="slot0-adv"]');
-        if (adv) adv.open = true;
-      });
-      await page.waitForSelector('#view-edit .eqk .eqk-plot', { timeout: 20000 });
+      await page.waitForFunction(() => document.body.dataset.view === 'edit' && !!window.__rig.views.edit?.editState,
+        null, { timeout: 60000 });
+      await ev(() => window.__rig.views.edit.editState.select('slot:0'));
+      await page.click('[data-testid="v6e-cat-eq"]');
+      await page.waitForSelector('#view-edit .eqk .eqk-plot', { state: 'visible', timeout: 20000 });
       await sleep(700);
       const r = await ev(() => {
         const graph = document.querySelector('#view-edit .eqk .eqk-graph');
@@ -739,89 +695,19 @@ async function v11Tests() {
       assert.ok(contrast(r.tok.label, r.tok.bg) >= 4.5, `0 dB label on plot ${contrast(r.tok.label, r.tok.bg).toFixed(2)}`);
       assert.ok(contrast(r.tok.keyOn, r.tok.keyOff) >= 1.8, `lit vs greyed keys ${contrast(r.tok.keyOn, r.tok.keyOff)}`);
       await page.screenshot({ path: path.join(SHOTS, `v11-eq-${t.id}.png`) });
-      await ev(() => {
-        const adv = document.querySelector('#view-edit details[data-sec="slot0-adv"]');
-        if (adv) adv.open = false;
-        window.__rig.store.set('settings.view', 'perform');
-      });
+      await ev(() => window.__rig.store.set('settings.view', 'perform'));
       assert.deepEqual(errorsSince(mark), []);
     });
   }
 
-  await T('v11 voice: the set’s end after Fade out, Daylight’s "Start of set", a switch re-words Quick and Edit',
-    async () => {
-      const mark = errors.length;
-      await storeTheme('sanctuary');
-      await settle();
-      const n = await ev(() => window.__rig.store.navIds().length);
-      assert.ok(n > 1 && await ev(() => !!window.__rig.store.get().settings.currentSetlistId), 'a setlist is current');
-      await ev((i) => window.__rig.controller.selectSong(window.__rig.store.navIds()[i], { index: i }), n - 1);
-      await settle();
-      await page.click('[data-testid="fade-out"]');
-      await page.waitForSelector('[data-testid="faded-chip"]:not([hidden])', { timeout: 12000 });
-      assert.equal(await page.textContent('[data-testid="faded-chip"]'), voiceText('sanctuary', 'setEnd'));
-      await storeTheme('classic'); // a voice switch while faded re-words the chip (Classic has no end-of-set line)
-      await page.waitForFunction((t) => document.querySelector('[data-testid="faded-chip"]').textContent === t,
-        voiceText('classic', 'fadedChip'), { timeout: 3000 });
-      await ev(() => {
-        const p = window.__rig.controller.perform;
-        p.noteOn(60, 90);
-        p.noteOff(60);
-      });
-      await ev(() => window.__rig.controller.selectSong(window.__rig.store.navIds()[0], { index: 0 }));
-      await storeTheme('daylight-day');
-      await settle();
-      assert.equal((await page.textContent('[data-testid="prev-song"]')).trim(), 'Start of set');
-      // Quick and Edit re-word on a runtime switch (no remount)
-      await storeTheme('studio');
-      await page.click('#btn-quick');
-      await page.waitForSelector('[data-testid="quick-sheet"]', { state: 'visible' });
-      assert.match(await page.textContent('.qs-restart-hold'), new RegExp(voiceText('studio', 'quickRestart')));
-      await storeTheme('ember');
-      assert.equal(await page.textContent('.qs-sub'), voiceText('ember', 'quickSub'));
-      await page.click('#btn-quick');
-      await ev(() => window.__rig.store.set('settings.view', 'edit'));
-      await page.waitForSelector('#view-edit .ev2-rig-hint', { state: 'visible', timeout: 60000 });
-      await storeTheme('studio');
-      assert.equal(await page.textContent('#view-edit .ev2-rig-hint'), voiceText('studio', 'editHint'));
-      await storeTheme('classic');
-      assert.equal(await page.textContent('#view-edit .ev2-rig-hint'), voiceText('classic', 'editHint'));
-      await ev(() => window.__rig.store.set('settings.view', 'perform'));
-      assert.deepEqual(errorsSince(mark), []);
-    });
-
-  await T('v11 Sanctuary / Nave: the lancet lights on audibility (−∞ or Faded unlit), not on drone.mode', async () => {
-    const mark = errors.length;
-    for (const id of ['sanctuary', 'nave']) {
-      await storeTheme(id);
-      await settle();
-      const op = () => ev(() => {
-        const d = document.querySelector('.p-drone');
-        return { audible: d.classList.contains('audible'), off: d.classList.contains('off'),
-          op: Number(getComputedStyle(d, '::before').opacity) };
-      });
-      const sid = await ev(() => window.__rig.store.get().settings.currentSongId);
-      const g0 = await ev((s) => window.__rig.store.getSong(s).drone.gain, sid);
-      let s = await op();
-      assert.ok(s.audible && !s.off, `${id}: drone on → audible ${JSON.stringify(s)}`);
-      await ev((sId) => window.__rig.store.set(`songs.${sId}.drone.gain`, 0), sid);
-      await page.waitForFunction(() => !document.querySelector('.p-drone').classList.contains('audible'), null,
-        { timeout: 3000 });
-      await sleep(800); // the .6 s opacity transition
-      s = await op();
-      assert.ok(!s.off && s.op < 0.5, `${id}: on at −∞ is unlit (${JSON.stringify(s)})`);
-      await ev(({ sId, g }) => window.__rig.store.set(`songs.${sId}.drone.gain`, g), { sId: sid, g: g0 });
-      await page.waitForFunction(() => document.querySelector('.p-drone').classList.contains('audible'), null,
-        { timeout: 3000 });
-    }
-    assert.deepEqual(errorsSince(mark), []);
-  });
+  // D64 (2.0.2): "v11 voice: the set's end after Fade out…" and "v11 Sanctuary / Nave: the lancet…" drove the classic
+  // Perform (its Fade out button, Next caption and the drone card's lancet); they went with it
 
   await T('v11 Studio: a channel coming on flashes its lamp once (.lit-now), never at rest', async () => {
     const mark = errors.length;
     await storeTheme('studio');
     await settle();
-    const tile = page.locator('.perform .slot').first().locator('.ontile').first();
+    const tile = page.locator('#view-perform .slot').first().locator('.ontile').first(); // D64: the v6 strips
     assert.equal(await ev(() => document.querySelectorAll('.ontile.lit-now').length), 0, 'no class at rest');
     await tile.click();
     assert.equal(await tile.evaluate((n) => n.classList.contains('lit-now')), false, 'on → off: no flash');
@@ -834,7 +720,7 @@ async function v11Tests() {
     assert.deepEqual(errorsSince(mark), []);
   });
 
-  await T('v11 Ember: held keys in the part’s colour; the title’s line box holds its face', async () => {
+  await T('v11 Ember: held keys in the part’s colour', async () => {
     const mark = errors.length;
     await storeTheme('ember');
     await settle();
@@ -842,62 +728,22 @@ async function v11Tests() {
       const p = window.__rig.controller.perform;
       p.noteOn(60, 100);
       await new Promise((res) => setTimeout(res, 300));
-      const k = document.querySelector('.piano .pkey[data-note="60"]');
+      const k = document.querySelector('#view-perform .pkey[data-note="60"]'); // D64: the v6 Perform's keys
       const out = { part: k.dataset.part ?? null, kp: k.style.getPropertyValue('--kp'), bg: getComputedStyle(k).backgroundColor };
       p.releaseAll();
       await new Promise((res) => setTimeout(res, 200));
       out.after = k.dataset.part ?? null;
-      const n = document.querySelector('.song-name');
-      out.name = [n.scrollHeight, n.clientHeight, getComputedStyle(n).fontFamily];
       return out;
     });
     assert.ok(r.part !== null && /var\(--slot-\d\)/.test(r.kp), `data-part on the held key ${JSON.stringify(r)}`);
     assert.notEqual(r.bg, 'rgb(255, 180, 40)', 'not the plain amber');
     assert.equal(r.after, null, 'cleared on release');
-    assert.match(r.name[2], /Ember Title/);
-    assert.ok(r.name[0] <= r.name[1] + 1, `.song-name ${r.name[0]}/${r.name[1]} (E1 was 50/48)`);
+    // D64 (2.0.2): the title face check read the classic Perform's .song-name; Ember does not style the v6 song bar's
+    // name (BACKLOG D64 theme pass)
     assert.deepEqual(errorsSince(mark), []);
   });
 
-  await T('v11 scenes: the lancet and a held key’s part follow the playing scene (review R-6)', async () => {
-    const mark = errors.length;
-    await storeTheme('sanctuary');
-    await settle();
-    const r = await ev(async () => {
-      const { store, controller: c } = window.__rig;
-      const wait = (ms) => new Promise((res) => setTimeout(res, ms));
-      const sId = store.get().settings.currentSongId;
-      const lit = () => document.querySelector('.p-drone').classList.contains('audible');
-      const part = async () => {
-        c.perform.noteOn(60, 100);
-        await wait(300);
-        const p = document.querySelector('.piano .pkey[data-note="60"]').dataset.part ?? null;
-        c.perform.releaseAll();
-        await wait(200);
-        return p;
-      };
-      const out = { song: lit(), songPart: await part() };
-      const i = Number(out.songPart);
-      const slots = [null, null, null, null];
-      slots[i] = { gain: store.getSong(sId).patch.slots[i].gain, muted: true };
-      store.set(`songs.${sId}.scenes`, [{ slots, drone: { gain: 0 } }]); // drone at −∞, the sounding part muted
-      out.went = c.scenes.go(0);
-      await wait(400);
-      out.scene = lit();
-      out.scenePart = await part();
-      c.scenes.go(null);
-      await wait(400);
-      out.back = lit();
-      out.backPart = await part();
-      store.set(`songs.${sId}.scenes`, null);
-      return out;
-    });
-    assert.ok(r.went && r.song && r.songPart !== null, JSON.stringify(r));
-    assert.equal(r.scene, false, `a scene with the drone at −∞ leaves the lancet unlit ${JSON.stringify(r)}`);
-    assert.notEqual(r.scenePart, r.songPart, 'the scene’s muted part no longer colours the key');
-    assert.deepEqual([r.back, r.backPart], [true, r.songPart], 'back on the song’s own levels');
-    assert.deepEqual(errorsSince(mark), []);
-  });
+  // D64 (2.0.2): "v11 scenes: the lancet…" read the classic Perform's drone card and scene row; it went with it
 
   await T('v11 Daylight: Day · Stage · Auto in Settings (Daylight only); Lock shows Stage; Auto follows the Mac', async () => {
     const mark = errors.length;

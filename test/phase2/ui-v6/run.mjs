@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 // UI v6 suite (D22; native/docs/lanes/UI6-build-plan.md U1; app/js/views/v6/). The real app (app/index.html) in
 // Chromium:
-//   flag off → today's Perform, nothing of v6 fetched or drawn; flag-off purity against the base build (the app before
-//   U1: requests, window / document listeners, intervals, store listeners, DOM, stylesheets; the chart-view review's
-//   probe, native/docs/reviews/chart-view.md); flag on (?ui6=1 / __rig.setUiV6) → the v6 Perform: strip controls write
+//   D64 (2.0.2): the classic screens are gone, and with them the flag-off checks (today's Perform under ?ui6=0, the
+//   flag-off purity against the base build). The v6 Perform (the only Perform): strip controls write
 //   the right store paths, ⋯ menu, Add instrument, > 5 instruments scroll with name pills, snapshots (save, edited,
 //   Update, fold remembered), song bar (transpose, Sing it in, Space, Setlist cue + GO), Lock / PANIC / Revert holds,
-//   on / off cycles leave nothing behind; zero console.error and no HTTP ≥ 400.
+//   unmount / mount cycles (__rig.unmountViews / mountViews) leave nothing behind; zero console.error and no HTTP ≥ 400.
 //   U2 (views/v6/keyboard.js): range bars at the keys' real positions, drag snaps (black keys too) and writes one end
 //   on release, clamp, open ends past the edge, clipped ranges kept, ←/→ / Shift on a focused handle, changed dot +
 //   Revert, Lock; the 'range' size in keyboard-harness.html (served at /u2-keyboard-harness.html by a route); a coarse
@@ -24,20 +23,15 @@
 //   U7c (dialogs.tests.mjs): MIDI Learn on Perform (knob first or tap first, outlines / badges, Esc, Lock, song
 //   switch, flag off), Arrange (strip handles + the sidebar's list), Save snapshot (names, Update / Save as new) and the
 //   song menu; screenshots u7c-*.png (U7C_SHOTS=<dir>).
-//   The purity comparison needs git: base = UI6_PURITY_BASE or `git merge-base HEAD v2-native`; it is skipped
-//   (with a note) when app/ does not differ from the base.
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
-import os from 'node:os';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import {
-  MIDI_PERMISSIONS, waitRigReady, waitMidiSettled, pinTheme, clearToastsInPage,
+  MIDI_PERMISSIONS, waitRigReady, pinTheme, clearToastsInPage,
 } from '../../integration/lib.mjs';
-import { CLASSIC_Q } from '../../classic-ui.mjs';
 import { sidebarTests } from './sidebar.tests.mjs';
 import { leftTests } from './left.tests.mjs';
 import { moveTests } from './move.tests.mjs';
@@ -61,7 +55,7 @@ const results = [];
 // UI6_ONLY=<regex>: run only the matching tests (plus the boot and the console check), for iterating on one part
 const ONLY = process.env.UI6_ONLY ? new RegExp(process.env.UI6_ONLY) : null;
 const T = async (name, fn) => {
-  if (ONLY && !ONLY.test(name) && !/^flag off: today|^\?ui6=1 mounts|^zero console/.test(name)) return;
+  if (ONLY && !ONLY.test(name) && !/^boot mounts the v6 Perform|^zero console/.test(name)) return;
   const t0 = Date.now();
   try {
     await fn();
@@ -74,22 +68,6 @@ const T = async (name, fn) => {
   }
 };
 
-// ---- probes shared by the purity boots and the main page: listener / interval counts, store listeners
-const PROBE = () => {
-  const p = { ael: {}, intervals: 0 };
-  window.__probe = p;
-  const add = EventTarget.prototype.addEventListener;
-  EventTarget.prototype.addEventListener = function (type, ...a) {
-    const who = this === window ? 'w' : this === document ? 'd' : null;
-    if (who) p.ael[`${who}:${type}`] = (p.ael[`${who}:${type}`] || 0) + 1;
-    return add.call(this, type, ...a);
-  };
-  const si = window.setInterval;
-  window.setInterval = function (...a) {
-    p.intervals += 1;
-    return si.apply(this, a);
-  };
-};
 /** store.js with its listener Set exposed (as the chart-view review's routed store.js). */
 async function exposeStoreListeners(target) {
   await target.route('**/js/store.js', async (route) => {
@@ -99,91 +77,10 @@ async function exposeStoreListeners(target) {
     await route.fulfill({ response: res, body });
   });
 }
-const isSample = (u) => /\/samples\/|\.(mp3|wav|ogg|m4a|flac)(\?|$)/i.test(u);
-
 const server = createServer({ appDir: APP, port: 0 });
 const info = await server.listen();
 const origin = `http://127.0.0.1:${info.port}`;
 const browser = await chromium.launch({ headless: true, args: ['--autoplay-policy=no-user-gesture-required'] });
-
-/** TOUCH (D43): modules the branch loads at boot that a pre-D43 base lacks (the only intended request change). */
-const TOUCH_MODULES = ['/js/shared/velocity-cal.js', '/js/views/components/velocity-editor.js',
-  // TOUCH2 (D48): the Key balance strip of the (hidden) Touch editor
-  '/js/views/components/key-balance.js',
-  // KBD (D42): the Edit views' Played from row (views/edit/layer-input.js); it builds nothing in Chrome
-  '/js/views/edit/layer-input.js',
-  // OUT (D42, out-skeptic): the Output row of the slot / drone panels and Settings' pair labels
-  // (views/edit/output-pick.js); it builds nothing in Chrome (no 'outputs' capability)
-  '/js/views/edit/output-pick.js',
-  // TOUCH3 (D51): the starter-curve table (the Touch editor's model menu, main.js's first-connection offer)
-  '/js/shared/keyboard-models.js',
-  // MENU900: the instrument pickers' library / category / search / Recent model (slot.js's Change menu); pure
-  '/js/views/components/instrument-catalog.js',
-  // V6ONLY (D64): uiV6On() (main.js, settings.js); the only new request under ?ui6=0
-  '/js/ui-layout.js'];
-/** Boot a page on `base` (an origin, + `q`) with the probes; returns what the purity check compares. */
-async function purityBoot(base, q = '') {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  await pinTheme(context, 'sanctuary');
-  await context.grantPermissions([...MIDI_PERMISSIONS], { origin: base });
-  await context.addInitScript(PROBE);
-  await exposeStoreListeners(context);
-  const page = await context.newPage();
-  const reqs = new Set();
-  page.on('request', (r) => {
-    const u = new URL(r.url());
-    if (!isSample(u.pathname)) reqs.add(u.pathname);
-  });
-  try {
-    await page.goto(`${base}/${q}`);
-    await waitRigReady(page, { timeout: 40000 });
-    await page.waitForFunction(() => !!window.__rig.views.settings && !!window.__rig.views.edit, null,
-      { timeout: 30000, polling: 100 });
-    // E2: MIDI answers on its own clock (seconds under load); the Settings MIDI-clock / input lists fill then
-    assert.equal(await waitMidiSettled(page), true, 'controller.midiReady() settled');
-    await page.waitForTimeout(1500);
-    const r = await page.evaluate(() => {
-      const shape = (el) => {
-        const tid = el.getAttribute('data-testid');
-        // generated ids (nextId 'fader-12', settings' random 'st-title-0jbc68') are normalised
-        const id = el.id.replace(/-[a-z0-9]{6}$/, '-*').replace(/\d+/g, '#');
-        return `${el.tagName.toLowerCase()}${id ? `#${id}` : ''}${tid ? `[${tid}]` : ''}`;
-      };
-      return {
-        ael: window.__probe.ael,
-        intervals: window.__probe.intervals,
-        store: window.__storeListeners ? window.__storeListeners.size : null,
-        // toasts come and go on their own clock (MIDI / wake-lock notes), so they are left out. The Settings rows
-        // added on purpose after U3 (lane-small: "Esc always panics" D24.7, the v6 preview switch U1 O3; U-CVD:
-        // Colour-blind colours D32; C-SHIP's "Chord charts") are left out too: they are the only intended flag-off DOM
-        // change (a base that has them has them on both sides). C-SHIP: the Chart toggle is counted apart (`chart`),
-        // so charts on can be compared. TAPGO: Look › Perform view › Tapping a song, likewise
-        dom: [...document.body.querySelectorAll('*')].filter((e) => !e.closest('#toasts > *')
-          && !e.closest('[data-testid="setting-row-esc-panics"], [data-testid="setting-row-ui-v6"], '
-            + '[data-testid="setting-row-cvd"], [data-testid="setting-row-chart-view"], [data-testid="chart-toggle"], '
-            + '[data-testid="setting-row-song-tap"], '
-            // TOUCH (D43): each keyboard's (hidden) Touch editor in Settings › Your keyboards changed on purpose; the
-            // block's heading, Dynamics row and keyboard rows are still compared (touch-skeptic O3: was the block)
-            + '[data-testid="settings-keyboards"] .st-kb-edit, '
-            // E2: the MIDI port lists (clock out, input) depend on the box's ports and, on a base before E2, on
-            // whether MIDI answered before Settings was built (the clock list then stayed empty): not compared
-            // e2-skeptic: the input list's two fixed choices (First keyboard, All inputs) are still compared
-            + '[data-testid="setting-midi-clock"] > option, '
-            + 'select.st-midi-input > option:not([value="first"]):not([value="all"])'))
-          .map(shape).join('\n'),
-        chart: [...document.querySelectorAll('[data-testid="chart-toggle"], [class*="chv-"], #perform-chart')]
-          .map((e) => e.dataset.testid || e.id || e.className),
-        css: [...document.querySelectorAll('link[rel=stylesheet]')].map((l) => l.getAttribute('href')),
-        rig: Object.keys(window.__rig).sort(),
-      };
-    });
-    // TOUCH (D43): the two modules it added (store / controller and Settings load them at boot, flag or not)
-    for (const m of TOUCH_MODULES) reqs.delete(m);
-    return { ...r, reqs: [...reqs].sort() };
-  } finally {
-    await context.close();
-  }
-}
 
 const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
 await pinTheme(context, 'sanctuary');
@@ -247,112 +144,15 @@ const armPanics = () => ev(() => {
 });
 
 try {
-  // V6ONLY (D64): v6 is the only layout; "flag off" is now the test-only ?ui6=0 (classic screens, removed with the
-  // classic code), which loads nothing of v6 and stores nothing
-  await T('flag off: today’s Perform under ?ui6=0; nothing of v6 fetched, drawn or linked', async () => {
-    await page.goto(`${origin}/${CLASSIC_Q}`);
+  await T('boot mounts the v6 Perform (CSS linked once); Edit and back keep it', async () => {
+    await page.goto(`${origin}/`);
     await waitRigReady(page, { timeout: 40000 });
     const overlay = await page.$('#overlay-start:not([hidden])');
     if (overlay) await overlay.click();
-    await settled();
-    await until(() => !!window.__rig.views.settings && !!window.__rig.views.edit, null, 20000);
-    const r = await ev(() => ({
-      flag: 'uiV6' in window.__rig.store.get().settings,
-      v6: window.__rig.views.v6,
-      today: !!document.querySelector('#view-perform > .perform'),
-      dom: document.querySelectorAll('.v6, [data-testid^="v6-"]').length,
-      css: !!document.querySelector('link[data-v6-css], link[href*="styles-v6"]'),
-      perform: window.__rig.views.perform === window.__rig.views.perform && !!window.__rig.views.perform?.chartMounts,
-    }));
-    assert.deepEqual(r, { flag: false, v6: null, today: true, dom: 0, css: false, perform: true });
-    assert.deepEqual(v6Fetches, []);
-    // ?ui6=0 wrote nothing (D64), so clearing the stored flag is still a no-op
-    assert.equal(await ev(() => window.__rig.store.set('settings.uiV6', null)), false);
-  });
-
-  await T('flag-off purity vs the base build: requests, listeners, intervals, store listeners, DOM, CSS', async () => {
-    let base = process.env.UI6_PURITY_BASE || '';
-    try {
-      if (!base) base = execFileSync('git', ['merge-base', 'HEAD', 'v2-native'], { cwd: ROOT }).toString().trim();
-      execFileSync('git', ['diff', '--quiet', base, '--', 'app'], { cwd: ROOT });
-      console.log(`      (skipped: app/ is the same as ${base.slice(0, 8)}; set UI6_PURITY_BASE to compare)`);
-      return;
-    } catch (err) {
-      if (!base) {
-        console.log(`      (skipped: no git base: ${String(err.message).split('\n')[0]})`);
-        return;
-      }
-      // git diff --quiet exits 1 when app/ differs: compare
-    }
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ui6-base-'));
-    try {
-      const tar = path.join(tmp, 'app.tar');
-      execFileSync('git', ['archive', '-o', tar, base, 'app', ':(exclude)app/samples'], { cwd: ROOT });
-      execFileSync('tar', ['-xf', tar, '-C', tmp]);
-      fs.symlinkSync(path.join(APP, 'samples'), path.join(tmp, 'app', 'samples'));
-      const baseServer = createServer({ appDir: path.join(tmp, 'app'), port: 0 });
-      const bi = await baseServer.listen();
-      try {
-        // C-SHIP (D33): the base may predate it (charts hidden, absent = off) or have it (absent = on). Its boot with
-        // ?chart=0 is charts off either way. The branch is compared twice: ?chart=0 (explicit off: identical, no
-        // Chart toggle) and with nothing stored (charts on, a library with no charts: identical but for the Chart
-        // toggle; no chart module, stylesheet, listener or interval until the chart is used)
-        // V6ONLY (D64): both sides under ?ui6=0 (on a pre-D64 base it clears an absent flag: a no-op)
-        const a = await purityBoot(`http://127.0.0.1:${bi.port}`, `${CLASSIC_Q}&chart=0`);
-        const b = await purityBoot(origin, `${CLASSIC_Q}&chart=0`);
-        const c = await purityBoot(origin, CLASSIC_Q);
-        const same = (x, what) => {
-          assert.deepEqual(x.reqs, a.reqs, `${what}: non-sample requests`);
-          assert.deepEqual(x.ael, a.ael, `${what}: window / document addEventListener calls by type`);
-          assert.equal(x.intervals, a.intervals, `${what}: setInterval calls`);
-          assert.equal(x.store, a.store, `${what}: store listeners`);
-          assert.deepEqual(x.css, a.css, `${what}: stylesheets`);
-          if (x.dom !== a.dom) {
-            const al = a.dom.split('\n');
-            const bl = x.dom.split('\n');
-            const i = al.findIndex((l, k) => l !== bl[k]);
-            const near = (l) => JSON.stringify(l.slice(Math.max(0, i - 3), i + 4));
-            assert.fail(`${what}: DOM shape differs at element ${i} (${al.length} vs ${bl.length} elements): base `
-              + `${near(al)} branch ${near(bl)}`);
-          }
-        };
-        assert.ok(a.store > 0, 'the store probe works');
-        assert.deepEqual(a.chart, [], 'the base with charts off has no chart DOM');
-        same(b, 'charts off (false)');
-        assert.deepEqual(b.chart, [], 'charts off: no Chart toggle');
-        same(c, 'charts on, no charts');
-        assert.deepEqual(c.chart, ['chart-toggle'], 'charts on: the Chart toggle and nothing else of the chart');
-        assert.ok(!c.reqs.some((r) => /chart/i.test(r)), `no chart request until used: ${c.reqs.filter((r) => /chart/i
-          .test(r))}`);
-        // the only intended difference: __rig.setUiV6 (and the views.v6 getter) when the base predates U1; none
-        // against a base that already has U1 (skeptic UI6-U2 F1: after the rebase onto 2fff370 the merge-base holds
-        // setUiV6, and the old `['setUiV6']` check failed although the flag-off app was identical)
-        for (const x of [b, c]) {
-          assert.deepEqual(a.rig.filter((k) => !x.rig.includes(k)), [], '__rig keys the branch lost');
-          const extra = x.rig.filter((k) => !a.rig.includes(k));
-          assert.ok(extra.every((k) => k === 'setUiV6'), `__rig keys only the branch has: ${extra}`);
-        }
-        console.log(`      base ${base.slice(0, 8)} (?chart=0): ${a.reqs.length} requests, ${a.store} store listeners, `
-          + `${a.intervals} intervals, ${a.dom.split('\n').length} elements; branch charts off (false): identical; `
-          + `charts on, no charts: identical + the Chart toggle (${c.reqs.length} requests, ${c.store} store `
-          + `listeners, ${c.intervals} intervals)`);
-      } finally {
-        await baseServer.close();
-      }
-    } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
-    }
-  });
-
-  let baseListeners = 0;
-  await T('?ui6=1 mounts the v6 Perform (CSS linked once); Edit and back keep it', async () => {
-    baseListeners = await ev(() => window.__storeListeners.size);
-    await page.goto(`${origin}/?ui6=1`);
-    await waitRigReady(page, { timeout: 40000 });
     await until(() => !!window.__rig.views.v6, null, 20000);
     await settled();
-    // V6ONLY (D64): ?ui6=1 is harmless and stores nothing
-    assert.equal(await ev(() => 'uiV6' in window.__rig.store.get().settings), false);
+    await until(() => !!window.__rig.views.settings && !!window.__rig.views.edit, null, 20000);
+    assert.equal(await ev(() => 'uiV6' in window.__rig.store.get().settings), false, 'nothing stored');
     const r = await ev(() => ({
       v6: !!document.querySelector('#view-perform > .v6[data-testid="v6-perform"]'),
       old: !!document.querySelector('#view-perform .perform'),
@@ -1139,7 +939,7 @@ try {
       await touch('touchEnd');
     }
     try {
-      await tp.goto(`${origin}/?ui6=1`);
+      await tp.goto(`${origin}/`);
       await waitRigReady(tp, { timeout: 40000 });
       await tuntil(() => !!window.__rig.views.v6);
       await tuntil(() => {
@@ -1433,7 +1233,7 @@ try {
   // ---------------------------------------------------------------- U4: the left panel (left.tests.mjs)
   await leftTests({ T, page, browser, origin, ev, until, tid, song, settled, setSlots, SHOTS, assert });
 
-  await T('skeptic UI6-small F4 (UI6-U1 O4): a flag flip keeps the Revert snapshot (unsaved changes stay changes)',
+  await T('skeptic UI6-small F4 (UI6-U1 O4): a remount keeps the Revert snapshot (unsaved changes stay changes)',
     async () => {
       await ev(() => window.__rig.ctx.setView('perform'));
       await settled();
@@ -1443,13 +1243,13 @@ try {
       await ev(({ sid, now }) => window.__rig.store.set(`songs.${sid}.patch.fx.reverb.returnGain`, now), { sid, now });
       const probe = () => ev(() => ({ base: window.__rig.ctx.getBaseline().patch.fx.reverb.returnGain,
         changed: window.__rig.views.perform.changedPaths.length > 0, v6: !!window.__rig.views.v6 }));
-      const start = await probe();
       try {
-        for (const on of [!start.v6, start.v6]) {
-          await ev((o) => window.__rig.setUiV6(o), on);
-          assert.deepEqual(await probe(), { base: was, changed: true, v6: on },
-            `after the flip to ${on ? 'v6' : 'today'}`);
-        }
+        assert.deepEqual(await probe(), { base: was, changed: true, v6: true }, 'before');
+        // D64: __rig.unmountViews / mountViews replace the old flag flip (setUiV6 off / on)
+        assert.equal(await ev(() => window.__rig.unmountViews()), true);
+        assert.equal(await ev(() => window.__rig.ctx.getBaseline()), null, 'no Perform, no snapshot while unmounted');
+        assert.equal(await ev(() => window.__rig.mountViews()), true);
+        assert.deepEqual(await probe(), { base: was, changed: true, v6: true }, 'after the remount');
       } finally {
         await ev(({ sid, was }) => window.__rig.store.set(`songs.${sid}.patch.fx.reverb.returnGain`, was), { sid, was });
       }
@@ -1471,22 +1271,26 @@ try {
   // ---------------------------------------------------------------- polish batch 2 (polish2.tests.mjs)
   await polish2Tests({ T, page, ev, until, tid, settled, setSlots, assert, armPanics });
 
-  await T('on / off cycles: today’s Perform comes back whole; nothing of v6 is left behind', async () => {
+  await T('unmount / mount cycles (D64: __rig.unmountViews / mountViews): nothing of the v6 Perform or Edit stays',
+    async () => {
+    let baseListeners = null;
     for (let k = 0; k < 3; k++) {
-      assert.equal(await ev(() => window.__rig.setUiV6(false)), false);
+      assert.equal(await ev(() => window.__rig.unmountViews()), true);
       const off = await ev(() => ({
-        today: !!document.querySelector('#view-perform > .perform'),
-        dom: document.querySelectorAll('.v6, [data-testid^="v6-"]').length,
-        css: !!document.querySelector('link[data-v6-css]'),
+        dom: document.querySelectorAll('#view-perform .v6, #view-perform [data-testid^="v6-"], #view-edit .v6, '
+          + '#view-edit [data-testid^="v6-"]').length,
+        css: !!document.querySelector('link[data-v6-css], link[data-v6-edit-css]'),
         flag: 'uiV6' in window.__rig.store.get().settings,
         listeners: window.__storeListeners.size,
-        quick: typeof window.__rig.views.perform.toggleQuick,
+        views: [window.__rig.views.perform, window.__rig.views.v6, window.__rig.views.edit],
       }));
+      baseListeners ??= off.listeners;
       assert.deepEqual({ ...off, listeners: off.listeners === baseListeners }, {
-        today: true, dom: 0, css: false, flag: false, listeners: true, quick: 'function',
-      }, `cycle ${k}: ${off.listeners} store listeners vs ${baseListeners} at boot`);
-      assert.equal(await ev(() => window.__rig.setUiV6(true)), true);
-      await until(() => !!document.querySelector('[data-testid="v6-perform"]'));
+        dom: 0, css: false, flag: false, listeners: true, views: [null, null, null],
+      }, `cycle ${k}: ${off.listeners} store listeners vs ${baseListeners} after the first unmount`);
+      assert.equal(await ev(() => window.__rig.mountViews()), true);
+      await until(() => !!document.querySelector('[data-testid="v6-perform"]')
+        && !!document.querySelector('[data-testid="v6-edit"]'));
     }
     // the top-bar Quick button opens the sheet in v6 too
     await page.click('#btn-quick');

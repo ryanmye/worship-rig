@@ -1,15 +1,14 @@
-// Chart view (D7, hidden): the "Add chart…" dialog. A file picker or pasted text → readImport (logic.js) → a review:
+// Chart import review (D7), used by the v6 Edit chart dialog (views/v6/chart/edit.js). Pasted or file text → readImport
+// (logic.js) → a review:
 // the parser's warnings, and the title / key / tempo / time signature the chart has, each OFFERED as an unticked
 // update to the song (never applied silently). Save stores the source text (store.setChart) and writes only the
 // ticked offers. A WorshipTools song-list CSV instead offers placeholder songs for the titles not in the library.
-// Provisional UI (D7: Ryan designs the look later).
+// D64 (2.0.2): the classic "Add chart…" dialog (openChartImport) went with the classic chart view.
 import { h, setText } from '../components/util.js';
-import { openOverlay } from '../components/overlay.js';
-import { markDialog } from '../_fallback-components.js';
 import { keyName } from '../../shared/music.js';
 import { CHART_MAX_CHARS, chartError, isTrialId } from '../../store.js';
 import {
-  CHART_ACCEPT, readImport, importOffers, offerWrites, csvPlaceholders, songKeyName, songLineCount,
+  readImport, importOffers, offerWrites, csvPlaceholders, songKeyName, songLineCount,
 } from './logic.js';
 
 /** Files larger than this are refused before they are read (a song list may be larger than one chart). */
@@ -247,153 +246,4 @@ export function chartReview(ctx, songId) {
       return result;
     },
   };
-}
-
-/**
- * Open the dialog for one song.
- * @param {{store:object, toast?:Function}} ctx
- * @param {string} songId
- * @param {{onClose?:() => void, opener?:Element|null}} [o] opener: focus goes back to it on close
- * @returns {{el:HTMLElement, close:() => void}}
- */
-export function openChartImport(ctx, songId, o = {}) {
-  const { store } = ctx;
-  const song = () => store.getSong(songId);
-  const token = {};
-  let fileName = '';
-  let reviewTimer = null;
-  const rv = chartReview(ctx, songId);
-  const { review, error, showError } = rv;
-
-  const fileInput = h('input', { type: 'file', accept: CHART_ACCEPT, hidden: true, 'data-testid': 'chart-file' });
-  const fileBtn = h('button.btn.chv-btn', { type: 'button', text: 'Choose file…' });
-  const fileLabel = h('span.chv-file', { text: '' });
-  const text = h('textarea.chv-text', {
-    rows: 10, spellcheck: 'false', 'aria-label': 'Chart text', 'data-testid': 'chart-paste',
-    placeholder: 'Or paste a chart here: ChordPro ([G]lyrics) or chords over lyrics',
-  });
-  const format = h('select.chv-select', { 'aria-label': 'Format', 'data-testid': 'chart-format' },
-    h('option', { value: 'auto', text: 'Format: detect' }), h('option', { value: 'chordpro', text: 'ChordPro' }),
-    h('option', { value: 'plain', text: 'Chords over lyrics' }));
-  const cancelBtn = h('button.btn.chv-btn', { type: 'button', text: 'Cancel' });
-  const saveBtn = h('button.btn.chv-btn.primary', { type: 'button', text: 'Save chart', disabled: true,
-    'data-testid': 'chart-save' });
-  const title = h('h2.chv-dlg-h', {});
-  setText(title, `Add a chart to “${song()?.name ?? ''}”`);
-  const dlg = h('div.chv-dlg', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Add chart', tabindex: -1,
-    'data-testid': 'chart-import' },
-  title,
-  h('div.chv-dlg-row', {}, fileBtn, fileLabel, fileInput, format),
-  text, error, review,
-  h('div.chv-dlg-foot', {}, cancelBtn, saveBtn));
-  const host = h('div.chv-dlg-host', {}, dlg);
-  document.body.append(host);
-  markDialog(token, true);
-  // C-SHIP (chart-view review O1): the on-screen PANIC sits above this backdrop (styles.css .chart-dlg-open), so it
-  // stays reachable and working while the dialog is open, as ⌘. already did
-  document.body.classList.add('chart-dlg-open');
-  const unclear = keepClearOfPanic(host); // C-SHIP skeptic F2
-
-  // ---- review
-  function renderReview() {
-    saveBtn.textContent = 'Save chart';
-    const r = rv.update(text.value, { fileName, format: format.value });
-    saveBtn.textContent = r.label;
-    saveBtn.disabled = !r.canSave;
-  }
-  const scheduleReview = () => {
-    clearTimeout(reviewTimer);
-    reviewTimer = setTimeout(() => {
-      reviewTimer = null;
-      renderReview();
-    }, REVIEW_DEBOUNCE_MS);
-  };
-
-  // ---- save
-  function save() {
-    // text typed since the last review: show the new review first (its offers start unticked again), don't save
-    if (reviewTimer) {
-      clearTimeout(reviewTimer);
-      reviewTimer = null;
-      renderReview();
-      return;
-    }
-    settle(rv.save(text.value));
-  }
-  /** Close on a save that is done; one the Mac still has to answer (r.wait, the full remote) keeps Save off. */
-  function settle(res) {
-    if (res.done) return close();
-    if (!res.wait) return;
-    saveBtn.disabled = true;
-    res.wait.then((x) => {
-      if (x.done) close();
-      else saveBtn.disabled = false;
-    });
-  }
-
-  // ---- wiring (every listener lives on the dialog's own nodes, so removing it releases them)
-  fileBtn.addEventListener('click', () => fileInput.click());
-  fileInput.addEventListener('change', async () => {
-    const f = fileInput.files && fileInput.files[0];
-    fileInput.value = '';
-    if (!f) return;
-    if (f.size > IMPORT_FILE_MAX_BYTES) {
-      showError(fileTooLargeMessage(f.size));
-      return;
-    }
-    try {
-      text.value = await f.text();
-    } catch (err) {
-      showError(`That file could not be read (${err && err.message ? err.message : err}).`);
-      return;
-    }
-    fileName = f.name || '';
-    setText(fileLabel, fileName);
-    showError('');
-    clearTimeout(reviewTimer);
-    reviewTimer = null;
-    renderReview();
-  });
-  text.addEventListener('input', () => {
-    showError('');
-    scheduleReview();
-  });
-  format.addEventListener('change', () => renderReview());
-  cancelBtn.addEventListener('click', () => close());
-  saveBtn.addEventListener('click', save);
-  // skeptic V5: a modal keeps Tab inside it (as settings-import.js does); the app behind is covered, not inert
-  dlg.addEventListener('keydown', (e) => {
-    if (e.key !== 'Tab') return;
-    const f = [...dlg.querySelectorAll('button:not([disabled]), input:not([disabled]):not([hidden]), select, textarea, '
-      + 'summary')].filter((x) => x.getClientRects().length > 0);
-    if (!f.length) return;
-    const i = f.indexOf(document.activeElement);
-    if (e.shiftKey && i <= 0) {
-      e.preventDefault();
-      f[f.length - 1].focus();
-    } else if (!e.shiftKey && (i === -1 || i === f.length - 1)) {
-      e.preventDefault();
-      f[0].focus();
-    }
-  });
-
-  const closeOverlay = openOverlay({ el: dlg, closeOnOutside: false, onClose: () => close() });
-  let closed = false;
-  function close() {
-    if (closed) return;
-    closed = true;
-    clearTimeout(reviewTimer);
-    closeOverlay();
-    markDialog(token, false);
-    document.body.classList.remove('chart-dlg-open');
-    unclear();
-    host.remove();
-    o.onClose?.();
-    // back to the button that opened it, if it is still there; otherwise nothing stays focused (Esc = Panic again)
-    if (o.opener && o.opener.isConnected && typeof o.opener.focus === 'function' && !o.opener.disabled) {
-      o.opener.focus({ preventScroll: true });
-    }
-  }
-  queueMicrotask(() => text.focus());
-  return { el: dlg, close, review: renderReview };
 }

@@ -86,7 +86,7 @@ after(async () => {
 
 test('Song bank from My Samples on the native core (rig-devhost): no pack, Rescan, Try it, Keep', { skip, timeout: 240000 },
   async () => {
-    await page.goto(`${host.base}/?ui6=1`);
+    await page.goto(`${host.base}/`);
     await waitRigReady(page, { timeout: 60000 });
     const overlay = await page.$('#overlay-start:not([hidden])');
     if (overlay) await overlay.click();

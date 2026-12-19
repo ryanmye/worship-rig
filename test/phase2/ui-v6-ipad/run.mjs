@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // UI v6 U8a suite: iPad layouts and edge states (native/docs/lanes/UI6-build-plan.md U8; DECISIONS D14 "the iPad
 // mirrors the Mac in landscape and portrait"; app/styles-v6-ipad.css, app/styles-v6-states.css, views/v6/start.js).
-// The real app (app/index.html) in Chromium against server.js, flag on (?ui6=1), in an iPad context (hasTouch,
+// The real app (app/index.html) in Chromium against server.js (v6, the only layout), in an iPad context (hasTouch,
 // isMobile, deviceScaleFactor 2, so (pointer: coarse) matches):
 //   layout: every v6 screen (Perform with 4 and 7 instruments, the sidebar's modules, the rail, Quick, the song menu,
 //     Save snapshot, MIDI Learn, Arrange, the Song bank, the chart on the stage and in the sidebar, Edit's instrument
@@ -22,7 +22,7 @@
 //     window, a full storage refusing a save (D10), an empty library;
 //   LAMPS: the three top-bar lamps drawn whole, halo included, at 2560 × 1440, 1440 × 900, 1200 × 800 and 1024 × 768
 //     in every theme (Chromium, and Playwright's WebKit when installed);
-//   flag off: today's Start here wording and nothing of U8a linked; zero console.error and no HTTP ≥ 400.
+//   zero console.error and no HTTP ≥ 400 (D64 2.0.2: the flag-off check went with the classic screens).
 //   node test/phase2/ui-v6-ipad/run.mjs   (screenshots → ./screenshots or U8A_SHOTS=<dir>; U8A_ONLY=<regex>)
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -31,7 +31,6 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
-import { CLASSIC_Q } from '../../classic-ui.mjs'; // classic screens: removed with the classic code (D64)
 import { THEMES } from '../../../app/js/shared/themes.js';
 
 const require = createRequire(import.meta.url);
@@ -108,12 +107,10 @@ async function close(context) {
   contexts.delete(context);
   await context.close();
 }
-async function boot(page, { q = '?ui6=1', ready = true } = {}) {
+async function boot(page, { q = '', ready = true } = {}) {
   await page.goto(`${origin}/${q}`);
   if (ready) await waitRigReady(page, { timeout: 60000 });
-  if (q.includes('ui6=1')) {
-    await page.waitForFunction(() => !!window.__rig?.views?.v6, null, { timeout: 30000, polling: 100 });
-  }
+  await page.waitForFunction(() => !!window.__rig?.views?.v6, null, { timeout: 30000, polling: 100 });
   if (ready) await settled(page);
   // toasts come and go on their own clock (MIDI / wake-lock notes): out of the layout checks and the screenshots
   await page.addStyleTag({ content: '#toasts { display: none !important; }' });
@@ -410,32 +407,32 @@ function lampCuts() {
  */
 const LAMP_SIZES = [[2560, 1440], [1440, 900], [1200, 800], [1024, 768]].map(([width, height]) => ({ width, height }));
 /**
- * LAMPS: lampCuts in `b` at LAMP_SIZES (Mac windows, no touch), v6 (?ui6=1) and today's layout (?ui6=0), every
+ * LAMPS: lampCuts in `b` at LAMP_SIZES (Mac windows, no touch), in v6 (D64 2.0.2: today's layout is gone), every
  * pickable and coming theme (their halos differ: Ember 6 px, Classic 8 px, Daylight a 3 px ring, Studio 14 px).
  * @returns {Promise<string[]>} the cut lamps, each with where
  */
 async function lampsWhole(b, label) {
   const cuts = [];
-  for (const q of ['?ui6=1', CLASSIC_Q]) {
+  {
     const context = await b.newContext({ viewport: { width: 2560, height: 1440 } });
     contexts.add(context);
     await pinTheme(context, 'sanctuary');
     const p = await context.newPage();
     if (b === browser) watch(p, 'LAMPS: '); // Chromium pages count in the suite's zero console.error check
-    await boot(p, { q, ready: false });
+    await boot(p, { ready: false });
     for (const vp of LAMP_SIZES) {
       await p.setViewportSize(vp);
       for (const t of THEMES) {
         await p.evaluate((id) => window.__rig.theme.apply(id), t.id);
         for (const line of await p.evaluate(lampCuts)) {
-          cuts.push(`${label} ${q ? 'v6' : 'today'} ${vp.width}×${vp.height} ${t.id}: ${line}`);
+          cuts.push(`${label} v6 ${vp.width}×${vp.height} ${t.id}: ${line}`);
         }
       }
     }
     await close(context);
   }
   const n = (k) => cuts.filter((x) => x.startsWith(`${label} ${k} `)).length;
-  console.log(`  # LAMPS ${label}: ${n('v6')} cut in v6, ${n('today')} in today's layout (${THEMES.length} themes × `
+  console.log(`  # LAMPS ${label}: ${n('v6')} cut in v6 (${THEMES.length} themes × `
     + `${LAMP_SIZES.length} sizes × 3 lamps × 4 states each)`);
   return cuts;
 }
@@ -1715,7 +1712,7 @@ try {
   // LAMPS (issue #1 WALKTHROUGH item 1, Ryan's MacBook Pro on a large monitor): the round status lamps were cut off
   // at every width. The v6 top bar's #midi-status / #ready-status clipped with overflow: hidden at their own edges
   // (styles-v6-ipad.css), and each lamp sits at its item's left edge in an 18 / 16 px tall item: its halo or ring went
-  // flat on the left, top and bottom. Today's layout is checked too (it never clipped above 1250 px).
+  // flat on the left, top and bottom.
   await T('LAMPS: the three status lamps are drawn whole, halo included (2560 × 1440 … 1024 × 768; every theme)',
     async () => {
       const cuts = await lampsWhole(browser, 'chromium');
@@ -1794,7 +1791,7 @@ try {
     const b2 = await chromium.launch({ headless: true }); // autoplay as shipped: the first tap starts the audio
     try {
       const { context, page: p } = await open({ viewport: MAC, ipad: false, b: b2 });
-      await p.goto(`${origin}/?ui6=1`);
+      await p.goto(`${origin}/`);
       await p.waitForFunction(() => !!window.__rig?.views?.v6, null, { timeout: 40000 });
       await p.waitForSelector('#overlay-start:not([hidden])', { timeout: 20000 });
       const s = await p.evaluate(() => ({
@@ -1869,7 +1866,7 @@ try {
     await boot(p);
     const p2 = await context.newPage();
     watch(p2, '[second] ');
-    await p2.goto(`${origin}/?ui6=1`);
+    await p2.goto(`${origin}/`);
     await p2.waitForFunction(() => window.__rig?.controller?.status?.instance === 'secondary', null,
       { timeout: 30000 });
     await p2.waitForFunction(() => !!window.__rig.views?.v6, null, { timeout: 30000 });
@@ -1960,24 +1957,7 @@ try {
     await close(context);
   });
 
-  // ================================================================ flag off
-  await T('flag off: today\'s Start here wording in today\'s Notes; nothing of U8a linked or drawn', async () => {
-    const { context, page: p } = await open({ viewport: MAC, ipad: false, fresh: true });
-    const fetched = [];
-    p.on('request', (r) => {
-      if (/styles-v6|\/views\/v6\//.test(r.url())) fetched.push(r.url());
-    });
-    await boot(p, { q: CLASSIC_Q });
-    const s = await p.evaluate(() => ({
-      card: document.querySelector('#view-perform .p-notes [data-testid="start-card"]')?.textContent || '',
-      v6: document.querySelectorAll('.v6, .v6-start, [data-testid="v6-empty"]').length,
-      css: [...document.querySelectorAll('link[rel=stylesheet]')].map((l) => l.getAttribute('href'))
-        .filter((h) => /v6/.test(h)),
-    }));
-    assert.match(s.card, /→ or NEXT = next song\. The Space row changes the room\./);
-    assert.deepEqual({ v6: s.v6, css: s.css, fetched }, { v6: 0, css: [], fetched: [] });
-    await close(context);
-  });
+  // D64 (2.0.2): the flag-off check (today's Start here wording, nothing of U8a) went with the classic screens
 
   await T('zero console.error and no HTTP ≥ 400', async () => {
     assert.deepEqual(errors, []);

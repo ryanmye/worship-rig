@@ -198,40 +198,56 @@ CONTRACT_CHANGES "MONO: mono line after a stolen voice").
   stays local (not on GitHub); PL8 stays held until Ryan releases it; tier 2 is reattached by hand after a reboot
   (no login item).
 
-### 2.0.x: D64: remove the classic screens (2.0.x, needs Ryan's go)
+### 2.0.x: D64: remove the classic screens (done in 2.0.2, lane D64)
 
-V6ONLY (D64): v6 is the only layout from 2.0; the classic Perform (`views/perform.js`), Edit (`views/edit/shell.js`
-and its panels) and today's Settings look stay in the code behind the test-only `?ui6=0` (`app/js/ui-layout.js`).
-Removing them is 2.0.x and needs Ryan's go. With them go `?ui6=0`, `__rig.setUiV6` / `setUiV6Override`, main.js's
-swap code (`swapPerform`, `applyEditV6`, `applyPerformV6`), Settings' `syncV6` off branch, and `test/classic-ui.mjs`.
+V6ONLY (D64): v6 is the only layout from 2.0. Ryan said go for 2.0.2 ("get rid of classic UI in 2.0.2"). Removed: the
+classic Perform (`views/perform.js`), the classic Edit (`edit/shell.js` `mountEdit` and its slot / drone / effects /
+master / bottom panels; the core stays as `edit/core.js`), the classic chart view (`views/chart/index.js`) and its
+"Add chart…" dialog, Settings' `syncV6` off branch, `?ui6=0`, `__rig.setUiV6` / `setUiV6Override`, main.js's swap
+code, `app/js/ui-layout.js` and `test/classic-ui.mjs`. Details: CONTRACT_CHANGES "## D64: classic screens removed
+(2.0.2)".
 
-- [ ] **Suites that load the classic screens with `?ui6=0`** (all through `test/classic-ui.mjs`; grep it): ui-core
-      (`run.mjs`, `scenes.mjs`, `slots.mjs`); edit-v2 (`integration.test.mjs`, `integration-enter.test.mjs`,
-      `integration-widths.test.mjs`, and the classic half of `integration-menu900*.test.mjs`); settings (`run.mjs`
-      app and fixture modes, `mac.mjs`, `plugins.mjs`, `sound2.mjs`, the boot of `v6.mjs`); chart (`run.mjs`, the
-      classic half; `v6.tests.mjs` is v6); themes (`bootApp`); native-shell (`native-shell.pw.mjs`, which flips to v6
-      with `__rig.setUiV6` for its v6 checks); migration-1x (`browser.pw.mjs`); shell (`patch-packs.pw.mjs`); and
-      the v6 suites' flag-off / purity checks: ui-v6 (`run.mjs` flag off + purity, `cvd2.tests.mjs`), ui-v6-edit
-      (`run.mjs` flag off + purity, `snapres.tests.mjs`, `layout-fu2.tests.mjs`), ui-v6-bank (two flag-off boots),
-      ui-v6-ipad (LAMPS' today's layout, the flag-off Start here check). Not affected (no layout, or already
-      layout-neutral; checked by running them on the v6 default): eq (fixture), mini, native-midi, chrome-fallback,
-      electron-full, the unit devhost tests, shell's other browser / Electron files.
-      Each either moves to v6 (its behaviour checked on the v6 screens) or is deleted with the screen it covers.
-- [ ] **Gaps: behaviour checked only through the classic screens** (best effort, from the suites above; port these to v6
-      before deleting the suites): the settings suite, the largest (about 120 behaviour tests in `settings/run.mjs`, app
-      and fixture modes, plus `mac.mjs` importer and Delete sounds, `plugins.mjs`, and `sound2.mjs` stored Sound
-      settings to the bridge engine; `settings/v6.mjs` only checks the controls exist in the v6 Settings, not what they
-      do, skeptic V6ONLY #5); ui-core's FR-1 Start card at 1280 × 800, Perform's Chart toggle size and the first-run
-      autoplay overlay; ui-core's every-factory-song sound check from the setlist strip, next / prev, Lane S cue + GO
-      and TAPGO from the setlist chips, fader drag → `engine.getParam` + localStorage, key grid → drone key, transpose
-      display, PANIC with held + pedalled voices, the H-v2 Perform LOCK table, REC with the OPFS sink, scenes and
-      slot-strip layout (`scenes.mjs`, `slots.mjs`); edit-v2's real-app integration (changed dots against Perform's
-      Revert snapshot, Enter handling, widths); migration-1x's Settings › Import / Import latest backup / native first
-      launch through the UI (the v6 Settings reuses the same DOM, but no suite clicks it there); native-shell's Settings
-      Library / Import / About wording checks; the themes suite (boot mirror, runtime switch frames, compositor layers,
-      picker, Quick › This Mac › Theme) on today's screens only; chart's lazy load and `?chart=` boot on today's
-      Perform; patch packs' Settings › My Samples Rescan + Song bank add (ui-v6-bank covers the v6 browser, not this
-      list).
+- [x] **Suites that loaded the classic screens with `?ui6=0`**: each moved to v6 or went with the screen it covered.
+      ui-core: a v6 Perform port of its core checks (scenes.mjs and slots.mjs deleted with the classic strip row and
+      scene buttons; ui-v6 has its own snapshot tests in snap.tests.mjs and 16-instrument cases in cvd2, editrange
+      and u5b, but no footswitch-steps-a-snapshot check: see Follow-ups); edit-v2: the song / song-header / setlist panel files stay, the classic shell, panel and
+      integration files are deleted; settings: app and fixture modes drive the v6 Settings, v6.mjs counts the plain
+      DOM through a stubbed module; chart: the classic half replaced by `?chart=` / `setChartView` checks on v6;
+      themes, native-shell, migration-1x, patch-packs: boot the default (v6); the v6 suites' flag-off / purity checks
+      are deleted or turned into `__rig.unmountViews()` / `mountViews()` cycles.
+- [x] **Gaps** (behaviour checked only through the classic screens), ported where v6 has the feature: ui-core's
+      every-factory-song sound check (setlist cue + GO), Prev / GO, fader drag → engine + localStorage, key grid →
+      drone key, transpose, PANIC with held + pedalled voices, REC (OPFS), the first-run overlay; chart's `?chart=`
+      boot; settings' Learn table (now MIDI Learn), Chord charts / Tapping a song rows (now Perform layout), the
+      category list, arrows and deep links on the v6 category set. Dropped with the classic screens (no v6
+      counterpart, or v6 has its own test): the classic Perform's LOCK table, banners, meters, responsive and
+      contrast checks, FR-1 Start card and Chart toggle size (ui-v6 / ui-v6-ipad test the v6 ones); edit-v2's Enter
+      handling and widths on the classic Edit (ui-v6-edit has the v6 Edit's changed dots and layouts); the classic
+      chart import dialog's tests (the v6 Edit chart dialog shares `chartReview`, tested in chart v6.tests.mjs);
+      the classic narrow Settings tab strip (the v6 Settings drills in, settings v6.mjs).
+- [ ] **Follow-ups found while removing:**
+  - The v6 Edit has no per-sound or drone Output picker (OUT D42): only the classic panels called `outputPick`
+    (`edit/output-pick.js`, kept, no caller now). Nothing reachable in 2.0 lost it; add a v6 Output row or retire
+    the module.
+  - **Theme pass (the themes suite is red until it is done):** `app/styles.css` keeps about 211 rules (~285 lines) for
+    classes only the classic Perform produced (a dead-selector scan), and every theme file keeps its classic-screen
+    rules. The themes suite's coverage check now walks the v6 screens and finds 37–47 % of each theme file's selectors
+    unmatched (limit 5 %; 0.3–1.6 % before D64) and 12–22 selectors per file naming classes that exist nowhere now
+    (the classic Edit panels' `ev2-slot-*`, `ev2-fx-*`, …). Prune those rules, and port `walkStates`' classic states
+    (slot-muted, key-pop, step-panel, faded) and its v6 Edit category clicks, which time out, to the v6 screens.
+    Ember's title face (`Ember Title`) styled the classic `.song-name` only; the v6 song bar's name has the body
+    font. The Sanctuary / Nave lancet was a classic drone-card decoration.
+  - Touch targets the classic Song bank list had at 44 px are smaller on the v6 screens: the v6 Settings' buttons
+    (Rescan, Song bank) are 42 px (`.v6-st .ed-btn`), the Song bank browser's search 40 px (shell patch-packs PP-3
+    now checks those numbers). Decide whether the iPad wants 44.
+  - themes `layers → studio`: on the v6 Perform the Studio theme draws 23 composited layers against the budget of
+    Classic 14 + 8 (the suite measured the classic Perform before D64). A v6 + Studio finding, not a D64 change.
+  - `views/components/headerChipRow.js` and `components/setlist.js` are reachable only through `components/index.js`
+    now (the classic Perform used them).
+  - `test/unit/engine-bridge/ui-core-devhost.mjs` (opt-in) now runs the smaller v6 ui-core port.
+  - The classic ui-core `scenes.mjs` checked that a footswitch steps the scenes and that Edit › Song lists them; no
+    v6 suite checks the footswitch → snapshot step through the UI (the controller's own unit tests do). Port it to
+    ui-v6 if wanted.
 
 ### 2.0.x: remote-lane nits (NITS triage, 2026-12-02; reasons in native/docs/reviews/nits-triage.md)
 

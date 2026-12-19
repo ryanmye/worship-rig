@@ -128,7 +128,7 @@ export async function touch3SettingsTests(x) {
 
     await T(`TOUCH3B [${mode}]: no offer while Perform shows, and modelOffered is not spent`, async () => {
       try {
-        assert.equal(await ev(() => !!window.__rig.views.v6), mode === 'v6', 'the Perform layout under test');
+        assert.equal(await ev(() => !!window.__rig.views.v6), true, 'the v6 Perform (D64: the only one)');
         await toPerform();
         await setPorts([['t3b-p515', 'P-515', 'Yamaha Corporation']]);
         await sleep(400);

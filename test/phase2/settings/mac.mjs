@@ -10,7 +10,6 @@ import assert from 'node:assert/strict';
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
 import { runImporterTests } from './importer.mjs';
 import { runDeleteSoundsTests, FAKE_DELETABLE } from './delete-sounds.mjs';
-import { classic } from '../../classic-ui.mjs'; // classic screens: removed with the classic code (D64)
 
 /** L11-9: the press-to-test result when the press arrives */
 const WORKS = 'Worship Rig gets it. If another app also reacts, pick another.';
@@ -244,7 +243,7 @@ export async function runMac({ browser, createServer, ROOT, SHOTS, results }) {
   };
   const ev = (fn, arg) => page.evaluate(fn, arg);
   const until = (fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout, polling: 50 });
-  const fixture = classic(`${origin}/test/phase2/settings/fixture.html?key=rig.v1`);
+  const fixture = `${origin}/test/phase2/settings/fixture.html?key=rig.v1`;
   const boot = async (p) => {
     await p.goto(fixture);
     await p.waitForFunction(() => !!(window.__rig && window.__rig.views && window.__rig.views.settings), null,
@@ -316,15 +315,16 @@ export async function runMac({ browser, createServer, ROOT, SHOTS, results }) {
         const host = document.getElementById('view-settings');
         const catOf = (sel) => host.querySelector(sel)?.closest('[role=tabpanel]')?.dataset.cat ?? null;
         return {
-          tabs: [...host.querySelectorAll('[role=tab]')].map((t) => t.textContent),
+          tabs: [...host.querySelectorAll('[role=tab]')].map((t) => t.dataset.cat),
           menubar: catOf('[data-testid="settings-menubar"]'), hotkeys: catOf('[data-testid="settings-hotkeys"]'),
           toggle: catOf('[data-testid="setting-update-check"]'), line: catOf('[data-testid="update-status"]'),
           login: catOf('[data-testid="setting-mb-login"]'), lowres: catOf('[data-testid="setting-mb-lowres"]'),
           gb: catOf('[data-testid="gb-open"]'), resource: catOf('[data-testid="setting-mb-resource"]'),
         };
       });
-      assert.deepEqual(r.tabs, ['Sound', 'Keyboards & MIDI', 'Sounds & Samples', 'Look', 'Library & Backup', 'Mac',
-        'About']);
+      // D64 (2.0.2): the v6 Settings always applies (MIDI Learn and Perform layout are categories; names carry summaries)
+      assert.deepEqual(r.tabs, ['sound', 'keyboards', 'midilearn', 'samples', 'layout', 'look', 'library', 'mac',
+        'about']);
       assert.deepEqual({ ...r, tabs: undefined }, { tabs: undefined, menubar: 'mac', hotkeys: 'mac', toggle: 'mac',
         line: 'about', login: 'mac', lowres: 'mac', gb: 'samples', resource: 'about' });
       await closeSettings();

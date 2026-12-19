@@ -27,7 +27,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
-import { classic } from '../../classic-ui.mjs';
 import { ROOT, documentStartScript } from '../../unit/native-shell/fake-shell.mjs';
 import { buildLibrary } from '../../unit/exs/fake-library.mjs';
 import { startExsServer, openImporterPage } from '../../unit/native-exs/page-harness.mjs';
@@ -276,8 +275,7 @@ async function openApp({ platform = 'macos', info = {}, flags = N0_FLAGS, strip 
   page.on('response', (r) => {
     if (r.status() >= 400) errors.push(`HTTP ${r.status()} ${r.url()}`);
   });
-  // classic screens (D64): this suite drives today's Settings / Perform; the v6 checks flip __rig.setUiV6
-  await page.goto(classic(`${origin}/${platform ? '?engine=bridge-mock' : ''}`));
+  await page.goto(`${origin}/${platform ? '?engine=bridge-mock' : ''}`);
   await waitRigReady(page, { timeout: 45000 });
   // Settings mounts after __rig.ready (a lazy import): opening it before then shows the placeholder, which the mount
   // then hides again (main.js viewsReady; the same in Chrome)
@@ -523,7 +521,6 @@ test('native Mac app: flags, merged __rigShell, Settings without Chrome wording,
         });
 
       await t.test('the v6 Settings summaries: About names the version, Library the automatic backups', async () => {
-        await a.ev(() => window.__rig.setUiV6(true)); // D64: in memory, nothing stored
         await a.until(() => !!document.querySelector('[data-testid="settings-sum-about"]'));
         await a.until(() => /Version 2\.0\.0/.test(document.querySelector('[data-testid="settings-sum-about"]')
           .textContent));
@@ -807,12 +804,19 @@ test('KBD (D42): the Mac app over the bridge routes by source: song {inputs}, pl
       await a.until(() => window.__bridgeMock.received.some((m) => m.op === 'play' && m.e === 'off' && m.from));
       const plays = (await sent('play')).filter((m) => m.n === 60);
       assert.deepEqual(plays.map((m) => [m.e, m.from && m.from.port]), [['on', '@ui'], ['off', '@ui']]);
-      // Edit › the slot's Where it plays has the Played from row, with the not-connected keyboard kept as a choice
+      // Edit › the slot's Range has the Played from row, with the not-connected keyboard kept as a choice (D64: the
+      // v6 Edit, its Range category; the classic slot panel's Where it plays went with the classic Edit)
       await a.ev(() => window.__rig.ctx.setView('edit'));
-      await a.until(() => !!document.querySelector('#view-edit [data-kbd]'), null, 20000);
-      const opts = await a.ev(() => [...document.querySelectorAll('#view-edit [data-kbd] [data-kbd-field="keyboard"] '
-        + 'option')].map((o) => o.textContent));
+      await a.until(() => !!window.__rig.views.edit?.editState, null, 20000);
+      await a.ev(() => window.__rig.views.edit.editState.select('slot:0'));
+      await a.until(() => !!document.querySelector('[data-testid="v6e-cat-range"]'), null, 20000);
+      await a.page.click('[data-testid="v6e-cat-range"]');
+      await a.until(() => !!document.querySelector('#view-edit [data-testid="v6e-from-0"] [data-kbd-field="keyboard"]'),
+        null, 20000);
+      const opts = await a.ev(() => [...document.querySelectorAll('#view-edit [data-testid="v6e-from-0"] '
+        + '[data-kbd-field="keyboard"] option')].map((o) => o.textContent));
       assert.equal(opts[0], 'Any keyboard');
+      assert.ok(opts.some((o) => /Imaginary Keys/.test(o)), `the not-connected keyboard stays a choice: ${opts}`);
       await a.ev(() => window.__rig.ctx.setView('perform'));
       assert.deepEqual(a.errors, []);
     } finally {
@@ -971,9 +975,7 @@ test('native iPad app: About says iPad app; no Mac category; Start here offers n
       assert.ok(r.kbOn && r.keys > 0, `${at}: the computer keys are on and the piano is there (${JSON.stringify(r)})`);
       assert.deepEqual([r.fallback, r.none], [0, 0], `${at}: no computer-key letters on the iPad piano`);
     };
-    ipadCopy(await lines('classic'), 'classic');
-    noLetters(await letters('#view-perform .piano .pkey-letter'), 'classic Perform');
-    await a.ev(() => window.__rig.setUiV6(true)); // D64: in memory, nothing stored
+    // D64 (2.0.2): the classic Perform's copy and piano checks went with it
     await a.until(() => !!window.__rig.views.v6?.start);
     ipadCopy(await lines('v6'), 'v6');
     noLetters(await letters('.v6-perform .v6-keys .pkey-letter'), 'v6 Perform');
@@ -981,7 +983,6 @@ test('native iPad app: About says iPad app; no Mac category; Start here offers n
     await a.until(() => document.body.dataset.view === 'edit' && !!document.querySelector('[data-testid="v6e-piano"]'));
     noLetters(await letters('[data-testid="v6e-piano"] .pkey-letter'), 'v6 Edit');
     await a.ev(() => window.__rig.ctx.setView('perform'));
-    await a.ev(() => window.__rig.setUiV6(false));
     assert.deepEqual(a.errors, []);
   } finally {
     await a.context.close();
@@ -1203,7 +1204,6 @@ test('B2 (lane N3): exports during a recording go through rig.saveText: no downl
     });
 
     await t.test('the v6 song menu: Export this song…', async () => {
-      await a.ev(() => window.__rig.setUiV6(true)); // D64: in memory, nothing stored
       await a.until(() => !!document.querySelector('[data-testid="v6-songmenu-btn"]'));
       await a.page.click('[data-testid="v6-songmenu-btn"]');
       await a.until(() => !!document.querySelector('[data-testid="v6-songmenu"]'));
@@ -1276,7 +1276,6 @@ test('B2 (lane N3): exports during a recording go through rig.saveText: no downl
 
     await t.test('Settings › Import… reads the picked file (the song exported above comes back as a copy)',
       async () => {
-        await a.ev(() => window.__rig.setUiV6(false)); // D64: back to today's screens, nothing stored
         const one = (await saves())[2];
         const n0 = await a.ev(() => window.__rig.store.get().songOrder.length);
         await openSettings(a);

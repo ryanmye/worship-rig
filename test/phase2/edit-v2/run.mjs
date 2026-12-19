@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// edit-v2 suite (H-v2 Edit, views/edit/CONTRACT.md §7): runs shell.test.mjs, every panels/*.test.mjs and any
-// integration*.test.mjs, one process at a time (each file boots its own server on a free port and one Chromium).
+// edit-v2 suite (the Edit panels the v6 Edit still mounts through views/edit/core.js; views/edit/CONTRACT.md §7):
+// runs every panels/*.test.mjs (setlist, song, song-header), one process at a time (each file boots its own server on
+// a free port and one Chromium). D64 (2.0.2): the classic Edit's shell, slot / drone / effects / master / bottom /
+// learn panel and real-app integration files went with the classic Edit (the v6 Edit's are in ui-v6-edit).
 //   node test/phase2/edit-v2/run.mjs                 all files
-//   node test/phase2/edit-v2/run.mjs --only slot,drone   panels/slot.test.mjs + panels/drone.test.mjs ('shell',
-//                                                        'integration' also work as names)
+//   node test/phase2/edit-v2/run.mjs --only song,setlist   panels/song.test.mjs + panels/setlist.test.mjs
 //   node test/phase2/edit-v2/run.mjs --list
 // Exit code 0 only when every file passed. Screenshots → test/phase2/edit-v2/screenshots/.
 import fs from 'node:fs';
@@ -25,12 +26,9 @@ const FILE_BUDGET_MS = Number(process.env.EDITV2_FILE_BUDGET_MS || process.env.E
 const TIMEOUT_MS = Number(process.env.EDITV2_TIMEOUT_MS || FILE_BUDGET_MS + 60 * 1000); // outer kill, per file
 
 const nameOf = (f) => path.basename(f).replace(/\.test\.mjs$/, '');
-const files = [
-  ...(fs.existsSync(path.join(HERE, 'shell.test.mjs')) ? [path.join(HERE, 'shell.test.mjs')] : []),
-  ...fs.readdirSync(path.join(HERE, 'panels')).filter((f) => f.endsWith('.test.mjs')).sort()
-    .map((f) => path.join(HERE, 'panels', f)),
-  ...fs.readdirSync(HERE).filter((f) => /^integration.*\.test\.mjs$/.test(f)).sort().map((f) => path.join(HERE, f)),
-].filter((f) => !ONLY.size || ONLY.has(nameOf(f)) || (ONLY.has('integration') && nameOf(f).startsWith('integration')));
+const files = fs.readdirSync(path.join(HERE, 'panels')).filter((f) => f.endsWith('.test.mjs')).sort()
+  .map((f) => path.join(HERE, 'panels', f))
+  .filter((f) => !ONLY.size || ONLY.has(nameOf(f)));
 
 if (argv.includes('--list')) {
   for (const f of files) console.log(`${nameOf(f).padEnd(14)} ${path.relative(process.cwd(), f)}`);
